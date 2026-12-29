@@ -30,8 +30,10 @@ from .catalog_value import (
 from .log_value import judged_jsonable as _judged_jsonable
 from .policy_value import strict_bool, strict_int, true_bool
 from .org_value import _shadow_text, _split_secret
-from .path_value import _windows_alias_stem, mixed_homoglyph
-from .principal_names import reserved_principal_identity, shadow_fold_text
+from .path_value import (
+    _windows_alias_stem, filler_or_noncharacter, mixed_homoglyph)
+from .principal_names import (
+    _INVISIBLE_FILLERS, reserved_principal_identity, shadow_fold_text)
 from .redaction import contains_secret as _contains_secret
 from .redaction import redact_text as _redact_text_raw
 
@@ -43,6 +45,34 @@ SCOPES = ("L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7")
 DEFAULT_TIMEOUT = 300
 MAX_TIMEOUT = 86400
 MAX_ATTEMPT = 10000
+MAX_SCAN = 100000
+
+
+def _decoded_vocab_text(value: Any) -> str:
+    """Encoded/filler vocabulary spelling reads the true word.
+
+    Continuation e: ``L&#49;`` scope, ``parall&#101;l`` plan
+    mode and ``compl&#101;ted`` status read phantom, and an
+    encoded capability read as not-listed so a hard side
+    effect ran unjournalled.  Decoding delegates to the
+    protocol authority (via ``_decoded_key_text``, QP
+    included); filler glyphs fold away.  Garbage stays
+    garbage for the caller's exact vocabulary check.
+    """
+    if type(value) is not str:
+        return ""
+    # Case is preserved: scope/enum exact-case contracts keep
+    # (shadow_fold_text would casefold L1 to l1).
+    text = _unicodedata.normalize(
+        "NFKC", _decoded_key_text(
+            str.__getitem__(value, slice(256))))
+    return "".join(
+        ch for ch in text if ch not in _INVISIBLE_FILLERS).strip()
+
+
+def _pure_filler_text(text: str) -> bool:
+    return bool(text) and all(
+        ch in _INVISIBLE_FILLERS or ch.isspace() for ch in text)
 
 
 def executor_label_or_none(value: Any) -> Optional[str]:
@@ -58,7 +88,10 @@ def executor_label_or_none(value: Any) -> Optional[str]:
     label = label_or_none(value, MAX_LABEL)
     if label is None:
         return None
-    if reserved_principal_identity(label) \
+    # Continuation e: injection separators rode as a second
+    # executor/task identity beside the bare name.
+    if any(ch in ";|,?#" for ch in label) \
+            or reserved_principal_identity(label) \
             or _windows_alias_stem(label) \
             or _windows_alias_stem(label.split(":", 1)[0]) \
             or _ENCODED_SHADOW.search(label) \
@@ -88,7 +121,13 @@ def optional_label_or_none(value: Any) -> Optional[str]:
 
 
 def scope_or_none(value: Any) -> Optional[str]:
-    """Capability scope L0-L7 (enum value or exact string) or None."""
+    """Capability scope L0-L7 (enum value or exact string) or None.
+
+    Encoded/filler spellings (``L&#49;``) read the true scope;
+    unknown scopes still refuse.
+    """
+    if type(value) is str:
+        value = _decoded_vocab_text(value)
     return canonical_enum_or_none(value, SCOPES, strip=True)
 
 
@@ -125,10 +164,12 @@ def inputs_or_none(value: Any) -> Optional[Dict[str, Any]]:
         return None
     seen = set()
     for key in dict.keys(value):
-        if type(key) is not str:
+        if type(key) is not str or filler_or_noncharacter(key):
             return None
-        fold = shadow_fold_text(
-            _unicodedata.normalize("NFKC", key)).casefold()
+        # Continuation e: encoded shadow keys (PATH beside
+        # P&#65;TH / =50ATH) rode as two inputs; decode before
+        # the shadow-fold duplicate check.
+        fold = _criteria_fold(key)
         if fold in seen:
             return None
         seen.add(fold)
@@ -210,7 +251,8 @@ def error_text_or_none(value: Any) -> Optional[str]:
     if type(value) is not str:
         return None
     text = value.strip()
-    if not text or _shadow_text(text) or mixed_homoglyph(text):
+    if not text or _pure_filler_text(text) \
+            or _shadow_text(text) or mixed_homoglyph(text):
         return None
     return _redact_text(text[:MAX_ERROR * 4])[:MAX_ERROR] or None
 
@@ -295,7 +337,10 @@ def bounded_text_or_empty(value: Any, cap: int = MAX_TEXT) -> str:
     if type(value) is not str:
         return ""
     text = str.__getitem__(value, slice(cap))
-    if text and (_shadow_text(text) or mixed_homoglyph(text)):
+    # Continuation e: pure filler-glyph text read as a real
+    # result/name beside the empty reading.
+    if text and (_pure_filler_text(text) or _shadow_text(text)
+                 or mixed_homoglyph(text)):
         return ""
     return _redact_text(text)
 
@@ -330,8 +375,10 @@ def label_list_or_empty(value: Any) -> list:
         return []
     out: list = []
     seen = set()
+    scanned = 0
     for item in value:
-        if len(out) >= MAX_ENTRIES:
+        scanned += 1
+        if scanned > MAX_SCAN or len(out) >= MAX_ENTRIES:
             break
         label = executor_label_or_none(item)
         if not label:
@@ -358,8 +405,10 @@ def enum_or_default(value: Any, enum_cls: Any, default: Any) -> Any:
     """
     if isinstance(value, enum_cls):
         return value
-    if isinstance(value, str):
-        text = str.__getitem__(value, slice(64)).strip()
+    if type(value) is str:
+        # Encoded/filler spelling reads the true member;
+        # garbage still reads the fail-closed default.
+        text = _decoded_vocab_text(value)
         for member in enum_cls:
             if member.value == text:
                 return member
@@ -386,6 +435,10 @@ def datetime_or_none(value: Any) -> Optional[_datetime]:
     horizon like the other epoch faces; naive stamps compare as
     UTC so the judge never crashes on tz mixing."""
     if type(value) is not _datetime:
+        return None
+    # Continuation e: an ancient (year-0001/1999) created or
+    # completed stamp read as a real execution time.
+    if value.year < 2000:
         return None
     stamp = value if value.tzinfo is not None else value.replace(
         tzinfo=_timezone.utc)
@@ -500,11 +553,11 @@ def reconcile_output_status(output: Dict[str, Any], ok: bool) -> Dict[str, Any]:
     output["executed"] = bool(ok)
     status = output.get("status")
     # Fullwidth status spelling contradicted the verdict beside it
-    # (continuation d); fold before judging, custom statuses keep.
-    text = (
-        _unicodedata.normalize("NFKC", status).strip().lower()
+    # (continuation d); encoded/filler/variant spellings did too
+    # (continuation e: f&#97;iled beside success).  Decode and
+    # fold before judging, custom statuses keep.
+    text = _decoded_vocab_text(status).lower().strip(" 。.;·") \
         if type(status) is str else ""
-    )
     if ok and text in _FAILURE_STATUSES:
         output["status"] = "executed"
     elif not ok and text in _SUCCESS_STATUSES:
@@ -525,11 +578,18 @@ def artifact_path_or_none(value: Any) -> Optional[str]:
         return None
     # Continuation d: PUA/secret/split-secret/ADS/Windows-stem/
     # trailing-dot/percent-encoded traversal spellings rode as
-    # artifact proof beside the real path.
+    # artifact proof beside the real path.  Continuation e:
+    # variant-slash/dot traversal (..⁄evil, 。。/evil),
+    # double-encoded traversal and entity filenames did too;
+    # entity judgement delegates to grant.
+    from .grant_value import _named_entity_shadow
     if _shadow_text(text) or mixed_homoglyph(text) \
+            or _named_entity_shadow(text) \
             or _split_secret(text) or ":$" in text \
             or text.casefold().endswith(":ads") \
-            or _re.search(r"%(?:2e|2f|5c|00)", text, _re.IGNORECASE):
+            or any(ch in "⁄∕⧸⧵╱∖／。．‥…" for ch in text) \
+            or _re.search(r"%(?:25)?(?:2e|2f|5c|00)",
+                          text, _re.IGNORECASE):
         return None
     for component in _re.split(r"[/\\]", text):
         if component.endswith(".") and component not in (".", ".."):
@@ -558,8 +618,7 @@ def plan_mode_or_default(value: Any) -> str:
     modes chain sequentially -- slower, never racy.
     """
     if type(value) is str:
-        text = _unicodedata.normalize(
-            "NFKC", str.__getitem__(value, slice(64))).strip().lower()
+        text = _decoded_vocab_text(value).lower()
         if text in PLAN_MODES:
             return text
     return "sequential"
@@ -572,14 +631,20 @@ def capability_in_list(value: Any, names: Any) -> bool:
     ``NETWORK_BUS`` read as an unknown (safe) capability, so the
     ledger gate let a hard side effect run unjournalled.
     """
-    label = capability_label_or_none(value)
-    if label is None:
+    # Continuation e: an encoded spelling (network&#95;bus)
+    # read as an unknown capability, so the ledger gate let a
+    # hard side effect run unjournalled; decode first.
+    label = capability_label_or_none(_decoded_vocab_text(value)) \
+        if type(value) is str else capability_label_or_none(value)
+    if label is None or type(names) not in (
+            list, tuple, set, frozenset):
         return False
     fold = shadow_fold_text(label).casefold()
     return any(
         type(name) is str
-        and shadow_fold_text(name).casefold() == fold
-        for name in names)
+        and shadow_fold_text(
+            _decoded_vocab_text(name)).casefold() == fold
+        for name in list(names)[:MAX_ENTRIES])
 
 
 def _action_id_part(value: Any) -> str:
@@ -676,11 +741,19 @@ def criteria_or_empty(value: Any) -> Dict[str, Any]:
     never-matching criterion instead of echoing to SUCCESS or
     silently dropping out of the score.
     """
-    if type(value) is not dict or len(value) > MAX_ENTRIES:
+    if type(value) is not dict:
         return {}
     out: Dict[str, Any] = {}
     seen = set()
-    for key in dict.keys(value):
+    # Continuation e: a garbage prefix past the entry cap hid
+    # the reserved content criterion (whole dict read as zero
+    # criteria).  Wide-scan, always collect reserved keys,
+    # cap ordinary rows, and keep an invalid row for any
+    # unscanned remainder so the score never inflates.
+    keys = list(dict.keys(value))
+    if len(keys) > MAX_SCAN:
+        out.setdefault(_INVALID_CRITERIA_KEY, object())
+    for key in keys[:MAX_SCAN]:
         if type(key) is not str or not key or len(key) > MAX_LABEL:
             out.setdefault(_INVALID_CRITERIA_KEY, object())
             continue
@@ -693,8 +766,10 @@ def criteria_or_empty(value: Any) -> Dict[str, Any]:
             out[fold] = dict.__getitem__(value, key)
         elif _criteria_key_invalid(key, decoded):
             out.setdefault(_INVALID_CRITERIA_KEY, object())
-        else:
+        elif len(out) < MAX_ENTRIES:
             out[decoded] = dict.__getitem__(value, key)
+        else:
+            out.setdefault(_INVALID_CRITERIA_KEY, object())
     return out
 
 
@@ -719,8 +794,14 @@ def claimed_artifact(output: Any) -> Any:
     """
     if not isinstance(output, dict):
         return None
+    # Continuation e: a garbage prefix past the entry cap hid
+    # the claimed artifact (read as no claim, verified
+    # SUCCESS).  Wide-scan; an unscanned remainder could hide
+    # a claim, so it reads invalid, never no-claim.
+    if len(output) > MAX_SCAN:
+        return False
     claims: Dict[str, Any] = {}
-    for key in list(dict.keys(output))[:MAX_ENTRIES]:
+    for key in list(dict.keys(output))[:MAX_SCAN]:
         if type(key) is not str or len(key) > MAX_LABEL:
             continue
         fold = _criteria_fold(key)
@@ -813,6 +894,10 @@ def values_match(expected: Any, actual: Any) -> bool:
 def mismatch_detail(expected: Any, actual: Any) -> str:
     """Mismatch detail without raw container/secret ride-along."""
     def shown(value: Any) -> str:
+        if type(value) is int and abs(value) >= 10 ** 15:
+            # Continuation e: repr() of a huge int crashed the
+            # mismatch detail with the digit-limit ValueError.
+            return f"int({value.bit_length()} bits)"
         if type(value) in (bool, int, float) or value is None:
             return repr(value)[:64]
         if type(value) is str:
