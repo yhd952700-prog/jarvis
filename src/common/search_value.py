@@ -340,3 +340,54 @@ def judged_phased_ranking(*, candidates: Any, rerank_count: Any,
 def phased_ranking_may_run(**kwargs: Any) -> bool:
     return judged_phased_ranking(**kwargs) in (
         "phased", "first_phase_only")
+
+# Typesense audit (20261229, GPL-3.0 design learned, no code taken):
+# typo tolerance is its headline, but unbounded typos are noise --
+# one edit on a 3-letter token is a different word, and a 1-char
+# prefix matches half the index. Jarvis had no typo judgement, so a
+# fuzzy search could silently widen. Allowance scales with token
+# length, num_typos is capped at 2, prefix applies to the last
+# token only (search-as-you-type), and the Space filter must stay
+# pinned exactly (Qdrant batch) or the search never runs.
+MAX_TYPO_TOKENS = 16
+MAX_TYPO_TOKEN_LEN = 64
+MAX_NUM_TYPOS = 2
+
+
+def judged_typo_tolerance(tokens: Any, *, num_typos: Any,
+                          prefix_last: Any = False,
+                          space_filter_pinned: Any) -> Optional[dict]:
+    if space_filter_pinned is not True:
+        return None
+    if type(num_typos) is not int or not 0 <= num_typos <= MAX_NUM_TYPOS:
+        return None
+    if type(prefix_last) is not bool:
+        return None
+    if type(tokens) is not list or not 1 <= len(tokens) <= MAX_TYPO_TOKENS:
+        return None
+    cleaned = []
+    for token in tokens:
+        if type(token) is not str:
+            return None
+        token = token.strip()
+        if not 1 <= len(token) <= MAX_TYPO_TOKEN_LEN:
+            return None
+        cleaned.append(token)
+    if prefix_last and len(cleaned[-1]) < 2:
+        return None
+    allowances = []
+    for token in cleaned:
+        if len(token) <= 3:
+            allowances.append(0)
+        elif len(token) <= 7:
+            allowances.append(min(num_typos, 1))
+        else:
+            allowances.append(num_typos)
+    if num_typos > 0 and not any(allowances):
+        return None
+    return {"tokens": cleaned, "num_typos": num_typos,
+            "allowances": allowances, "prefix_last": prefix_last}
+
+
+def typo_search_may_run(tokens: Any, **kwargs: Any) -> bool:
+    return judged_typo_tolerance(tokens, **kwargs) is not None
