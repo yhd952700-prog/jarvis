@@ -20,6 +20,11 @@ def register_document_commands(sub) -> None:
     p_webp.add_argument("--src", required=True, help="source folder")
     p_webp.add_argument("--out", required=True, help="output folder")
     p_webp.add_argument("--quality", type=int, default=85)
+    p_resize = p_images_sub.add_parser(
+        "resize", help="resize a folder of images to max width + manifest")
+    p_resize.add_argument("--src", required=True, help="source folder")
+    p_resize.add_argument("--out", required=True, help="output folder")
+    p_resize.add_argument("--max-width", type=int, default=1600)
     p_pdf = sub.add_parser("pdf", help="pdf jobs (real merge)")
     p_pdf_sub = p_pdf.add_subparsers(dest="pdf_command", required=True)
     p_merge = p_pdf_sub.add_parser(
@@ -64,6 +69,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
 
         try:
             manifest = convert_images_webp(args.src, args.out, args.quality)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "images" and getattr(args, "images_command", None) == "resize":
+        from src.documents.image_job import resize_images
+        try:
+            manifest = resize_images(args.src, args.out, args.max_width)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
