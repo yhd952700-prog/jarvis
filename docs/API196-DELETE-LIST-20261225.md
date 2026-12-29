@@ -432,3 +432,24 @@ FRONTEND-CANON.md 两处旧面为文档提及、load_shed/main 为
 backup/import 1 op（批前不删）；界面迁完 5 面 +
 release-lock 重盖章后追加。运行时计数未积累
 （常驻旧树）如实标注。
+
+### 批 R11 release-lock 同步准备全量漂移盘点（2026-12-29 线5第八批）
+
+认账：同步准备/证明层，非真删非真迁非重盖章，证明不算
+完成不算还账。workbench-ui 单例被美化线占用，界面可迁
+5 面不硬撞。release-lock/FILES.json 共 44 项锁定副本与
+源码逐项比对（git show HEAD 全树防 sparse 假绿，守卫
+tests/observability/test_oldapi_delete_proof8.py 钉死）：
+13 项源码已不存在——packaging/build_console.py、
+console_provenance.py（console 退役已删）、installer/
+liuhao.iss（已改名 jarvis.iss 映射未跟）、dist/release-gate
+下 10 项（仓内无此路径，release-gate 源只剩锁定副本）；
+26 项漂移（含 acceptance 锁定副本旧调用 4 处，锁定副本
+仍是 LiuHao 时代旧版）；5 项一致。stamp-lock.py 须 Boss
+手动 --approve 且缺源码即拒绝，现 13 项缺失即重盖章
+前置未满足：须先修 FILES 映射（改名/退役/dist 源去向
+逐项裁定）再由 Boss 重盖章，本线不代盖、不手改锁定副本。
+安全批直接删：无。须 Hughes 一次批：仍仅 R7
+backup/import 1 op（批前不删）；界面迁完 5 面 +
+FILES 映射修复 + Boss 重盖章后追加 export/recovery 等。
+运行时计数未积累（常驻旧树）如实标注。
