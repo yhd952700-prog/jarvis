@@ -93,9 +93,18 @@ def _identity_refused(text: str) -> bool:
                 for index, ch in enumerate(text)):
         return True
 
+    # Wrapped CJK brackets and fullwidth separators are the
+    # same second identity (score-check-e): ``【alice】`` /
+    # ``《alice》`` / ``alice：bob`` / ``alice－bob`` /
+    # ``alice＿bob`` rode feedback/entry ids and known
+    # dimension names beside the bare spelling while the
+    # backup/space/agent faces already refused them.  Pure
+    # CJK names, café and ASCII separators keep.
     if _named_entity_shadow(text) \
-            or any(ch in ";|,?#<>[]()«»•" for ch in text) \
-            or any(ch in "\u3002\uff0e\uff0f\uff3c\u2010\u2011"
+            or any(ch in ";|,?#<>[]()«»•【】《》「」『』〔〕〖〗〈〉"
+                   for ch in text) \
+            or any(ch in "\u3002\uff0e\uff0f\uff3c\uff1a\uff0d"
+                         "\uff3f\u2010\u2011"
                          "\u2012\u2013\u2014\u2015" for ch in text) \
             or text.strip() != text \
             or text.startswith(".") or text.endswith(".") \
@@ -113,6 +122,36 @@ def _identity_refused(text: str) -> bool:
     for candidate in (text, text.replace("1", "i")):
         if shadow_word(candidate) in squashed_reserved:
             return True
+    # A namespace/leet/glued token inside a spaced name is
+    # the same second identity (score-check-e): ``teacher
+    # account:alice`` / ``lead human密alice`` / ``team
+    # nu11`` / ``team taxid<digits>`` rode beside the bare
+    # name while the report/member/space faces already
+    # refused the token.  Bare reserved words in prose
+    # (``null corp``), ``Alice Smith``, ``read:docs guide``
+    # and ``café ★`` keep: only a token that itself judges
+    # refused and carries a namespace separator, a leet
+    # reserved spelling, or a glued label counts.
+    if any(ch.isspace() for ch in text):
+        from src.common.space_value import _glued_label
+
+        exact_reserved = {
+            name.casefold()
+            for name in RESERVED_PRINCIPAL_IDENTITIES}
+        for token in text.split():
+            if token.casefold() in exact_reserved:
+                continue
+            if shadow_word(token) in squashed_reserved \
+                    or shadow_word(
+                        token.replace("1", "i")) \
+                    in squashed_reserved:
+                return True
+            if (":" in token or any(
+                    ord(ch) > 127 for ch in token)) \
+                    and _identity_refused(token):
+                return True
+            if _glued_label(token):
+                return True
     # Non-ASCII separator namespace copies fold to the colon
     # spelling the principal authority already refuses.
     return any(reserved_principal_identity(copy)
@@ -705,11 +744,27 @@ def entry_fields_judged(entry_id: Any, iteration: Any,
         # (author/token_count/country_code keep).
         from src.common.mascot_value import _secret_key
 
+        # Glued PII keys (score-check-e): ``taxid`` /
+        # ``driverlicense`` / ``socialsecurity`` /
+        # ``creditcard`` rode entry metadata beside the
+        # underscore spellings already refused; underscore-
+        # split variants delegate to the same redaction /
+        # privacy authorities, no second label table
+        # (author/token_count/country_code keep).
+        squashed_key = "".join(
+            ch for ch in decoded_key if ch not in "-_ ")
+        glued_key = len(squashed_key) <= 256 and any(
+            _is_pii_key(variant)
+            or _is_plaintext_field(variant)
+            for variant in (
+                squashed_key[:i] + "_" + squashed_key[i:]
+                for i in range(2, len(squashed_key) - 1)))
         if shadow_folds & seen_keys \
                 or _sensitive_key(decoded_key) \
                 or _is_pii_key(decoded_key) \
                 or _is_plaintext_field(decoded_key) \
-                or _secret_key(decoded_key, raw):
+                or _secret_key(decoded_key, raw) \
+                or glued_key:
             return None
         seen_keys.update(shadow_folds)
         # Shadow reserved keys ( score/Score/fullwidth/entity
