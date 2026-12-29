@@ -370,3 +370,22 @@ auth/a2a 旧面无替代面 retain 不入批。
 安全批直接删：无。须 Hughes 一次批：backup/import 删旧装饰器
 + openapi/生成客户端重生 + load_shed 旧路径清理 + 回归；
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R8 32 面全量调用方普查（2026-12-29 线5第五批）
+
+认账：证明层非真删，证明不算完成不算还账。32 deprecated
+ops 逐面扫 scripts/sidecar/ui2-clean/ui2-workbench（先断言
+目录存在非空防 sparse 假绿，守卫
+tests/observability/test_oldapi_delete_proof5.py 钉死）：
+零调用方 4 面——accounts/backup/import（R7 已达报批，
+owner 替代面在位）；auth/lock、auth/refresh、auth/unlock
+零调用方但无替代面，属安全 retain（显式锁/会话面），
+不入删批，删了等于砍能力。scripts 剩余调用方只剩 retain
+面（a2a backup/status、notifications，auth device/
+local-session/logout/me）；其余 16 面只剩界面线调用方
+（ui2-clean+ui2-workbench，单负责人迁，本线不硬撞），
+含已有 owner 替代面的 delete-my-data、export/all。
+安全批直接删：无。须 Hughes 一次批：仅 R7 backup/import
+1 op（批前不删）；界面迁完后 export/recovery/knowledge/
+delete-my-data/export-all 入下一批。运行时计数未积累
+（常驻旧树）如实标注。
