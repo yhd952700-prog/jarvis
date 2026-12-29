@@ -1211,10 +1211,18 @@ class Employee:
             getattr(self, "total_tasks_failed", None))
 
         def _task_status(task) -> str:
+            # kpi-check-d: stock cancelled rows read "" from
+            # the lifecycle vocab (no cancelled member) and
+            # vanished from every KPI bucket; judge cancelled
+            # beside the lifecycle values on this face.
             from ..common.lifecycle_value import (
                 lifecycle_attr_or_none, task_status_value)
-            return task_status_value(
-                lifecycle_attr_or_none(task, "status"))
+            raw = lifecycle_attr_or_none(task, "status")
+            judged = task_status_value(raw)
+            if judged:
+                return judged
+            from ..common.report_value import judged_report_vocab
+            return judged_report_vocab(raw, ("cancelled",))
 
         # kpi-check-b: assigned work counted nowhere and
         # terminal task rows / per-agent sums above the
@@ -1227,8 +1235,12 @@ class Employee:
         completed = min(10 ** 12, max(
             completed, statuses.count("completed"),
             sum(s["completed"] for s in agent_stats.values())))
+        # kpi-check-d: cancelled tasks vanished from every
+        # bucket (submitted read below the task rows, rate
+        # 100); a cancelled task counts failed, like goals.
         failed = min(10 ** 12, max(
-            failed, statuses.count("failed"),
+            failed, statuses.count("failed")
+            + statuses.count("cancelled"),
             sum(s["failed"] for s in agent_stats.values())))
         # kpi-check/report-check-h: counts reconcile with
         # the judged rows beside them; shadow pending/
@@ -1240,8 +1252,12 @@ class Employee:
             "employee_name": getattr(self, "name", None),
             "agent_count": len(agent_stats),
             "agent_types": getattr(self, "agent_types", None),
-            "total_tasks_submitted": getattr(
-                self, "total_tasks_submitted", None),
+            # kpi-check-d: submitted covers every judged
+            # task row beside it, garbage-status rows too.
+            "total_tasks_submitted": max(
+                report_count(getattr(
+                    self, "total_tasks_submitted", None)),
+                len(tasks)),
             "completed_tasks": completed,
             "failed_tasks": failed,
             "agent_stats": agent_stats,

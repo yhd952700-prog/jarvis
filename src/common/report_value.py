@@ -296,8 +296,11 @@ def report_text_list(value: Any) -> list:
     out, seen = [], set()
     for item in value[:10000]:
         text = _identity_text(item)
-        if text and text not in seen:
-            seen.add(text)
+        # kpi-check-d: case/shadow spellings (Coder beside
+        # coder) are one type, never three beside one agent.
+        fold = _squashed(text) if text else ""
+        if text and fold not in seen:
+            seen.add(fold)
             out.append(text)
             if len(out) >= _MAX_ITEMS:
                 break
@@ -305,10 +308,20 @@ def report_text_list(value: Any) -> list:
 
 
 def report_rate(completed: Any, failed: Any) -> float:
-    """Success percent from judged counts; no work reads 0."""
-    done, bad = report_count(completed), report_count(failed)
+    """Success percent from judged counts; no work reads 0.
+
+    kpi-check-d: the display cap must not distort the rate
+    (1e13 done beside 1e12 failed read 50%%); the ratio uses
+    the raw exact counts, scaled so giant ints stay cheap.
+    """
+    done = completed if type(completed) is int \
+        and completed > 0 else 0
+    bad = failed if type(failed) is int and failed > 0 else 0
     total = done + bad
-    return (done / total * 100) if total > 0 else 0
+    if total == 0:
+        return 0
+    shift = max(0, total.bit_length() - 128)
+    return (done >> shift) / (total >> shift) * 100
 
 
 def report_avg_latency(total_ms: Any, completed: Any,
@@ -450,6 +463,13 @@ def _agent_stats(value: Any) -> dict:
     return out
 
 
+def _raw_count(value: Any, stats: dict, key: str) -> int:
+    """Uncapped judged count for the rate: the claimed raw
+    count reconciled upward with the per-agent sums."""
+    raw = value if type(value) is int and value > 0 else 0
+    return max(raw, sum(s[key] for s in stats.values()))
+
+
 def clean_kpi_report_row(row: Any) -> Optional[dict]:
     """Whitelist-clean one KPI report row (kpi-check).
 
@@ -483,14 +503,21 @@ def clean_kpi_report_row(row: Any) -> Optional[dict]:
         completed, sum(s["completed"] for s in stats.values())))
     failed = min(_MAX_COUNT, max(
         failed, sum(s["failed"] for s in stats.values())))
-    submitted = min(_MAX_COUNT, max(report_count(
+    # kpi-check-d: each part caps at _MAX_COUNT, so the
+    # submitted cap is the parts bound; capping submitted at
+    # _MAX_COUNT read below its own parts (and the pool sum).
+    submitted = min(4 * _MAX_COUNT, max(report_count(
         fields.get("total_tasks_submitted")),
         completed + failed + pending + running))
     return {
         "employee_name": _identity_text(
             fields.get("employee_name"), strict_colon=True),
-        "agent_count": (len(stats) if "agent_stats" in fields
-                        else report_count(fields.get("agent_count"))),
+        # kpi-check-d: garbage agent_stats is no stats at
+        # all; it must not hide the claimed agent count.
+        "agent_count": (
+            len(stats)
+            if type(fields.get("agent_stats")) is dict
+            else report_count(fields.get("agent_count"))),
         # kpi-check-c: types beside judged stats never read
         # empty; claimed types keep, else derive from stats.
         "agent_types": (
@@ -501,7 +528,11 @@ def clean_kpi_report_row(row: Any) -> Optional[dict]:
         "total_tasks_submitted": submitted,
         "completed_tasks": completed,
         "failed_tasks": failed,
-        "success_rate": report_rate(completed, failed),
+        "success_rate": report_rate(
+            _raw_count(fields.get("completed_tasks"), stats,
+                       "completed"),
+            _raw_count(fields.get("failed_tasks"), stats,
+                       "failed")),
         "agent_stats": stats,
         "pending_tasks": pending,
         "running_tasks": running,
@@ -535,13 +566,15 @@ def clean_employee_stats_row(row: Any) -> dict:
         "agent_count": report_count(fields.get("agent_count")),
         # kpi-check-c: queued work was submitted too; a
         # submitted total below terminal+queued hid it.
-        "total_tasks_submitted": min(_MAX_COUNT, max(report_count(
-            fields.get("total_tasks_submitted")),
+        # kpi-check-d: submitted cap is the parts bound,
+        # never below completed+failed+queued beside it.
+        "total_tasks_submitted": min(3 * _MAX_COUNT, max(
+            report_count(fields.get("total_tasks_submitted")),
             completed + failed + queue)),
         "total_tasks_completed": completed,
         "total_tasks_failed": failed,
-        "total_goals_submitted": min(_MAX_COUNT, max(report_count(
-            fields.get("total_goals_submitted")),
+        "total_goals_submitted": min(2 * _MAX_COUNT, max(
+            report_count(fields.get("total_goals_submitted")),
             goals_done + goals_failed)),
         "total_goals_completed": goals_done,
         "total_goals_failed": goals_failed,
