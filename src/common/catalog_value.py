@@ -120,6 +120,23 @@ def _encoded_variant_refused(text: str) -> bool:
     return False
 
 
+def _leet_reserved_refused(text: str) -> bool:
+    """Leet reserved placeholder (label-check-h).
+
+    ``nu11`` / ``n0ne`` / ``undef1ned`` / ``gl0bal_legacy``
+    posed beside the bare reserved word while department /
+    registry faces already refused leet placeholders.
+    Judgement delegates to the retention shadow-word
+    authority; ``1`` respells both ``l`` (nu11) and ``i``
+    (undef1ned), so both candidates judge.
+    """
+    from src.common.retention_value import shadow_word
+    reserved = ("null", "none", "undefined", "globallegacy",
+                "unassigned")
+    return shadow_word(text) in reserved or shadow_word(
+        text.replace("1", "i")) in reserved
+
+
 def label_or_none(value: Any, high: int = MAX_LABEL, *,
                   allow_secret: bool = False,
                   allow_reserved: bool = False) -> Optional[str]:
@@ -154,6 +171,15 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     # set the principal/path faces already refuse.
     from src.common.principal_names import _INVISIBLE_FILLERS
     if any(ch in _INVISIBLE_FILLERS for ch in text):
+        return None
+    # Overlay marks (label-check-h): combining strike /
+    # underline / overline split one visual label into a
+    # shadow identity beside the bare label while principal /
+    # actor / approval faces already refused them; judgement
+    # delegates to the principal overlay authority, composing
+    # accents (cafe + acute) keep.
+    from src.common.principal_names import overlay_mark_refused
+    if overlay_mark_refused(text):
         return None
     # Canonical identity (catalog-check-f): Zs variants (NBSP /
     # ideographic space) and whitespace runs are one label, not
@@ -219,7 +245,20 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
         from src.common.path_value import _windows_alias_stem
         from src.common.principal_names import (
             reserved_principal_identity)
-        if reserved_principal_identity(text):
+        if reserved_principal_identity(text) \
+                or _leet_reserved_refused(text):
+            return None
+        # Non-ASCII namespace separator (label-check-h):
+        # human + CJK/emoji/symbol + alice posed beside the
+        # bare label while consent / mascot / department
+        # faces already refused the folded namespace spelling;
+        # folding delegates to the grant authority, judgement
+        # to the principal reserved authority.  alice + CJK +
+        # bob and pure CJK labels keep.
+        from src.common.grant_value import (
+            _nonascii_separator_copies)
+        if any(reserved_principal_identity(copy)
+               for copy in _nonascii_separator_copies(text)):
             return None
         # Windows alias / ADS spellings (label-check-e): CON /
         # con.txt / progra~1 / alice. / alice:ads / alice::$DATA
@@ -258,7 +297,16 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     # the local separator table) is the same secret; judgement
     # delegates to the one grant split-secret authority, the
     # local weaker table copy is deleted.
-    if allow_secret is not True:
+    # Bare email (label-check-h): alice@example.com read
+    # secret-shaped and refused while principal-check-o /
+    # label-check-g keep it as a legitimate identity label;
+    # a bare email is PII, not a credential.  Labelled email
+    # text is not a bare fullmatch and still judges below.
+    import re as _re
+    _bare_email = _re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        text)
+    if allow_secret is not True and not _bare_email:
         from src.common.grant_value import _split_secret
         # Underscore is a secret character itself, so the grant
         # punctuation fold keeps it; s_k- is still the split
@@ -322,8 +370,21 @@ def registry_label_or_none(
     from src.common.principal_names import shadow_fold_text
     squashed = shadow_fold_text(label).replace(" ", "").casefold()
     if squashed in ("null", "none", "undefined", "n/a",
-                    "global_legacy", "__unassigned__"):
+                    "global_legacy", "__unassigned__") \
+            or _leet_reserved_refused(label):
         return None
+    # Non-ASCII namespace separator (label-check-h):
+    # human + CJK + file_write posed beside the bare
+    # registry id; folding delegates to the grant authority,
+    # the folded stem judges against the registry stems.
+    if allow_namespace is not True:
+        from src.common.grant_value import (
+            _nonascii_separator_copies)
+        for copy in _nonascii_separator_copies(label):
+            stem, found, rest = copy.casefold().partition(":")
+            if found and rest \
+                    and stem in _REGISTRY_NAMESPACE_STEMS:
+                return None
     # allow_namespace (tag face): ``bot:<id>`` / ``space:<id>``
     # tags are canonical namespace tags, not identity claims;
     # the extracted id is judged as identity downstream.
