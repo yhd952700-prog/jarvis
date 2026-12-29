@@ -849,3 +849,58 @@ def relocated_element_may_use(candidates: Any, min_similarity: Any,
     """True only when ``judged_element_relocation`` says relocate."""
     return judged_element_relocation(
         candidates, min_similarity, min_margin) == "relocate"
+
+
+def _judged_stop_code(value: Any) -> Optional[str]:
+    if type(value) is not str or not 1 <= len(value) <= 64:
+        return None
+    if not value[0].islower() or not all(
+            ch.islower() or ch.isdigit() or ch == "_"
+            for ch in value):
+        return None
+    return value
+
+
+def judged_browser_task_outcome(error_code: Any, stop_codes: Any,
+                                validation_state: Any) -> Optional[str]:
+    """Browser task outcome verdict, learned from Skyvern
+    (Skyvern-AI/skyvern, AGPL-3.0; design only, no code copied):
+    a task carries error codes that stop the run in specific
+    situations, and a validate step answers page state. Stronger
+    than upstream's bool validate: a matched stop code reads
+    ``stop`` and wins over any validation result (a login wall
+    never validates into success), only exact ``passed`` with no
+    stop match reads ``validated``, ``unknown`` reads ``continue``
+    (never success), ``failed`` reads ``failed``, and garbage
+    codes/states refuse (None) -- a bool never impersonates a
+    validation state.
+    """
+    if validation_state not in ("passed", "failed", "unknown") \
+            or type(validation_state) is not str:
+        return None
+    if type(stop_codes) not in (list, tuple) or len(stop_codes) > 64:
+        return None
+    stops = set()
+    for code in stop_codes:
+        judged = _judged_stop_code(code)
+        if judged is None or judged in stops:
+            return None
+        stops.add(judged)
+    if error_code is not None:
+        judged_error = _judged_stop_code(error_code)
+        if judged_error is None:
+            return None
+        if judged_error in stops:
+            return "stop"
+    if validation_state == "passed":
+        return "validated"
+    if validation_state == "failed":
+        return "failed"
+    return "continue"
+
+
+def browser_task_may_complete(error_code: Any, stop_codes: Any,
+                              validation_state: Any) -> bool:
+    """True only when ``judged_browser_task_outcome`` validates."""
+    return judged_browser_task_outcome(
+        error_code, stop_codes, validation_state) == "validated"
