@@ -15,7 +15,7 @@ WB = (ROOT / "ui2-workbench/index.html").read_text(encoding="utf-8")
 
 
 def test_shell_escape_skips_composing():
-    i = HOST.index("bug审计P2: Esc")
+    i = HOST.index('JarvisClean.on(document,"keydown",e=>{if(e.isComposing||e.repeat)return;')
     s = HOST[i:i + 400]
     assert "e.isComposing" in s
 

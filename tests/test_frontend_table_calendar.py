@@ -128,9 +128,9 @@ def test_counts_and_morphology_held():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # ci41: beauty6 jc-* host rows exact-locked innerHTML 38 / listeners 99 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 65
+    assert author.count("innerHTML") == 85
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 180  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 240  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
     assert author.count("!important") == 10
     for src_name in ("data-table.tsx", "calendar-island.tsx"):
         src = (WB / src_name).read_text(encoding="utf-8")

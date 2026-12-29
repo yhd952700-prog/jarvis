@@ -153,8 +153,11 @@ def test_scrollbar_tokens_light_dark():
     assert "::-webkit-scrollbar-thumb:hover{background:" \
         "var(--ink3)}" in css
     # fine-pointer only: phones keep the system overlay scrollbar
-    block = css[css.index("beauty4批2行43-84"):]
-    assert "@media(hover:hover) and (pointer:fine)" in block[:400]
+    # ci45: marker comment stripped by ci43 gzip trim; anchor to the
+    # scrollbar rule itself, fine-pointer media must precede it.
+    i = css.index("scrollbar-width:thin;"
+                  "scrollbar-color:var(--border-strong) transparent")
+    assert "@media(hover:hover) and (pointer:fine)" in css[max(0, i - 400):i]
     # beauty6 b6: pills wrap visible instead of horizontal scroll,
     # so the hidden-scrollbar rule is retired with the scroll itself
     assert (".jc-apps-pills{display:flex;gap:var(--sp-2);flex-wrap:wrap;"

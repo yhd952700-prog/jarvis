@@ -50,7 +50,7 @@ def test_ops_423_english_error_mapped_to_chinese():
 
 
 def test_esc_closes_modal_and_drawers():
-    seg = HTML.split("bug审计P2: Esc")[1].split("bug审计P1")[0]
+    seg = HTML.split('JarvisClean.on(document,"keydown",e=>{if(e.isComposing||e.repeat)return;')[1].split("function jcOpenModule")[0]  # ci45: comment markers stripped by ci43 gzip trim, anchor to handler code
     assert 'e.key!=="Escape"' in seg
     assert "closeModal()" in seg
     assert 'getElementById("phComp")' in seg

@@ -21,6 +21,9 @@ INDEX = ROOT / "ui2-clean" / "index.html"
 MIRROR = ROOT / "ui2-workbench" / "index.html"
 
 
+# ci45: batch comment markers were stripped by the ci43 gzip comment
+# trim; guards anchor to each block's first CSS rule instead (same
+# ordering/block semantics, no visual change).
 def _css():
     s = INDEX.read_text(encoding="utf-8")
     return s[: s.index("</style>")]
@@ -28,15 +31,15 @@ def _css():
 
 def _block():
     css = _css()
-    i = css.index("第二轮美化第3批")
+    i = css.index(".dnd-cols{display:grid;")
     return css[i:css.index(".app{display:grid")]
 
 
 def test_block_after_batch2_before_shell():
     css = _css()
-    assert css.index("第二轮美化第2批") < css.index("第二轮美化第3批")
-    assert css.index("第二轮美化第3批") < css.index(".app{display:grid")
-    assert "第二轮美化第3批" in MIRROR.read_text(encoding="utf-8")
+    assert css.index(".set-wrap .set-nav button{height:var(--ctl);") < css.index(".dnd-cols{display:grid;")
+    assert css.index(".dnd-cols{display:grid;") < css.index(".app{display:grid")
+    assert ".dnd-cols{display:grid;" in MIRROR.read_text(encoding="utf-8")
     assert INDEX.read_bytes() == MIRROR.read_bytes()
 
 

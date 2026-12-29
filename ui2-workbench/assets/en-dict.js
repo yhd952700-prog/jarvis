@@ -8728,7 +8728,27 @@ const e = {
   "素材管家：已记": "Media steward: logged",
   "绩效管家：已记": "Performance steward: logged",
   "（点我记一次）": "(tap to log once)",
-  "话术管家：已记": "Script steward: logged","值班管家：已记": "Duty steward: logged","冷启动管家：已记": "Cold-start steward: logged","派活管家：已记": "Task steward: logged","试用管家：已记": "Trial steward: logged"
+  "话术管家：已记": "Script steward: logged","值班管家：已记": "Duty steward: logged","冷启动管家：已记": "Cold-start steward: logged","派活管家：已记": "Task steward: logged","试用管家：已记": "Trial steward: logged",
+  "习惯管家：已记": "Habit steward: logged",
+  "分栏管家：已记": "Split-screen steward: logged",
+  "分级管家：已记": "Model-tier steward: logged",
+  "安装管家：已记": "Install steward: logged",
+  "导出管家：已记": "Export steward: logged",
+  "开源管家：已记": "Open-source steward: logged",
+  "托盘管家：已记": "Tray steward: logged",
+  "报警管家：已记": "Alert steward: logged",
+  "提醒管家：已记": "Reminder steward: logged",
+  "插件管家：已记": "Plugin steward: logged",
+  "更新管家：已记": "Update steward: logged",
+  "本地管家：已记": "Local steward: logged",
+  "权限管家：已记": "Permission steward: logged",
+  "秒搜管家：已记": "Instant-search steward: logged",
+  "缓存管家：已记": "Cache steward: logged",
+  "记忆管家：已记": "Memory steward: logged",
+  "连接管家：已记": "Connection steward: logged",
+  "预报管家：已记": "Forecast steward: logged",
+  "入口管家：已记": "Entry steward: logged",
+  "回收站管家：已记": "Recycle-bin steward: logged"
 }, t = e;
 export {
   t as dict

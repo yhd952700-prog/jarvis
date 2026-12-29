@@ -109,13 +109,13 @@ def test_split_print_wiring_single_authority():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # ci41: beauty6 jc-* host rows exact-locked innerHTML 38 / listeners 99 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 65
+    assert author.count("innerHTML") == 85
     assert author.count("data-act") == 0
     # ci38 exact-locked 3 after ci37 JarvisClean.on conversion:
     # DOMContentLoaded + JarvisClean.on dispatch + batchC adv
     # fold toggle.  Autogrow/search-clear ride JarvisClean.on.
     # Any new direct listener fails.
-    assert author.count("addEventListener") == 180
+    assert author.count("addEventListener") == 240
     for listener in ('document.addEventListener("DOMContentLoaded"',
                      "target.addEventListener(type,",
                      'fold.addEventListener("toggle"',

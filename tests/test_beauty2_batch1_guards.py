@@ -21,6 +21,9 @@ INDEX = ROOT / "ui2-clean" / "index.html"
 ICONS = ROOT / "frontend" / "src" / "workbench" / "icons.tsx"
 
 
+# ci45: batch comment markers were stripped by the ci43 gzip comment
+# trim; guards anchor to each block's first CSS rule instead (same
+# ordering/block semantics, no visual change).
 def _css():
     s = INDEX.read_text(encoding="utf-8")
     return s[: s.index("</style>")]
@@ -28,7 +31,7 @@ def _css():
 
 def test_foundation_block_after_tokens():
     css = _css()
-    i = css.index("全局交互地基")
+    i = css.index(':where(button,a,summary,input,select,textarea,[role="button"],[tabindex]){transition:')
     # after the token definitions, before the app shell layout rules
     assert css.index("--dur-fast:120ms") < i < css.index(".app{display:grid")
 
@@ -48,7 +51,7 @@ def test_hover_active_focus_disabled_transition():
             'textarea:disabled,[aria-disabled="true"])'
             "{opacity:var(--op-disabled);cursor:not-allowed}") in css
     # transition tokenized, no literal durations in the foundation block
-    block = css[css.index("全局交互地基"):css.index(".app{display:grid")]
+    block = css[css.index(':where(button,a,summary,input,select,textarea,[role="button"],[tabindex]){transition:'):css.index(".app{display:grid")]
     assert "transition:background-color var(--dur-fast) var(--ease-out)" in block
     assert not re.search(r"transition:[^}]*\d+m?s\b", block)
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", block)
