@@ -30,6 +30,7 @@ and never read garbage as within budget or free.
 from __future__ import annotations
 from .enum_value import enum_raw_or_none
 
+import re
 import unicodedata
 from typing import Any, Optional
 
@@ -57,6 +58,48 @@ def _unsafe_text(value: str) -> bool:
         for ch in value)
 
 
+def _bare_email(value: Any) -> bool:
+    """Bare email is an identity, not a credential
+    (cost-check-k; principal-check-o keep)."""
+    return type(value) is str and bool(re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        value))
+
+
+def _labelled_bad(value: str) -> bool:
+    """Labelled PII / synonym-secret / leet-sensitive text;
+    judgement delegates to the profile authority."""
+    from .profile_value import _labelled_bad_text
+
+    return _labelled_bad_text(value)
+
+
+def _vocab_or_none(value: Any, vocab: tuple) -> Optional[str]:
+    """Vocabulary word, wrapped/leet stock spelling reads
+    the true word (cost-check-k: ``[monthly]`` / ``m0nthly``
+    read unknown and the budget window silently reset;
+    shadow judgement delegates to retention, ``1`` respells
+    both ``l`` and ``i``).  Garbage still reads None."""
+    if type(value) is not str or len(value) > 64:
+        return None
+    word = unicodedata.normalize(
+        "NFKC", value.strip()).lower()
+    if word in vocab:
+        return word
+    # Homoglyph letters are a second spelling, not a
+    # wrapped/leet stock word (cost-check-g: dаily refused).
+    if any(not ch.isascii() and ch.isalpha() for ch in value):
+        return None
+    from .retention_value import shadow_word
+
+    squashed = {w.replace("_", ""): w for w in vocab}
+    for candidate in (shadow_word(value),
+                      shadow_word(value.replace("1", "i"))):
+        if candidate in squashed:
+            return squashed[candidate]
+    return None
+
+
 def cost_label_or_none(value: Any, cap: int,
                        *, required: bool = True,
                        identity: bool = True) -> Optional[str]:
@@ -76,9 +119,17 @@ def cost_label_or_none(value: Any, cap: int,
     if value is not None and (
             type(value) is not str or len(value) > cap + 64):
         return None
+    if _bare_email(value) and len(value) <= cap:
+        return value
+    # Exact ISO stamp is a timestamp label, not a split
+    # secret (cost-check-k: optimizer timestamp refused).
+    if type(value) is str and len(value) <= cap and re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?"
+            r"(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?", value):
+        return value
     label = usage_label_or_none(value, cap)
     if label is None or (required and not label) \
-            or _unsafe_text(label):
+            or _unsafe_text(label) or _labelled_bad(label):
         return None
     if label:
         from .principal_names import shadow_fold_text
@@ -100,6 +151,13 @@ def cost_label_or_none(value: Any, cap: int,
             # refused entities).  AT&T / spaced prose keep.
             if _named_entity_shadow(label) or any(
                     ch in label for ch in ";|,?#"):
+                return None
+            # Variant-separator spellings are second
+            # identities (cost-check-k: alice•bob / alice⁄bob
+            # rode policy/provider/model faces; catalog
+            # authority already refused them).
+            from .catalog_value import _encoded_variant_refused
+            if _encoded_variant_refused(label):
                 return None
             stem = label.split(".", 1)[0]
             if " " not in label and "/" not in label \
@@ -181,10 +239,7 @@ def cost_timestamp_or_none(value: Any) -> Optional[float]:
 
 def cost_period_or_none(value: Any) -> Optional[str]:
     """daily/weekly/monthly, case/space normalised."""
-    if type(value) is not str or len(value) > 32:
-        return None
-    period = unicodedata.normalize("NFKC", value.strip()).lower()
-    return period if period in COST_PERIODS else None
+    return _vocab_or_none(value, COST_PERIODS)
 
 
 def cost_provider_or_none(value: Any, provider_enum: Any) -> Any:
@@ -196,21 +251,27 @@ def cost_provider_or_none(value: Any, provider_enum: Any) -> Any:
     price, never free and never a fabricated cloud rate.
     """
     raw = enum_raw_or_none(value)
-    label = cost_label_or_none(raw, MAX_COST_PROVIDER_CHARS)
-    if label is None:
-        return None
-    lowered = label.lower()
     try:
         members = list(provider_enum)
     except Exception:
         return None
     if len(members) > 1000:
         return None
-    for member in members:
-        raw_member = enum_raw_or_none(member)
-        if type(raw_member) is str and raw_member == lowered:
-            return member
-    return lowered
+    # Wrapped/leet stock spelling of a known provider reads
+    # the true provider (cost-check-k: [openai] refused,
+    # 0penai rode as a second unknown provider).
+    names = tuple(
+        enum_raw_or_none(m) for m in members
+        if type(enum_raw_or_none(m)) is str)
+    known = _vocab_or_none(raw, names) if names else None
+    if known is not None:
+        for member in members:
+            if enum_raw_or_none(member) == known:
+                return member
+    label = cost_label_or_none(raw, MAX_COST_PROVIDER_CHARS)
+    if label is None:
+        return None
+    return label.lower()
 
 
 def cost_provider_label(value: Any) -> str:
@@ -365,11 +426,8 @@ def cost_threshold_or_none(value: Any) -> Optional[float]:
 
 def cost_optimizer_period_or_none(value: Any) -> Optional[str]:
     """Optimizer budget period word (enum value or plain str)."""
-    raw = enum_raw_or_none(value)
-    if type(raw) is not str or len(raw) > 32:
-        return None
-    period = unicodedata.normalize("NFKC", raw.strip()).lower()
-    return period if period in COST_OPTIMIZER_PERIODS else None
+    return _vocab_or_none(
+        enum_raw_or_none(value), COST_OPTIMIZER_PERIODS)
 
 
 def _clean_cost_metadata(value: Any) -> Any:
@@ -384,6 +442,7 @@ def _clean_cost_metadata(value: Any) -> Any:
     from .grant_value import _split_secret
     from .path_value import filler_or_noncharacter
     from .principal_names import shadow_fold_text
+    from .retention_value import shadow_word
 
     if type(value) is int and abs(value) > 9007199254740991:
         # Beyond JS safe integer the sidecar reads back a
@@ -395,7 +454,10 @@ def _clean_cost_metadata(value: Any) -> Any:
         for key, item in value.items():
             if type(key) is not str:
                 continue
-            folded = shadow_fold_text(key)
+            # Leet/wrapped shadow keys are one key beside
+            # the bare key (cost-check-k: 4uthor/[author]
+            # beside author presented a second author).
+            folded = shadow_word(key) or shadow_fold_text(key)
             if folded in seen or _sensitive_key(key):
                 continue
             cleaned = _clean_cost_metadata(item)
@@ -408,8 +470,9 @@ def _clean_cost_metadata(value: Any) -> Any:
         return [cleaned for item in value
                 if (cleaned := _clean_cost_metadata(item))
                 is not _DROP]
-    if type(value) is str and (
+    if type(value) is str and not _bare_email(value) and (
             _split_secret(value) or _unsafe_text(value)
+            or _labelled_bad(value)
             or filler_or_noncharacter(value)):
         return _DROP
     return value
@@ -430,6 +493,7 @@ def _prefilter_cost_metadata(value: Any, depth: int = 0) -> Any:
     if type(value) is dict:
         from .auth_value import _sensitive_key
         from .principal_names import shadow_fold_text
+        from .retention_value import shadow_word
 
         out: dict = {}
         seen = set()
@@ -438,7 +502,7 @@ def _prefilter_cost_metadata(value: Any, depth: int = 0) -> Any:
                 break
             if type(key) is not str or _sensitive_key(key):
                 continue
-            folded = shadow_fold_text(key)
+            folded = shadow_word(key) or shadow_fold_text(key)
             if folded in seen:
                 continue
             seen.add(folded)
@@ -514,10 +578,9 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
             and shadow_fold_text(k) in ("tier", "bots")
             for k in value):
         return None
-    tier = value.get("tier")
+    tier = _vocab_or_none(value.get("tier"), COST_ANOMALY_TIERS)
     bots = value.get("bots")
-    if type(tier) is not str or tier not in COST_ANOMALY_TIERS \
-            or type(bots) is not list:
+    if tier is None or type(bots) is not list:
         return None
     # Garbage rows must not hide a real anomaly behind the
     # raw cap (cost-check-j): bounded scan, collect judged.
@@ -534,10 +597,9 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
         index = cost_count_or_none(item.get("index"), cap=10_000_000)
         if index is None or index in cleaned:
             continue
-        bot_tier = item.get("tier")
-        if type(bot_tier) is not str \
-                or bot_tier not in COST_ANOMALY_BOT_TIERS:
-            bot_tier = "insufficient_data"
+        bot_tier = _vocab_or_none(
+            item.get("tier"), COST_ANOMALY_BOT_TIERS) \
+            or "insufficient_data"
         entry: dict = {"tier": bot_tier}
         median = cost_money_or_none(item.get("median_daily_cost"))
         mean = cost_money_or_none(item.get("mean_daily_cost"))
@@ -546,8 +608,9 @@ def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
             entry["mean_daily_cost"] = mean
         elif bot_tier == "anomaly":
             entry["tier"] = "insufficient_data"
-        basis = item.get("judgement_basis")
-        if type(basis) is str and basis in COST_ANOMALY_BASES:
+        basis = _vocab_or_none(
+            item.get("judgement_basis"), COST_ANOMALY_BASES)
+        if basis is not None:
             entry["judgement_basis"] = basis
         cleaned[index] = entry
     if len(cleaned) > 10000:
@@ -584,7 +647,9 @@ def _cost_text_or_none(value: Any, cap: int) -> Optional[str]:
     if type(value) is not str or type(cap) is not int \
             or not 1 <= cap <= 100000 or len(value) > cap:
         return None
-    if _unsafe_text(value.replace("\n", "").replace("\t", "")):
+    if not _bare_email(value) and (
+            _unsafe_text(value.replace("\n", "").replace("\t", ""))
+            or _labelled_bad(value)):
         return None
     if any(unicodedata.category(ch) == "Me"
            or ord(ch) == 0x034F
@@ -604,9 +669,10 @@ def cost_record_view_or_none(record: Any) -> Optional[dict]:
     from .usage_value import (
         MAX_USAGE_ID_CHARS, MAX_USAGE_MODEL_CHARS)
 
-    category = enum_raw_or_none(getattr(record, "category", None))
-    if type(category) is not str \
-            or category not in COST_TRACKER_CATEGORIES:
+    category = _vocab_or_none(
+        enum_raw_or_none(getattr(record, "category", None)),
+        COST_TRACKER_CATEGORIES)
+    if category is None:
         return None
     amount = cost_tracker_amount_or_none(
         getattr(record, "amount", None))
@@ -657,15 +723,15 @@ def cost_suggestion_view_or_none(item: Any) -> Optional[dict]:
         MAX_COST_DESCRIPTION_CHARS)
     savings = cost_tracker_amount_or_none(
         getattr(item, "estimated_savings", None))
-    category = enum_raw_or_none(getattr(item, "category", None))
-    priority = getattr(item, "priority", None)
+    category = _vocab_or_none(
+        enum_raw_or_none(getattr(item, "category", None)),
+        COST_TRACKER_CATEGORIES)
+    priority = _vocab_or_none(
+        getattr(item, "priority", None), COST_PRIORITIES)
     actions = getattr(item, "action_items", None)
     if (title is None or description is None
             or savings is None
-            or type(category) is not str
-            or category not in COST_TRACKER_CATEGORIES
-            or type(priority) is not str
-            or priority not in COST_PRIORITIES
+            or category is None or priority is None
             or type(actions) not in (list, tuple)
             or len(actions) > MAX_COST_ACTION_ITEMS):
         return None
@@ -690,14 +756,14 @@ def cost_forecast_view_or_none(item: Any) -> Optional[dict]:
         getattr(item, "projected_cost", None))
     historical = cost_tracker_amount_or_none(
         getattr(item, "historical_avg", None))
-    trend = getattr(item, "trend", None)
+    trend = _vocab_or_none(
+        getattr(item, "trend", None), COST_TRENDS)
     confidence = cost_threshold_or_none(
         getattr(item, "confidence", None))
     basis = cost_count_or_none(
         getattr(item, "basis_points", None))
     if (period is None or projected is None
-            or historical is None or type(trend) is not str
-            or trend not in COST_TRENDS
+            or historical is None or trend is None
             or confidence is None or basis is None):
         return None
     return {
@@ -723,16 +789,17 @@ def cost_budget_view_or_none(budget: Any) -> Optional[dict]:
         getattr(budget, "current_spend", None))
     period = cost_period_or_none(
         enum_raw_or_none(getattr(budget, "period", None)))
-    category = enum_raw_or_none(getattr(budget, "category", None))
+    category_raw = enum_raw_or_none(
+        getattr(budget, "category", None))
+    category = None if category_raw is None else _vocab_or_none(
+        category_raw, COST_TRACKER_CATEGORIES)
     space = cost_label_or_none(
         getattr(budget, "space_id", None),
         MAX_COST_SPACE_CHARS, required=False)
     fired_raw = getattr(budget, "alerts_fired", None)
     if (name is None or limit is None or spend is None
             or period is None or space is None
-            or (category is not None
-                and (type(category) is not str
-                     or category not in COST_TRACKER_CATEGORIES))
+            or (category_raw is not None and category is None)
             or type(fired_raw) not in (set, list, tuple)
             or len(fired_raw) > 1000):
         return None
