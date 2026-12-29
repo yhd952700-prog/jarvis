@@ -189,9 +189,26 @@ def _colon_shadow(text: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    # Bare email is an identity, not a credential (h;
+    # principal-check-o keep list, profile/vault parity).
+    # Text faces judge labelled PII separately.
+    if re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
+                    r"\.[A-Za-z]{2,}", text.strip()):
+        return False
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text):
         return True
+    # Variant-separator synonym secret (h): magic\u2022link /
+    # invite\u2044code <value> rode detail/payload while the
+    # spaced spelling already refused.
+    if any(ch in text for ch in
+           "\u2022\u2044\u29f5\u2982\u2e31\u0589\u0964\u2237"):
+        for fold in (" ", "_", "-"):
+            variant = re.sub(
+                "[\u2022\u2044\u29f5\u2982\u2e31\u0589"
+                "\u0964\u2237]+", fold, text)
+            if secret_shaped_text(variant):
+                return True
     # Encoded secret is the same secret (avatar-check-g):
     # percent/entity/escape spellings rode detail/id/payload
     # while profile-check-f already refused them; decoding
@@ -341,14 +358,22 @@ def _mascot_text_or_none(
     # entities to grant; AT&T / 100% / star / llama3:8b and
     # dotted event types (session.open) keep.  Only the
     # reserved-namespace / Windows-alias half is identity-only.
+    from src.common.catalog_value import _encoded_variant_refused
     from src.common.grant_value import _named_entity_shadow
-    from src.common.principal_names import identity_shape_refused
+    from src.common.principal_names import (
+        identity_shape_refused, overlay_mark_refused)
+    # Variant/overlay/wrapped identity (h): alice\u2022bob /
+    # alice\u2044bob / a\u0336lice / \u00abalice\u00bb / alice\u2022
+    # posed beside the bare identity on id/event/collaborator/
+    # seen faces while catalog/principal faces refused them.
     if identity_shape_refused(text) \
             or _named_entity_shadow(text) \
+            or _encoded_variant_refused(text) \
+            or overlay_mark_refused(text) \
             or any(ch in text for ch in ";|<>?#,") \
             or ".." in text \
-            or text[0] in ".-([{" \
-            or text[-1] in ")]}":
+            or text[0] in ".-([{\u00ab\u2039\u300c\u300e\u3008\u300a\u3010" \
+            or text[-1] in ")]}" + "\u00bb\u203a\u300d\u300f\u3009\u300b\u3011\u2022\u3002":
         return None
     if identity:
         from src.common.path_value import _windows_alias_stem
@@ -423,7 +448,9 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
     if type(value) is not str or judged_cap is None:
         return ""
     window = value[:judged_cap + 1024]
-    if _shadow_glyph(window) or _secret_shaped(window) \
+    from src.common.redaction import pii_violations
+    if pii_violations(window) \
+            or _shadow_glyph(window) or _secret_shaped(window) \
             or _has_control(
             window.replace("\n", "").replace("\t", "")):
         return ""
@@ -442,7 +469,9 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
 _CHEAP_INVALID_ID = re.compile(
     r"[;|<>?#,/\\\x00-\x1f\x7f-\x9f"
     r"\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5"
-    r"\ue000-\uf8ff\ufe00-\ufe0f]"
+    r"\ue000-\uf8ff\ufe00-\ufe0f"
+    r"\u2022\u2044\u29f5\u2982\u2e31\u0589\u0964\u2237"
+    r"\u00ab\u00bb\u0332-\u0338\u033f]"
     r"|%[0-9a-fA-F]{2}|\.\."
     r"|&(?:[A-Za-z][A-Za-z0-9]+;|amp|copy|sol|lowbar|hyphen"
     r"|colon|period|comma|lt|gt|quot|apos|nbsp|reg|trade"
@@ -522,6 +551,9 @@ def _json_value_or_none(value: Any, depth: int,
                     value.replace("\n", "").replace("\t", ""))
                 or _secret_shaped(value)):
             return None
+        from src.common.redaction import pii_violations
+        if pii_violations(value):
+            return None
         return value
     if depth >= _MAX_PAYLOAD_DEPTH:
         return None
@@ -551,6 +583,14 @@ def _plain_mapping(value: Any) -> bool:
 def _secret_key(key: str, value: Any) -> bool:
     from src.common.log_value import _secret_key as judge
     if judge(key, value):
+        return True
+    # Synonym/leet sensitive keys (h): magic_link/invite_code/
+    # p@ssword/passw0rd/s3cret/api-k3y rode the journal payload
+    # while memory/context faces dropped them; judgement
+    # delegates to the privacy plaintext-field authority
+    # (author/token_count/country_code keep).
+    from src.common.privacy_value import _is_plaintext_field
+    if _is_plaintext_field(key):
         return True
     # Shadow secret key names (``pass word``, ``api key``) carried
     # plaintext past the segment judge (mascot-check-d);
@@ -584,16 +624,20 @@ def _payload_mapping_or_none(value: Any, depth: int,
         return None
     result: dict[str, Any] = {}
     seen_keys: set[str] = set()
+    from src.common.retention_value import shadow_word
     for key, item in value.items():
         judged_key = mascot_id_or_none(key, cap=100)
-        if judged_key is None or judged_key.casefold() in seen_keys:
+        # Leet shadow duplicate (h): 4uthor beside author is
+        # one key, never a second identity in the payload.
+        folded_key = shadow_word(judged_key) if judged_key else ""
+        if judged_key is not None and _secret_key(judged_key, item):
+            continue  # dropped secret keys never collide (h)
+        if judged_key is None or folded_key in seen_keys:
             # Duplicate normalized/case-shadow keys ("a " / "a",
             # "Alice" / "ALICE") never silently overwrite the
             # producer's first value (e).
             return None
-        seen_keys.add(judged_key.casefold())
-        if _secret_key(judged_key, item):
-            continue  # secret material never rides journal/snapshot
+        seen_keys.add(folded_key)
         judged = _json_value_or_none(item, depth, budget)
         if judged is None and item is not None:
             return None
@@ -643,7 +687,19 @@ def detail_or_empty(value: Any) -> dict:
                     "NFKC", key).strip().casefold() \
                 not in known_keys:
             continue
+        # Shadow known key (h): [prompt]/prompt\u3002/pr0mpt
+        # read empty/unknown beside the stored prompt; the
+        # shadow word delegates to retention, exact key wins.
+        from src.common.retention_value import shadow_word
+        shadow_known = shadow_word(key) \
+            if type(key) is str else ""
+        if shadow_known in known_keys \
+                and key.casefold() != shadow_known \
+                and shadow_known in value:
+            continue
         judged_key = mascot_id_or_none(key, cap=100)
+        if judged_key is None and shadow_known in known_keys:
+            judged_key = shadow_known
         if (judged_key is None
                 or judged_key.casefold() in seen_keys
                 or _secret_key(judged_key, item)):
@@ -654,6 +710,8 @@ def detail_or_empty(value: Any) -> dict:
         # display keys, unknown keys keep their spelling.
         if judged_key.casefold() in known_keys:
             judged_key = judged_key.casefold()
+        elif shadow_known in known_keys:
+            judged_key = shadow_known
         if judged_key in ("prompt", "waiting_for", "reason", "waiting_on"):
             result[judged_key] = detail_text(item)
         elif judged_key in ("employee_id", "task_id", "run_id",
@@ -758,12 +816,17 @@ def persist_path_or_none(value: Any) -> str | None:
         # Entity segment (g): alice&ampbob.db is a second
         # spelling of the db file beside the bare name;
         # shape delegates to principal, entities to grant.
+        from src.common.catalog_value import (
+            _encoded_variant_refused)
         from src.common.grant_value import _named_entity_shadow
         from src.common.principal_names import (
-            identity_shape_refused)
+            identity_shape_refused, overlay_mark_refused)
         if (unicodedata.normalize("NFKC", segment) != segment
                 or _shadow_glyph(segment)
                 or _encoded_shadow(segment)
+                or _encoded_variant_refused(segment)
+                or overlay_mark_refused(segment)
+                or segment[0] in "([{\u00ab"
                 or identity_shape_refused(segment)
                 or _named_entity_shadow(segment)
                 or any(ch in _FILLERS for ch in segment)
@@ -815,7 +878,8 @@ def meta_seq_or_none(value: Any) -> int | None:
     huge-digit garbage never reaches int() conversion limits."""
     if type(value) is not str or len(value) > 64:
         return None
-    text = value.strip()
+    # Fullwidth digits read the true seq (h; restore parity).
+    text = unicodedata.normalize("NFKC", value.strip())
     if (not text or len(text) > 19
             or (len(text) > 1 and text.startswith("0"))
             or any(ch not in "0123456789" for ch in text)):
