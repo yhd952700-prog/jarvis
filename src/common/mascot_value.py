@@ -299,7 +299,7 @@ def _secret_shaped(text: str) -> bool:
 
 
 
-def _labelled_bad_text(text: str) -> bool:
+def _labelled_bad_text_direct(text: str) -> bool:
     """Labelled PII / synonym-secret / leet-sensitive text (i):
     ``身份证号-<number>`` / ``magic_link-<value>`` / ``信用分 750``
     / ``passw0rd`` rode id/event/detail/payload/persist beside
@@ -347,6 +347,38 @@ def _labelled_bad_text(text: str) -> bool:
                 or len(rest) >= 12):
             return True
     return False
+
+
+def _labelled_bad_text(text: str) -> bool:
+    """Labelled text by direct or folded spelling (report-l).
+
+    Dot/slash pin-is (``my.pin.is.1234``) and space-leet
+    labels (``magic_1ink <value>`` / ``credit sc0re 750``)
+    rode report text/title/cell beside the spaced spellings
+    already refused.  Separator-folded and label-token
+    leet-folded copies judge by the direct authority; the
+    value token keeps its digits, prose (``version 1.2.3`` /
+    ``docs/guide`` / ``token count 5``) keeps.
+    """
+    if _labelled_bad_text_direct(text):
+        return True
+    separated = re.sub(
+        r"(?<=[A-Za-z])[/.]+(?=[A-Za-z0-9])", " ", text)
+    copies = {separated}
+    for base in (text, separated):
+        for one in ("l", "i"):
+            table = str.maketrans(
+                {"0": "o", "1": one, "3": "e", "4": "a",
+                 "5": "s", "7": "t"})
+            copies.add(" ".join(
+                token.translate(table)
+                if any(ch.isalpha() for ch in token)
+                and any(ch.isdigit() for ch in token)
+                else token
+                for token in base.split(" ")))
+    return any(copy != text
+               and _labelled_bad_text_direct(copy)
+               for copy in copies)
 
 
 def _leet_reserved(text: str) -> bool:

@@ -74,12 +74,17 @@ def _secret(text: str) -> bool:
     if secret_shaped(text) or _split_secret(text):
         return True
     compact = re.sub(r"[^A-Za-z0-9_-]", "", text)
-    variants = (compact, compact.replace("_", "-"),
-                compact.replace("-", "_"),
-                re.sub(r"[^A-Za-z0-9]+", "_", text),
-                re.sub(r"[^A-Za-z0-9]+", "-", text),
-                re.sub(r"[^A-Za-z0-9-]", "", text),
-                re.sub(r"[^A-Za-z0-9_]", "", text))
+    # report-check-l: joining spaced prose with _/- minted a
+    # field name (token count 5 -> token_count_5) that the
+    # session authority now reads secret; spaced text judges
+    # by the compact spelling only, prose keeps.
+    variants = (compact,) if " " in text else (
+        compact, compact.replace("_", "-"),
+        compact.replace("-", "_"),
+        re.sub(r"[^A-Za-z0-9]+", "_", text),
+        re.sub(r"[^A-Za-z0-9]+", "-", text),
+        re.sub(r"[^A-Za-z0-9-]", "", text),
+        re.sub(r"[^A-Za-z0-9_]", "", text))
     return any(variant != text and _split_secret(variant)
                for variant in variants)
 
@@ -139,7 +144,14 @@ def _identity_text(value: Any, *, strict_colon: bool = False) -> str:
     # human\u5bc6alice, nu11, alice\u2022bob) rode beside the bare
     # identity while grant already refused them; shape
     # judgement delegates to that authority.
-    if _grant_shape_refused(text) \
+    # report-check-l: space synonym-namespace identity
+    # (teacher account:alice) rode beside the bare identity
+    # while the joined spelling already refused; each
+    # whitespace token judges by the grant authority.
+    if any(any(ch.isalnum() for ch in token)
+           and _grant_shape_refused(token)
+           for token in text.split()) \
+            or _grant_shape_refused(text) \
             or reserved_principal_identity(text) \
             or _windows_alias_stem(text) \
             or text.endswith(".") or _encoded_shadow(text) \
@@ -624,17 +636,76 @@ def judged_report_method(value: Any, methods: Any) -> Optional[str]:
     return failure_method_or_none(value, methods)
 
 
+def _report_params_clean(value: Any, depth: int = 0) -> Any:
+    """Drop sensitive/shadow keys and labelled values.
+
+    report-check-l: bank_account/pin_code/magic_link/
+    credit_score keys (nested ssh_key too), synonym-
+    namespace and leet shadow keys beside the bare key,
+    and labelled values rode report IPC params beside the
+    clean facts while cron/schedule params already dropped
+    them.  Judgement delegates to the privacy plaintext-
+    field, mascot namespace/labelled and retention shadow
+    authorities; first spelling wins, author/token_count/
+    country_code/bare email keep.
+    """
+    if depth > 8:
+        return None
+    if type(value) is dict:
+        from src.common.mascot_value import (
+            _labelled_bad_text, _synonym_namespace_refused)
+        from src.common.privacy_value import (
+            _is_plaintext_field)
+        from src.common.retention_value import shadow_word
+        result = {}
+        seen: set = set()
+        for key, item in value.items():
+            if type(key) is not str \
+                    or _is_plaintext_field(key) \
+                    or _synonym_namespace_refused(key):
+                continue
+            folded = shadow_word(key)
+            if folded in seen:
+                continue
+            cleaned = _report_params_clean(item, depth + 1)
+            if cleaned is None and item is not None:
+                continue
+            if type(cleaned) is str \
+                    and _labelled_bad_text(cleaned):
+                continue
+            seen.add(folded)
+            result[key] = cleaned
+        return result
+    if type(value) is list:
+        result = []
+        for item in value:
+            cleaned = _report_params_clean(item, depth + 1)
+            if cleaned is None and item is not None:
+                continue
+            result.append(cleaned)
+        return result
+    return value
+
+
 def judged_report_params(value: Any) -> Optional[dict]:
     """Real mapping params, secret-named keys dropped; else None."""
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    judged = failure_params_or_none(value)
+    if judged is None:
+        return None
+    return _report_params_clean(judged)
 
 
 def report_error_parts(error: Any, fallback: str) -> dict:
     from src.common.failure_value import failure_error_parts
+    from src.common.mascot_value import _labelled_bad_text
     parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
+    # report-check-l: labelled message/params rode the
+    # error face beside the judged report text/params.
+    if parts["message"] == "model failure core refused" \
+            or _labelled_bad_text(parts["message"]):
         parts["message"] = fallback
+    parts["params"] = judged_report_params(parts["params"]) or {}
     return parts
 
 
