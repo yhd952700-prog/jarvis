@@ -19145,4 +19145,8 @@ body.no-emp .jc-leftguide{padding:var(--sp-3,12px) var(--sp-4,16px)}
 body.no-emp .jc-leftguide h3,body.no-emp .jc-leftguide p{display:none}
 @media (prefers-reduced-motion:reduce){body.no-emp .jc-leftguide{transition:none}}
 </style>
+<style>/*beauty6-b307 jc-noemphint: no employees yet, search-clear hint is misleading, hide it only in no-emp state, shape unchanged, no new manager*/
+body.no-emp .roster-empty-note::after{display:none!important}
+@media (prefers-reduced-motion:reduce){body.no-emp .roster-empty-note{transition:none}}
+</style>
 </body></html>
