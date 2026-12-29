@@ -782,3 +782,44 @@ def judged_recall_tags(value: Any) -> Optional[set]:
         if len(folded) > 1000:
             return None
     return folded
+
+
+
+def judged_observation(text: Any, evidence: Any,
+                       confidence: Any) -> Optional[dict]:
+    """Evidence-backed belief (Hindsight audit 20261229, MIT design).
+
+    Hindsight consolidates raw memories into observations only as
+    evidence-backed beliefs. Jarvis had no such authority: a single
+    anecdote could be injected as a standing belief. An observation
+    now needs at least two distinct evidence ids, exact text and an
+    exact confidence in [0, 1]; garbage reads None, never a belief.
+    Memory is still never a command (instinct_value policy=False)."""
+    clean = judged_text_or_none(text, cap=2000)
+    if clean is None or type(evidence) not in (list, tuple):
+        return None
+    if type(confidence) not in (int, float) \
+            or isinstance(confidence, bool):
+        return None
+    conf = float(confidence)
+    if not math.isfinite(conf) or not 0.0 <= conf <= 1.0:
+        return None
+    ids = []
+    for item in islice(evidence, 100):
+        ident = judged_id(item)
+        if ident is None:
+            return None
+        if ident not in ids:
+            ids.append(ident)
+    if len(ids) < 2:
+        return None
+    return {"text": clean, "evidence": ids, "confidence": conf}
+
+
+def observation_may_inject(value: Any) -> bool:
+    """Re-judge before injection; a stored dict is never trusted."""
+    if type(value) is not dict:
+        return False
+    return judged_observation(value.get("text"),
+                              value.get("evidence"),
+                              value.get("confidence")) is not None
