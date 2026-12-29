@@ -88,8 +88,16 @@ def _is_invisible_identity(char: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    from src.common.compliance_value import _contains_secret_joined
     from src.common.protocol_value import decoded_identity_text
     from src.common.redaction import contains_secret
+    # Leet/synonym/QP secret (workflow-check-h): "p@ssword <v>" /
+    # "magic_link <v>" / "token\u2236 <v>" / "=73k-..." /
+    # "sk_-..." rode description/error/payload values while
+    # compliance/session faces already refused them; judgement
+    # delegates the joined-secret authority, no local copy.
+    if _contains_secret_joined(text):
+        return True
     if contains_secret(text):
         return True
     # Encoded / unicode-hyphen secret (workflow-check-g):
@@ -120,6 +128,43 @@ def _entity_shadow(text: str) -> bool:
 def _filler(text: str) -> bool:
     from src.common.path_value import filler_or_noncharacter
     return filler_or_noncharacter(text)
+
+
+_VARIANT_PUNCT = {
+    "\u3002": ".", "\uff0e": ".", "\u2024": ".", "\u00b7": ".",
+    "\u2022": ".", "\u2219": ".", "\u22c5": ".",
+    "\u2044": "/", "\uff0f": "/", "\u29f8": "/", "\u2571": "/",
+    "\u2236": ":", "\uff1a": ":", "\u02f8": ":", "\ua789": ":",
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-",
+    "\u2014": "-", "\u2015": "-", "\u2212": "-", "\uff0d": "-",
+    "\uff3c": "\\", "\u29f5": "\\",
+}
+_LEET = {"0": "o", "1": "l", "3": "e", "4": "a", "5": "s",
+         "7": "t", "@": "a", "$": "s"}
+
+
+def _qp_decode(text: str) -> str:
+    """QP ``=XX`` decoding (workflow-check-h).
+
+    The protocol authority covers entity/percent/escape; QP
+    is the one encoding it does not cover (same contract as
+    catalog ``decoded_squashed_key``), so ``compl=65ted`` /
+    ``f=61lse`` / ``=73k-...`` read their true spelling.
+    Judgement only, bounded like the catalog helper.
+    """
+    if "=" not in text or len(text) > 4096:
+        return text
+    return re.sub(
+        r"=([0-9a-fA-F]{2})",
+        lambda m: chr(int(m.group(1), 16)), text)
+
+
+def _variant_fold(text: str) -> str:
+    return "".join(_VARIANT_PUNCT.get(char, char) for char in text)
+
+
+def _leet_fold(text: str) -> str:
+    return "".join(_LEET.get(char, char) for char in text)
 
 
 def _has_visible_base(text: str) -> bool:
@@ -339,6 +384,12 @@ def _payload_string_or_none(value: str) -> Optional[str]:
             return None
     if _filler(text):
         return None
+    # Secret-shaped payload values (workflow-check-h): inputs /
+    # variables / definition node labels stored the secret
+    # verbatim and echoed it on read, while graph variables
+    # already cleaned it; one judgement for every payload.
+    if _secret_shaped(text):
+        return None
     return text
 
 
@@ -408,12 +459,15 @@ def workflow_payload_or_none(
                 # for the same field (workflow-check-g;
                 # decoding delegates to protocol, folding to
                 # principal shadow fold).
-                from src.common.principal_names import \
-                    shadow_fold_text
-                from src.common.protocol_value import \
-                    decoded_identity_text
-                fold = " ".join(shadow_fold_text(
-                    decoded_identity_text(canonical)).split())
+                from src.common.catalog_value import \
+                    decoded_squashed_key
+                # QP/variant shadow duplicate key (workflow-
+                # check-h): "enabl=65d" / "enabled\u3002" beside
+                # the exact key was a second identity the
+                # entity/percent fold never saw; key identity
+                # delegates to the catalog authority.  Pure
+                # punctuation keys keep their exact identity.
+                fold = decoded_squashed_key(canonical) or canonical
                 if fold in seen_folds:
                     return False, None
                 seen_folds.add(fold)
@@ -501,9 +555,14 @@ def trigger_rows_or_none(
         trigger = workflow_payload_or_none(raw_trigger)
         if trigger is None:
             return None
-        kind = trigger.get("type", "manual")
-        if type(kind) is not str or kind not in TRIGGER_TYPES:
+        # Shadow trigger type (workflow-check-h): an encoded
+        # "interv&#97;l" refused the whole definition while a
+        # shadow node type / stored trigger type already read
+        # its true word; one vocabulary judgement.
+        kind = _shadow_word(trigger.get("type", "manual"))
+        if kind not in TRIGGER_TYPES:
             return None
+        trigger["type"] = kind
         if kind == "manual":
             continue
         next_due: Optional[float] = None
@@ -519,7 +578,8 @@ def trigger_rows_or_none(
             at = trigger.get("at")
             if type(at) is not str:
                 return None
-            at = at.strip()
+            at = _variant_fold(unicodedata.normalize(
+                "NFKC", at.strip()))
             match = _TIME_PATTERN.fullmatch(at)
             if match is None:
                 return None
@@ -559,11 +619,18 @@ def _shadow_word(value: Any) -> str:
         return ""
     from src.common.principal_names import shadow_fold_text
     from src.common.protocol_value import decoded_identity_text
-    text = shadow_fold_text(decoded_identity_text(value))
+    # QP/variant/wrapped/leet spelling (workflow-check-h):
+    # "compl=65ted" / "completed\u3002" / "[completed]" /
+    # "c0mpleted" read unknown/running while the bare word
+    # read completed; judgement spelling only.
+    text = _variant_fold(_qp_decode(decoded_identity_text(value)))
+    text = shadow_fold_text(text)
     text = "".join(
         " " if unicodedata.category(char) == "Zs" else char
         for char in text if not _is_invisible_identity(char))
-    return " ".join(text.split()).casefold()
+    text = " ".join(text.split()).casefold()
+    text = text.strip("[](){}<>\u00ab\u00bb\"\'`.,;:!?")
+    return _leet_fold(text)
 
 
 def workflow_shadow_word(value: Any) -> str:
@@ -779,6 +846,14 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
             node["id"] = ""
         judged_type = _shadow_word(node.get("type"))
         node["type"] = judged_type if judged_type in NODE_TYPES else ""
+        # Leet/synonym secret node text (workflow-check-h):
+        # export cleaning masked the plain secret but
+        # "p@ssword <v>" name / "reset_code <v>" label rode
+        # the presentation verbatim.
+        for text_key in ("label", "name", "description", "title"):
+            if text_key in node:
+                node[text_key] = workflow_text_or_none(
+                    node.get(text_key)) or ""
         if judged_id and node["type"]:
             if len(valid_nodes) < WORKFLOW_NODES_MAX:
                 valid_nodes.append(node)
@@ -798,6 +873,10 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
             continue
         edge["from"] = source
         edge["to"] = target
+        for text_key in ("label", "name", "condition"):
+            if text_key in edge:
+                edge[text_key] = workflow_text_or_none(
+                    edge.get(text_key)) or ""
         marker = json.dumps(
             edge, ensure_ascii=False, sort_keys=True, default=str)
         if marker in seen_edges:
@@ -812,6 +891,15 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
         judged_type = _shadow_word(trigger.get("type"))
         trigger["type"] = judged_type \
             if judged_type in TRIGGER_TYPES else ""
+        for text_key in ("label", "name", "description", "event"):
+            if text_key in trigger:
+                trigger[text_key] = workflow_text_or_none(
+                    trigger.get(text_key)) or ""
+        if "config" in trigger:
+            judged_config = workflow_payload_or_none(
+                trigger.get("config"))
+            trigger["config"] = judged_config \
+                if judged_config is not None else {}
         marker = json.dumps(
             trigger, ensure_ascii=False, sort_keys=True, default=str)
         if marker in seen_triggers:
@@ -828,6 +916,10 @@ def workflow_graph_out(definition: Any) -> Dict[str, Any]:
     raw_variables = graph.get("variables")
     variables = clean_export_value(raw_variables) \
         if type(raw_variables) is dict else {}
+    if type(variables) is dict:
+        judged_variables = workflow_payload_or_none(variables)
+        variables = judged_variables \
+            if judged_variables is not None else {}
     node_types = sorted({
         judged for node in nodes
         if (judged := _judged_label(node.get("type")))
@@ -915,8 +1007,8 @@ def workflow_core_definition_or_none(outcome: Any) -> Optional[Dict[str, Any]]:
             in judged_rows}
         rebuilt = []
         for index, trigger in enumerate(triggers):
-            kind = trigger.get("type", "manual")
-            if type(kind) is not str or kind not in TRIGGER_TYPES:
+            kind = _shadow_word(trigger.get("type", "manual"))
+            if kind not in TRIGGER_TYPES:
                 return None
             rebuilt.append(judged_by_index.get(index, trigger))
         definition["triggers"] = rebuilt
@@ -957,8 +1049,11 @@ def _canonical_condition_text(value: str) -> str:
     # (workflow-check-g): ``&#102;alse`` never selects a
     # branch as truthy beside bare ``false``.
     from src.common.protocol_value import decoded_identity_text
-    text = unicodedata.normalize(
-        "NFKC", decoded_identity_text(value))
+    # QP/variant spelling (workflow-check-h): "f=61lse" /
+    # "false\u3002" / "[false]" selected a branch as truthy
+    # beside bare "false".
+    text = _variant_fold(_qp_decode(decoded_identity_text(value)))
+    text = unicodedata.normalize("NFKC", text)
     text = "".join(
         " " if unicodedata.category(char) == "Zs" else char
         for char in text
@@ -979,11 +1074,17 @@ def workflow_condition_truthy(value: Any) -> bool:
         if len(value) > 20000:
             return False
         canonical = _canonical_condition_text(value).casefold()
+        canonical = canonical.strip(
+            "[](){}<>\u00ab\u00bb\"\'`.,;:!?")
         if canonical in _FALSE_WORDS:
             return False
         from src.common.principal_names import shadow_fold_text
-        return shadow_fold_text(canonical).strip() \
-            not in _FALSE_WORDS
+        folded = shadow_fold_text(canonical).strip().strip(
+            "[](){}<>\u00ab\u00bb\"\'`.,;:!?")
+        # Leet false word (workflow-check-h): "f@lse" / "fa1se"
+        # / "n0" / "0ff" selected a branch as truthy.
+        return folded not in _FALSE_WORDS \
+            and _leet_fold(folded) not in _FALSE_WORDS
     if kind in (list, tuple, set, frozenset, dict):
         return len(value) > 0
     return False
@@ -1090,7 +1191,10 @@ def workflow_condition_contains(actual: Any, expected: Any) -> bool:
         return workflow_condition_in(expected, actual)
     if type(actual) is str and type(expected) is str \
             and len(actual) <= 20000 and len(expected) <= 20000:
-        return _canonical_condition_text(expected) in \
+        canonical_expected = _canonical_condition_text(expected)
+        # Empty contains (workflow-check-h) matched every
+        # actual and selected the branch unconditionally.
+        return bool(canonical_expected) and canonical_expected in \
             _canonical_condition_text(actual)
     return False
 
@@ -1167,7 +1271,10 @@ def workflow_goal_outcome(
     if type(artifacts) is list:
         from itertools import islice
         from src.common.export_value import clean_export_value
-        for item in islice(artifacts, 10000):
+        # Garbage prefix (workflow-check-h): 10000 null rows
+        # ate the scan slice and hid the true artifact;
+        # bounded wider scan, collect judged to the cap.
+        for item in islice(artifacts, 100000):
             if len(clean_artifacts) >= 20:
                 break
             if type(item) is str:

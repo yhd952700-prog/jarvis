@@ -327,3 +327,55 @@ scheduler-g 4 passed；ruff F,E9 净；premerge 脚本不在稀疏
 身份、填充正文、编码 secret、编码/影子重复 payload 键、
 超安全整数今后拒绝。未验：CI 终态、全量 conftest、常驻
 旧树、真账号/真执行层、Windows 真机。
+
+## 续批 h（2026-12-28）
+
+范围：工作流残留新形状；首批–g 已判定面不重做，探针只
+临时目录先实证全中。判定仍归唯一权威
+`src/common/workflow_value.py`（secret 委托 compliance
+joined-secret、影子键委托 catalog `decoded_squashed_key`，
+不另立副本）。24 家嘲讽常开到变态真狠，本批还账点：
+leet/同义词/QP secret 照骑正文与 payload、QP/变体影子键
+第二身份、QP/变体/leet 词表读幻影、影子触发器类型整份
+拒绝、垃圾前缀藏真 artifact。
+
+真缺陷与修复：
+
+1. **leet/同义词/QP secret 照骑**：`p@ssword <v>` /
+   `s3cret=` / `magic_link <v>` / `token∶ <v>` / `=73k-...` /
+   `sk_-...` 照骑 description/error，且 payload 字符串值
+   （inputs/variables/definition 节点 label）明文 secret
+   照存照回吐，图 variables 却早已清洗。现委托 compliance
+   joined-secret 权威同判正文与 payload 值；图 node/edge/
+   trigger 文本字段与 variables 同判。`password manager` /
+   `token count is 3` / `{"token":"t"}` 保留。
+2. **QP/变体影子重复 payload 键**：`a` 旁 `=61`、
+   `enabled` 旁 `enabl=65d` / `enabled。` 第二身份。现键
+   身份委托 catalog `decoded_squashed_key`；孤编码键与纯
+   标点键保留。
+3. **QP/变体/包裹/leet 词表与条件**：`compl=65ted` /
+   `completed。` / `[completed]` / `c0mpleted` status 读
+   未知/running；`f=61lse` / `f@lse` / `fa1se` / `false。` /
+   `[false]` / `n0` / `0ff` 读真选分支；空 contains 恒真。
+   现 QP 解码+变体标点折叠+包裹剥离+leet 折叠读真词/
+   假值，eq/contains QP/变体拼写同一值，空 contains 假。
+4. **影子触发器类型/daily 时间**：编码 `interv&#97;l`
+   触发器整份定义拒绝，影子 node type/存量 trigger type
+   却早已读真词；全角 `０９：00` daily 拒绝。现类型走
+   同一影子词判定并规范化，daily 时间 NFKC+变体冒号折叠。
+5. **垃圾前缀藏真 artifact**：10000 条 null 吃光扫描切片，
+   真 artifact 消失。现宽扫 100000 收集判定行至帽。
+
+验证：守卫 `tests/test_workflow_check_h_20261228.py` 先红 5
+后绿 5；窄回归 workflow 首批/b/c/d/e/f/g/h+engine+api
+55 passed / 3 红（api 审批三红，基线树同跑同红，
+`--noconftest` AUDIT_DB_PATH 环境基线，非本批引入）；
+ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；
+tests 零删除。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮，本线未删数据）。部署注意：leet/同义词/QP
+secret 正文与 payload 值、QP/变体影子重复键今后拒绝，
+QP/变体/leet status/trigger type 今后读真词。未验：CI
+终态、全量 conftest、常驻旧树、真账号/真执行层、
+Windows 真机。
