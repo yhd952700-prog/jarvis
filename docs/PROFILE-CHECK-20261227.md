@@ -215,3 +215,43 @@ avatar-e/c **21 passed**（`--noconftest` 高载标注，
 实体/编码/注入/边缘 name 与 registry id、编码 secret、
 实体部门今后拒绝，编码字段/shape 读真词。如实未验：
 CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 g（2026-12-28）
+
+范围：档案残留新形状；profile 首批/b/c/d/e/f、context
+a-g、avatar 已判定面不重做，探针只临时目录先实证。
+判定仍归唯一权威 `src/common/profile_value.py`（变体
+委托 catalog、覆盖线/边缘委托 principal、影子词委托
+retention，不另立副本）。24 家嘲讽按 Hughes 令常开到
+变态真狠，本批还账点：变体/覆盖线第二身份、裸邮箱
+被拒、包裹/leet 词表读空。
+
+1. **变体/覆盖线身份照骑**：`alice•bob`/`alice⁄bob`/
+   `alice⧵bob`/`alice⦂bob` 等变体标点与组合覆盖线
+   照作 Bot name、registry id、avatar segment 与裸名
+   并存。现拒绝；alice.bob/mary-ann/café/`llama3:8b`
+   保留。
+2. **裸邮箱身份被拒**：`alice@example.com` 被 secret
+   形状读成凭据拒绝，name/registry/avatar 全读空，与
+   principal-check-o 保留定版矛盾。现裸邮箱保留，
+   标注邮箱仍拒绝。
+3. **包裹/leet 词表读空**：`[blob]`/`bl0b` shape、
+   `[name]`/`n4me` 字段名读未知丢弃显式值。现影子词
+   委托 retention 读真词，垃圾仍未知。
+4. **部门包裹/覆盖线照骑**：`[sales]`/`«sales»`/
+   覆盖线部门照作第二标签。现拒绝；`sales, ops`/
+   `R&D`/财务部保留。
+
+验证：守卫先红 4 后绿 4 passed；窄回归 profile
+sweep/首批/b/c/d/e/f/g **40 passed**，avatar-f/g+
+department/department-b+context-g **24 passed**
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff
+F,E9 净；premerge 脚本不在稀疏树未跑如实；tests
+零删除。
+
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批
+删，须备份+清单+CI 绿轮，本线未删数据）。部署注意：
+变体/覆盖线 name/registry/avatar、包裹/覆盖线部门
+今后拒绝，包裹/leet shape/字段名今后读真词，裸邮箱
+身份保留。如实未验：CI 终态、全量 conftest、常驻旧
+树、Windows 真机、真账号。

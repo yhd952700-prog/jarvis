@@ -153,6 +153,13 @@ def _secret_shaped(text: str) -> bool:
     the same secret.  Judgement delegates to the session
     authority on both spellings, no second pattern copy.
     """
+    # A bare email is an identity, not a credential (g;
+    # principal-check-o keep, context/knowledge/vault same);
+    # labelled email still refuses below.
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
+        return False
     if secret_shaped_text(text):
         return True
     # Encoded secret is the same secret (profile-check-f):
@@ -200,11 +207,18 @@ def _identity_shape_refused(text: str, *, edge: bool = True) -> bool:
     named entities to the grant authority; a bare ``&``
     (AT&T) and internal model punctuation (llama3:8b) keep.
     """
+    from .catalog_value import _encoded_variant_refused
     from .grant_value import _named_entity_shadow
     from .principal_names import (
-        identity_edge_refused, identity_shape_refused)
+        identity_edge_refused, identity_shape_refused,
+        overlay_mark_refused)
+    # Variant punctuation / overlay spellings are a second
+    # identity beside the bare one (g); judgement delegates
+    # to the catalog/principal authorities.
     return identity_shape_refused(text) \
         or _named_entity_shadow(text) \
+        or overlay_mark_refused(text) \
+        or _encoded_variant_refused(text) \
         or any(ch in text for ch in ";|<>?#,") \
         or (edge and identity_edge_refused(text))
 
@@ -282,31 +296,38 @@ def _folded_field(field: str) -> str:
     # Shadow spelling of a known field is that field (e):
     # fullwidth/ZWSP keys silently dropped explicit values.
     # Encoded spelling is that field too (f): %6eame /
-    # n&#97;me read unknown and dropped the value; decoding
-    # delegates to the protocol authority.
-    from .protocol_value import _decoded_fold_key
-    return "".join(_decoded_fold_key(field).split())
+    # n&#97;me read unknown and dropped the value.
+    # Wrapped/leet spelling is that field too (g): [name] /
+    # n4me read unknown; judgement delegates to the
+    # retention shadow-word authority (squashed spelling).
+    from .retention_value import shadow_word
+    return shadow_word(field)
+
+
+def _canonical_key(caps: Any, field: Any) -> Optional[str]:
+    if type(field) is str and len(field) <= 64:
+        if field in caps:
+            return field
+        folded = _folded_field(field)
+        for key in caps:
+            if _folded_field(key) == folded:
+                return key
+    return None
 
 
 def _field_cap(caps: Any, field: Any) -> int:
-    if type(field) is str and len(field) <= 64:
-        if field in caps:
-            return caps[field]
-        folded = _folded_field(field)
-        if folded in caps:
-            return caps[folded]
+    key = _canonical_key(caps, field)
+    if key is not None:
+        return caps[key]
     # Neutral: a secret/evil field name never echoes (c).
     raise KeyError("unknown profile field")
 
 
 def _field_name(caps: Any, field: Any) -> str:
     """Canonical field name for a judged field (e)."""
-    if type(field) is str and len(field) <= 64:
-        if field in caps:
-            return field
-        folded = _folded_field(field)
-        if folded in caps:
-            return folded
+    key = _canonical_key(caps, field)
+    if key is not None:
+        return key
     raise KeyError("unknown profile field")
 
 
@@ -414,9 +435,15 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
         # the bare one (f); ordinary label punctuation
         # (sales, ops / R&D) keeps, so no injection/edge face.
         from .grant_value import _named_entity_shadow
-        from .principal_names import identity_shape_refused
+        from .principal_names import (
+            identity_edge_refused, identity_shape_refused,
+            overlay_mark_refused)
+        # Wrapped/overlay department is a second label beside
+        # the bare one (g); internal punctuation keeps.
         if _named_entity_shadow(judged) \
-                or identity_shape_refused(judged):
+                or identity_shape_refused(judged) \
+                or identity_edge_refused(judged) \
+                or overlay_mark_refused(judged):
             return None
         from .space_value import department_or_none
         canonical = department_or_none(judged)
@@ -534,8 +561,14 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
     demarked = "".join(
         ch for ch in unicodedata.normalize("NFKD", segment)
         if not unicodedata.category(ch).startswith("M")).casefold()
+    # Bare-email Bot id is its stable path too (g); the
+    # alias face refuses @, identity faces above keep it.
+    bare_email = re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        segment) is not None
     if len(segment) > 128 or segment in (".", "..") \
-            or alias_component_or_none(segment) is None \
+            or (not bare_email
+                and alias_component_or_none(segment) is None) \
             or _secret_shaped(segment) \
             or not _has_visible(segment) \
             or not any(unicodedata.category(ch)[0] in "LN"
