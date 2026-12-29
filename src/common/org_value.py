@@ -87,14 +87,29 @@ def org_epoch(value: Any) -> float:
     return result + 0.0
 
 
+def _bare_email(text: str) -> bool:
+    from .approval_value import _bare_email as judge
+    return judge(text)
+
+
 def _enum_value(value: Any, allowed: tuple, fallback: str) -> str:
     # Shadow spelling reads the true enum (org-check-b):
     # fullwidth team read department, fullwidth human read
-    # employee; evil str hooks never run.
+    # employee; evil str hooks never run.  Wrapped/leet
+    # spelling ([team] / t34m / hum4n) and separator spelling
+    # (business-unit) read the fallback (org-check-c); shadow
+    # word delegates to retention, garbage still falls back.
     if type(value) is not str or len(value) > 128:
         return fallback
     kind = "".join(shadow_fold_text(value).split())
-    return kind if kind in allowed else fallback
+    if kind in allowed:
+        return kind
+    from .retention_value import shadow_word
+    folded = shadow_word(value)
+    for word in allowed:
+        if folded and folded == shadow_word(word):
+            return word
+    return fallback
 
 
 def org_kind(value: Any) -> str:
@@ -112,7 +127,11 @@ def org_id(value: Any) -> str:
     posed as a second org identity beside the bare one
     (org-check-b); judgement delegates to the principal/path/
     session authorities.  Fullwidth canonicalises to the one
-    identity; cafe/Chinese/model-colon ids keep.
+    identity; cafe/Chinese/model-colon ids keep.  Synonym/
+    non-ASCII namespace, leet-reserved, wrapped and variant-
+    separator spellings and labelled bank/pin ids rode beside
+    the bare identity (org-check-c); identity shape delegates
+    to grant, labelled text to mascot, bare email keeps.
     """
     if type(value) is not str or len(value) > 264:
         return ""
@@ -120,12 +139,19 @@ def org_id(value: Any) -> str:
         unicodedata.normalize("NFKC", value), 200)
     if not judged or any(ch.isspace() for ch in judged):
         return ""
+    from .grant_value import _identity_shape_refused
+    from .mascot_value import (
+        _labelled_bad_text, _synonym_namespace_refused)
     if "/" in judged or "\\" in judged or judged.endswith(".") \
             or _ENCODED_SHADOW.search(judged) \
             or reserved_principal_identity(judged) \
             or _windows_alias_stem(judged) \
             or _shadow_text(judged) or mixed_homoglyph(judged) \
-            or _split_secret(judged):
+            or _identity_shape_refused(judged) \
+            or _synonym_namespace_refused(judged) \
+            or _labelled_bad_text(judged) \
+            or (not _bare_email(judged)
+                and _split_secret(judged)):
         return ""
     return judged
 
@@ -136,11 +162,17 @@ def org_text(value: Any, cap: int) -> str:
 
 
 def _org_write_text(value: Any, cap: int) -> Optional[str]:
+    # Labelled bank/pin/PII rode title/label (org-check-c);
+    # judgement delegates to mascot, bare email/prose keep.
     if type(value) is not str:
         return None
     judged = judge_single_line(value, cap)
-    if judged is None or _shadow_text(judged) \
-            or _split_secret(judged):
+    if judged is None:
+        return None
+    from .mascot_value import _labelled_bad_text
+    if _shadow_text(judged) or _labelled_bad_text(judged) \
+            or (not _bare_email(judged)
+                and _split_secret(judged)):
         return None
     return judged
 
@@ -216,14 +248,20 @@ def org_email_input(value: Any) -> Optional[str]:
         return None
     judged = judge_single_line(
         unicodedata.normalize("NFKC", value.strip()), 320)
+    # Bare email read secret-shaped and refused whole
+    # (org-check-c); labelled local part still refuses via
+    # mascot, domain judgement stays with org_domain_input.
     if not judged or judged.count("@") != 1 \
             or any(ch.isspace() for ch in judged) \
-            or _shadow_text(judged) or _split_secret(judged):
+            or _shadow_text(judged):
         return None
     local, _, domain = judged.partition("@")
+    from .mascot_value import _labelled_bad_text
     if not local or len(local) > 64 or ":" in local \
             or local.startswith(".") or local.endswith(".") \
-            or ".." in local or reserved_principal_identity(local):
+            or ".." in local or reserved_principal_identity(local) \
+            or _labelled_bad_text(local) \
+            or _split_secret(local):
         return None
     judged_domain = org_domain_input(domain)
     if judged_domain is None:
