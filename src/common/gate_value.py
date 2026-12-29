@@ -31,8 +31,39 @@ __all__ = [
 ]
 
 
+def _second_identity(text: str) -> bool:
+    """Second-identity spelling (gate-check-d).
+
+    Space-token / slash-dot-pipe namespace / wrapped /
+    variant-separator spellings (teacher account:alice /
+    tenant/alice / tenant.alice / alice|bob / 【alice】)
+    posed beside the bare gate identity while evaluator /
+    participant / metrics faces already refused them;
+    judgement delegates to those authorities, no copy here.
+    The exact ``global_legacy`` sentinel, dotted system ids
+    (system.status), docs/guide and read:docs keep.
+    """
+    if text == "global_legacy":
+        return False
+    import re
+    compact = "".join(
+        ch for ch in text.casefold() if ch not in " _-./|")
+    if compact == "globallegacy":
+        return True
+    if re.search(r"[^\W\d_][|│‖¦][^\W\d_]", text):
+        return True
+    from src.common.evaluator_value import _identity_refused
+    from src.common.human_value import (
+        _participant_namespace_refused)
+    return bool(_identity_refused(text, reserved=False)
+                or _participant_namespace_refused(text))
+
+
 def gate_identity_or_none(value: Any) -> Optional[str]:
-    return identity_or_none(value)
+    judged = identity_or_none(value)
+    if judged is None or _second_identity(judged):
+        return None
+    return judged
 
 
 def gate_flag(value: Any) -> bool:
@@ -75,12 +106,67 @@ def gate_path_segment(key: Any) -> str:
 
 
 def gate_text(value: Any, cap: int = 500) -> str:
-    return judged_dispatch_text(value, cap)
+    judged = judged_dispatch_text(value, cap)
+    if not judged:
+        return ""
+    # Second-identity / labelled text (gate-check-d) rode
+    # gate name/operation/message beside the metrics text
+    # face; prose (token count 5 / bank account explained /
+    # Chinese gate names) keeps via that authority.
+    # Cheap hint prescreen: the full labelled judgement is
+    # superlinear on plain gate names / log lines, and a
+    # text with no namespace separator, wrapped edge,
+    # labelled stem, leet-reserved token or glued
+    # non-ASCII identity token cannot be a second identity.
+    import re
+    lowered = judged.casefold()
+    suspicious = bool(re.search(
+        r"[:/.|•⁄·։।∶│‖¦【】《》「」『』〈〉〔〕〖〗\[\]{}()«»]"
+        r"|\b(pin|bank|credit|magic|tax|ssh|invite|reset|"
+        r"passw|secret|passport|license|voter|social|driver|"
+        r"national|birth|salary|medical|global|nu11|n0ne|gl0bal|"
+        r"undef1ned)\b|身份证|信用|银行|密码|验证码|账户",
+        lowered)) or any(
+        not token.isascii()
+        and any(ch.isascii() and ch.isalpha() for ch in token)
+        for token in judged.split())
+    if suspicious:
+        from src.common.metrics_value import (
+            _second_identity_text)
+        if _second_identity(judged) \
+                or _second_identity_text(judged):
+            return ""
+    return judged
+
+
+_BLOCK_FIELDS = ("bot_id", "taken_over", "paused", "code",
+                 "dispatch_blocked", "message")
 
 
 def clean_block(block: Any) -> Dict[str, Any]:
-    """派工阻断载荷清洗：垃圾读默认阻断，绝不回吐容器。"""
-    data = block if isinstance(block, dict) else {}
+    """派工阻断载荷清洗：垃圾读默认阻断，绝不回吐容器。
+
+    gate-check-d: an evil dict subclass get() crashed the
+    block face, and shadow keys (Bot_Id beside bot_id) were
+    a second ignored dataset. Exact dict / exact str keys
+    only; a shadow-only key reads the same field, a
+    conflicting shadow duplicate fails closed to default.
+    """
+    data: Dict[str, Any] = {}
+    if type(block) is dict:
+        from src.common.retention_value import shadow_word
+        fields = {shadow_word(name): name
+                  for name in _BLOCK_FIELDS}
+        for key, item in dict.items(block):
+            if type(key) is not str:
+                continue
+            field = fields.get(shadow_word(key))
+            if field is None:
+                continue
+            if field in data and data[field] != item:
+                data = {}
+                break
+            data[field] = item
     message = gate_text(data.get("message")) or "派工已阻断"
     return {
         "bot_id": gate_identity_or_none(data.get("bot_id")) or "",
@@ -93,33 +179,96 @@ def clean_block(block: Any) -> Dict[str, Any]:
     }
 
 
+_WRAP_PAIRS = (("【", "】"), ("[", "]"), ("(", ")"),
+               ("{", "}"), ("«", "»"), ("〈", "〉"),
+               ("《", "》"), ("「", "」"), ("『", "』"))
+
+
+def _only_name(value: Any) -> str:
+    if type(value) is not str or len(value) > 1024:
+        return ""
+    name = value.strip()
+    changed = True
+    while changed and len(name) >= 2:
+        changed = False
+        for left, right in _WRAP_PAIRS:
+            if name.startswith(left) and name.endswith(right):
+                name = name[len(left):-len(right)].strip()
+                changed = True
+    return gate_text(name, 200)
+
+
 def clean_only(value: Any) -> Optional[Set[str]]:
-    """only 门名集合：None=全跑；裸串=一个门名；垃圾显性拒绝。"""
+    """only 门名集合：None=全跑；裸串=一个门名；垃圾显性拒绝。
+
+    gate-check-d: evil container hooks crashed, a wrapped
+    only-name (【read】) matched no gate, and unbounded
+    distinct garbage ate the scan. Exact containers only,
+    wrapped names read the true name, exact repeats are
+    cheap, distinct candidates are bounded explicitly.
+    """
     if value is None:
         return None
-    if isinstance(value, str):
-        name = gate_text(value, 200)
+    if type(value) is str:
+        name = _only_name(value)
         return {name} if name else set()
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return {name for item in value
-                if (name := gate_text(item, 200))}
+    if type(value) in (list, tuple, set, frozenset):
+        names: Set[str] = set()
+        seen: Set[str] = set()
+        for item in value:
+            if type(item) is str:
+                if item in seen:
+                    continue
+                seen.add(item)
+                if len(seen) > 64:
+                    raise ValueError(
+                        "only must name at most 64 gates")
+            if name := _only_name(item):
+                names.add(name)
+        return names
     raise ValueError("only must be a gate name or a list of gate names")
 
 
 def clean_tail(text: Any, lines: Any = 12) -> str:
-    if not isinstance(text, str):
+    if type(text) is not str:
         return ""
     count = lines if type(lines) is int else 12
     count = min(200, max(1, count))
-    parts = [line for line in text.strip().splitlines() if line.strip()]
+    # Bounded tail scan; labelled / second-identity lines
+    # (gate-check-d) never ride the result detail.
+    parts = [line for line in text[-200000:].strip().splitlines()
+             if line.strip() and gate_text(line, 2000)]
     return "\n".join(parts[-count:])
 
 
 def gate_path(value: Any) -> Path:
-    if isinstance(value, Path):
-        return value
-    if isinstance(value, str) and value.strip() and "\x00" not in value:
-        return Path(value)
+    # Exact str/Path only (gate-check-d): evil subclass
+    # hooks crashed, wrapped/labelled/space-token segments
+    # named one repo under a second spelling. Segment
+    # judgement delegates to the mascot labelled/space-token
+    # authority; ordinary docs/guide and
+    # password-manager segments keep.
+    from pathlib import PosixPath, WindowsPath
+    if type(value) in (Path, PosixPath, WindowsPath):
+        value = str(value)
+    if type(value) is str and value.strip() \
+            and "\x00" not in value and len(value) <= 4096:
+        from src.common.mascot_value import (
+            _labelled_bad_text, _space_token_identity_refused)
+        for segment in value.replace("\\", "/").split("/"):
+            if segment in ("", ".", ".."):
+                continue
+            stem = segment.rsplit(".", 1)[0] \
+                if "." in segment else segment
+            if segment[:1] in "([{«【〈《「『" \
+                    or segment[-1:] in ")]}»】〉》」』" \
+                    or _labelled_bad_text(segment) \
+                    or _labelled_bad_text(stem) \
+                    or _space_token_identity_refused(segment) \
+                    or _space_token_identity_refused(stem):
+                break
+        else:
+            return Path(value)
     raise ValueError("repo path must be text or Path")
 
 
@@ -149,9 +298,17 @@ def gate_timeout(value: Any) -> float:
 # ---------------------------------------------------------------------------
 
 def judged_gate_space(value: Any) -> Optional[str]:
-    """有界单 token 信封 Space; 垃圾读 None。"""
+    """有界单 token 信封 Space; 垃圾读 None。
+
+    gate-check-d: slash/dot/pipe namespace Spaces
+    (tenant/alice beside alice) rode the envelope beside
+    the colon spelling already refused.
+    """
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    judged = failure_space_or_none(value)
+    if judged is None or _second_identity(judged):
+        return None
+    return judged
 
 
 def judged_gate_method(value: Any, methods: Any) -> Optional[str]:
@@ -192,16 +349,45 @@ def judged_gate_params(value: Any) -> Optional[Dict[str, Any]]:
             stack.extend((v, depth + 1) for v in item)
         elif type(item) is str and len(item) > 20000:
             return None
-    return failure_params_or_none(
+    judged = failure_params_or_none(
         value, max_depth=128, max_items=100000)
+    if judged is None:
+        return None
+    # Sensitive/shadow keys and labelled values
+    # (gate-check-d: bank_account/pin_code/ssh_key, 4uthor
+    # beside author, teacher account:alice) rode gate IPC
+    # params beside the report params face. Cleaning
+    # delegates to that authority; the depth offset keeps
+    # its shallow default from truncating deep staged
+    # owner facts into half a judgement.
+    from src.common.report_value import _report_params_clean
+    cleaned = _report_params_clean(judged, depth=-120)
+
+    def drop_labelled(item: Any) -> Any:
+        if type(item) is dict:
+            return {key: drop_labelled(val)
+                    for key, val in item.items()}
+        if type(item) is list:
+            from src.common.mascot_value import (
+                _labelled_bad_text,
+                _space_token_identity_refused)
+            return [drop_labelled(val) for val in item
+                    if not (type(val) is str and (
+                        _labelled_bad_text(val)
+                        or _space_token_identity_refused(val)))]
+        return item
+
+    return drop_labelled(cleaned)
 
 
 def gate_error_parts(error: Any, label: str) -> Dict[str, Any]:
     """判定后的 error 信封部件; 中性文案带 label。"""
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
+    if parts["message"] == "model failure core refused" \
+            or not gate_text(parts["message"], 1000):
         parts["message"] = f"{label} core refused"
+    parts["params"] = judged_gate_params(parts["params"]) or {}
     return parts
 
 
@@ -228,6 +414,28 @@ def _verdict_or_none(verdict: Any,
     return verdict if _exact_shape(verdict, expected) else None
 
 
+def _shadow_duplicate_facts(facts: Any) -> bool:
+    """Shadow duplicate staged-fact keys (gate-check-d).
+
+    Queue_Len beside queue_len was a second ignored
+    dataset beside the exact fact the verdict reconciled
+    against; judgement delegates to the retention
+    shadow-word authority.
+    """
+    if type(facts) is not dict:
+        return True
+    from src.common.retention_value import shadow_word
+    seen: Set[str] = set()
+    for key in dict.keys(facts):
+        if type(key) is not str:
+            return True
+        folded = shadow_word(key)
+        if folded in seen:
+            return True
+        seen.add(folded)
+    return False
+
+
 _OPS_ERRORS = frozenset(
     {"ValueError", "TypeError", "OverflowError", "AttributeError"})
 
@@ -235,7 +443,7 @@ _OPS_ERRORS = frozenset(
 def ops_verdict_or_none(method: Any, verdict: Any,
                         facts: Any) -> Optional[Dict[str, Any]]:
     """ops guard verdict: 只认 TS 真形状且与 staged facts 一致。"""
-    if type(facts) is not dict:
+    if _shadow_duplicate_facts(facts):
         return None
     expected: Optional[Dict[str, Any]] = None
     if method == "owner_clean":
@@ -321,7 +529,7 @@ def _fact_opt_bool(facts: Dict[str, Any], key: str) -> Any:
 def automation_verdict_or_none(
         verdict: Any, facts: Any) -> Optional[Dict[str, Any]]:
     """automation 四闸 verdict 与 staged facts 精确对账。"""
-    if type(facts) is not dict:
+    if _shadow_duplicate_facts(facts):
         return None
     assembly = _fact_text(facts, "assembly_value")
     backend = _fact_text(facts, "backend_value")
@@ -376,7 +584,7 @@ def automation_verdict_or_none(
 def observation_verdict_or_none(
         verdict: Any, facts: Any) -> Optional[Dict[str, Any]]:
     """observation verdict 与 staged facts 精确对账。"""
-    if type(facts) is not dict:
+    if _shadow_duplicate_facts(facts):
         return None
     enabled = _fact_bool(facts, "enabled")
     present = _fact_bool(facts, "principal_present")
@@ -521,6 +729,6 @@ def canary_verdict_or_none(
     bypasses_release_gate 恒 False; 篡改 promote/hold、
     容器 decision/reason、垃圾 action 一律读 None。
     """
-    if type(params) is not dict:
+    if _shadow_duplicate_facts(params):
         return None
     return _verdict_or_none(verdict, _canary_expected(params))

@@ -215,4 +215,10 @@ def run_gates(
         results.append(result)
         if result.status == "fail":
             break
+    if only and not results:
+        # gate-check-d: a shadow/unknown only-name matched
+        # no gate and the empty result list read as a pass.
+        results.append(SelfUpgradeGateResult(
+            "门禁选择", [], 1, "fail", 0.0,
+            "only 未匹配任何门禁，明确失败不冒充通过"))
     return results

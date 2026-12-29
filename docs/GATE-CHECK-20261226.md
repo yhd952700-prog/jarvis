@@ -21,3 +21,10 @@ golden allowed="false" 假 pass; golden 判定异常崩
 修复: 判定扩唯一权威 gate_value (judged_gate_space/method/params 委托 failure_value, 清洗截断/成环/过深 fail-closed; ops/automation/observation/canary verdict_or_none 只认 TS 真形状且与 staged facts 精确对账)
 验证: 守卫先红6后绿6; 窄回归 gate a/b/c+dual automation/canary 26 passed, dual ops+observe+automation-check 33 passed/1 skipped (--noconftest高载标注); 真 TS oneshot 合法 owner/export/batch/gate/observe/canary 全通判定; ruff F,E9 净
 未验: CI终态/全量conftest/常驻旧树/Windows真机/真账号; 存量坏行不回写不删
+
+## 续批 d 20261228
+范围: 门禁残留新形状; gate a/b/c、intent已判定面未重做; 探针只临时目录先实证
+真缺陷: 空格token/斜杠点管道命名空间/包裹/变体第二身份照骑gate身份/文本/Space/阻断/路径段; evil dict/str/set钩子崩clean_block/clean_only/gate_path; 影子only名零门空表假pass; 标注行骑clean_tail; bank/pin/ssh敏感键、影子键、标注值骑gate IPC params; 影子重复verdict facts被忽略
+修复: 判定扩唯一权威gate_value委托evaluator/participant/metrics/report/mascot/retention; run_gates无匹配明确fail; 深层staged facts不截断
+验证: 守卫先红6后绿6; 窄回归gate a/b/c 17 passed、dual automation/canary 9 passed (--noconftest高载标注, 终态以CI为准); ruff F,E9净
+未验: CI终态/全量conftest/常驻旧树/Windows真机/真账号; 存量坏行不回写不删
