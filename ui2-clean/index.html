@@ -19153,4 +19153,8 @@ body.no-emp .roster-empty-note::after{display:none!important}
 body.mobile.no-emp .jc-leftguide{display:none!important}
 @media (prefers-reduced-motion:reduce){body.mobile.no-emp .roster-empty-note{transition:none}}
 </style>
+<style>/*beauty6-b309 jc-orgempty: org canvas empty (lazy chunk not loaded / no employees yet) was a whole blank dotted screen with no word and no next step; CSS-only guidance, shape unchanged, no new manager*/
+#orgWrap:empty::after,#phOrgWrap:empty::after{content:"组织架构还没出来。还没员工时，先创建第一位员工（CEO）；已创建还空白，点返回再进一次。";margin:auto;padding:var(--sp-6);max-width:420px;text-align:center;color:var(--ink2);font-size:var(--fs-14);line-height:var(--lh-normal,1.6);pointer-events:none}
+@media (prefers-reduced-motion:reduce){#orgWrap:empty::after,#phOrgWrap:empty::after{transition:none}}
+</style>
 </body></html>
