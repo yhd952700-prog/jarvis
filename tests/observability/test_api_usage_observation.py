@@ -36,6 +36,10 @@ def test_classify_candidate_and_legacy_boundaries():
     # 两组删净撤观察前缀。
     assert classify_template("/v1/a2b/delegate") is None
     assert classify_template("/v1/slack/events") is None
+    # 非 196 deprecated 单列面 2026-12-29 纳入观察：只观察 query
+    # 本身，正式面 search 不计数（删前运行时证据积累）。
+    assert classify_template("/v1/knowledge/query") is not None
+    assert classify_template("/v1/knowledge/search") is None
     assert classify_template("/v1/team/members")["id"] == "B-17"
     assert classify_template("/v1/employees")["id"] == "B-17"
     # 前缀边界：model-hub 是权威面，不误计 legacy；chat 非登记面。
@@ -44,6 +48,20 @@ def test_classify_candidate_and_legacy_boundaries():
     assert classify_template("/v1/a2aevil") is None
     assert classify_template(None) is None
     assert classify_template("relative") is None
+
+
+def test_knowledge_query_observed_search_not_counted(tmp_path):
+    # 真跑证据：query 调用落计数，正式面 search 零写入。
+    store = ApiUsageStore(str(tmp_path / "usage.db"))
+    assert store.record("POST", _scope("/v1/knowledge/query"), 200,
+                        {"user-agent": "Mozilla/5.0"})
+    assert not store.record("POST", _scope("/v1/knowledge/search"), 200,
+                            {"user-agent": "Mozilla/5.0"})
+    snap = store.snapshot(
+        candidate_ops=[("POST", "/v1/knowledge/query")], legacy_ops=[])
+    assert snap["total_calls"] == 1
+    assert snap["candidate196"]["called_ops"] == 1
+    assert snap["candidate196"]["zero_call_ops"] == []
 
 
 def test_caller_class_coarse_only():
@@ -207,8 +225,8 @@ def test_start_observation_fail_open(tmp_path):
 
 
 def test_candidate_prefixes_cover_openapi_deprecated_ops():
-    # 2026-12-25 C 片对账守卫：openapi.yaml deprecated ops 除非 196 的
-    # POST /v1/knowledge/query 外，必须全被 CANDIDATE_PREFIXES 观察；
+    # 2026-12-25 C 片对账守卫 + 2026-12-29 非 196 单列面纳入：
+    # openapi.yaml deprecated ops 必须全被 CANDIDATE_PREFIXES 观察；
     # 每条前缀至少对应一在位 op（a2b/distill/slack 删净后撤前缀，
     # 防死前缀与漏观察再漂移）；selfmod 正式面不进观察。
     from pathlib import Path
@@ -227,10 +245,10 @@ def test_candidate_prefixes_cover_openapi_deprecated_ops():
         for m, op in item.items()
         if m in methods and isinstance(op, dict)
     }
-    non_candidate_deprecated = {("POST", "/v1/knowledge/query")}
     deprecated = {x for x, d in ops.items() if d}
-    assert deprecated - non_candidate_deprecated, "deprecated 面不应为空"
-    for method, path in sorted(deprecated - non_candidate_deprecated):
+    assert ("POST", "/v1/knowledge/query") in deprecated
+    assert deprecated, "deprecated 面不应为空"
+    for method, path in sorted(deprecated):
         info = classify_template(path)
         assert info is not None and info["group"] == "candidate196", (
             method, path)

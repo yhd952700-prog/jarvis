@@ -15,8 +15,9 @@ Hughes 批准；本模块只计数，不删、不改任何路由行为。
   deprecated 36 ops 全在 CANDIDATE_PREFIXES 内、selfmod 提案
   列表/创建 2 ops 已转正式面不观察；另 selfmod 确认链 6 ops
   同为正式面。25 ops 已由后续已批准清理删除、openapi 缺席。
-  非 196 的 deprecated op POST /v1/knowledge/query 不在本观察面，
-  登记于 docs/API196-DELETE-LIST-20261225.md 待另行处置）与
+  非 196 的 deprecated op POST /v1/knowledge/query 2026-12-29
+  纳入观察面（精确路由，正式面 /search 不计数），登记于
+  docs/API196-DELETE-LIST-20261225.md）与
   legacy 面（B-01 /v1/spaces、B-17 /v1/team + /v1/employees；
   B-14 /v1/connection-center 已于 2026-12-23 删除撤登记）。
   其余请求零写入，标签空间有界（登记面路由数固定）。
@@ -85,6 +86,11 @@ from ..common.dual_engine_registry import (  # noqa: E402
 CANDIDATE_PREFIXES: Tuple[str, ...] = (
     "/v1/a2a", "/v1/a3m", "/v1/accounts",
     "/v1/auth",
+    # 非 196 deprecated 单列面（2026-12-29 线5删旧）：精确路由，
+    # _under 只命中 query 本身，正式面 /v1/knowledge/search 不计数。
+    # 前端唯一真实调用方 ui2-workbench knowledgeQuery 待界面线迁
+    # search 后，本面走加速门报 Hughes 一次批删除。
+    "/v1/knowledge/query",
 )
 
 #: legacy 面登记：前缀 -> (治理 ID, 唯一权威, 清除条件)。

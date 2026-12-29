@@ -301,11 +301,18 @@ GET/POST /v1/selfmod/proposals 及确认链 6 ops
 自改提案唯一正式面、无替代面，2026-12-20 已转 retain 并摘
 deprecated 与观察前缀；除非 Hughes 另行裁定，不进删除清单。
 
-### 非 196 deprecated 单列（1 op，待另行处置）
+### 非 196 deprecated 单列（1 op，2026-12-29 线5推进）
 
-POST /v1/knowledge/query：deprecated=True 但不在 196 登记内、
-不在 api_usage 观察面。处置（补观察/迁调用方/删面）须单独
-登记走同一加速门，不混入本清单批次。
+POST /v1/knowledge/query：deprecated=True 但不在 196 登记内。
+2026-12-29 实证：唯一真实调用方为 ui2-workbench 与 ui2-clean 两份
+knowledgeQuery（index.html，knQuery 动作读 sources[].content），
+另生成客户端 frontend/src/generated/api-client.ts 一条登记；
+正式面 POST /v1/knowledge/search 已在位（hits[].text）。
+本批已把 query 精确路由纳入 api_usage 观察（search 不计数），
+运行时计数自常驻切现行树后积累。剩余两步：界面线把
+knowledgeQuery 迁 search 并改读 hits[].text（界面单负责人，
+本线不碰界面文件）；迁完静态零引用复核后随下一批
+删除清单报 Hughes 一次批，批前不删。
 
 ## Hughes 一次批准栏
 
