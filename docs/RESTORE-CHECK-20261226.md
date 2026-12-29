@@ -84,3 +84,17 @@ principal_names.shadow_fold_text、secret 形委托 session_value）。
   前缀遮住真路径且扫描无界，现 有界扫描越过垃圾。
 未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。
 存量坏行读面清洗不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
+
+续批 i（restore-check-i 20261228）：实体/注入/QP 身份、编码词表、
+归档影子键与内容对账，判定仍归 restore_value 唯一权威（解码委托
+protocol+threat、身份形状委托 principal_names、敏感键委托 event）。
+- 实体/注入/表意句点/Unicode 连字符/QP/percent 身份第二账本拒绝；
+  AT&T/café/docs/guide/100% coverage/mary-ann 保留。
+- 编码词表读真词：collection/type/status/encryption_format。
+- 归档编码影子键（data/exists/type）拒绝，顶层/来源/条目 secret
+  额外字段拒绝，缺席来源带文件载荷拒绝，实体 rel 路径拒绝。
+- 内容对账：双 content 拼写拒绝，legacy text content 与
+  size/sha256 对账（此前只核 content_b64）。
+- 演练编码影子 ok 键与嵌套 secret 额外字段读未通过；证据编码
+  ok 键矛盾拒绝。路径实体/QP/变体斜杠点穿越拒绝。
+未验：CI 终态、全量 conftest、常驻旧树、真账号恢复、Windows 真机。

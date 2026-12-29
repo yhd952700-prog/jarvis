@@ -58,6 +58,67 @@ def _secret_shaped(text: str) -> bool:
     return secret_shaped_text(text) or secret_shaped(text)
 
 
+def _decoded(text: str) -> str:
+    """Entity/percent/escape/QP decoding delegates protocol+threat."""
+    from src.common.protocol_value import decoded_identity_text
+    from src.common.threat_value import _decode_encoded
+    return decoded_identity_text(
+        _decode_encoded(decoded_identity_text(text)))
+
+
+# restore-check-i: variant punctuation is a second identity
+# spelling beside the ASCII one (``alice。bob`` / ``alice‐bob``).
+_VARIANT_PUNCT = frozenset(
+    "。｡․‥…‐‑‒–—―−·・∶꞉／＼")
+
+
+def _identity_refused(text: str) -> bool:
+    from src.common.principal_names import identity_shape_refused
+    return identity_shape_refused(text) \
+        or any(ch in text for ch in ";|,#?") \
+        or any(ch in _VARIANT_PUNCT for ch in text) \
+        or _decoded(text) != text
+
+
+def _vocab(value: Any, cap: int = 64) -> Optional[str]:
+    """Encoded vocabulary reads the true word, never unknown."""
+    if type(value) is not str or len(value) > 8192:
+        return None
+    folded = _decoded(value.strip())
+    for variant, ascii_form in (
+            ("‐", "-"), ("‑", "-"), ("‒", "-"), ("–", "-"),
+            ("—", "-"), ("―", "-"), ("−", "-"), ("。", "."),
+            ("｡", "."), ("․", ".")):
+        folded = folded.replace(variant, ascii_form)
+    return _label(folded, cap)
+
+
+def _secret_extra(value: Any, depth: int = 0,
+                  budget: Optional[list] = None) -> bool:
+    """Secret riding an extra field beside the judged shape."""
+    if budget is None:
+        budget = [10000]
+    budget[0] -= 1
+    if budget[0] < 0:
+        return True
+    if type(value) is str:
+        return _secret_shaped(value)
+    if depth >= 4:
+        return False
+    if type(value) is list:
+        return any(_secret_extra(item, depth + 1, budget)
+                   for item in value[:1000])
+    if type(value) is dict:
+        from src.common.event_value import _sensitive_key
+        for key, item in list(value.items())[:1000]:
+            if type(key) is str and (
+                    _secret_shaped(key) or _sensitive_key(key)):
+                return True
+            if _secret_extra(item, depth + 1, budget):
+                return True
+    return False
+
+
 _FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
 
 
@@ -119,7 +180,8 @@ def _label(value: Any, cap: int = 256) -> Optional[str]:
         return None
     text = _identity(value)
     if not text or len(text) > cap or not _has_visible(text) \
-            or _invisible(text) or _secret_shaped(text):
+            or _invisible(text) or _secret_shaped(text) \
+            or _identity_refused(text):
         return None
     if text != "*" and not any(
             ch.isalnum() or unicodedata.category(ch).startswith("S")
@@ -168,6 +230,17 @@ def _path_text(value: Any) -> Optional[str]:
     text = value.strip()
     if not text or _invisible(text) or _secret_shaped(text):
         return None
+    # restore-check-i: entity/QP/percent-encoded path and
+    # variant-slash/dot traversal address beside the spelled
+    # path (``..&#47;evil`` / ``。。/evil`` / ``..／evil``).
+    if _decoded(text) != text or "／" in text or "＼" in text:
+        return None
+    for segment in text.replace("\\", "/").split("/"):
+        folded = segment
+        for variant in ("。", "｡", "․"):
+            folded = folded.replace(variant, ".")
+        if folded in (".", "..") and segment not in (".", ".."):
+            return None
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
@@ -267,7 +340,7 @@ def judged_dry_run(value: Any) -> bool:
 def judged_collection(value: Any) -> Optional[str]:
     # restore-check-f: a fullwidth spelling is the same
     # collection, a filler spelling is no collection at all.
-    label = _label(value, 64)
+    label = _vocab(value, 64)
     return label if label in _COLLECTIONS else None
 
 
@@ -302,11 +375,16 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
              "restored_files", "restored_bytes", "disk_files",
              "disk_bytes", "message", "at"}
     from src.common.catalog_value import shadow_known_key
-    shadow = any(shadow_known_key(key, known) for key in row)
+    # restore-check-i: encoded shadow known key (``&#111;k``)
+    # and nested secret extra rode a passing drill record.
+    shadow = any(
+        shadow_known_key(key, known)
+        or type(key) is str and key not in known
+        and _vocab(key) in known
+        for key in row)
     secret_extra = any(
         type(key) is str and key not in known and (
-            _secret_shaped(key)
-            or type(value) is str and _secret_shaped(value))
+            _secret_shaped(key) or _secret_extra(value))
         for key, value in row.items())
     disk_ok = True
     if "disk_files" in row or "disk_bytes" in row:
@@ -322,7 +400,7 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
         "at": stamp,
         "ok": ok,
         "backup_id": backup_id,
-        "encryption_format": _label(dict.get(row, "encryption_format"), 64),
+        "encryption_format": _vocab(dict.get(row, "encryption_format"), 64),
         "restored_files": restored_files,
         "restored_bytes": restored_bytes,
         "message": _display(dict.get(row, "message")) or "",
@@ -446,7 +524,8 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
                 return False
             continue
         if key in ("status", "verdict", "result"):
-            if type(value) is not str or _identity(value).casefold() \
+            vocab = _vocab(value)
+            if vocab is None or vocab.casefold() \
                     not in ("passed", "pass", "ok", "success",
                             "succeeded", "ready", "healthy"):
                 return False
@@ -743,7 +822,19 @@ def _judged_archive_entry(entry: Any) -> bool:
         if type(digest) is not str or judged_sha256(digest) is None:
             return False
         digest = judged_sha256(digest)
+    # restore-check-i: secret extra field beside the judged
+    # entry, both content spellings contradicting, and legacy
+    # text content never reconciled against size/sha256.
+    known = {"deleted", "from_parent", "sqlite", "machine_bound",
+             "path", "encoding", "size_bytes", "sha256", "content",
+             "content_b64", "exists", "type", "files",
+             "file_count", "modified"}
+    for key, value in entry.items():
+        if key not in known and _secret_extra({key: value}):
+            return False
     content_b64 = entry.get("content_b64")
+    if content_b64 is not None and entry.get("content") is not None:
+        return False
     if content_b64 is not None:
         if type(content_b64) is not str:
             return False
@@ -752,12 +843,17 @@ def _judged_archive_entry(entry: Any) -> bool:
             raw = b64_decode(content_b64)
         except Exception:
             return False
-        if size is not None and size != len(raw):
+    elif type(entry.get("content")) is str:
+        try:
+            raw = entry["content"].encode("utf-8")
+        except UnicodeEncodeError:
             return False
-        if digest is not None \
-                and hashlib.sha256(raw).hexdigest() != digest:
-            return False
-    elif type(entry.get("content")) is not str:
+    else:
+        return False
+    if size is not None and size != len(raw):
+        return False
+    if digest is not None \
+            and hashlib.sha256(raw).hexdigest() != digest:
         return False
     return True
 
@@ -766,6 +862,13 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
     """归档顶层/data/来源/条目全判定；任一垃圾整包读 None 拒绝。"""
     if type(backup_data) is not dict:
         return None
+    # restore-check-i: encoded shadow ``data`` key and secret
+    # extra top-level field rode the whole archive judgement.
+    for key, value in backup_data.items():
+        if _label(key) is None:
+            return None
+        if key != "data" and _secret_extra({key: value}):
+            return None
     data = backup_data.get("data")
     if type(data) is not dict or len(data) > 64:
         return None
@@ -777,14 +880,29 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
                 or type(source_data) is not dict:
             return None
         seen_sources.add(judged_source)
+        # Encoded shadow source keys (``exist&#115;``) refuse.
+        for key in source_data:
+            if _label(key) is None:
+                return None
         exists = source_data.get("exists")
         if not _exact_bool(exists):
             return None
-        entry_type = source_data.get("type")
+        entry_type = _vocab(source_data.get("type")) \
+            if source_data.get("type") is not None else None
         if not exists:
             if entry_type is not None and entry_type not in (
                     _ARCHIVE_ABSENT_TYPES):
                 return None
+            # Absent source carrying a file payload is a
+            # contradiction; secret payload never rides it.
+            if any(key in source_data for key in
+                   ("files", "content", "content_b64")):
+                return None
+            for key, value in source_data.items():
+                if key not in ("exists", "type", "path",
+                               "size_bytes") \
+                        and _secret_extra({key: value}):
+                    return None
             continue
         if entry_type not in _ARCHIVE_TYPES:
             return None
@@ -793,6 +911,11 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
                 return None
             total_files += 1
         else:
+            for key, value in source_data.items():
+                if key not in ("exists", "type", "path", "files",
+                               "file_count", "size_bytes") \
+                        and _secret_extra({key: value}):
+                    return None
             files = source_data.get("files")
             if type(files) is not dict:
                 return None
