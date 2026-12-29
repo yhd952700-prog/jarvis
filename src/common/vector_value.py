@@ -196,3 +196,34 @@ def judged_payload_filter(value: Any, space_id: Any) -> Optional[dict]:
 
 def payload_filter_may_search(value: Any, space_id: Any) -> bool:
     return judged_payload_filter(value, space_id) is not None
+
+
+# Milvus audit (20261229, Apache-2.0 design): consistency is a
+# per-search choice with four exact levels -- strong reads the
+# latest write, bounded/session/eventual may lag. Only strong may
+# claim "latest"; a weaker level silently presented as fresh is
+# how a just-saved memory "disappears" from search. Bounded needs
+# its staleness bound and session needs its session id; garbage
+# levels never read as any consistency.
+CONSISTENCY_LEVELS = ("strong", "bounded", "session", "eventual")
+MAX_BOUNDED_STALENESS_MS = 86_400_000
+
+
+def judged_consistency(level: Any, *, bounded_ms: Any = None,
+                       session_id: Any = None) -> Optional[str]:
+    if level not in CONSISTENCY_LEVELS:
+        return None
+    if level == "bounded":
+        if isinstance(bounded_ms, bool) \
+                or not isinstance(bounded_ms, int) \
+                or not 1 <= bounded_ms <= MAX_BOUNDED_STALENESS_MS:
+            return None
+    if level == "session":
+        if not isinstance(session_id, str) or not session_id \
+                or len(session_id) > MAX_META_VALUE:
+            return None
+    return level
+
+
+def search_may_claim_latest(level: Any, **kwargs: Any) -> bool:
+    return judged_consistency(level, **kwargs) == "strong"
