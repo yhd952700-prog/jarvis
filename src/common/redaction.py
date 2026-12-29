@@ -117,6 +117,10 @@ from typing import Any, Dict, List, Tuple
 #: 开户行/卡片有效期此前漏遮且自检假干净；升版触发旧日志重扫一轮。
 #: v26（2026-12-28 pii-check-g）：学生/毕业/学位/优待/老年/残疾人/
 #: 土地/林权/船员/飞行员/发动机/永居/绿卡/门诊/体检/虹膜声纹步态/
+#: magic/reset/invite/verify 路径令牌、SQL PASSWORD/IDENTIFIED BY、
+#: Redis ACL >口令、引号 Bearer、空格验证码、invite_code/magic_link、
+#: X-CSRFToken/session 裸段、nvapi/nfp/as/sk_car 厂商前缀、百分/转义/
+#: base64 标签规避此前漏遮且自检假干净；升版触发旧日志重扫一轮。
 #: 快递运单/证券股票基金期货/合同理赔/会员/序列设备终端标注值，
 #: 支付宝收款付款与平台账号用户名、户籍现居住/户名收款人/学校班级
 #: 工作单位、欠款逾期失信资产奖金股权/吸毒服刑前科案底/生育哺乳
@@ -124,7 +128,7 @@ from typing import Any, Dict, List, Tuple
 #: sort/visa/green card/student/employee/medical/policy/claim/
 #: maiden name/place of birth/card expiry，艾特点邮箱、幺洞中文数字
 #: 电话此前漏遮且自检假干净；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "27"
+REDACTION_VERSION = "28"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -238,7 +242,11 @@ _ENCODED_LETTER = re.compile(
     # 字母可锚，只在后面跟字母串+赋值分隔符时解，&#112;aragraph 不动。
     r"|(?<![A-Za-z0-9])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});"
     r"|&#[xX]([0-9A-Fa-f]{1,2});|\\u00([0-9A-Fa-f]{2})"
-    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z]{2,}[\"']?\s*[=:])")
+    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z]{2,}[\"']?\s*[=:]|[A-Za-z][-_])"
+    # separator-encoded (sk%2D...): decode -/_/. after a letter too;
+    # benign %2D folds only in the judging view, original returned if clean.
+    r"|(?<=[A-Za-z])(?:%([0-9A-Fa-f]{2})|\\u00([0-9A-Fa-f]{2})"
+    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z0-9])")
 
 
 def _decode_encoded_label(text: str) -> str:
@@ -253,7 +261,7 @@ def _decode_encoded_label(text: str) -> str:
         else:
             code = int(hexpart, 16)
         if 0x30 <= code <= 0x39 or 0x41 <= code <= 0x5A \
-                or 0x61 <= code <= 0x7A or code in (0x3D, 0x3A):
+                or 0x61 <= code <= 0x7A or code in (0x3D, 0x3A, 0x2D, 0x5F, 0x2E):
             return chr(code)
         return m.group(0)
 
@@ -560,6 +568,10 @@ _SPACE_LABEL_CRED = re.compile(
 # 避免误伤 "password is incorrect" 这类普通句子。
 _SPACE_PASSWORD = re.compile(
     r"(?i)\b((?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+)"
+    r"(?!(?:instructions?|guide|policy|reset|manager|requirements?|"
+    r"expir(?:y|ed|es)|length|field|input|box|page|screen|form|"
+    r"protection|authentication|recovery|change|update|check|"
+    r"validation|strength|history|age|complexity)\b)"
     r"(?=(?:[^\s]*\d|[^\s]{12,}\b))([^\s,;\"'）)]+)"
 )
 
@@ -601,6 +613,8 @@ _KV_SECRET = re.compile(
     r"otp(?:[_-]?code)?|totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
     r"social[_-]?security(?:[_-]?number)?|"
     r"pgpassword|rediscli[_-]?auth|db[_-]?pass|passcode|activation[_-]?code|"
+    r"(?:invite|magic|reset|confirm(?:ation)?|verif(?:y|ication)|unlock|"
+    r"activat(?:e|ion))[_-]?(?:code|link)|"
     r"password[_-]?salt|keytab|saml[_-]?response|seed[_-]?hex|"
     r"pass|auth|seed|psk|hmac|signature|"
     r"snmp[_-]?community|community[_-]?string|shared[_-]?access[_-]?key|"
@@ -666,12 +680,13 @@ _QUERY_CRED = re.compile(
 
 # 中文凭据标签与全角分隔符（密码：/口令=/密钥：）同样是凭据赋值。
 _CN_KV_SECRET = re.compile(
-    r"((?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码)\s*(?:[=:：＝]|是)\s*)"
+    r"((?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:[=:：＝]|是)\s*)"
     r"(\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
 )
 # 空格分隔的凭据头（x-api-key <value>，无冒号形态）。
 _HEADER_SPACE_CRED = re.compile(
-    r"(?i)\b((?:x-api-key|api-key|x-auth-token)\s+)[A-Za-z0-9._~+/=-]{8,}"
+    r"(?i)\b((?:x-api-key|api-key|x-auth-token|x-csrf-?token|x-xsrf-?token)"
+    r"\s*[:=]?\s+)[A-Za-z0-9._~+/=-]{8,}"
 )
 # Webhook URL 本身即凭据（Slack/Discord），路径段不得原样落盘。
 _WEBHOOK_URL = re.compile(
@@ -705,6 +720,44 @@ _COMMAND_CRED = re.compile(
     r"secret|api[_-]?key|credential)[^\"']*[\"']\s*\]\s*=\s*[\"'])[^\"']+"
     r"|\b(process\.env\.[A-Za-z0-9_]*(?:PASSWORD|PASSWD|TOKEN|SECRET|"
     r"API[_-]?KEY|CREDENTIAL)[A-Za-z0-9_]*\s*=\s*[\"'])[^\"']+"
+)
+# 路径令牌 URL（magic-link/reset-password/invite/verify-email/<token>）：
+# 链接本身即凭据，token 段不得原样落盘；普通 slug（team-settings）
+# 无数字/大写不误伤。
+_PATH_TOKEN_URL = re.compile(
+    r"(?i)(https?://[^\s/]+/(?:magic[-_]?link|magic|reset[-_]?password|"
+    r"password[-_]?reset|reset|invite|invitation|verify[-_]?email|verify|"
+    r"confirm(?:ation)?|activat(?:e|ion)|unlock|sign[-_]?in|login|auth)/)"
+    r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))[A-Za-z0-9._~-]{16,}"
+)
+# SQL 口令（PASSWORD 'x' / IDENTIFIED BY 'x'）与 Redis ACL >口令：
+# 通用空格口令规则吃不掉引号值，整段落盘。
+_SQL_CRED = re.compile(
+    r"(?i)\b(password\s+|identified\s+by\s+)(['\"])[^'\"]+\2"
+    r"|\b(identified\s+by\s+)[^\s,;'\")]+"
+    r"|\b(acl\s+setuser\b[^\r\n]*?\s)[><][^\s]+"
+)
+# 空格/是分隔验证码（验证码 123456 / verification code is 123456 /
+# magic code: <alnum>）：值须含数字，required 等状态词不误伤。
+_SPACE_CODE = re.compile(
+    r"(?i)\b((?:verification|security|reset|magic|invite|confirmation|"
+    r"one[- ]time)\s+code\s*(?:is\s+|[:=]\s*)?)"
+    r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
+    r"[A-Za-z0-9]{4,}"
+    r"|((?:验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:是\s*)?)"
+    r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}"
+)
+# 裸 session Cookie 段（session=<长令牌>）：短状态值 session=active 不动。
+_SESSION_KV = re.compile(
+    r"(?i)(?<![A-Za-z0-9_-])(session\s*=\s*)"
+    r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))[A-Za-z0-9._~-]{16,}"
+)
+# base64 标签/前缀（password:/api_key:/token:/secret:/sk-/Bearer 的
+# base64 形）：整段是编码凭据，解码即明文。
+_B64_LABEL = re.compile(
+    r"\b(?:cGFzc3dvcmQ6|cGFzc3dvcmQ9|YXBpX2tleTo|YXBpX2tleT0|dG9rZW46|"
+    r"dG9rZW49|c2VjcmV0Og|c2VjcmV0PQ|c2st|QmVhcmVyIA|"
+    r"Y2xpZW50X3NlY3JldDo|Y2xpZW50X3NlY3JldD0)[A-Za-z0-9+/=_-]{4,}"
 )
 # 标点拆分令牌（s,k-.../s(k-...）：distill 判定面已认，脱敏面同判。
 _SPLIT_SK = re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")
@@ -800,7 +853,9 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
         r"|oy2[A-Za-z0-9]{20,}|cio[A-Za-z0-9]{20,}|rubygems[A-Za-z0-9]{20,}"
         r"|atlasv1\.[A-Za-z0-9._-]{16,}|pul-[A-Za-z0-9]{16,}"
         r"|00[A-Za-z0-9_-]{38,}|secret-(?:test|live)-[A-Za-z0-9=_-]{16,}"
-        r"|dyn_[A-Za-z0-9]{20,})"
+        r"|dyn_[A-Za-z0-9]{20,}|nvapi-[A-Za-z0-9_-]{16,}"
+        r"|nfp_[A-Za-z0-9_-]{16,}|sk_car_[A-Za-z0-9_-]{16,}"
+        r"|as-[A-Za-z0-9]{22,})"
     ), REDACTED),
     (re.compile(r"\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}"), REDACTED),
     (re.compile(r"\bfo1_[A-Za-z0-9_-]{16,}"), REDACTED),
@@ -817,6 +872,12 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
                                    or m.group(3)) + REDACTED),
     (_SPACE_PASSWORD, rf"\1{REDACTED}"),
     (_COMMAND_CRED, lambda m: next(g for g in m.groups() if g) + REDACTED),
+    (_PATH_TOKEN_URL, rf"\1{REDACTED}"),
+    (_SQL_CRED, lambda m: (m.group(1) or m.group(3) or m.group(4))
+     + (m.group(2) or "") + REDACTED + (m.group(2) or "")),
+    (_SPACE_CODE, lambda m: (m.group(1) or m.group(2)) + REDACTED),
+    (_SESSION_KV, rf"\1{REDACTED}"),
+    (_B64_LABEL, REDACTED),
     (_SPLIT_SK, REDACTED),
     (_BTC_WIF, REDACTED),
     (_YAML_BLOCK_CRED, lambda m: m.group(1) + " " + REDACTED
@@ -828,7 +889,7 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{16,})"), "gh***REDACTED***"),
     (re.compile(r"\b(xox[baprs]-[A-Za-z0-9-]{8,})"), "xox-***REDACTED***"),
     (re.compile(r"\b((?:AKIA|ASIA)[0-9A-Z]{12,})"), REDACTED),
-    (re.compile(r"(?i)\b(Bearer[\s:]+)[A-Za-z0-9._~+/=-]{8,}"), rf"\1{REDACTED}"),
+    (re.compile(r"(?i)\b(Bearer[\s:]+)[\"']?[A-Za-z0-9._~+/=-]{8,}[\"']?"), rf"\1{REDACTED}"),
     (
         re.compile(
             r"(?i)\b((?:authorization|proxy-authorization)\s*:\s*)"
@@ -1010,6 +1071,10 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("密钥或令牌", re.compile(r"\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}")),
     ("密钥或令牌", re.compile(
         r"(?i)\b(?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+"
+        r"(?!(?:instructions?|guide|policy|reset|manager|requirements?|"
+        r"expir(?:y|ed|es)|length|field|input|box|page|screen|form|"
+        r"protection|authentication|recovery|change|update|check|"
+        r"validation|strength|history|age|complexity)\b)"
         r"(?=(?:[^\s]*\d|[^\s]{12,}\b))" + _BENIGN_VALUE + r"\S")),
     ("密钥或令牌", re.compile(r"(?i)\bsk-[A-Za-z0-9_-]{8,}")),
     ("密钥或令牌", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{8,}")),
@@ -1090,7 +1155,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("密钥或令牌", re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,}")),
     (
         "密钥或令牌",
-        re.compile(r"(?i)\bBearer[\s:]+[A-Za-z0-9._~+/=:-]{8,}"),
+        re.compile(r"(?i)\bBearer[\s:]+[\"']?" + _BENIGN_VALUE + r"[A-Za-z0-9._~+/=:-]{8,}"),
     ),
     (
         "密钥或令牌",
@@ -1240,6 +1305,42 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         + _BENIGN_VALUE + r"[^\"']{4,}")),
     ("密钥或令牌", re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")),
     ("密钥或令牌", re.compile(r"\b[5KL][1-9A-HJ-NP-Za-km-z]{50,51}\b")),
+    ("密钥或令牌", re.compile(
+        r"(?i)https?://[^\s/]+/(?:magic[-_]?link|magic|reset[-_]?password|"
+        r"password[-_]?reset|reset|invite|invitation|verify[-_]?email|verify|"
+        r"confirm(?:ation)?|activat(?:e|ion)|unlock|sign[-_]?in|login|auth)/"
+        + _BENIGN_VALUE
+        + r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))[A-Za-z0-9._~-]{16,}")),
+    ("密钥或令牌", re.compile(
+        r"\b(?:nvapi-[A-Za-z0-9_-]{16,}|nfp_[A-Za-z0-9_-]{16,}"
+        r"|sk_car_[A-Za-z0-9_-]{16,}|as-[A-Za-z0-9]{22,})")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:password\s+|identified\s+by\s+)(['\"])"
+        + _BENIGN_VALUE + r"[^'\"]+\1"
+        r"|\bidentified\s+by\s+" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bacl\s+setuser\b[^\r\n]*?\s[><]" + _BENIGN_VALUE + r"\S{4,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:verification|security|reset|magic|invite|confirmation|"
+        r"one[- ]time)\s+code\s*(?:is\s+|[:=]\s*)?"
+        + _BENIGN_VALUE
+        + r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
+        r"[A-Za-z0-9]{4,}"
+        r"|(?:验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:是\s*)?"
+        + _BENIGN_VALUE + r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)(?<![A-Za-z0-9])(?:invite|magic|reset|confirm(?:ation)?|"
+        r"verif(?:y|ication)|unlock|activat(?:e|ion))[_-]?(?:code|link)"
+        r"\s*[\"']?\s*[=:：＝]\s*" + _BENIGN_VALUE + r"\S{4,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)\b(?:x-csrf-?token|x-xsrf-?token)\s*[:=]?\s+"
+        + _BENIGN_VALUE + r"[A-Za-z0-9._~+/=-]{8,}")),
+    ("密钥或令牌", re.compile(
+        r"(?i)(?<![A-Za-z0-9_-])session\s*=\s*" + _BENIGN_VALUE
+        + r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))[A-Za-z0-9._~-]{16,}")),
+    ("密钥或令牌", re.compile(
+        r"\b(?:cGFzc3dvcmQ6|cGFzc3dvcmQ9|YXBpX2tleTo|YXBpX2tleT0|dG9rZW46|"
+        r"dG9rZW49|c2VjcmV0Og|c2VjcmV0PQ|c2st|QmVhcmVyIA|"
+        r"Y2xpZW50X3NlY3JldDo|Y2xpZW50X3NlY3JldD0)[A-Za-z0-9+/=_-]{4,}")),
     # 邮箱（独立正则，不复用上面的脱敏规则；local-part 同样按
     # RFC 5322 atext 全集独立写一遍，花括号形态不得只漏在自检层；
     # 点异常形态 .@0.aa / a.@b.aa 同样独立覆盖，点直接进字符集）

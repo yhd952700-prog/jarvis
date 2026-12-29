@@ -117,7 +117,7 @@ RULES: tuple[Rule, ...] = (
     # 裸 Bearer（错误体回显、SDK 异常原文最常见）。
     Rule(
         "Bearer 明文",
-        re.compile(r"(?i)\bbearer[\s:]+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=-]{8,}"),
+        re.compile(r"(?i)\bbearer[\s:]+[\"']?(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=-]{8,}"),
     ),
     # 带 Authorization 头的完整凭据。
     Rule(
@@ -231,6 +231,10 @@ RULES: tuple[Rule, ...] = (
         "凭据字段明文",
         re.compile(
             r"(?i)\b(?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+"
+            r"(?!(?:instructions?|guide|policy|reset|manager|requirements?|"
+            r"expir(?:y|ed|es)|length|field|input|box|page|screen|form|"
+            r"protection|authentication|recovery|change|update|check|"
+            r"validation|strength|history|age|complexity)\b)"
             r"(?=(?:[^\s]*\d|[^\s]{12,}\b))([^\s,;\"'）)}]{4,})"
         ),
         value_group=1,
@@ -239,8 +243,8 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "凭据字段明文",
         re.compile(
-            r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码)"
-            r"\s*(?:[=:：＝]|是)\s*[\"']?([^\s,;\"'）)}]{4,})"
+            r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码)"
+            r"\s*(?:[=:：＝]|是)?\s*[\"']?([^\s,;\"'）)}]{4,})"
         ),
         value_group=1,
     ),
@@ -282,7 +286,9 @@ RULES: tuple[Rule, ...] = (
             r"|\boy2[A-Za-z0-9]{20,}|\bcio[A-Za-z0-9]{20,}|\brubygems[A-Za-z0-9]{20,}"
             r"|\batlasv1\.[A-Za-z0-9._-]{16,}|\bpul-[A-Za-z0-9]{16,}"
             r"|\b00[A-Za-z0-9_-]{38,}|\bsecret-(?:test|live)-[A-Za-z0-9=_-]{16,}"
-            r"|\bdyn_[A-Za-z0-9]{20,}"
+            r"|\bdyn_[A-Za-z0-9]{20,}|nvapi-[A-Za-z0-9_-]{16,}"
+            r"|nfp_[A-Za-z0-9_-]{16,}|sk_car_[A-Za-z0-9_-]{16,}"
+            r"|as-[A-Za-z0-9]{22,}"
             r"|\b[xyzt]prv[A-Za-z0-9]{50,}"
             r"|\bFlyV1\s+fm\d_[A-Za-z0-9_-]{16,}"
             r"|\bfo1_[A-Za-z0-9_-]{16,}"
@@ -426,6 +432,41 @@ RULES: tuple[Rule, ...] = (
     Rule("sk 明文", re.compile(r"\bs[^\w\s]k-[A-Za-z0-9_-]{8,}")),
     Rule("厂商前缀令牌",
          re.compile(r"\b[5KL][1-9A-HJ-NP-Za-km-z]{50,51}\b")),
+    # 路径令牌 URL（magic/reset/invite/verify/<token>）。
+    Rule("URL 路径键明文", re.compile(
+        r"(?i)https?://[^\s/]+/(?:magic[-_]?link|magic|reset[-_]?password|"
+        r"password[-_]?reset|reset|invite|invitation|verify[-_]?email|verify|"
+        r"confirm(?:ation)?|activat(?:e|ion)|unlock|sign[-_]?in|login|auth)/"
+        r"(?!\*\*\*REDACTED\*\*\*)"
+        r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))[A-Za-z0-9._~-]{16,}")),
+    # SQL PASSWORD/IDENTIFIED BY 与 Redis ACL >口令。
+    Rule("凭据字段明文", re.compile(
+        r"(?i)\b(?:password\s+|identified\s+by\s+)(['\"])"
+        r"(?!\*\*\*REDACTED\*\*\*)[^'\"]+\1"
+        r"|\bidentified\s+by\s+(?!\*\*\*REDACTED)\S{4,}"
+        r"|\bacl\s+setuser\b[^\r\n]*?\s[><](?!\*\*\*REDACTED)\S{4,}")),
+    # 空格/是分隔验证码与 invite/magic code/link 字段。
+    Rule("凭据字段明文", re.compile(
+        r"(?i)\b(?:verification|security|reset|magic|invite|confirmation|"
+        r"one[- ]time)\s+code\s*(?:is\s+|[:=]\s*)?"
+        r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
+        r"([A-Za-z0-9]{4,})"), value_group=1),
+    Rule("凭据字段明文", re.compile(
+        r"(?i)(?<![A-Za-z0-9])(?:invite|magic|reset|confirm(?:ation)?|"
+        r"verif(?:y|ication)|unlock|activat(?:e|ion))[_-]?(?:code|link)"
+        r"\s*[\"']?\s*[=:]\s*[\"']?([^\s,;\"'）)}]{4,})"), value_group=1),
+    Rule("凭据字段明文", re.compile(
+        r"(?i)\b(?:x-csrf-?token|x-xsrf-?token)\s*[:=]?\s+"
+        r"(?!\*\*\*REDACTED)([A-Za-z0-9._~+/=-]{8,})"), value_group=1),
+    Rule("Cookie 会话段", re.compile(
+        r"(?i)(?<![A-Za-z0-9_-])session\s*=\s*"
+        r"(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]*(?-i:[A-Z]))"
+        r"([A-Za-z0-9._~-]{16,})"), value_group=1),
+    # base64 标签/前缀（password:/api_key:/token:/secret:/sk-/Bearer）。
+    Rule("厂商前缀令牌", re.compile(
+        r"\b(?:cGFzc3dvcmQ6|cGFzc3dvcmQ9|YXBpX2tleTo|YXBpX2tleT0|dG9rZW46|"
+        r"dG9rZW49|c2VjcmV0Og|c2VjcmV0PQ|c2st|QmVhcmVyIA|"
+        r"Y2xpZW50X3NlY3JldDo|Y2xpZW50X3NlY3JldD0)[A-Za-z0-9+/=_-]{4,}")),
 )
 
 
@@ -446,7 +487,9 @@ _ENCODED = re.compile(
     r"|(?<=[A-Za-z])(?:&#(\d{1,3});|&#[xX]([0-9A-Fa-f]{1,2});)"
     r"|(?<![A-Za-z0-9])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});"
     r"|&#[xX]([0-9A-Fa-f]{1,2});|\\u00([0-9A-Fa-f]{2})"
-    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z]{2,}[\"']?\s*[=:])")
+    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z]{2,}[\"']?\s*[=:]|[A-Za-z][-_])"
+    r"|(?<=[A-Za-z])(?:%([0-9A-Fa-f]{2})|\\u00([0-9A-Fa-f]{2})"
+    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z0-9])")
 _SPACED_LABEL = re.compile(
     r"(?i)(?<![A-Za-z])(?:"
     + "|".join(r"[\s.\-_/]".join(label) for label in
@@ -496,7 +539,7 @@ def _evasion_view(body: str) -> str:
             code = int(part) if (m.group(2) or m.group(6)
                                  or m.group(9)) else int(part, 16)
             if 0x30 <= code <= 0x39 or 0x41 <= code <= 0x5A \
-                    or 0x61 <= code <= 0x7A or code in (0x3D, 0x3A):
+                    or 0x61 <= code <= 0x7A or code in (0x3D, 0x3A, 0x2D, 0x5F, 0x2E):
                 return chr(code)
             return m.group(0)
         body = _ENCODED.sub(repl, body)
