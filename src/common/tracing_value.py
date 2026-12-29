@@ -44,15 +44,29 @@ _LOGGER_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 def _secret_text(text: str) -> bool:
     # Exact and separator-split secrets (trace-check-c): judgement
     # delegates to session/grant authorities, no second table.
+    # Encoded spellings (entity/percent/escape/quoted-printable,
+    # Unicode hyphen) are the same secret (trace-check-d);
+    # decoding delegates to protocol/threat authorities.
     from .grant_value import _split_secret
+    from .protocol_value import decoded_identity_text
     from .session_value import secret_shaped_text
-    return secret_shaped_text(text) or _split_secret(text)
+    from .threat_value import _decode_encoded
+    folded = _decode_encoded(decoded_identity_text(text))
+    folded = "".join("-" if ch in "\u2010\u2011\u2212\uff0d"
+                     else ch for ch in folded)
+    return secret_shaped_text(folded) or _split_secret(folded)
 
 
 def _shadow_text(text: str) -> bool:
     # PUA/unassigned/surrogate/line-separator/bidi glyphs and a
     # leading combining mark are a shadow spelling, never a label.
     if text and unicodedata.category(text[0]) in ("Mn", "Me"):
+        return True
+    # Filler glyphs (Hangul/Braille blank, object replacement)
+    # are an all-invisible shadow spelling (trace-check-d);
+    # judgement delegates to the path authority.
+    from .path_value import filler_or_noncharacter
+    if filler_or_noncharacter(text):
         return True
     return any(unicodedata.category(ch) in ("Co", "Cn", "Cs", "Zl", "Zp")
                or ch in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
@@ -90,14 +104,26 @@ _GLUED_SENSITIVE = (
 
 
 def _normalized_key(key: str) -> str:
-    folded = unicodedata.normalize("NFKC", unquote(key)).casefold()
+    from .protocol_value import decoded_identity_text
+    folded = unicodedata.normalize(
+        "NFKC", decoded_identity_text(key)).casefold()
     return re.sub(r"[^a-z0-9]+", "", folded)
 
 
 def sensitive_key(key: Any) -> bool:
     if type(key) is not str:
         return False
-    folded = unicodedata.normalize("NFKC", unquote(key)).casefold()
+    from .event_value import _sensitive_key as _event_sensitive
+    from .protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(key)
+    if _normalized_key(key) in ("tokencount", "countrycode"):
+        return False
+    # Synonym/numbered spellings (database_url/connection_string)
+    # are the same secret field (trace-check-d); judgement
+    # delegates to the event authority, no second table.
+    if _event_sensitive(decoded):
+        return True
+    folded = unicodedata.normalize("NFKC", decoded).casefold()
     if _parts(folded) & _SENSITIVE_PARTS:
         return True
     glued = _normalized_key(key)
@@ -132,25 +158,32 @@ def attributes(value: Any) -> dict:
         return {}
     out: dict = {}
     seen: set = set()
-    for key, item in list(value.items())[:MAX_ATTRS]:
+    # Garbage/duplicate prefix rows never eat the cap and hide
+    # true attributes behind them (trace-check-d): bounded wide
+    # scan collecting judged entries to the cap.
+    for key, item in list(value.items())[:10000]:
+        if len(out) >= MAX_ATTRS:
+            break
         judged_key = name(key, "")
         if not judged_key:
             continue
         fold = _normalized_key(judged_key)
         if fold in seen:
             continue
-        seen.add(fold)
         if sensitive_key(judged_key):
+            seen.add(fold)
             out[judged_key] = REDACTED
             continue
         if type(item) in (list, tuple):
             seq = [_attr_scalar(v) for v in list(item)[:16]]
             seq = [v for v in seq if v is not None]
             if seq:
+                seen.add(fold)
                 out[judged_key] = seq
             continue
         scalar = _attr_scalar(item)
         if scalar is not None:
+            seen.add(fold)
             out[judged_key] = scalar
     return out
 
@@ -193,6 +226,13 @@ def endpoint_or_none(value: Any) -> Optional[str]:
     if "%" in text or _fold_fullwidth_ascii(text) != text \
             or _shadow_text(text):
         return None
+    # Unicode-dot / entity / hex-IP host spellings resolve as a
+    # second endpoint beside the plain one (trace-check-d), and
+    # a secret-shaped path segment never rides exporter config.
+    if any(ch in text for ch in "\u3002\uff0e\uff61") \
+            or re.search(r"&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z]+);?", text) \
+            or re.search(r"(?i)(?:^|//)0x[0-9a-f]+(?:\.|/|$|:)", text):
+        return None
     candidate = text if "://" in text else f"//{text}"
     try:
         parts = urlsplit(candidate)
@@ -204,6 +244,8 @@ def endpoint_or_none(value: Any) -> Optional[str]:
     if parts.username or parts.password or parts.query or parts.fragment:
         return None
     if not parts.hostname:
+        return None
+    if any(_secret_text(unquote(seg)) for seg in parts.path.split("/")):
         return None
     if port is not None and not (1 <= port <= 65535):
         return None
@@ -241,7 +283,8 @@ def _scrub_query(query: str) -> str:
 
 def _scrub_path(path: str) -> str:
     return "/".join(
-        REDACTED if _secret_text(unquote(segment)) else segment
+        REDACTED if _secret_text(unquote(segment))
+        or _shadow_text(unquote(segment)) else segment
         for segment in path.split("/"))
 
 
@@ -334,10 +377,14 @@ def error_text(error: Any) -> str:
         return ""
     if type(text) is not str:
         return ""
+    from .principal_names import _INVISIBLE_FILLERS as _FILLER_GLYPHS
     text = "".join(c if ord(c) >= 0x20 and ord(c) != 0x7F else " "
                    for c in text
                    if not 0xD800 <= ord(c) <= 0xDFFF
-                   and unicodedata.category(c) not in ("Co", "Cn"))
+                   and unicodedata.category(c) not in ("Co", "Cn")
+                   and c not in _FILLER_GLYPHS)
+    if not text.strip():
+        return ""
     text = text[:MAX_ATTR_VALUE]
     return REDACTED if _secret_text(text) else text
 

@@ -36,6 +36,9 @@ def judged_text_or_none(value: Any) -> Optional[str]:
     from .history_value import history_text_or_none
     if type(value) is not str:
         return None
+    from .path_value import filler_or_noncharacter
+    if filler_or_noncharacter(value):
+        return None
     text = "".join(
         c if ord(c) >= 0x20 or c in "\n\t" else " "
         for c in value if ord(c) != 0x7F)
@@ -111,7 +114,12 @@ def judged_id_list(value: Any) -> list:
         return []
     out = []
     seen: set = set()
-    for item in list(value)[:MAX_ITEMS]:
+    # Garbage prefix rows never eat the cap and hide true ids
+    # behind them (trace-check-d): bounded wide scan collecting
+    # judged ids to the cap.
+    for item in list(value)[:100000]:
+        if len(out) >= MAX_ITEMS:
+            break
         judged = trace_id_or_none(item)
         # Case-shadow spellings are one id, never two premises.
         if judged is not None and judged.casefold() not in seen:
