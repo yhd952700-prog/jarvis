@@ -118,10 +118,20 @@ def _shadow_identity(text: str) -> bool:
     Dashed/underscored ids (``agent-alice``) and emails keep.
     """
     from src.common.grant_value import (
-        _colon_shadow, _encoded_shadow, _leading_mark)
+        _colon_shadow, _encoded_shadow, _leading_mark,
+        _named_entity_shadow)
 
+    # Named-entity / injection-separator second identity
+    # (permission-check-i 20261228: ``alice&sol;bob`` /
+    # ``alice;bob`` / ``pay&lowbar;invoice`` rode id/actor/
+    # name/tool beside the bare identity while consent
+    # already refused the same shapes; judgement delegates
+    # to the grant authority).  Bare-ampersand prose
+    # (``AT&T``), emails and dotted tools keep.
     if _colon_shadow(text) or _encoded_shadow(text) \
-            or _leading_mark(text):
+            or _leading_mark(text) \
+            or _named_entity_shadow(text) \
+            or any(ch in ";|<>?#," for ch in text):
         return True
     # Entity/ADS-with-extension/wrapped-reserved shape is the
     # same second identity (grant-check-l 20261228:
@@ -234,6 +244,11 @@ def id_or_none(value: Any) -> Optional[str]:
     # 20261228: a fullwidth agent filter missed alice, a
     # Cyrillic-а filter carried a lookalike identity).
     folded = unicodedata.normalize("NFKC", judged)
+    # Ligature expansion must not bypass the cap
+    # (permission-check-i: 200 raw ligatures expanded to a
+    # 400-char id past the 256 cap; grant-m same disease).
+    if len(folded) > MAX_ID_CHARS:
+        return None
     # Wrapped/edge second identity (grant-check-l: ``(alice)``
     # / ``.alice`` / ``alice,`` / ``a..b`` beside ``alice``);
     # edge judgement delegates to principal_names.
@@ -269,6 +284,8 @@ def actor_or_none(value: Any) -> Optional[str]:
     if not judged:
         return None
     folded = unicodedata.normalize("NFKC", judged)
+    if len(folded) > MAX_ACTOR_CHARS:
+        return None
     # ci35/p1: "bot:<agent_id>" is the runtime gate's actor
     # format -- a namespace-qualified actor, not a bare
     # identity posing beside the agent.  Only the bot:
@@ -310,6 +327,7 @@ def operation_or_none(value: Any) -> Optional[str]:
     from src.common.approval_value import _invisible
 
     if identity_edge_refused(op) or identity_shape_refused(op) \
+            or _shadow_identity(op) \
             or _invisible(op) or _secret_shaped(op) \
             or not any(ch.isalnum() for ch in op) \
             or op.endswith(".") \
@@ -423,16 +441,52 @@ def rules_or_empty(rules: Any, *, reserved: Any = (),
     # protective rows beyond the cap drop too.
     protective = []
     permissive = []
-    for op, decision in rules.items():
+    seen_ops = set()
+    for op, decision in islice(rules.items(), 100000):
         if type(decision) is not str or len(decision) > 64:
             continue
-        folded = shadow_fold_text(decision.strip())
+        # Entity-spelled protective decision folds to itself;
+        # entity-spelled auto never permissively rides
+        # (permission-check-i: ``den&#121;`` deny was lost,
+        # ``aut&#111;`` already dropped and stays dropped).
+        from src.common.grant_value import _named_entity_shadow
+
+        entity_decision = _named_entity_shadow(decision.strip()) \
+            or "&#" in decision
+        text = decision.strip()
+        if entity_decision:
+            import html
+
+            text = html.unescape(text)
+        folded = shadow_fold_text(text)
         if folded in ("deny", "ask"):
+            # Garbage/duplicate protective filler must not eat
+            # the cap and mask a real deny (grant-m pattern):
+            # cheap shape pre-screen + raw dedup, the full
+            # operation judgement still decides below.
+            cheap_op = re.sub(r"&#\d+;", "", op) \
+                if type(op) is str else ""
+            if type(op) is not str or len(op) > 256 \
+                    or not any(ch.isalnum() for ch in cheap_op) \
+                    or any(ch in ";|<>?#," for ch in cheap_op) \
+                    or op in seen_ops:
+                continue
+            seen_ops.add(op)
             if len(protective) < 4096:
                 protective.append((op, decision, folded))
-        elif folded == "auto" and len(permissive) < 256:
+        elif folded == "auto" and not entity_decision \
+                and len(permissive) < 256:
             permissive.append((op, decision, folded))
     for op, decision, judged in protective + permissive:
+        # Entity-spelled protective key folds to the real
+        # operation; entity-spelled auto key drops.
+        if type(op) is str and ("&#" in op
+                                or _named_entity_shadow(op)):
+            if judged == "auto":
+                continue
+            import html
+
+            op = html.unescape(op)
         nop = operation_or_none(op)
         if nop is None:
             continue
@@ -467,6 +521,26 @@ def stricter_decision(first: str, second: str) -> str:
     return first
 
 
+def _cheap_id_candidate(value: Any) -> bool:
+    """Cheap shape pre-filter for id-collection scans.
+
+    Rows ``id_or_none`` refuses on sight (non-string, empty,
+    inner whitespace, injection separators, no alphanumeric
+    substance) must not eat the judged-row cap and mask real
+    ids after a garbage prefix (permission-check-i
+    20261228: 10001 ``;bad`` rows hid alice, 10001 duplicate
+    alice rows hid bob; grant-m same pattern).  Slash
+    resource ids keep; full judgement still decides.
+    """
+    if type(value) is not str or len(value) > MAX_ID_CHARS * 4:
+        return False
+    stripped = value.strip()
+    return bool(stripped) \
+        and not any(ch.isspace() for ch in stripped) \
+        and not any(ch in ";|<>?#," for ch in stripped) \
+        and any(ch.isalnum() for ch in stripped)
+
+
 def agent_ids_or_empty(value: Any) -> Set[str]:
     """Agent id filter: a bare string is ONE id, never its
     characters; collections keep valid string ids only."""
@@ -475,10 +549,19 @@ def agent_ids_or_empty(value: Any) -> Set[str]:
         return {judged} if judged else set()
     if type(value) in (list, tuple, set, frozenset):
         out = set()
-        # Bounded scan: an unbounded id collection was scanned
-        # whole before any cap (permission-check-e).
-        for item in islice(iter(value), 10000):
-            judged = id_or_none(item)
+        cache: Dict[str, Optional[str]] = {}
+        judged_rows = 0
+        for item in islice(iter(value), 100000):
+            if not _cheap_id_candidate(item):
+                continue
+            if item in cache:
+                judged = cache[item]
+            else:
+                if judged_rows >= 10000:
+                    break
+                judged_rows += 1
+                judged = id_or_none(item)
+                cache[item] = judged
             if judged:
                 out.add(judged)
         return out
@@ -494,8 +577,19 @@ def claim_ids_or_empty(value: Any) -> List[str]:
     if type(value) in (list, tuple):
         out: List[str] = []
         seen = set()
-        for item in islice(iter(value), 10000):
-            judged = id_or_none(item)
+        cache: Dict[str, Optional[str]] = {}
+        judged_rows = 0
+        for item in islice(iter(value), 100000):
+            if not _cheap_id_candidate(item):
+                continue
+            if item in cache:
+                judged = cache[item]
+            else:
+                if judged_rows >= 10000:
+                    break
+                judged_rows += 1
+                judged = id_or_none(item)
+                cache[item] = judged
             if judged and judged not in seen:
                 seen.add(judged)
                 out.append(judged)
@@ -532,6 +626,8 @@ def tool_name_or_none(value: Any) -> Optional[str]:
     # it); a mixed homoglyph spelling is a shadow tool whose
     # reserved scan missed pay_invoice (permission-check-e).
     folded = unicodedata.normalize("NFKC", judged)
+    if len(folded) > MAX_TOOL_NAME_CHARS:
+        return None
     if identity_edge_refused(folded) \
             or _homoglyph_shadow(folded) or _invisible(folded) \
             or _shadow_identity(folded) \
@@ -561,10 +657,17 @@ def declared_operation_texts(value: Any) -> List[str]:
     upgrades past read instead of trusting the shape.
     """
     out: List[str] = []
+    seen_texts = set()
 
     def _add(item: Any) -> None:
+        # Duplicate filler must not eat the text cap and mask
+        # a reserved declaration after it (permission-check-i:
+        # 300 duplicate ``x`` hid ``payment``; grant-m dup
+        # masking pattern).
         if type(item) is str and item.strip() \
-                and len(item) <= MAX_OPERATION_CHARS * 4:
+                and len(item) <= MAX_OPERATION_CHARS * 4 \
+                and item.strip() not in seen_texts:
+            seen_texts.add(item.strip())
             out.append(item.strip())
 
     # Exact containers only: subclass hooks fabricated a
@@ -580,7 +683,7 @@ def declared_operation_texts(value: Any) -> List[str]:
     # enough that filler cannot mask the declaration, and
     # never copy a huge container whole to cap it.
     def _walk(item: Any, depth: int) -> None:
-        if len(out) >= 256 or depth > 8:
+        if len(out) >= 1024 or depth > 8:
             return
         if type(item) is str:
             _add(item)
@@ -595,15 +698,15 @@ def declared_operation_texts(value: Any) -> List[str]:
             if raw:
                 _add(raw.decode("utf-8", "ignore"))
         elif type(item) in (list, tuple, set, frozenset):
-            for sub in islice(iter(item), 256):
+            for sub in islice(iter(item), 4096):
                 _walk(sub, depth + 1)
         elif type(item) is dict:
-            for key, sub in islice(dict.items(item), 256):
+            for key, sub in islice(dict.items(item), 4096):
                 _walk(key, depth + 1)
                 _walk(sub, depth + 1)
 
     _walk(value, 0)
-    return out[:256]
+    return out[:1024]
 
 
 _EVALUATION_FLAGS = (
@@ -635,6 +738,15 @@ def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:
     if _shadow_conflict(
             value, _EVALUATION_FLAGS + ("reason",
                                         "approval_reason")):
+        return None
+    # Entity-spelled flag key beside the exact one is the
+    # same second unjudged claim (permission-check-i:
+    # ``allow&#101;d: false`` beside ``allowed: true``).
+    from src.common.grant_value import _named_entity_shadow
+
+    if any(type(key) is str
+           and (_named_entity_shadow(key) or "&#" in key)
+           for key in islice(value.keys(), 1000)):
         return None
     out: Dict[str, Any] = {
         flag: flag_is_true(value.get(flag))
