@@ -144,6 +144,12 @@ def register_document_commands(sub) -> None:
         "to-json", help="convert a folder of INI/CFG (.ini/.cfg) to JSON + manifest")
     p_itojson.add_argument("--src", required=True, help="source folder")
     p_itojson.add_argument("--out", required=True, help="output folder")
+    p_csv = sub.add_parser("csv", help="csv jobs (real conversion)")
+    p_csv_sub = p_csv.add_subparsers(dest="csv_command", required=True)
+    p_ctojson = p_csv_sub.add_parser(
+        "to-json", help="convert a folder of CSV (.csv) to JSON + manifest")
+    p_ctojson.add_argument("--src", required=True, help="source folder")
+    p_ctojson.add_argument("--out", required=True, help="output folder")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -472,6 +478,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.ini_job import convert_ini_folder
         try:
             manifest = convert_ini_folder(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "csv" and getattr(args, "csv_command", None) == "to-json":
+        from src.documents.csv_job import convert_csv_folder
+        try:
+            manifest = convert_csv_folder(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
