@@ -221,3 +221,56 @@ def markdown_conversion_may_run(fmt: Any, source: Any,
     return judged_markdown_conversion(
         fmt, source, plugins_enabled, plugin_trusted, cloud_route,
         egress_consent) in ("local", "cloud")
+
+
+# --- Unstructured audit (20261229): partition strategy judgement ---
+# Design learned from Unstructured-IO/unstructured (Apache-2.0,
+# design only, no code copied): partition into typed elements with
+# strategies auto/fast/hi_res/ocr_only; fast reads the text layer
+# only (a scan returns empty), table structure only from hi_res.
+# Their telemetry is ON by default (import + per-partition ping,
+# opt out by env before import); Jarvis refuses unless exact
+# disabled. Judgement lives here, the ingest sole authority.
+_PARTITION_STRATEGIES = ("auto", "fast", "hi_res", "ocr_only")
+_PARTITION_KINDS = ("pdf", "image", "office", "web", "email")
+
+
+def judged_partition_strategy(strategy: Any, kind: Any,
+                              has_text_layer: Any,
+                              needs_tables: Any,
+                              telemetry_disabled: Any) -> Optional[str]:
+    """Resolved strategy, refusal string, or None for garbage.
+
+    Telemetry must be exact-disabled or refuse_telemetry, never
+    assumed off. Fast on no text layer / image reads
+    refuse_no_text_layer (silently empty is not a result). Table
+    structure needs hi_res; fast/ocr_only read
+    refuse_table_needs_hi_res. Auto resolves deterministically:
+    no text layer -> ocr_only (hi_res if tables needed), tables
+    needed -> hi_res, else fast. Garbage reads None.
+    """
+    if strategy not in _PARTITION_STRATEGIES \
+            or kind not in _PARTITION_KINDS:
+        return None
+    for flag in (has_text_layer, needs_tables, telemetry_disabled):
+        if type(flag) is not bool:
+            return None
+    if not telemetry_disabled:
+        return "refuse_telemetry"
+    if strategy == "auto":
+        if needs_tables:
+            return "hi_res"
+        return "fast" if has_text_layer else "ocr_only"
+    if strategy == "fast" and not has_text_layer:
+        return "refuse_no_text_layer"
+    if needs_tables and strategy != "hi_res":
+        return "refuse_table_needs_hi_res"
+    return strategy
+
+
+def partition_may_run(strategy: Any, kind: Any, has_text_layer: Any,
+                      needs_tables: Any,
+                      telemetry_disabled: Any) -> bool:
+    return judged_partition_strategy(
+        strategy, kind, has_text_layer, needs_tables,
+        telemetry_disabled) in ("fast", "hi_res", "ocr_only")
