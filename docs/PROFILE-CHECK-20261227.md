@@ -255,3 +255,46 @@ F,E9 净；premerge 脚本不在稀疏树未跑如实；tests
 今后拒绝，包裹/leet shape/字段名今后读真词，裸邮箱
 身份保留。如实未验：CI 终态、全量 conftest、常驻旧
 树、Windows 真机、真账号。
+
+## 续批 h（2026-12-28）
+
+范围：资料残留新形状；profile 首批/b/c/d/e/f/g 已判定
+面不重做，探针只临时目录先实证。判定仍归唯一权威
+`src/common/profile_value.py`（非 ASCII 分隔委托 grant、
+保留词委托 principal、影子词委托 retention、标注 PII
+委托 redaction、明文字段委托 privacy，不另立副本）。
+24 家嘲讽按 Hughes 令常开到变态真狠，本批还账点：
+非 ASCII 命名空间/leet 保留第二身份、标注 PII 照骑
+档案与提示词面、leet 敏感拼写。
+
+1. **非 ASCII 命名空间身份照骑**：`human密alice`/
+   `role😀alice` 照作 Bot name、registry id、avatar
+   segment 与裸名并存。现折叠副本委托 principal 保留
+   判定拒绝；`alice密bob`/café/`llama3:8b` 保留。
+2. **leet 保留占位照骑**：`nu11`/`n0ne`/`undef1ned`/
+   `gl0bal_legacy` 照作 name/space/avatar。现影子词
+   双候选（1 折 l/i）读真保留词拒绝；裸邮箱保留。
+3. **标注 PII/同义词 secret 连字符值照骑**：
+   `身份证号-<号码>`/`magic_link-<值>`/`信用分-750`/
+   `取件码-<码>`/`voter-id-<值>` 照骑 name/job/
+   personality/accessory、prompt 面与 avatar segment，
+   tag/部门面早已拒绝。现分隔折叠副本委托
+   redaction/retention、前缀 token 委托
+   `_is_pii_key`/privacy 判定；`password manager`/
+   `token count`/`credit score explained`/
+   `负责身份证号核验`/`[draft] report` 散文保留。
+4. **leet 敏感拼写照骑**：`passw0rd`/`s3cret`/`t0ken`
+   照作 name/job，部门面早已拒绝。现委托 privacy
+   明文字段判定拒绝；author/alice.bob 保留。
+
+验证：守卫先红 4 后绿 4 passed；窄回归 profile
+首批/b/c/d/e/f/g/h **39 passed**，avatar-f/g/h+
+department-d+context-g+goal-h+member-k **36 passed**
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff
+F,E9 净；premerge 脚本不在稀疏树未跑如实；tests
+零删除。
+
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批
+删，须备份+清单+CI 绿轮，本线未删数据）。部署注意：
+上述拼写今后拒绝，散文/裸邮箱保留。如实未验：CI
+终态、全量 conftest、常驻旧树、Windows 真机、真账号。

@@ -197,6 +197,47 @@ def _secret_shaped(text: str) -> bool:
     return False
 
 
+def _labelled_bad_text(text: str) -> bool:
+    """Labelled PII / synonym-secret / leet-sensitive text (h).
+
+    ``身份证号-<number>`` / ``magic_link-<value>`` /
+    ``信用分-750`` rode name/job/personality/accessory, the
+    prompt face and the avatar segment beside the tag /
+    department / filename faces that already refused them,
+    and leet ``passw0rd`` rode beside the department face.
+    Separator-folded copies and prefix tokens delegate to
+    the redaction/privacy/retention authorities
+    (department-check-d shape, no colon copy so
+    ``password-manager`` prose keeps); bare topic/prose
+    without a value and bare email keep.
+    """
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
+        return False
+    from .privacy_value import _is_plaintext_field
+    from .redaction import _is_pii_key, pii_violations
+    from .retention_value import _joined_secret
+    for copy in {text, text.replace("-", " "),
+                 text.replace("_", " ")}:
+        if pii_violations(copy) or _joined_secret(copy):
+            return True
+    tokens = [t for t in re.split(r"[-_ ]+", text) if t]
+    for token in tokens:
+        if _is_plaintext_field(token) and any(
+                ch.isdigit() or ch == "@" for ch in token):
+            return True
+    for cut in range(1, len(tokens)):
+        prefix = "_".join(tokens[:cut])
+        rest = "".join(tokens[cut:])
+        if (_is_pii_key(prefix)
+                or _is_plaintext_field(prefix)) \
+                and (any(ch.isdigit() for ch in rest)
+                     or len(rest) >= 12):
+            return True
+    return False
+
+
 def _identity_shape_refused(text: str, *, edge: bool = True) -> bool:
     """Entity/encoded/injection/edge identity spellings (f).
 
@@ -228,10 +269,25 @@ def _reserved_identity(text: str) -> bool:
     judgement delegates to the one principal authority
     (avatar-check-f: agent:/bot:/space:/null/... beside the
     bare identity; the local three-prefix copy is deleted).
-    Windows alias stems delegate to the path authority."""
+    Windows alias stems delegate to the path authority.
+    Non-ASCII namespace spellings (``human<CJK>alice``) and
+    leet reserved placeholders (``nu11`` / ``gl0bal_legacy``)
+    rode beside the bare refusal (h); judgement delegates
+    to the grant/principal/retention authorities."""
+    from .grant_value import _nonascii_separator_copies
     from .path_value import _windows_alias_stem
-    from .principal_names import reserved_principal_identity
+    from .principal_names import (
+        RESERVED_PRINCIPAL_IDENTITIES,
+        reserved_principal_identity)
+    from .retention_value import shadow_word
+    reserved = {shadow_word(word)
+                for word in RESERVED_PRINCIPAL_IDENTITIES}
+    candidates = {shadow_word(text),
+                  shadow_word(text.replace("1", "i"))}
     return reserved_principal_identity(text) \
+        or bool(candidates & reserved) \
+        or any(reserved_principal_identity(copy)
+               for copy in _nonascii_separator_copies(text)) \
         or _windows_alias_stem(text) \
         or "/" in text or "\\" in text or text.endswith(".")
 
@@ -279,7 +335,7 @@ def single_line_for_prompt(value: Any, max_chars: int) -> str:
     # Window first: cleaning a multi-MB stock row whole before
     # capping was unbounded work (c).
     window = value[:cap * 8 + 4096]
-    if _secret_shaped(window):
+    if _secret_shaped(window) or _labelled_bad_text(window):
         return ""
     cleaned = "".join(
         " " if _unsafe_char(window, index) else char
@@ -287,7 +343,8 @@ def single_line_for_prompt(value: Any, max_chars: int) -> str:
     )
     result = _canonical(
         " ".join(cleaned.split())[:cap].strip())
-    if _secret_shaped(result) or not _has_visible(result):
+    if _secret_shaped(result) or _labelled_bad_text(result) \
+            or not _has_visible(result):
         return ""
     return result
 
@@ -335,7 +392,8 @@ def profile_or_none(field: str, value: Any) -> Optional[str]:
     """Judged profile field; unknown field raises KeyError."""
     name = _field_name(_PROFILE_CAPS, field)
     judged = judge_single_line(value, _PROFILE_CAPS[name])
-    if judged and _secret_shaped(judged):
+    if judged and (_secret_shaped(judged)
+            or _labelled_bad_text(judged)):
         return None
     if judged and name == "name":
         # Identity face (e): fullwidth spelling is the same
@@ -413,7 +471,8 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
     """Judged registry field; shape must be a known shape or unset."""
     name = _field_name(_REGISTRY_CAPS, field)
     judged = judge_single_line(value, _REGISTRY_CAPS[name])
-    if judged is None or (judged and _secret_shaped(judged)):
+    if judged is None or (judged and (_secret_shaped(judged)
+            or _labelled_bad_text(judged))):
         return None
     if name == "shape":
         if not judged:
@@ -570,6 +629,7 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
             or (not bare_email
                 and alias_component_or_none(segment) is None) \
             or _secret_shaped(segment) \
+            or _labelled_bad_text(segment) \
             or not _has_visible(segment) \
             or not any(unicodedata.category(ch)[0] in "LN"
                        or unicodedata.category(ch) == "So"
