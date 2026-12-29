@@ -14,7 +14,9 @@ from typing import Any, Optional
 import unicodedata as _unicodedata
 
 _MAX_ENTRIES = 1000
+_MAX_SCAN = 10000
 _MAX_TEXT = 4096
+_JS_SAFE = 9007199254740991
 
 
 def _unsafe_text(text: str) -> bool:
@@ -23,8 +25,47 @@ def _unsafe_text(text: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    """Secret shape incl. encoded/Unicode-hyphen spellings.
+
+    ``%73k-...`` / ``sk&#45;...`` / ``sk<U+2010>...`` rode text,
+    exact, single-line and bounded surfaces verbatim beside the
+    bare secret (policy-check-j); decoding delegates the protocol
+    authority, hyphen folding is judgement only.  Bare ``&``/``%``
+    prose (``fish & chips``, ``100% coverage``) keeps."""
     from .session_value import secret_shaped_text
-    return secret_shaped_text(text)
+    if secret_shaped_text(text):
+        return True
+    folded = "".join(
+        "-" if ch in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+        else ch for ch in text)
+    if folded != text and secret_shaped_text(folded):
+        return True
+    if len(text) <= 65536 and any(ch in text for ch in "&%\\"):
+        from .protocol_value import decoded_identity_text
+        decoded = decoded_identity_text(folded)
+        if decoded != folded and secret_shaped_text(decoded):
+            return True
+    return False
+
+
+def _filler(text: str) -> bool:
+    from .path_value import filler_or_noncharacter
+    return filler_or_noncharacter(text)
+
+
+def _identity_refused(text: str) -> bool:
+    """Entity/injection/edge claim-scope identity (policy-check-j).
+
+    ``alice&ampbob`` / ``alice;bob`` / ``.admin`` rode claim and
+    scope sets as a second ledger beside the bare name.  Named
+    entities delegate the grant authority; ``AT&T``/café and
+    ``read:write``/``svc.*``/``*`` keep."""
+    from .grant_value import _named_entity_shadow
+    stripped = text.strip()
+    return _named_entity_shadow(text) or _filler(text) \
+        or any(ch in stripped for ch in ";|?#,<>[]()") \
+        or stripped.startswith(".") or stripped.endswith(".") \
+        or ".." in stripped
 
 
 def _judged_cap(cap: Any, maximum: int = 1000000):
@@ -75,7 +116,8 @@ def wire_int(value: Any) -> Optional[int]:
 def text_or_empty(value: Any) -> str:
     """Strings only; a list/dict identity reads empty, never repr."""
     if type(value) is not str or len(value) > _MAX_TEXT \
-            or _unsafe_text(value) or _secret_shaped(value):
+            or _unsafe_text(value) or _filler(value) \
+            or _secret_shaped(value):
         return ""
     return value
 
@@ -91,8 +133,15 @@ def str_entries(value: Any) -> list:
     if type(value) is str:
         return [value] if len(value) <= 65536 else []
     if type(value) in (list, tuple, set, frozenset):
-        return [item for item in list(value)[:_MAX_ENTRIES]
-                if type(item) is str and len(item) <= 65536]
+        # Garbage prefix must not hide true entries: scan bounded
+        # raw rows, collect judged entries to the cap.
+        out = []
+        for item in list(value)[:_MAX_SCAN]:
+            if type(item) is str and len(item) <= 65536:
+                out.append(item)
+                if len(out) >= _MAX_ENTRIES:
+                    break
+        return out
     return []
 
 
@@ -102,9 +151,15 @@ def claim_set(value: Any) -> set:
     Secret-shaped/unsafe entries are not claims and never ride."""
     if type(value) not in (list, tuple, set, frozenset):
         return set()
-    return {item.strip().lower() for item in list(value)[:_MAX_ENTRIES]
-            if type(item) is str and len(item) <= 256 and item.strip()
-            and not _unsafe_text(item) and not _secret_shaped(item)}
+    out = set()
+    for item in list(value)[:_MAX_SCAN]:
+        if type(item) is str and len(item) <= 256 and item.strip() \
+                and not _unsafe_text(item) and not _secret_shaped(item) \
+                and not _identity_refused(item):
+            out.add(item.strip().lower())
+            if len(out) >= _MAX_ENTRIES:
+                break
+    return out
 
 
 def single_line_text(value: Any, cap: int) -> str:
@@ -119,7 +174,7 @@ def single_line_text(value: Any, cap: int) -> str:
     if type(value) is not str or judged is None:
         return ""
     window = value[:judged + 4096]
-    if _secret_shaped(window):
+    if _secret_shaped(window) or _filler(window):
         return ""
     cleaned = "".join(ch if ch.isprintable() else " " for ch in window)
     return cleaned.strip()[:judged]
@@ -148,22 +203,40 @@ def bounded_value_ok(value: Any, _depth: int = 0, _budget=None,
     if value is None or type(value) is bool:
         return True
     if type(value) is int:
-        return abs(value) <= 10 ** 18
+        # JS sidecar reads >2**53-1 back as another number.
+        return abs(value) <= _JS_SAFE
     if type(value) is float:
         return value == value and abs(value) != float("inf")
     if type(value) is str:
         return len(value) <= cap and not _unsafe_text(value) \
-            and not _secret_shaped(value)
+            and not _filler(value) and not _secret_shaped(value)
     if type(value) in (list, tuple, set, frozenset):
         return len(value) <= 1000 and all(
             bounded_value_ok(v, _depth + 1, _budget, cap)
             for v in list(value))
     if type(value) is dict:
-        return len(value) <= 256 and all(
-            type(k) is str and len(k) <= 256 and not _unsafe_text(k)
-            and not _secret_shaped(k)
-            and bounded_value_ok(v, _depth + 1, _budget, cap)
-            for k, v in value.items())
+        if len(value) > 256:
+            return False
+        # Shadow/encoded duplicate keys (Name/name, a/%61) are a
+        # second identity; sensitive synonym keys (jwt, api_key,
+        # numbered variants) never register -- delegate the event
+        # authority, token_count/country_code keep.
+        from .event_value import _sensitive_key
+        from .protocol_value import decoded_identity_text
+        seen = set()
+        for k, v in value.items():
+            if type(k) is not str or len(k) > 256 \
+                    or _unsafe_text(k) or _filler(k) \
+                    or _secret_shaped(k) or _sensitive_key(k):
+                return False
+            fold = _unicodedata.normalize(
+                "NFKC", decoded_identity_text(k)).strip().casefold()
+            if fold in seen:
+                return False
+            seen.add(fold)
+            if not bounded_value_ok(v, _depth + 1, _budget, cap):
+                return False
+        return True
     return False
 
 
@@ -190,9 +263,23 @@ def canonical_rel_path(value: Any, *, allow_parent: bool = False):
     """
     if type(value) is not str or len(value) > _MAX_TEXT \
             or not value.strip() or _unsafe_text(value) \
-            or _secret_shaped(value):
+            or _filler(value) or _secret_shaped(value):
         return None
-    text = value.replace("\\", "/").strip()
+    # Second spellings of the same path (policy-check-j):
+    # Unicode dot/fullwidth slash, entity/percent encoding and
+    # Unicode-whitespace wrapping read as a different prefix
+    # beside the bare path; only OWS wrapping keeps.
+    from .grant_value import _named_entity_shadow
+    if _named_entity_shadow(value) \
+            or any(ch in value for ch in
+                   "\u3002\uff0e\uff61\uff0f\uff3c\u2215\u2044") \
+            or value[0].isspace() and value[0] not in " \t" \
+            or value[-1].isspace() and value[-1] not in " \t":
+        return None
+    from .protocol_value import decoded_identity_text
+    if decoded_identity_text(value) != value:
+        return None
+    text = value.replace("\\", "/").strip(" \t")
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
         return None
     parts = []
@@ -217,7 +304,11 @@ def path_key(rel: str) -> str:
     """Case-insensitive comparison key (Windows/macOS filesystems)."""
     if type(rel) is not str or len(rel) > _MAX_TEXT:
         return ""
-    return rel.lower()
+    folded = _unicodedata.normalize("NFKC", rel)
+    for ch in "\u3002\uff61":
+        folded = folded.replace(ch, ".")
+    return folded.replace("\u2215", "/").replace("\u2044", "/") \
+        .replace("\\", "/").lower()
 
 
 def prefix_entries(value: Any) -> tuple:
@@ -230,7 +321,7 @@ def prefix_entries(value: Any) -> tuple:
     if type(value) is str:
         raw = [value]
     elif type(value) in (list, tuple, set, frozenset):
-        raw = list(value)[:_MAX_ENTRIES]
+        raw = list(value)[:_MAX_SCAN]
     else:
         return ()
     out = []
@@ -238,6 +329,8 @@ def prefix_entries(value: Any) -> tuple:
         canon = canonical_rel_path(item)
         if canon and canon not in out:
             out.append(canon)
+            if len(out) >= _MAX_ENTRIES:
+                break
     return tuple(out)
 
 
@@ -249,9 +342,22 @@ def mapping_or_empty(value: Any) -> dict:
 def scope_set(value: Any) -> set:
     """Held-scope shape: a bare string is ONE scope, sequences keep
     string entries only, dict keys are not scopes."""
-    return {item.strip() for item in str_entries(value)
-            if len(item) <= 256 and item.strip()
-            and not _unsafe_text(item) and not _secret_shaped(item)}
+    if type(value) is str:
+        raw = [value]
+    elif type(value) in (list, tuple, set, frozenset):
+        raw = list(value)[:_MAX_SCAN]
+    else:
+        return set()
+    out = set()
+    for item in raw:
+        if type(item) is str and len(item) <= 256 and item.strip() \
+                and not _unsafe_text(item) \
+                and not _secret_shaped(item) \
+                and not _identity_refused(item):
+            out.add(item.strip())
+            if len(out) >= _MAX_ENTRIES:
+                break
+    return out
 
 
 def pending_seq_or_none(value: Any):
@@ -356,7 +462,8 @@ def exact_text_or_none(value: Any, cap: int) -> Optional[str]:
     field.  Callers pass plain text by construction."""
     judged = _judged_cap(cap)
     if type(value) is not str or judged is None or len(value) > judged \
-            or _unsafe_text(value) or _secret_shaped(value):
+            or _unsafe_text(value) or _filler(value) \
+            or _secret_shaped(value):
         return None
     return value
 
