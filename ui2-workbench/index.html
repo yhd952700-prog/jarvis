@@ -19216,4 +19216,10 @@ body:not(.mobile) .view.on:has(>.jc-crumb)>.jc-crumb{flex:none}
 body:not(.mobile) .view.on:has(>.jc-crumb)>.page{flex:1 1 auto;min-height:0;height:auto}
 @media (prefers-reduced-motion:reduce){body:not(.mobile) .view.on:has(>.jc-crumb)>.page{transition:none}}
 </style>
+<style>/*beauty6-b323 jc-minifocus: jcMiniExit (exit mini-window) is created unconditionally and only opacity:0+pointer-events:none when mini mode is off, so it stays in the Tab order invisible - measured desktop Tab sequence spaceSel>rosterCollapse>createPlus>menu>apps>jcMiniExit(opacity 0)>spaceSel, keyboard focus lands on a button nobody can see (mobile same, opacity 0 over bottom nav); hide with visibility (removes from tab order) while keeping the fade via delayed visibility transition, visible only in desktop jc-mini, mobile jc-mini stays hidden as before, shape/names/positions unchanged, no new manager*/
+#jcMiniExit{visibility:hidden;transition:opacity .18s var(--ease-out),visibility 0s linear .18s}
+body.jc-mini #jcMiniExit{visibility:visible;transition:opacity .18s var(--ease-out),visibility 0s}
+body.mobile.jc-mini #jcMiniExit{visibility:hidden;transition:opacity .18s var(--ease-out),visibility 0s linear .18s}
+@media (prefers-reduced-motion:reduce){#jcMiniExit{transition:none}}
+</style>
 </body></html>
