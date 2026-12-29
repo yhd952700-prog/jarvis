@@ -107,6 +107,24 @@ def _secret_text(text: str) -> bool:
                     folded.append(ch)
             if secret_shaped_text("".join(folded)):
                 return True
+    # Labelled PII with a hyphen/space separator rode the same
+    # face (owner-check-p): the redaction authority judges the
+    # colon spelling, so judge a separator-folded copy and
+    # label-prefix tokens, delegating to redaction.  Prose
+    # (``credit score explained`` / ``password manager``)
+    # keeps: no digit/long value tail.
+    from .redaction import _is_pii_key, pii_violations
+    folded = re.sub(r"[-_/.]+", " ", text)
+    if any(ch.isdigit() for ch in text) and (
+            pii_violations(text) or pii_violations(folded)):
+        return True
+    tokens = [t for t in re.split(r"[-_ ]+", text) if t]
+    for cut in range(1, len(tokens)):
+        prefix = "_".join(tokens[:cut])
+        rest = "".join(tokens[cut:])
+        if _is_pii_key(prefix) and (
+                any(ch.isdigit() for ch in rest) or len(rest) >= 12):
+            return True
     return False
 
 
@@ -180,18 +198,58 @@ def is_human_principal(value: Any) -> bool:
     # read no owner.  Human-role namespace synonyms
     # (subject/login/chief) name the same person; a bot named
     # hughes (``agent:hughes``) is still not the human.
-    folded = shadow_fold_text(normalize_principal(
-        _decoded(_qp_decoded(value)))).strip()
-    folded = folded.strip(
-        "()[]{}<>'\"`,.!*?;:\u3002\u00a9\u00b7\u30fb\u2236"
-        "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
-        + _VARIANT_PUNCT + "\u2044")
-    for prefix in ("subject:", "login:", "chief:"):
-        if folded.startswith(prefix):
-            folded = folded[len(prefix):].strip(
-                "()[]{}<>'\"`,.!*?;:" + _VARIANT_PUNCT)
-            break
-    return folded in HUMAN_PRINCIPALS
+    # Leet / synonym-namespace / non-ASCII-separator spellings
+    # are the same human too (owner-check-p): ``hugh3s`` /
+    # ``person:hughes`` / ``human`` + CJK + ``hughes`` read no
+    # owner.  A bot namespace (agent/ai/bot) is still not the
+    # human.
+    from .grant_value import _nonascii_separator_copies
+    candidates = [value] + _nonascii_separator_copies(value)
+    for candidate in candidates:
+        folded = shadow_fold_text(normalize_principal(
+            _decoded(_qp_decoded(candidate)))).strip()
+        folded = folded.strip(
+            "()[]{}<>'\"`,.!*?;:\u3002\u00a9\u00b7\u30fb\u2236"
+            "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+            + _VARIANT_PUNCT + "\u2044")
+        for prefix in ("subject:", "login:", "chief:", "person:",
+                       "operator:", "account:", "identity:",
+                       "contact:", "sender:", "author:",
+                       "creator:", "approver:", "reviewer:",
+                       "manager:", "human:"):
+            if folded.startswith(prefix):
+                folded = folded[len(prefix):].strip(
+                    "()[]{}<>'\"`,.!*?;:" + _VARIANT_PUNCT)
+                break
+        if _leet_variants(folded) & HUMAN_PRINCIPALS:
+            return True
+        # Trailing non-ASCII separator shadow (``hughes`` + CJK).
+        for name in HUMAN_PRINCIPALS:
+            if folded.startswith(name) and folded[len(name):] and all(
+                    not ch.isascii() and not ch.isalnum()
+                    for ch in folded[len(name):]):
+                return True
+    return False
+
+
+def _leet_variants(text: str):
+    """Leet judgement spellings of one token (owner-check-p).
+
+    ``4lice`` / ``hugh3s`` are the bare identity beside them;
+    ``1`` spells both ``l`` and ``i`` (``a11ce`` is alice),
+    bounded so a digit string cannot explode.  Judgement
+    only; the leet table delegates to the retention
+    ``shadow_word`` authority per spelling."""
+    from .retention_value import shadow_word
+    variants = {text, shadow_word(text)}
+    ones = [i for i, ch in enumerate(text) if ch == "1"]
+    if 0 < len(ones) <= 4:
+        for mask in range(1 << len(ones)):
+            chars = list(text)
+            for bit, pos in enumerate(ones):
+                chars[pos] = "i" if mask & (1 << bit) else "l"
+            variants.add(shadow_word("".join(chars)))
+    return {v for v in variants if v}
 
 
 #: Bare identity judgement shared by decider/approvers/subtree
@@ -243,11 +301,47 @@ def _bare_identity(text: str) -> str:
                        "ceo:", "jarvis:", "session:",
                        "device:", "subject:", "login:",
                        "chief:", "guest:", "viewer:",
-                       "assistant:"):
+                       "assistant:", "account:", "identity:",
+                       "person:", "operator:", "contact:",
+                       "sender:", "author:", "creator:",
+                       "approver:", "reviewer:", "manager:",
+                       "leader:", "staff:", "worker:",
+                       "ai:", "model:"):
             if squashed.startswith(prefix):
                 squashed = squashed[len(prefix):].lstrip(":")
                 changed = True
     return squashed
+
+
+def _bare_identities(text: str):
+    """Shadow identity set of one principal (owner-check-p).
+
+    Leet (``4lice`` / ``a11ce``), synonym-namespace
+    (``account:alice``) and non-ASCII-separator
+    (``human`` + CJK + ``alice``) spellings self-approved as
+    ``alice`` and listed as a second approver/subtree member
+    beside her.  One set, judged by intersection; distinct
+    people (``mary-ann`` / ``ann``, ``alice`` + CJK + ``bob``
+    / ``alice``) stay distinct."""
+    from .grant_value import _nonascii_separator_copies
+    identities = set()
+    for candidate in [text] + _nonascii_separator_copies(text):
+        base = _bare_identity(candidate)
+        if not base:
+            continue
+        identities.add(base)
+        # Leet per segment: squashing the whole base would
+        # merge ``alice:bob`` with a distinct ``alicebob``.
+        segment_sets = [_leet_variants(seg) | {seg}
+                        for seg in base.split(":")]
+        combos = {""}
+        for segment_set in segment_sets:
+            combos = {(head + ":" + seg).strip(":")
+                      for head in combos for seg in segment_set}
+            if len(combos) > 64:
+                break
+        identities |= combos
+    return identities
 
 
 def decider_allowed(requester: Any, approver: Any) -> bool:
@@ -268,10 +362,10 @@ def decider_allowed(requester: Any, approver: Any) -> bool:
     # (redteam-check-h): alice self-approved as agent:alice,
     # and a stored bot:alice requester was decided by alice.
 
-    decider = _bare_identity(canonical)
+    decider = _bare_identities(canonical)
     if isinstance(requester, str):
-        owner = _bare_identity(normalize_principal(requester))
-        if decider == owner and decider not in HUMAN_PRINCIPALS:
+        owner = _bare_identities(normalize_principal(requester))
+        if decider & owner and not decider & HUMAN_PRINCIPALS:
             return False
     return True
 
@@ -306,9 +400,9 @@ def approvers_or_none(value: Any) -> Optional[FrozenSet[str]]:
         # alice/ALICE listed as two deciding identities.
         # Variant-namespace spellings are one approver too
         # (owner-check-o): alice/agent•alice listed twice.
-        key = _bare_identity(canonical)
-        if key not in seen:
-            seen.add(key)
+        key = _bare_identities(canonical)
+        if not key & seen:
+            seen |= key
             out.add(canonical)
     return frozenset(out)
 
@@ -373,7 +467,8 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             # QP names and www/telegram.dog links are the same
             # sender too (owner-check-o).
             name = _decoded(_qp_decoded(text))
-            if name.casefold().startswith("tg://resolve?"):
+            if name.casefold().startswith(
+                    ("tg://resolve?", "telegram://resolve?")):
                 match = re.search(r"[?&]domain=([^&#]+)", name)
                 name = match.group(1) if match else ""
             for prefix in ("https://www.telegram.me/",
@@ -391,12 +486,23 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
                     break
             name = name.split("?")[0].split("#")[0]
             name = name[1:] if name.startswith("@") else name
+            # Channel-preview link ``t.me/s/alice`` is alice,
+            # not sender ``s`` (owner-check-p).
+            if name.casefold().startswith("s/"):
+                name = name[2:]
             name = name.split("/")[0]
-            name = shadow_fold_text(name)
-            if name.casefold() in (
+            # Wrapped/variant spellings are the same sender
+            # (owner-check-p): ``[alice]`` / ``alice`` + bullet
+            # read no identity beside ``@alice``.
+            name = shadow_fold_text(name).strip(
+                "()[]{}<>'\"`,.!*?;:" + _VARIANT_PUNCT)
+            # Leet reserved/owner names are no sender either
+            # (owner-check-p): ``hum4n`` / ``nu11`` /
+            # ``global_1egacy`` rode as whitelist identities.
+            if _leet_variants(name.casefold()) & {
                     "null", "none", "undefined", "n/a",
-                    "global_legacy", "__unassigned__",
-                    "owner", "human", "hughes"):
+                    "globallegacy", "unassigned",
+                    "owner", "human", "hughes"}:
                 return None
             if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name):
                 return name.casefold()
@@ -427,9 +533,11 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
                 # (owner-check-o).
                 text = re.sub(r"(:\d+)+$", "", text)
                 break
-        if "send?" in text and (
-                text.startswith("whatsapp://send?")
-                or "api.whatsapp.com/send?" in text):
+        if ("send?" in text or "send/?" in text) and (
+                text.startswith(("whatsapp://send?",
+                                 "whatsapp://send/?"))
+                or "api.whatsapp.com/send?" in text
+                or "api.whatsapp.com/send/?" in text):
             match = re.search(r"[?&]phone=([^&]+)", text)
             text = _decoded(match.group(1)) if match else ""
         for prefix in ("https://wa.me/", "http://wa.me/",
@@ -555,10 +663,10 @@ def owner_subtree(value: Any) -> Tuple[str, ...]:
         # Case shadow spellings are one subtree member
         # (owner-check-l); variant-namespace spellings too
         # (owner-check-o).
-        key = _bare_identity(canonical) if canonical else None
-        if canonical is None or key in seen:
+        key = _bare_identities(canonical) if canonical else set()
+        if canonical is None or key & seen:
             continue
-        seen.add(key)
+        seen |= key
         out.append(canonical)
         if len(out) >= MAX_PRINCIPALS:
             break
@@ -584,14 +692,28 @@ def owner_warnings(value: Any) -> List[str]:
             judged = " ".join(judged.split())
             # Fullwidth/homoglyph spellings are one warning
             # (owner-check-k), listed once under the first form.
-            key = " ".join(shadow_fold_text(judged).split())
+            # Wrapped/leet/variant spellings are one warning
+            # too (owner-check-p): ``[warning] note`` /
+            # ``warn1ng note`` / ``warning`` + bullet + ``note``
+            # listed beside ``warning note``.
+            base = " ".join(
+                token.strip("()[]{}<>'\"`,.!*?;:" + _VARIANT_PUNCT)
+                for token in re.split(
+                    r"[\s" + _VARIANT_PUNCT + r"]+",
+                    shadow_fold_text(judged)) if token)
+            keys = {base}
+            for token in base.split(" "):
+                keys |= {" ".join(
+                    variant if part == token else part
+                    for part in base.split(" "))
+                    for variant in _leet_variants(token)}
             from .principal_names import _INVISIBLE_FILLERS
-            if (judged and key not in seen
+            if (judged and not keys & seen
                     and not _unsafe_text(judged)
                     and not any(ch in _INVISIBLE_FILLERS
                                 for ch in judged)
                     and not _secret_text(judged)):
-                seen.add(key)
+                seen |= keys
                 out.append(judged)
         if len(out) >= MAX_OWNER_WARNINGS:
             break
@@ -627,13 +749,21 @@ def owner_source_is_migration(value: Any) -> bool:
     # (owner-check-n).
     # QP/variant spellings hide the same origin too
     # (owner-check-o): ``migr=61tion`` / ``«migration»``.
-    folded = "".join(
-        ch for ch in shadow_fold_text(_decoded(_qp_decoded(raw)))
-        if ch not in (" -_./|:;,()[]{}<>'\"`,!*?"
-                      "\u3002\u00a9\u00b7\u30fb\u2236"
-                      "\u2010\u2011\u2012\u2013\u2014"
-                      "\u2015\u2212" + _VARIANT_PUNCT))
-    return folded == "migration"
+    # Leet / non-ASCII-separator spellings hide the same
+    # origin too (owner-check-p): ``migr4tion`` /
+    # ``migr`` + CJK + ``ation`` read first_registration.
+    from .grant_value import _nonascii_separator_copies
+    for candidate in [raw] + _nonascii_separator_copies(raw):
+        folded = "".join(
+            ch for ch in shadow_fold_text(
+                _decoded(_qp_decoded(candidate)))
+            if ch not in (" -_./|:;,()[]{}<>'\"`,!*?"
+                          "\u3002\u00a9\u00b7\u30fb\u2236"
+                          "\u2010\u2011\u2012\u2013\u2014"
+                          "\u2015\u2212" + _VARIANT_PUNCT))
+        if "migration" in _leet_variants(folded):
+            return True
+    return False
 
 
 def owner_created_at(value: Any) -> Optional[str]:
