@@ -89,6 +89,18 @@ def _secret(text: str) -> bool:
     return folded != text and secret_shaped_text(folded)
 
 
+def _pii_text(text: str) -> bool:
+    """Labelled PII on approval text faces only; a bare email
+    identity keeps (approval-check-o, permission-check-k
+    shape).  Subject/action/target/presentation/decision
+    text rode labelled ID/phone/voter values into audit,
+    push titles and executed payloads while sibling text
+    authorities already refused them."""
+    from .redaction import pii_violations
+
+    return bool(pii_violations(text))
+
+
 def _entity_or_injection_identity(text: str) -> bool:
     """Entity/injection/edge spelling is a second identity.
 
@@ -118,8 +130,18 @@ def _entity_or_injection_identity(text: str) -> bool:
         return True
     if any(ch in text for ch in ";,#<>\u3002"):
         return True
-    return text[:1] in (".", "[", "(", "\u00ab") \
-        or text[-1:] in (".", "]", ")", "\u00bb") \
+    # approval-check-o: combining overlay marks (a<U+0336>lice)
+    # and trailing variant dots (alice<U+2022>) split one
+    # visual identity beside the bare one; overlay judgement
+    # delegates to the principal authority.
+    from .principal_names import overlay_mark_refused
+
+    if overlay_mark_refused(text):
+        return True
+    return text[:1] in (".", "[", "(", "\u00ab",
+                        "\u2022", "\u00b7") \
+        or text[-1:] in (".", "]", ")", "\u00bb",
+                          "\u2022", "\u00b7") \
         or ".." in text
 
 
@@ -227,7 +249,7 @@ def _shadow_conflict(value: dict, known) -> bool:
     """
     from .catalog_value import decoded_squashed_key
 
-    def _fold(text: str) -> str:
+    def _folds(text: str) -> set:
         # Separator/camel spellings are the same field
         # (amount-cap/amountCap/amount cap beside amount_cap
         # was a second unjudged claim, redteam-check-o;
@@ -237,14 +259,27 @@ def _shadow_conflict(value: dict, known) -> bool:
         # beside amount_cap, consum&#101;d beside consumed
         # reading an unconsumed binding); decoding delegates
         # to the catalog key authority (guard-check-d).
-        return decoded_squashed_key(text)
+        # approval-check-o: leet spellings too (c0nsumed
+        # beside consumed, am0unt_cap beside amount_cap,
+        # spac3_id beside space_id read a second claim no
+        # reader judged).  Both spellings judge: leet
+        # folding alone would break the encoded digits.
+        leet = text.translate(str.maketrans({
+            "@": "a", "0": "o", "1": "i", "3": "e",
+            "4": "a", "5": "s", "7": "t", "$": "s"}))
+        return {decoded_squashed_key(text),
+                decoded_squashed_key(leet)}
 
-    folds = {_fold(k): k for k in known}
+    folds = {}
+    for known_key in known:
+        for fold in _folds(known_key):
+            folds[fold] = known_key
     seen = set()
     for key in dict.keys(value):
         if type(key) is not str or len(key) > 4096:
             continue
-        name = key if key in known else folds.get(_fold(key))
+        name = key if key in known else next(
+            (folds[f] for f in _folds(key) if f in folds), None)
         if name is None:
             continue
         # A lone shadow spelling is still a second claim no
@@ -285,6 +320,7 @@ def subject_or_none(value: Any) -> Optional[str]:
     raw = draft_label_or_none(value)
     text = _canonical_label(raw) if raw else raw
     if not text or len(text) > MAX_SUBJECT_CHARS or _secret(text) \
+            or _pii_text(text) \
             or _invisible(text) or not _has_substance(text):
         return None
     return text
@@ -296,6 +332,7 @@ def action_or_none(value: Any) -> Optional[str]:
         return None
     text = draft_body_or_none(value)
     if not text or len(text) > MAX_ACTION_CHARS or _secret(text) \
+            or _pii_text(text) \
             or _invisible(text, body=True) or _noncharacter(text) \
             or not _has_substance(text):
         return None
@@ -363,7 +400,17 @@ def _decoded_vocab(value: str) -> str:
         decoded = re.sub(
             r"=([0-9a-fA-F]{2})",
             lambda m: chr(int(m.group(1), 16)), decoded)
-    return _canonical_token(decoded)
+    # approval-check-o: wrapped / variant-tail / leet
+    # spellings ([rejected], approved<U+3002>, appr0ved,
+    # [executed]) read unknown, so a stored terminal
+    # decision fell through to pending / no terminal
+    # status; fold to the true word, garbage stays garbage
+    # (permission-check-k protective fold shape).
+    word = _canonical_token(decoded).strip(
+        "[]()\u00ab\u00bb\u2022\u00b7\u3002.,;:")
+    return word.translate(str.maketrans({
+        "@": "a", "0": "o", "1": "i", "3": "e",
+        "4": "a", "5": "s", "7": "t", "$": "s"}))
 
 
 def risk_level_or_none(value: Any) -> Optional[str]:
@@ -409,7 +456,8 @@ def clean_stored_subject(value: Any) -> str:
         return ""
     text = clean_draft_label(value[:MAX_SUBJECT_CHARS * 4],
                              MAX_SUBJECT_CHARS)
-    return "" if _secret(text) or _invisible(text) \
+    return "" if _secret(text) or _pii_text(text) \
+        or _invisible(text) \
         or _noncharacter(text) else text
 
 
@@ -419,7 +467,8 @@ def clean_stored_action(value: Any) -> str:
         return ""
     text = clean_draft_body(value[:MAX_ACTION_CHARS * 4],
                             MAX_ACTION_CHARS)
-    return "" if _secret(text) or _invisible(text, body=True) \
+    return "" if _secret(text) or _pii_text(text) \
+        or _invisible(text, body=True) \
         or _noncharacter(text) else text
 
 
@@ -527,7 +576,7 @@ def text_or_empty(value: Any, cap: int = MAX_SUBJECT_CHARS,
     if judged is None or type(value) is not str:
         return ""
     text = clean_draft_label(value[:judged * 4], judged)
-    return "" if _secret(text) or _invisible(
+    return "" if _secret(text) or _pii_text(text) or _invisible(
         text, body=body_vs) or _noncharacter(text) else text
 
 
@@ -537,7 +586,8 @@ def body_or_empty(value: Any, cap: int = MAX_ACTION_CHARS) -> str:
     if judged is None or type(value) is not str:
         return ""
     text = clean_draft_body(value[:judged * 4], judged)
-    return "" if _secret(text) or _invisible(text, body=True) \
+    return "" if _secret(text) or _pii_text(text) \
+        or _invisible(text, body=True) \
         or _noncharacter(text) else text
 
 
@@ -598,6 +648,7 @@ def targets_or_none(value: Any) -> Optional[list]:
         # target beside it, never a second target
         # (redteam-check-h; record-check-c identity rule).
         if not text or len(text) > MAX_TARGET_CHARS or _secret(text) \
+                or _pii_text(text) \
                 or _invisible(text) or not _has_substance(text) \
                 or _entity_or_injection_identity(text) \
                 or mixed_homoglyph(text):
@@ -656,6 +707,7 @@ def scope_is_valid(approval: Any) -> bool:
         if type(raw) is str and (
                 len(raw.strip()) > cap
                 or _secret(raw.strip())
+                or _pii_text(raw.strip())
                 or _invisible(raw.strip(), body=True)):
             return False
     return True
@@ -733,7 +785,11 @@ def rule_record_or_none(value: Any) -> Optional[dict]:
     # no targets); bounded wide scan collects judged targets
     # to the cap, garbage never eats it.
     _deduped = {}
-    for _raw in list(targets)[:10000]:
+    # approval-check-o: 10001 garbage rows ate the 10000
+    # scan and hid the true target behind them; wide scan
+    # collects judged targets to the cap (workflow-check-h
+    # shape).
+    for _raw in list(targets)[:100000]:
         if len(_deduped) >= MAX_TARGETS:
             break
         _t = text_or_empty(_raw, MAX_TARGET_CHARS)
@@ -806,7 +862,8 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
             # silently dropped by judged_jsonable, executing a
             # smaller payload than built, and the same shapes
             # rode values as shadow text (approval-check-k).
-            return _secret(node) or _invisible(node, body=True) \
+            return _secret(node) or _pii_text(node) \
+                or _invisible(node, body=True) \
                 or _noncharacter(node)
         if type(node) is dict:
             # A nested secret-named key was silently dropped
@@ -831,8 +888,14 @@ def decision_extra_or_none(value: Any) -> Optional[dict]:
     for key, item in dict.items(value):
         if type(key) is not str or not key or len(key) > 64:
             return None
+        # approval-check-o: leet reserved/duplicate keys
+        # (t1tle, operat10n, c0unt beside count) rode the
+        # executed payload beside the judged spelling.
         canonical_key = "".join(
             ch for ch in _canonical_token(key).casefold()
+            .translate(str.maketrans({
+                "@": "a", "0": "o", "1": "i", "3": "e",
+                "4": "a", "5": "s", "7": "t", "$": "s"}))
             if ch.isalnum())
         if canonical_key in DECISION_RESERVED_INPUT_KEYS \
                 or canonical_key in seen_keys \
