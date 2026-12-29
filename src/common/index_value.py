@@ -580,3 +580,73 @@ def path_text_or_none(value: Any) -> Optional[str]:
     if _has_control(text):
         return None
     return text
+
+
+
+# --- XERJ audit 20261229: local-index claim judgement ---
+# XERJ (Apache-2.0 public engine; release binaries bundle
+# proprietary Query-1/1.5 model crates and differ from the
+# public source) autoindexes a folder into one local binary
+# with memory namespaces. Jarvis sole authority for when an
+# index may wear the "indexed locally" claim: scope is
+# owner-specified, the data dir never sits inside the indexed
+# source (no indexing itself), the memory namespace is bound
+# to Space+user, the embedder is local (a neural embedder
+# download needs owner consent with size shown, a remote
+# embedder is egress), auth-disabled never wears the clean
+# claim and exposed beyond loopback refuses outright, and a
+# release binary that is not the public source is never
+# authority. Garbage reads None and never claims indexed.
+INDEX_EMBEDDERS = frozenset(
+    {"lexical_local", "neural_local", "remote"})
+INDEX_SOURCES = frozenset({"public_source", "release_binary"})
+
+
+def judged_local_index_claim(owner_scoped: Any,
+                             data_dir_separate: Any,
+                             namespace_bound: Any,
+                             embedder: Any,
+                             embedder_download_consented: Any,
+                             auth_disabled: Any,
+                             loopback_only: Any,
+                             source: Any) -> Optional[str]:
+    if embedder not in INDEX_EMBEDDERS \
+            or source not in INDEX_SOURCES:
+        return None
+    for value in (owner_scoped, data_dir_separate,
+                  namespace_bound, embedder_download_consented,
+                  auth_disabled, loopback_only):
+        if not isinstance(value, bool):
+            return None
+    if source == "release_binary":
+        return "refuse_release_binary_not_public_source"
+    if not owner_scoped:
+        return "refuse_unscoped_index"
+    if not data_dir_separate:
+        return "refuse_data_dir_inside_source"
+    if not namespace_bound:
+        return "refuse_namespace_unbound"
+    if embedder == "remote":
+        return "refuse_remote_embedder"
+    if embedder == "neural_local" \
+            and not embedder_download_consented:
+        return "refuse_embedder_download_unconsented"
+    if auth_disabled and not loopback_only:
+        return "refuse_insecure_exposed"
+    if auth_disabled:
+        return "indexed_local_insecure_loopback"
+    return "indexed_local"
+
+
+def local_index_may_claim(owner_scoped: Any,
+                          data_dir_separate: Any,
+                          namespace_bound: Any,
+                          embedder: Any,
+                          embedder_download_consented: Any,
+                          auth_disabled: Any,
+                          loopback_only: Any,
+                          source: Any) -> bool:
+    return judged_local_index_claim(
+        owner_scoped, data_dir_separate, namespace_bound,
+        embedder, embedder_download_consented, auth_disabled,
+        loopback_only, source) == "indexed_local"
