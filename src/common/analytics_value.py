@@ -440,3 +440,45 @@ def analytics_result_or_none(totals: Any, daily: Any) -> Optional[dict]:
         "p95_total_tokens": p95,
         "daily_by_model": rows,
     }
+
+
+# PostHog audit (queue 106): session replay capture admission.
+# PostHog masks replay inputs by default; Jarvis is stricter --
+# capture is off unless the owner explicitly opts in, inputs
+# and text are both masked, network bodies and console output
+# are never captured (both ride secrets), the recording stays
+# bound to one Space, and retention is bounded.  Garbage
+# shapes read None and never capture.
+MAX_REPLAY_RETENTION_DAYS = 30
+
+
+def judged_session_replay_capture(
+        *, owner_opt_in: Any, mask_inputs: Any, mask_text: Any,
+        network_bodies: Any, console_capture: Any,
+        retention_days: Any, space_bound: Any) -> Optional[str]:
+    flags = (owner_opt_in, mask_inputs, mask_text,
+             network_bodies, console_capture, space_bound)
+    if any(type(flag) is not bool for flag in flags):
+        return None
+    if type(retention_days) is not int:
+        return None
+    if not owner_opt_in:
+        return "refuse_no_owner_opt_in"
+    if not mask_inputs:
+        return "refuse_unmasked_inputs"
+    if not mask_text:
+        return "refuse_unmasked_text"
+    if network_bodies:
+        return "refuse_network_bodies"
+    if console_capture:
+        return "refuse_console_capture"
+    if not space_bound:
+        return "refuse_not_space_bound"
+    if not 1 <= retention_days <= MAX_REPLAY_RETENTION_DAYS:
+        return "refuse_retention_unbounded"
+    return "allow_masked_replay"
+
+
+def session_replay_may_capture(**kwargs: Any) -> bool:
+    return judged_session_replay_capture(
+        **kwargs) == "allow_masked_replay"
