@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from ..common.principal_names import (
     shadow_fold_text, strip_shadow_glyphs)
+from ..common.protocol_value import decoded_identity_text
 
 ROLE_OWNER = "owner"
 ROLE_ADMIN = "admin"
@@ -64,10 +65,16 @@ def parse_space_role(value):
     and raw text is bounded before any fold/scan.
     PUA/unassigned glyphs are shadow spellings too
     (role-check-c: a PUA owner denied the owner).
+    Encoded spellings are the same role too (role-check-e:
+    an entity/percent/escape owner read invalid beside the
+    shadow spelling that folded true, so required_roles and
+    invite denied the owner; decoding delegates to
+    ``protocol_value.decoded_identity_text``).
     """
     if type(value) is not str or len(value) > MAX_SPACE_ROLE_RAW_CHARS:
         return None
-    word = strip_shadow_glyphs(shadow_fold_text(value)).strip()
+    decoded = decoded_identity_text(value)
+    word = strip_shadow_glyphs(shadow_fold_text(decoded)).strip()
     return word if word in SPACE_ROLES else None
 
 

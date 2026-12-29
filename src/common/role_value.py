@@ -45,12 +45,21 @@ Residual shapes (role-check-c 2026-12-28):
 - Separator/camelCase/PUA key spellings of the known
   identity keys are the same key; canonical + variant
   duplicates conflict fail-closed.
+
+Residual shapes (role-check-e 2026-12-28):
+- Encoded spellings are the same role/key too: an entity/
+  percent/escape ``chief`` read invalid beside the shadow
+  spelling that folded true (invisible to demotion), and an
+  encoded ``collaboration_role`` key was ignored so an
+  explicit member let the legacy flag grant chief.  Decoding
+  delegates to ``protocol_value.decoded_identity_text``.
 """
 from __future__ import annotations
 
 from typing import Any, Optional
 
 from .principal_names import shadow_fold_text, strip_shadow_glyphs
+from .protocol_value import decoded_identity_text
 
 COLLABORATION_ROLES = ("chief", "lead", "member")
 _RETIRED_ROLES = {"observer": "member"}
@@ -63,7 +72,8 @@ def _folded_word(value: Any) -> Optional[str]:
     """Shadow-folded role word, ``""`` blank, None invalid shape."""
     if type(value) is not str or len(value) > MAX_ROLE_RAW_CHARS:
         return None
-    return strip_shadow_glyphs(shadow_fold_text(value)).strip()
+    decoded = decoded_identity_text(value)
+    return strip_shadow_glyphs(shadow_fold_text(decoded)).strip()
 
 
 def parse_collaboration_role(
@@ -123,7 +133,7 @@ _KNOWN_KEYS = {
 
 
 def _canonical_key(key: str) -> str:
-    folded = shadow_fold_text(key).strip()
+    folded = shadow_fold_text(decoded_identity_text(key)).strip()
     squashed = "".join(
         ch for ch in strip_shadow_glyphs(folded)
         if ch not in "-._/\\ \t")

@@ -26,6 +26,7 @@ from src.common.approval_value import (
     clean_stored_subject, epoch_or_none, risk_level_or_none,
     space_id_or_none, status_or_none, stored_risk_level,
     subject_or_none)
+from src.common.member_value import required_roles_or_none
 from src.common.owner_value import decider_allowed
 from src.common.principal_names import (
     principal_or_none, principals_or_empty)
@@ -161,19 +162,16 @@ def approval_space_visible(
     judged_principals = principals_or_empty(principals)
     if not judged_principals:
         return False
-    if roles is None:
-        judged_roles = None
-    elif isinstance(roles, str):
-        judged_roles = {roles.strip().lower()} if roles.strip() else set()
-    else:
-        try:
-            judged_roles = {
-                r.strip().lower() for r in roles
-                if isinstance(r, str) and r.strip()}
-        except TypeError:
-            return False
-        if not judged_roles:
-            return False
+    # Role judgement delegates to member_value (role-check-e:
+    # raw strip/lower here meant a shadow/encoded owner never
+    # matched the membership row, and evil/unbounded role
+    # iterables were iterated as-is).  None/blank = any member;
+    # specified-but-all-invalid/over-cap = () deny.
+    judged_roles = required_roles_or_none(roles)
+    if roles is not None and not judged_roles:
+        # Specified-but-empty/blank/all-invalid denies here,
+        # never widened to any-member.
+        return False
     try:
         from src.company_space import company_space_store_if_exists
 
@@ -186,8 +184,8 @@ def approval_space_visible(
                 continue
             if judged_roles is None:
                 return True
-            role = membership.get("role")
-            if isinstance(role, str) and role.strip().lower() in judged_roles:
+            from src.company_space.roles import parse_space_role
+            if parse_space_role(membership.get("role")) in judged_roles:
                 return True
         return False
     except Exception:  # noqa: BLE001 - 判定不可用 fail-closed
