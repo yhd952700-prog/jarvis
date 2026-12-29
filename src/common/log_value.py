@@ -50,6 +50,12 @@ _SECRET_SQUASHED = frozenset({
     "databaseurl", "connectionstring", "backupcode", "accesskey",
     "masterkey", "recoverykey", "authcode", "verificationcode",
     "onetimecode",
+    # log-check-d: privacy/workflow faces learned these
+    # synonyms, this table did not, so bank_account/pin_code/
+    # magic_link/credit_score/ssh_key rode log extras and IPC
+    # params beside the judged secret names.
+    "bankaccount", "pincode", "magiclink", "creditscore",
+    "sshkey",
 })
 _SECRET_PAIRS = frozenset({
     ("api", "key"), ("private", "key"), ("secret", "key"),
@@ -58,6 +64,8 @@ _SECRET_PAIRS = frozenset({
     ("client", "secret"), ("auth", "header"), ("auth", "key"),
     ("seed", "phrase"), ("recovery", "code"), ("mfa", "code"),
     ("encryption", "key"), ("signing", "key"),
+    ("bank", "account"), ("pin", "code"), ("magic", "link"),
+    ("credit", "score"), ("ssh", "key"),
 })
 
 
@@ -90,6 +98,20 @@ def judged_level_no(value: Any) -> Optional[int]:
     return number if 0 <= number <= 100 else None
 
 
+def _labelled_or_space_token(text: str) -> bool:
+    """Labelled/space-token second identity (log-check-d).
+
+    ``my pin is 1234`` / ``teacher account:alice`` rode message,
+    ts and extra values -- redact_text does not catch labelled
+    text, and the mascot authority already refuses both shapes
+    on every identity face. Prose (token count / bank account
+    explained / password manager notes) keeps."""
+    from .mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused)
+    return _labelled_bad_text(text) \
+        or _space_token_identity_refused(text)
+
+
 def judged_level_name(value: Any) -> str:
     text = _plain_str(value)
     if text is not None:
@@ -98,6 +120,13 @@ def judged_level_name(value: Any) -> str:
         folded = unicodedata.normalize("NFKC", text).upper()
         if folded in _LEVEL_NAMES:
             return folded
+        # log-check-d: leet/wrapped ERR0R/【ERROR】 read INFO,
+        # silently downgrading severity; shadow spelling reads
+        # its true word (retention authority).
+        from .retention_value import shadow_word
+        shadow = shadow_word(text).upper()
+        if shadow in _LEVEL_NAMES:
+            return shadow
     return "INFO"
 
 
@@ -112,7 +141,8 @@ def judged_component_or_none(value: Any) -> Optional[str]:
 def judged_message_or_none(value: Any) -> Optional[str]:
     text = _plain_str(value)
     if (text is None or len(text) > MAX_LOG_MESSAGE_CHARS
-            or _unsafe_text(text, allow_newline=True)):
+            or _unsafe_text(text, allow_newline=True)
+            or _labelled_or_space_token(text)):
         return None
     return text
 
@@ -145,6 +175,12 @@ def _bad_path_component(piece: str) -> bool:
     if folded in ("..", ".") and piece not in ("..", "."):
         return True
     if "/" in decoded or "\\" in decoded:
+        return True
+    # log-check-d: variant/wrapped components (alice•bob,
+    # 【alice】) rode beside the bare name; archive member
+    # judgement already refuses them (zip label delegates it).
+    from .archive_value import archive_relpath_or_none
+    if archive_relpath_or_none(piece) is None:
         return True
     return False
 
@@ -282,6 +318,11 @@ def judged_jsonable(
         return 0.0 if number == 0 else number
     if isinstance(value, str):
         text = str.__getitem__(value, slice(max_string_chars))
+        # log-check-d: labelled/space-token values rode extras
+        # and params (redact_text does not catch them); short
+        # values only, long documents judge whole elsewhere.
+        if len(text) <= 4096 and _labelled_or_space_token(text):
+            return None
         if len(text) > _budget[1]:
             text = text[:max(0, _budget[1])]
         _budget[1] -= len(text)
@@ -312,6 +353,7 @@ def judged_jsonable(
         seen.add(id(value))
         try:
             out = {}
+            seen_keys = set()
             # Garbage/secret prefix must not hide real keys: scan
             # past dropped rows to collect max_items valid ones.
             scanned = 0
@@ -327,6 +369,15 @@ def judged_jsonable(
                 judged = str.__getitem__(judged, slice(None))
                 if _secret_key(judged, item):
                     continue
+                # log-check-d: shadow duplicate keys (author
+                # beside 4uthor/Author) rode as a second
+                # dataset; first spelling wins (retention
+                # shadow_word folds, diagnostics hits alike).
+                from .retention_value import shadow_word
+                folded_key = shadow_word(judged)
+                if folded_key in seen_keys:
+                    continue
+                seen_keys.add(folded_key)
                 out[judged] = judged_jsonable(
                     item, redact, _depth + 1, seen, stringify,
                     max_depth=max_depth, max_items=max_items,
@@ -350,6 +401,9 @@ def judged_jsonable(
     return None
 
 
+_VARIANT_SEPARATORS = frozenset("•·⁄│┃‖❘|")
+
+
 def judged_space_id_or_none(value: Any) -> Optional[str]:
     text = _plain_str(value)
     if (
@@ -359,6 +413,19 @@ def judged_space_id_or_none(value: Any) -> Optional[str]:
         or len(text) > 256
         or _unsafe_text(text)
     ):
+        return None
+    # log-check-d: variant/wrapped/namespace/space-token Space
+    # spellings rode beside the bare id; the global_legacy
+    # sentinel is exact and keeps (cron-check-k).
+    if text == "global_legacy":
+        return text
+    if any(char in _VARIANT_SEPARATORS for char in text):
+        return None
+    from .archive_value import _WRAP_CLOSE, _WRAP_OPEN
+    if len(text) > 2 and text[0] in _WRAP_OPEN \
+            and text[-1] in _WRAP_CLOSE:
+        return None
+    if _labelled_or_space_token(text):
         return None
     return text
 
@@ -398,7 +465,8 @@ def judged_ts_or_none(value: Any) -> Any:
         return 0.0 if number == 0 else number
     text = _plain_str(value)
     if (text is not None and len(text) <= 128
-            and all(0x20 <= ord(c) <= 0x7E for c in text)):
+            and all(0x20 <= ord(c) <= 0x7E for c in text)
+            and not _labelled_or_space_token(text)):
         return text
     return None
 
