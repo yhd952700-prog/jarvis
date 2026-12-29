@@ -88,6 +88,15 @@ synonym ownership keys (``partition_id``/``realm_id``/
 canonical keys (``space%5fid``) shadowed ``space_id``, and
 unbounded keys rode meta/row/layout scans.
 
+isolation-check-b residuals: entity/escape/QP-encoded
+canonical keys (``space&#95;id``/``space\\u005fid``/
+``space=5Fid``) shadowed ``space_id``/``theme_color``,
+filler glyphs rode office layout text/keys, quoted-printable
+secrets (``=73k-``) rode names/ids/layouts/paths, slug/ref/
+uuid/code and pod/cluster/vault ownership keys read as
+no-Space global, entity/injection/edge ids posed as Spaces,
+and the layout dict face scanned unbounded garbage keys.
+
 Write faces refuse garbage without echo.  Read faces skip
 rows that are not canonical Spaces fail-closed (never
 rewritten, never promoted into visibility); garbage/future
@@ -108,7 +117,7 @@ from ..company_space.roles import SPACE_ROLES
 from .catalog_value import label_or_none
 from .mcp_value import mcp_classify_text
 from .member_value import member_epoch, member_space_id_or_none
-from .path_value import component_or_none
+from .path_value import component_or_none, filler_or_noncharacter
 from .principal_names import principal_or_none
 from .wall_value import WALL_STATUSES, wall_intro_out, wall_task_out
 
@@ -171,7 +180,19 @@ def _secret_variant(text: str) -> bool:
     # past the separator table); judgement delegates to the
     # grant all-punctuation authority, no second table here.
     from .grant_value import _split_secret
-    return _split_secret(text)
+    if _split_secret(text):
+        return True
+    # isolation-check-b: quoted-printable secret (``=73k-``)
+    # rode names/ids/layouts/paths past every decoder above;
+    # decoding delegates to the threat authority, judgement of
+    # the decoded copy stays with the secret authorities.
+    if "=" in text:
+        from .threat_value import _decode_encoded
+        decoded = _decode_encoded(text)
+        if decoded != text and (secret_shaped_text(decoded)
+                                or _split_secret(decoded)):
+            return True
+    return False
 
 
 def _reserved_or_homoglyph(text: str) -> bool:
@@ -357,7 +378,21 @@ _OWNERSHIP_SYNONYMS = frozenset({
     "firmid", "enterpriseid", "businessid", "corpid",
     "corporationid", "holdingid", "subsidiaryid",
     "divisionid", "branchid", "departmentid", "unitid",
-    "xfirmid", "xenterpriseid", "xbusinessid", "xcorpid"})
+    "xfirmid", "xenterpriseid", "xbusinessid", "xcorpid",
+    # isolation-check-b: slug/ref/uuid/guid/code spellings of
+    # the same stems and pod/cluster/vault ids are the same
+    # ownership declaration beside the canonical keys.
+    "spaceslug", "companyslug", "tenantslug", "workspaceslug",
+    "orgslug", "agentslug", "botslug", "ownerslug",
+    "customerslug", "clientslug",
+    "spaceref", "companyref", "tenantref", "workspaceref",
+    "orgref", "agentref", "botref", "ownerref",
+    "spaceuuid", "companyuuid", "tenantuuid", "workspaceuuid",
+    "orguuid", "agentuuid", "botuuid",
+    "spaceguid", "companyguid", "tenantguid",
+    "spacecode", "companycode", "tenantcode", "workspacecode",
+    "orgcode",
+    "podid", "clusterid", "vaultid"})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -405,9 +440,22 @@ def space_id_or_none(value: Any) -> Optional[str]:
         return None
     text = unicodedata.normalize("NFKC", str.__str__(value)).strip()
     ident = member_space_id_or_none(text)
-    from .grant_value import _encoded_shadow, _leading_mark
+    from .grant_value import (
+        _encoded_shadow, _leading_mark, _named_entity_shadow)
+    from .principal_names import (
+        identity_edge_refused, identity_shape_refused)
+    # isolation-check-b: entity/injection/edge ids
+    # (``alice&ampbob``/``alice;bob``/``.alice``/``[alice]``/
+    # ideographic-stop ``alice。bob``) posed as Spaces beside
+    # the bare id; entity judgement delegates to grant, shape/
+    # edge judgement to principal_names, no second table.
+    # ``alice.bob``/``AT&T``/café keep.
     if ident is None or _leading_mark(ident) \
             or _encoded_shadow(ident) \
+            or _named_entity_shadow(ident) \
+            or identity_shape_refused(ident) \
+            or identity_edge_refused(ident) \
+            or any(ch in ";|<>?#,\u3002" for ch in ident) \
             or _namespace_shadow(ident) \
             or _has_invisible(ident) \
             or not _has_substance(ident) \
@@ -448,13 +496,16 @@ def _canonical_key(key: str) -> str:
     # key (``space%5fid``/``%73pace_id``/double-encoded beside
     # ``space_id``); bounded decode before judgement, invalid
     # percent text (``discount%``) stays literal.
-    from urllib.parse import unquote
+    # isolation-check-b: entity/escape/QP spellings too
+    # (``space&#95;id``/``space\\u005fid``/``space=5Fid``);
+    # decoding delegates to the protocol and threat
+    # authorities, never a second decoder here.
     folded = key
-    for _ in range(3):
-        decoded = unquote(folded)
-        if decoded == folded:
-            break
-        folded = decoded
+    if any(ch in folded for ch in "&%\\="):
+        from .protocol_value import decoded_identity_text
+        from .threat_value import _decode_encoded
+        folded = decoded_identity_text(
+            _decode_encoded(decoded_identity_text(folded)))
     folded = unicodedata.normalize("NFKC", folded)
     folded = "".join(
         ch for ch in folded if not _invisible_char(ch))
@@ -763,7 +814,11 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
         return value + 0.0 if math.isfinite(value) else None
     if type(value) is str:
         budget[1] -= len(value)
+        # isolation-check-b: filler glyphs rode layout text as
+        # invisible shadow twins while name/id/path faces
+        # refused them; judgement delegates to path authority.
         if budget[1] < 0 or _has_invisible(value) \
+                or filler_or_noncharacter(value) \
                 or _shadow_glyph(value) \
                 or _secret_variant(value):
             return None
@@ -782,6 +837,7 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
         for key, item in value.items():
             if type(key) is not str or len(key) > 256 \
                     or _has_invisible(key) \
+                    or filler_or_noncharacter(key) \
                     or _shadow_glyph(key) \
                     or _secret_variant(key):
                 return None
@@ -807,6 +863,11 @@ def office_layout_out(value: Any) -> Dict[str, Any]:
     parsed = _strict_json_object(value) if isinstance(value, str) \
         else (value if isinstance(value, dict) else {})
     if not isinstance(parsed, dict):
+        return {}
+    # isolation-check-b: the dict face scanned unbounded
+    # garbage keys (200k keys ~7s) while row/meta faces cap
+    # at 1000; design keys are seven, refuse past the cap.
+    if len(parsed) > 1000:
         return {}
     out: Dict[str, Any] = {}
     seen = set()
