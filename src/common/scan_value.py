@@ -5,9 +5,11 @@ leak_scan 规则本体、upload_scan TS 判定、intel 编排判定不重做；
 命中/剔除清单清洗防注入、上传字节/成员名事实、intel 输入与载荷形状。
 """
 from __future__ import annotations
+import html
 import itertools
 import re
 import unicodedata
+from urllib.parse import unquote_to_bytes
 from pathlib import Path, PosixPath, WindowsPath
 
 from src.common.session_value import secret_shaped_text
@@ -66,6 +68,8 @@ def benign_value(value, benign_words):
     if type(value) is not str or len(value) > 4096:
         return False
     text = value.strip().strip("\"'").strip()
+    if secret_shaped_text(text):
+        return False
     low = text.lower()
     if not text or low in benign_words:
         return True
@@ -74,7 +78,10 @@ def benign_value(value, benign_words):
     if low in ("***redacted***", "[redacted]", "(redacted)"):
         return True
     if text.startswith("<") and text.endswith(">"):
-        return bool(_PLACEHOLDER.match(text[1:-1].strip()))
+        inner = text[1:-1].strip()
+        if any(len(t) > 16 for t in re.split(r"[^A-Za-z0-9]+", inner)):
+            return False
+        return bool(_PLACEHOLDER.match(inner))
     return False
 
 
@@ -82,10 +89,13 @@ def hits_clean(hits):
     if type(hits) is not dict:
         return {}
     out = {}
-    for label, count in itertools.islice(hits.items(), 1000):
-        name = single_line(label, 128)
+    for label, count in itertools.islice(hits.items(), 100000):
+        name = unicodedata.normalize(
+            "NFKC", single_line(label, 128)).casefold()
         n = count_or_zero(count)
         if name and n:
+            if name not in out and len(out) >= 1000:
+                continue
             out[name] = out.get(name, 0) + n
     return out
 
@@ -93,20 +103,58 @@ def hits_clean(hits):
 def omitted_clean(omitted):
     if type(omitted) not in (list, tuple):
         return []
-    out = []
-    for item in omitted[:10000]:
+    out, by_name = [], {}
+    for item in itertools.islice(iter(omitted), 100000):
         if type(item) is not dict:
             continue
         name = single_line(item.get("name")) or "unnamed"
         hits = hits_clean(item.get("hits"))
-        total = count_or_zero(item.get("total")) or sum(hits.values())
-        out.append({"name": name, "hits": hits, "total": total})
+        total = max(count_or_zero(item.get("total")), sum(hits.values()))
+        row = by_name.get(name)
+        if row is None:
+            if len(out) >= 10000:
+                continue
+            row = {"name": name, "hits": {}, "total": 0}
+            by_name[name] = row
+            out.append(row)
+        for label, n in hits.items():
+            row["hits"][label] = row["hits"].get(label, 0) + n
+        row["total"] = max(row["total"] + total, sum(row["hits"].values()))
     return out
+
+
+_VARIANT_DOT = dict.fromkeys(map(ord, "\u2024\u3002\u00b7\u30fb\u2022\u2219\u22c5"), ".")
+_VARIANT_SLASH = dict.fromkeys(map(ord, "\u2044\u2215\u29f5\uff3c"), "/")
+
+
+def _decoded_member_text(name):
+    """Entity/percent-decode (bounded, repeated) + NFKC/variant fold.
+
+    Returns None on overlong UTF-8 percent bytes (%c0%ae) -- a classic
+    traversal spelling no decoder may read as a plain name.
+    """
+    text = name
+    for _ in range(3):
+        decoded = html.unescape(text)
+        if "%" in decoded:
+            raw = unquote_to_bytes(decoded)
+            if any(0xC0 <= b <= 0xC1 for b in raw):
+                return None
+            decoded = raw.decode("utf-8", "replace")
+        if decoded == text:
+            break
+        text = decoded
+    text = unicodedata.normalize("NFKC", text)
+    return text.translate(_VARIANT_DOT).translate(_VARIANT_SLASH)
 
 
 def member_basename(name):
     text = single_line(name).replace("\\", "/")
+    decoded = _decoded_member_text(text)
+    if decoded is not None:
+        text = decoded.replace("\\", "/")
     base = text.rsplit("/", 1)[-1].strip()
+    base = base.split(":", 1)[0].strip().rstrip(". ")
     return base or "unnamed.log"
 
 
@@ -116,13 +164,42 @@ def upload_bytes(data):
     raise ValueError("scan_bytes requires bytes")
 
 
+_DEVICE = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)})
+
+
 def bad_member_name(name):
     if type(name) is not str or not name or _CTRL.search(name):
         return True
-    norm = name.replace("\\", "/")
+    if any(unicodedata.category(c) in ("Cf", "Cs", "Zl", "Zp")
+           for c in name):
+        return True
+    decoded = _decoded_member_text(name)
+    if decoded is None:
+        return True
+    norm = decoded.replace("\\", "/")
     if norm.startswith("/") or re.match(r"^[A-Za-z]:", norm):
         return True
-    return ".." in norm.split("/")
+    for segment in norm.split("/"):
+        if not segment:
+            continue
+        if ":" in segment:  # NTFS alternate data stream
+            return True
+        core = segment.split(";", 1)[0]
+        if core != segment and core.strip(". ") == "" and "." in core:
+            return True
+        if segment != segment.rstrip(". "):
+            return True
+        stem = segment.split(".", 1)[0].strip().casefold()
+        if stem in _DEVICE:
+            return True
+        if segment.strip(". ") == "" and segment.count(".") >= 2:
+            return True
+        if core == "..":
+            return True
+    return False
 
 
 def repo_urls_clean(repo_urls, cap=1000):
@@ -143,11 +220,20 @@ def repo_urls_clean(repo_urls, cap=1000):
     else:
         items = [repo_urls]
     out, seen = [], set()
-    for item in items[:cap]:
+    for item in itertools.islice(iter(items), 100000):
+        if len(out) >= cap:
+            break
         text = item.decode("utf-8", "replace") if type(item) is bytes else item
         if type(text) is str and len(text) <= 500:
             key = text.strip()
-            if key and not secret_shaped_text(key) and not any(
+            scheme_view = html.unescape(key)
+            scheme_view = "".join(
+                c for c in scheme_view
+                if unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
+            if key and re.match(
+                    r"(?i)(?:https?://[^\s/]+(?:/\S*)?"
+                    r"|[\w.-]+/[\w.-]+)$", scheme_view) \
+                    and not secret_shaped_text(key) and not any(
                     unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp")
                     for c in key):
                 if key in seen:
@@ -178,7 +264,9 @@ def payload_topics(value):
     if type(value) is not list:
         return []
     out = []
-    for topic in value[:50]:
+    for topic in itertools.islice(iter(value), 100000):
+        if len(out) >= 50:
+            break
         text = single_line(topic, 100)
         if text and text not in out:
             out.append(text)

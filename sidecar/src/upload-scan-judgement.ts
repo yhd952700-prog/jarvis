@@ -72,7 +72,7 @@ function gate(p: Facts): Verdict {
       const ole = bool(p, "ole_compound");
       const findings: string[] = [];
       if (eicar) findings.push("eicar_test_signature");
-      if (kind !== "none" && corrupt) {
+      if (corrupt) {
         findings.push("archive_corrupt");
       } else if (kind === "zip") {
         if (entries > MAX_ENTRIES) {
@@ -93,6 +93,7 @@ function gate(p: Facts): Verdict {
           findings.push("archive_too_many_entries");
         }
         if (bad) findings.push("archive_path_traversal");
+        if (macro) findings.push("office_macro_present");
       }
       if (ole) findings.push("ole_compound_legacy_office");
       return { findings, run_clamav: findings.length === 0 };

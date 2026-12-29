@@ -13,8 +13,10 @@ global_legacy 信封），本模块只提取 typed facts（布尔/计数/大小�
 探针留 Python；核心不可用 fail-closed 抛错，绝不放行未扫文件。
 """
 from __future__ import annotations
+import bz2
 import gzip
 import io
+import lzma
 import shutil
 import subprocess
 import tarfile
@@ -58,6 +60,11 @@ _NESTED_READ_CAP = 64 * 1024 * 1024
 _OLE = bytes.fromhex("D0CF11E0A1B11AE1")
 
 
+def _macro_member(name) -> bool:
+    cleaned = name.strip().rstrip(". ").lower() if type(name) is str else ""
+    return cleaned.endswith("vbaproject.bin") or cleaned.endswith(_MACRO_EXTS)
+
+
 def _inspect(data, depth, acc, budget):
     """递归提取事实（嵌套压缩包/gzip 不得绕过）；有界读，超限读 corrupt。"""
     if EICAR in data:
@@ -75,7 +82,7 @@ def _inspect(data, depth, acc, budget):
                     mode = (i.external_attr >> 16) & 0o170000
                     if (_bad_member(i.filename) or mode == 0o120000):
                         acc["bad"] = True
-                    if i.filename.lower().endswith("vbaproject.bin"):
+                    if _macro_member(i.filename):
                         acc["macro"] = True
                     if i.flag_bits & 0x1:
                         acc["corrupt"] = True  # 加密成员不可扫，fail-closed
@@ -110,7 +117,7 @@ def _inspect(data, depth, acc, budget):
                 for m in members:
                     if _bad_member(m.name) or m.issym() or m.islnk():
                         acc["bad"] = True
-                    if m.name.lower().endswith("vbaproject.bin"):
+                    if _macro_member(m.name):
                         acc["macro"] = True
                     if not m.isfile() or depth >= 3:
                         if m.isfile() and depth >= 3 and m.size:
@@ -130,13 +137,20 @@ def _inspect(data, depth, acc, budget):
         except (tarfile.TarError, EOFError, OSError):
             acc["corrupt"] = True
         return
+    decompressor = None
     if data[:2] == b"\x1f\x8b":
+        decompressor = lambda: gzip.GzipFile(fileobj=io.BytesIO(data))
+    elif len(data) > 3 and data[:3] == b"BZh" and data[3:4].isdigit():
+        decompressor = lambda: bz2.BZ2File(io.BytesIO(data))
+    elif data[:6] == b"\xfd7zXZ\x00":
+        decompressor = lambda: lzma.LZMAFile(io.BytesIO(data))
+    if decompressor is not None:
         if acc["kind"] == "none":
             acc["kind"] = "tar"
         try:
-            with gzip.GzipFile(fileobj=io.BytesIO(data)) as g:
+            with decompressor() as g:
                 member = g.read(_NESTED_READ_CAP + 1)
-        except (OSError, EOFError):
+        except (OSError, EOFError, lzma.LZMAError):
             acc["corrupt"] = True
             return
         acc["entries"] += 1
@@ -149,13 +163,25 @@ def _inspect(data, depth, acc, budget):
             _inspect(member, depth + 1, acc, budget)
         elif member:
             acc["corrupt"] = True
+        return
+    # Unscannable archive magic (7z/rar/zstd/cab/PK-class that is not a
+    # readable zip) must fail closed, never read as plain clean bytes.
+    if (data[:6] == b"7z\xbc\xaf\x27\x1c"
+            or data[:7] == b"Rar!\x1a\x07\x00"
+            or data[:8] == b"Rar!\x1a\x07\x01\x00"
+            or data[:4] == b"\x28\xb5\x2f\xfd"
+            or data[:4] == b"MSCF"
+            or data[:2] == b"PK"):
+        if acc["kind"] == "none":
+            acc["kind"] = "zip"
+        acc["corrupt"] = True
 
 
 def scan_bytes(data, filename: str = "") -> ScanResult:
     data = upload_bytes(data)  # 非字节 fail-closed，绝不放行未扫
     acc = {"kind": "none", "corrupt": False, "entries": 0, "total": 0,
            "bad": False, "macro": False, "eicar": False, "ole": False}
-    if type(filename) is str and filename.lower().endswith(_MACRO_EXTS):
+    if type(filename) is str and filename.strip().rstrip(". ").lower().endswith(_MACRO_EXTS):
         acc["macro"] = True
         if acc["kind"] == "none":
             acc["kind"] = "zip"  # 宏启用 Office 本体即 zip 容器

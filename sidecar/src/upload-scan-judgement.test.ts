@@ -31,6 +31,12 @@ test("preliminary findings in legacy order", () => {
   assert.deepEqual(call({ ...clean, archive_kind: "tar",
     archive_corrupt: true, entry_count: 99999 }), {
     findings: ["archive_corrupt"], run_clamav: false });
+  // tar macro + corrupt-without-kind fail closed (scan-check-f)
+  assert.deepEqual(call({ ...clean, archive_kind: "tar",
+    any_macro: true }), {
+    findings: ["office_macro_present"], run_clamav: false });
+  assert.deepEqual(call({ ...clean, archive_corrupt: true }), {
+    findings: ["archive_corrupt"], run_clamav: false });
   // ratio floor: small total never bomb, at-cap entries ok
   assert.deepEqual(call({ ...clean, archive_kind: "zip",
     entry_count: 10000, total_uncompressed: 10 * 1024 ** 2,
