@@ -93,7 +93,8 @@ def _mixed_lookalike_script(text: str) -> bool:
 
 def _single_line(value: Any, max_len: int,
                  *, allow_secret: bool = False,
-                 identity: bool = False) -> str:
+                 identity: bool = False,
+                 allow_vault_scheme: bool = False) -> str:
     if type(value) is not str or len(value) > max_len + 1024:
         # Raw length first: giant padding was strip-scanned
         # unbounded before the cap applied (g).
@@ -120,10 +121,28 @@ def _single_line(value: Any, max_len: int,
         # Reserved spellings impersonate absence/attribution and
         # pure punctuation has no identity substance (i); free
         # text keeps ordinary words.
-        from src.common.path_value import _windows_alias_stem
+        from src.common.catalog_value import _encoded_variant_refused
+        from src.common.path_value import (
+            _windows_alias_stem, mixed_homoglyph)
         from src.common.principal_names import (
+            identity_shape_refused, overlay_mark_refused,
             reserved_principal_identity)
+        from src.common.vault_value import _unwrapped
 
+        # Variant/wrapped/overlay/homoglyph single-token spelling
+        # poses beside the bare identity (l); judgement delegates
+        # the catalog/principal/path/vault authorities, spaced
+        # display phrases keep.
+        shape_text = text[len("vault://"):]
+        if not (allow_vault_scheme
+                and text.startswith("vault://")):
+            shape_text = text
+        if _encoded_variant_refused(text) \
+                or identity_shape_refused(shape_text) \
+                or overlay_mark_refused(text) \
+                or mixed_homoglyph(text) \
+                or (" " not in text and _unwrapped(text) != text):
+            return ""
         if text.casefold() in _RESERVED_IDENTITIES \
                 or reserved_principal_identity(text) \
                 or _windows_alias_stem(text) \
@@ -138,9 +157,21 @@ def _single_line(value: Any, max_len: int,
                     unicodedata.category(ch).startswith("P")
                     or ch == " " for ch in text)):
             return ""
-    if not allow_secret and (_secret_shaped(text)
-                             or _secret_shaped(text.replace(" ", ""))):
+    # A bare email is a legitimate identity, not a credential
+    # (l; principal-check-o keep list): the secret shape must
+    # not refuse the identity face. Labelled PII rides no text
+    # face (l); judgement delegates the redaction authority.
+    bare_email = identity and re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
+    if not allow_secret and not bare_email and (
+            _secret_shaped(text)
+            or _secret_shaped(text.replace(" ", ""))):
         return ""
+    if not allow_secret and not bare_email:
+        from src.common.redaction import pii_violations
+
+        if pii_violations(text):
+            return ""
     return text
 
 
@@ -160,7 +191,8 @@ def model_or_none(value: Any) -> Optional[str]:
 
 
 def credential_ref_or_none(value: Any) -> Optional[str]:
-    text = _single_line(value, MAX_CREDENTIAL_REF, identity=True)
+    text = _single_line(value, MAX_CREDENTIAL_REF, identity=True,
+                        allow_vault_scheme=True)
     if not text or "\\" in text or text.startswith("/"):
         return None
     # Traversal segments escape the vault prefix (h); nested
@@ -181,9 +213,17 @@ def credential_ref_or_none(value: Any) -> Optional[str]:
     # Windows alias segments (CON/ADS/trailing dot) read a
     # different vault entry on Windows (i); judgement delegates
     # path_value, nested refs stay legitimate.
+    from src.common.catalog_value import _encoded_variant_refused
     from src.common.path_value import alias_component_or_none
+    from src.common.principal_names import overlay_mark_refused
+    from src.common.vault_value import _unwrapped
 
+    # Wrapped/variant/overlay segments address a second vault
+    # entry beside the bare ref (l).
     if any(alias_component_or_none(segment) is None
+           or _unwrapped(segment) != segment
+           or _encoded_variant_refused(segment)
+           or overlay_mark_refused(segment)
            for segment in body.split("/")):
         return None
     return text
@@ -247,8 +287,16 @@ def base_url_or_none(value: Any) -> Optional[str]:
         return None
     # Empty path segments and split-secret path text ride into
     # endpoint echoes/joining (j); a trailing slash keeps.
+    # Wrapped/variant segments are a second endpoint spelling
+    # (l); judgement delegates catalog/vault authorities.
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.vault_value import _unwrapped
+
     if "//" in parsed.path or _secret_shaped(
-            urllib.parse.unquote(parsed.path)):
+            urllib.parse.unquote(parsed.path)) \
+            or any(segment and (_unwrapped(segment) != segment
+                                or _encoded_variant_refused(segment))
+                   for segment in parsed.path.split("/")):
         return None
     # Canonical endpoint (i): scheme/host case and the default
     # port are one identity, path case is preserved.
@@ -272,10 +320,14 @@ def _host_ok(host: str) -> bool:
     if len(host.rstrip(".")) > 253:
         return False
     labels = host.rstrip(".").split(".")
+    # Variant-dot/punctuation labels (api。example。com) are a
+    # second host spelling (l); unicode-letter IDN labels keep.
     return not any(not label or len(label) > 63
                    or label.startswith("-")
                    or label.endswith("-")
-                   or "_" in label for label in labels)
+                   or not all(ch.isalnum() or ch == "-"
+                              for ch in label)
+                   for label in labels)
 
 
 def proxy_or_none(value: Any) -> Optional[str]:
@@ -347,9 +399,22 @@ def reason_or_unknown(value: Any) -> str:
 def hints_or_empty(value: Any) -> Dict[str, bool]:
     keys = ("retryable", "should_compress",
             "should_rotate_credential", "should_fallback")
+    out = {k: False for k in keys}
     if type(value) is not dict:
-        return {k: False for k in keys}
-    return {k: dict.get(value, k) is True for k in keys}
+        return out
+    # Wrapped/leet hint keys read the true hint (l); judgement
+    # delegates the retention shadow-word authority.
+    from src.common.retention_value import shadow_word
+
+    by_shadow = {shadow_word(k): k for k in keys}
+    for scanned, (key, item) in enumerate(value.items()):
+        if scanned >= 100000:
+            break
+        if type(key) is str and item is True:
+            canonical = by_shadow.get(shadow_word(key))
+            if canonical:
+                out[canonical] = True
+    return out
 
 
 def token_count_or_raise(value: Any, name: str) -> int:
@@ -498,10 +563,31 @@ _SECRET_KEY_COMPOUNDS = frozenset({
 })
 
 
+def _shadow_key(name: str) -> str:
+    # Decoded/wrapped/leet key spellings ([author] / 4uthor
+    # beside author) are one key identity (l); decoding
+    # delegates to the catalog authority, leet folds
+    # judgement-only.
+    from src.common.catalog_value import decoded_squashed_key
+
+    return decoded_squashed_key(name).translate(
+        str.maketrans({"4": "a", "3": "e", "0": "o", "5": "s",
+                       "7": "t", "@": "a", "$": "s"}))
+
+
 def _secret_key(name: str) -> bool:
     """Secret-keyed field name (i): camelCase, dotted and
     compound spellings (apikey/accesstoken) are the same key;
     ordinary words (author) stay legitimate."""
+    if _shadow_key(name) == "tokencount":
+        return False
+    # Synonym/leet plaintext fields (magic_link / p@ssword)
+    # are the same secret key (l); judgement delegates the
+    # privacy authority.
+    from src.common.privacy_value import _is_plaintext_field
+
+    if _is_plaintext_field(name):
+        return True
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
     segments = [seg for seg in re.split(
         r"[^a-z0-9]+", spaced.lower()) if seg]
@@ -524,17 +610,18 @@ def judged_kwargs(value: Any) -> Dict[str, Any]:
     scanned = 0
     for key, item in value.items():
         scanned += 1
-        if scanned > 1000 or len(out) >= MAX_KWARGS:
-            # Dropped-entry floods were scanned unbounded (g).
+        if scanned > 100000 or len(out) >= MAX_KWARGS:
+            # Dropped-entry floods hide true entries past a
+            # narrow scan cap (l); wide scan, judged cap kept.
             break
         name = _single_line(key, MAX_NAME)
-        if not name or name.casefold() in seen:
+        if not name or _shadow_key(name) in seen:
             # Canonical duplicate keys: first wins, shadow
             # spelling never overwrites (h).
             continue
         if _secret_key(name):
             continue
-        seen.add(name.casefold())
+        seen.add(_shadow_key(name))
         if item is None or type(item) is bool:
             out[name] = item
         elif type(item) is int:
@@ -673,13 +760,22 @@ def judged_chat_messages(
     roles = {role for role in allowed_roles if type(role) is str} \
         if type(allowed_roles) in (list, tuple, set, frozenset) \
         and len(allowed_roles) <= 64 else set()
+    # Wrapped/leet role spellings read the true role (l);
+    # judgement delegates the retention shadow-word authority.
+    from src.common.retention_value import shadow_word
+
+    by_shadow = {shadow_word(role): role for role in roles}
     out: List[Dict[str, Any]] = []
     for row in value[:MAX_MESSAGES]:
         if type(row) is not dict:
             continue
         role = row.get("role")
-        if type(role) is not str or role not in roles:
+        if type(role) is not str:
             continue
+        if role not in roles:
+            role = by_shadow.get(shadow_word(role))
+            if role is None:
+                continue
         content = row.get("content", "")
         if type(content) is str:
             out.append({"role": role, "content": content})
@@ -704,9 +800,9 @@ def _judged_block(block: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         name = _single_line(key, MAX_NAME)
         if not name:
             return None
-        if _secret_key(name) or name.casefold() in seen:
+        if _secret_key(name) or _shadow_key(name) in seen:
             continue
-        seen.add(name.casefold())
+        seen.add(_shadow_key(name))
         if item is None or type(item) is bool:
             out[name] = item
         elif type(item) is int and abs(item) <= 10**15:
@@ -729,17 +825,21 @@ def capabilities_or_empty(value: Any) -> Dict[str, Any]:
     A tampered ``_CAPABILITIES`` list crashed ``**`` unpacking at
     construction; values inside are judged by
     ``ProviderCapabilities`` itself."""
-    if type(value) is not dict or len(value) > 256:
+    if type(value) is not dict:
         return {}
     # Bounded plain copy: shallow alias let callers mutate the
     # class-level nested mapping back (g).
     out: Dict[str, Any] = {}
     seen = set()
-    for key, item in value.items():
+    # Garbage floods wiped the whole mapping past 256 rows (l);
+    # wide scan, judged entries capped at 256.
+    for scanned, (key, item) in enumerate(value.items()):
+        if scanned >= 100000 or len(out) >= 256:
+            break
         name = _single_line(key, MAX_NAME)
-        if not name or name.casefold() in seen or _secret_key(name):
+        if not name or _shadow_key(name) in seen or _secret_key(name):
             continue
-        seen.add(name.casefold())
+        seen.add(_shadow_key(name))
         if item is None or type(item) is bool:
             out[name] = item
         elif type(item) is int:
