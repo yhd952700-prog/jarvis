@@ -491,6 +491,8 @@ OpenStreetMap data (ODbL, attribution shown in results), Piper
 bundled), Apache ECharts chart specification format (Apache
 License 2.0; spec only, no CDN), caldav client (dual-licensed,
 used under Apache License 2.0; existing calendar sync authority),
+icalendar (BSD-2-Clause): iCalendar parsing/serialising in
+src/documents/calendar_merge_job.py,
 Argos Translate (MIT; language models installed on demand, never
 auto-downloaded): optional tools in src/ai/tools/oss_tools.py,
 default off, unavailable reported honestly when not installed.

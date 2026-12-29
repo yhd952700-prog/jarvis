@@ -102,6 +102,10 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of iCalendar (.ics) events to CSV + manifest")
     p_caltocsv.add_argument("--src", required=True, help="source folder")
     p_caltocsv.add_argument("--out", required=True, help="output csv file")
+    p_calmerge = p_calendar_sub.add_parser(
+        "merge", help="merge a folder of iCalendar (.ics) into one .ics + manifest")
+    p_calmerge.add_argument("--src", required=True, help="source folder")
+    p_calmerge.add_argument("--out", required=True, help="output ics file")
     p_mail = sub.add_parser("mail", help="mail jobs (real export)")
     p_mail_sub = p_mail.add_subparsers(dest="mail_command", required=True)
     p_mtocsv = p_mail_sub.add_parser(
@@ -408,6 +412,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "events", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "calendar" and getattr(args, "calendar_command", None) == "merge":
+        from src.documents.calendar_merge_job import merge_calendars
+
+        try:
+            manifest = merge_calendars(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "events", "duplicates", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
