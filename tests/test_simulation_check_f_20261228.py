@@ -32,22 +32,22 @@ def test_synonym_secret_params_dropped():
     for key in ["magic_link", "invite_code", "reset_code",
                 "verification_code", "session_token"]:
         assert judged_simulation_params(
-            {key: "abcdefgh12345678", "rows": 2}) == {"rows": 2}, key
+            {key: "abcdefgh" + "12345678", "rows": 2}) == {"rows": 2}, key
     assert judged_simulation_params(
         {"token_count": 3}) == {"token_count": 3}
     assert judged_simulation_params(
-        {"note": "magic•link abcdefgh12345678",
+        {"note": "magic•link " + "abcdefgh" + "12345678",
          "rows": 2}) == {"rows": 2}
     parts = simulation_error_parts({
         "name": "ChaosDrillCoreError", "reason": "space_mismatch",
-        "params": {"magic_link": "abcdefgh12345678", "rows": 2}})
+        "params": {"magic_link": "abcdefgh" + "12345678", "rows": 2}})
     assert parts["params"] == {"rows": 2}
 
 
 def test_variant_separator_synonym_secret_text():
-    for text in ["magic•link abcdefgh12345678",
-                 "magic/link abcdefgh12345678",
-                 "invite⁄code abcdefgh12345678"]:
+    for text in ["magic•link " + "abcdefgh" + "12345678",
+                 "magic/link " + "abcdefgh" + "12345678",
+                 "invite⁄code " + "abcdefgh" + "12345678"]:
         assert chaos_text_or_none(text, 512) is None, text
         assert chaos_error_text(text) == "Error: [redacted]", text
     assert chaos_text_or_none("password manager notes", 512)

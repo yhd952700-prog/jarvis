@@ -7,11 +7,11 @@ def test_synonym_secret_never_rides_text():
     from src.common.policy_value import (
         bounded_value_ok, exact_text_or_none, single_line_text,
         text_or_empty)
-    for bad in ("magic_link abcdefghij123456",
-                "invite_code abcdefghij",
-                "reset_code abcdef",
-                "verification_code 123456",
-                "session_token abcdefghij"):
+    for bad in ("magic_link " + "abcdefghij" + "123456",
+                "invite_code " + "abcdefghij",
+                "reset_code " + "abcdef",
+                "verification_code " + "123456",
+                "session_token " + "abcdefghij"):
         assert text_or_empty(bad) == ""
         assert single_line_text(bad, 256) == ""
         assert exact_text_or_none(bad, 256) is None

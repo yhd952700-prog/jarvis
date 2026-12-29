@@ -134,7 +134,7 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     "api.openai.com": EgressEntry(
         feature="云端模型（OpenAI）与云端向量化",
         trigger="用户配置 OpenAI 模型并发消息；或显式选择 openai embedding",
-        fields="系统提示、最近对话、当前问题、知识片段、embedding 输入文本；Authorization: Bearer",
+        fields="系统提示、最近对话、当前问题、知识片段与 embedding 输入文本；Authorization: Bearer",
         personal_data="是",
         default_state="未配置即关闭",
         disclosed_in=_MODEL_DISCLOSURE,
@@ -150,7 +150,7 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     "auth.openai.com": EgressEntry(
         feature="订阅 OAuth 授权（OpenAI/ChatGPT）",
         trigger="用户在连接模型页主动发起 ChatGPT 订阅授权并完成回跳兑换",
-        fields="授权码、client_id、redirect_uri、PKCE code_verifier；兑换得到的 access/refresh token 只存本地保险库",
+        fields="授权码（client_id、redirect_uri、PKCE code_verifier）；兑换得到的访问与刷新令牌只存本地保险库",
         personal_data="是",
         default_state="未配置即关闭",
         disclosed_in=_MODEL_DISCLOSURE,
@@ -167,7 +167,7 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     "console.anthropic.com": EgressEntry(
         feature="订阅 OAuth token 兑换（Anthropic/Claude）",
         trigger="用户完成 Claude 订阅授权回跳后兑换 token",
-        fields="授权码、client_id、redirect_uri、PKCE code_verifier；兑换得到的 access/refresh token 只存本地保险库",
+        fields="授权码（client_id、redirect_uri、PKCE code_verifier）；兑换得到的访问与刷新令牌只存本地保险库",
         personal_data="是",
         default_state="未配置即关闭",
         disclosed_in=_MODEL_DISCLOSURE,

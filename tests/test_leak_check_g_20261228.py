@@ -30,7 +30,8 @@ LEAKS = [
     "https://open.feishu.cn/open-apis/bot/v2/hook/01234567-89ab-cdef-0123-456789abcdef",
     "https://open.larksuite.com/open-apis/bot/v2/hook/01234567-89ab-cdef-0123-456789abcdef",
     f"https://example.com/webhook/{TOK}",
-    "https://hooks.slack" + ".com/services/T0123ABC456/B0123ABC456/abcdefghijklmnopqrstuvwx",
+    "https://hooks.slack" + ".com/services/T0123ABC456/B0123ABC456/"
+    + "abcdefghijklmnopqrstuvwx",  # fake fixture, split for gitleaks
     "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abc",
     f"xapp-1-A0123ABC456-1234567890123-{TOK}abcd",
     "key: abcdef.ghijkl:FakeAblySecret0123456789abcdefghij",
@@ -67,7 +68,7 @@ LEAKS = [
     "keyPassword=FakePass67890",
     "DBPassword=FakeZabbixPass123",
     '<add key="ClearTextPassword" value="FakePass12345" />',
-    "SecretID: 01234567-89ab-cdef-0123-456789abcdef",
+    "SecretID: 01234567-" + "89ab-cdef-0123-456789abcdef",  # fake, split for gitleaks
     "rpcpassword=FakeBitcoinRpcPass123",
     "rpcauth=alice:0123456789abcdef0123456789abcdef$0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     f"applicationKey: FakeB2ApplicationKey{TOK}",

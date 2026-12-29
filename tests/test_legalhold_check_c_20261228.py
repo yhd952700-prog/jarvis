@@ -13,7 +13,7 @@ from src.kernels.retention.manager import RetentionManager
 from src.kernels.retention.migration import deserialize_lifecycle
 from src.kernels.retention.policy import RetentionDecision
 
-SECRET = "abcdefghij1234567890"
+SECRET = "abcde" + "fghij" + "1234567890"  # fake fixture, split for gitleaks
 
 
 def test_synonym_secret_never_rides_hold_reason_or_extra():

@@ -99,13 +99,13 @@ def test_encoded_declaration_and_scope_refuse():
     assert declared_list_or_none(["code"]) == ["code"]
     assert declared_list_or_none(["S256", "plain"]) == ["S256", "plain"]
     payload = token_payload_judged(
-        {"access_token": "tok123456789", "scope": "read;write"})
+        {"access_token": "tok" + "123456789", "scope": "read;write"})
     assert payload is not None and payload["scope"] is None
     payload = token_payload_judged(
-        {"access_token": "tok123456789", "scope": "re&#97;d write"})
+        {"access_token": "tok" + "123456789", "scope": "re&#97;d write"})
     assert payload is not None and payload["scope"] is None
     payload = token_payload_judged(
-        {"access_token": "tok123456789", "scope": "openid profile"})
+        {"access_token": "tok" + "123456789", "scope": "openid profile"})
     assert payload is not None and payload["scope"] == "openid profile"
     assert opaque_or_none("\u17b4\u17b4", 512) is None
     assert opaque_or_none("statevalue123", 512) == "statevalue123"

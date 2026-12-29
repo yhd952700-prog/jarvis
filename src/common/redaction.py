@@ -1800,14 +1800,18 @@ NAME_PLACEHOLDER = "<姓名>"
 # 间隔写法（138 0013 8000 / +86 138-0013-8000）同样是手机号；括号
 # 区号 (138)…、大陆座机 0xxx-xxxxxxx 与国际 +<国码> 分隔形同判
 # （知识面此前已覆盖座机/国际，日志面补齐，pii-check 20261227）。
+# ci44: alnum boundaries like ID/IBAN below -- a digit run inside a
+# uuid/hash hex id is not a phone/bank card; letter-glued digits
+# previously read as PII and randomly (~1%) refused audit event ids
+# and token subjects. CJK-labelled numbers (手机号138…) still match.
 _PHONE_RE = re.compile(
-    r"(?<![0-9])(?:(?:(?:\+|00)?86[-\s._/]?)?1[3-9]\d[-\s._/]?\d{4}[-\s._/]?\d{4}"
+    r"(?<![0-9A-Za-z])(?:(?:(?:\+|00)?86[-\s._/]?)?1[3-9]\d[-\s._/]?\d{4}[-\s._/]?\d{4}"
     r"|\(\+?86\)[-\s._/]?1[3-9]\d[-\s._/]?\d{4}[-\s._/]?\d{4}"
     r"|\(1[3-9]\d\)[-\s._/]?\d{4}[-\s._/]?\d{4}"
     r"|\+?852[-\s._/]?[2-9]\d{3}[-\s._/]?\d{4}"
     r"|0\d{2,3}[-\s._/]\d{7,8}"
     r"|0\d{2,3}\d{7,8}"
-    r"|(?:\+|00)\d{1,3}[-\s]\d{2,4}[-\s]\d{3,4}[-\s]\d{3,4})(?![0-9])")
+    r"|(?:\+|00)\d{1,3}[-\s]\d{2,4}[-\s]\d{3,4}[-\s]\d{3,4})(?![0-9A-Za-z])")
 # 标注式 SSN：标签后冒号可缺（SSN 123-45-6789）；无标注九位串不判。
 _SSN_LABEL_RE = re.compile(
     r"(?i)(ssn|social[ _-]?security(?:[ _-]?number)?)"
@@ -2284,7 +2288,7 @@ _ID_CARD_RE = re.compile(
     r"(?<![0-9A-Za-z])\d{6}(?:[ \t\r\n._/-]?\d{4}){2}"
     r"[ \t\r\n._/-]?\d{3}[\dXx](?![0-9A-Za-z])")
 _BANK_CARD_RE = re.compile(
-    r"(?<![0-9])(?:\d[ \t\r\n._/-]?){12,18}\d(?![0-9])")
+    r"(?<![0-9A-Za-z])(?:\d[ \t\r\n._/-]?){12,18}\d(?![0-9A-Za-z])")
 # IBAN（mod-97 验证后才掩码，校验不过不冒充银行账号）。
 # 大小写/空格/连字符/点/制表/换行分隔与全角字母数字同判（OCR 与
 # 打印格式变体）；判定唯一权威在本模块，屏幕隐私与知识摄入共用
@@ -2483,6 +2487,17 @@ def pii_violations(text: str) -> List[str]:
         return ["不可扫描"] if text else []
     text = _normalize_evasion(body)
     if not text:
+        return []
+    # ci44: a bare uuid/sha1/sha256-length hex token is an
+    # identifier shape, not PII -- mod-97 IBAN judgement below
+    # otherwise randomly (~1%) refuses audit event ids
+    # (uuid4().hex), hashes and token subjects. Judgement only:
+    # masking surfaces still over-mask mod-97 shapes in prose
+    # (find_valid_ibans unchanged), a labelled/prose-embedded
+    # value never matches this fullmatch, and leak_violations
+    # keeps judging bare hex as a possible secret shape.
+    if re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{40}"
+                    r"|[0-9a-fA-F]{64}", text.strip()):
         return []
     found: List[str] = []
     if any(_valid_id_card(m.group(0)) for m in _ID_CARD_RE.finditer(text)):
