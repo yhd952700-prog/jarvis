@@ -77,10 +77,14 @@ def secret_shaped(text: str) -> bool:
                       shadow_fold_text(leet)):
         if _SECRET_TEXT.search(candidate):
             return True
-    if "=" in text and len(text) <= 8192:
+    if "=" in text and len(text) <= 1_000_000:
         # pool-check-d: quoted-printable secret (=73k-... /
         # sk=2D...) rode task rows while encoded spellings
         # refused; decode bounded and judge the true text.
+        # distill-check-e: the old 8192 cap let a QP secret
+        # after a long prefix ride sanitize/body/rows while
+        # entity/percent/split spellings at the same offset
+        # refused; body text is capped at MAX_BODY upstream.
         import quopri
 
         try:
@@ -90,6 +94,27 @@ def secret_shaped(text: str) -> bool:
         except Exception:
             decoded = ""
         if decoded and decoded != text and (
+                contains_secret(decoded) or _split_secret(decoded)):
+            return True
+    if "\\" in text and len(text) <= 1_000_000:
+        # distill-check-e: CSS-escape secret (\73k-... /
+        # \000073k-...) rode sanitize/body/rows; decode the
+        # bounded CSS forms and judge the true text. Windows
+        # paths (C:\temp) carry no hex escape and keep.
+        import re as _re
+
+        def _css(match: Any) -> str:
+            digits = next(
+                g for g in match.groups() if g is not None)
+            code = int(digits, 16)
+            return chr(code) if 0 < code <= 0x10FFFF \
+                else match.group(0)
+
+        decoded = _re.sub(
+            r"\\(?:([0-9a-fA-F]{6})|([0-9a-fA-F]{1,5})[ \t]"
+            r"|([0-9a-fA-F]{2})(?![0-9a-fA-F]))",
+            _css, text)
+        if decoded != text and (
                 contains_secret(decoded) or _split_secret(decoded)):
             return True
     if any(ch in text for ch in "%&\\"):
@@ -122,13 +147,27 @@ _BIDI_CONTROLS = frozenset(
                      0xFEFF, 0x200E, 0x200F))
 
 
+def _invisible_format_glyph(text: str) -> bool:
+    """Cf/Zl/Zp/CGJ judgement (distill-check-e): exam text
+    refused these glyphs while body/meta text served them in
+    stored rows. ZWNJ/ZWJ keep (Persian text, emoji), as do
+    variation selectors."""
+    import unicodedata
+
+    return any(
+        (unicodedata.category(ch) in ("Cf", "Zl", "Zp")
+         and ch not in ("\u200c", "\u200d"))
+        or ch == "\u034f" for ch in text)
+
+
 def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
     text = exact_text(value, MAX_META, allow_empty=allow_empty)
     if text is None:
         return None
     if any(ord(ch) < 32 and ch not in "\t" for ch in text):
         return None
-    if any(ch in _BIDI_CONTROLS for ch in text):
+    if any(ch in _BIDI_CONTROLS for ch in text) \
+            or _invisible_format_glyph(text):
         return None
     # distill-check-d: filler glyphs rode meta labels as an
     # invisible shadow (pure-filler teacher stored); judgement
@@ -138,15 +177,25 @@ def meta_text(value: Any, allow_empty: bool = True) -> Optional[str]:
     if filler_or_noncharacter(text):
         return None
     if text:
+        # distill-check-e: labelled PII rode meta labels and
+        # the served origin_trace while teacher/source rows
+        # refused it; judgement delegates to redaction.
+        if pii_shaped(text):
+            return None
         # Namespaced identifiers (seed:teacher-claude) are meta
         # labels, not credential assignments; the KV secret
         # pattern reads "seed:" as a label. Plain identifier
-        # values under a namespace prefix stay allowed.
+        # values under a namespace prefix stay allowed, but
+        # distill-check-e: teacher:sk-<secret> hid behind the
+        # exemption; a secret-shaped suffix never rides it.
         import re as _re
 
-        if secret_shaped(text) and not _re.fullmatch(
-                r"(?:seed|teacher|source|model):"
-                r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", text):
+        namespaced = _re.fullmatch(
+            r"(?:seed|teacher|source|model):"
+            r"([A-Za-z0-9][A-Za-z0-9._-]{0,127})", text)
+        if secret_shaped(text) and not (
+                namespaced
+                and not secret_shaped(namespaced.group(1))):
             return None
     return text
 
@@ -155,10 +204,21 @@ def body_text(value: Any) -> Optional[str]:
     text = exact_text(value, MAX_BODY)
     # distill-check-d: bidi/interlinear glyphs rode stored
     # question/answer while exam text refused them.
-    if text is not None and any(
-            ch in _BIDI_CONTROLS or "\ufff9" <= ch <= "\ufffb"
-            for ch in text):
+    if text is not None and (
+            any(ch in _BIDI_CONTROLS or "\ufff9" <= ch <= "\ufffb"
+                for ch in text)
+            or _invisible_format_glyph(text)):
         return None
+    if text is not None:
+        # distill-check-e: punctuation-only body stored and
+        # trained while exam text refused it as no question;
+        # digit/emoji/CJK points keep.
+        import unicodedata
+
+        if not any(unicodedata.category(ch)[0] in "LN"
+                   or unicodedata.category(ch) == "So"
+                   for ch in text):
+            return None
     if text is None or not exam_fold(text):
         # training-check-c: filler-only text (Hangul/Braille
         # blank) stored as a wholly invisible example; a body
@@ -204,7 +264,24 @@ def level_or_none(value: Any) -> Optional[str]:
     leet = folded.translate(str.maketrans({
         "@": "a", "3": "e", "0": "o", "1": "i", "5": "s",
         "7": "t", "$": "s"}))
-    return LEVEL_ALIASES.get(leet)
+    level = LEVEL_ALIASES.get(leet)
+    if level is not None:
+        return level
+    # distill-check-e: topSecret / top secret read unknown
+    # beside top_secret/top-secret; separator/camel respelling
+    # is the one level. Negations (non-sensitive) squash to a
+    # non-alias and keep reading unknown.
+    import re as _re
+
+    def _squash(word: str) -> str:
+        camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
+        return _re.sub(r"[\s_-]+", "", camel.lower())
+
+    squashed = _squash(value.strip())
+    for alias, canonical in LEVEL_ALIASES.items():
+        if _squash(alias) == squashed:
+            return canonical
+    return None
 
 
 def flag_or_none(value: Any) -> Optional[bool]:
@@ -222,7 +299,7 @@ def _bounded_float(value: Any, maximum: float) -> Optional[float]:
         return None
     if not math.isfinite(value) or not 0.0 <= value <= maximum:
         return None
-    return value
+    return value + 0.0  # -0.0 reads 0.0 (distill-check-e)
 
 
 def epoch_or_none(value: Any) -> Optional[float]:
@@ -271,7 +348,7 @@ def judged_scores(value: Any, size: int) -> Optional[list]:
                 return None
             out.append(float(item))
         elif type(item) is float and math.isfinite(item):
-            out.append(item)
+            out.append(item + 0.0)  # -0.0 reads 0.0
         else:
             return None
     return out
@@ -378,9 +455,7 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
     # Zl/Zp separators and CGJ rode the question/keyword text
     # sample/payload faces refuse. ZWNJ/ZWJ keep (Persian text,
     # emoji sequences), as do variation selectors.
-    if any((unicodedata.category(ch) in ("Cf", "Zl", "Zp")
-            and ch not in ("\u200c", "\u200d"))
-           or ch == "\u034f" for ch in text):
+    if _invisible_format_glyph(text):
         return None
 
     if not any(unicodedata.category(ch)[0] in "LN"
@@ -552,6 +627,26 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
         "7": "t", "$": "s"}))
     for known in categories:
         if type(known) is str and exam_fold(known) in (folded, leet):
+            return known
+    # distill-check-e: email-draft / emailDraft / the canonical
+    # Chinese label read unknown beside email_draft, invisible
+    # to canonical list/count/retrieve; separator/camel/label
+    # respelling is the one category.
+    import re as _re
+
+    def _squash(word: str) -> str:
+        camel = _re.sub(r"(?<=[a-z])(?=[A-Z])", " ", word)
+        return _re.sub(r"[\s_-]+", "", camel.lower())
+
+    squashed = _squash(value.strip())
+    labels = categories if type(categories) is dict else {}
+    for known in categories:
+        if type(known) is not str:
+            continue
+        if _squash(known) == squashed:
+            return known
+        label = labels.get(known) or CATEGORY_LABELS.get(known)
+        if type(label) is str and value.strip() == label:
             return known
     return None
 
