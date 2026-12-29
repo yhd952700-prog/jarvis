@@ -250,6 +250,12 @@ class ApiUsageStore:
         # 重启读回 >=1 即 gate 仍无效（精确总数以本进程内存为准，
         # 跨重启读数为下限，如实不冒充精确）。
         self._dropped_persisted = False
+        # 账本文件身份（第三十一批）：连接缓存后文件被删/被换，
+        # 缓存连接仍读旧 inode，gate 照样有效、零调用照列，
+        # 磁盘证据已不存在/已不是同一份却读成零调用成立。
+        # 建连时捕获 (st_dev, st_ino)，缓存连接每次使用前核验
+        # 文件仍是同一份，缺失/被换 fail-closed。
+        self._ledger_identity: Optional[Tuple[int, int]] = None
         self._queue: "queue.Queue[Any]" = queue.Queue(
             maxsize=queue_maxsize_or_default(queue_maxsize))
         self._writer_thread: Optional[threading.Thread] = None
@@ -279,7 +285,20 @@ class ApiUsageStore:
         except Exception:  # noqa: BLE001 - 落盘失败不拖垮调用方
             pass
 
+    def _verify_ledger_identity(self) -> None:
+        if self._ledger_identity is None:
+            return
+        try:
+            stat = Path(self.db_path).stat()
+        except OSError as exc:
+            raise ValueError("api_usage ledger file missing") from exc
+        if (stat.st_dev, stat.st_ino) != self._ledger_identity:
+            raise ValueError("api_usage ledger file replaced")
+
     def _connect(self) -> sqlite3.Connection:
+        if self._conn is not None:
+            self._verify_ledger_identity()
+            return self._conn
         if self._conn is None:
             from ..common.sqlite_no_mmap import connect_no_mmap
 
@@ -365,6 +384,12 @@ class ApiUsageStore:
                     conn.close()
                     raise
                 self._dropped_persisted = True
+            try:
+                stat = Path(self.db_path).stat()
+            except OSError as exc:
+                conn.close()
+                raise ValueError("api_usage ledger file missing") from exc
+            self._ledger_identity = (stat.st_dev, stat.st_ino)
             self._conn = conn
         return self._conn
 
@@ -571,6 +596,10 @@ class ApiUsageStore:
                     " WHERE key ="
                     " 'legacy_space_read_observation_started_at'"
                 ).fetchone()
+                # 读后复核（第三十一批）：读中途文件被换，读到的
+                # 是旧 inode 快照，磁盘证据已不是同一份，不得
+                # 据此报 gate 有效。
+                self._verify_ledger_identity()
             started = finite_epoch(started_row[0]) if started_row else None
             if started_row and started is None:
                 raise ValueError("observation_started_at invalid")

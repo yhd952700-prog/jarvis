@@ -856,3 +856,20 @@ tests/observability/test_oldapi_delete_proof30.py 先红 1
 后绿 4。安全批直接删：无。须 Hughes 一次批 6 面，
 export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
 不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R34 删除门账本文件身份核验（2026-12-29 线5第三十一批）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：账本连接缓存后文件被删/被换成空文件/
+被换成另一份账本，snapshot 仍读缓存连接旧 inode，
+candidate/legacy gate 照样有效、零调用清单照列 6 面，
+磁盘证据已不存在/已不是同一份却读成零调用成立。
+本批 src/observability/api_usage.py：建连捕获账本文件
+身份 (st_dev, st_ino)，缓存连接每次使用前及 snapshot
+读后核验文件仍是同一份，缺失/被换 fail-closed，gate
+无效且零调用/pre_epoch/legacy 清单清空；干净同文件
+重启照常有效。守卫
+tests/observability/test_oldapi_delete_proof31.py 先红 3
+后绿 4。安全批直接删：无。须 Hughes 一次批 6 面，
+export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
+不代盖章。运行时计数未积累（常驻旧树）如实标注。
