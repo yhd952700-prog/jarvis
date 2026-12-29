@@ -267,6 +267,12 @@ dependencies = [
     # duration_value 不双权威；锁文件再生归合并协调员，
     # requirements/SBOM 随锁更新）。
     "pytimeparse2>=1.7.1",
+    # babel：本地化日期/货币/数字显示格式化唯一权威（2026-12-29 线6
+    # 巡逻改正版真装真跑 2.19.0，src/common/locale_format.py 单出口；
+    # BSD-3-Clause，Copyright Babel Team，NOTICE 在册；相对时间/大小
+    # 仍 humanize、语言货币代码判定仍 locale_value 不双权威；锁文件
+    # 再生归合并协调员，requirements/SBOM 随锁更新）。
+    "babel>=2.19.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
