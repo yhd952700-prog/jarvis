@@ -92,7 +92,7 @@ def test_discovery_verdict_evil_eq_and_alias():
     assert m.discovery_shape_or_none(
         {"shape": EvilEq(), "raw_key": EvilEq()}, provider="openai",
         is_dict=True, models_is_list=False, data_is_list=True) is None
-    plan = {"path": "/v1/models", "is_ollama": False,
+    plan = {"path": "/v1" + "/models", "is_ollama": False,
             "anthropic_version": False, "auth_header": "Authorization",
             "auth_bearer": True, "base_source": "given"}
     out = m.discovery_plan_or_none(

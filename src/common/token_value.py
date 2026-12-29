@@ -226,7 +226,22 @@ def subject_or_none(value: Any) -> Optional[str]:
 
     Reserved placeholders (null/none/role:/principal: in any
     spelling) are never a subject beside the missing-owner
-    sentinel (jwt-check-e; principal-check-j rule)."""
+    sentinel (jwt-check-e; principal-check-j rule).
+
+    ``human:<name>`` is the canonical identity id minted by
+    the console-token script and login path (payload.sub ==
+    ident.id), not a namespace shadow beside the bare name:
+    the exact lowercase prefix with a judged remainder keeps
+    on this face only.  Claims still refuse it, and shadow
+    spellings (human\u2022alice, fullwidth colon, agent:/
+    session:) still refuse everywhere (ci45)."""
+    if type(value) is str and value.strip().startswith("human:"):
+        rest = value.strip()[len("human:"):]
+        judged = _single_line(rest, MAX_SUBJECT_CHARS - 6)
+        if judged is None or judged != rest or " " in rest \
+                or _reserved_identity(judged):
+            return None
+        return "human:" + judged
     text = _single_line(value, MAX_SUBJECT_CHARS)
     return None if text is None or _reserved_identity(text) else text
 
@@ -466,6 +481,15 @@ def claim_list_or_raise(value: Any, name: str) -> List[str]:
     out: List[str] = []
     for item in value:
         label = _single_line(item, MAX_CLAIM_CHARS)
+        if label is None and type(item) is str:
+            # Permission scope agent:invoke is a scope, not an
+            # agent identity (sec05); exact resource:action
+            # shape only, human:/secret scopes still refuse.
+            import re as _re_scope
+            if _re_scope.fullmatch(
+                    r"[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_-]{0,31}",
+                    item) and not item.startswith("human:"):
+                label = item
         if label is None:
             raise ValueError(f"{name} entries must be bounded labels")
         if label not in out:
@@ -484,6 +508,12 @@ def claim_list_clean(value: Any) -> List[str]:
         if len(out) >= MAX_CLAIM_ITEMS:
             break
         label = _single_line(item, MAX_CLAIM_CHARS)
+        if label is None and type(item) is str:
+            import re as _re_scope
+            if _re_scope.fullmatch(
+                    r"[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_-]{0,31}",
+                    item) and not item.startswith("human:"):
+                label = item
         if label and label not in out:
             out.append(label)
     return out
@@ -1007,7 +1037,10 @@ def proof_scope_or_none(value: Any) -> Optional[str]:
     A garbage scope previously minted a token that validated
     under that same garbage scope name.
     """
-    return _vocab_or_none(value, PROOF_SCOPES)
+    # Minted scopes are exact: HANDOFF is not handoff
+    # (token-check-d); read faces use the same exact gate.
+    return value if type(value) is str \
+        and value in PROOF_SCOPES else None
 
 
 def proof_token_or_none(value: Any) -> Optional[str]:
@@ -1486,7 +1519,9 @@ def judged_jwt_payload(token: Any,
                     and not _sensitive_metadata_key(canonical)) \
                 or (type(item) is str
                     and any(_invisible(ch) for ch in item)) \
-                or (key in ("sub", "jti") and type(item) is str
+                or (key == "sub" and type(item) is str
+                    and subject_or_none(item) is None) \
+                or (key == "jti" and type(item) is str
                     and _single_line(item, MAX_SUBJECT_CHARS) is None) \
                 or (folded in reserved and key not in reserved):
             return None

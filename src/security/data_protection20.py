@@ -299,7 +299,7 @@ def audit_chain_verify(chain: Any) -> dict[str, Any]:
 def verify_digest(data: Any, expected_sha256: Any) -> bool:
     """S14：摘要校验fail-closed，常量时间比较。"""
     expected = _pv.judged_hex64(expected_sha256)
-    if not type(data) in (bytes, bytearray) or expected is None:
+    if type(data) not in (bytes, bytearray) or expected is None:
         return False
     actual = hashlib.sha256(bytes(data)).hexdigest()
     return hmac_mod.compare_digest(actual, expected)
@@ -308,7 +308,7 @@ def verify_digest(data: Any, expected_sha256: Any) -> bool:
 def sign_hmac(data: Any, key: Any) -> Optional[str]:
     """HMAC-SHA256 签名（对称，非硬件/非对称真签名）；密钥不存不回。"""
     judged_key = _pv.judged_hmac_key(key)
-    if not type(data) in (bytes, bytearray) or judged_key is None:
+    if type(data) not in (bytes, bytearray) or judged_key is None:
         return None
     return hmac_mod.new(judged_key, bytes(data), hashlib.sha256).hexdigest()
 
@@ -317,7 +317,7 @@ def verify_hmac_signature(data: Any, signature_hex: Any, key: Any) -> bool:
     """HMAC-SHA256验签；密钥由调用方从保险库权威取得，本层不存不读。"""
     signature = _pv.judged_hex64(signature_hex)
     judged_key = _pv.judged_hmac_key(key)
-    if not type(data) in (bytes, bytearray) or signature is None \
+    if type(data) not in (bytes, bytearray) or signature is None \
             or judged_key is None:
         return False
     expected = hmac_mod.new(judged_key, bytes(data),

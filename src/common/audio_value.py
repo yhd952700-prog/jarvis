@@ -448,8 +448,15 @@ def playlist_params_or_none(value: Any) -> dict | None:
             if len(folded) != len(set(folded)):
                 return None
             for key, sub in item.items():
+                # A length/count fact is not the sensitive
+                # value (name_len: 4, ci45); a string under
+                # such a key still refuses.
                 if type(key) is str and (_bad_text(key)
-                                         or _sensitive_key(key)):
+                                         or (_sensitive_key(key)
+                                             and not (
+                                                 key.casefold().endswith(
+                                                     ("_len", "_count"))
+                                                 and type(sub) is int))):
                     return None
                 if type(sub) is float:
                     # -0.0 was a second zero in params (d).

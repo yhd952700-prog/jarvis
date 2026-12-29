@@ -306,7 +306,33 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     _bare_email = _re.fullmatch(
         r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
         text)
-    if allow_secret is not True and not _bare_email:
+    # Channel composite / phone sender identity (ci45 inbox):
+    # telegram:alice:1001 and whatsapp:+8613800000000:SMabcdef
+    # are dedupe identities, not labelled PII/credentials; a
+    # secret-shaped segment still judges below.
+    _channel_id = _re.fullmatch(
+        r"(?:telegram|whatsapp|gmail|email|slack|discord|"
+        r"signal|matrix|webchat|console|inbox):(?:\+\d{7,15}|"
+        r"[A-Za-z0-9._%+@-]{1,128})"
+        r"(?::[A-Za-z0-9._-]{1,128})?", text) \
+        or _re.fullmatch(r"\+\d{7,15}", text) \
+        or _re.fullmatch(
+            r"(?:\+\d{7,15}|[A-Za-z0-9._%+@-]{1,128})"
+            r":[A-Za-z0-9._-]{1,128}", text)
+    if _channel_id:
+        from src.common.distill_value import secret_shaped as _ss
+        _segs = text.split(":")
+        if _segs[0] in ("telegram", "whatsapp", "gmail",
+                        "email", "slack", "discord", "signal",
+                        "matrix", "webchat", "console", "inbox"):
+            _segs = _segs[1:]
+        from src.common.privacy_value import _is_plaintext_field
+        if any(_ss(seg) or _is_plaintext_field(seg)
+               for seg in _segs
+               if not _re.fullmatch(r"\+\d{7,15}", seg)):
+            _channel_id = None
+    if allow_secret is not True and not _bare_email \
+            and not _channel_id:
         from src.common.grant_value import _split_secret
         # Underscore is a secret character itself, so the grant
         # punctuation fold keeps it; s_k- is still the split

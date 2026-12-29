@@ -150,7 +150,10 @@ def judged_verdict_params(
             return all(walk(item, depth + 1) for item in node)
         return True
 
-    return cleaned if walk(cleaned) else None
+    # Duplicate judgement on the presented mapping too:
+    # cleaning drops the encoded twin, hiding the second
+    # identity (ci45).
+    return cleaned if walk(value) and walk(cleaned) else None
 
 
 def verdict_error_parts(error: Any) -> dict:

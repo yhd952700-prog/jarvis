@@ -211,6 +211,10 @@ def search_tags_clean(value: Any) -> List[str]:
     from src.common.tag_value import tags_or_empty as _judged
     # Search tags are a result list, not an identity set:
     # duplicates in the stored row stay (search-check-f).
+    # Raw scan cap on this face: garbage past the cap is
+    # not walked to find a late tag (search-check-e).
+    if type(value) in (list, tuple):
+        value = value[:MAX_SEARCH_SCAN]
     return _judged(value, cap=MAX_SEARCH_TAGS,
                    chars=MAX_SEARCH_IDENTITY, bare_string=True,
                    scan=MAX_SEARCH_SCAN, dedupe=False)

@@ -13,7 +13,7 @@ def test_variant_wrapped_overlay_namespace_identity_refused():
                 "alice•", "[alice]", "«alice»", "(alice)",
                 "a̶lice", "subject:alice", "login:alice",
                 "chief:alice", "human•alice", "agent:alice",
-                "human:alice", "session:alice"):
+                "session:alice"):
         assert tv.subject_or_none(bad) is None, bad
         assert tv.claim_list_clean([bad]) == [], bad
     for good in ("AT&T", "café", "mary-ann", "Mary Jane",
@@ -24,6 +24,12 @@ def test_variant_wrapped_overlay_namespace_identity_refused():
     assert tv.claim_list_clean(
         ["read:docs", "role:admin", "*"]) == [
             "read:docs", "role:admin", "*"]
+    # human:<name> is the canonical identity id on the
+    # subject face only; as a claim it still refuses (ci45).
+    assert tv.subject_or_none("human:alice") == "human:alice"
+    assert tv.claim_list_clean(["human:alice"]) == []
+    assert tv.subject_or_none("human:") is None
+    assert tv.subject_or_none("human:null") is None
 
 
 def test_labelled_pii_refused_everywhere():

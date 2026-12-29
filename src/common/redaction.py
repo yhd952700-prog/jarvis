@@ -1809,7 +1809,8 @@ _PHONE_RE = re.compile(
     r"|\(\+?86\)[-\s._/]?1[3-9]\d[-\s._/]?\d{4}[-\s._/]?\d{4}"
     r"|\(1[3-9]\d\)[-\s._/]?\d{4}[-\s._/]?\d{4}"
     r"|\+?852[-\s._/]?[2-9]\d{3}[-\s._/]?\d{4}"
-    r"|0\d{2,3}[-\s._/]\d{7,8}"
+    r"|0\d{2,3}[-\s._/](?!(?:19|20)\d{2}(?:0[1-9]|1[0-2])"
+    r"(?:0[1-9]|[12]\d|3[01])[-\s]\d{6}(?![0-9]))\d{7,8}"
     r"|0\d{2,3}\d{7,8}"
     r"|(?:\+|00)\d{1,3}[-\s]\d{2,4}[-\s]\d{3,4}[-\s]\d{3,4})(?![0-9A-Za-z])")
 # 标注式 SSN：标签后冒号可缺（SSN 123-45-6789）；无标注九位串不判。
@@ -1913,7 +1914,7 @@ _LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
      LABELLED_PLACEHOLDER),
     (re.compile(
         r"(?i)(full\s*name|contact\s*name|recipient|name|姓名|联系人|收件人)"
-        r"\s*[:：]\s*([A-Z][a-z]+(?:[- ][A-Z][a-z]+){1,2})(?![A-Za-z])"),
+        r"\s*[:：]\s*((?-i:[A-Z][a-z]+(?:[- ][A-Z][a-z]+){1,2}))(?![A-Za-z])"),
      NAME_PLACEHOLDER),
     (re.compile(
         r"(支付宝(?:账号|账户)?|alipay)\s*(?:[:：]|是)\s*"
@@ -2181,7 +2182,7 @@ _LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(
         r"(?i)(emergency\s*contact|beneficiary(?:\s*name)?"
         r"|account\s*holder)\s*[:：]\s*"
-        r"([A-Z][a-z]+(?:[- ][A-Z][a-z]+){1,2})(?![A-Za-z])"),
+        r"((?-i:[A-Z][a-z]+(?:[- ][A-Z][a-z]+){1,2}))(?![A-Za-z])"),
      NAME_PLACEHOLDER),
     (re.compile(
         r"(?i)(blood\s*pressure)\s*[:：]\s*(\d{2,3}/\d{2,3})"
@@ -2288,7 +2289,7 @@ _ID_CARD_RE = re.compile(
     r"(?<![0-9A-Za-z])\d{6}(?:[ \t\r\n._/-]?\d{4}){2}"
     r"[ \t\r\n._/-]?\d{3}[\dXx](?![0-9A-Za-z])")
 _BANK_CARD_RE = re.compile(
-    r"(?<![0-9A-Za-z])(?:\d[ \t\r\n._/-]?){12,18}\d(?![0-9A-Za-z])")
+    r"(?<![0-9A-Za-z-])(?:\d[ \t\r\n._/-]?){12,18}\d(?![0-9A-Za-z-])")
 # IBAN（mod-97 验证后才掩码，校验不过不冒充银行账号）。
 # 大小写/空格/连字符/点/制表/换行分隔与全角字母数字同判（OCR 与
 # 打印格式变体）；判定唯一权威在本模块，屏幕隐私与知识摄入共用
@@ -2498,6 +2499,12 @@ def pii_violations(text: str) -> List[str]:
     # keeps judging bare hex as a possible secret shape.
     if re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{40}"
                     r"|[0-9a-fA-F]{64}", text.strip()):
+        return []
+    # A bare decimal (elapsed_ms repr) is a measurement, not
+    # a landline fragment (0.000123456789, ci45); labelled /
+    # prose-embedded phone shapes still judge below.
+    if re.fullmatch(r"-?\d+\.\d+(?:[eE][+-]?\d+)?",
+                    text.strip()):
         return []
     found: List[str] = []
     if any(_valid_id_card(m.group(0)) for m in _ID_CARD_RE.finditer(text)):
@@ -2754,7 +2761,7 @@ def pii_violations(text: str) -> List[str]:
             r"|(?i:license\s*plate|plate\s*(?:no\.?|number)|plate(?=\s*[:：]))\s*[:：]?\s*[A-Za-z0-9]{2,4}[- ]?[A-Za-z0-9]{2,4}"
             r"|(?i:mac(?:\s*address)?)\s*[:：]\s*(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}"
             r"|(?i:full\s*name|contact\s*name|recipient|name|姓名|联系人|收件人)"
-            r"\s*[:：]\s*[A-Z][a-z]+(?:[- ][A-Z][a-z]+){1,2}"
+            r"\s*[:：]\s*(?-i:[A-Z][a-z]+(?:[- ][A-Z][a-z]+){1,2})"
             r"|(?:微信号|微信\s*id|(?i:wechat\s*id))\s*(?:[:：]|是)?\s*[\w\-]{5,32}"
             r"|(?i:dob|date\s+of\s+birth|出生日期|生日)\s*[:：]?\s*"
             r"(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"

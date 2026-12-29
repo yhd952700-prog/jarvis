@@ -281,9 +281,9 @@ class ParameterSchema:
     def _check_type(self, value: Any) -> bool:
         """Check if value matches the expected type."""
         # Handle bool specially (bool is a subclass of int)
-        if self.type == int and isinstance(value, bool):
+        if self.type is int and isinstance(value, bool):
             return False
-        if self.type == float and isinstance(value, bool):
+        if self.type is float and isinstance(value, bool):
             return False
         return isinstance(value, self.type)
 

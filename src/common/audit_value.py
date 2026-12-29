@@ -579,6 +579,18 @@ def _sensitive_key(key: str, value: Any = None) -> bool:
     # mask, only a real int count keeps.
     if folded.endswith("_count") and type(value) is int:
         return False
+    # A digest record {len, sha256} is evidence about a
+    # sensitive value, not the value (automation session /
+    # target_ref digests, ci45): masking it destroyed replay
+    # correlation.  Only the exact digest shape keeps.
+    if type(value) is dict and set(value) == {"len", "sha256"} \
+            and type(value.get("len")) is int \
+            and 0 <= value["len"] <= 10 ** 9 \
+            and type(value.get("sha256")) is str \
+            and len(value["sha256"]) == 64 \
+            and all(c in "0123456789abcdef"
+                    for c in value["sha256"]):
+        return False
     if _is_secret_key(key) or folded in _SENSITIVE_SYNONYMS:
         return True
     # Bank/pin/PII/synonym keys delegate to privacy/redaction
@@ -715,8 +727,12 @@ def trail_details_or_none(details: Any, reserved=(),
         if type(node) is dict:
             return {k: _strip_masked(v, depth + 1)
                     for k, v in node.items()
-                    if not (_sensitive_key(k, v)
-                            and v == "[redacted]")}
+                    if not ((_sensitive_key(k, v)
+                             and v == "[redacted]")
+                            or (type(v) is dict
+                                and set(v) == {"len", "sha256"}
+                                and not _sensitive_key(k, v)
+                                and _sensitive_key(k)))}
         if type(node) is list:
             return [_strip_masked(v, depth + 1) for v in node]
         return node

@@ -7,9 +7,6 @@ from src.avatar_state.engine import AvatarEvent, AvatarState, AvatarStateEngine
 from src.common.mascot_value import detail_or_empty, payload_or_none
 
 
-@pytest.fixture(autouse=True)
-def _duration(monkeypatch):
-    monkeypatch.setattr(eng, "bounded_duration", lambda v, low=0.0: float(v))
 
 
 class Evil(dict):

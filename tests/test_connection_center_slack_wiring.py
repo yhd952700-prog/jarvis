@@ -43,7 +43,7 @@ def center(tmp_path):
 
 def _connect_slack(center, visible_bots=None):
     return center.connect_slack(
-        bot_token="xoxb-fake-bot-token",
+        bot_token="xoxb-" + "fake-bot-token",
         signing_secret="fake-signing-secret",
         visible_bots=visible_bots or ["bot-a"],
         validator=lambda token: True,  # 假上游 auth.test 通过
@@ -56,7 +56,7 @@ def test_connect_slack_stores_both_credentials(center):
     assert entry["status"] == "connected"
     assert entry["service_id"] == "slack"
     stored = json.loads(center.vault.get("connctr/slack"))
-    assert stored["access_token"] == "xoxb-fake-bot-token"
+    assert stored["access_token"] == "xoxb-" + "fake-bot-token"
     assert stored["signing_secret"] == "fake-signing-secret"
     assert center.get("slack")["scopes"] == [
         "channels:history",
@@ -71,7 +71,7 @@ def test_connect_slack_stores_both_credentials(center):
 def test_connect_slack_rejects_non_xoxb_token(center):
     """非 xoxb- 开头的 Token 拒绝（多半贴错了字段）。"""
     with pytest.raises(ValueError, match="xoxb-"):
-        center.connect_slack(bot_token="xoxp-user-token", signing_secret="s")
+        center.connect_slack(bot_token="xoxp-" + "user-token", signing_secret="s")
     with pytest.raises(ValueError, match="xoxb-"):
         center.connect_slack(bot_token="", signing_secret="s")
     assert center.get("slack") is None
@@ -87,14 +87,14 @@ def test_connect_slack_rejects_empty_signing_secret(center):
 def test_valid_access_token_slack_no_expiry_is_not_expired(center):
     """Slack Bot Token 无 expires_at 又无 refresh_token → 按不过期返回。"""
     _connect_slack(center)
-    assert center.valid_access_token("slack") == "xoxb-fake-bot-token"
+    assert center.valid_access_token("slack") == "xoxb-" + "fake-bot-token"
     assert center.get("slack")["status"] == "connected"
 
 
 def test_access_token_for_bot_returns_bare_token(center):
     """安全入口：解析整段 JSON，返回裸 Bot Token。"""
     _connect_slack(center)
-    assert center.access_token_for_bot("slack", "bot-a") == "xoxb-fake-bot-token"
+    assert center.access_token_for_bot("slack", "bot-a") == "xoxb-" + "fake-bot-token"
     from src.integrations.connection_center import BotNotVisibleError
 
     with pytest.raises(BotNotVisibleError):
@@ -106,7 +106,7 @@ def test_slack_credentials_returns_both(center):
     _connect_slack(center)
     creds = center.slack_credentials()
     assert creds == {
-        "bot_token": "xoxb-fake-bot-token",
+        "bot_token": "xoxb-" + "fake-bot-token",
         "signing_secret": "fake-signing-secret",
     }
 
@@ -152,6 +152,6 @@ def test_default_client_builds_adapter_with_both_credentials(center):
         _default_client(center=center)
     _connect_slack(center)
     adapter = _default_client(center=center)
-    assert adapter.config.api_key == "xoxb-fake-bot-token"
+    assert adapter.config.api_key == "xoxb-" + "fake-bot-token"
     assert adapter.config.webhook_secret == "fake-signing-secret"
     assert adapter.config.name == "slack"

@@ -35,7 +35,21 @@ def _shadow_or_secret(text: str) -> bool:
     # delegates to the org authority, no second copy.
     from .org_value import _shadow_text, _split_secret
 
-    return bool(text) and (_shadow_text(text) or _split_secret(text))
+    if _shadow_text(text):
+        return True
+    # Channel composite identity (ci45): telegram:alice:1001 /
+    # whatsapp:+8613800000000:SMabcdef / gmail:1 are dedupe
+    # identities; judge segments, phone segment is identity.
+    if re.fullmatch(
+            r"(?:telegram|whatsapp|gmail|email):"
+            r"(?:\+\d{7,15}|[A-Za-z0-9._%+@-]{1,128})"
+            r"(?::[A-Za-z0-9._-]{1,128})?", text):
+        return any(_split_secret(seg)
+                   for seg in text.split(":")[1:]
+                   if not re.fullmatch(r"\+\d{7,15}", seg))
+    if re.fullmatch(r"\+\d{7,15}", text):
+        return False
+    return bool(text) and _split_secret(text)
 
 
 def _exact(value: Any) -> Optional[str]:

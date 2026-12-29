@@ -170,8 +170,14 @@ def _labelled_identity(value: str) -> bool:
     for cut in range(1, len(parts)):
         prefix = "_".join(parts[:cut])
         remainder = "".join(parts[cut:])
+        # Same single-tail / digit-run gate as the profile
+        # authority (ci45): compound topic names with a lone
+        # trailing digit (pytest tmp dirs) are not values.
+        if len(parts[cut:]) != 1:
+            continue
         if (_is_pii_key(prefix) or _is_plaintext_field(prefix)) \
-                and (any(ch.isdigit() for ch in remainder)
+                and (any(a.isdigit() and b.isdigit()
+                         for a, b in zip(remainder, remainder[1:]))
                      or len(remainder) >= 12):
             return True
     return False

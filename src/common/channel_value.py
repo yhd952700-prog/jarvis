@@ -479,6 +479,10 @@ def fetch_params_or_none(timeout: Any, limit: Any, offset: Any,
 
 
 def _id_or_empty(value: Any) -> str:
+    # E.164 phone sender id before generic callback judgement
+    # strips it as PII (ci45 whatsapp inbox).
+    if type(value) is str and re.fullmatch(r"\+[0-9]{5,15}", value):
+        return value
     if type(value) is str and _shadow_blank(value):
         return ""
     text = callback_id_or_empty(value)
@@ -510,6 +514,15 @@ def _identity_or_empty(value: Any, *, employee: bool = False) -> str:
 
 
 def _label_or_empty(value: Any) -> str:
+    # Phone sender label / channel composite persisted id are
+    # identities, not PII rides (ci45 inbox).
+    if type(value) is str and (
+            re.fullmatch(r"\+[0-9]{5,15}", value)
+            or re.fullmatch(
+                r"(?:telegram|whatsapp|gmail|email):"
+                r"(?:\+[0-9]{5,15}|[A-Za-z0-9._%+@-]{1,128})"
+                r"(?::[A-Za-z0-9._-]{1,128})?", value)):
+        return value
     text = callback_label_or_empty(value)
     return text if text and not _secret(text) \
         and not _second_identity(text) else ""

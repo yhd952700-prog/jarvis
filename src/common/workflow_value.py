@@ -88,6 +88,12 @@ def _is_invisible_identity(char: str) -> bool:
 
 
 def _secret_shaped(text: str) -> bool:
+    # Recipient email in approval reason prose is identity,
+    # not a credential (ci45 inbox triage workflow inputs).
+    import re as _re
+    text = _re.sub(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        "对方", text)
     from src.common.compliance_value import _contains_secret_joined
     from src.common.protocol_value import decoded_identity_text
     from src.common.redaction import contains_secret

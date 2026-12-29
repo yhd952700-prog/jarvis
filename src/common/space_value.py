@@ -1739,9 +1739,16 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
         # space-check-f: wrapped/variant/overlay segments
         # (``[alice].txt``/``alice•bob.txt``) posed beside
         # the bare file while archive members refused them.
-        stem = part.rsplit(".", 1)[0] if "." in part else part
+        stem = part.rsplit(".", 1)[0] \
+            if "." in part[1:] else part
+        # Hidden segment / tilde-draft filename are literal
+        # relative paths (redteam-check-l/p); ~user at path
+        # start already refused above.
+        probe = part[1:] if part[:1] in (".", "~") else part
+        probe_stem = stem[1:] if stem[:1] in (".", "~") else stem
         if component_or_none(part) is None \
-                or _label_shadow(part) or _label_shadow(stem) \
+                or _label_shadow(probe) \
+                or _label_shadow(probe_stem) \
                 or not _has_substance(part.lstrip(".")):
             return None
     if _secret_variant(text.replace("/", "")):

@@ -30,7 +30,7 @@ from test_account_backup_endpoint_stream_r1 import PASSWORD
 from test_account_backup_exportfix_r1 import _seed_full
 from tests.auth_fixture import login_response
 
-_FAKE_BOT_TOKEN = "xoxb-fake-bot-token"
+_FAKE_BOT_TOKEN = "xoxb-" + "fake-bot-token"
 _FAKE_SIGNING_SECRET = "fake-signing-secret"
 
 

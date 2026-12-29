@@ -220,8 +220,14 @@ def _labelled_or_secret(text: str) -> bool:
             if copy != text and _labelled_bad_text(copy):
                 return True
     from .privacy_value import _is_plaintext_field
-    if _is_plaintext_field(text) and any(
-            ch.isdigit() or ch == "@" for ch in text):
+    if _is_plaintext_field(text) and (
+            "_" in text or "-" in text or "@" in text
+            or any(a.isdigit() and b.isalpha()
+                   for a, b in zip(text, text[1:]))) and (
+            len([c for c in text if c.isdigit()]) >= 2
+            or "@" in text
+            or any(a.isdigit() and b.isalpha()
+                   for a, b in zip(text, text[1:]))):
         return True
     from .redaction import pii_violations
     from .retention_value import _joined_secret

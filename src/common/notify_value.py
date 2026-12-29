@@ -398,7 +398,15 @@ def vapid_subject_or_none(value: Any) -> Optional[str]:
     # (notify-check b).
     if not text or len(text) > 512 or not text.isascii() \
             or unicodedata.normalize("NFKC", text) != text \
-            or _text_unsafe(text) or _label(text, 512) != text:
+            or _text_unsafe(text):
+        return None
+    # mailto:<email> is this face's canonical identity, not a
+    # labelled-PII ride; the generic label scan refuses it
+    # (ci45 default subject).  Shape is judged strictly below.
+    if not re.fullmatch(
+            r"(?i)mailto:[A-Za-z0-9._%+-]+@"
+            r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text) \
+            and _label(text, 512) != text:
         return None
     # Canonical subject only (vapid-check b): MAILTO: was
     # re-prefixed into mailto:MAILTO:..., a mailto query and
@@ -429,6 +437,11 @@ def vapid_subject_or_none(value: Any) -> Optional[str]:
         return canonical
     else:
         address = text
+    # A secret-shaped local part is a credential riding the
+    # signed claim, not a contact address (ci45 vapid b).
+    from src.common.distill_value import secret_shaped
+    if secret_shaped(address):
+        return None
     local, sep, domain = address.partition("@")
     if not sep or "@" in domain or not local or len(local) > 64 \
             or local.startswith(".") or local.endswith(".") \

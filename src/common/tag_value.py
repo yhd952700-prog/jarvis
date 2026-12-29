@@ -104,8 +104,14 @@ def tag_or_none(value: Any, high: int = 200) -> Optional[str]:
     _bare_email = _re.fullmatch(
         r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", tag)
     if not _bare_email:
-        for copy in {tag, tag.replace("-", " "),
-                     tag.replace("-", "：")}:
+        # Hyphen topic tag (secret-tag) is not a labelled
+        # value; colon copy only when tail carries a digit
+        # or long value (magic_link-<value>, ci45).
+        copies = {tag, tag.replace("-", " ")}
+        tail = tag.rsplit("-", 1)[-1]
+        if any(ch.isdigit() for ch in tail) or len(tail) >= 12:
+            copies.add(tag.replace("-", "："))
+        for copy in copies:
             if pii_violations(copy) or _joined_secret(copy):
                 return None
     # Leet sensitive spelling (passw0rd/s3cret/t0ken) is not a

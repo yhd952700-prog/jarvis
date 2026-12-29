@@ -191,7 +191,7 @@ def legacy_probation_record() -> Dict[str, Any]:
 
 def _normalize_facts(raw: Any) -> Dict[str, Any]:
     """从原始 probation 字段提取判定事实（结构提取，非判定）。"""
-    if not type(raw) is dict or not raw:
+    if type(raw) is not dict or not raw:
         return {"present": False}
     pending = raw.get("pending")
     history = raw.get("history")
@@ -466,7 +466,7 @@ class ProbationGate:
           不提交审批、不可执行。
         核心不可用时抛错（fail-closed），不提交审批、不放行。
         """
-        record = normalise_probation(record) if not type(record) is dict else record
+        record = normalise_probation(record) if type(record) is not dict else record
         clean_bot = bot_key_or_none(bot_key)
         clean_action = action_or_none(action)
         if clean_bot is None or clean_action is None \
@@ -544,7 +544,7 @@ class ProbationGate:
         同样在计数前上抛，record 不推进。TS 判定在 workflow 决策
         之前完成：核心不可用时不决审批、不计数（fail-closed）。
         """
-        if not type(record) is dict:
+        if type(record) is not dict:
             return {"ok": False, "reason": "invalid_decision_shape",
                     "approval_id": slip_id_or_none(approval_id)}
         clean_record_in_place(record)
@@ -581,7 +581,7 @@ class ProbationGate:
         approval_id, approver, reason = judged_id, judged_approver, judged_reason
         pending = record.setdefault("pending", {})
         entry = pending.get(approval_id)
-        if not type(entry) is dict or entry.get("status") != "pending":
+        if type(entry) is not dict or entry.get("status") != "pending":
             return {"ok": False, "reason": "unknown_or_decided_approval", "approval_id": approval_id}
         verdict = _judge(
             "decide",

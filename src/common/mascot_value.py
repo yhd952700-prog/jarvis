@@ -387,19 +387,30 @@ def _labelled_bad_text_direct(text: str) -> bool:
     from src.common.privacy_value import _is_plaintext_field
     from src.common.redaction import _is_pii_key, pii_violations
     from src.common.retention_value import _joined_secret
+    # Separator-folded copy fabricates bank-card digit runs
+    # from ids (crypto-<digits>-1-<hex>, ci45): PII judges
+    # the presented text, joined-secret judges copies.
+    if pii_violations(text):
+        return True
     for copy in {text, text.replace("-", " "),
                  text.replace("_", " ")}:
-        if pii_violations(copy) or _joined_secret(copy):
+        if _joined_secret(copy):
             return True
     tokens = [t for t in re.split(r"[-_ ]+", text) if t]
     for token in tokens:
-        if _is_plaintext_field(token) and any(
-                ch.isdigit() or ch == "@" for ch in token):
+        if _is_plaintext_field(token) and (
+                "_" in token or "-" in token or "@" in token
+                or any(a.isdigit() and b.isalpha()
+                       for a, b in zip(token, token[1:]))) and (
+                len([c for c in token if c.isdigit()]) >= 2
+                or "@" in token
+                or any(a.isdigit() and b.isalpha()
+                       for a, b in zip(token, token[1:]))):
             return True
     for cut in range(1, len(tokens)):
         prefix = "_".join(tokens[:cut])
         rest = "".join(tokens[cut:])
-        if _is_pii_key(prefix) and (
+        if _is_pii_key(prefix) and "_" in prefix and (
                 any(ch.isdigit() for ch in rest)
                 or len(rest) >= 12):
             return True
@@ -1095,6 +1106,7 @@ def detail_or_empty(value: Any) -> dict:
         shadow_known = _shadow_known(key)
         if shadow_known in known_keys \
                 and key.casefold() != shadow_known \
+                and key.strip().casefold() != shadow_known \
                 and shadow_known in value:
             continue
         if type(key) is str and shadow_known not in known_keys \

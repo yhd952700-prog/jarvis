@@ -139,11 +139,14 @@ def _inspect(data, depth, acc, budget):
         return
     decompressor = None
     if data[:2] == b"\x1f\x8b":
-        decompressor = lambda: gzip.GzipFile(fileobj=io.BytesIO(data))
+        def decompressor():
+            return gzip.GzipFile(fileobj=io.BytesIO(data))
     elif len(data) > 3 and data[:3] == b"BZh" and data[3:4].isdigit():
-        decompressor = lambda: bz2.BZ2File(io.BytesIO(data))
+        def decompressor():
+            return bz2.BZ2File(io.BytesIO(data))
     elif data[:6] == b"\xfd7zXZ\x00":
-        decompressor = lambda: lzma.LZMAFile(io.BytesIO(data))
+        def decompressor():
+            return lzma.LZMAFile(io.BytesIO(data))
     if decompressor is not None:
         if acc["kind"] == "none":
             acc["kind"] = "tar"

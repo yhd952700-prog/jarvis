@@ -361,6 +361,14 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
     secret-named keys drop, shadow duplicates first wins."""
     if depth > 32:
         return None
+    # Instant fact {aware, us}: microsecond digit string is a
+    # typed fact, not a card number (ci45 office scheduling).
+    if type(value) is dict and set(value) == {"aware", "us"} \
+            and type(value.get("aware")) is bool \
+            and type(value.get("us")) is str \
+            and value["us"].lstrip("-").isdigit() \
+            and len(value["us"]) <= 20:
+        return dict(value)
     if type(value) is dict:
         from src.common.catalog_value import squashed_key
         from src.common.redaction import _is_secret_key
@@ -646,12 +654,32 @@ def judged_schedule_method(value: Any, methods: Any) -> Optional[str]:
 def judged_schedule_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
 
-    judged = failure_params_or_none(value)
+    # Instant facts survive generic cleaning (see
+    # _clean_payload_value): extract exact {aware, us} facts
+    # first, judge the rest, then restore them.
+    facts = {}
+    rest = value
+    if type(value) is dict:
+        rest = {}
+        for key, item in value.items():
+            if type(item) is dict and set(item) == {"aware", "us"} \
+                    and type(item.get("aware")) is bool \
+                    and type(item.get("us")) is str \
+                    and item["us"].lstrip("-").isdigit() \
+                    and len(item["us"]) <= 20:
+                facts[key] = dict(item)
+            else:
+                rest[key] = item
+    judged = failure_params_or_none(rest)
     if judged is None:
         return None
     # schedule-check-k: bank/pin/PII params rode the envelope
     # beside the payload face; same payload cleaning applies.
-    return _clean_payload_value(judged)
+    cleaned = _clean_payload_value(judged)
+    if type(cleaned) is not dict:
+        return cleaned
+    cleaned.update(facts)
+    return cleaned
 
 
 def schedule_error_parts(error: Any, fallback: str) -> dict:

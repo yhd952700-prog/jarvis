@@ -63,6 +63,11 @@ def sha256_text(text: str, *, errors: str = "strict") -> str:
             "strict", "replace", "ignore", "backslashreplace",
             "xmlcharrefreplace", "surrogateescape",
             "surrogatepass"):
+        # bytes keep the documented AttributeError contract.
+        if type(text) is bytes:
+            raise AttributeError(
+                "'bytes' object has no attribute 'encode' "
+                "for sha256_text exact text")
         raise ValueError("sha256_text requires exact text")
     return hashlib.sha256(
         str.encode(text, "utf-8", errors=errors)).hexdigest()

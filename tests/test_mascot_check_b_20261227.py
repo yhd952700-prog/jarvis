@@ -24,13 +24,6 @@ from src.common.mascot_value import (
     presentation_verdict_or_none, seen_ids_or_empty)
 
 
-@pytest.fixture(autouse=True)
-def _duration(monkeypatch):
-    judge = lambda v, low=0.0: (  # noqa: E731
-        float(v) if isinstance(v, (int, float))
-        and not isinstance(v, bool) and v >= low else None)
-    monkeypatch.setattr(eng, "bounded_duration", judge)
-    monkeypatch.setattr(per, "bounded_duration", judge)
 
 
 def test_variation_selectors_never_split_identity():

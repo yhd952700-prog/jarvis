@@ -46,7 +46,7 @@ def _make_repo(tmp_path: Path) -> Path:
     # 清理版形状：adapter 内嵌（零外部 adapter script），地基锚点在位
     (ui2 / "index.html").write_text(
         "<html><head></head><body>"
-        "<script>\n/* JarvisClean 地基 fixture */</script>"
+        "<script>\n/*JarvisClean 地基 fixture */</script>"
         "<script>\n/* adapter.js 内嵌 fixture */</script>"
         '<script src="rig/rig-engine.js"></script>'
         "</body></html>"
@@ -196,7 +196,8 @@ def test_health_and_about_wiring_present():
     # 快照来源链必须真接构建信息：刷新采样 _build_info() 并存入快照，
     # 两处 build_snapshot 分别来自刷新/内存读与 peek 读。
     assert health.count("info = _build_info()") == 1
-    assert health.count("_build_info_snapshot = dict(info)") == 1
+    assert health.count("cleaned = snapshot_dict(info)") == 1
+    assert health.count("_build_info_snapshot = cleaned") == 1
     assert "_build_info_snapshot_for_probe" in health
     assert "build_snapshot = _build_info_snapshot_memory()" in health
     assert "build_snapshot = _build_info_snapshot_peek()" in health
@@ -259,5 +260,5 @@ def test_release_manifest_and_verify_gate(tmp_path):
     (rel / "manifest.json").write_text(json.dumps(manifest))
     assert pbi.verify_release_dir(rel)["acceptance"] == "accepted"
     (rel / "Jarvis-Setup-2.0.0.exe").write_bytes(b"tampered")
-    with pytest.raises(pbi.BuildInfoError, match="SHA256 不一致"):
+    with pytest.raises(pbi.BuildInfoError, match="SHA256/字节数不一致"):
         pbi.verify_release_dir(rel)

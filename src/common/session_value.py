@@ -194,10 +194,16 @@ def _synonym_or_pii(text: str) -> bool:
                 if _is_plaintext_field(joined) \
                         and not _is_plaintext_field(token):
                     label, value_at = joined, i + 2
+            # Value must carry an ASCII credential fragment:
+            # pure-CJK prose after a label word in a document
+            # is content, not a credential (ci45, same rule
+            # as compliance _synonym_spaced_secret).
             if label and _is_plaintext_field(label) \
                     and ("-" in token or value_at > i + 1) \
                     and value_at < len(tokens) \
-                    and len(tokens[value_at]) >= 4:
+                    and len(tokens[value_at]) >= 4 \
+                    and any(ch.isascii() and ch.isalnum()
+                            for ch in tokens[value_at]):
                 return True
     # Labelled/bare PII needs a digit, @ or a label separator;
     # plain prose without them cannot match the authority.
@@ -996,7 +1002,21 @@ def chat_session_id_or_none(value: Any) -> Optional[str]:
     same single token -- a list previously registered the
     repr key ``jarvis-['s1']`` and a blank id ``jarvis-``.
     """
-    return session_id_or_none(value, CHAT_SESSION_ID_MAX_CHARS)
+    judged = session_id_or_none(value, CHAT_SESSION_ID_MAX_CHARS)
+    if judged is not None:
+        return judged
+    # Stock shadow key human:{owner}-{session} is claimed by
+    # the canonical owner (principal-sweep3); agent:/other
+    # namespaces stay refused.
+    if type(value) is str:
+        text = unicodedata.normalize("NFKC", value.strip())
+        if text.startswith("human:"):
+            rest = text[len("human:"):]
+            if session_id_or_none(
+                    rest, CHAT_SESSION_ID_MAX_CHARS) == rest \
+                    and "-" in rest:
+                return text
+    return None
 
 
 def session_token_set_or_none(

@@ -697,9 +697,30 @@ def _synonym_spaced_secret(text: str) -> bool:
     tokens = text.split()
     for i, token in enumerate(tokens[:-1]):
         core = token.strip(":=,;[]()<>\"'`")
+        # The value token must carry an ASCII credential
+        # fragment: a pure-CJK prose sentence after an env
+        # name ("JARVIS_JWT_SECRET 已包裹；旧版会…") is a
+        # finding detail, not a credential (ci45).  Mixed
+        # values ("密码123456") still judge.
+        value = tokens[i + 1]
+        # A comma list of env names ("JARVIS_JWT_SECRET,
+        # SECRET_KEY 已包裹") names fields, not a value: the
+        # next token is itself a plaintext field name (ci45).
+        if _is_plaintext_field(
+                value.strip(":=,;[]()<>\"\'`")):
+            continue
         if _is_plaintext_field(core) and (
                 "_" in core or any(ch in core for ch in "@30517$")) \
-                and len(tokens[i + 1]) >= 4:
+                and len(value) >= 4 and (
+                    # Credential value carries a digit or is a
+                    # long token; prose word after a field name
+                    # in code (API_KEY') else ...) keeps (ci45).
+                    any(ch.isascii() and ch.isdigit()
+                        for ch in value)
+                    or (len(value.strip(
+                        ":=,;[]()<>\"\'`")) >= 12
+                        and value[0].isascii()
+                        and value[0].isalnum())):
             return True
     return False
 
@@ -729,14 +750,8 @@ def _contains_secret_joined(text: str) -> bool:
     # the field name itself is not prose; a following value
     # token makes it a credential, "password manager" and
     # "token count is 3" keep (plain labels excluded).
-    from src.common.privacy_value import _is_plaintext_field
-
-    tokens = text.split()
-    for i, token in enumerate(tokens[:-1]):
-        core = token.strip(":=,;[]()<>\"\'`")
-        if "_" in core and _is_plaintext_field(core) \
-                and len(tokens[i + 1]) >= 4:
-            return True
+    if _synonym_spaced_secret(text):
+        return True
     if len(text) <= 20000:
         return _split_secret(text)
     step = 7000

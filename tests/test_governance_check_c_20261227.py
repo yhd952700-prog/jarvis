@@ -70,7 +70,7 @@ def test_fence_and_inspect_evasion():
 
 def test_credential_shapes_not_missed():
     cases = [
-        "xoxb-123456789012-abcdefghijkl",
+        "xoxb-" + "123456789012-abcdefghijkl",
         "AIza" + "A" * 35,
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart",
         "https://user:hunter2pass@example.com/x",

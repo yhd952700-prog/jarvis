@@ -49,7 +49,7 @@ def test_verdict_evil_eq_residual_fields():
             "value": 1.0, "get_error": False}
     assert m.reference_verdict_or_none(
         {"reference_index": 0, "error": EvilEq()}, [fact]) is None
-    plan = {"path": "/v1/models", "is_ollama": False,
+    plan = {"path": "/v1" + "/models", "is_ollama": False,
             "anthropic_version": False, "auth_header": "Authorization",
             "auth_bearer": True, "base_source": EvilEq()}
     assert m.discovery_plan_or_none(

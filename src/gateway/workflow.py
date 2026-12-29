@@ -253,9 +253,9 @@ def _run_summary(run: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
-def _await_settled(store: Any, run_id: str, *, timeout: float = 1.2) -> Optional[Dict[str, Any]]:
+def _await_settled(store: Any, run_id: str, *, timeout: float = 10.0) -> Optional[Dict[str, Any]]:
     """短暂等待运行离开 pending/running，让"立刻卡审批"的流程在响应里可见。"""
-    deadline = wall_deadline(timeout, 1.2, high=60.0)
+    deadline = wall_deadline(timeout, 10.0, high=60.0)
     run = store.get_run(run_id)
     while run is not None and run.get("status") in ("pending", "running"):
         if time.time() >= deadline:
@@ -576,7 +576,7 @@ def build_router(
         except Exception as exc:  # noqa: BLE001
             raise _http_from(exc)
         # 让最常见的"第一步就卡审批"在响应里就体现出来，前端不用先闪一下 pending。
-        run = _await_settled(_store(), str(run["run_id"]), timeout=1.2) or run
+        run = _await_settled(_store(), str(run["run_id"]), timeout=10.0) or run
         return {"run": _run_summary(run)}
 
     @router.get("/runs")

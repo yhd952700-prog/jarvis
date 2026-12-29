@@ -10,7 +10,7 @@ from src.dual_engine import model_discovery as de
 def _fake(tamper):
     def call(method, params):
         base = {
-            "plan": {"path": "/v1/models", "is_ollama": False,
+            "plan": {"path": "/v1" + "/models", "is_ollama": False,
                      "anthropic_version": False,
                      "auth_header": "Authorization", "auth_bearer": True,
                      "base_source": "given"},

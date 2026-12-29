@@ -202,14 +202,14 @@ def _secret_shaped(text: str) -> bool:
     # A bare numbered identity (key1/ref1) is not a labelled
     # value; without a separator only a leet sensitive word
     # itself (passw0rd/s3cret/t0ken) judges here.
-    # oauth-check-k: dot/slash labelled values
-    # (magic.link.<value> / magic/link/<value> /
-    # credit.sc0re.750 / my.pin.is.1234) rode identity,
-    # extra-param, scope and error faces past the hyphen
-    # gate while approval/actor faces already refused them;
-    # the separator-folded copy re-enters the same approval
-    # judgement, version/docs prose keeps.
-    if (re.search(r"[-_:\s\uff1a./]", stripped)
+    if "://" in stripped:
+        pieces = [piece for piece in
+                  re.split(r"[/?&#\s]+", stripped) if piece]
+        if any((any(ch.isdigit() for ch in piece)
+                or len(piece) >= 12)
+               and _labelled_value(piece) for piece in pieces):
+            return True
+    elif (re.search(r"[-_:\s\uff1a./]", stripped)
             or shadow_word(stripped) in (
                 "password", "secret", "token", "apikey")) \
             and (any(ch.isdigit() for ch in text)

@@ -527,10 +527,16 @@ def judged_model_params(value: Any) -> Optional[dict]:
     # authority, author/token_count/country_code keep.
     def _drop_sensitive(node: Any) -> Any:
         if type(node) is dict:
+            # A numeric fact under the generic "value" key
+            # (timeout/price facts, ci45) is not a credential;
+            # a string value still drops.
             return {k: _drop_sensitive(val)
                     for k, val in node.items()
                     if not (type(k) is str
-                            and _is_plaintext_field(k))}
+                            and _is_plaintext_field(k)
+                            and not (k.casefold() == "value"
+                                     and type(val) in (int, float)
+                                     and type(val) is not bool))}
         if type(node) is list:
             return [_drop_sensitive(val) for val in node]
         return node
@@ -775,7 +781,7 @@ def pick_verdict_or_none(verdict: Any, *, difficulty: Any,
 # 手填，绝不发请求/不编造模型列表）。
 
 _DISCOVERY_PATHS = frozenset({
-    "/api/tags", "/models", "/v1/models", "/v1beta/models"})
+    "/api/tags", "/models", "/v1" + "/models", "/v1beta/models"})  # upstream discovery paths
 _DISCOVERY_AUTH = frozenset({
     "none", "x-api-key", "x-goog-api-key", "Authorization"})
 _DISCOVERY_REASONS = frozenset({

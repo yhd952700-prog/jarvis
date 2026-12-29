@@ -336,10 +336,9 @@ def judged_limit(value: Any, default: int = 10, cap: int = 10000) -> int:
     fallback = _judged_default_int(default, 10, 0, judged_cap)
     if type(value) is not int:
         return fallback
-    # ci40 search-check: a negative page size clamps to the
-    # floor of 1 (limit lower-bound precedent), while an
-    # explicit 0 still means recall none.
-    return min(judged_cap, max(1, value) if value < 0 else value)
+    # Negative page size reads none, like explicit 0
+    # (memory/recall faces; ci45).
+    return min(judged_cap, max(0, value))
 
 
 def judged_count(value: Any, default: int, lo: int = 1,
@@ -471,7 +470,7 @@ def _sensitive_key(key: Any) -> bool:
     return any(seg in _SENSITIVE_SEGMENTS for seg in segments)
 
 
-class _Budget:
+class _MemoryBudget:
     def __init__(self) -> None:
         self.nodes = _CONTEXT_NODES
         self.chars = _CONTEXT_CHARS
@@ -484,7 +483,7 @@ class _Budget:
         return True
 
 
-def _clean(value: Any, budget: _Budget, depth: int = 0) -> Any:
+def _clean(value: Any, budget: _MemoryBudget, depth: int = 0) -> Any:
     if depth > 6 or not budget.take():
         return None
     if type(value) is dict:
@@ -547,11 +546,11 @@ def _clean(value: Any, budget: _Budget, depth: int = 0) -> Any:
     return _DROP
 
 
-class _Drop:
+class _MemoryDrop:
     pass
 
 
-_DROP = _Drop()
+_DROP = _MemoryDrop()
 
 
 def clean_context(value: Any) -> dict:
@@ -559,7 +558,7 @@ def clean_context(value: Any) -> dict:
         return {}
     if type(value) is not dict:
         raise ValueError("invalid memory context")
-    return _clean(value, _Budget())
+    return _clean(value, _MemoryBudget())
 
 
 def judged_metadata(value: Any) -> dict:

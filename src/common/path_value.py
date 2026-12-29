@@ -133,6 +133,16 @@ def _split_secret_shape(text: str) -> bool:
         ch for ch in text
         if ch not in "./|:_ \t"
         and not unicodedata.category(ch).startswith("M"))
+    # Compacting a topic filename (test_savings_shape_...)
+    # fabricates a long token judged PII; only judge the
+    # compact spelling when a secret fragment survives
+    # (ci45, same prescreen as session split-secret).
+    lowered = compact.lower()
+    if not any(fragment in lowered for fragment in (
+            "sk-", "ghp", "gho", "github", "akia", "aiza",
+            "eyj", "xox", "bearer", "password", "passwd",
+            "secret", "credential", "private", "apikey")):
+        return False
     return secret_shaped_text(compact)
 
 

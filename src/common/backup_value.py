@@ -780,6 +780,18 @@ def _judged_limit_fact(value: Any) -> Optional[dict]:
     return None
 
 
+def _judged_float_fact(value: Any) -> Optional[dict]:
+    if type(value) is not dict or set(value) != {"cls", "bits"}:
+        return None
+    bits = value.get("bits")
+    if value.get("cls") not in ("nan", "inf", "-inf", "finite") \
+            or type(bits) is not str or not bits.isascii() \
+            or not bits.isdigit() or len(bits) > 20 \
+            or int(bits) >= 2 ** 64:
+        return None
+    return dict(value)
+
+
 def judged_backup_params(value: Any) -> Optional[dict]:
     """typed facts 保活、secret 键丢弃、垃圾 None。
 
@@ -799,20 +811,22 @@ def judged_backup_params(value: Any) -> Optional[dict]:
     rest = {}
     for key, item in value.items():
         if shadow_known_key(
-                key, ("tree", "is_str", "probe_hits", "max_age")):
+                key, ("tree", "is_str", "probe_hits", "max_age", "now", "timestamp")):
             return None
         # backup-check-j: leet special keys (tr33/is_5tr/
         # max_ag3) rode params beside the exact typed
         # facts; shadow word delegates retention.
         if type(key) is str and key not in (
-                "tree", "is_str", "probe_hits", "max_age") \
+                "tree", "is_str", "probe_hits", "max_age",
+                "now", "timestamp") \
                 and (shadow_word(key) in (
-                    "tree", "isstr", "probehits", "maxage")
+                    "tree", "isstr", "probehits", "maxage",
+                    "now", "timestamp")
                     or shadow_word(key.replace("1", "i")) in (
                         "tree", "isstr", "probehits",
-                        "maxage")):
+                        "maxage", "now", "timestamp")):
             return None
-        if key in ("tree", "is_str", "probe_hits", "max_age"):
+        if key in ("tree", "is_str", "probe_hits", "max_age", "now", "timestamp"):
             special[key] = item
         elif type(key) is str and _is_plaintext_field(key):
             # backup-check-j: synonym sensitive keys rode
@@ -843,6 +857,16 @@ def judged_backup_params(value: Any) -> Optional[dict]:
                     for r in rows):
             return None
         cleaned["probe_hits"] = [list(r) for r in rows]
+    for fact_key in ("now", "timestamp"):
+        if fact_key in special:
+            fact = special[fact_key]
+            if fact is None:
+                cleaned[fact_key] = None
+            else:
+                judged_fact = _judged_float_fact(fact)
+                if judged_fact is None:
+                    return None
+                cleaned[fact_key] = judged_fact
     if "max_age" in special:
         limit = special["max_age"]
         judged_limit = _judged_limit_fact(limit)

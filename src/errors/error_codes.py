@@ -424,8 +424,9 @@ class ErrorCodeRegistry:
             List of error code strings.
         """
         if category is not None:
-            category = judged_enum(category, ErrorCategory)
-            if category is None:
+            # Exact enum only: "auth" string is garbage read
+            # surface, not the AUTH category (registry-check-c).
+            if type(category) is not ErrorCategory:
                 return []
         with self._guard():
             return sorted(

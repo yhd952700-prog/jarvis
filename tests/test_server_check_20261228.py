@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 
-os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 
 from src.common.server_value import (  # noqa: E402
     calculation_result_or_none,

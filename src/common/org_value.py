@@ -42,6 +42,17 @@ def _shadow_text(text: str) -> bool:
 
 def _split_secret(text: str) -> bool:
     """Separator-split secret is the same secret (org-check-b)."""
+    # Sender identity forms are not credentials: bare email
+    # and "Name <email>" (inbox sender face, ci45).  A secret
+    # label in the display name still judges below.
+    if re.fullmatch(
+            r"(?:[^<>@]{1,80}\s*)?"
+            r"<[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}>"
+            r"|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text.strip()) and not re.search(
+                r"(?i)password|secret|token|api[_-]?key|credential",
+                text):
+        return False
     if secret_shaped_text(text):
         return True
     compact = "".join(

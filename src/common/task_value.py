@@ -23,6 +23,7 @@ the secret in the error.
 """
 from __future__ import annotations
 
+import re as _re
 import unicodedata
 from typing import Any, Mapping, Optional
 
@@ -47,8 +48,6 @@ __all__ = [
 
 _MAX_ID = 256
 _MAX_TITLE = 500
-
-import re as _re
 
 _BARE_EMAIL = _re.compile(
     r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")

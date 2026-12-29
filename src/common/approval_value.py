@@ -160,9 +160,20 @@ def _labelled_value(text: str) -> bool:
     return False
 
 
+def _strip_emails(text: str) -> str:
+    # Recipient email in approval reason prose is the identity
+    # being approved, not a credential/PII ride (ci45 inbox
+    # triage); labelled email: still judges via caller checks
+    # on the original text where applicable.
+    return re.sub(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        "对方", text)
+
+
 def _secret(text: str) -> bool:
     if _bare_email(text):
         return False
+    text = _strip_emails(text)
     from .session_value import secret_shaped_text
 
     if secret_shaped_text(text):
@@ -204,6 +215,7 @@ def _pii_text(text: str) -> bool:
         return False
     from .redaction import pii_violations
 
+    text = _strip_emails(text)
     return bool(pii_violations(text)) or _labelled_value(text)
 
 

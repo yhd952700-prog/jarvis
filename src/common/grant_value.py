@@ -270,8 +270,41 @@ def _split_secret(text: str) -> bool:
         candidates += [token for token, orig in zip(variant, tokens)
                        if token != orig]
         candidates += _joins(variant)
+    # Candidate prescreen (ci45): a join/variant with no
+    # secret marker fragment and no long credential-shaped
+    # run cannot scan as a secret; judging every join of a
+    # 12k document through the full battery took minutes
+    # and fabricated labelled shapes from prose joins.
+    _markers = (
+        "sk", "ghp", "gho", "ghu", "ghs", "ghr", "github",
+        "akia", "asia", "aiza", "ya29", "xox", "eyj", "bearer",
+        "basic", "authorization", "password", "passwd",
+        "secret", "token", "credential", "private",
+        "cookie", "session", "client", "access", "refresh",
+        "magic", "invite", "reset", "verification",
+        "activation", "recovery", "backup", "license", "dsn",
+        "jwt", "auth", "otp", "totp", "mfa", "pwd", "signing",
+        "master", "encryption", "webhook", "database",
+        "connection", "approval", "alipay", "wechat", "ssh",
+        "begin", "npm", "pypi", "glpat", "gsk", "xai", "hf_",
+        "r8_", "tvly", "fc-", "sbp", "dop", "ltai", "akid",
+        "sg.", "sq0", "eaac", "api_key", "api-key", "apikey",
+        "p@", "s3cret", "t0ken", "k3y", "w0rd", "s.k", "g.h",
+        "a.p")
+
+    import re as _re_marker
+    _marker_re = _re_marker.compile(
+        "|".join(_re_marker.escape(m) for m in _markers),
+        _re_marker.I)
+    _run_re = _re_marker.compile(r"[A-Za-z0-9+/=_-]{32,}")
+
+    def _candidate_worth_judging(candidate: str) -> bool:
+        return bool(_marker_re.search(candidate)
+                    or _run_re.search(candidate))
+
     if any(contains_secret(candidate)
-           for candidate in dict.fromkeys(candidates)):
+           for candidate in dict.fromkeys(candidates)
+           if _candidate_worth_judging(candidate)):
         return True
     # Synonym labels split by a non-ASCII separator judge as
     # the folded label (consent-check-l: ``magic`` + CJK +
@@ -286,7 +319,20 @@ def _split_secret(text: str) -> bool:
             copy) for copy in copies):
         from .payload_value import secret_text
 
-        return any(secret_text(copy) for copy in copies)
+        if len(text) <= 2048:
+            return any(secret_text(copy) for copy in copies)
+        # Long document: full secret_text on each folded copy
+        # recurses into this judgement over the whole text
+        # (minutes on a capability map, ci45).  Exact/split
+        # shapes already judged above; the folded copies only
+        # add the labelled-assignment shape, judged directly
+        # by the payload label pattern + synonym leaf.
+        from .compliance_value import _synonym_spaced_secret
+        from .payload_value import _SECRET_TEXT
+
+        return any(_SECRET_TEXT.search(copy)
+                   or _synonym_spaced_secret(copy)
+                   for copy in copies)
     return False
 
 
@@ -314,8 +360,15 @@ def _nonascii_separator_copies(text: str) -> List[str]:
     if interior.search(text):
         copies += [interior.sub(repl, text)
                    for repl in ("", " ", "_", ":")]
+    # Bracket punctuation is grouping, not a label separator:
+    # "签名密钥（JWT/SECRET_KEY）" is a finding title naming
+    # env vars, not "密钥：<value>" (ci45).
     boundary = re.compile(
-        r"(?<=[^\x00-\x7f])[^\x00-\x7f](?=[A-Za-z0-9])")
+        r"(?<=[^\x00-\x7f])"
+        r"[^\x00-\x7f\uff08\uff09\u3010\u3011\u300c\u300d"
+        r"\u300e\u300f\u300a\u300b\u3008\u3009\u3014\u3015"
+        r"\uff0c\u3002\uff1b\uff1a\uff1f\uff01\u3001]"
+        r"(?=[A-Za-z0-9])")
     if boundary.search(text):
         copies += [boundary.sub(repl, text)
                    for repl in ("\uff1a", " ")]

@@ -202,12 +202,12 @@ def verdict_field(verdict: Any, field: str) -> Any:
     return fields.get(field, _MISSING)
 
 
-class _Missing:
+class _EconomyMissing:
     pass
 
 
-_MISSING = _Missing()
-_CONFLICT = _Missing()
+_MISSING = _EconomyMissing()
+_CONFLICT = _EconomyMissing()
 
 
 def budget_report_or_none(verdict: Any, total: float,

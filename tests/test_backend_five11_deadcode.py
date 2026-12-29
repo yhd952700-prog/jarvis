@@ -110,7 +110,7 @@ def test_sanitize_no_proxy(monkeypatch):
     sanitize_no_proxy_env()
     import os
 
-    assert os.environ["NO_PROXY"] == "localhost,127.0.0.1"
+    assert os.environ["NO_PROXY"] == "localhost,fd8b::1,127.0.0.1"  # bracket rewritten, bypass kept (proxy-check-b)
     assert os.environ["no_proxy"] == "example.com"  # 无变化不回写
 
 

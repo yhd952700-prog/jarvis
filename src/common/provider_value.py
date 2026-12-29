@@ -389,6 +389,24 @@ def threshold_or_none(value: Any) -> Optional[int]:
 
 
 def health_key_or_empty(value: Any) -> str:
+    # Minted composite prov:{name}:{model}@{base_url} / cfg:{id}
+    # is the circuit identity; generic identity shape refuses
+    # ::/URL segments, so judge segments (ci45).
+    if type(value) is str and len(value) <= MAX_HEALTH_KEY:
+        text = value.strip()
+        if text.startswith("cfg:") and _single_line(
+                text[4:], MAX_CREDENTIAL_REF, identity=True):
+            return text
+        if text.startswith("prov:"):
+            rest = text[5:]
+            name, sep, tail = rest.partition(":")
+            model, at, base_url = tail.rpartition("@")
+            if sep and at and _single_line(
+                    name, MAX_NAME, identity=True) \
+                    and _single_line(
+                        model, MAX_MODEL, identity=True) \
+                    and (not base_url or base_url_or_none(base_url)):
+                return text
     return _single_line(value, MAX_HEALTH_KEY, identity=True)
 
 

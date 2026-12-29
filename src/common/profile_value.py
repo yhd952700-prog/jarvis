@@ -160,6 +160,11 @@ def _secret_shaped(text: str) -> bool:
             r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
             text):
         return False
+    # Numbered topic identity (key-001 / session-001) is an
+    # id, not a labelled value (ci45); compound labels
+    # (magic_link-<value> / credit_score-750) still judge.
+    if re.fullmatch(r"(?i)(?:key|session)[-_]\d+", text):
+        return False
     if secret_shaped_text(text):
         return True
     # Encoded secret is the same secret (profile-check-f):
@@ -215,6 +220,8 @@ def _labelled_bad_plain(text: str) -> bool:
             r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
             text):
         return False
+    if re.fullmatch(r"(?i)(?:key|session)[-_]\d+", text):
+        return False
     # ``my pin is <digits>`` is a labelled credential beside
     # the mascot/grant faces that already refused it (i);
     # ``pin count is 3`` prose keeps.
@@ -223,14 +230,25 @@ def _labelled_bad_plain(text: str) -> bool:
     from .privacy_value import _is_plaintext_field
     from .redaction import _is_pii_key, pii_violations
     from .retention_value import _joined_secret
+    # Separator-folded copy fabricates bank-card digit runs
+    # from ids (crypto-<digits>-1-<hex>, ci45): PII judges
+    # the presented text, joined-secret judges copies.
+    if pii_violations(text):
+        return True
     for copy in {text, text.replace("-", " "),
                  text.replace("_", " ")}:
-        if pii_violations(copy) or _joined_secret(copy):
+        if _joined_secret(copy):
             return True
     tokens = [t for t in re.split(r"[-_ ]+", text) if t]
     for token in tokens:
-        if _is_plaintext_field(token) and any(
-                ch.isdigit() or ch == "@" for ch in token):
+        if _is_plaintext_field(token) and (
+                "_" in token or "-" in token or "@" in token
+                or any(a.isdigit() and b.isalpha()
+                       for a, b in zip(token, token[1:]))) and (
+                len([c for c in token if c.isdigit()]) >= 2
+                or "@" in token
+                or any(a.isdigit() and b.isalpha()
+                       for a, b in zip(token, token[1:]))):
             return True
     # Bank/pin/ssh labels are labelled values too
     # (grant-check-q 20261228: bank_account-/account_number-/
@@ -244,11 +262,25 @@ def _labelled_bad_plain(text: str) -> bool:
         "pin_code"}
     for cut in range(1, len(tokens)):
         prefix = "_".join(tokens[:cut])
-        rest = "".join(tokens[cut:])
-        if (_is_pii_key(prefix)
+        rest_tokens = tokens[cut:]
+        rest = "".join(rest_tokens)
+        # A compound name whose label word sits mid-name with
+        # word tails after it (test_card_short_number_masked0,
+        # a pytest tmp dir) is a topic name, not a labelled
+        # value: an unspaced labelled value carries its value
+        # as the single tail token (magic_link-<value>,
+        # credit_score-750).  Spaced text keeps the old gate
+        # (credit score 750 points still judges, ci45).
+        if " " not in text and len(rest_tokens) != 1:
+            continue
+        # Single topic word + numeric id tail (key-001,
+        # session-001) is an identity, not a labelled value;
+        # compound labels (magic_link/credit_score) judge.
+        if ("_" in prefix or prefix.casefold() in labelled) and (
+                _is_pii_key(prefix)
                 or _is_plaintext_field(prefix)
                 or prefix.casefold() in labelled) \
-                and (any(ch.isdigit() for ch in rest)
+                and (re.search(r"\d{2,}", rest)
                      or len(rest) >= 12):
             return True
     # No-separator labelled values (org-check-d): 信用分750 /
@@ -261,9 +293,12 @@ def _labelled_bad_plain(text: str) -> bool:
         glued = re.fullmatch(r"(.+?)(\d+)", tokens[-1])
         if glued:
             prefix = "_".join(tokens[:-1] + [glued.group(1)])
-            if _is_pii_key(prefix) \
-                    or _is_plaintext_field(prefix) \
-                    or prefix.casefold() in labelled:
+            # Glued single topic word + digits (key1/session456)
+            # is an identity; compound glued labels judge.
+            if ("_" in prefix or prefix.casefold() in labelled) and (
+                    _is_pii_key(prefix)
+                    or _is_plaintext_field(prefix)
+                    or prefix.casefold() in labelled):
                 return True
         squashed = "_".join(tokens).casefold()
         for label in ("magic_link", "invite_code", "reset_code",
