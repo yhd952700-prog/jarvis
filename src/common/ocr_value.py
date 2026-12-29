@@ -100,3 +100,51 @@ def ocr_box_or_none(box) -> Optional[tuple]:
             or abs(float(v)) > MAX_BOX_COORD for v in values):
         return None
     return tuple(float(v) for v in values)
+
+
+
+# PaddleOCR audit (queue 115, 20261229, Apache-2.0, design
+# learned, no code taken): detection then recognition,
+# PP-Structure layout/table/formula stages turn pages into
+# structured data, language packs are explicit, confidence
+# filtering drops weak lines, and models auto-download on
+# first use. Jarvis OCR runs only with a pinned local model,
+# no unapproved weight download (download is outbound),
+# a named language, a declared confidence floor, bounded
+# pages, and no structured-output claim without the
+# structure stage. Garbage reads None.
+MAX_OCR_PAGES = 500
+
+
+def judged_ocr_pipeline(*, model_pinned_local, auto_download,
+                        owner_approved_download, language,
+                        confidence_floor, pages,
+                        claims_structure, structure_stage):
+    flags = (model_pinned_local, auto_download,
+             owner_approved_download, claims_structure,
+             structure_stage)
+    if any(type(flag) is not bool for flag in flags):
+        return None
+    if type(language) is not str:
+        return None
+    if type(confidence_floor) not in (int, float):
+        return None
+    if type(pages) is not int:
+        return None
+    if auto_download and not owner_approved_download:
+        return "refuse_unapproved_model_download"
+    if not model_pinned_local:
+        return "refuse_unpinned_model"
+    if not language or language == "*":
+        return "refuse_unnamed_language"
+    if not 0 < float(confidence_floor) <= 1:
+        return "refuse_confidence_floor"
+    if not 0 < pages <= MAX_OCR_PAGES:
+        return "refuse_page_count"
+    if claims_structure and not structure_stage:
+        return "refuse_structure_claim_without_stage"
+    return "run"
+
+
+def ocr_pipeline_may_run(**kwargs) -> bool:
+    return judged_ocr_pipeline(**kwargs) == "run"
