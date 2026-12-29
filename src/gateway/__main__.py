@@ -186,8 +186,15 @@ def resolve_bind() -> tuple:
 
 def port_auto_switch_enabled() -> bool:
     """Whether an occupied port is auto-stepped (default: yes)."""
-    from src.common.env_parse import env_flag
-    return env_flag(PORT_AUTO_SWITCH_ENV)
+    # health-next10(2026-12-29真测): 本函数在绑端口前被调用, 此前
+    # 走 env_flag -> bool_value sidecar 判定, 隔离实测单次调用墙钟
+    # 9.92s(load~10), 入口段6.83s。文档口径 =0 关闭、默认开;
+    # 同 _lazy_routes_enabled 先例直读环境变量精确关词表
+    # (0/false/no/off/disabled), 未设/空/垃圾/影子拼写一律默认开
+    # ——只是端口顺延开关, 不是安全开关, 显式 =0 仍死守注入端口。
+    return os.environ.get(
+        PORT_AUTO_SWITCH_ENV, "").strip().lower() not in (
+        "0", "false", "no", "off", "disabled")
 
 
 def _can_bind(host: str, port: int) -> bool:
