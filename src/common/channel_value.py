@@ -97,6 +97,19 @@ def _identity_refused(text: str) -> bool:
         or any(ch in text for ch in ";|<>?#,")
 
 
+def _second_identity(text: str) -> bool:
+    """Spaced-token namespace/leet-reserved, wrapped and
+    variant-separator second identity (channel-check-e):
+    ``team nu11`` / ``lead human<CJK>alice`` / ``alice\u2022bob``
+    rode channel names, sender labels and option names beside
+    the bare identity while whole-token spellings already
+    refused (member/space/agent parity); judgement delegates
+    to the agent entry authority, no second copy."""
+    from src.common.agent_value import _entry_refused
+
+    return _entry_refused(text)
+
+
 def channel_key(value: Any) -> str:
     """Channel name: exact str, NFKC one identity, shadow refused."""
     if type(value) is not str or len(value) > 256 \
@@ -107,7 +120,7 @@ def channel_key(value: Any) -> str:
     if not key or len(key) > 64 or _unsafe(key) \
             or mixed_homoglyph(key) \
             or reserved_principal_identity(key) \
-            or _identity_refused(key) \
+            or _identity_refused(key) or _second_identity(key) \
             or component_or_none(key) is None:
         return ""
     return key
@@ -125,6 +138,22 @@ def store_path_or_none(value: Any) -> Optional[Path]:
     if not text.strip() or len(text) > 4096 or "\x00" in text \
             or _unsafe(text):
         return None
+    # Wrapped / fullwidth-separator / spaced-namespace segment
+    # (docs/[alice].txt, alice<fullwidth colon>bob, team nu11)
+    # rode the store path beside the bare segment while the
+    # backup/archive path faces already refused them
+    # (channel-check-e); segment judgement delegates there.
+    from src.common.archive_value import (
+        _namespace_leet_labelled, _variant_wrapped_overlay)
+    for part in text.replace("\\", "/").split("/"):
+        if not part or part in (".", ".."):
+            continue
+        stem = part.rsplit(".", 1)[0] if "." in part else part
+        if _namespace_leet_labelled(part) \
+                or _variant_wrapped_overlay(part) \
+                or (stem.lower() != "null"
+                    and _second_identity(stem)):
+            return None
     return Path(text)
 
 
@@ -328,7 +357,8 @@ def _identity_or_empty(value: Any, *, employee: bool = False) -> str:
 
 def _label_or_empty(value: Any) -> str:
     text = callback_label_or_empty(value)
-    return text if text and not _secret(text) else ""
+    return text if text and not _secret(text) \
+        and not _second_identity(text) else ""
 
 
 def judge_inbound_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
@@ -475,8 +505,18 @@ def clean_interaction_fields(payload: Any) -> Dict[str, Any]:
                 continue
             name = unicodedata.normalize(
                 "NFKC", name.strip(" \t")).strip(" \t")
-            if not name or name in options or mixed_homoglyph(name) \
-                    or _identity_refused(name) or _secret(name):
+            # Shadow duplicate option name (4uthor beside
+            # author) rode as a second option while params
+            # faces already fold shadow keys first-spelling-
+            # wins (channel-check-e); fold delegates to the
+            # retention shadow authority.
+            from src.common.retention_value import shadow_word
+            if not name or name in options \
+                    or shadow_word(name) in {
+                        shadow_word(k) for k in options} \
+                    or mixed_homoglyph(name) \
+                    or _identity_refused(name) or _secret(name) \
+                    or _second_identity(name):
                 continue
             val = opt.get("value")
             if type(val) is bool:
