@@ -723,3 +723,36 @@ def edge_may_present_as_fact(value: Any) -> bool:
     """Only an EXTRACTED edge may present as source fact;
     INFERRED and garbage never do."""
     return judged_edge_provenance(value) == "EXTRACTED"
+# --- codebase-memory-mcp audit (MIT, Copyright (c) 2025 DeusData) ---
+# Design learned: index freshness + coverage checks before answering
+# from a code graph. Sole authority: a stale or partial index never
+# answers as current; garbage never reads fresh.
+
+def _exact_commit(value: Any) -> Optional[str]:
+    if type(value) is not str or len(value) != 40:
+        return None
+    if any(c not in "0123456789abcdef" for c in value):
+        return None
+    return value
+
+
+def judged_code_index_state(index_commit: Any, head_commit: Any,
+                            coverage: Any) -> Optional[str]:
+    """fresh only when index commit == HEAD exactly and coverage complete."""
+    idx = _exact_commit(index_commit)
+    head = _exact_commit(head_commit)
+    if idx is None or head is None:
+        return None
+    if coverage not in ("complete", "partial"):
+        return None
+    if idx != head:
+        return "stale"
+    if coverage != "complete":
+        return "partial"
+    return "fresh"
+
+
+def code_index_may_answer(index_commit: Any, head_commit: Any,
+                          coverage: Any) -> bool:
+    return judged_code_index_state(index_commit, head_commit,
+                                   coverage) == "fresh"
