@@ -170,7 +170,7 @@ class TestBackupMetadata:
             sources=[BackupSource.CONFIG],
             timestamp=1234567890.0,
             size_bytes=1000,
-            checksum="abc123",
+            checksum="a" * 64,
             compressed=True,
             encrypted=False,
             status=BackupStatus.COMPLETED,
@@ -181,7 +181,7 @@ class TestBackupMetadata:
         assert d["backup_type"] == "full"
         assert d["sources"] == ["config"]
         assert d["size_bytes"] == 1000
-        assert d["checksum"] == "abc123"
+        assert d["checksum"] == "a" * 64
         assert d["compressed"] is True
         assert d["status"] == "completed"
         assert d["description"] == "Test backup"

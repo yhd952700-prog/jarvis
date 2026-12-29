@@ -149,16 +149,16 @@ def judged_size(value: Any) -> Optional[int]:
 
 
 def judged_checksum(value: Any) -> Optional[str]:
-    """空串=未校验；无空白短文本原样（算法不限）；容器/长垃圾 None。"""
+    """空串=未校验；其余只认真 SHA-256 归一小写（委托 hash 权威）。
+
+    备份 checksum 生产者只有 _compute_checksum 的 sha256；
+    ``hello``/``abc123``/63 位/带前缀垃圾此前照进记录与读面，
+    大写同摘要不归一则校验永远误判不符（checksum-check-c）。
+    """
     if value is None or (type(value) is str and value == ""):
         return ""
-    text = _clean_text(value, 256)
-    if text is None:
-        return None
-    text = text.strip()
-    if not text or len(text) > 128 or any(c.isspace() for c in text):
-        return None
-    return text
+    from src.common.hash_value import judged_sha256
+    return judged_sha256(value)
 
 
 def judged_bool(value: Any) -> Optional[bool]:

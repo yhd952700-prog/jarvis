@@ -1256,7 +1256,8 @@ def snapshot(
 ) -> Response:
     snap = build_snapshot(ctx)
     etag = f'"{snap["snapshot_version"]}"'
-    if (request.headers.get("if-none-match") or "").strip() == etag:
+    from ..common.checksum_value import etag_matches
+    if etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers={"ETag": etag})
     return JSONResponse(content=snap, headers={"ETag": etag})
 

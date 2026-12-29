@@ -407,21 +407,13 @@ def _accepts_gzip(accept_encoding: str) -> bool:
 def _if_none_match_matches(header: str, etag: str) -> bool:
     """If-None-Match 是否命中当前强 ETag（弱比较，RFC 9110）。
 
-    只认当前标签与 ``*``：旧/过期标签不命中，调用方回 200 全量
-    （L06 旧 ETag 门）。
+    判定委托 checksum 唯一权威：``*`` 只许单独出现，弱前缀
+    必须紧贴引号标签（``W/ "abc"`` 此前误命中），垃圾形状
+    读不命中回 200 全量。
     """
-    from ..common.gateway_value import console_text
+    from ..common.checksum_value import etag_matches
 
-    if console_text(header) is None or console_text(etag) is None \
-            or not etag:
-        return False
-    for part in header.split(","):
-        candidate = part.strip()
-        if candidate.startswith("W/"):
-            candidate = candidate[2:].strip()
-        if candidate == "*" or candidate == etag:
-            return True
-    return False
+    return etag_matches(header, etag)
 
 
 def _shell_response(headers, shell_path: Path, *, root: bool):

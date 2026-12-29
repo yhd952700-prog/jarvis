@@ -22,8 +22,14 @@ _SHA256_RE = re.compile(r"[0-9a-fA-F]{64}")
 
 def judged_sha256(value: Any) -> Optional[str]:
     """Real 64-hex digest text, normalised lowercase; else None."""
-    if isinstance(value, str) and _SHA256_RE.fullmatch(value.strip()):
-        return value.strip().lower()
+    # Exact str, one strip: an evil subclass answering strip()
+    # twice (valid, then another digest/secret) rode the gate
+    # as the judged digest (checksum-check-c). ASCII padding
+    # only; shadow whitespace is not the digest spelling.
+    if type(value) is str and len(value) <= 512:
+        text = value.strip(" \t\r\n")
+        if _SHA256_RE.fullmatch(text):
+            return text.lower()
     return None
 
 
