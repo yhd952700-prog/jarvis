@@ -315,7 +315,7 @@ class DataSubjectRightsManager:
                 return []
             requests = [r for r in requests
                         if compliance_stored_identity_key(
-                            exact_row_fields(r, DataSubjectRequest).get("user_id")) == uid]
+                            exact_row_fields(r, DataSubjectRequest).get("user_id")) == uid.casefold()]
         if status is not None:
             text = compliance_exact_id(status)
             if text is None:
@@ -440,7 +440,7 @@ class DataSubjectRightsManager:
         from itertools import islice
 
         return [key for key in islice(dict.keys(self._user_data), 100000)
-                if compliance_stored_identity_key(key) == uid]
+                if compliance_stored_identity_key(key) == uid.casefold()]
 
     def _clean_user_data(self, user_id: Any) -> dict[str, Any]:
         """导出读面唯一清洗（export-check e）：存量篡改表读空、

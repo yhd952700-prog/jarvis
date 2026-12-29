@@ -176,6 +176,24 @@ def _stock_unwrap(value: Any) -> Any:
     if " " not in text:
         text = re.sub(r"\.{2,}", ".", text)
         text = re.sub(r":{2,}", ":", text)
+    # Overlay/variant stock spelling (gdpr-check-j):
+    # "a\u0336lice" / "alice\u2022bob" / "p\u0336rofile"
+    # stock rows resolved to nobody / no category, leaving
+    # personal data behind erasure while wrapped/encoded
+    # rows already resolved.  Trigger judgement delegates
+    # principal/catalog, folding delegates memory recall;
+    # accent spelling (café) keeps, no accent merging.
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.principal_names import overlay_mark_refused
+
+    if (overlay_mark_refused(text)
+            or _encoded_variant_refused(text)) \
+            and _namespace_rest(text) is None:
+        from src.common.memory_value import recall_fold
+
+        folded = recall_fold(text)
+        if folded:
+            text = folded
     return text
 
 
@@ -237,8 +255,19 @@ def _shadow_candidates(value: Any) -> set:
     word = _shadow_word(value)
     if word is None:
         return set()
-    return {word, word.translate(_LEET_WORD),
-            word.translate(str.maketrans({"1": "l"}))}
+    candidates = {word, word.translate(_LEET_WORD),
+                  word.translate(str.maketrans({"1": "l"}))}
+    # Variant-separator shadow word (gdpr-check-j):
+    # "h\u2022igh" read medium/unknown, hiding a pending
+    # breach duty while wrapped/leet spellings already read
+    # true; squashing delegates the retention shadow-word
+    # authority, no local variant table.
+    from src.common.retention_value import shadow_word
+
+    squashed = shadow_word(value)
+    if squashed:
+        candidates.add(squashed)
+    return candidates
 
 
 def compliance_priority(value: Any) -> str:
@@ -336,6 +365,16 @@ def compliance_details(value: Any) -> dict:
                 if type(key) is not str or len(key) > 256 \
                         or _unsafe_text(key) \
                         or _reserved_identity(key.strip()):
+                    raise ValueError("invalid compliance details")
+                # Lone shadow key (gdpr-check-j): "[name]" /
+                # "name\u2022" / "«name»" rode details as a
+                # second field spelling while the duplicate
+                # beside "name" already refused; sensitive
+                # shadow keys keep the strip contract below.
+                if not _sensitive_details_key(key) \
+                        and not _contains_secret_joined(key) \
+                        and _stock_unwrap(key.strip()) \
+                        != key.strip():
                     raise ValueError("invalid compliance details")
                 # Encoded/wrapped shadow keys (gdpr-check-i):
                 # "n&#97;me" / "n=61me" / "[name]" beside
@@ -856,7 +895,13 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
             and not (0x20D0 <= ord(ch) <= 0x20F0))
         rest = _namespace_rest(cleaned0)
         if rest is not None:
-            return compliance_identity_or_none(rest)
+            judged_rest = compliance_identity_or_none(
+                _stock_unwrap(rest))
+            # Case stock identity (gdpr-check-j): "Alice" /
+            # "ALICE" rows survived erasure of alice; the
+            # stored key is canonical casefold.
+            return judged_rest.casefold() \
+                if judged_rest is not None else None
     text = compliance_scope_key(value)
     if text is None and type(value) is str and len(value) <= 256:
         # Stock enclosing/invisible shadow (compliance-check-d):
@@ -876,10 +921,13 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
         return None
     judged = compliance_identity_or_none(text)
     if judged is not None:
-        return judged
+        return judged.casefold()
     rest = _namespace_rest(text)
     if rest is not None:
-        return compliance_identity_or_none(rest)
+        judged_rest = compliance_identity_or_none(
+                _stock_unwrap(rest))
+        return judged_rest.casefold() \
+            if judged_rest is not None else None
     return None
 
 
@@ -1014,7 +1062,8 @@ def compliance_exact_text_dict(value: Any) -> Optional[dict]:
                   shadow_fold_text(k)} - {None, ""}) \
             if k is not None else set()
         if k is None or v is None or folds & seen \
-                or _sensitive_details_key(k):
+                or _sensitive_details_key(k) \
+                or _stock_unwrap(k) != k:
             return None
         seen |= folds
         out[k] = v
@@ -1104,8 +1153,14 @@ def compliance_scope_key(value: Any) -> Optional[str]:
     scope=["profile"] left them behind erasure."""
     from src.common.catalog_value import label_or_none
 
-    return label_or_none(_stock_unwrap(value), 256,
+    text = label_or_none(_stock_unwrap(value), 256,
                          allow_secret=True)
+    # Case stock category (gdpr-check-j): a "Profile"
+    # category survived scope=["profile"] erasure and the
+    # scope list presented Profile/profile/PROFILE as three
+    # selectors; the scope key is canonical casefold, the
+    # same set judgement grant/compliance lists already use.
+    return text.casefold() if text is not None else None
 
 
 def compliance_exact_scope_list(value: Any) -> Optional[list]:
