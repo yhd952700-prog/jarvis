@@ -42,6 +42,29 @@ def _fold_key(text: str) -> str:
     return shadow_fold_text(text).casefold()
 
 
+def _entity_shadow(text: str) -> bool:
+    from src.common.grant_value import _named_entity_shadow
+
+    return _named_entity_shadow(text)
+
+
+def _filler(text: str) -> bool:
+    from src.common.path_value import filler_or_noncharacter
+
+    return filler_or_noncharacter(text)
+
+
+def _identity_refused(text: str) -> bool:
+    """Entity/injection second identity (agent-check-c):
+    ``alice&ampbob`` / ``alice&copybob`` / ``alice;bob`` rode
+    beside the bare name on every agent identity face while
+    pool/grant faces already refused them.  Entity judgement
+    delegates to the grant authority; ``AT&T``/café/model
+    names (``llama3:8b``) keep."""
+    return _entity_shadow(text) or any(
+        char in ";|?#,<>\u3002" for char in text)
+
+
 #: Bot ids are ``bot-<12hex>`` / ``jarvis``; migrated legacy ids are
 #: short too.  The bound only refuses abuse/garbage.
 MAX_AGENT_ID_CHARS = 256
@@ -69,7 +92,8 @@ def agent_id_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > MAX_AGENT_ID_CHARS + 1024:
         return None
     judged = principal_or_none(value)
-    if judged is None or len(judged) > MAX_AGENT_ID_CHARS:
+    if judged is None or len(judged) > MAX_AGENT_ID_CHARS \
+            or _identity_refused(judged):
         return None
     return judged
 
@@ -95,7 +119,8 @@ def space_id_or_none(value: Any) -> Optional[str]:
     judged = _judged(value)
     if judged is None or len(judged) > MAX_SPACE_ID_CHARS \
             or identity_edge_refused(judged) \
-            or identity_shape_refused(judged):
+            or identity_shape_refused(judged) \
+            or _identity_refused(judged):
         return None
     return judged
 
@@ -103,7 +128,8 @@ def space_id_or_none(value: Any) -> Optional[str]:
 def key_or_none(value: Any) -> Optional[str]:
     """Judged memory key, or None (secret-shaped keys refuse)."""
     judged = judge_single_line(value, MAX_KEY_CHARS)
-    if not judged or _secret_shaped(judged):
+    if not judged or _secret_shaped(judged) \
+            or _entity_shadow(judged):
         return None
     return judged
 
@@ -134,7 +160,8 @@ def entries_or_empty(value: Any) -> List[str]:
         if len(out) >= MAX_ENTRIES:
             break
         judged = judge_single_line(item, MAX_ENTRY_CHARS)
-        if not judged or _secret_shaped(judged):
+        if not judged or _secret_shaped(judged) \
+                or _identity_refused(judged) or _filler(judged):
             continue
         folded = _fold_key(judged)
         if folded not in seen:
@@ -153,7 +180,13 @@ def tags_or_empty(value: Any) -> Set[str]:
 
 
 def scope_or_none(value: Any) -> Optional[str]:
-    """Canonical ``L0``..``L7`` scope name (identity authority)."""
+    """Canonical ``L0``..``L7`` scope name (identity authority).
+    Encoded spelling reads the true scope, never a phantom
+    (agent-check-c; decoding delegates to protocol)."""
+    if type(value) is str and len(value) <= 128:
+        from src.common.protocol_value import decoded_identity_text
+
+        value = decoded_identity_text(value)
     return scope_name_or_none(value)
 
 
@@ -164,7 +197,14 @@ def _enum_name_or_none(value: Any, names: Tuple[str, ...],
         return None
     # Shadow spellings fold to the one name: a fullwidth HIGH
     # read as garbage beside the exact name (agent-check-b).
-    folded = _unicodedata.normalize("NFKC", raw).strip()
+    # Encoded/filler spellings read the true word, never a
+    # phantom unknown (agent-check-c).
+    from src.common.protocol_value import decoded_identity_text
+
+    decoded = decoded_identity_text(raw)
+    decoded = "".join(
+        char for char in decoded if not _filler(char))
+    folded = _unicodedata.normalize("NFKC", decoded).strip()
     name = folded.upper() if upper else folded.lower()
     return name if name in names else None
 
@@ -214,8 +254,10 @@ def bounded_text(value: Any, limit: int = MAX_TEXT_CHARS) -> str:
     text = value[:limit]
     # Secret-shaped or bidi/format-dressed text never rides
     # into records, prompts or provider calls (agent-check-b).
+    # Filler glyphs posed as visible text (agent-check-c;
+    # judgement delegates to the path authority).
     # Emoji ZWJ/ZWNJ keep.
-    if _secret_shaped(text):
+    if _secret_shaped(text) or _filler(text):
         return ""
     for ch in text:
         if ch in "\u200c\u200d":
@@ -271,7 +313,8 @@ def prompts_clean(value: Any) -> dict:
         if len(out) >= MAX_ENTRIES:
             break
         key = judge_single_line(k, MAX_ENTRY_CHARS)
-        if not key or _secret_shaped(key):
+        if not key or _secret_shaped(key) \
+                or _identity_refused(key):
             continue
         folded = _fold_key(key)
         if folded in seen:
@@ -339,6 +382,41 @@ def registry_or_empty(value: Any) -> dict:
     return out
 
 
+_MAX_SAFE_INT = 9007199254740991
+
+
+def _record_value_clean(value: Any, depth: int = 0) -> Any:
+    """Drop filler text / unsafe ints / shadow duplicate keys
+    from a cleaned record (agent-check-c): filler posed as a
+    visible note, ``9007199254740993`` read back as another
+    number across the JS sidecar, and ``Name``/``name`` rode
+    as two identities for one field.  Dict fields drop, list
+    slots read None (count preserved), first spelling wins."""
+    if depth > 8:
+        return None
+    if type(value) is str:
+        return None if _filler(value) else value
+    if type(value) is int:
+        return value if abs(value) <= _MAX_SAFE_INT else None
+    if type(value) is dict:
+        out = {}
+        seen: Set[str] = set()
+        for key, item in list(value.items())[:1000]:
+            folded = _fold_key(key) if type(key) is str else None
+            if folded is None or folded in seen:
+                continue
+            cleaned = _record_value_clean(item, depth + 1)
+            if cleaned is None and item is not None:
+                continue
+            seen.add(folded)
+            out[key] = cleaned
+        return out
+    if type(value) is list:
+        return [_record_value_clean(item, depth + 1)
+                for item in value[:1000]]
+    return value
+
+
 def clean_record(value: Any) -> Optional[dict]:
     """Plain-dict record copy, secret-named keys dropped at any
     depth (log_value authority); garbage reads None.  No live
@@ -346,12 +424,15 @@ def clean_record(value: Any) -> Optional[dict]:
     if type(value) is not dict:
         return None
     from src.common.log_value import judged_jsonable
-    cleaned = judged_jsonable(dict(list(value.items())[:1000]))
+    # Whole dict to the log authority: truncating to the first
+    # 1000 raw rows let a secret-key prefix hide the real row
+    # (agent-check-c); judged_jsonable scans past dropped rows.
+    cleaned = judged_jsonable(value)
     if not isinstance(cleaned, dict) or _row_split_secret(cleaned):
         # Separator/entity-split secret rode the cleaned copy
         # live (agent-check-b); the whole record refuses.
         return None
-    return cleaned
+    return _record_value_clean(cleaned)
 
 
 def result_row_clean(value: Any, agent_id: Any, task: Any) -> dict:
@@ -365,7 +446,8 @@ def result_row_clean(value: Any, agent_id: Any, task: Any) -> dict:
     row["status"] = status or "failed"
     row["agent_id"] = employee_name_or_none(
         row.get("agent_id")) or employee_name_or_none(agent_id) or ""
-    if not isinstance(row.get("task"), str):
+    if not isinstance(row.get("task"), str) \
+            or not bounded_text(row.get("task")):
         row["task"] = bounded_text(task)
     return row
 
@@ -503,7 +585,8 @@ def goal_text_or_none(value: Any) -> Optional[str]:
     str()-ified into execution or memory."""
     if type(value) is not str or len(value) > MAX_GOAL_CHARS:
         return None
-    if not value.strip() or _secret_shaped(value):
+    if not value.strip() or _secret_shaped(value) \
+            or _filler(value):
         return None
     for ch in value:
         if ch in "\u200c\u200d":
@@ -517,7 +600,8 @@ def run_id_or_none(value: Any) -> Optional[str]:
     """Judged goal/correlation id (single-line, no secret)."""
     judged = judge_single_line(value, MAX_AGENT_ID_CHARS)
     if not judged or _secret_shaped(judged) \
-            or identity_edge_refused(judged):
+            or identity_edge_refused(judged) \
+            or _identity_refused(judged):
         return None
     return judged
 

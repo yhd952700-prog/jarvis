@@ -20,3 +20,9 @@ agent 绑定/员工本体已判定面未重做；本批 agent_value 残留 + Age
 真缺陷：影子/边缘/secret agent 与 Space 第二身份、entries/registry 影子双份与垃圾前缀藏真行、secret/bidi 文本照骑 prompts/activity/record、拆分 secret 照骑 clean_record、容器 space_id str 化 repr Space、enable_model_planning "false" 读开、垃圾 max_replans 崩/无界、list goal_id 崩调用方、容器/secret 目标照执行落记忆、persist "false" 照落盘、replan 字符串计数/界崩、学习指令 list 崩/裸串 tags 子串误阻/secret 指令回吐、needs_replan "false" 读真、trace 篡改崩与 secret error 照骑、observer list 载荷丢事件与容器 id 照骑、record 容器/secret 冒充谁做的。
 现全判定 fail-closed：影子一身份、边缘/secret 拒绝、垃圾前缀有界扫收集、secret 文本不骑、exact True 开关/旗标、replan 界钳 0..10 垃圾界禁止、垃圾目标/标识诚实 FAILED 不执行、学习指令 exact 容器与不回吐 secret。
 验证：守卫先红 7 后绿 7；agent 三批 19 passed、employee/lifecycle-d/pool-c/bindings 27 passed、cancel+runtime_scope 15+1 红（AUDIT_DB_PATH 环境，带临时路径复跑 runtime_scope 10 passed）（--noconftest 高载标注，CI 终态为准）；ruff F,E9 净；tests 零删除。存量坏行不回写不删。部署注意：secret 形目标拒绝执行、影子 scope 读 L1 不放大、容器 space_id 构造拒绝、垃圾 replan 界禁止重跑。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号/provider。
+
+## 续批 c 20261228 实体/填充残留面
+agent 绑定/员工本体/运行时已判定面未重做；本批 agent_value 残留新形状。判定仍归唯一权威 `src/common/agent_value.py`（实体委托 grant、填充委托 path、解码委托 protocol，不另立副本）。24 家嘲讽常开到变态真狠。
+真缺陷：实体/legacy/注入/Unicode 句点身份（alice&ampbob/alice&copybob/alice;bob/alice|bob/alice,bob）照作 agent/Space/run/entries/registry/prompts 第二账本与裸名并存；填充字形（Hangul/Braille blank/对象替换）照骑 bounded/goal/prompts/trace 全隐形文本；编码枚举（h&#105;gh/short&#95;term/&#76;1/comp&#108;eted）读幻影未知、HIGH+填充读垃圾；clean_record 影子重复键 Name/name 双存、超 JS 安全整数照骑 sidecar 读回变数、填充值照骑、1000 条 secret 键前缀藏掉真行；result_row 填充 task 照骑、实体 agent_id 照骑。
+现全判定 fail-closed：实体/注入身份拒绝（AT&T/café/llama3:8b 保留）、填充文本拒绝（fish & chips 保留）、编码/填充枚举读真词、clean_record 影子键首拼写胜/填充与超安全整数丢弃（列表读 None 保计数）/整表交 log 权威扫过垃圾前缀、result_row 填充 task 回落调用方任务。
+验证：守卫先红 4 后绿 4；窄回归 agent 四批+bindings+employee+pool-c+lifecycle-d+tray-b 56 passed（--noconftest 高载标注，CI 终态为准）；ruff F,E9 净；premerge 脚本不在稀疏树未跑如实；tests 零删除。存量坏行不回写不删。部署注意：实体/注入 agent/Space/run 身份、填充文本今后拒绝，编码枚举今后读真词。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号/provider。
