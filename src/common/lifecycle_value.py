@@ -111,7 +111,11 @@ def judged_task_text(value: Any) -> Optional[str]:
     if type(value) is not str or not value.strip():
         return None
     kept = value[:MAX_LIFECYCLE_TEXT]
-    if _secret(kept):
+    # Labelled bank/pin text (employee-check-c) delegates to
+    # the mascot labelled-text authority; prose keeps.
+    from src.common.mascot_value import _labelled_bad_text
+
+    if _secret(kept) or _labelled_bad_text(kept):
         return None
     for ch in kept:
         if unicodedata.category(ch) == "Co" or ch in (
@@ -126,7 +130,9 @@ def text_or_empty(value: Any) -> str:
     if type(value) is not str:
         return ""
     kept = value[:MAX_LIFECYCLE_TEXT]
-    return "" if _secret(kept) else kept
+    from src.common.mascot_value import _labelled_bad_text
+
+    return "" if _secret(kept) or _labelled_bad_text(kept) else kept
 
 
 def lifecycle_identity_or_none(value: Any) -> Optional[str]:

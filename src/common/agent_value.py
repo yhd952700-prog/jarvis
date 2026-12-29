@@ -97,6 +97,46 @@ def _identity_refused(text: str) -> bool:
         char in ";|?#,<>\u3002" for char in text)
 
 
+def _labelled_bad(text: str) -> bool:
+    """Labelled bank/pin/PII text (employee-check-c): judgement
+    delegates to the mascot labelled-text authority; bare
+    email and topic prose keep."""
+    from src.common.mascot_value import _labelled_bad_text
+
+    return _labelled_bad_text(text)
+
+
+def _namespace_refused(text: str) -> bool:
+    """Synonym/non-ASCII namespace second identity
+    (employee-check-c): ``account:read`` / ``human\u5bc6read``
+    rode entries/prompts/keys beside the bare name while the
+    identity face already refused them.  Namespace judgement
+    delegates to compliance/mascot; ``read:docs`` /
+    ``llama3:8b`` keep.  A spaced phrase is judged per token
+    (``teacher account:alice``)."""
+    from src.common.compliance_value import _namespace_rest
+    from src.common.mascot_value import _synonym_namespace_refused
+
+    for token in text.split() or [text]:
+        if _namespace_rest(token) is not None \
+                or _synonym_namespace_refused(token):
+            return True
+    return False
+
+
+def _entry_refused(text: str) -> bool:
+    """Entry/key second identity (employee-check-c): wrapped,
+    leet-reserved, namespace or labelled spellings refuse;
+    bare email / AT&T / cafe / model names keep.  Judgement
+    delegates to principal/catalog/mascot authorities."""
+    from src.common.catalog_value import _leet_reserved_refused
+
+    if _labelled_bad(text) or _namespace_refused(text) \
+            or identity_edge_refused(text):
+        return True
+    return any(_leet_reserved_refused(token)
+               for token in text.split() or [text])
+
 #: Bot ids are ``bot-<12hex>`` / ``jarvis``; migrated legacy ids are
 #: short too.  The bound only refuses abuse/garbage.
 MAX_AGENT_ID_CHARS = 256
@@ -161,7 +201,7 @@ def key_or_none(value: Any) -> Optional[str]:
     """Judged memory key, or None (secret-shaped keys refuse)."""
     judged = judge_single_line(value, MAX_KEY_CHARS)
     if not judged or _secret_shaped(judged) \
-            or _entity_shadow(judged):
+            or _entity_shadow(judged) or _entry_refused(judged):
         return None
     return judged
 
@@ -196,7 +236,8 @@ def entries_or_empty(value: Any) -> List[str]:
             continue
         judged = judge_single_line(_decoded(judged), MAX_ENTRY_CHARS)
         if not judged or _secret_shaped(judged) \
-                or _identity_refused(judged) or _filler(judged):
+                or _identity_refused(judged) or _filler(judged) \
+                or _entry_refused(judged):
             continue
         folded = _fold_key(judged)
         if folded not in seen:
@@ -241,7 +282,23 @@ def _enum_name_or_none(value: Any, names: Tuple[str, ...],
         char for char in decoded if not _filler(char))
     folded = _unicodedata.normalize("NFKC", decoded).strip()
     name = folded.upper() if upper else folded.lower()
-    return name if name in names else None
+    if name in names:
+        return name
+    # Wrapped/leet/dot shadow spelling reads the true word
+    # (employee-check-c): \u3010HIGH\u3011 / H1GH / h.igh read
+    # phantom unknown beside the exact name; shadow judgement
+    # delegates to retention.  Digit-bearing names keep their
+    # digits (L1 is not the word "le").
+    from src.common.retention_value import shadow_word
+
+    squashed = {shadow_word(folded),
+                shadow_word(folded.replace("1", "i"))}
+    matches = [candidate for candidate in names
+               if shadow_word(candidate) in squashed
+               and (not any(ch.isdigit() for ch in candidate)
+                    or [ch for ch in folded if ch.isdigit()]
+                    == [ch for ch in candidate if ch.isdigit()])]
+    return matches[0] if len(matches) == 1 else None
 
 
 def risk_or_none(value: Any) -> Optional[str]:
@@ -292,7 +349,8 @@ def bounded_text(value: Any, limit: int = MAX_TEXT_CHARS) -> str:
     # Filler glyphs posed as visible text (agent-check-c;
     # judgement delegates to the path authority).
     # Emoji ZWJ/ZWNJ keep.
-    if _secret_shaped(text) or _filler(text):
+    if _secret_shaped(text) or _filler(text) \
+            or _labelled_bad(text):
         return ""
     for ch in text:
         if ch in "\u200c\u200d":
@@ -332,7 +390,16 @@ def outcome_judged(value: Any) -> str:
     if not judged:
         return ""
     name = _decoded_word(judged).strip().lower()
-    return name if name in OUTCOME_NAMES else ""
+    if name in OUTCOME_NAMES:
+        return name
+    # Wrapped/leet/dot outcome reads the true word
+    # (employee-check-c), shadow delegates to retention.
+    from src.common.retention_value import shadow_word
+
+    squashed = shadow_word(name)
+    matches = [candidate for candidate in OUTCOME_NAMES
+               if shadow_word(candidate) == squashed]
+    return matches[0] if len(matches) == 1 else ""
 
 
 def last_activity_clean(value: Any) -> dict:
@@ -370,7 +437,7 @@ def prompts_clean(value: Any) -> dict:
             continue
         key = judge_single_line(_decoded(key), MAX_ENTRY_CHARS)
         if not key or _secret_shaped(key) \
-                or _identity_refused(key):
+                or _identity_refused(key) or _entry_refused(key):
             continue
         folded = _fold_key(key)
         if folded in seen:
@@ -458,8 +525,22 @@ def _record_value_clean(value: Any, depth: int = 0) -> Any:
         out = {}
         seen: Set[str] = set()
         for key, item in list(value.items())[:1000]:
-            folded = _fold_key(key) if type(key) is str else None
-            if folded is None or folded in seen:
+            if type(key) is not str:
+                continue
+            # Secret/namespace keys and shadow duplicate keys
+            # drop (employee-check-c): bank_account/pin_code
+            # and 4uthor beside author rode the cleaned record
+            # while params faces already dropped them; secret
+            # judgement delegates to mascot, shadow to
+            # retention, first spelling wins.
+            from src.common.privacy_value import _is_plaintext_field
+            from src.common.retention_value import shadow_word
+
+            if _is_plaintext_field(key) \
+                    or _namespace_refused(key):
+                continue
+            folded = shadow_word(key) or _fold_key(key)
+            if folded in seen:
                 continue
             cleaned = _record_value_clean(item, depth + 1)
             if cleaned is None and item is not None:
@@ -655,7 +736,7 @@ def goal_text_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > MAX_GOAL_CHARS:
         return None
     if not value.strip() or _secret_shaped(value) \
-            or _filler(value):
+            or _filler(value) or _labelled_bad(value):
         return None
     for ch in value:
         if ch in "\u200c\u200d":
@@ -670,7 +751,8 @@ def run_id_or_none(value: Any) -> Optional[str]:
     judged = judge_single_line(value, MAX_AGENT_ID_CHARS)
     if not judged or _secret_shaped(judged) \
             or identity_edge_refused(judged) \
-            or _identity_refused(judged):
+            or _identity_refused(judged) \
+            or _entry_refused(judged):
         return None
     return judged
 

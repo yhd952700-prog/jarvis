@@ -67,3 +67,40 @@ not in sparse tree, not run, stated honestly; tests zero
 deletion. Stock bad rows not rewritten/deleted.
 Unverified: CI terminal, full conftest, resident old tree,
 Windows, real provider/account.
+
+## 续批 c (2026-12-28)
+
+Scope: employee residual new shapes; first batch/b and
+agent a-c judged faces not redone. Probe temp only.
+24 opponents mockery on until 变态真狠.
+
+Defects (probe-proven): synonym/non-ASCII namespace,
+wrapped, leet-reserved and labelled bank/pin entries rode
+capabilities/prompts/memory keys/run ids beside the bare
+name (spaced token spellings too); labelled bank/pin text
+rode bounded/goal/task/activity/response text; wrapped/
+leet/dot outcome and risk words read phantom unknown;
+bank_account/pin_code keys and shadow keys (4uthor beside
+author) rode the cleaned record/response.
+
+Fix: sole authority src/common/agent_value.py -- entry/key
+refusal delegates namespace to compliance/mascot, labelled
+text to mascot, leet-reserved to catalog, edge to principal;
+bounded/goal text labelled refusal (lifecycle task text
+配套 same delegation); outcome/risk shadow reads the true
+word via retention (digit-bearing names keep digits);
+record clean drops privacy plaintext keys and namespace/
+shadow duplicate keys, first spelling wins, Name/author/
+token_count keep. Bare email/AT&T/cafe/read:docs/llama3:8b
+and topic prose keep.
+
+Guard: tests/test_employee_check_c_20261228.py red 5 ->
+green 5; regression employee a/b/c + member-m 20 passed /
+1 red (goals counter, clean baseline tree same red,
+pre-existing), agent b/c + employee b/c 15 passed after
+Name-key narrowing (--noconftest, high-load labelled;
+terminal by CI); ruff F,E9 clean; premerge script not in
+sparse tree, not run, stated honestly; tests zero deletion.
+Stock bad rows not rewritten/deleted.
+Unverified: CI terminal, full conftest, resident old tree,
+Windows, real provider/account.
