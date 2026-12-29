@@ -296,3 +296,42 @@ def workflow_step_out(row: Dict[str, Any]) -> Dict[str, Any]:
         if key in item and not isinstance(item.get(key), str):
             item[key] = ""
     return item
+
+
+# --- Chainlit audit 20261229: step-visibility judgement ---
+# Chainlit (Apache-2.0, archived 2026-10-15, community
+# maintained; learn design only, no code taken) shows Step
+# type/input/output/start/end with config.ui.cot full /
+# tool-only / hidden. Jarvis sole authority here: tool steps
+# show named only when input/output is redacted before display
+# and the step is recorded; chain-of-thought never shows raw
+# (cot=full refused); hidden never means not recorded, the
+# audit keeps every step. Garbage reads None and never shows.
+STEP_KINDS = ("tool", "chain_of_thought", "message")
+COT_MODES = ("full", "tool_only", "hidden")
+
+
+def judged_step_visibility(step_kind: Any, cot_mode: Any,
+                           io_redacted: Any,
+                           recorded: Any) -> Optional[str]:
+    if step_kind not in STEP_KINDS or cot_mode not in COT_MODES:
+        return None
+    for value in (io_redacted, recorded):
+        if not isinstance(value, bool):
+            return None
+    if not recorded:
+        return "refuse_unrecorded"
+    if step_kind == "chain_of_thought":
+        if cot_mode == "full":
+            return "refuse_cot_full"
+        return "hide_cot_recorded"
+    if not io_redacted:
+        return "refuse_unredacted_io"
+    return "show_named_step"
+
+
+def step_may_show(step_kind: Any, cot_mode: Any,
+                  io_redacted: Any, recorded: Any) -> bool:
+    return judged_step_visibility(
+        step_kind, cot_mode, io_redacted,
+        recorded) == "show_named_step"
