@@ -65,8 +65,17 @@ def _is_reserved_authorize_key(text: str) -> bool:
     # pkce-check-c: separator spellings (code-challenge,
     # code challenge, code.challenge) are the reserved param
     # in shadow form; squashed comparison refuses them all.
+    # oauth-check-i: leet (st@te / code_ch@llenge) and
+    # entity/QP encoded spellings are the same reserved
+    # param; decoding delegates to the catalog authority,
+    # leet folding to the threat authority.
+    from src.common.catalog_value import decoded_squashed_key
+    from src.common.threat_value import _LEET_MAP
+    squashed = decoded_squashed_key(text)
+    leet = decoded_squashed_key(text.translate(_LEET_MAP))
     return text.lower() in RESERVED_AUTHORIZE_PARAMS \
-        or _squashed(text) in _SQUASHED_RESERVED
+        or squashed in _SQUASHED_RESERVED \
+        or leet in _SQUASHED_RESERVED
 
 
 def authorize_url_has_reserved_query(value: Any) -> bool:
@@ -80,14 +89,24 @@ def authorize_url_has_reserved_query(value: Any) -> bool:
     """
     if type(value) is not str or len(value) > MAX_ENDPOINT:
         return True
-    query = value.partition("?")[2].partition("#")[0]
+    # oauth-check-i: an entity key (st&#97;te) contains the
+    # fragment marker; only a bare # starts the fragment.
+    query = re.split(r"(?<!&)#", value.partition("?")[2],
+                     maxsplit=1)[0]
     if not query:
         return False
     from urllib.parse import unquote_plus
     # pkce-check-d: no pair cap -- a reserved pair after 128
     # filler pairs escaped judgement and duplicated the real
     # code_challenge; the URL length cap bounds the scan.
-    for pair in re.split(r"[&;]", query):
+    # oauth-check-i: an entity key (st&#97;te) contains the
+    # pair separator; rejoin entity fragments before judging.
+    protected = re.sub(
+        r"&#(\d+);",
+        lambda m: "\x01#" + m.group(1) + "\x02", query)
+    pairs = [pair.replace("\x01", "&").replace("\x02", ";")
+             for pair in re.split(r"[&;]", protected)]
+    for pair in pairs:
         key = unquote_plus(pair.partition("=")[0])
         if key and _is_reserved_authorize_key(key):
             return True
@@ -115,19 +134,22 @@ def discovery_doc_or_none(value: Any) -> Optional[dict]:
     """
     if type(value) is not dict or len(value) > 512:
         return None
+    # oauth-check-i: entity/QP shadow keys (iss&#117;er /
+    # issuer=78) hid beside the exact fields; judgement
+    # delegates to the catalog shadow-key authority.
+    from src.common.catalog_value import (
+        decoded_squashed_key, shadow_known_key)
     out: dict = {}
     seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 256:
             return None
-        if key not in _DISCOVERY_FIELDS and (
-                shadow_fold_text(key) in _DISCOVERY_FIELDS
-                or _squashed(key) in _SQUASHED_DISCOVERY_FIELDS):
+        if shadow_known_key(key, _DISCOVERY_FIELDS):
             return None
         # oauth-check-f: an unknown field in exact+shadow
         # duplicate spelling is a second identity beside the
         # true one; canonical duplicates refuse the document.
-        folded = shadow_fold_text(key)
+        folded = decoded_squashed_key(key) or shadow_fold_text(key)
         if folded in seen:
             return None
         seen.add(folded)
@@ -146,7 +168,16 @@ def _secret_shaped(text: str) -> bool:
     # the one legitimate secret here.
     # oauth-check-d: a secret split by spaces/marks is the same
     # secret; adjacent-token windows rejoin before judging.
-    if contains_secret(text):
+    # oauth-check-i: leet/wrapped/variant-colon secret labels
+    # (p@ssword <value> / token∶ <value>) and QP secrets
+    # (=73k-...) rode extra params and error messages; label
+    # judgement delegates to the session authority.
+    from src.common.session_value import secret_shaped_text
+    if secret_shaped_text(text) or contains_secret(text):
+        return True
+    if any(secret_shaped_text(token)
+           for token in re.split(r"(?==)|[?&#\s]+", text)
+           if token.startswith("=")):
         return True
     # oauth-check-h: a secret split by any punctuation
     # (s,k- / ghp,) or percent/entity encoded (%73k- /
@@ -160,6 +191,13 @@ def _secret_shaped(text: str) -> bool:
     decoded = text
     for _ in range(3):
         nxt = _html.unescape(_unquote(decoded))
+        # oauth-check-i: a QP secret riding a query value
+        # (?x==73k-...) decodes to the same secret.
+        if "=" in nxt:
+            import quopri as _quopri
+            nxt = _quopri.decodestring(
+                nxt.encode("utf-8", "ignore")).decode(
+                    "utf-8", "ignore")
         if nxt == decoded:
             break
         decoded = nxt
@@ -238,10 +276,25 @@ def _identity_or_none(text: str) -> Optional[str]:
     # punctuation (.alice/-alice/(alice)/a..b) rode beside the
     # bare identity; shape judgement delegates to the catalog
     # label authority, edge/double-dot judged here.
-    from src.common.catalog_value import _label_shape_refused
+    from src.common.catalog_value import (
+        _encoded_variant_refused, _label_shape_refused)
     if _label_shape_refused(canonical) \
             or re.search(r"%[0-9A-Fa-f]{2}", canonical) \
             or not canonical[0].isalnum() or ".." in canonical:
+        return None
+    # oauth-check-i: variant slash/colon/dot/hyphen, QP and
+    # injection separators (alice⁄bob / agent∶alice /
+    # alice;bob / alice=20bob), namespace synonyms
+    # (subject:/login:/chief:) and filler glyphs rode beside
+    # the bare identity; judgement delegates to the catalog
+    # encoded-variant and principal namespace authorities.
+    # URN/URL client ids and oauth: secret names keep.
+    from src.common.principal_names import (
+        _INVISIBLE_FILLERS, reserved_principal_identity)
+    if _encoded_variant_refused(canonical) \
+            or reserved_principal_identity(canonical) \
+            or any(ch in canonical for ch in ";|,?#") \
+            or any(ch in _INVISIBLE_FILLERS for ch in canonical):
         return None
     return canonical
 
@@ -259,19 +312,22 @@ def known_fields_or_none(value: Any, known: Any) -> Optional[dict]:
     if type(value) is not dict or len(value) > 512:
         return None
     known_set = frozenset(known)
-    squashed_known = frozenset(_squashed(name) for name in known_set)
+    # oauth-check-i: entity/QP shadow keys (access&#95;token /
+    # access=5ftoken) and encoded duplicates (foo / f=6fo)
+    # rode beside the exact fields; judgement delegates to
+    # the catalog shadow-key authority.
+    from src.common.catalog_value import (
+        decoded_squashed_key, shadow_known_key)
     out: dict = {}
     seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 256:
             return None
-        if key not in known_set and (
-                shadow_fold_text(key) in known_set
-                or _squashed(key) in squashed_known):
+        if shadow_known_key(key, known_set):
             return None
         # oauth-check-f: unknown exact+shadow duplicates are a
         # second identity; canonical duplicates refuse whole.
-        folded = shadow_fold_text(key)
+        folded = decoded_squashed_key(key) or shadow_fold_text(key)
         if folded in seen:
             return None
         seen.add(folded)
@@ -342,6 +398,11 @@ def opaque_or_none(value: Any, high: int) -> Optional[str]:
     if not value or len(value) > high:
         return None
     if any(ch.isspace() for ch in value) or _has_control(value):
+        return None
+    # oauth-check-i: a filler-only state/code is invisible
+    # CSRF garbage beside a real flow value.
+    from src.common.principal_names import _INVISIBLE_FILLERS
+    if any(ch in _INVISIBLE_FILLERS for ch in value):
         return None
     return value
 
@@ -448,8 +509,18 @@ def token_payload_judged(payload: Any) -> Optional[dict]:
             and not _secret_shaped(scope_raw):
         judged_scopes = []
         for part in scope_raw.split():
+            # oauth-check-i: injection/encoded scope spellings
+            # (read;write / re&#97;d) rode the judged scope
+            # string; scope shape is the scopes_judged shape,
+            # garbage reads no scope, never a second spelling.
+            if not _SCOPE_RE.match(part):
+                judged_scopes = []
+                break
             canonical = _canonical_identity(part)
-            if canonical is not None and canonical not in judged_scopes:
+            if canonical is None:
+                judged_scopes = []
+                break
+            if canonical not in judged_scopes:
                 judged_scopes.append(canonical)
         scope = " ".join(judged_scopes) or None
     refresh_raw = payload.get("refresh_token")
@@ -484,6 +555,14 @@ def declared_list_or_none(value: Any) -> Optional[list]:
         judged = oauth_label_or_none(item, MAX_SCOPE,
                                      allow_reserved=True)
         if judged is not None:
+            # oauth-check-i: encoded vocabulary (c&#111;de /
+            # S&#50;56) read as a phantom declaration beside
+            # code/S256; encoded-variant judgement delegates
+            # to the catalog authority.
+            from src.common.catalog_value import (
+                _encoded_variant_refused)
+            if _encoded_variant_refused(judged):
+                return None
             judged = _canonical_identity(judged)
         if judged is None:
             return None
@@ -578,8 +657,14 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
     # double-encoded) address a different path than spelled;
     # refuse, never rewrite (catalog-check-h base_url parity).
     path = text.partition("?")[0].partition("#")[0]
-    path = path.split("://", 1)[-1]
-    path = path[path.find("/"):] if "/" in path else ""
+    authority = path.split("://", 1)[-1]
+    host = authority.split("/", 1)[0].rsplit("@", 1)[-1]
+    # oauth-check-i: a variant-dot/hyphen host
+    # (vault。example.com) is a second endpoint identity
+    # beside the spelled host; refuse, never rewrite.
+    if any(ch in host for ch in "。｡‐‑‒–—−"):
+        return None
+    path = authority[authority.find("/"):] if "/" in authority else ""
     for segment in path.split("/"):
         judged = segment
         for _ in range(3):
@@ -591,6 +676,18 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
                 or "/" in judged and "/" not in segment \
                 and any(part in (".", "..")
                         for part in judged.split("/")):
+            return None
+        # oauth-check-i: variant traversal segments
+        # (。。 / ..; / ..⁄ / %2e%2e%5c) address a different
+        # path than spelled under downstream parsers.
+        folded = judged.translate({
+            ord("。"): ".", ord("｡"): ".",
+            ord("⁄"): "/", ord("∕"): "/",
+            ord("⧸"): "/", ord("╱"): "/",
+            ord("\\"): "/"})
+        if any(part.split(";", 1)[0] in (".", "..")
+               for part in folded.split("/")) \
+                and segment not in (".", ".."):
             return None
     return text
 
