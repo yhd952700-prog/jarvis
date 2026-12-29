@@ -1964,15 +1964,31 @@ async def lifespan(app: FastAPI):
     install_nonblocking_worker_start()
     # 探针线程池同样在启动时就建好全部线程，避免"第一个 /v1/health 请求"
     # 在事件循环里现场 Thread.start（与上面同一个卡点）。
-    try:
-        from .health import warm_probe_pool
+    # health-next4(2026-12-29真测): lifespan入口段0.92-1.28s含探针池
+    # 预热(循环线程上4次Thread.start)+默认池barrier gather在yield前
+    # await; 预热fail-open非门禁, lazy开时探针池进后台线程、默认池改
+    # 任务不await, health先活(D-1补丁本身保持同步, 上面已装)。默认关
+    # 同步/await不变。
+    def _warm_probe_pool() -> None:
+        try:
+            from .health import warm_probe_pool
 
-        warm_probe_pool()
-    except Exception:  # pragma: no cover - 预热失败不影响服务
-        logger.warning("探针线程池预热调用失败（忽略）", exc_info=True)
-    # 默认线程池同理：asyncio.to_thread（知识库文档解析）的线程若在满载时
-    # 现场创建，会走同一个卡点。启动时建满，运行期就不再新建。
-    await warm_default_executor()
+            warm_probe_pool()
+        except Exception:  # pragma: no cover - 预热失败不影响服务
+            logger.warning("探针线程池预热调用失败（忽略）", exc_info=True)
+
+    if _lazy_routes_enabled():
+        threading.Thread(
+            target=_warm_probe_pool,
+            name="jarvis-lazy-pool-warm", daemon=True).start()
+        # 默认线程池同理：asyncio.to_thread（知识库文档解析）的线程若在
+        # 满载时现场创建，会走同一个卡点。启动时建满，运行期就不再新建；
+        # lazy下改任务后台建满，不在yield前await barrier。
+        asyncio.get_running_loop().create_task(warm_default_executor())
+        _startup_mark("线程池预热延后后台（lazy）")
+    else:
+        _warm_probe_pool()
+        await warm_default_executor()
     _startup_mark("lifespan 启动开始")
     # 每次启动都是一份新的降级清单：上一次进程的失败不能污染 /v1/startup。
     try:
