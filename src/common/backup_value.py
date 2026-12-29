@@ -1065,3 +1065,51 @@ def judged_rewrite_tree(
             total += judged
         return total
     return 0 if tree is False else None
+
+
+CLOUD_SYNC_MODES = frozenset({"copy", "sync", "bisync", "move"})
+
+
+def judged_cloud_file_sync(
+        *, space_id, mode, source_registered, dest_registered,
+        dry_run_done, deletes_files, delete_approved,
+        checksum_verified, encrypted_before_upload,
+        credentials_owner_approved):
+    """Rclone patrol audit: cloud file sync admission.
+
+    Sync is not backup: sync makes destination identical
+    (deletes there), bisync deletes both ways, move deletes
+    source. Destructive modes need dry run first; any
+    deletion needs owner approval. Registered remotes only,
+    checksum verified, encrypted before upload, credentials
+    owner-approved. Garbage None, never runs.
+    """
+    if type(space_id) is not str or type(mode) is not str:
+        return None
+    for flag in (source_registered, dest_registered,
+                 dry_run_done, deletes_files, delete_approved,
+                 checksum_verified, encrypted_before_upload,
+                 credentials_owner_approved):
+        if type(flag) is not bool:
+            return None
+    if space_id.strip() in ("", "*"):
+        return "refuse_unnamed_space"
+    if mode not in CLOUD_SYNC_MODES:
+        return "refuse_unknown_mode"
+    if not source_registered or not dest_registered:
+        return "refuse_unregistered_remote"
+    if mode in ("sync", "bisync", "move") and not dry_run_done:
+        return "refuse_no_dry_run"
+    if (deletes_files or mode == "move") and not delete_approved:
+        return "refuse_delete_unapproved"
+    if not checksum_verified:
+        return "refuse_no_checksum"
+    if not encrypted_before_upload:
+        return "refuse_unencrypted_upload"
+    if not credentials_owner_approved:
+        return "refuse_credentials_unapproved"
+    return "run"
+
+
+def cloud_file_sync_may_run(**kwargs) -> bool:
+    return judged_cloud_file_sync(**kwargs) == "run"
