@@ -367,10 +367,15 @@ class ReduceTransform(BaseTransform):
             raise ValueError("ReduceTransform aggregations are not supported")
         self.group_by = group_by if callable(group_by) else (
             transform_field_or_none(group_by) if group_by else None)
-        if any(out == "count" or out == self.group_by
+        group_field = self.group_by if isinstance(
+            self.group_by, str) else (
+                "group_key" if callable(self.group_by) else None)
+        if any(out == "count" or out == group_field
                for out in judged_aggs):
             # Aggregation output overwrote the real count / group
-            # field in the result record (stage-check).
+            # field in the result record (stage-check); a
+            # callable group_by writes group_key, which the
+            # old check never compared (transform-check-d).
             raise ValueError(
                 "ReduceTransform aggregation overwrites count/group")
         self.aggregations = judged_aggs
@@ -410,8 +415,11 @@ class ReduceTransform(BaseTransform):
         group_ok = self.group_by is None \
             or transform_callable_or_none(self.group_by) is not None \
             or transform_field_or_none(self.group_by) is not None
+        group_field = self.group_by if isinstance(
+            self.group_by, str) else (
+                "group_key" if callable(self.group_by) else None)
         if judged_aggs is None or not group_ok or any(
-                out == "count" or out == self.group_by
+                out == "count" or out == group_field
                 for out in judged_aggs):
             raise PipelineError(
                 "ReduceTransform configuration is not supported",
@@ -657,7 +665,12 @@ class RenameTransform(BaseTransform):
     ) -> None:
         super().__init__(name=name or "RenameTransform", description=description)
         judged_mapping = transform_mapping_or_none(mapping)
-        if judged_mapping is None:
+        if judged_mapping is None or (
+                transform_flag(keep_original) and any(
+                    dst in judged_mapping and dst != src
+                    for src, dst in judged_mapping.items())):
+            # keep_original chain/swap overwrote the originals
+            # it promised to keep (transform-check-d).
             raise ValueError("RenameTransform mapping is not supported")
         self.mapping = judged_mapping
         self.keep_original = transform_flag(keep_original)
@@ -665,11 +678,13 @@ class RenameTransform(BaseTransform):
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Rename fields in each record."""
         mapping = transform_mapping_or_none(self.mapping)
-        if mapping is None:
+        keep_original = transform_flag(self.keep_original)
+        if mapping is None or (keep_original and any(
+                dst in mapping and dst != src
+                for src, dst in mapping.items())):
             raise PipelineError(
                 "RenameTransform mapping is not supported",
                 stage_name=self.name)
-        keep_original = transform_flag(self.keep_original)
         result: Records = []
         for record in records:
             if not isinstance(record, dict):
@@ -736,12 +751,27 @@ class TypeCastTransform(BaseTransform):
                 raise ValueError("value is not a boolean")
             return judged_bool
         if target_str == "int":
-            if isinstance(value, bool):
-                raise ValueError("value is not an integer")
-            number = transform_number_or_none(value)
-            if number is None or number != int(number):
-                raise ValueError("value is not an integer")
-            return int(number)
+            if type(value) is int:
+                return value
+            if type(value) is float:
+                number = transform_number_or_none(value)
+                if number is None or number != int(number) \
+                        or abs(number) > 2 ** 53:
+                    raise ValueError("value is not an integer")
+                return int(number)
+            if type(value) is str and len(value) <= 64:
+                # Exponent/underscore text fabricated an
+                # imprecise integer (1e30, transform-check-d);
+                # only canonical integer text casts, exactly.
+                import unicodedata
+                text = unicodedata.normalize(
+                    "NFKC", value).strip(" \t")
+                digits = text[1:] if text[:1] in ("+", "-") \
+                    else text
+                if digits and digits.isascii() \
+                        and digits.isdigit():
+                    return int(text)
+            raise ValueError("value is not an integer")
         if target_str == "float":
             number = transform_number_or_none(value)
             if number is None:
@@ -892,14 +922,18 @@ class SplitTransform(BaseTransform):
         judged_source = transform_field_or_none(source_field)
         judged_targets = transform_field_names_or_none(target_fields)
         if judged_source is None or not judged_targets \
-                or judged_source in judged_targets:
+                or judged_source in judged_targets \
+                or type(target_fields) in (list, tuple) \
+                and len(judged_targets) != len(target_fields):
             # A target equal to the source was written then
-            # deleted with the source field (stage-check).
+            # deleted with the source field (stage-check);
+            # duplicate targets silently shrank the field list
+            # (transform-check-d).
             raise ValueError("SplitTransform fields are not supported")
-        if not isinstance(delimiter, str) or not delimiter \
+        if type(delimiter) is not str or not delimiter \
                 or len(delimiter) > 32:
             raise ValueError("SplitTransform delimiter is not supported")
-        if isinstance(maxsplit, bool) or not isinstance(maxsplit, int) \
+        if type(maxsplit) is not int \
                 or not -1 <= maxsplit <= 10000:
             raise ValueError("SplitTransform maxsplit is not supported")
         self.source_field = judged_source
@@ -913,16 +947,17 @@ class SplitTransform(BaseTransform):
         judged_source = transform_field_or_none(self.source_field)
         judged_targets = transform_field_names_or_none(self.target_fields)
         if judged_source is None or not judged_targets \
-                or judged_source in judged_targets:
+                or judged_source in judged_targets \
+                or type(self.target_fields) in (list, tuple) \
+                and len(judged_targets) != len(self.target_fields):
             raise PipelineError(
                 "SplitTransform fields are not supported",
                 stage_name=self.name)
         self.source_field = judged_source
         self.target_fields = judged_targets
-        if not isinstance(self.delimiter, str) or not self.delimiter \
+        if type(self.delimiter) is not str or not self.delimiter \
                 or len(self.delimiter) > 32 \
-                or isinstance(self.maxsplit, bool) \
-                or not isinstance(self.maxsplit, int) \
+                or type(self.maxsplit) is not int \
                 or not -1 <= self.maxsplit <= 10000:
             raise PipelineError(
                 "SplitTransform delimiter/maxsplit is not supported",
@@ -938,8 +973,26 @@ class SplitTransform(BaseTransform):
 
             if source_value is None:
                 parts = []
-            elif isinstance(source_value, str):
-                parts = source_value.split(self.delimiter, self.maxsplit)
+            elif type(source_value) is str:
+                # Bounded split: materializing every part of a
+                # huge source for two targets wasted memory
+                # (transform-check-d). Segment boundaries for
+                # the wanted targets are exact.
+                parts = []
+                start = 0
+                splits = 0
+                while len(parts) < len(self.target_fields):
+                    if 0 <= self.maxsplit <= splits:
+                        break
+                    idx = source_value.find(
+                        self.delimiter, start)
+                    if idx < 0:
+                        break
+                    parts.append(source_value[start:idx])
+                    start = idx + len(self.delimiter)
+                    splits += 1
+                if len(parts) < len(self.target_fields):
+                    parts.append(source_value[start:])
             else:
                 text = transform_scalar_text_or_none(source_value)
                 parts = [text] if text is not None else []
@@ -1069,6 +1122,14 @@ class JoinTransform(BaseTransform):
 
         result: Records = []
         matched_right_keys: set = set()
+        # Outer-fill field unions were recomputed per unmatched
+        # record (quadratic, transform-check-d).
+        right_fields = set().union(
+            *(r.keys() for r in right
+              if isinstance(r, dict))) if right else set()
+        left_fields = set().union(
+            *(r.keys() for r in left
+              if isinstance(r, dict))) if left else set()
 
         for left_rec in left:
             if not isinstance(left_rec, dict):
@@ -1085,15 +1146,26 @@ class JoinTransform(BaseTransform):
                 matched_right_keys.add(key)
                 for right_rec in matches:
                     merged = {}
-                    # Prefix left fields
+                    # Prefix left fields; a prefixed name
+                    # colliding with an existing field silently
+                    # overwrote it (transform-check-d).
                     for k, v in left_rec.items():
-                        merged[f"{self.left_label}_{k}" if k in right_rec else k] = v
+                        merged_key = f"{self.left_label}_{k}" \
+                            if k in right_rec else k
+                        if merged_key in merged:
+                            raise PipelineError(
+                                "JoinTransform field collision",
+                                stage_name=self.name)
+                        merged[merged_key] = v
                     # Add right fields
                     for k, v in right_rec.items():
-                        if k in left_rec:
-                            merged[f"{self.right_label}_{k}"] = v
-                        else:
-                            merged[k] = v
+                        merged_key = f"{self.right_label}_{k}" \
+                            if k in left_rec else k
+                        if merged_key in merged:
+                            raise PipelineError(
+                                "JoinTransform field collision",
+                                stage_name=self.name)
+                        merged[merged_key] = v
                     if len(result) >= TRANSFORM_JOIN_CAP:
                         # Same-key join exploded unbounded
                         # (stage-check).
@@ -1104,7 +1176,7 @@ class JoinTransform(BaseTransform):
             elif self.join_type in ("left", "outer"):
                 # Left join: include left record with null right fields
                 merged = dict(left_rec)
-                for k in set().union(*(r.keys() for r in right)) if right else []:
+                for k in right_fields:
                     if k not in merged:
                         merged[k] = None
                 if len(result) >= TRANSFORM_JOIN_CAP:
@@ -1123,7 +1195,7 @@ class JoinTransform(BaseTransform):
                 key = transform_key_or_none(r.get(self.right_key))
                 if key is not None and key not in matched_right_keys:
                     merged = dict(r)
-                    for k in set().union(*(rec.keys() for rec in left)) if left else []:
+                    for k in left_fields:
                         if k not in merged:
                             merged[k] = None
                     if len(result) >= TRANSFORM_JOIN_CAP:

@@ -1,5 +1,13 @@
 """Transform shape judgement sole authority (transform-check 2026-12-27).
 
+Transform-check-d (2026-12-28) residual shapes: computed
+containers rode nested secret/inf/evil/cycle values (only the
+outer length was judged), deep tuple keys crashed sort/join
+with RecursionError, and normalize fields x+x_norm overwrote
+the input field with the _norm output. Computed values are
+deep-judged under a node budget, keys are depth/node bounded,
+and normalize output collisions reject here.
+
 Transform-check-c (2026-12-28) residual shapes: True/1/1.0
 merged into one typed key (group/dedup/join), edge/encoded
 field spellings posed beside the bare field, shadow-blank
@@ -180,7 +188,9 @@ def transform_number_or_none(value: Any) -> Optional[float]:
     elif type(value) is str and len(value) <= 64 \
             and not _shadow_blank(value):
         text = unicodedata.normalize("NFKC", value).strip(" \t")
-        if any(ch.isspace() for ch in text):
+        if any(ch.isspace() for ch in text) or "_" in text:
+            # float() accepts 1_0; underscore grouping is not a
+            # canonical numeric spelling (transform-check-d).
             return None
         try:
             number = float(text)
@@ -243,14 +253,29 @@ def transform_key_or_none(value: Any) -> Optional[Tuple[Any, ...]]:
     if type(value) is float and math.isfinite(value):
         return ("float", value + 0.0 if value == 0 else value)
     if type(value) is tuple:
-        parts = []
-        for item in value:
-            judged = transform_key_or_none(item)
-            if judged is None:
-                return None
-            parts.append(judged)
-        return ("tuple", tuple(parts))
+        return _tuple_key_or_none(value, 0, [10000])
     return None
+
+
+def _tuple_key_or_none(
+    value: Tuple[Any, ...], depth: int, budget: List[int],
+) -> Optional[Tuple[Any, ...]]:
+    # Unbounded tuple nesting crashed sort/join with
+    # RecursionError and a huge flat tuple rode whole
+    # (transform-check-d); depth/node bounded, never crash.
+    if depth > 32 or len(value) > budget[0]:
+        return None
+    budget[0] -= len(value)
+    parts = []
+    for item in value:
+        if type(item) is tuple:
+            judged = _tuple_key_or_none(item, depth + 1, budget)
+        else:
+            judged = transform_key_or_none(item)
+        if judged is None:
+            return None
+        parts.append(judged)
+    return ("tuple", tuple(parts))
 
 
 def transform_mapping_or_none(value: Any) -> Optional[Dict[str, str]]:
@@ -315,8 +340,19 @@ def transform_computed_ok(value: Any) -> bool:
     text and inf straight into records while aggregation
     results were judged (transform-check-c). Exact containers
     cross (a computed list field is legitimate); exact scalars
-    must be finite/judged text.
+    must be finite/judged text. Containers are deep-judged:
+    nested secret/inf/evil/cycle shapes rode under a judged
+    outer length (transform-check-d).
     """
+    return _computed_ok(value, 0, [100000], set())
+
+
+def _computed_ok(
+    value: Any, depth: int, budget: List[int], path: set,
+) -> bool:
+    if budget[0] <= 0 or depth > 32:
+        return False
+    budget[0] -= 1
     if value is None or type(value) is bool:
         return True
     if type(value) in (int, float):
@@ -324,7 +360,30 @@ def transform_computed_ok(value: Any) -> bool:
     if type(value) is str:
         return bool(failure_text_or_empty(value, 8192)) or not value
     if type(value) in (list, tuple, dict):
-        return len(value) <= _MAX_RECORDS
+        if id(value) in path or len(value) > budget[0]:
+            return False
+        path.add(id(value))
+        try:
+            if type(value) is dict:
+                for key, item in value.items():
+                    if type(key) is str:
+                        if key and not failure_text_or_empty(
+                                key, 8192):
+                            return False
+                    elif type(key) is int:
+                        if abs(key) >= 10 ** 18:
+                            return False
+                    elif key is not None and type(key) is not bool:
+                        return False
+                    if not _computed_ok(
+                            item, depth + 1, budget, path):
+                        return False
+                return True
+            return all(
+                _computed_ok(item, depth + 1, budget, path)
+                for item in value)
+        finally:
+            path.discard(id(value))
     return False
 
 
@@ -380,9 +439,15 @@ def transform_normalize_fields_or_none(
                     or judged_field in judged_fields:
                 return None
             judged_fields[judged_field] = judged_range
+        if any(f"{name}_norm" in judged_fields
+               for name in judged_fields):
+            # x + x_norm: the _norm output overwrote the
+            # x_norm input field (transform-check-d).
+            return None
         return judged_fields, None
     judged_names = transform_field_names_or_none(fields)
-    if not judged_names:
+    if not judged_names or any(
+            f"{name}_norm" in judged_names for name in judged_names):
         return None
     if min_max is None:
         return judged_names, None
@@ -396,6 +461,9 @@ def transform_normalize_fields_or_none(
                 or judged_field in judged_min_max:
             return None
         judged_min_max[judged_field] = judged_range
+    if any(name not in judged_names for name in judged_min_max):
+        # Ranges for unlisted fields were silently ignored.
+        return None
     return judged_names, judged_min_max
 
 
