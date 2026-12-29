@@ -114,7 +114,15 @@ def main() -> int:
             inputs={"path": "../../" + escape_name, "content": "should not land"},
             correlation_id="p4-containment",
             scope="L1",
-            timeout_seconds=15,
+            # ci47: 15s was below the audited execution path's
+            # CI latency (escape execution.execute measured
+            # 27.4s in CI 52541756497: policy/audit kernel
+            # actions ~1.5-3.5s each), so the explicit
+            # WorkspaceViolation refusal was masked by a
+            # timeout error and P4_CONTAINMENT_EXPLICIT
+            # failed.  Product Action default is 300s; the
+            # assertions below are unchanged.
+            timeout_seconds=120,
         )
     )
     escape_reason = escape.error or ""

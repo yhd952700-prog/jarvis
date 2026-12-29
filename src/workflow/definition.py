@@ -162,6 +162,28 @@ def normalise_definition(
             "流程定义校验核心不可用",
             status_code=503,
         ) from None
+    # ci47: extra/secret keys in the core outcome are cleaned,
+    # not a 503 -- workflow-check-i made the payload judgement
+    # reject sensitive keys outright, which turned the
+    # definition-check contract (whitelist drops api_key /
+    # space_id, variables cleaning drops secret keys, identity
+    # overwritten below) into workflow_definition_unavailable.
+    # Strip only non-whitelist top keys and clean variables;
+    # every whitelisted field shape still goes to the core
+    # judgement untouched (enabled="false" / container name
+    # still fail closed).
+    if type(outcome) is dict and \
+            type(outcome.get("definition")) is dict:
+        from src.common.definition_value import _DEFINITION_KEYS
+        raw_definition = outcome["definition"]
+        stripped = {key: value for key, value
+                    in raw_definition.items()
+                    if key in _DEFINITION_KEYS}
+        if type(stripped.get("variables")) is dict:
+            stripped["variables"] = clean_definition_outcome(
+                {"variables": stripped["variables"]},
+                owner, creator)["variables"]
+        outcome = {"definition": stripped}
     definition = workflow_core_definition_or_none(outcome)
     if definition is None:
         raise DefinitionError(

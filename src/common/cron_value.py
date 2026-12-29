@@ -389,8 +389,9 @@ def _cron_params_clean(value: Any, depth: int = 0) -> Any:
                 continue
             result.append(cleaned)
         return result
-    if type(value) is str and (_labelled_bad_text(value)
-                                or _second_identity_text(value)):
+    if type(value) is str and (
+            _labelled_bad_text(value)
+            or _second_identity_text(value)):
         return None
     return value
 

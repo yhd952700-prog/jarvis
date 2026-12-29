@@ -124,11 +124,18 @@ def test_session_token_label_secret_refused():
     from src.common.session_value import secret_shaped_text
 
     for bad in ("session_token abcdefghij",
-                "session token abcdefghij",
+                # ci47: the spaced joined label requires a
+                # credential-shaped value; a plain prose word
+                # after it (``auth token expired``) is a status
+                # phrase, and judging it secret made the
+                # AUTH_TOKEN_* error definitions invalid.
+                "session token abcdefghij1234",
                 "auth_token abcdefghij",
-                "auth token abcdefghij"):
+                "auth token abcdefghij1234"):
         assert secret_shaped_text(bad), bad
         assert text_or_empty(bad) == "", bad
     for keep in ("password manager", "token count is 3",
-                 "bank account explained", "hello world"):
+                 "bank account explained", "hello world",
+                 "auth token expired", "auth token invalid",
+                 "session token expired", "auth token count"):
         assert not secret_shaped_text(keep), keep

@@ -98,11 +98,19 @@ def _deep_clean(node: Any, _depth: int = 0) -> Any:
 def _clean_mapping(value: Any) -> Dict[str, Any]:
     if not isinstance(value, dict):
         return {}
-    cleaned = judged_jsonable(value, redact=redact_text)
-    if type(cleaned) is not dict:
-        return {}
-    deep = _deep_clean(cleaned)
-    return deep if type(deep) is dict else {}
+    # ci47: deep-clean first.  log-check-d made judged_jsonable
+    # null labelled/space-token string values, so cleaning
+    # after it kept ``[None, "ok", None]`` where the definition
+    # contract drops the bad items/fields outright (the
+    # definition-check-c test was hidden behind the ci47
+    # collection cascade and never ran).  _bad_string_value is
+    # a superset of the log labelled/space-token judgement, so
+    # nothing the deep pass keeps is nulled by the log pass;
+    # evil subclasses pass through the exact-container deep
+    # pass untouched and are judged by judged_jsonable.
+    deep = _deep_clean(value)
+    cleaned = judged_jsonable(deep, redact=redact_text)
+    return cleaned if type(cleaned) is dict else {}
 
 
 _DEFINITION_KEYS = frozenset({
@@ -259,7 +267,10 @@ def definition_flag(value: Any) -> bool:
 
 
 def definition_details(value: Any) -> Dict[str, Any]:
-    deep = _deep_clean(judged_error_extra(value))
+    # Deep-clean first, same ci47 reason as _clean_mapping:
+    # judged_error_extra nulls bad list items instead of
+    # dropping them.
+    deep = judged_error_extra(_deep_clean(value))
     return deep if type(deep) is dict else {}
 
 

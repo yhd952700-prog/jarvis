@@ -206,13 +206,37 @@ def _synonym_or_pii(text: str) -> bool:
             # pure-CJK prose after a label word in a document
             # is content, not a credential (ci45, same rule
             # as compliance _synonym_spaced_secret).
+            # ci47: a spaced joined label (``auth token`` /
+            # ``session token`` / ``magic link``) followed by a
+            # plain prose word is a status phrase, not a
+            # credential -- ``auth token expired`` judged
+            # secret, and the separator-folded copy then made
+            # the AUTH_TOKEN_EXPIRED / AUTH_TOKEN_INVALID
+            # error-code definitions invalid at import,
+            # cascading collection across every shard.  The
+            # spaced form therefore requires a credential-
+            # shaped value (digit, long token, or internal
+            # mixed case: the compliance/profile digit-or-
+            # long gate), while the explicit underscore /
+            # hyphen label spelling keeps the len>=4 gate
+            # (``auth_token <v>`` still refuses any value).
+            value = tokens[value_at] if value_at < len(tokens) \
+                else ""
+            spaced_joined = value_at > i + 1 \
+                and "-" not in token and "_" not in token
+            credential_shaped = bool(value) and (
+                any(ch.isdigit() for ch in value)
+                or len(value) >= 12
+                or (any(ch.isupper() for ch in value[1:])
+                    and any(ch.islower() for ch in value)))
             if label and _is_plaintext_field(label) \
                     and ("-" in token or "_" in token
                          or value_at > i + 1) \
                     and value_at < len(tokens) \
-                    and len(tokens[value_at]) >= 4 \
+                    and len(value) >= 4 \
                     and any(ch.isascii() and ch.isalnum()
-                            for ch in tokens[value_at]):
+                            for ch in value) \
+                    and (not spaced_joined or credential_shaped):
                 return True
     # Labelled/bare PII needs a digit, @ or a label separator;
     # plain prose without them cannot match the authority.
