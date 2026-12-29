@@ -150,6 +150,12 @@ def register_document_commands(sub) -> None:
         "to-json", help="convert a folder of CSV (.csv) to JSON + manifest")
     p_ctojson.add_argument("--src", required=True, help="source folder")
     p_ctojson.add_argument("--out", required=True, help="output folder")
+    p_sqlite = sub.add_parser("sqlite", help="sqlite jobs (real export)")
+    p_sqlite_sub = p_sqlite.add_subparsers(dest="sqlite_command", required=True)
+    p_stocsv = p_sqlite_sub.add_parser(
+        "to-csv", help="export every table of a folder of SQLite DBs to CSV + manifest")
+    p_stocsv.add_argument("--src", required=True, help="source folder")
+    p_stocsv.add_argument("--out", required=True, help="output folder")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -504,6 +510,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.toml_job import convert_toml_folder
         try:
             manifest = convert_toml_folder(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "failed", "skipped", "output_dir")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "sqlite" and getattr(args, "sqlite_command", None) == "to-csv":
+        from src.documents.sqlite_job import export_sqlite_csv
+        try:
+            manifest = export_sqlite_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
