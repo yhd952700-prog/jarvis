@@ -16248,7 +16248,7 @@ window.jcAppsPop=function(anchorEl,mob){
    (typeof view!=="undefined"?view:""),onPick:function(k){
   jcCloseAppsPop();if(mob)phShow(k);else show(k)},onClose:jcCloseAppsPop});
  var r=anchorEl.getBoundingClientRect();
- var pw=appsPop.offsetWidth;appsPop.style.left=Math.max(8,Math.min(r.right-pw,innerWidth-pw-8))+"px";
+ var pw=appsPop.offsetWidth;appsPop.style.left=(mob?Math.max(8,Math.min(r.right-pw,innerWidth-pw-8)):12)+"px";
  var foot=anchorEl.closest(".side-foot,.ph-foot");var ft=foot?foot.getBoundingClientRect().top:r.top;appsPop.style.bottom=(innerHeight-ft+8)+"px";
 };
 JarvisClean.onClick(function(ev){
@@ -19223,7 +19223,7 @@ body.mobile.jc-mini #jcMiniExit{visibility:hidden;transition:opacity .18s var(--
 @media (prefers-reduced-motion:reduce){#jcMiniExit{transition:none}}
 </style>
 <style>/*beauty6-b324 jc-appsedge: desktop apps popover left edge x8 w224 right232 vs left column cards/menu popover x12 w223 right235, measured 1280x900/1440x768/1920x1080 both themes; root is jcAppsPop anchoring left=anchor.right-panelWidth (231-224=7 clamped to 8) with panel width 224px, so this one bottom-left popover alone sits 4px left and 3px short on the right; align desktop panel to the column edge x12 w223, mobile anchoring untouched, shape/names/positions unchanged, no new manager*/
-body:not(.mobile) #jcAppsPop{left:12px!important;width:223px}
+body:not(.mobile) #jcAppsPop{width:223px}
 @media (prefers-reduced-motion:reduce){body:not(.mobile) #jcAppsPop{transition:none}}
 </style>
 <style>/*beauty6-b325 jc-spacemenu: space menu items shrink to content inside the block role=menu wrapper, selected pill w160 and new-space row w221 inside a w260 menu (inner w242), right insets 91px/30px vs left inset 9px, measured desktop 1280/1440/1920 and mobile 390 both themes; make menu items fill the menu inner width so selected/hover surface and divider span evenly, menu size/position/shape/names unchanged, no new manager*/

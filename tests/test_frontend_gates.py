@@ -55,6 +55,10 @@ def test_visual_baseline_registered_and_scenes_dual():
     assert manifest["threshold"] == 0.001
     assert "ci51-frontend" in register
     assert "52620869453" in register
+    # ci52-frontend (CI 52630254839): baseline follows b318-b320
+    # approved shape from the CI artifact; threshold stays 0.001.
+    assert "ci52-frontend" in register
+    assert "52630254839" in register
 
 
 def test_old_scattered_diff_tool_deleted():

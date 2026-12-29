@@ -8,7 +8,7 @@ def test_b324_appspop_aligned_both_index():
         s = (ROOT / rel).read_text(encoding='utf-8')
         assert 'beauty6-b324' in s, rel
         assert 'jc-appsedge' in s, rel
-        assert 'body:not(.mobile) #jcAppsPop{left:12px!important;width:223px}' in s, rel
+        assert 'body:not(.mobile) #jcAppsPop{width:223px}' in s, rel
 
 def test_b324_no_new_manager_186_kept():
     chk = (ROOT / 'docs/MASTER-186-CHECKLIST-20261227.md').read_text(encoding='utf-8')
