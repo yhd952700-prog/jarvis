@@ -64,6 +64,11 @@ class ReActStep:
     metadata: Dict[str, Any] = field(default_factory=dict)
     timestamp: float = field(default_factory=time.time)
 
+    def __repr__(self) -> str:
+        from src.common.trace_value import judged_enum_value
+        return (f"ReActStep(step_id={self.step_id!r}, "
+                f"step_type={judged_enum_value(self.step_type, [t.value for t in ReActStepType])!r})")
+
     def to_dict(self) -> Dict[str, Any]:
         from src.common.trace_value import (
             judged_action_input, judged_enum_value, judged_epoch_or_none,
@@ -92,6 +97,11 @@ class ReActResult:
     actions_taken: int
     duration_ms: float
     success: bool
+
+    def __repr__(self) -> str:
+        return (f"ReActResult(stop_reason={self.stop_reason!r}, "
+                f"success={self.success is True!r}, "
+                f"total_steps={self.total_steps!r})")
 
     def to_dict(self) -> Dict[str, Any]:
         from src.common.trace_value import (
@@ -225,9 +235,13 @@ class ReActAgent:
         Returns:
             ReActResult with the full trace and final answer.
         """
+        from src.common.reasoning_value import (
+            judged_tools, reasoning_text_or_none, tool_name_or_none)
+        if context is not None and type(context) is not dict:
+            raise TypeError("context must be a dict")
         start_time = time.time()
         self._steps.clear()
-        tools = list(available_tools or [])
+        tools = judged_tools(available_tools)
         ctx = dict(context or {})
 
         action_count = 0
@@ -248,30 +262,66 @@ class ReActAgent:
                 )
             except Exception as e:
                 stop_reason = StopReason.ERROR
-                self._add_step(ReActStepType.THOUGHT, f"Error during thinking: {e}")
+                self._add_step(
+                    ReActStepType.THOUGHT,
+                    f"Error during thinking: {type(e).__name__}")
+                break
+
+            if type(decision) is not ReActDecision:
+                stop_reason = StopReason.ERROR
+                self._add_step(ReActStepType.THOUGHT,
+                               "Error during thinking: invalid decision")
                 break
 
             # Record the thought
             self._add_step(
                 ReActStepType.THOUGHT,
-                content=decision.thought,
+                content=reasoning_text_or_none(decision.thought) or "",
                 metadata={"step_num": step_num},
             )
 
             # Check if we have a final answer
-            if decision.is_final:
-                final_answer = decision.final_answer
+            if decision.is_final is True:
+                judged_answer = reasoning_text_or_none(
+                    decision.final_answer, required=True)
+                if judged_answer is None:
+                    stop_reason = StopReason.ERROR
+                    self._add_step(
+                        ReActStepType.THOUGHT,
+                        "Error: final answer missing or refused")
+                    break
+                final_answer = judged_answer
                 self._add_step(
                     ReActStepType.FINAL_ANSWER,
-                    content=decision.final_answer or "",
+                    content=judged_answer,
                 )
                 stop_reason = StopReason.GOAL_REACHED
                 success = True
                 break
 
             # --- Action phase ---
-            if not decision.action_name:
-                # Agent didn't pick an action — count as no progress
+            action_name = tool_name_or_none(decision.action_name)
+            if action_name is None or action_name not in tools:
+                # No action, or a tool outside available_tools:
+                # never execute, count as no progress.
+                if decision.action_name:
+                    self._add_step(
+                        ReActStepType.OBSERVATION,
+                        content="Error: tool not available",
+                        metadata={"success": False},
+                    )
+                no_progress_count += 1
+                if no_progress_count >= self.max_no_progress_steps:
+                    stop_reason = StopReason.NO_PROGRESS
+                    break
+                continue
+            if decision.action_input is not None and \
+                    type(decision.action_input) is not dict:
+                self._add_step(
+                    ReActStepType.OBSERVATION,
+                    content="Error: invalid action input",
+                    metadata={"success": False},
+                )
                 no_progress_count += 1
                 if no_progress_count >= self.max_no_progress_steps:
                     stop_reason = StopReason.NO_PROGRESS
@@ -279,7 +329,7 @@ class ReActAgent:
                 continue
 
             # Detect repeated actions (no progress)
-            action_key = f"{decision.action_name}:{_stable_hash(decision.action_input)}"
+            action_key = f"{action_name}:{_stable_hash(decision.action_input)}"
             if action_key == last_action_key:
                 no_progress_count += 1
             else:
@@ -293,8 +343,8 @@ class ReActAgent:
             # Record the action
             action_step = self._add_step(
                 ReActStepType.ACTION,
-                content=f"Executing {decision.action_name}",
-                action_name=decision.action_name,
+                content=f"Executing {action_name}",
+                action_name=action_name,
                 action_input=decision.action_input,
             )
             action_count += 1
@@ -302,26 +352,38 @@ class ReActAgent:
             # Execute the action
             try:
                 result = act_fn(
-                    tool_name=decision.action_name,
+                    tool_name=action_name,
                     tool_input=decision.action_input or {},
                 )
             except Exception as e:
-                result = ReactToolResult(output="", success=False, error=str(e))
+                result = ReactToolResult(
+                    output="", success=False,
+                    error=f"{type(e).__name__}")
 
             # --- Observation phase ---
-            observation_text = result.output if result.success else f"Error: {result.error}"
+            if type(result) is not ReactToolResult:
+                result = ReactToolResult(
+                    output="", success=False, error="invalid result")
+            result_success = result.success is True
+            judged_output = reasoning_text_or_none(result.output)
+            judged_error = reasoning_text_or_none(result.error)
+            if result_success and judged_output is None:
+                result_success = False
+                judged_error = "invalid output"
+            observation_text = judged_output if result_success \
+                else f"Error: {judged_error or 'tool failed'}"
             action_step.observation = observation_text
 
             self._add_step(
                 ReActStepType.OBSERVATION,
                 content=observation_text[:500],  # Truncate long observations
                 metadata={
-                    "action": decision.action_name,
-                    "success": result.success,
+                    "action": action_name,
+                    "success": result_success,
                 },
             )
 
-            if not result.success and result.fatal:
+            if not result_success and result.fatal is True:
                 stop_reason = StopReason.ERROR
                 break
 
@@ -406,7 +468,7 @@ class ReActAgent:
             step_type=step_type,
             content=content,
             action_name=action_name,
-            action_input=dict(action_input) if action_input else None,
+            action_input=_judged_input_copy(action_input),
             observation=observation,
             metadata=metadata or {},
         )
@@ -431,6 +493,10 @@ class ReActDecision:
     action_input: Optional[Dict[str, Any]] = None
     is_final: bool = False
     final_answer: Optional[str] = None
+
+    def __repr__(self) -> str:
+        return (f"ReActDecision(action_name={self.action_name!r}, "
+                f"is_final={self.is_final is True!r})")
 
     @classmethod
     def final(cls, thought: str, answer: str) -> "ReActDecision":
@@ -462,6 +528,10 @@ class ReactToolResult:
     fatal: bool = False
     metadata: Dict[str, Any] = field(default_factory=dict)
 
+    def __repr__(self) -> str:
+        return (f"ReactToolResult(success={self.success is True!r}, "
+                f"fatal={self.fatal is True!r})")
+
     @classmethod
     def ok(cls, output: str, **kwargs: Any) -> "ReactToolResult":
         """Create a successful result."""
@@ -473,13 +543,12 @@ class ReactToolResult:
         return cls(output="", success=False, error=error, fatal=fatal)
 
 
+def _judged_input_copy(action_input: Any) -> Optional[Dict[str, Any]]:
+    from src.common.trace_value import judged_action_input
+    return judged_action_input(action_input)
+
+
 def _stable_hash(obj: Any) -> str:
-    """Create a stable hash string for an object (for action comparison)."""
-    if obj is None:
-        return "none"
-    if isinstance(obj, dict):
-        items = sorted((str(k), _stable_hash(v)) for k, v in obj.items())
-        return "{" + ",".join(f"{k}:{v}" for k, v in items) + "}"
-    if isinstance(obj, (list, tuple)):
-        return "[" + ",".join(_stable_hash(x) for x in obj) + "]"
-    return str(obj)
+    """Bounded cycle-safe action identity (reasoning_value)."""
+    from src.common.reasoning_value import action_key
+    return action_key(obj)

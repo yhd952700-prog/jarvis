@@ -77,8 +77,9 @@ class DeductiveReasoningStep(_ChainStep):
     conclusion: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
+        from src.common.reasoning_value import reasoning_text_or_none
         d = super().to_dict()
-        d["conclusion"] = self.conclusion
+        d["conclusion"] = reasoning_text_or_none(self.conclusion)
         return d
 
 
@@ -117,26 +118,37 @@ class Reasoner:
         # Probe only: shape, equality ids and the
         # sorted premise order stay Python; the
         # closure verdict is the TS core's.
+        from src.common.reasoning_value import (
+            MAX_ITEMS, fact_key_or_none)
         local_rules: list[tuple[list[str], str]] = []
         try:
             if type(premises) not in (list, tuple):
                 raise TypeError(
                     "premises must be a list or tuple of str")
+            if len(premises) > MAX_ITEMS:
+                raise ValueError("premises exceeds cap")
             ids: dict[str, int] = {}
+            canonical: dict[int, str] = {}
 
             def assign(value: Any) -> int:
-                if type(value) is not str:
-                    raise TypeError(
-                        "premises, conditions and "
-                        "conclusions must be str")
-                if value not in ids:
-                    ids[value] = len(ids)
-                return ids[value]
+                # Shadow spellings are one fact; empty/filler/
+                # secret facts never fire (reasoning-check).
+                key = fact_key_or_none(value)
+                if key is None:
+                    raise ValueError(
+                        "premises, conditions and conclusions "
+                        "must be judged fact text")
+                if key not in ids:
+                    ids[key] = len(ids)
+                    canonical[ids[key]] = key
+                return ids[key]
 
             premise_ids = [assign(v) for v in premises]
             if type(rules) not in (list, tuple):
                 raise TypeError(
                     "rules must be a list or tuple")
+            if len(rules) > MAX_ITEMS:
+                raise ValueError("rules exceeds cap")
             rule_facts: list[dict[str, Any]] = []
             for rule in rules:
                 if type(rule) not in (list, tuple) \
@@ -149,12 +161,14 @@ class Reasoner:
                     raise TypeError(
                         "rule conditions must be a "
                         "list or tuple of str")
-                for cond in conds:
-                    assign(cond)
-                sorted_conds = sorted(conds)
+                if len(conds) > MAX_ITEMS:
+                    raise ValueError("conditions exceeds cap")
+                cond_ids = [assign(cond) for cond in conds]
+                sorted_conds = sorted(
+                    {canonical[i] for i in cond_ids})
                 conclusion_id = assign(conclusion)
                 local_rules.append(
-                    (sorted_conds, conclusion))
+                    (sorted_conds, canonical[conclusion_id]))
                 rule_facts.append({
                     "cond_ids": [ids[v]
                                  for v in sorted_conds],
@@ -203,8 +217,14 @@ class Reasoner:
         # confidence/justification) is the TS
         # core's; the generate call itself and
         # all text stay Python.
+        from src.common.reasoning_value import (
+            judged_context, reasoning_text_or_none)
+        judged_question = reasoning_text_or_none(
+            question, required=True)
+        if judged_question is None:
+            raise ValueError("question must be judged text")
         try:
-            ctx = list(context or [])
+            ctx = judged_context(context)
         except Exception as exc:
             verdict = _judge(
                 "reason", {"ctx_outcome": "error"})
@@ -220,16 +240,25 @@ class Reasoner:
             "provider_present": provider_present,
             "has_generate": has_generate,
         })
+        confidence = verdict["confidence"]
+        justification = verdict["justification"]
         if verdict.get("pick") == "generate":
-            conclusion = provider.generate(
-                f"Question: {question}\nContext: {ctx}",
+            raw = provider.generate(
+                f"Question: {judged_question}\nContext: {ctx}",
             )
+            conclusion = reasoning_text_or_none(raw, required=True)
+            if conclusion is None:
+                # Garbage provider output never rides as a
+                # confident conclusion.
+                conclusion = "<invalid-provider-output>"
+                confidence = 0.0
+                justification = "provider output refused"
         else:
             # 无真实 provider：诚实降级。
-            conclusion = f"<no-provider> {question}"
+            conclusion = f"<no-provider> {judged_question}"
         return _make_step(
             premises=ctx,
             conclusion=conclusion,
-            confidence=verdict["confidence"],
-            justification=verdict["justification"],
+            confidence=confidence,
+            justification=justification,
         )

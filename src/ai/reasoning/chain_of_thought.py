@@ -98,6 +98,11 @@ class ReasoningStep:
     metadata: Dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
 
+    def __repr__(self) -> str:
+        from src.common.trace_value import judged_enum_value
+        return (f"ReasoningStep(step_id={self.step_id!r}, "
+                f"step_type={judged_enum_value(self.step_type, [t.value for t in StepType])!r})")
+
     def to_dict(self) -> Dict[str, Any]:
         """Serialize the step to a dictionary (trace_value judged)."""
         from src.common.trace_value import (
@@ -127,6 +132,10 @@ class Contradiction:
     step_b_id: str
     description: str
     severity: float  # 0.0 - 1.0
+
+    def __repr__(self) -> str:
+        return (f"Contradiction(step_a_id={self.step_a_id!r}, "
+                f"step_b_id={self.step_b_id!r})")
 
     def to_dict(self) -> Dict[str, Any]:
         from src.common.trace_value import (
@@ -159,6 +168,10 @@ class ChainOfThoughtResult:
     contradictions: List[Contradiction]
     strategy: ReasoningStrategy
     duration_ms: float
+
+    def __repr__(self) -> str:
+        return (f"ChainOfThoughtResult(steps={len(self.steps) if type(self.steps) in (list, tuple) else 0!r}, "
+                f"contradictions={len(self.contradictions) if type(self.contradictions) in (list, tuple) else 0!r})")
 
     def to_dict(self) -> Dict[str, Any]:
         from src.common.trace_value import (
@@ -241,6 +254,14 @@ _NEGATION_PAIRS = [
     ("has", "does not have"),
 ]
 
+def _phrase_in(phrase: str, text: str) -> bool:
+    """Word-boundary phrase probe: ``all`` never matches
+    inside ``small``, ``no`` never inside ``know``."""
+    import re
+    return re.search(
+        r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text) is not None
+
+
 _QUANTIFIER_PAIRS = [
     ("all", "no"),
     ("every", "none"),
@@ -283,7 +304,11 @@ class ChainOfThought:
             min_confidence: Minimum confidence to consider a step valid.
         """
         self.strategy = strategy
-        self.min_confidence = min_confidence
+        if type(min_confidence) not in (int, float) or \
+                min_confidence != min_confidence or \
+                min_confidence in (float("inf"), float("-inf")):
+            raise ValueError("min_confidence must be finite")
+        self.min_confidence = max(0.0, min(1.0, float(min_confidence)))
         self._steps: List[ReasoningStep] = []
         self._step_index: Dict[str, ReasoningStep] = {}
         self._start_time: float = time.time()
@@ -469,12 +494,19 @@ class ChainOfThought:
         Returns:
             A ChainOfThoughtResult summarizing the full reasoning chain.
         """
-        # Probe only: correction equality per step
+        if any(s.step_type is StepType.FINAL_CONCLUSION
+               for s in self._steps):
+            raise ValueError("chain already finalized")
+        if premises is not None:
+            self._validate_premises(premises)
+            premises = list(dict.fromkeys(premises))
+        # Probe only: correction/final equality per step
         # when premises default; the filter pick
         # is the TS core's.
         if premises is None:
             is_correction = [
-                not (s.step_type != StepType.CORRECTION)  # noqa: SIM202
+                s.step_type in (StepType.CORRECTION,
+                                StepType.FINAL_CONCLUSION)
                 for s in self._steps
             ]
             verdict = _judge("finalize_premises", {
@@ -591,10 +623,10 @@ class ChainOfThought:
                 text_b = contents[j][1]
                 negation = []
                 for pos, neg in _NEGATION_PAIRS:
-                    pos_a = pos in text_a
-                    neg_b = neg in text_b
-                    neg_a = neg in text_a
-                    pos_b = pos in text_b
+                    pos_a = _phrase_in(pos, text_a)
+                    neg_b = _phrase_in(neg, text_b)
+                    neg_a = _phrase_in(neg, text_a)
+                    pos_b = _phrase_in(pos, text_b)
                     overlap_ab = None
                     if pos_a and neg_b:
                         words_a = set(
@@ -620,10 +652,10 @@ class ChainOfThought:
                 quantifier = []
                 for q1, q2 in _QUANTIFIER_PAIRS:
                     quantifier.append({
-                        "q1_a": q1 in text_a,
-                        "q2_b": q2 in text_b,
-                        "q2_a": q2 in text_a,
-                        "q1_b": q1 in text_b,
+                        "q1_a": _phrase_in(q1, text_a),
+                        "q2_b": _phrase_in(q2, text_b),
+                        "q2_a": _phrase_in(q2, text_a),
+                        "q1_b": _phrase_in(q1, text_b),
                     })
                 pairs.append({
                     "a": i,
@@ -841,6 +873,21 @@ class ChainOfThought:
             "metadata_probe": {
                 "outcome": "value", "truthy": metadata_truthy},
         })
+        from src.common.reasoning_value import (
+            MAX_ITEMS, reasoning_text_or_none)
+        from src.common.trace_value import judged_metadata
+        if len(self._steps) >= MAX_ITEMS:
+            raise ValueError("reasoning step cap reached")
+        judged_content = reasoning_text_or_none(
+            content, required=True)
+        if judged_content is None:
+            raise ValueError("step content must be judged text")
+        if float(verdict["confidence"]) < self.min_confidence:
+            raise ValueError("step confidence below min_confidence")
+        content = judged_content
+        justification = reasoning_text_or_none(justification) or ""
+        if metadata_truthy:
+            metadata = judged_metadata(metadata)
         step = ReasoningStep(
             step_id=step_id,
             step_type=step_type,
