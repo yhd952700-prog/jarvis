@@ -559,3 +559,52 @@ def commit_may_claim_durable(mode: Any, **kwargs: Any) -> bool:
 def commit_may_claim_searchable(mode: Any, **kwargs: Any) -> bool:
     return judged_index_commit(mode, **kwargs) in (
         "durable_searchable", "searchable_not_durable")
+
+# Lucene audit (20261229, Apache-2.0 design): analysis is a
+# contract between indexing and querying -- terms only match if
+# both sides tokenize the same way. Indexing Chinese text with a
+# CJK/smartcn analyzer and querying with standard (or the
+# reverse) silently returns nothing, and keyword-indexed exact
+# ids queried as analyzed text miss too. Jarvis had search
+# cleaning but no analyzer-pair authority. Matched pairs search;
+# only known intentional asymmetries (edge-ngram at index time
+# for prefix search, synonym expansion at query time) may run,
+# and only when declared verbatim for that exact pair. The
+# Space filter must stay pinned exactly; garbage reads None.
+_KNOWN_ASYMMETRIES = ("edge_ngram->standard", "standard->synonym")
+
+
+def _analyzer_name(value: Any) -> Optional[str]:
+    if not isinstance(value, str) or not value \
+            or len(value) > 32 or value != value.strip() \
+            or value != value.lower() \
+            or any(not (ch.islower() or ch.isdigit() or ch == "_")
+                   for ch in value):
+        return None
+    return value
+
+
+def judged_analyzer_pair(*, index_analyzer: Any,
+                         query_analyzer: Any,
+                         declared_asymmetry: Any = None,
+                         space_filter_pinned: Any) -> Optional[str]:
+    index_name = _analyzer_name(index_analyzer)
+    query_name = _analyzer_name(query_analyzer)
+    if index_name is None or query_name is None:
+        return None
+    if declared_asymmetry is not None \
+            and not isinstance(declared_asymmetry, str):
+        return None
+    if space_filter_pinned is not True:
+        return "refuse_no_space"
+    if index_name == query_name:
+        return "matched"
+    pair = f"{index_name}->{query_name}"
+    if declared_asymmetry == pair and pair in _KNOWN_ASYMMETRIES:
+        return "declared_asymmetry"
+    return "refuse_analyzer_mismatch"
+
+
+def analyzer_pair_may_search(**kwargs: Any) -> bool:
+    return judged_analyzer_pair(**kwargs) in (
+        "matched", "declared_asymmetry")
