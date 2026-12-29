@@ -56,6 +56,28 @@ def hostname_has_invisible(text: str) -> bool:
     return False
 
 
+def has_fake_a_label(host: str) -> bool:
+    """``xn--`` 标签不是真 A-label 的判定（host-check-i）。
+
+    ``xn--a`` / ``xn--abc`` / ``xn--invalid_punycode`` /
+    ``xn--n3h`` 过不了 UTS46 编码：出站面 ``to_ascii_hostname``
+    早已拒绝，Host 白名单/proxy 面只查 ASCII 标签形状照收，
+    同一拼写进 Origin/URL 面让 yarl 解码抛 UnicodeError
+    裸崩。真 A-label 编码往返同形；下划线内网名不带
+    ``xn--`` 前缀不受影响。
+    """
+    for label in host.lower().split("."):
+        if not label.startswith("xn--"):
+            continue
+        try:
+            encoded = idna.encode(label, uts46=True).decode("ascii")
+        except (idna.IDNAError, UnicodeError):
+            return True
+        if encoded != label:
+            return True
+    return False
+
+
 def canonical_ip_text(address) -> str:
     """Version-independent canonical IP text.
 
@@ -97,7 +119,13 @@ def to_ascii_hostname(host: str) -> str:
     """
     # 只剥 OWS：NBSP/表意空格包裹不是主机名形，strip() 全
     # Unicode 空白会把第二拼写读成真主机（host-check-h）。
-    value = (host or "").strip(" \t").lower().rstrip(".")
+    # 只剥一个尾点：双尾点是空标签，ASCII/Origin 面早已
+    # 拒绝，rstrip 全剥让 IDN 双尾点读真主机（host-check-i）。
+    value = (host or "").strip(" \t").lower()
+    if value.endswith("."):
+        value = value[:-1]
+    if value.endswith("."):
+        raise ValueError("hostname has an empty label")
     if not value:
         raise ValueError("hostname is empty")
     # 不可见第二拼写拒绝在 Host 白名单面（parse_host_header

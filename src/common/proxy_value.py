@@ -31,8 +31,15 @@ def _idna_ascii(host: str) -> Optional[str]:
     stdlib IDNA2003 encode mapped fass/ß to another domain.
     """
     if host.isascii():
-        if len(host) > 253 or any(
-                len(label) > 63 for label in host.split(".")):
+        # 伪 A-label（xn--a 等）与空标签照收会让 httpx 建
+        # 客户端时 IDNA 裸崩（host-check-i，判定归 idna_host）；
+        # 单尾点保留既有 NO_PROXY 约定。
+        from .idna_host import has_fake_a_label
+
+        core = host[:-1] if host.endswith(".") else host
+        if len(host) > 253 or not core or has_fake_a_label(host) \
+                or any(not label or len(label) > 63
+                       for label in core.split(".")):
             return None
         return host
     from .idna_host import to_ascii_hostname

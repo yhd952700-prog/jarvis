@@ -265,6 +265,13 @@ def _canonical_reg_name(host: str) -> Optional[str]:
     发送的 A-label（判定归 idna_host 唯一权威）；纯 ASCII
     下划线内网名保留既有口径，不进 IDNA。
     """
+    # 伪 A-label（xn--a 等）与残留尾点（双尾点剥一后）：
+    # 出站/Origin 面早已拒绝，白名单面照收即假配置且与
+    # 请求面分裂（host-check-i，判定归 idna_host）。
+    from .idna_host import has_fake_a_label
+
+    if host.endswith(".") or has_fake_a_label(host):
+        return None
     labels = host.split(".")
     if all(_DIGITS_RE.match(label) for label in labels):
         import ipaddress

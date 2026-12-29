@@ -211,7 +211,13 @@ def parse_absolute_url(
     except ValueError as exc:
         raise UrlParseError("invalid", f"Invalid URL: {exc}", scheme=scheme) from exc
 
-    raw_host = (url.host or "").lower()
+    try:
+        raw_host = (url.host or "").lower()
+    except (ValueError, UnicodeError) as exc:
+        # 伪 A-label（xn--a 等）让 yarl host 解码抛
+        # UnicodeError 裸崩攻击者 Origin（host-check-i）。
+        raise UrlParseError(
+            "bad_host", "URL host is invalid", scheme=scheme) from exc
     if raw_host.endswith(".."):
         raise UrlParseError("bad_host", "URL host is invalid", scheme=scheme)
     host = raw_host.rstrip(".")
@@ -234,8 +240,11 @@ def parse_absolute_url(
                 "bad_host", "URL host is a non-canonical IP form", scheme=scheme
             )
         if "_" in host and host.isascii():
-            # 内网下划线主机名保留旧契约；标签形状仍须合法。
-            if any(
+            # 内网下划线主机名保留旧契约；标签形状仍须合法，
+            # 伪 A-label 不借下划线面照骑（host-check-i）。
+            from .idna_host import has_fake_a_label
+
+            if has_fake_a_label(host) or any(
                 not label or label.startswith("-") or label.endswith("-")
                 or len(label) > 63
                 for label in labels

@@ -60,3 +60,9 @@
 4. **ASCII 标签超 63 照收**：永不命中条目冒充已配置。现与 IDN 面同拒，63 保留。
 5. **Unicode 空白包裹条目**：normalize 全 strip 读真主机而请求同形拒绝。现只剥 OWS 两面同口径。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删）；zone 名恰以 25 开头且长于 2 的接口名按 RFC6874 编码读（登记）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。
+
+## 续批 i（host-check-i，2026-12-28）
+范围：主机残留新形状；host a–h、header-d、origin-e、proxy-d、webpush-b 已判定面未重做，探针只临时目录先实证。判定仍归 `idna_host`（新增伪 A-label 判定）+ `http_headers.parse_host_header`，proxy/url 面委托，不新建第二权威。24 家嘲讽按 Hughes 令常开到变态真狠。
+1. **伪 A-label 照收/裸崩**：`xn--a`/`xn--abc`/`xn--invalid_punycode`/`xn--n3h` 被 Host 白名单与 proxy 面照收（出站面早已拒绝），同一拼写进 Origin/URL 面让 yarl host 解码抛 UnicodeError 裸崩（攻击者 Origin 500）。现 idna_host 唯一判定真 A-label 往返同形，parse/normalize/proxy/url 下划线面同拒，yarl host 解码失败读判定拒绝；真 A-label/真 IDN/下划线内网名保留。
+2. **IDN 双尾点照收**：`münchen.de..` 归一读真主机，ASCII 双尾点与 Origin/URL 面早已拒绝。现 to_ascii 只剥一个尾点、残留尾点拒绝，parse 面同判；单尾点 FQDN 保留。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删）；CI 终态/全量 conftest/常驻旧树/Windows 真机/真账号未验。
