@@ -389,3 +389,80 @@ def eval_model_names(value: Any) -> list:
         if text and text not in names:
             names.append(text)
     return sorted(names)
+
+
+# --- assertion-set judgement (Promptfoo audit 2026-12-29) ------------------
+# Promptfoo's matrix evals mix deterministic assertions (contains,
+# is-json, cost, latency: free, exact) with model-graded ones
+# (llm-rubric, g-eval: every check spends grader tokens), scored as
+# a weighted set against a threshold. Jarvis had eval shapes but no
+# authority telling the two apart, so a model-graded check could
+# ride in with no grader chosen (or a silent default), and a grader
+# could be attached to a deterministic set and spend for nothing.
+# Judged here, fail-closed: exact types, exact weights, threshold
+# in (0, 1], model-graded sets require an explicitly chosen grader
+# model (no default model), deterministic sets refuse one.
+
+_DETERMINISTIC_ASSERTIONS = frozenset({
+    "contains", "icontains", "equals", "is-json", "regex",
+    "cost", "latency"})
+_MODEL_ASSERTIONS = frozenset({"llm-rubric", "g-eval", "factuality"})
+MAX_ASSERTIONS = 64
+MAX_ASSERTION_WEIGHT = 100.0
+
+
+def judged_assertion_set(value: Any) -> Optional[dict]:
+    """Judged assertion set, or None; garbage never defaults."""
+    if type(value) is not dict:
+        return None
+    if not {"assertions", "threshold"} <= set(value) \
+            <= {"assertions", "threshold", "grader_model"}:
+        return None
+    threshold = value["threshold"]
+    if type(threshold) not in (int, float) \
+            or not math.isfinite(threshold) \
+            or not 0 < threshold <= 1:
+        return None
+    raw = value["assertions"]
+    if type(raw) is not list or not 1 <= len(raw) <= MAX_ASSERTIONS:
+        return None
+    assertions = []
+    model_graded = False
+    for item in raw:
+        if type(item) is not dict or set(item) != {"type", "weight"}:
+            return None
+        kind, weight = item["type"], item["weight"]
+        if type(kind) is not str or kind not in (
+                _DETERMINISTIC_ASSERTIONS | _MODEL_ASSERTIONS):
+            return None
+        if type(weight) not in (int, float) \
+                or not math.isfinite(weight) \
+                or not 0 < weight <= MAX_ASSERTION_WEIGHT:
+            return None
+        model_graded = model_graded or kind in _MODEL_ASSERTIONS
+        assertions.append({"type": kind, "weight": float(weight)})
+    grader = value.get("grader_model")
+    if model_graded:
+        grader = eval_text(grader, 256)
+        if grader is None:
+            return None
+    elif grader is not None:
+        return None
+    return {"assertions": assertions,
+            "threshold": float(threshold),
+            "grader_model": grader,
+            "model_graded": model_graded}
+
+
+def assertion_set_may_pass(spec: Any, outcomes: Any) -> bool:
+    """Weighted pass only on exact aligned bool outcomes."""
+    judged = judged_assertion_set(spec)
+    if judged is None or type(outcomes) is not list:
+        return False
+    assertions = judged["assertions"]
+    if len(outcomes) != len(assertions) \
+            or any(type(o) is not bool for o in outcomes):
+        return False
+    total = sum(a["weight"] for a in assertions)
+    earned = sum(a["weight"] for a, o in zip(assertions, outcomes) if o)
+    return earned / total >= judged["threshold"]
