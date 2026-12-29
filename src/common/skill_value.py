@@ -1037,3 +1037,54 @@ def record_verdict_or_none(op, verdict, params):
     if expected is None or not _exact_shape(verdict, expected):
         return None
     return verdict
+
+
+_PERMISSIVE_SKILL_LICENSES = frozenset({
+    "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"})
+
+
+def judged_skill_pack_admission(source, pinned_version, bucket,
+                                skill_name, description_present,
+                                license_name, owner_approved,
+                                scripts_present, scripts_reviewed,
+                                install_count):
+    """mattpocock/skills audit (queue 134): external SKILL.md packs
+    install one pinned, promoted, described skill at a time; the
+    upstream defaults (floating main, whole pack) never enter."""
+    if type(source) is not str or not source.strip():
+        return None
+    if type(pinned_version) is not str:
+        return None
+    if type(bucket) is not str or type(skill_name) is not str \
+            or not skill_name.strip() or skill_name == "*":
+        return None
+    if type(description_present) is not bool \
+            or type(owner_approved) is not bool \
+            or type(scripts_present) is not bool \
+            or type(scripts_reviewed) is not bool:
+        return None
+    if type(license_name) is not str:
+        return None
+    if type(install_count) is not int or install_count < 1:
+        return None
+    if not pinned_version.strip() \
+            or pinned_version.strip().lower() in (
+                "latest", "main", "master", "head"):
+        return "refuse_unpinned_version"
+    if install_count > 1:
+        return "refuse_whole_pack_install"
+    if bucket != "promoted":
+        return "refuse_unpromoted_bucket"
+    if not description_present:
+        return "refuse_no_trigger_description"
+    if license_name not in _PERMISSIVE_SKILL_LICENSES:
+        return "refuse_restricted_license"
+    if scripts_present and not scripts_reviewed:
+        return "refuse_unreviewed_scripts"
+    if not owner_approved:
+        return "refuse_owner_not_approved"
+    return "install_skill"
+
+
+def skill_pack_may_install(**kwargs):
+    return judged_skill_pack_admission(**kwargs) == "install_skill"
