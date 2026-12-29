@@ -223,9 +223,29 @@ def _shadow_word(value: Any) -> Optional[str]:
     return shadow_fold_text(word) or None
 
 
-def compliance_priority(value: Any) -> str:
+_LEET_WORD = str.maketrans({
+    "@": "a", "0": "o", "1": "i", "3": "e",
+    "4": "a", "5": "s", "7": "t", "$": "s"})
+
+
+def _shadow_candidates(value: Any) -> set:
+    """Shadow word plus its leet respelling (compliance-
+    check-g): "h1gh" / "cr1tical" / "appr0ved" read
+    medium/unknown, hiding a pending duty while the plain
+    spelling counted; approval/retention faces already
+    read leet vocab true.  Both spellings judge."""
     word = _shadow_word(value)
-    return word if word in _PRIORITIES else "medium"
+    if word is None:
+        return set()
+    return {word, word.translate(_LEET_WORD),
+            word.translate(str.maketrans({"1": "l"}))}
+
+
+def compliance_priority(value: Any) -> str:
+    for word in _PRIORITIES:
+        if word in _shadow_candidates(value):
+            return word
+    return "medium"
 
 
 def compliance_limit(value: Any, default: int = 50) -> int:
@@ -323,11 +343,16 @@ def compliance_details(value: Any) -> dict:
                 # while the text-dict face already refused the
                 # entity spelling; key identity delegates the
                 # catalog decoded-squashed authority.
-                folded = decoded_squashed_key(key.strip()) \
-                    or shadow_fold_text(key.strip())
-                if folded in seen_keys:
+                # Leet shadow keys (compliance-check-g):
+                # "n4me" beside "name" double-presented one
+                # field; both spellings judge (approval-o).
+                folds = {decoded_squashed_key(key.strip()),
+                         decoded_squashed_key(
+                             key.strip().translate(_LEET_WORD)),
+                         shadow_fold_text(key.strip())} - {None, ""}
+                if folds & seen_keys:
                     raise ValueError("invalid compliance details")
-                seen_keys.add(folded)
+                seen_keys |= folds
                 chars[0] -= len(key)
                 if chars[0] < 0:
                     raise ValueError("invalid compliance details")
@@ -417,8 +442,10 @@ _RISK_LEVELS = ("low", "medium", "high")
 def compliance_risk_level(value: Any) -> Optional[str]:
     """Judged risk word only; an evil-eq str never reads
     medium/high, a recognizable shadow spelling reads true."""
-    word = _shadow_word(value)
-    return word if word in _RISK_LEVELS else None
+    for word in _RISK_LEVELS:
+        if word in _shadow_candidates(value):
+            return word
+    return None
 
 
 def compliance_category_key(value: Any) -> Optional[str]:
@@ -693,9 +720,12 @@ def compliance_exact_id(value: Any) -> Optional[str]:
     # ".alice" / "alice," / "a..b" rode id faces beside the
     # bare identity while principal already refused them;
     # shape/edge judgement delegates the principal authority.
+    from src.common.principal_names import overlay_mark_refused
+
     if _reserved_identity(text) or component_or_none(text) is None \
             or identity_shape_refused(text) \
             or identity_edge_refused(text) \
+            or overlay_mark_refused(text) \
             or _injection_identity(text):
         return None
     return text
@@ -713,7 +743,23 @@ def compliance_identity_or_none(value: Any) -> Optional[str]:
     email, café/Chinese and spaced names keep."""
     text = compliance_exact_text_or_none(value, cap=256)
     if text is None:
-        return None
+        # Bare email identity (compliance-check-g): the label
+        # authority reads alice@example.com secret-shaped and
+        # refused the data subject whole, contrary to the
+        # house keep (principal-check-o/vault-i/knowledge-l:
+        # email is PII, not a credential).  Only the bare
+        # email shape re-judges; labelled email still refuses
+        # on the text face.
+        import re
+
+        from src.common.catalog_value import label_or_none
+
+        candidate = label_or_none(value, 256, allow_secret=True)
+        if candidate is None or not re.fullmatch(
+                r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+                candidate):
+            return None
+        text = candidate
     from src.common.approval_value import _reserved_identity
     from src.common.path_value import component_or_none
 
@@ -730,27 +776,60 @@ def compliance_identity_or_none(value: Any) -> Optional[str]:
     # registered under "(alice)" / ".alice" survived erasure
     # of alice; shape/edge judgement delegates principal.
     from src.common.principal_names import (
-        identity_edge_refused, identity_shape_refused)
+        identity_edge_refused, identity_shape_refused,
+        overlay_mark_refused)
 
     if identity_shape_refused(text) \
             or identity_edge_refused(text) \
+            or overlay_mark_refused(text) \
             or _injection_identity(text):
         return None
     head = text.replace("\\", "/").split("/")[0]
     stem = head.split(":")[0].split(".")[0].strip().upper()
     from src.common.path_value import _RESERVED_STEMS
 
-    if stem in _RESERVED_STEMS \
-            or component_or_none(text.replace(":", "_")) is None:
+    # Bare email is not a path component; the component
+    # authority refuses "@" whole (compliance-check-g).
+    import re
+
+    bare_email = re.fullmatch(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
+    if stem in _RESERVED_STEMS or (not bare_email and
+            component_or_none(text.replace(":", "_")) is None):
         return None
     return text
 
 
 _NAMESPACE_PREFIXES = (
-    "role", "principal", "human", "agent", "bot", "user",
+    "role", "principal", "subject", "login", "chief",
+    "human", "agent", "bot", "user",
     "owner", "space", "company", "system", "admin", "root",
     "service", "team", "group", "member", "employee", "ceo",
     "jarvis", "session", "device")
+
+
+_NAMESPACE_SEPARATORS = (
+    ":", "/", "\\", "|", "∕", "⁄", "╱", "⧸", "∶", "꞉", "／",
+    ";", ",", "?", "#", "•", "·", "：", "⦂", "˸")
+
+
+def _namespace_rest(text: str) -> Optional[str]:
+    """Rest of a stock namespace row, else None (compliance-
+    check-g): subject:/login:/chief: synonym rows and
+    human•alice / agent：alice variant-separator rows never
+    resolved, leaving personal data behind erasure, while
+    4gent:alice / [agent]:alice resolved to a garbage
+    second identity.  Head judgement strips wrapping and
+    leet-folds before the prefix table."""
+    for sep in _NAMESPACE_SEPARATORS:
+        head, found, rest = text.partition(sep)
+        if not found or not rest:
+            continue
+        judged = head.strip().strip("[](){}<>«»").casefold()
+        judged = judged.translate(_LEET_WORD)
+        if judged in _NAMESPACE_PREFIXES:
+            return rest
+    return None
 
 
 def compliance_stored_identity_key(value: Any) -> Optional[str]:
@@ -775,11 +854,9 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
             and ch != "\u034f"
             and not ("\ufe00" <= ch <= "\ufe0f")
             and not (0x20D0 <= ord(ch) <= 0x20F0))
-        for sep in (":", "/", "\\", "|", "∕", "⁄", "╱", "⧸",
-                    "∶", "꞉", "／", ";", ",", "?", "#"):
-            head, found, rest = cleaned0.partition(sep)
-            if found and head.casefold() in _NAMESPACE_PREFIXES:
-                return compliance_identity_or_none(rest)
+        rest = _namespace_rest(cleaned0)
+        if rest is not None:
+            return compliance_identity_or_none(rest)
     text = compliance_scope_key(value)
     if text is None and type(value) is str and len(value) <= 256:
         # Stock enclosing/invisible shadow (compliance-check-d):
@@ -800,11 +877,9 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
     judged = compliance_identity_or_none(text)
     if judged is not None:
         return judged
-    for sep in (":", "/", "\\", "|", "∕", "⁄", "╱", "⧸",
-                "∶", "꞉", "／", ";", ",", "?", "#"):
-        head, found, rest = text.partition(sep)
-        if found and head.casefold() in _NAMESPACE_PREFIXES:
-            return compliance_identity_or_none(rest)
+    rest = _namespace_rest(text)
+    if rest is not None:
+        return compliance_identity_or_none(rest)
     return None
 
 
@@ -846,12 +921,12 @@ def compliance_exact_enum(value: Any, enum_cls: Any) -> Any:
             return enum_cls(value.strip())
         except ValueError:
             pass
-        word = _shadow_word(value)
-        if word is None:
+        words = _shadow_candidates(value)
+        if not words:
             return None
         matches = [member for member in enum_cls
                    if type(member.value) is str
-                   and _shadow_word(member.value) == word]
+                   and _shadow_candidates(member.value) & words]
         return matches[0] if len(matches) == 1 else None
     return None
 
@@ -898,9 +973,15 @@ def compliance_exact_str_list(value: Any) -> Optional[list]:
     from src.common.catalog_value import label_or_none
 
     out: list = []
+    seen_folded = set()
     for item in items:
         text = label_or_none(item, 10000)
-        if text and text not in out:
+        # Case duplicates (compliance-check-g): Alice/alice/
+        # ALICE presented one entry three times; set faces
+        # already dedupe casefold, first spelling wins
+        # (grant-check-p).
+        if text and text.casefold() not in seen_folded:
+            seen_folded.add(text.casefold())
             out.append(text)
             if len(out) >= 200:
                 break
@@ -928,12 +1009,14 @@ def compliance_exact_text_dict(value: Any) -> Optional[dict]:
         # gdpr-check-i) double-presented one field; key
         # identity delegates the catalog authority.  Leet/
         # synonym/wrapped sensitive keys ride no text dict.
-        folded = (decoded_squashed_key(k)
-                  or shadow_fold_text(k)) if k is not None else None
-        if k is None or v is None or folded in seen \
+        folds = ({decoded_squashed_key(k),
+                  decoded_squashed_key(k.translate(_LEET_WORD)),
+                  shadow_fold_text(k)} - {None, ""}) \
+            if k is not None else set()
+        if k is None or v is None or folds & seen \
                 or _sensitive_details_key(k):
             return None
-        seen.add(folded)
+        seen |= folds
         out[k] = v
     return out
 
