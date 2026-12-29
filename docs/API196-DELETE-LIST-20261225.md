@@ -507,3 +507,19 @@ owner，retain。总对账：零调用 4 + scripts retain 7 +
 backup/import 1 op（批前不删）；界面迁完 5 面 + FILES
 裁定修复 + Boss 重盖章后追加 export/recovery 等。
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R15 界面可迁 5 面 owner 替代契约等价实证（2026-12-29 线5第十二批）
+
+认账：等价实证/证明层非真删非真迁，证明不算完成不算还账。
+workbench-ui 单例美化 b312 占用，界面可迁 5 面不硬撞。
+实证（守卫 tests/observability/test_oldapi_delete_proof12.py，
+openapi 非空防 sparse 假绿）：5 面旧/替代同为 POST、同请求
+schema（BackupExport/DeleteMyData/ExportAll/SearchRequest，
+recovery 两面均无 schema）、旧面 deprecated 替代面不
+deprecated、schema 引用集全等。例外 knowledge/query→search
+响应形状不同：旧 sources[].content、新 hits[].text，
+openapi 响应无类型，界面迁须改读不可直换路径。
+安全批直接删：无。须 Hughes 一次批：仍仅 R7
+backup/import 1 op（批前不删）；界面迁完 5 面 + FILES
+裁定修复 + Boss 重盖章后追加 export/recovery 等。
+运行时计数未积累（常驻旧树）如实标注。
