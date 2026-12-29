@@ -151,6 +151,13 @@ subtenant/lease/x-tenant-name) and CJK ownership keys
 labelled PII (magiclink/creditcard/taxid + value) rode
 Space ids/names beside the filename face that refused it.
 
+tenant-check-e residuals: identifier/reference/number and
+prefixed (current/active/primary) ownership keys, CJK
+prefixed/context ownership keys (当前租户/租户上下文), and
+leet/token glued labelled PII (magic1ink/creditc4rd,
+``team taxid<digits>``) rode beside the tenant-check-d
+faces that refused the bare spellings.
+
 space-check-g residuals: space-token namespace/leet/variant
 labels (``lead human<CJK>alice`` / ``teacher account:alice`` /
 ``team nu11``) rode names/departments/layout text beside the
@@ -443,22 +450,38 @@ def _glued_label(text: str) -> bool:
     digit/long value (``credit-score-explained``) keep.
     """
     import re as _re
-    squashed = _re.sub(r"[-_ ]+", "", text)
-    if len(squashed) > 256:
-        return False
+    # tenant-check-e: a glued label in a later space token
+    # (``team taxid<digits>``) and leet glued labels
+    # (``magic1ink``/``creditc4rd``/``tax1d``) rode beside
+    # the whole-text bare spelling refused above; judge
+    # each token and the leet-folded prefix copies (shadow
+    # judgement delegates to retention, no second table).
+    parts = [text, *text.split(" ")]
     from .privacy_value import _is_plaintext_field
     from .redaction import _is_pii_key
-    for cut in range(2, len(squashed)):
-        prefix, rest = squashed[:cut], squashed[cut:]
-        if not (any(ch.isdigit() for ch in rest)
-                or len(rest) >= 12):
+    from .retention_value import shadow_word
+    for part in parts:
+        squashed = _re.sub(r"[-_ ]+", "", part)
+        if len(squashed) > 256:
             continue
-        variants = {prefix} | {
-            prefix[:i] + "_" + prefix[i:]
-            for i in range(2, len(prefix) - 1)}
-        if any(_is_pii_key(v) or _is_plaintext_field(v)
-               for v in variants):
-            return True
+        for cut in range(2, len(squashed)):
+            prefix, rest = squashed[:cut], squashed[cut:]
+            if not (any(ch.isdigit() for ch in rest)
+                    or len(rest) >= 12):
+                continue
+            prefixes = {prefix, shadow_word(prefix),
+                        shadow_word(prefix.replace("1", "i"))}
+            variants = set()
+            for folded in prefixes:
+                if not folded:
+                    continue
+                variants.add(folded)
+                variants |= {
+                    folded[:i] + "_" + folded[i:]
+                    for i in range(2, len(folded) - 1)}
+            if any(_is_pii_key(v) or _is_plaintext_field(v)
+                   for v in variants):
+                return True
     return False
 
 
@@ -811,6 +834,56 @@ _OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset(
        for stem in _CJK_OWNERSHIP_STEMS
        for suffix in ("id", "名称", "名字", "编号", "标识",
                       "代码")})
+
+# tenant-check-e: identifier/reference/number/no/pk/fk and
+# external/internal/unique-id spellings, prefixed
+# current/active/primary/selected/default/parent/root/
+# home/owning spellings, and tenant relation spellings
+# (tenant_owner/scope/context/boundary/workspace) read as
+# no-Space global beside the id/slug/ref spellings above;
+# CJK prefixed/context spellings (当前租户/所属公司/
+# 租户上下文/租户范围/标识符) likewise.  Unrelated
+# note/count/primary_key/reference keys keep.  Refuse the
+# whole meta fail-closed.
+_OWNERSHIP_CORE_STEMS = (
+    "space", "company", "tenant", "workspace", "org",
+    "agent", "bot", "owner", "customer", "client", "team",
+    "project", "group", "account", "user", "namespace",
+    "scope", "organisation", "organization")
+_OWNERSHIP_ALL_STEMS = tuple(dict.fromkeys(
+    _OWNERSHIP_CORE_STEMS + _TENANT_STEMS + _COMPANY_STEMS
+    + _IDENTITY_ORG_STEMS))
+_OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset(
+    {stem + suffix
+     for stem in _OWNERSHIP_ALL_STEMS
+     for suffix in ("identifier", "identifierid", "reference",
+                    "referenceid", "number", "no", "pk", "fk",
+                    "externalid", "internalid", "uniqueid",
+                    "externalidentifier")}
+    | {"x" + stem + suffix
+       for stem in _OWNERSHIP_ALL_STEMS
+       for suffix in ("identifier", "reference", "number")}
+    | {prefix + stem + suffix
+       for prefix in ("current", "active", "primary",
+                      "selected", "default", "parent",
+                      "root", "home", "owning")
+       for stem in _OWNERSHIP_CORE_STEMS + _TENANT_STEMS
+       for suffix in ("", "id", "name", "identifier")}
+    | {"tenant" + suffix
+       for suffix in ("owner", "scope", "context",
+                      "boundary", "partition", "domain",
+                      "workspace", "company", "org",
+                      "account", "space")}
+    | {stem + suffix
+       for stem in ("space", "company")
+       for suffix in ("owner", "scope", "context")})
+_OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset(
+    {prefix + stem
+     for prefix in ("当前", "所属", "默认", "主要")
+     for stem in _CJK_OWNERSHIP_STEMS}
+    | {stem + suffix
+       for stem in _CJK_OWNERSHIP_STEMS
+       for suffix in ("上下文", "范围", "标识符", "所有者")})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
