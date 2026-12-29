@@ -72,6 +72,17 @@ def _label(v: Any, cap: int, *, allow_reserved: bool = False) -> Optional[str]:
     from src.common.principal_names import overlay_mark_refused
     if overlay_mark_refused(x):
         return None
+    # Labelled PII / synonym-secret value (model-check-l):
+    # 身份证号-<number> / magic_link-<value> rode label/id/
+    # tags while the tag face already refused; separator-
+    # folded copies delegate to the redaction / joined-secret
+    # authorities. Bare topic words (magic_link) keep; bare
+    # email returned above.
+    from src.common.redaction import pii_violations
+    from src.common.retention_value import _joined_secret
+    for copy in {x, x.replace("-", " "), x.replace("-", "：")}:
+        if pii_violations(copy) or _joined_secret(copy):
+            return None
     return x
 
 
@@ -332,10 +343,27 @@ def model_text_or_empty(v: Any) -> str:
 
 
 def judged_model_space(value: Any) -> Optional[str]:
-    """双引擎 model-pick 信封 Space：有界单 token，垃圾读 None。"""
-    from src.common.failure_value import failure_space_or_none
+    """双引擎 model-pick 信封 Space：有界单 token，垃圾读 None。
 
-    return failure_space_or_none(value)
+    Wrapped/variant/namespace/leet-sentinel spellings
+    ([alice] / alice•bob / subject:alice / gl0bal_legacy)
+    rode beside the bare Space (model-check-l); judgement
+    delegates the space authority. The global_legacy
+    sentinel and a bare-email Space keep (space-check-f)."""
+    if value == "global_legacy":
+        return "global_legacy"
+    from src.common.space_value import space_id_or_none
+    judged = space_id_or_none(value)
+    if judged is not None:
+        return judged
+    if type(value) is str and len(value) <= 500:
+        import re
+        bare = unicodedata.normalize("NFKC", value).strip()
+        if re.fullmatch(
+                r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+                bare):
+            return bare
+    return None
 
 
 def judged_model_method(value: Any, methods: Any) -> Optional[str]:
@@ -415,6 +443,23 @@ def judged_model_params(value: Any) -> Optional[dict]:
                         out.append(ch)
                 return "".join(out)
 
+            # Bare email value (model-check-l): author=
+            # alice@example.com read None (secret shape),
+            # contradicting the identity keep list; labelled
+            # PII / synonym-secret values (身份证号-<number>,
+            # magic_link-<value>) rode params. Delegate the
+            # redaction / joined-secret authorities.
+            import re as _re
+            if _re.fullmatch(
+                    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+                    node.strip()):
+                continue
+            from src.common.redaction import pii_violations
+            from src.common.retention_value import _joined_secret
+            if any(pii_violations(copy) or _joined_secret(copy)
+                   for copy in {node, node.replace("-", " "),
+                                node.replace("-", "：")}):
+                return None
             from src.common.discovery_value import _secret_shaped
             if _secret_shaped(node) \
                     or secret_shaped_text(node) \
@@ -449,6 +494,11 @@ def judged_model_params(value: Any) -> Optional[dict]:
 
             if node and unicodedata.category(node[0]).startswith("M"):
                 return None
+            import re as _re2
+            if _re2.fullmatch(
+                    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+                    node.strip()):
+                continue
             from src.common.discovery_value import _secret_shaped
             if _secret_shaped(node) \
                     or secret_shaped_text(node) \

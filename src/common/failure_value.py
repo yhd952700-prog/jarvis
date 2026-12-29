@@ -145,6 +145,15 @@ def _params_string_ok(value: str, *, scan_secrets: bool = True) -> bool:
     if any(_unsafe(c, body=True) and c not in "\x0b\x0c"
            for c in value):
         return False
+    # Bare email value (model-check-l): author=
+    # alice@example.com dropped as split-secret,
+    # contradicting the identity keep list; a bare email
+    # is PII, not a credential. Labelled email still drops.
+    import re
+    if re.fullmatch(
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            value.strip()):
+        return True
     return not scan_secrets or not value.strip() \
         or not _split_secret(value)
 
