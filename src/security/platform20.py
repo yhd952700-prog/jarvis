@@ -70,7 +70,13 @@ class TieredRateLimiter:
             return {"allowed": False, "reason": "unknown_tier_or_scope"}
         cfg = tiers[tier]
         limit, window = cfg["limit"], cfg["window"]
-        key = f"{space_id}:{bot_id}:{tier}:{tool}"
+        # Length-prefixed bucket key (semaphore-check-d): bare
+        # colon joins collided (space="a:b", bot="c") with
+        # (space="a", bot="b:c") into one shared bucket.
+        key = _sv.bucket_key(space_id, bot_id, tier, tool)
+        if key is None:
+            return {"allowed": False,
+                    "reason": "unknown_tier_or_scope"}
         try:
             result = self._limiter.check(key, limit, window)
         except Exception:

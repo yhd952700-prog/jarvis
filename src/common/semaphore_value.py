@@ -76,6 +76,11 @@ def scope_id_or_none(value: Any) -> Optional[str]:
     judged = grant_id_or_none(value)
     if judged is None:
         return None
+    # Ideographic full stop / ratio-colon spellings are second
+    # buckets beside the dot/colon name (semaphore-check-d):
+    # ``alice。bob`` never counted toward ``alice.bob``.
+    judged = judged.replace("\u3002", ".").replace("\uff61", ".") \
+        .replace("\u2236", ":").replace("\ua789", ":")
     # Edge/double-dot segments are shadow spellings beside the
     # bare bucket (``.alice`` / ``a..b``); inner version dots
     # (``fs.read``) keep.
@@ -110,7 +115,7 @@ def tier_config_or_none(cfg: Any) -> Optional[dict]:
 
 
 MAX_TIERS = 1024
-MAX_TIER_SCAN = 10000
+MAX_TIER_SCAN = 100000
 
 
 def tiers_snapshot(value: Any) -> dict:
@@ -120,6 +125,8 @@ def tiers_snapshot(value: Any) -> dict:
     strip/case/fullwidth shadow of ``free`` overwrote the real
     tier last-wins and widened its limit; the scan is bounded
     so a tampered 200k-tier table cannot burn the check path.
+    The scan is wide (semaphore-check-d): 20000 garbage tier
+    rows hid the real tier past the old 10000 scan cap.
     """
     if type(value) is not dict:
         return {}
@@ -177,9 +184,15 @@ def pool_history_judged(value: Any) -> list:
         return []
     out = []
     for item in value[-10000:]:
-        if type(item) is str and item.startswith("jarvis-export-") \
-                and item[14:].isdigit() and len(item) <= 32:
-            out.append(item)
+        # ASCII canonical counter only (semaphore-check-d):
+        # Unicode-digit / leading-zero spellings rode as second
+        # worker identities beside the real name.
+        if type(item) is str and item.startswith("jarvis-export-"):
+            suffix = item[14:]
+            if suffix.isascii() and suffix.isdigit() \
+                    and not suffix.startswith("0") \
+                    and len(suffix) <= 13 and int(suffix) <= 10 ** 12:
+                out.append(item)
     return out[-256:]
 
 
@@ -250,10 +263,19 @@ def call_slot_ledger(in_use: Any, grants: Any, *, cap: int) -> tuple:
     judged_cap = pool_bound_read(cap, minimum=1, maximum=MAX_CONCURRENCY,
                                  fallback=1)
     if type(grants) is set:
-        # Bounded scan (semaphore-check-c): a tampered giant
-        # grant set burned every acquire/release reconcile.
-        judged_grants = {token for token in islice(grants, 10000)
-                         if hashable_token(token)}
+        # Wide bounded scan (semaphore-check-d): 20000 garbage
+        # tokens hid the real grants past the old 10000 scan
+        # cap and the ledger read empty (over-admit). Past the
+        # scan cap the unscanned tail may hold real grants, so
+        # the count reads full (fail closed), never empty.
+        judged_grants = set()
+        for token in islice(grants, 100000):
+            if hashable_token(token):
+                judged_grants.add(token)
+                if len(judged_grants) >= 10000:
+                    break
+        if len(grants) > 100000 and len(judged_grants) < judged_cap:
+            return judged_cap, judged_grants
         return min(len(judged_grants), judged_cap), judged_grants
     if not _exact_int(in_use) or in_use < 0:
         return 0, set()
@@ -272,5 +294,114 @@ def hashable_token(value: Any) -> bool:
     if type(value) is int:
         return -10 ** 12 <= value <= 10 ** 12
     if type(value) is str:
+        # Cheap shape prefilter before the identity authority:
+        # garbage tokens never burn the ledger reconcile.
+        if not 1 <= len(value) <= 256 or any(
+                char.isspace() or ord(char) < 32
+                or char in ";|?#,<>!" for char in value):
+            return False
         return scope_id_or_none(value) == value
     return False
+
+
+# --- semaphore-check-d residual shapes (20261228) ---
+# Tiered bucket keys joined judged segments with bare colons,
+# so (space="a:b", bot="c") and (space="a", bot="b:c") shared
+# one rate bucket; ExportPool tampered bounds widened past the
+# caps the pool was built with; AttemptLimiter shadow-spelled
+# rows (``Alice`` beside ``alice``) hid attempts, future-dated
+# stock events locked a key forever, and a tampered event
+# table/lock crashed the check face.
+
+POOL_BUILT_MISSING = object()
+
+
+def bucket_key(*segments: Any) -> Optional[str]:
+    """Collision-free counting-bucket key from judged segments.
+
+    Length-prefixed, so segment boundaries can never shift:
+    ``("a:b", "c")`` and ``("a", "b:c")`` are different
+    buckets. Garbage segment reads None (fail closed).
+    """
+    judged = []
+    for segment in segments:
+        name = scope_id_or_none(segment)
+        if name is None:
+            return None
+        judged.append(f"{len(name)}:{name}")
+    return "|".join(judged)
+
+
+def pool_queue_cap_read(value: Any, built: Any) -> Optional[int]:
+    """Queue bound read against the built bound: a tampered
+    current bound never widens past built (None current after
+    a finite built bound reads built, never unbounded); a
+    missing/garbage built bound reads 0 (full, fail closed).
+    An unbounded built bound keeps the judged current read."""
+    if built is POOL_BUILT_MISSING:
+        return 0
+    if built is None:
+        return pool_queue_read(value)
+    try:
+        built_judged = queue_bound_or_raise(built)
+    except ValueError:
+        return 0
+    if built_judged is None:
+        return 0
+    try:
+        current = queue_bound_or_raise(value)
+    except ValueError:
+        return built_judged
+    if current is None:
+        return built_judged
+    return min(current, built_judged)
+
+
+MAX_ATTEMPT_KEYS = 10000
+MAX_ATTEMPT_EVENTS = 10000
+MAX_ATTEMPT_SCAN = 100000
+
+
+def attempt_events_judged(rows: Any, *, now: float,
+                          window: Optional[float] = None) -> list:
+    """Judged attempt timestamps: exact list, finite stamps at
+    or before ``now`` (future stock events never lock a key
+    forever), inside ``window`` when given. Head+tail scan so
+    a garbage prefix/tail cannot hide the real events."""
+    if type(rows) is not list:
+        return []
+    if len(rows) <= MAX_ATTEMPT_SCAN:
+        scanned = rows
+    else:
+        half = MAX_ATTEMPT_SCAN // 2
+        scanned = rows[:half] + rows[-half:]
+    out = []
+    for raw in scanned:
+        stamp = timestamp_or_none(raw)
+        if stamp is None or stamp > now:
+            continue
+        if window is not None and now - stamp >= window:
+            continue
+        out.append(stamp)
+    return out[-MAX_ATTEMPT_EVENTS:]
+
+
+def attempt_table_judged(value: Any) -> dict:
+    """Judged attempt table: exact dict, scope-judged keys,
+    shadow spellings merged (``Alice`` rows count toward
+    ``alice``), wide bounded scan so garbage keys cannot hide
+    the real key, at most MAX_ATTEMPT_KEYS judged keys."""
+    if type(value) is not dict:
+        return {}
+    out: dict = {}
+    for key, rows in islice(value.items(), MAX_ATTEMPT_SCAN):
+        judged_key = scope_id_or_none(key)
+        if judged_key is None:
+            continue
+        judged_rows = rows if type(rows) is list else []
+        if judged_key in out:
+            merged = out[judged_key] + judged_rows[:MAX_ATTEMPT_SCAN]
+            out[judged_key] = merged[-MAX_ATTEMPT_SCAN:]
+        elif len(out) < MAX_ATTEMPT_KEYS:
+            out[judged_key] = judged_rows
+    return out

@@ -95,6 +95,11 @@ class ExportPool:
         self._max_tasks = max_tasks_per_thread
         #: 有界队列上限（None = 无界，旧行为）；满时 submit 显性拒绝。
         self._max_queue = max_queue
+        # Built caps (semaphore-check-d): tampered bounds never
+        # widen past what the pool was built with.
+        self._built_max_workers = max_workers
+        self._built_max_tasks = max_tasks_per_thread
+        self._built_max_queue = max_queue
         self._tasks: queue.Queue = queue.Queue()
         self._workers: set[threading.Thread] = set()
         self._lock = threading.Lock()
@@ -110,7 +115,10 @@ class ExportPool:
 
     @property
     def max_queue(self) -> int | None:
-        return _sv.pool_queue_read(getattr(self, "_max_queue", None))
+        return _sv.pool_queue_cap_read(
+            getattr(self, "_max_queue", None),
+            getattr(self, "_built_max_queue",
+                    _sv.POOL_BUILT_MISSING))
 
     def submit(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> concurrent.futures.Future:
         """提交一个任务；返回 Future（异常按原样透传）。
@@ -120,14 +128,22 @@ class ExportPool:
         """
         if not callable(fn):
             raise ValueError("export pool task must be callable")
-        # Mutated bounds re-judged: NaN must never unbound the queue.
-        self._max_workers = _sv.count_or_raise(
-            self._max_workers, "max_workers", minimum=1,
+        # Mutated bounds re-judged against built caps
+        # (semaphore-check-d): NaN never unbounds the queue and
+        # a tampered bound never widens past the built cap;
+        # garbage reads the built cap.
+        self._max_workers = _sv.cap_read(
+            getattr(self, "_max_workers", None),
+            built_cap=getattr(self, "_built_max_workers", None),
             maximum=_sv.MAX_WORKERS)
-        self._max_tasks = _sv.count_or_raise(
-            self._max_tasks, "max_tasks_per_thread", minimum=1,
+        self._max_tasks = _sv.cap_read(
+            getattr(self, "_max_tasks", None),
+            built_cap=getattr(self, "_built_max_tasks", None),
             maximum=_sv.MAX_TASKS_PER_THREAD)
-        self._max_queue = _sv.queue_bound_or_raise(self._max_queue)
+        self._max_queue = _sv.pool_queue_cap_read(
+            getattr(self, "_max_queue", None),
+            getattr(self, "_built_max_queue",
+                    _sv.POOL_BUILT_MISSING))
         # Tampered internals re-judged (pool-check-b): garbage
         # queue/lock/counter/workers never crash or hang submit,
         # ``_shutdown="false"`` never blocks worker spawn.
@@ -177,9 +193,10 @@ class ExportPool:
 
     @property
     def max_workers(self) -> int:
-        return _sv.pool_bound_read(
-            getattr(self, "_max_workers", None), minimum=1,
-            maximum=_sv.MAX_WORKERS, fallback=1)
+        return _sv.cap_read(
+            getattr(self, "_max_workers", None),
+            built_cap=getattr(self, "_built_max_workers", None),
+            maximum=_sv.MAX_WORKERS)
 
     @property
     def live_workers(self) -> int:
@@ -238,9 +255,11 @@ class ExportPool:
                         if not future.cancelled():
                             future.set_result(result)
                     done += 1
-                if done >= _sv.pool_bound_read(
-                        getattr(self, "_max_tasks", None), minimum=1,
-                        maximum=_sv.MAX_TASKS_PER_THREAD, fallback=1):
+                if done >= _sv.cap_read(
+                        getattr(self, "_max_tasks", None),
+                        built_cap=getattr(
+                            self, "_built_max_tasks", None),
+                        maximum=_sv.MAX_TASKS_PER_THREAD):
                     # 回收点：退出即释放本线程的 glibc arena。退出前必须
                     # 把自己从 worker 集里摘掉并补新线程——否则队列里还
                     # 有任务时再无 worker 认领，任务永久挂起（2026-12-07

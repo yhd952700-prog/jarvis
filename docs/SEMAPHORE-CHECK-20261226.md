@@ -98,3 +98,44 @@ Tiered/Attempt 大小写同桶；ruff F,E9 净。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，
 本线未删数据）；scope 规范长上限随 grant 权威 256。
 未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
+
+## 续批 d（2026-12-28）
+
+范围：信号量残留新形状；首批 ExportPool/AttemptLimiter/Tiered、
+b 批 LocalScheduler/知识上传/call-slot/DispatchQueue、c 批 evil
+子类/scope 第二身份/tier 后写胜、pool-d history secret 已判定面
+未重做。探针只临时目录实证全中，判定仍归唯一权威
+`src/common/semaphore_value.py`。
+
+真缺陷与修复：
+1. scope 表意句点/冒号变体第二身份：`alice。bob`/`alice｡bob`
+   与 `alice.bob` 两桶、`activate∶alice`/`activate꞉alice` 与
+   `activate:alice` 两桶，尝试上限数不到影子拼写。现折叠同一
+   身份，`a。。b` 边缘/双点拒绝；llama3:8b/café 保留。
+2. Tiered 桶键碰撞：裸冒号拼键让 (space="a:b", bot="c") 与
+   (space="a", bot="b:c") 共用一桶互相限流。现权威
+   `bucket_key` 长度前缀拼键，边界不可移。
+3. ExportPool 篡改放宽越建时上限：建时 workers/tasks/queue=1，
+   篡改成 64/100000/None 照收照跑。现存建时上限，读面
+   cap_read/pool_queue_cap_read 永不放宽、垃圾读建时值；
+   worker_history Unicode 数字/前导零第二拼写照骑，现只认
+   ASCII 规范计数名。
+4. AttemptLimiter 影子行绕过+未来事件锁死+篡改崩：`Alice`
+   行旁 `alice` 空行照放行、未来时间戳事件永久占额、
+   `_events` 改 list/_lock 改字符串裸崩。现权威
+   attempt_table_judged 影子行合并、attempt_events_judged
+   未来事件丢弃头尾宽扫、篡改表读空锁重建。
+5. 垃圾前缀藏真：20000 条垃圾 tier 行藏掉真 tier（旧扫描帽
+   10000）、20000 垃圾 token 藏掉真 call-slot grants 台账读空
+   超发。现宽扫 100000 只收集判定行，grants 判定集仍封顶
+   10000，超扫描帽未扫尾读满 fail-closed。
+
+验证：守卫先红 5 后绿 5；窄回归信号量 c/d+pool-d 15 passed
+（--noconftest 高载标注，终态以 CI 为准）；ruff F,E9 净；
+premerge 脚本不在稀疏树未跑如实。
+
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
+CI 绿轮，本线未删数据）。部署注意：表意句点/冒号变体今后
+读点/冒号同一桶，Tiered 桶键格式变更（进程内桶重置），
+ExportPool 篡改界今后钳回建时上限。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。

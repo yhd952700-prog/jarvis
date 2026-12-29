@@ -45,6 +45,7 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
 from src.common.coded_error import CodedError
+from src.common import halt_value as _hv
 from src.common import semaphore_value as _sv
 from src.common.identity_value import (
     account_row_text_or_default, permission_or_none,
@@ -706,6 +707,15 @@ class AttemptLimiter:
         self._lock = threading.Lock()
         self._events: Dict[str, List[float]] = {}
 
+    def _judged_table_locked(self) -> Dict[str, List[float]]:
+        # Tampered table/lock judged (semaphore-check-d):
+        # shadow-spelled rows merge into the real key, a
+        # garbage table reads empty, never a crash.
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
+        self._events = _sv.attempt_table_judged(
+            getattr(self, "_events", None))
+        return self._events
+
     def check(self, key: str, *, limit: int, window: int) -> None:
         judged_key = _sv.scope_id_or_none(key)
         params = _sv.attempt_params_or_none(limit, window)
@@ -714,13 +724,12 @@ class AttemptLimiter:
                 429, "ACCOUNT_RATE_LIMITED", "尝试次数过多，请稍后重试")
         limit, window = params
         now = time.monotonic()
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
         with self._lock:
-            rows = self._events.get(judged_key, [])
-            if not isinstance(rows, list):
-                rows = []
-            events = [t for t in (_sv.timestamp_or_none(r) for r in rows)
-                      if t is not None and now - t < window]
-            self._events[judged_key] = events
+            table = self._judged_table_locked()
+            events = _sv.attempt_events_judged(
+                table.get(judged_key, []), now=now, window=window)
+            table[judged_key] = events
             if len(events) >= limit:
                 raise AccountError(
                     429, "ACCOUNT_RATE_LIMITED", "尝试次数过多，请稍后重试")
@@ -730,24 +739,25 @@ class AttemptLimiter:
         if judged_key is None:
             return
         now = time.monotonic()
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
         with self._lock:
-            if judged_key not in self._events:
-                while len(self._events) >= self._MAX_KEYS:
-                    self._events.pop(next(iter(self._events)), None)
-                self._events[judged_key] = []
-            rows = self._events[judged_key]
-            if not isinstance(rows, list):
-                rows = self._events[judged_key] = []
-            rows.append(now)
-            if len(rows) > self._MAX_EVENTS_PER_KEY:
-                del rows[:len(rows) - self._MAX_EVENTS_PER_KEY]
+            table = self._judged_table_locked()
+            if judged_key not in table:
+                while len(table) >= _sv.MAX_ATTEMPT_KEYS:
+                    table.pop(next(iter(table)), None)
+                table[judged_key] = []
+            events = _sv.attempt_events_judged(
+                table[judged_key], now=now)
+            events.append(now)
+            table[judged_key] = events[-_sv.MAX_ATTEMPT_EVENTS:]
 
     def reset(self, key: str) -> None:
         judged_key = _sv.scope_id_or_none(key)
         if judged_key is None:
             return
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
         with self._lock:
-            self._events.pop(judged_key, None)
+            self._judged_table_locked().pop(judged_key, None)
 
 
 #: 进程内共享的限次器（激活、恢复、导入各自使用不同的 key 前缀）。
