@@ -446,8 +446,8 @@ def discord_body_or_raise(value: Any) -> Optional[dict]:
                 stack.append((sub, depth + 1))
         elif type(item) in (list, tuple):
             stack.extend((sub, depth + 1) for sub in item)
-        elif type(item) is str and (secret_shaped(item)
-                                     or _labelled(item)):
+        elif type(item) is str and (
+                secret_shaped(item) or _labelled(item)):
             raise ValueError("invalid discord body")
         elif type(item) is float and not math.isfinite(item):
             raise ValueError("invalid discord body")

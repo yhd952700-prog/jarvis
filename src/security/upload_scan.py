@@ -137,21 +137,28 @@ def _inspect(data, depth, acc, budget):
         except (tarfile.TarError, EOFError, OSError):
             acc["corrupt"] = True
         return
-    decompressor = None
+
+    def _gzip_factory():
+        return gzip.GzipFile(fileobj=io.BytesIO(data))
+
+    def _bz2_factory():
+        return bz2.BZ2File(io.BytesIO(data))
+
+    def _lzma_factory():
+        return lzma.LZMAFile(io.BytesIO(data))
+
+    make_decompressor = None
     if data[:2] == b"\x1f\x8b":
-        def decompressor():
-            return gzip.GzipFile(fileobj=io.BytesIO(data))
+        make_decompressor = _gzip_factory
     elif len(data) > 3 and data[:3] == b"BZh" and data[3:4].isdigit():
-        def decompressor():
-            return bz2.BZ2File(io.BytesIO(data))
+        make_decompressor = _bz2_factory
     elif data[:6] == b"\xfd7zXZ\x00":
-        def decompressor():
-            return lzma.LZMAFile(io.BytesIO(data))
-    if decompressor is not None:
+        make_decompressor = _lzma_factory
+    if make_decompressor is not None:
         if acc["kind"] == "none":
             acc["kind"] = "tar"
         try:
-            with decompressor() as g:
+            with make_decompressor() as g:
                 member = g.read(_NESTED_READ_CAP + 1)
         except (OSError, EOFError, lzma.LZMAError):
             acc["corrupt"] = True

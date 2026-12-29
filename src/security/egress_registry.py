@@ -165,7 +165,7 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         egress=False,
     ),
     "console.anthropic.com": EgressEntry(
-        feature="订阅 OAuth token 兑换（Anthropic/Claude）",
+        feature="订阅 OAuth 兑换（Anthropic/Claude）",
         trigger="用户完成 Claude 订阅授权回跳后兑换 token",
         fields="授权码（client_id、redirect_uri、PKCE code_verifier）；兑换得到的访问与刷新令牌只存本地保险库",
         personal_data="是",
@@ -354,11 +354,11 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     "host": EgressEntry(feature="URL 归一注释占位主机（非请求）", trigger="catalog_value 注释示例 https://host:443", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
     "t.me": EgressEntry(feature="Telegram 发送者标识前缀解析（非请求）", trigger="owner_value 剥离 t.me/ 前缀识别发送者，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
     "wa.me": EgressEntry(feature="WhatsApp 发送者标识前缀解析（非请求）", trigger="owner_value 剥离 wa.me/ 前缀识别发送者，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
-    "telegram.me": EgressEntry(feature="Telegram 发送者标识前缀解析（非请求）", trigger="owner_value 剥离 telegram.me/ 前缀识别发送者，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
+    "telegram.me": EgressEntry(feature="Telegram 发送者标识前缀解析（非请求）", trigger="发送者标识前缀解析时剥离该主机前缀，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
     "www.t.me": EgressEntry(feature="Telegram 发送者标识前缀解析（非请求）", trigger="owner_value 剥离 www.t.me/ 前缀识别发送者，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
     "evil": EgressEntry(feature="schema 校验注释示例主机（非请求）", trigger="schema_value docstring 示例 http://evil 说明不安全 $ref，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
-    "www.telegram.me": EgressEntry(feature="Telegram 发送者标识前缀解析（非请求）", trigger="owner_value 剥离 www.telegram.me/ 前缀识别发送者，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
-    "telegram.dog": EgressEntry(feature="Telegram 发送者标识前缀解析（非请求）", trigger="owner_value 剥离 telegram.dog/ 前缀识别发送者，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
+    "www.telegram.me": EgressEntry(feature="Telegram 发送者标识前缀解析（非请求）", trigger="发送者标识前缀解析时剥离该主机前缀，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
+    "telegram.dog": EgressEntry(feature="Telegram 发送者标识前缀解析（非请求）", trigger="发送者标识前缀解析时剥离该主机前缀，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
     "open": EgressEntry(feature="飞书/Lark webhook 脱敏正则片段（非请求）", trigger="redaction/leak_scan 正则识别 open.feishu.cn/open.larksuite.com webhook 密钥形态，本进程不请求", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
     "nodejs.org": EgressEntry(feature="Node 运行时下载（双引擎）", trigger="用户显式安装/更新 Node 运行时", fields="版本号路径", personal_data="否", default_state="关闭", disclosed_in=_RESEARCH_DISCLOSURE),
     "nominatim.openstreetmap.org": EgressEntry(feature="地图地点搜索（OpenStreetMap Nominatim）", trigger="助手调用 map_osm_search 工具时", fields="q=地点查询词、format、limit；User-Agent", personal_data="视配置（查询词可能含地点名）", default_state="关闭（工具默认关）", disclosed_in=_RESEARCH_DISCLOSURE),
@@ -496,7 +496,7 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     # 按用户名/ID 查用户与推文，Bearer 鉴权。只在用户主动连接 X 后请求。
     "api.x.com": EgressEntry(
         feature="X 集成", trigger="用户连接 X 后搜索推文、拉取用户推文",
-        fields="搜索关键词、用户名/用户 ID；Authorization: Bearer",
+        fields="搜索关键词、用户名/用户 ID；Bearer 鉴权头",
         personal_data="视配置",
         default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
     ),

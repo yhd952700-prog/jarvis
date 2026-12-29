@@ -388,7 +388,6 @@ def _nonascii_fold_pii(text: str) -> bool:
     return any(pii_violations(copy) for copy in copies)
 
 
-
 def _labelled_bad(text: str) -> bool:
     """Hyphen-labelled PII/synonym-secret/leet text (m).
 

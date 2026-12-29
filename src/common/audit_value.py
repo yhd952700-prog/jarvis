@@ -348,8 +348,9 @@ def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
     if value.strip() and unicodedata.category(
             value.strip()[0]).startswith("M"):
         return None
-    if _labelled_bad(value) or (not _bare_email(value.strip())
-                                 and _split_secret(value)):
+    if _labelled_bad(value) or (
+            not _bare_email(value.strip())
+            and _split_secret(value)):
         return None
     # NFC + Zs variants read as plain spaces: one text identity,
     # never an NBSP shadow beside the spaced spelling.
@@ -571,8 +572,43 @@ _SENSITIVE_SYNONYMS = frozenset(
 _DISPLAY_KEYS = frozenset({"name", "username", "employee_id"})
 
 
+_POLICY_DECISIONS = frozenset(
+    {"allow", "deny", "defer", "reject", "unadjudicated"})
+_POLICY_RULE_KEYS = frozenset(
+    {"policy_rule", "policy_traceability",
+     "policy_unapplied_deny_rules",
+     "policy_unresolved_operands"})
+
+
+def _policy_fact_keeps(folded: str, value: Any) -> bool:
+    # A policy verdict fact is not an insurance policy number
+    # (ci46 GuardrailsExt: redaction's PII vocabulary carries
+    # the bare token ``policy``, so policy_decision=deny/allow
+    # and policy_enforced=False were masked to "[redacted]"
+    # in the audit chain and verify_audit_truthfulness could
+    # no longer read its own verdict).  Only the exact typed
+    # facts keep: the decision enum, a real bool, and bounded
+    # rule-id spellings; any other value under these keys
+    # still masks, and policy_id/policy_number stay PII.
+    if folded == "policy_decision":
+        return type(value) is str and value in _POLICY_DECISIONS
+    if folded == "policy_enforced":
+        return type(value) is bool
+    if folded in _POLICY_RULE_KEYS:
+        rows = value if type(value) is list else [value]
+        return len(rows) <= 64 and all(
+            type(row) is str and 0 < len(row) <= 64
+            and row[0].islower()
+            and all(c.islower() or c.isdigit() or c == "_"
+                    for c in row)
+            for row in rows)
+    return False
+
+
 def _sensitive_key(key: str, value: Any = None) -> bool:
     folded = unicodedata.normalize("NFKC", key).casefold()
+    if _policy_fact_keeps(folded, value):
+        return False
     # A count is not a credential (audit-check-k: token_count
     # masked by the secret vocabulary while mascot/privacy
     # faces keep it); string values under a count key still
@@ -771,8 +807,8 @@ def projection_redact(value: Any, *, max_items: int = 20,
                 folded = unicodedata.normalize("NFKC", key)
                 from src.common.retention_value import shadow_word
                 fold = shadow_word(folded)
-                if folded in seen_names or (fold
-                                             and fold in seen_names):
+                if folded in seen_names or (
+                        fold and fold in seen_names):
                     continue
                 seen_names.add(folded)
                 if fold:
@@ -1210,8 +1246,8 @@ def stats_principals(value: Any):
         # second principal); shadow delegates to retention.
         from src.common.retention_value import shadow_word
         fold = shadow_word(judged) if judged else ""
-        if judged is None or judged in seen or (fold
-                                                 and fold in seen):
+        if judged is None or judged in seen or (
+                fold and fold in seen):
             continue
         seen.add(judged)
         if fold:

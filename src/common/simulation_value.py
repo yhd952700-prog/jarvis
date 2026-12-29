@@ -273,6 +273,7 @@ def _scrub_qp_secret(value: Any) -> Any:
     # synonym secret value rode beside them; key judgement
     # delegates privacy (token_count stays), value judgement
     # the joined-secret scan below.
+
     def _drop(item):
         return type(item) is str and (
             secret_shaped(item) or _contains_secret_joined(item))

@@ -205,7 +205,6 @@ def _nonascii_fold_variants(text: str) -> list[str]:
     return [v for v in dict.fromkeys(variants) if v != text]
 
 
-
 # Synonym namespace stems (h/i, metric-check-d): attribution /
 # org-form / tenant / workspace stems and their CJK spellings
 # pose beside the bare identity (tenant:alice / 租户:alice
@@ -262,6 +261,7 @@ def _synonym_namespace_refused(text: str) -> bool:
                 folded.replace("l", "i", 1) in synonym_stems:
             return True
     return False
+
 
 def _secret_shaped(text: str) -> bool:
     # Bare email is an identity, not a credential (h;
@@ -323,7 +323,6 @@ def _secret_shaped(text: str) -> bool:
                 return True
     return any(_separator_split_secret(candidate)
                for candidate in candidates)
-
 
 
 def _labelled_bad_text_direct(text: str) -> bool:

@@ -525,7 +525,8 @@ def profile_or_none(field: str, value: Any) -> Optional[str]:
     """Judged profile field; unknown field raises KeyError."""
     name = _field_name(_PROFILE_CAPS, field)
     judged = judge_single_line(value, _PROFILE_CAPS[name])
-    if judged and (_secret_shaped(judged)
+    if judged and (
+            _secret_shaped(judged)
             or _labelled_bad_text(judged)):
         return None
     if judged and name == "name":
@@ -604,7 +605,8 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
     """Judged registry field; shape must be a known shape or unset."""
     name = _field_name(_REGISTRY_CAPS, field)
     judged = judge_single_line(value, _REGISTRY_CAPS[name])
-    if judged is None or (judged and (_secret_shaped(judged)
+    if judged is None or (judged and (
+            _secret_shaped(judged)
             or _labelled_bad_text(judged))):
         return None
     if name == "shape":

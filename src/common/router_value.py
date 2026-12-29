@@ -1563,7 +1563,7 @@ def _compound_mark_sensitive(value: Any) -> bool:
     if {"witness", "protection"} <= token_set:
         return True
     # Exact pairs only: legal_advice_column (sensitivity-e
-    #定版 negative) never matches.
+    # 定版 negative) never matches.
     if tokens in (["legal", "advice"], ["solicitor", "client"],
                   ["doctor", "patient"]):
         return True

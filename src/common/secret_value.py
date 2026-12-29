@@ -346,8 +346,8 @@ def secret_path(value) -> Optional[str]:
         # Plain reserved filename (null.txt) keeps; only the
         # leet respelling is the shadow.
         shadow = (stem.casefold() not in (
-                "null", "none", "undefined", "global_legacy",
-                "unassigned")
+            "null", "none", "undefined", "global_legacy",
+            "unassigned")
             and (_leet_reserved_refused(segment)
                  or _leet_reserved_refused(stem))) \
             or _synonym_namespace_refused(segment) \

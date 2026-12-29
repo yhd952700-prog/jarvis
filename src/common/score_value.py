@@ -79,18 +79,20 @@ def _identity_refused(text: str) -> bool:
     # bare email keep.
     import unicodedata
 
+    cf_glued = any(
+        unicodedata.category(ch) == "Cf" and any(
+            neighbour.isascii() and neighbour.isalnum()
+            for neighbour in (
+                text[index - 1] if index else "",
+                text[index + 1]
+                if index + 1 < len(text) else ""))
+        for index, ch in enumerate(text))
     if mixed_homoglyph(text) or overlay_mark_refused(text) \
             or any(0xFF10 <= ord(ch) <= 0xFF19
                    or 0xFF21 <= ord(ch) <= 0xFF3A
                    or 0xFF41 <= ord(ch) <= 0xFF5A
                    for ch in text) \
-            or any(unicodedata.category(ch) == "Cf" and any(
-                neighbour.isascii() and neighbour.isalnum()
-                for neighbour in (
-                    text[index - 1] if index else "",
-                    text[index + 1]
-                    if index + 1 < len(text) else ""))
-                for index, ch in enumerate(text)):
+            or cf_glued:
         return True
 
     # Wrapped CJK brackets and fullwidth separators are the

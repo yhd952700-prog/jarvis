@@ -433,6 +433,7 @@ def judged_model_params(value: Any) -> Optional[dict]:
             compact = "".join(
                 ch for ch in node if ch not in separators
                 and unicodedata.category(ch) != "Zs")
+
             def _folded(mark: str) -> str:
                 out = []
                 for ch in node:

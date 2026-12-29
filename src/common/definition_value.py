@@ -104,6 +104,7 @@ def _clean_mapping(value: Any) -> Dict[str, Any]:
     deep = _deep_clean(cleaned)
     return deep if type(deep) is dict else {}
 
+
 _DEFINITION_KEYS = frozenset({
     "schema_version", "name", "description", "enabled", "variables",
     "nodes", "edges", "triggers", "owner_account_id", "created_by",

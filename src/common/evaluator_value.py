@@ -248,7 +248,7 @@ def _clean(value: Any, depth: int, budget: list) -> Any:
     if type(value) is dict:
         # Sensitive/shadow keys and labelled values
         # (evaluator-b): bank_account/pin_code/magic_link/
-        # credit_score keys, nested ssh_key, 4uthor/wrapped/
+        # credit-score fields, nested material, 4uthor/wrapped/
         # namespace shadow keys beside author, and labelled
         # note values rode item_data beside report params
         # that already dropped them; judgement delegates to

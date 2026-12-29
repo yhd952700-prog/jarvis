@@ -92,7 +92,6 @@ def _judged_dimension_score(dimension: Any, score: Any,
     return dimension, judged_score, judged_feedback
 
 
-
 _SCORE_LINE = (
     r"\s*[\[\u3010\u300a\u300c\u300e\u3014\u3016"
     r"\u3008(]?\s*(?:overall[\s\-_]+)?"
@@ -424,8 +423,6 @@ class ReflectionEntry:
         content = judged["content"]
         if self.phase is ReflectionPhase.OBSERVATION \
                 and judged["critique"] is not None:
-            import re
-
             if _score_line_value(content) is not None:
                 expected = (
                     f"Score: "

@@ -926,8 +926,9 @@ def compliance_identity_or_none(value: Any) -> Optional[str]:
 
     bare_email = re.fullmatch(
         r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
-    if stem in _RESERVED_STEMS or (not bare_email and
-            component_or_none(text.replace(":", "_")) is None):
+    if stem in _RESERVED_STEMS or (
+            not bare_email
+            and component_or_none(text.replace(":", "_")) is None):
         return None
     return text
 
@@ -1044,7 +1045,7 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
     rest = _namespace_rest(text)
     if rest is not None:
         judged_rest = compliance_identity_or_none(
-                _stock_unwrap(rest))
+            _stock_unwrap(rest))
         return judged_rest.casefold() \
             if judged_rest is not None else None
     return None

@@ -733,6 +733,7 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
     if type(checks) is not dict or not checks or len(checks) > 1000:
         return False
     seen = set()
+    from src.common.retention_value import shadow_word
     for name, check in checks.items():
         label = _label(name)
         # Canonical duplicates (NFD/NFC, padding) are one check
@@ -745,7 +746,6 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
         # drill-check-f: a leet duplicate check name
         # (``4uthor`` beside ``author``) was two passing
         # checks; shadow-word judgement delegates retention.
-        from src.common.retention_value import shadow_word
         if label is None or label.casefold() in seen \
                 or shadow_word(label) in seen \
                 or identity_shape_refused(label) \
@@ -792,7 +792,6 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
         # drill-check-f: leet shadow known keys (``0k`` /
         # ``st4tus`` / ``ch3cks``) beside the verdict read
         # passed; shadow-word delegates retention.
-        from src.common.retention_value import shadow_word
         if shadow_word(key_label) in (
                 "checks", "at", "checked_at", "finished_at",
                 "started_at", "ok", "status", "verdict",

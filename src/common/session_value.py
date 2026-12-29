@@ -167,7 +167,7 @@ def _synonym_or_pii(text: str) -> bool:
     if "_" not in text and not re.search(
             r"(?i)magic|invite|reset|verification|session|"
             r"activation|recovery|backup|license|client|private|"
-            r"access|refresh|p@|s3cret|t0ken|k3y|passw0rd"
+            r"access|refresh|auth|p@|s3cret|t0ken|k3y|passw0rd"
             r"|[0-9@:\uFF1A\u662F]", text):
         return False
     if len(text) > 8192:
@@ -182,7 +182,7 @@ def _synonym_or_pii(text: str) -> bool:
     # same plaintext field (magic-link / magic link <value>).
     if re.search(r"(?i)magic|invite|reset|verification|session|"
                  r"activation|recovery|backup|license|client|"
-                 r"private|access|refresh", text):
+                 r"private|access|refresh|auth", text):
         from .privacy_value import _is_plaintext_field
         tokens = [t.strip(":=,;[]()<>\"'`") for t in text.split()]
         for i, token in enumerate(tokens):
@@ -191,15 +191,24 @@ def _synonym_or_pii(text: str) -> bool:
             value_at = i + 1
             if len(parts) == 1 and i + 1 < len(tokens):
                 joined = token + tokens[i + 1].strip(":=,;[]()<>\"'`")
+                # ci46: session/auth are plaintext fields alone,
+                # so the joined label was never taken and
+                # ``session token <v>`` rode beside the refused
+                # underscore spelling; a credential-noun second
+                # token still joins (prose keeps as before).
                 if _is_plaintext_field(joined) \
-                        and not _is_plaintext_field(token):
+                        and (not _is_plaintext_field(token)
+                             or tokens[i + 1].casefold() in (
+                                 "token", "secret", "key",
+                                 "code", "link")):
                     label, value_at = joined, i + 2
             # Value must carry an ASCII credential fragment:
             # pure-CJK prose after a label word in a document
             # is content, not a credential (ci45, same rule
             # as compliance _synonym_spaced_secret).
             if label and _is_plaintext_field(label) \
-                    and ("-" in token or value_at > i + 1) \
+                    and ("-" in token or "_" in token
+                         or value_at > i + 1) \
                     and value_at < len(tokens) \
                     and len(tokens[value_at]) >= 4 \
                     and any(ch.isascii() and ch.isalnum()

@@ -622,6 +622,7 @@ def webhook_json_or_none(body: Any) -> Optional[Dict[str, Any]]:
     # beside ``4uthor``/wrapped) rode the strict parser --
     # exact duplicates already refused, respellings split
     # the signature surface from the receiver.
+
     def shadow_dup(node: Any, depth: int) -> bool:
         if depth > 32:
             return True

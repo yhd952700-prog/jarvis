@@ -466,6 +466,7 @@ def clean_participant_rows(record: Any) -> list:
     # stock rows past it never present as extra participants.
     return rows[:MAX_PARTICIPANTS]
 
+
 def clean_op_log(log: Any, kind: Any, limit: Any) -> list:
     """Whitelist op-log rows newest-first; garbage skipped.
 

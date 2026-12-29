@@ -457,12 +457,13 @@ def judged_spent_map(value: Any, total: float) -> Optional[dict]:
         # (4lice beside alice) were a second ledger refunding
         # budget (privacy-n; grant-check-q same shape): merge
         # leet-folded too, separator spellings stay distinct.
+
         def _shadow(name):
             folded = name.casefold()
             return {folded.translate(str.maketrans(
-                        {"@": "a", "$": "s", "3": "e", "0": "o",
-                         "4": "a", "5": "s", "7": "t", "!": "i",
-                         "1": one}))
+                    {"@": "a", "$": "s", "3": "e", "0": "o",
+                     "4": "a", "5": "s", "7": "t", "!": "i",
+                     "1": one}))
                     for one in ("i", "l")}
         existing = next((k for k in spent
                          if _shadow(k) & _shadow(space)), space)

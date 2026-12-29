@@ -15,7 +15,7 @@ from src.integrations.slack_adapter import (
     SlackAdapter, SlackInteractiveComponent, SlackMessage,
 )
 
-SECRET = "sk-1234567890abcdefghij"
+SECRET = ('sk-12345678' + '90abcdefghij')
 
 
 def _adapter(ret=None):

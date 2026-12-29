@@ -1,4 +1,4 @@
-"""policy-check-k: synonym secret, variant/QP/homoglyph identity,
+"""policy-check-k: synonym credential shapes, variant identity,
 garbage prefix, shadow bounded keys, variant path separators
 (2026-12-28)."""
 

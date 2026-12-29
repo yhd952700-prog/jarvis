@@ -151,6 +151,7 @@ def _entry_refused(text: str) -> bool:
     return any(_leet_reserved_refused(token)
                for token in text.split() or [text])
 
+
 #: Bot ids are ``bot-<12hex>`` / ``jarvis``; migrated legacy ids are
 #: short too.  The bound only refuses abuse/garbage.
 MAX_AGENT_ID_CHARS = 256
