@@ -50,7 +50,15 @@ _MAX_SCAN = 10000
 # cheap substring scan, no per-row normalization.
 _STAR_CHARS = ("*", "﹡", "＊", "∗", "✱", "⁎", "✳",
                "✴", "❋", "⁂", "✶", "✷", "✸", "✹", "✺",
-               "✻", "✼", "✽", "✾", "❂", "❃", "❊")
+               "✻", "✼", "✽", "✾", "❂", "❃", "❊",
+               # cors-check-g: remaining dingbat / star
+               # shapes and the entity-decoded star forms
+               # (&star; / &bigstar; / &Star;) were not
+               # wildcard_seen.
+               "⁑", "✢", "✣", "✤", "✥", "✦", "✧", "✩",
+               "✪", "✫", "✬", "✭", "✮", "✯", "✰", "✲",
+               "✵", "✿", "❀", "❁", "❄", "❅", "❆", "❇",
+               "❈", "❉", "٭", "★", "☆", "✡", "⍟", "⋆")
 
 
 def _iter_items(value: Any):
@@ -89,18 +97,42 @@ def _decoded_copies(text: str) -> List[str]:
     from urllib.parse import unquote
 
     copies = [text]
+    # cors-check-g: fullwidth encoding spellings
+    # ("％2a" / "%２a" / "%2ａ") fold to the ASCII
+    # encoding under NFKC; judgement only.
+    folded = unicodedata.normalize("NFKC", text)
+    if folded != text:
+        copies.append(folded)
     decoded = text
     for _ in range(3):
+        # cors-check-g: IIS "%u002a", legacy "&ast"
+        # without semicolon, and overlong UTF-8 percent
+        # bytes ("%c0%aa" for "*") are the same encoded
+        # spelling; decode them before the generic pass.
+        step = re.sub(
+            r"%u([0-9a-fA-F]{4})",
+            lambda m: chr(int(m.group(1), 16)), decoded)
+        step = re.sub(r"&ast(?![0-9A-Za-z])", "*", step)
+        step = re.sub(
+            r"%([cC][0-1])%([89aAbB][0-9a-fA-F])",
+            lambda m: chr(
+                ((int(m.group(1), 16) & 0x1F) << 6)
+                | (int(m.group(2), 16) & 0x3F)), step)
         nxt = re.sub(
             r"\\u([0-9a-fA-F]{4})",
             lambda m: chr(int(m.group(1), 16)),
             re.sub(r"\\x([0-9a-fA-F]{2})",
                    lambda m: chr(int(m.group(1), 16)),
-                   unquote(html.unescape(decoded))))
+                   unquote(html.unescape(step))))
         if nxt == decoded or len(nxt) >= len(decoded):
             break
         decoded = nxt
         copies.append(decoded)
+    if folded != text:
+        # The folded spelling decodes the same way.
+        for copy in _decoded_copies(folded):
+            if copy not in copies:
+                copies.append(copy)
     return copies
 
 
@@ -128,7 +160,8 @@ def _wildcard_shaped(item: str) -> bool:
     # when an encoding marker is present.
     if any(star in item for star in _STAR_CHARS):
         return True
-    if any(marker in item for marker in ("%", "&", "\\")):
+    if any(marker in item for marker in ("%", "&", "\\")) \
+            or unicodedata.normalize("NFKC", item) != item:
         return any(star in copy
                    for copy in _decoded_copies(item)
                    for star in _STAR_CHARS)
@@ -198,8 +231,20 @@ def _key_matches(existing: Any, target: str) -> bool:
         r"colon|semi|comma|quest|num|percnt|ast|plus|"
         r"equals|verbar|excl|commat|grave);?",
         "", existing))
+    # cors-check-g: leet spellings (enab1ed /
+    # a11ow_origins / allow_0rigins / max_4ge) are the
+    # same key; the authority entry/flag judgement did
+    # not recognise them (unknown-section close lives
+    # only in the consumer).  "1" folds both ways.
+    leet = []
+    for copy in copies:
+        for one in ("l", "i"):
+            leet.append(copy.translate(str.maketrans({
+                "0": "o", "1": one, "3": "e", "4": "a",
+                "5": "s", "7": "t", "8": "b",
+                "@": "a", "$": "s"})))
     return any(squashed_key(copy) == target
-               for copy in copies)
+               for copy in copies + leet)
 
 
 def cors_shadow_key_present(cfg: Any, key: str) -> bool:
@@ -328,19 +373,68 @@ def _origin_prescreen(item: str) -> bool:
         host = authority[1:end]
         port = authority[end + 1:]
         if port:
+            # cors-check-g: bound the port spelling
+            # before int() -- a 5000-digit port crashed
+            # config load on the int conversion limit.
             if not port.startswith(":") \
                     or not port[1:].isascii() \
                     or not port[1:].isdigit() \
-                    or not 1 <= int(port[1:]) <= 65535:
+                    or len(port[1:].lstrip("0")) > 5 \
+                    or not 1 <= int(port[1:].lstrip("0")
+                                    or "0") <= 65535:
                 return False
+        # cors-check-g: a bad IPv6 literal is cheap to
+        # reject here; judged rows must not be eaten by
+        # 10001 of them hiding a valid origin.
+        import ipaddress
+
+        if "%" in host:
+            return False
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return False
     elif ":" in authority:
         host, _, port = authority.rpartition(":")
         if not port.isascii() or not port.isdigit() \
-                or not 1 <= int(port) <= 65535:
+                or len(port.lstrip("0")) > 5 \
+                or not 1 <= int(port.lstrip("0") or "0") \
+                <= 65535:
             return False
     if not host or ".." in host or host.startswith(".") \
             or host.startswith("-"):
         return False
+    if not authority.startswith("["):
+        # cors-check-g: label shape (overlong label,
+        # hyphen-edge label, bad punycode, overlong
+        # host) is cheap; these invalid rows passed the
+        # prescreen, ate the judged cap, and each paid
+        # the expensive secret judgement first.
+        bare = host[:-1] if host.endswith(".") else host
+        if not bare or len(bare) > 253:
+            return False
+        for label in bare.split("."):
+            if not label or len(label) > 63 \
+                    or label.startswith("-") \
+                    or label.endswith("-"):
+                return False
+            if any(ord(ch) <= 32 or ch in '%\\^`{|}~<>"'
+                   for ch in label):
+                return False
+            if not label.isascii():
+                try:
+                    if len(label.encode("idna")) > 63:
+                        return False
+                except (UnicodeError, ValueError):
+                    return False
+            if label.lower().startswith("xn--"):
+                try:
+                    decoded_label = label.encode(
+                        "ascii").decode("idna")
+                except (UnicodeError, ValueError):
+                    return False
+                if not decoded_label:
+                    return False
     return not _secret_shaped(item)
 
 
@@ -486,6 +580,12 @@ def cors_max_age_or_default(value: Any, default: int = 600) -> int:
     from fractions import Fraction
 
     if type(value) in (Decimal, Fraction):
+        # cors-check-g: Decimal NaN/sNaN comparisons
+        # raise InvalidOperation and crashed config
+        # load; non-finite reads the default.
+        if type(value) is Decimal \
+                and not value.is_finite():
+            return default
         if value == 0:
             return 0
         if 0 < value <= 86400 and value == int(value):
@@ -514,8 +614,17 @@ def cors_max_age_or_default(value: Any, default: int = 600) -> int:
         # cors-check-f: explicit zero spellings (000/+0/
         # -0/00.0, invisible padding) are zero, never the
         # 600 default widening the preflight cache.
+        # cors-check-g: scientific / radix / dot /
+        # underscore zero spellings and explicit off
+        # words are the same explicit zero, never the
+        # 600 default widening the preflight cache.
+        if text.casefold() in ("false", "off", "zero"):
+            return 0
         if re.fullmatch(
-                r"[+-]?0+(\.0+)?",
+                r"[+-]?(?:0[xX]0+|0[oO]0+|0[bB]0+"
+                r"|0(?:_?0)*(?:\.(?:_?0)*)?"
+                r"(?:[eE][+-]?[0-9]+)?"
+                r"|\.0+(?:[eE][+-]?[0-9]+)?)",
                 text.strip("\u200b\ufeff\u2060\u00ad")):
             return 0
         if re.fullmatch(r"(0|[1-9][0-9]{0,4})(\.0+)?", text):
