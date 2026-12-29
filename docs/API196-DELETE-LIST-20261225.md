@@ -574,3 +574,19 @@ load_shed 旧行 export/import、api_usage knowledge/query
 观察行、main.py 文档串 2 处；FRONTEND-CANON 为历史记录
 非调用方。安全批直接删：无。须 Hughes 一次批本 6 面，
 批前不删。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R19 删除批测试调用方盘点（2026-12-29 线5第十六批）
+
+认账：测试调用方盘点/证明层，非真删，证明不算完成不算还账。
+删除批 6 面生产调用方目录（scripts/sidecar/sdk/plugins/
+examples/installer/packaging/frontend 非生成/ui2 双 index）
+git grep HEAD 全树零命中钉死；动态拼接盲抽仅 recovery/reset
+等 retain 面，非本批。tests/ 内非 proof 守卫仍有旧面命中
+共 62 行（backup/export 15、backup/import 5、delete-my-data 4、
+recovery/local 31、export/all 1、knowledge/query 6）：
+gateway 行为测试须批删同批迁 owner 同 handler、knowledge
+迁 search 改读 hits、adapter dedupe/load_shed/api_usage
+断言随删面同步改，否则删面即红测试——此前删除批准备
+未盘测试调用方，本批补齐。安全批直接删：无。须 Hughes
+一次批 6 面，export/recovery 待 FILES 裁定 + Boss 重盖章，
+批前不删、不代盖章。运行时计数未积累（常驻旧树）如实标注。
