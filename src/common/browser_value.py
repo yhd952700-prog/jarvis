@@ -633,3 +633,39 @@ def judged_network_headers(value: Any) -> Optional[dict]:
         out[name] = ("[redacted]" if _fold_header_name(name)
                      in _SENSITIVE_HEADERS else val)
     return out
+
+def judged_agent_space(actor: Any, space_owner: Any, space_kind: Any,
+                       state: Any, human_hold: Any) -> Optional[str]:
+    """Agent browser-Space ownership verdict, learned from Ego Lite
+    (CitroLabs/ego-lite, MIT; design only, no code copied): each
+    agent works in its own isolated browser Space while the human
+    keeps browsing in theirs, and the human can take over or stop
+    an agent Space at any time. An agent may act only in its own
+    assigned agent Space (actor exactly equals space owner, exact
+    ``agent`` kind, exact ``running`` state, human hold exactly
+    False); the human foreground Space, another agent's Space,
+    takeover/stopped states and garbage all refuse (None), never
+    read as permission to act.
+    """
+    if space_kind != "agent" or state != "running":
+        return None
+    if human_hold is not False:
+        return None
+    for ident in (actor, space_owner):
+        if type(ident) is not str or not 1 <= len(ident) <= 128:
+            return None
+        if ident != ident.strip() or _has_surrogate(ident):
+            return None
+        if not all(ch.isascii() and (ch.isalnum() or ch in "-_.")
+                   for ch in ident):
+            return None
+    if actor != space_owner:
+        return None
+    return actor
+
+
+def agent_space_may_act(actor: Any, space_owner: Any, space_kind: Any,
+                        state: Any, human_hold: Any) -> bool:
+    """True only when ``judged_agent_space`` grants a verdict."""
+    return judged_agent_space(
+        actor, space_owner, space_kind, state, human_hold) is not None
