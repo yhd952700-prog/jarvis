@@ -553,3 +553,7 @@ qrcode (BSD-3-Clause, Copyright (c) 2011-2024 Lincoln Loop and
 contributors): QR PNG rendering for the qr batch job
 (`src/documents/qr_job.py`), used unmodified as a library;
 declared in pyproject.toml.
+
+glom (BSD-3-Clause, Copyright (c) 2018, Mahmoud Hashemi):
+nested-data path extraction for `src/common/nested_extract.py`,
+used unmodified as a library; declared in pyproject.toml.
