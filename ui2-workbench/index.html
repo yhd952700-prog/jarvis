@@ -18958,7 +18958,7 @@ JarvisClean.onReady(paint);
  function start(){
   var col=document.getElementById("col");if(!col){setTimeout(start,500);return}
   sync();
-  new MutationObserver(function(){sync()}).observe(col,{childList:true,subtree:true});
+  setInterval(sync,800);
  }
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();
 })();
