@@ -15,11 +15,11 @@ import math
 import time
 import unicodedata
 from enum import Enum
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Optional
 
 from src.common.sanitize_value import judged_text
-from src.common.upgrade_value import judged_count, judged_flag, judged_required_text
+from src.common.upgrade_value import judged_count, judged_flag
 
 __all__ = [
     "clean_backup_metadata", "judged_backup_id", "judged_bool",
@@ -176,9 +176,7 @@ def judged_optional_path_text(value: Any) -> Any:
     """None 原样；非空文本/Path 转文本；其余 False 哨兵。"""
     if value is None:
         return None
-    if isinstance(value, Path):
-        return str(value)
-    text = judged_required_text(value)
+    text = _clean_path_text(value)
     return text if text is not None else False
 
 
@@ -197,7 +195,7 @@ def judged_enum(value: Any, enum_cls: type) -> Optional[Enum]:
 
 def judged_sources(value: Any, enum_cls: type) -> Optional[list]:
     """裸串不是来源表；须 list/tuple 且全为合法枚举，去重保序。"""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple) or len(value) > 256:
         return None
     out: list = []
     for item in value:
@@ -271,7 +269,12 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
         return {}
     out: dict = {}
     seen: set = set()
-    for key, item in list(value.items())[:256]:
+    # backup-check-g: garbage/secret prefix ate the 256 cap
+    # and hid true rows behind it; bounded scan collects
+    # judged rows to the cap instead.
+    for scanned, (key, item) in enumerate(value.items()):
+        if scanned >= 100000 or len(out) >= 256:
+            break
         if type(key) is not str or len(key) > 256 \
                 or _shadow_text(key) or _secret_text(key):
             continue
@@ -299,11 +302,16 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
 
 def _clean_path_text(value: Any) -> Optional[str]:
     """真文本路径：容器/bytes/空/控制/代理字符一律 None，不 repr。"""
-    if isinstance(value, Path):
+    if type(value) in (Path, PosixPath, WindowsPath):
         value = str(value)
+    elif isinstance(value, Path):
+        return None
     text = _exact_text(value, 4096)
     if text is None or not text.strip() or "\x00" in text \
-            or _shadow_text(text):
+            or text != text.strip() or _shadow_text(text) \
+            or _secret_text(text) or any(
+                unicodedata.category(ch) == "Zs" and ch != " "
+                for ch in text):
         return None
     try:
         text.encode("utf-8")
@@ -350,8 +358,21 @@ def judged_backup_manifest(value: Any) -> Optional[dict]:
             return None
         normalized = text.replace("\\", "/")
         parts = normalized.split("/")
-        if (normalized.startswith("/") or ":" in parts[0]
-                or any(part in ("", ".", "..") for part in parts)):
+        lowered = normalized.lower()
+        if (normalized.startswith("/")
+                or any(part in ("", ".", "..") for part in parts)
+                or any(part != part.strip()
+                       or part.endswith(".") for part in parts)
+                or ":" in normalized or ";" in normalized
+                or any(tok in lowered for tok in (
+                    "%2e", "%2f", "%5c"))
+                or any(part.split(".", 1)[0].casefold() in (
+                    "con", "prn", "aux", "nul", "conin$",
+                    "conout$", "clock$")
+                    or (len(part.split(".", 1)[0]) == 4
+                        and part[:3].casefold() in ("com", "lpt")
+                        and part[3].isascii() and part[3].isdigit())
+                    for part in parts)):
             return None
         folded = unicodedata.normalize(
             "NFKC", normalized).casefold()
@@ -389,10 +410,17 @@ def judged_json_object(value: Any, _depth: int = 0) -> Optional[dict]:
     """
     if type(value) is not dict or _depth > 100 or len(value) > 10000:
         return None
+    from src.common.catalog_value import squashed_key
+    seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 4096 \
+                or _shadow_text(key) or _secret_text(key) \
                 or not _is_json_value(item, _depth + 1):
             return None
+        folded = squashed_key(key)
+        if folded and folded in seen:
+            return None
+        seen.add(folded)
     return value
 
 
@@ -405,11 +433,14 @@ def _is_json_value(value: Any, depth: int) -> bool:
                 value.encode("utf-8")
             except UnicodeEncodeError:
                 return False
+            if _shadow_text(value) or _secret_text(value):
+                return False
         return True
     if type(value) is int:
         return abs(value) <= 2**63 - 1
     if type(value) is float:
-        return math.isfinite(value)
+        return math.isfinite(value) and not (
+            value == 0.0 and math.copysign(1.0, value) < 0)
     if type(value) in (list, tuple):
         return len(value) <= 10000 and all(
             _is_json_value(item, depth + 1) for item in value)
@@ -454,6 +485,62 @@ def _judged_tree_fact(value: Any, depth: int = 0) -> bool:
     return False
 
 
+def _judged_limit_fact(value: Any) -> Optional[dict]:
+    """max_age typed fact: exact per-kind producer shape.
+
+    Extra/secret fields beside kind rode verbatim to the TS
+    core; legit per-kind fields (hex/bits/digits) keep.
+    """
+    if type(value) is not dict:
+        return None
+    kind = value.get("kind")
+    keys = set(value)
+    def _hex(v: Any) -> bool:
+        return type(v) is str and 0 < len(v) <= 4096 and all(
+            c in "0123456789abcdef-" for c in v) and not (
+            v.startswith("-") and len(v) == 1)
+    def _digits(v: Any) -> bool:
+        return type(v) is str and 0 < len(v) <= 4096 \
+            and v.isascii() and v.isdigit()
+    if kind == "bool" and keys == {"kind", "value"} \
+            and type(value["value"]) is bool:
+        return dict(value)
+    if kind == "int" and keys == {"kind", "hex"} \
+            and _hex(value["hex"]):
+        return dict(value)
+    if kind == "float" and keys == {"kind", "value"}:
+        fact = value["value"]
+        if type(fact) is dict and set(fact) == {"cls", "bits"} \
+                and fact["cls"] in ("nan", "inf", "-inf", "finite") \
+                and _digits(fact["bits"]) \
+                and int(fact["bits"]) < 2**64:
+            return {"kind": kind, "value": dict(fact)}
+        return None
+    if kind == "decimal" and keys == {
+            "kind", "sign", "digits", "exponent"} \
+            and value["sign"] in (0, 1) \
+            and type(value["sign"]) is int \
+            and _digits(value["digits"]) \
+            and type(value["exponent"]) is int \
+            and abs(value["exponent"]) <= 10**6:
+        return dict(value)
+    if kind == "decimal_nan" and keys == {"kind"}:
+        return dict(value)
+    if kind == "decimal_inf" and keys == {"kind", "sign"} \
+            and value["sign"] in (-1, 1) \
+            and type(value["sign"]) is int:
+        return dict(value)
+    if kind == "rational" and keys == {
+            "kind", "num_hex", "den_hex"} \
+            and _hex(value["num_hex"]) and _hex(value["den_hex"]):
+        return dict(value)
+    if kind == "other" and keys == {"kind", "type_name"} \
+            and _clean_text(value["type_name"], 128) is not None \
+            and value["type_name"].isidentifier():
+        return dict(value)
+    return None
+
+
 def judged_backup_params(value: Any) -> Optional[dict]:
     """typed facts 保活、secret 键丢弃、垃圾 None。
 
@@ -461,16 +548,18 @@ def judged_backup_params(value: Any) -> Optional[dict]:
     （深节点读 None 致 TS 拒真请求），tree/is_str/
     probe_hits/max_age 先自判定形状再原样保留。
     """
-    from collections.abc import Mapping
-
     from src.common.failure_value import failure_params_or_none
     if value is None:
         return {}
-    if not isinstance(value, Mapping):
+    if type(value) is not dict or len(value) > 10000:
         return None
+    from src.common.catalog_value import shadow_known_key
     special = {}
     rest = {}
     for key, item in value.items():
+        if shadow_known_key(
+                key, ("tree", "is_str", "probe_hits", "max_age")):
+            return None
         if key in ("tree", "is_str", "probe_hits", "max_age"):
             special[key] = item
         else:
@@ -500,12 +589,10 @@ def judged_backup_params(value: Any) -> Optional[dict]:
         cleaned["probe_hits"] = [list(r) for r in rows]
     if "max_age" in special:
         limit = special["max_age"]
-        if not isinstance(limit, dict) or limit.get("kind") not in (
-                "bool", "int", "float", "decimal",
-                "decimal_nan", "decimal_inf", "rational",
-                "other"):
+        judged_limit = _judged_limit_fact(limit)
+        if judged_limit is None:
             return None
-        cleaned["max_age"] = limit
+        cleaned["max_age"] = judged_limit
     return cleaned
 
 
@@ -601,7 +688,7 @@ def dr_verdict_or_none(value: Any, phase: Any) -> Optional[dict]:
                 and action == "age" \
                 and isinstance(value["stale"], bool) \
                 and isinstance(value["age_bits"], str) \
-                and value["age_bits"].isdigit() \
+                and value["age_bits"].isascii() and value["age_bits"].isdigit() and not (len(value["age_bits"]) > 1 and value["age_bits"].startswith("0")) \
                 and len(value["age_bits"]) <= 20 \
                 and int(value["age_bits"]) < 2**64:
             return dict(value)
@@ -665,7 +752,10 @@ def path_rewrite_verdict_or_none(
     return None
 
 
-def judged_rewrite_tree(parsed: Any, tree: Any) -> Optional[int]:
+def judged_rewrite_tree(
+        parsed: Any, tree: Any, _depth: int = 0) -> Optional[int]:
+    if _depth > 200:
+        return None
     """verdict tree 须镜像解析树且 count 等于真叶数。
 
     形状不镜像时 _apply_tree zip 崩或改错字符串；
@@ -678,7 +768,7 @@ def judged_rewrite_tree(parsed: Any, tree: Any) -> Optional[int]:
             return None
         total = 0
         for item, child in zip(parsed, tree, strict=True):
-            judged = judged_rewrite_tree(item, child)
+            judged = judged_rewrite_tree(item, child, _depth + 1)
             if judged is None:
                 return None
             total += judged
@@ -689,7 +779,7 @@ def judged_rewrite_tree(parsed: Any, tree: Any) -> Optional[int]:
         total = 0
         for item, child in zip(
                 parsed.values(), tree, strict=True):
-            judged = judged_rewrite_tree(item, child)
+            judged = judged_rewrite_tree(item, child, _depth + 1)
             if judged is None:
                 return None
             total += judged
