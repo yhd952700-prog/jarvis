@@ -54,7 +54,10 @@ def _invisible(ch: str) -> bool:
     # Enclosing marks / private-use / unassigned code points are
     # shadow spellings beside the bare identity (secret-check-f;
     # approval face already refused Me/Co/Cn).
-    return unicodedata.category(ch) in (
+    # Invisible fillers (Khmer/Hangul/braille/object replacement)
+    # delegate to the principal authority (secret-check-g).
+    from .principal_names import _INVISIBLE_FILLERS
+    return ch in _INVISIBLE_FILLERS or unicodedata.category(ch) in (
         "Cc", "Cf", "Cs", "Zl", "Zp", "Me", "Co", "Cn")
 
 
@@ -74,6 +77,16 @@ def _identity_text(value, cap: int) -> Optional[str]:
     if not any(unicodedata.category(ch)[0] in "LNS" for ch in value):
         return None
     if secret_shaped_text(value):
+        return None
+    # Entity/injection/variant/QP/percent spellings are a second
+    # identity beside the bare name (secret-check-g); judgement
+    # delegates to principal/catalog authorities, no local copy.
+    # a#0 index names keep (# is not an injection separator here).
+    from .catalog_value import _encoded_variant_refused
+    from .principal_names import identity_shape_refused
+    if any(ch in value for ch in ";|,?") \
+            or identity_shape_refused(value) \
+            or _encoded_variant_refused(value):
         return None
     return value
 
@@ -267,13 +280,40 @@ def _weak_new_passphrase(value: str) -> bool:
     if len(codes) >= 8 and all(
             b - a == 1 for a, b in zip(codes, codes[1:])):
         return True
+    # Reversed/column keyboard runs and homoglyph/reversed weak
+    # words (secret-check-g): token placeholder authority for
+    # long shapes, short-run table here for the 8-char floor.
+    # Homoglyph/fullwidth weak word is the weak word; an umlaut
+    # passphrase (paesswoerd-123 with diacritics) keeps -- only
+    # lookalike/fullwidth spellings fold (secret-check-g).
+    from .principal_names import shadow_fold_text
+    folded_shadow = shadow_fold_text(compact)
+    if any(0x370 <= ord(ch) <= 0x52F or 0xFF01 <= ord(ch) <= 0xFF5E
+           for ch in compact) and any(
+            word in folded_shadow or word[::-1] in folded_shadow
+            for word in _WEAK_PASSPHRASES):
+        return True
+    if any(word[::-1] in compact for word in _WEAK_PASSPHRASES
+           if len(word) >= 8):
+        return True
+    for seq in ("0123456789", "abcdefghijklmnopqrstuvwxyz",
+                "qwertyuiop", "asdfghjkl", "zxcvbnm",
+                "1qaz2wsx3edc4rfv", "qazwsxedcrfvtgb"):
+        if len(compact) >= 8 and (compact in seq * 2
+                                  or compact in seq[::-1] * 2):
+            return True
     return False
 
 
 def secret_kdf(value) -> Optional[str]:
     # Exact text only: an evil __eq__ must never read as a known KDF.
-    return value if type(value) is str and value in (
-        "argon2", "pbkdf2") else None
+    # Encoded/case spellings read the true word (secret-check-g),
+    # decoding delegates to the protocol authority.
+    if type(value) is not str or len(value) > 64:
+        return None
+    from .protocol_value import decoded_identity_text
+    judged = decoded_identity_text(value.strip(" \t")).lower()
+    return judged if judged in ("argon2", "pbkdf2") else None
 
 
 _TRUE_FLAGS = frozenset({"1", "true", "yes", "on"})
@@ -287,5 +327,8 @@ def secret_env_flag(value) -> bool:
     downgrades secret storage to memory, so anything but an exact
     true spelling reads disabled.
     """
-    return type(value) is str and len(value) <= 64 \
-        and value.strip().lower() in _TRUE_FLAGS
+    if type(value) is not str or len(value) > 64:
+        return False
+    from .protocol_value import decoded_identity_text
+    return decoded_identity_text(
+        value.strip(" \t")).lower() in _TRUE_FLAGS
