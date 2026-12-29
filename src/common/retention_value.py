@@ -84,6 +84,23 @@ def _joined_secret(text: str) -> bool:
     return _contains_secret_joined(text)
 
 
+def _space_or_labelled(text: str) -> bool:
+    """Space-token second identity / labelled text (h).
+
+    ``teacher account:alice`` / ``team nu11`` /
+    ``lead human\u5bc6alice`` rode reason/warnings/extra/
+    anchor kind and posed as record/hold-scope identities
+    beside the bare one, while report/member/executor faces
+    already refused them; judgement delegates to the mascot
+    authority.  Prose (``token count 5`` / ``bank account
+    explained`` / ``password manager notes``) keeps.
+    """
+    from src.common.mascot_value import (
+        _labelled_bad_text, _space_token_identity_refused)
+    return _space_token_identity_refused(text) \
+        or _labelled_bad_text(text)
+
+
 def _pii(text: str) -> bool:
     """Labelled PII in retention text (retention-check-f).
 
@@ -128,7 +145,8 @@ def record_id_or_none(value: Any) -> Optional[str]:
     """
     from src.common.grant_value import grant_id_or_none
     text = grant_id_or_none(value)
-    if text is None or len(text) > MAX_RECORD_ID:
+    if text is None or len(text) > MAX_RECORD_ID \
+            or _space_or_labelled(text):
         return None
     if not text[0].isalnum() or not text[-1].isalnum() \
             or ".." in text:
@@ -144,7 +162,8 @@ def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
     """
     if type(value) is not str or type(cap) is not int \
             or len(value) > cap or _shadow_or_split(value) \
-            or _joined_secret(value) or _pii(value):
+            or _joined_secret(value) or _pii(value) \
+            or _space_or_labelled(value):
         return None
     text = single_line_text(value, cap)
     if text:
@@ -265,7 +284,8 @@ def _extra_clean(value: Any) -> bool:
     from src.common.auth_value import _sensitive_key
     if type(value) is str:
         return not _shadow_or_split(value) \
-            and not _joined_secret(value) and not _pii(value)
+            and not _joined_secret(value) and not _pii(value) \
+            and not _space_or_labelled(value)
     if type(value) in (list, tuple, set, frozenset):
         return all(_extra_clean(item) for item in value)
     if type(value) is dict:
@@ -273,13 +293,20 @@ def _extra_clean(value: Any) -> bool:
         # ``author。`` / QP ``=61uthor`` beside ``author`` was a
         # second key identity; key identity delegates the
         # catalog decoded-squashed authority.
-        from src.common.catalog_value import decoded_squashed_key
         seen = set()
         for key, item in value.items():
-            if type(key) is not str or _sensitive_key(key) \
-                    or _shadow_or_split(key):
+            # token_count is a clean fact (report parity), not
+            # a secret, despite the token stem (h).
+            if type(key) is not str or (
+                    _sensitive_key(key)
+                    and key != "token_count") \
+                    or _shadow_or_split(key) \
+                    or _space_or_labelled(key):
                 return False
-            folded = decoded_squashed_key(key)
+            # Leet shadow duplicate (h): ``4uthor`` beside
+            # ``author`` was a second key; shadow_word folds
+            # decoded/leet spellings to the one identity.
+            folded = shadow_word(key)
             if folded in seen:
                 return False
             seen.add(folded)
@@ -474,7 +501,10 @@ def archive_segment_or_none(value: Any) -> Optional[str]:
     # homoglyph ``аrchive`` were second archive identities
     # beside the canonical segment.  Only plain -._ separators
     # keep; cafe/Chinese letters keep.
+    stem = text.rsplit(".", 1)[0] if "." in text else text
     if (not text or len(text) > 128 or text != text.strip()
+            or _space_or_labelled(text)
+            or _space_or_labelled(stem)
             or text.startswith(".") or text.endswith(".")
             or "/" in text or "\\" in text or ":" in text
             or "\x00" in text or _shadow_or_split(text)
@@ -506,9 +536,15 @@ def judged_retention_method(value: Any, methods: Any) -> Optional[str]:
 
 
 def judged_retention_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    """Real mapping params, sensitive/shadow keys dropped.
+
+    Bank/pin keys, leet shadow duplicates and space-token
+    values rode retention IPC params while report params
+    already dropped them (h); judgement delegates to the
+    report params authority, author/token_count keep.
+    """
+    from src.common.report_value import judged_report_params
+    return judged_report_params(value)
 
 
 def retention_error_parts(error: Any, fallback: str) -> dict:

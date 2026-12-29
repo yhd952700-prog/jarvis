@@ -284,3 +284,26 @@ retention a-f + legalhold a-c + data_retention 65 passed /
 retention text, shadow-duplicate extra keys, variant archive
 segments and secret/variant hashes are refused from now on;
 fullwidth cutoffs fold canonical.
+
+## retention-check-h (20261228, takes over stopped g)
+
+Space-token second identities (`teacher account:alice` /
+`team nu11` / `lead human密alice`) rode hold reason/warnings/
+extra/anchor kind and posed as record/hold-scope identities
+beside the bare one; leet shadow extra keys (`4uthor` beside
+`author`) were a second key; bank/pin keys, shadow duplicates
+and space-token values rode retention IPC params; spaced/
+glued-labelled archive segments (`team nu11.txt` /
+`magiclink<value>.txt`) were second archive identities.
+Refused/dropped via the mascot space-token/labelled and report
+params authorities (report params also drop space-token values
+now); prose (`token count 5` / `bank account explained` /
+`password manager notes`), `author`/`token_count`/
+`country_code` (token_count was falsely refused in extra) and
+`guide.txt`/`password-manager.txt` keep. Guard red 5 -> green
+5; narrow regression retention a-f+h + data_retention 57
+passed (`--noconftest`, host load; CI terminal / full
+conftest / resident old tree / Windows / real account
+unverified). Stored bad rows not rewritten/deleted.
+Deployment: the above spellings are refused/dropped from now
+on.

@@ -653,7 +653,8 @@ def _report_params_clean(value: Any, depth: int = 0) -> Any:
         return None
     if type(value) is dict:
         from src.common.mascot_value import (
-            _labelled_bad_text, _synonym_namespace_refused)
+            _labelled_bad_text, _space_token_identity_refused,
+            _synonym_namespace_refused)
         from src.common.privacy_value import (
             _is_plaintext_field)
         from src.common.retention_value import shadow_word
@@ -670,8 +671,9 @@ def _report_params_clean(value: Any, depth: int = 0) -> Any:
             cleaned = _report_params_clean(item, depth + 1)
             if cleaned is None and item is not None:
                 continue
-            if type(cleaned) is str \
-                    and _labelled_bad_text(cleaned):
+            if type(cleaned) is str and (
+                    _labelled_bad_text(cleaned)
+                    or _space_token_identity_refused(cleaned)):
                 continue
             seen.add(folded)
             result[key] = cleaned
