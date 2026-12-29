@@ -127,7 +127,11 @@ def _extra_identity_refused(text: str) -> bool:
     """
     from src.common.mascot_value import (
         _leet_reserved, _synonym_namespace_refused)
-    if _synonym_namespace_refused(text) or _labelled_bad(text):
+    from src.common.principal_names import identity_edge_refused
+    # drill-check-g: a wrapped extra key (``[author]``) posed
+    # beside the bare key; edge judgement delegates principal.
+    if _synonym_namespace_refused(text) or _labelled_bad(text) \
+            or " " not in text and identity_edge_refused(text):
         return True
     if any(ch in "013457@$!" for ch in text) \
             and _leet_reserved(text):
@@ -239,11 +243,25 @@ def _secret_extra(value: Any, depth: int = 0,
         return any(_secret_extra(item, depth + 1, budget)
                    for item in value)
     if type(value) is dict:
+        # drill-check-g: synonym/non-ASCII namespace and
+        # leet-reserved extra keys (``account:author`` /
+        # ``human密author`` / ``nu11``) and a leet duplicate
+        # key (``4uthor`` beside ``author``) rode a passing
+        # drill record nested in extra metadata while the
+        # evidence faces already refused them; identity
+        # judgement delegates mascot/grant via
+        # ``_extra_identity_refused``, shadow-word retention.
+        from src.common.retention_value import shadow_word
+        seen = set()
         for key, item in value.items():
             if type(key) is str and (
                     _secret_shaped(key)
-                    or _sensitive_extra_key(key)):
+                    or _sensitive_extra_key(key)
+                    or _extra_identity_refused(key)
+                    or shadow_word(key) in seen):
                 return True
+            if type(key) is str:
+                seen.add(shadow_word(key))
             if _secret_extra(item, depth + 1, budget):
                 return True
     return False
@@ -567,9 +585,22 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
     # (``api_key`` / ``connection_string`` / ``jwt`` with a plain
     # value) rode a passing record; only secret-shaped values
     # were judged.  Sensitive-key judgement delegates event.
-    secret_extra = any(
+    # drill-check-g: the same namespace/leet-reserved extra
+    # key at record top level, and a leet duplicate extra key
+    # beside the bare one, rode a passing record; identity
+    # judgement delegates mascot/grant, shadow-word retention.
+    from src.common.retention_value import shadow_word
+    extra_seen = set()
+    extra_dup = False
+    for key in row:
+        if type(key) is str and key not in known:
+            if shadow_word(key) in extra_seen:
+                extra_dup = True
+            extra_seen.add(shadow_word(key))
+    secret_extra = extra_dup or any(
         type(key) is str and key not in known and (
             _secret_shaped(key) or _sensitive_extra_key(key)
+            or _extra_identity_refused(key)
             or _secret_extra(value))
         for key, value in row.items())
     disk_ok = True

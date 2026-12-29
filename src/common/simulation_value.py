@@ -763,8 +763,27 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
             overlay_mark_refused, reserved_principal_identity)
         # simulation-check-f: variant punctuation / overlay
         # evidence keys posed beside the bare key.
+        # drill-check-g: synonym/non-ASCII namespace and
+        # leet-reserved evidence keys (``account:author`` /
+        # ``human密author`` / ``nu11``) posed beside the bare
+        # key while drill evidence already refused them;
+        # synonym/leet judgement delegates mascot, non-ASCII
+        # namespace shape delegates grant.
+        from .mascot_value import (
+            _leet_reserved, _synonym_namespace_refused)
+        namespace_refused = clean_key is not None and (
+            _synonym_namespace_refused(clean_key)
+            or any(ch in "013457@$!" for ch in clean_key)
+            and _leet_reserved(clean_key))
+        if clean_key is not None and not namespace_refused \
+                and not clean_key.isascii() and any(
+                    ch.isascii() and ch.isalpha()
+                    for ch in clean_key):
+            from .grant_value import _identity_shape_refused
+            namespace_refused = _identity_shape_refused(clean_key)
         if clean_key is not None and (
-                mixed_homoglyph(clean_key)
+                namespace_refused
+                or mixed_homoglyph(clean_key)
                 or _encoded_variant_refused(clean_key)
                 or overlay_mark_refused(clean_key)
                 or reserved_principal_identity(clean_key)
