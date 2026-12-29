@@ -145,6 +145,12 @@ department keys in a binding row presented a second
 department or read as unset, and colon/comma spacing
 variants split one department into two labels.
 
+tenant-check-d residuals: tenant stems (tenancy/lessee/
+subtenant/lease/x-tenant-name) and CJK ownership keys
+(租户/空间/公司id) read as no-Space global, and glued
+labelled PII (magiclink/creditcard/taxid + value) rode
+Space ids/names beside the filename face that refused it.
+
 space-check-g residuals: space-token namespace/leet/variant
 labels (``lead human<CJK>alice`` / ``teacher account:alice`` /
 ``team nu11``) rode names/departments/layout text beside the
@@ -424,6 +430,38 @@ def _shadow_glyph(text: str) -> bool:
                for ch in text)
 
 
+def _glued_label(text: str) -> bool:
+    """Glued labelled PII/secret value (tenant-check-d).
+
+    ``magiclink<value>`` / ``creditcard<digits>`` /
+    ``taxid<digits>`` rode Space ids/names beside the
+    separated spellings and the filename face (company-
+    check-h) that already refused them; judgement delegates
+    to redaction / privacy, trying the squashed prefix and
+    its underscore-split spellings (``credit_card``) so no
+    second label table lives here.  Prose tails without a
+    digit/long value (``credit-score-explained``) keep.
+    """
+    import re as _re
+    squashed = _re.sub(r"[-_ ]+", "", text)
+    if len(squashed) > 256:
+        return False
+    from .privacy_value import _is_plaintext_field
+    from .redaction import _is_pii_key
+    for cut in range(2, len(squashed)):
+        prefix, rest = squashed[:cut], squashed[cut:]
+        if not (any(ch.isdigit() for ch in rest)
+                or len(rest) >= 12):
+            continue
+        variants = {prefix} | {
+            prefix[:i] + "_" + prefix[i:]
+            for i in range(2, len(prefix) - 1)}
+        if any(_is_pii_key(v) or _is_plaintext_field(v)
+               for v in variants):
+            return True
+    return False
+
+
 def _label_judged(value: Any, high: int) -> Optional[str]:
     if isinstance(value, str):
         value = str.__str__(value)
@@ -457,6 +495,7 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
             or not _has_substance(text) \
             or _has_invisible(text) \
             or _secret_variant(text) \
+            or _glued_label(text) \
             or _leet_reserved(text) \
             or _token_shadow(text) \
             or _reserved_or_homoglyph(text):
@@ -739,6 +778,40 @@ _OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset(
                       "urn", "arn")}
     | {"x" + stem + "id" for stem in _IDENTITY_ORG_STEMS})
 
+# tenant-check-d: tenant stems (tenancy/lessee/renter/
+# occupant/resident/subtenant/cotenant/lease/lessor/
+# landlord, plurals, x-tenant-name) and CJK ownership keys
+# (租户/空间/公司/工作空间/组织/账户/所有者/主人/成员/
+# 员工/企业/团队/部门) read as no-Space global beside the
+# canonical keys; refuse the whole meta fail-closed.
+_TENANT_STEMS = (
+    "tenant", "tenancy", "lessee", "renter", "occupant",
+    "resident", "subtenant", "cotenant", "multitenant",
+    "lease", "lessor", "landlord", "tenants", "lessees",
+    "renters", "occupants", "residents")
+_OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset(
+    set(_TENANT_STEMS)
+    | {stem + suffix
+       for stem in _TENANT_STEMS
+       for suffix in ("id", "slug", "ref", "uuid", "guid",
+                      "code", "key", "name", "title", "handle",
+                      "urn", "arn")}
+    | {"x" + stem + suffix
+       for stem in _TENANT_STEMS
+       for suffix in ("id", "name", "title", "handle", "urn",
+                      "arn", "slug", "ref", "uuid", "guid",
+                      "code", "key")})
+_CJK_OWNERSHIP_STEMS = (
+    "租户", "空间", "公司", "工作空间", "组织", "账户",
+    "所有者", "主人", "成员", "员工", "企业", "团队",
+    "部门", "单位", "机构")
+_OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset(
+    set(_CJK_OWNERSHIP_STEMS)
+    | {stem + suffix
+       for stem in _CJK_OWNERSHIP_STEMS
+       for suffix in ("id", "名称", "名字", "编号", "标识",
+                      "代码")})
+
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
     """Exact-str-key view of ownership meta, or None.
@@ -824,6 +897,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
             or _has_invisible(ident) \
             or not _has_substance(ident) \
             or _leet_reserved(ident) \
+            or _glued_label(ident) \
             or _secret_variant(ident):
         return None
     squashed = ident.replace(" ", "").casefold()
@@ -1582,14 +1656,11 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
         # rode beside the separated spellings refused above;
         # judge squashed-stem label prefixes the same way,
         # delegating to redaction / privacy.
-        squashed = _re.sub(r"[-_]+", "", stem)
-        for cut in range(2, len(squashed)):
-            prefix, rest = squashed[:cut], squashed[cut:]
-            if (_is_pii_key(prefix)
-                    or _is_plaintext_field(prefix)) \
-                    and (any(ch.isdigit() for ch in rest)
-                         or len(rest) >= 12):
-                return None
+        # tenant-check-d: underscore-split label spellings
+        # (``creditcard`` -> ``credit_card``) rode filenames
+        # too; the glued judgement above is the one authority.
+        if _glued_label(stem):
+            return None
     parts = text.split("/")
     for part in parts:
         # space-check-f: wrapped/variant/overlay segments
