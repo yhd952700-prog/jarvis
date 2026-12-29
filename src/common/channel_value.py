@@ -305,6 +305,10 @@ def _id_or_empty(value: Any) -> str:
     # edge/entity/injection spelling is a second identity.
     if re.fullmatch(r"-?[0-9]+", text):
         return text
+    # WhatsApp sender is an E.164 phone id (v10 inbox): the
+    # leading + is the identity, not edge punctuation.
+    if re.fullmatch(r"\+[0-9]{5,15}", text):
+        return text
     if _identity_refused(text):
         return ""
     return text

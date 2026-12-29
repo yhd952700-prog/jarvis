@@ -254,6 +254,7 @@ _NEGATION_PAIRS = [
     ("has", "does not have"),
 ]
 
+
 def _phrase_in(phrase: str, text: str) -> bool:
     """Word-boundary phrase probe: ``all`` never matches
     inside ``small``, ``no`` never inside ``know``."""

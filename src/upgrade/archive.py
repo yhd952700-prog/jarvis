@@ -36,6 +36,7 @@ invalid marker version silently fell back to pyproject.
 
 from __future__ import annotations
 
+import errno
 import os
 import tempfile
 import tomllib
@@ -310,8 +311,14 @@ def extract_zip_members(
         try:
             with archive.open(info, "r") as src:
                 _atomic_stream_copy(src, target, max_bytes=info.file_size)
+        except OSError as exc:
+            # Disk-full is not member corruption: the manager
+            # classifies ENOSPC into its disk error (ci42).
+            if getattr(exc, "errno", None) == errno.ENOSPC:
+                raise
+            raise PackageValidationError("发布包成员损坏") from None
         except (zipfile.BadZipFile, RuntimeError, NotImplementedError,
-                OSError, EOFError):
+                EOFError):
             raise PackageValidationError("发布包成员损坏") from None
         installed.append(rel)
     return installed

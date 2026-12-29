@@ -76,9 +76,13 @@ def test_reminders_rollback_after_commit_not_masked(tmp_path, monkeypatch):
     # set_settings commits inside try; make the post-commit read blow up
     # by breaking execute for COMMIT-adjacent path is hard, so assert the
     # dispatch claim duplicate path returns instead of raising.
-    kw = dict(reminder_id="r1", user_id="u", occurrence="o1",
-              idempotency_key="k1", owner="a",
-              now_iso="2026-12-27T00:00:00")
+    # Producer shapes (reminder-check-h write face): occurrence
+    # is a canonical stamp, key is reminder:<id>:v<n>:<occurrence>.
+    kw = dict(
+        reminder_id="r1", user_id="u",
+        occurrence="2026-12-27T00:00:00",
+        idempotency_key="reminder:r1:v1:2026-12-27T00:00:00",
+        owner="a", now_iso="2026-12-27T00:00:00")
     assert store.claim_dispatch(**kw)["status"] == "claimed"
     assert store.claim_dispatch(**kw)["status"] == "interrupted"
     assert store._conn.in_transaction is False

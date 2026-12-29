@@ -613,6 +613,15 @@ def cost_record_view_or_none(record: Any) -> Optional[dict]:
     provider = cost_label_or_none(
         getattr(record, "provider", None),
         MAX_USAGE_MODEL_CHARS)
+    if provider is None:
+        # Stock formula-shaped provider ("=2+5") is a record to
+        # export escaped (csv_guard), not a row to drop
+        # (usage-ledger-check); other identity garbage stays out.
+        raw_provider = getattr(record, "provider", None)
+        if type(raw_provider) is str and raw_provider[:1] in (
+                "=", "+", "-", "@"):
+            provider = _cost_text_or_none(
+                raw_provider, MAX_USAGE_MODEL_CHARS) or None
     stamp = cost_timestamp_or_none(
         getattr(record, "timestamp", None))
     resource = cost_label_or_none(

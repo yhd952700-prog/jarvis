@@ -241,12 +241,14 @@ def exam_text_or_none(value: Any, max_len: int = MAX_BODY,
     text = exact_text(value, max_len)
     if text is None:
         return None
-    from src.common.grant_value import _leading_mark, _shadow_glyph
+    from src.common.grant_value import (
+        _leading_mark, _shadow_glyph, _split_secret)
     from src.common.path_value import filler_or_noncharacter
 
     if _shadow_glyph(text) or _leading_mark(text) \
             or filler_or_noncharacter(text) \
-            or secret_shaped(text) or not exam_fold(text):
+            or secret_shaped(text) or _split_secret(text) \
+            or not exam_fold(text):
         return None
     if identity:
         from src.common.grant_value import _named_entity_shadow

@@ -85,6 +85,8 @@ def test_default_construction_uses_adapter_declared_auth():
                 "trello": "https://api.trello.com",
                 "clickup": "https://api.clickup.com",
                 "discord": "https://discord.com",
+                "medium": "https://api.medium.com",
+                "pagerduty": "https://api.pagerduty.com",
                 "box": "https://api.box.com"}.get(
                     key, "https://example.invalid")
         inst = cls(IntegrationConfig(name=key, base_url=base))

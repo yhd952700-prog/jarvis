@@ -268,6 +268,8 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 identity = _decoded_fold_key(name)
                 if _secret_key(name, item) or _secret_key(
                         identity, item):
+                    if poison is not None:
+                        poison.append(True)
                     continue
                 prior = identities.get(identity)
                 if prior is not None and prior.casefold() \
@@ -302,7 +304,8 @@ def failure_params_or_none(
     would drop as secret/unsafe/oversize (decision/forecast/
     model facts never carry one; scanning the cleaned copy for
     secrets was vacuous once cleaning dropped them, ci33-misc).
-    Secret-named keys still just drop. ``scan_secrets=False``
+    Secret-named keys drop, and poison strict mode like any
+    other secret drop (audio/verdict params refuse whole). ``scan_secrets=False``
     is for typed fact tables whose strings are hashes/identities
     by design (a sha256 tag hash reads secret-shaped and was
     dropped, breaking html facts, ci33-misc); callers must

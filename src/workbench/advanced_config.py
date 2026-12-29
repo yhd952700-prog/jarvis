@@ -130,6 +130,7 @@ def _judged_department(value: Any) -> str:
     judged = department_or_none(" ".join(str.__str__(value).split()))
     return judged or ""
 
+
 def derive_memory_scope(memory: Dict[str, Any]) -> str:
     mem = mapping_or_empty(memory)
     if true_bool(mem.get("company_knowledge")):

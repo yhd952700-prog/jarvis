@@ -42,6 +42,14 @@ def legacy_host_allowed(raw_host: Any) -> bool:
     from .http_headers import parse_host_header
 
     parsed = parse_host_header(raw_host)
+    if parsed is None and type(raw_host) is str:
+        # Fullwidth spelling IDNA-folds to the same loopback
+        # identity (server-check); fold then re-judge against
+        # the loopback set only, never a general allowlist.
+        import unicodedata
+
+        parsed = parse_host_header(
+            unicodedata.normalize("NFKC", raw_host))
     return bool(parsed) and parsed[0] in _LOOPBACK_HOSTS
 
 

@@ -570,13 +570,13 @@ def validate_trigger_config(trigger_type: str, raw: Any) -> Dict[str, Any]:
             if _mode is not None and type(_mode) is not str:
                 raise TypeError("mode must be text")
             mode = (_mode or "before_start").strip()
-        except BaseException as err:  # noqa: BLE001 - error outcome fact
-            errors[("mode", -1)] = err
-            verdict = _routine_config_judge("trigger", {
-                "kind": "calendar", "mode_error": True, "mode_probe": -1,
-                "minutes_kind": "missing", "minutes_value": ""})
-            _raise_verdict_error(verdict, errors)
-            raise AssertionError("unreachable") from None
+        except RoutineError:
+            raise
+        except BaseException:  # noqa: BLE001 - garbage mode shape
+            raise RoutineError(
+                422, "bad_trigger_config",
+                "日历触发器只认 before_start（开始前 N 分钟）或 on_create（事件新建）",
+            ) from None
         mode_probe = (0 if mode == "before_start"
                       else 1 if mode == "on_create" else -1)
         minutes_kind = "missing"

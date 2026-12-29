@@ -168,6 +168,15 @@ def goal_notification_text(
     「可以查看结果」。分支选择在 TS 核心，文案在此本地回填。
     """
     from src.common.goal_value import goal_entry_or_empty, goal_text_or_none
+    # Overflow quirk: the plain-copy entry judgement drops a
+    # non-finite failed_tasks before the TS core can verdict
+    # overflow; the old int(float('inf')) OverflowError is the
+    # contract, so judge it on the raw exact-dict face.
+    if type(entry) is dict:
+        raw_failed = dict.get(entry, "failed_tasks")
+        if type(raw_failed) is float and math.isinf(raw_failed):
+            raise OverflowError(
+                "cannot convert float infinity to integer")
     entry = goal_entry_or_empty(entry)
     goal_text = _shorten(
         goal_text_or_none(entry.get("natural_language")) or "你派出的任务")

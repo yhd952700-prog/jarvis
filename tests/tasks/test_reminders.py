@@ -476,7 +476,7 @@ async def test_quiet_period_defers_then_delivers(tmp_path):
     deferred = lambda: any(  # noqa: E731
         job["payload"].get("quiet_deferred") for job in scheduler.list_jobs(PENDING, 20)
     )
-    assert await _drive(scheduler, _settled(scheduler, deferred), timeout=1.0)
+    assert await _drive(scheduler, _settled(scheduler, deferred), timeout=5.0)
     assert notifier.calls == [], "静默期不能弹"
     assert service.get("u1", created["id"])["status"] == "active"
     pending = service.list_deliveries("u1")
@@ -492,7 +492,7 @@ async def test_quiet_period_defers_then_delivers(tmp_path):
             lambda: len(notifier.calls) == 1
             and service.get("u1", created["id"])["status"] == "completed",
         ),
-        timeout=1.0,
+        timeout=5.0,
     )
     assert "喝水" in notifier.calls[0][1]
     delivery = service.list_deliveries("u1")[0]
@@ -516,7 +516,7 @@ async def test_cancel_during_quiet_prevents_deferred_delivery(tmp_path):
     deferred = lambda: any(  # noqa: E731
         job["payload"].get("quiet_deferred") for job in scheduler.list_jobs(PENDING, 20)
     )
-    assert await _drive(scheduler, _settled(scheduler, deferred), timeout=1.0)
+    assert await _drive(scheduler, _settled(scheduler, deferred), timeout=5.0)
 
     cancelled = service.cancel("u1", created["id"])
     assert cancelled["status"] == "cancelled"

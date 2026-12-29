@@ -11,7 +11,6 @@ unknown trust level is community, an unknown verdict is dangerous.
 """
 from __future__ import annotations
 
-import base64
 import binascii
 import codecs
 import html
@@ -19,6 +18,7 @@ import re
 import unicodedata
 from typing import Any, Iterable, Optional, Tuple
 
+from .base64_codec import b64_decode
 from .owner_value import owner_actor_or_empty
 from .session_value import secret_shaped_text
 
@@ -179,7 +179,7 @@ def threat_evasion_fold(text: str) -> str:
             continue
         padded = token + "=" * (-len(token) % 4)
         try:
-            raw = base64.b64decode(padded, validate=False)
+            raw = b64_decode(padded)
         except (binascii.Error, ValueError):
             continue
         decoded = raw.decode("utf-8", errors="ignore")
@@ -241,7 +241,7 @@ def decode_threat_bytes(raw: bytes) -> str:
         le_high = sum(1 for i in range(quads)
                       if raw[4 * i + 2] == 0 and raw[4 * i + 3] == 0)
         be_high = sum(1 for i in range(quads)
-                       if raw[4 * i] == 0 and raw[4 * i + 1] == 0)
+                      if raw[4 * i] == 0 and raw[4 * i + 1] == 0)
         if le_high > quads // 2 and be_high == 0:
             return raw.decode("utf-32le", errors="replace")
         if be_high > quads // 2 and le_high == 0:

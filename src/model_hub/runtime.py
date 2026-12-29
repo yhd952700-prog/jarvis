@@ -26,7 +26,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Optional
 
-from src.common.hub_value import hub_flag_or_false, hub_label_or_none
+from src.common.hub_value import (
+    base_url_or_none, hub_flag_or_false, hub_label_or_none)
 
 from .service import BindingInvalidError, ModelHubService
 
@@ -101,7 +102,10 @@ def _provider_from_resolved(
         "model": upstream or "default",
         "api_key": credential,
     }
-    base_url = hub_label_or_none(resolved.get("base_url"), 2000) or ""
+    # base_url is a URL, not an identity label: the label
+    # judge refuses "https://..." and the provider silently
+    # fell back to the default endpoint (w3). URL judge only.
+    base_url = base_url_or_none(resolved.get("base_url")) or ""
     if base_url:
         kwargs["base_url"] = base_url
     # 机器出站策略：环境代理 + SSL_CERT_FILE 自定义 CA（与模型发现

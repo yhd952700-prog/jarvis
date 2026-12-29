@@ -1198,7 +1198,9 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
                   data: Optional[Dict[str, Any]] = None,
                   http_method: str = "GET",
                   from_email: str = "") -> Dict[str, Any]:
-        # 发送前复判 base/token：构造后篡改零发送。
+        # 缺凭据先走统一预检人话报错（shelf S3-3），再复判
+        # base/token：构造后篡改零发送。
+        self._validate_credentials()
         self.config.base_url = pagerduty_base_url_or_raise(
             self.config.base_url)
         token = pagerduty_token_value(

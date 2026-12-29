@@ -322,15 +322,11 @@ def _judged_scope(user_id, tier, space_id):
     if user is None:
         return None
     if tier is not None and type(tier) is not KnowledgeMemoryTier:
-        # recall-check: a tier string canonicalises to the enum
-        # (JSON/callers pass "semantic"); garbage tier scope
-        # fail-closed empty, never unfiltered.
-        if type(tier) is not str:
-            return None
-        tier = next((t for t in KnowledgeMemoryTier
-                     if t.value == tier.strip().lower()), None)
-        if tier is None:
-            return None
+        # Backend scope is enum-typed (search-check-b): a tier
+        # string is garbage scope, fail-closed empty, never
+        # unfiltered.  The manager recall face canonicalises
+        # JSON tier strings before delegating here.
+        return None
     if space_id is not None and \
             search_identity_or_none(space_id) is None:
         return None
@@ -351,9 +347,11 @@ def _judged_filters(filters, user_id, tier, space_id):
         return {"tags": [], "session_id": None, "agent_id": None,
                 "metadata": {}}
     if type(filters) is not dict:
-        # recall-check: garbage filters fail closed (empty),
-        # never read as unfiltered recall.
-        return None
+        # Backend face (search-check-b): garbage filters read
+        # as no filters beside the judged scope; the manager
+        # recall face refuses them before delegating.
+        return {"tags": [], "session_id": None, "agent_id": None,
+                "metadata": {}}
     if len(filters) > 100:
         return None
     out = {"tags": [], "session_id": None, "agent_id": None,
@@ -586,6 +584,11 @@ class Mem0Backend(MemoryBackend):
             return []
         user_id, tier, space_id = scope
         judged_filters = _judged_filters(filters, user_id, tier, space_id)
+        # search-check-b: backend negative page size clamps to
+        # one row; the manager recall face reads negative as
+        # none before delegating.
+        if type(limit) is int and limit < 0:
+            limit = 1
         limit = judged_recall_limit(limit, default=10, cap=1000)
         if judged_filters is None or limit == 0:
             return []
@@ -775,6 +778,11 @@ class InMemoryBackend(MemoryBackend):
             return []
         user_id, tier, space_id = scope
         judged_filters = _judged_filters(filters, user_id, tier, space_id)
+        # search-check-b: backend negative page size clamps to
+        # one row; the manager recall face reads negative as
+        # none before delegating.
+        if type(limit) is int and limit < 0:
+            limit = 1
         limit = judged_recall_limit(limit, default=10, cap=1000)
         if judged_filters is None or limit == 0:
             return []
@@ -1066,6 +1074,20 @@ class MemoryManager:
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         """Search and retrieve relevant memories"""
+        # recall-check: JSON tier strings canonicalise at the
+        # manager face; garbage tier / negative limit recall
+        # none, never unfiltered.
+        if tier is not None and type(tier) is not KnowledgeMemoryTier:
+            if type(tier) is not str:
+                return []
+            tier = next((t for t in KnowledgeMemoryTier
+                         if t.value == tier.strip().lower()), None)
+            if tier is None:
+                return []
+        if type(limit) is int and limit < 0:
+            return []
+        if filters is not None and type(filters) is not dict:
+            return []
         return self.backend.search(
             query=query,
             user_id=self.user_id,

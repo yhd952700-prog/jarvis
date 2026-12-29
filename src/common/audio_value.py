@@ -425,7 +425,7 @@ def playlist_params_or_none(value: Any) -> dict | None:
         for key in dict.keys(value):
             if type(key) is not str or _bad_text(key):
                 return None
-    cleaned = failure_params_or_none(value)
+    cleaned = failure_params_or_none(value, strict=True)
     if cleaned is None:
         return None
     if type(value) is dict and set(cleaned) != set(value):

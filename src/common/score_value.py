@@ -55,7 +55,7 @@ def _identity_refused(text: str) -> bool:
     return _named_entity_shadow(text) \
         or any(ch in ";|,?#<>[]()" for ch in text) \
         or any(ch in "\u3002\uff0e\uff0f\uff3c\u2010\u2011"
-                      "\u2012\u2013\u2014\u2015" for ch in text) \
+                     "\u2012\u2013\u2014\u2015" for ch in text) \
         or text.strip() != text \
         or text.startswith(".") or text.endswith(".") \
         or ".." in text
@@ -112,7 +112,7 @@ def feedback_fields_judged(feedback_id: Any, task_id: Any,
                         ("agent_id", agent_id)):
         judged = _exact_text_or_none(value, MAX_ID_CHARS)
         if judged is False or (judged
-                                and _identity_refused(judged)):
+                               and _identity_refused(judged)):
             return None
         ids[name] = judged
     # Exact types before delegating: str/float subclasses with
@@ -238,8 +238,8 @@ def critique_text_or_none(value: Any, allow_empty: bool = True):
         "-" if ch in "\u2010\u2011\u2012\u2013\u2014\u2015"
         else ch for ch in decoded)
     if folded != value and (contains_secret(folded)
-                             or _org_split(folded)
-                             or _auth_split(folded)):
+                            or _org_split(folded)
+                            or _auth_split(folded)):
         return None
     # Quoted-printable secret (=73k-..., sk=2D...) is the same
     # secret (reflect-check-b): bounded =XX decode, secret

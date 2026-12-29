@@ -340,11 +340,20 @@ def compliance_details(value: Any) -> dict:
 
     def strip_secret(item: Any) -> Any:
         if type(item) is dict:
-            return {k: strip_secret(v)
-                    for k, v in dict.items(item)
-                    if not _contains_secret_joined(k)
-                    and not (type(v) is str
-                             and _contains_secret_joined(v))}
+            out = {}
+            for k, v in dict.items(item):
+                if _contains_secret_joined(k):
+                    continue
+                if type(v) is str and _contains_secret_joined(v):
+                    # Bare secret value nulls, key kept
+                    # (gdpr-check-b details contract); a secret
+                    # embedded in prose drops the whole key
+                    # (gdpr-check-f/g split-secret face).
+                    if len(v.split()) == 1:
+                        out[k] = None
+                    continue
+                out[k] = strip_secret(v)
+            return out
         if type(item) is list:
             return [strip_secret(v) for v in item
                     if not (type(v) is str
@@ -363,10 +372,16 @@ def compliance_details(value: Any) -> dict:
         if type(item) is float:
             return item + 0.0  # -0.0 reads canonical 0.0
         if type(item) is dict:
-            return {k: canon(v) for k, v in dict.items(item)
-                    if not _contains_secret_joined(k)
-                    and not (type(v) is str
-                             and _contains_secret_joined(v))}
+            out = {}
+            for k, v in dict.items(item):
+                if _contains_secret_joined(k):
+                    continue
+                if type(v) is str and _contains_secret_joined(v):
+                    if len(v.split()) == 1:
+                        out[k] = None
+                    continue
+                out[k] = canon(v)
+            return out
         if type(item) is list:
             return [canon(v) for v in item
                     if not (type(v) is str

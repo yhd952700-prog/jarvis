@@ -1397,6 +1397,15 @@ class ReminderService:
         self.backoff_seconds = backoff_seconds
         self.backoff_multiplier = backoff_multiplier
         self.max_backoff_seconds = max_backoff_seconds
+        self._settings_cache: Any = None
+        # Warm the settings cache at construction: the first
+        # fire must not pay seven TS-core IPC round trips
+        # inside its delivery window. Failure here is not
+        # fatal; settings() re-judges fail-closed on use.
+        try:
+            self.settings()
+        except Exception:  # noqa: BLE001 - warm-up only
+            pass
 
     # -- CRUD -------------------------------------------------------------
 
@@ -1744,6 +1753,21 @@ class ReminderService:
         提取 facts 并回填形状，核心不可用 fail-closed 抛错。
         """
         raw = self.store.get_settings()
+        # Each judgement is a TS-core IPC round trip; handle_fire
+        # reads settings twice (threshold + quiet) and the pair
+        # alone exceeded the 1s drive window under load (ci42).
+        # Cache keyed by the exact raw row: any settings write
+        # changes the key, so no stale config can ride.
+        cache_key = None
+        if type(raw) is dict and all(
+                type(k) is str
+                and type(v) in (str, int, float, bool, type(None))
+                for k, v in raw.items()):
+            cache_key = tuple(sorted(
+                (k, type(v).__name__, v) for k, v in raw.items()))
+            cached = getattr(self, "_settings_cache", None)
+            if cached is not None and cached[0] == cache_key:
+                return dict(cached[1])
         values: dict[str, Any] = {}
         for step in _settings_judge("settings_plan", {})["steps"]:
             if step == "quiet_enabled":
@@ -1765,7 +1789,7 @@ class ReminderService:
                     minimum=1, maximum=24 * 60)
             elif step == "shape":
                 verdict = _settings_judge("shape", values)
-                return {
+                shaped = {
                     "quiet_enabled": verdict["quiet_enabled"],
                     "quiet_start": verdict["quiet_start"],
                     "quiet_end": verdict["quiet_end"],
@@ -1779,6 +1803,9 @@ class ReminderService:
                     "snooze_minutes": verdict["snooze_minutes"],
                     "quiet_text": verdict["quiet_text"],
                 }
+                if cache_key is not None:
+                    self._settings_cache = (cache_key, dict(shaped))
+                return shaped
         raise RuntimeError("reminder settings core unavailable: bad plan")
 
     def update_settings(self, changes: Dict[str, Any]) -> Dict[str, Any]:

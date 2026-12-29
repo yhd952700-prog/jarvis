@@ -64,6 +64,8 @@ def _host_punct_garbage(host: str) -> bool:
     return any(ch not in "-._"
                and unicodedata.category(ch)[0] in "PSZ"
                for ch in host)
+
+
 _PROXY_SCHEMES = ("http", "https", "socks5", "socks5h")
 
 

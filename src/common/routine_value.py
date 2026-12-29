@@ -85,6 +85,8 @@ _IDENTITY_FIELDS = frozenset(
 # Injection punctuation splits one identity into two addresses
 # (report-check-i shape); emails/dots/colons/spaces keep.
 _IDENTITY_BAD_CHARS = frozenset(";|<>?#,")
+
+
 def _filler(text: str) -> bool:
     from src.common.path_value import filler_or_noncharacter
     return filler_or_noncharacter(text)

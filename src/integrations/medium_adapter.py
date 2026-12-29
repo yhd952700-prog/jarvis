@@ -559,8 +559,10 @@ class MediumAdapter(BaseIntegrationAdapter):
         )
 
     def _judged_headers(self, content_type: str) -> Dict[str, str]:
-        # 发送前复判 base/token：构造后篡改 evil 主机或
-        # CRLF token 绝不发送（medium-check-b）。
+        # 缺凭据先走统一预检人话报错（shelf S3-3），再复判
+        # base/token：构造后篡改 evil 主机或 CRLF token
+        # 绝不发送（medium-check-b）。
+        self._validate_credentials()
         self.config.base_url = pub_base_url_or_raise(
             self.config.base_url)
         token = pub_token_value(self.config.access_token) \

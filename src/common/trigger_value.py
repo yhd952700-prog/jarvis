@@ -78,14 +78,16 @@ def email_rule_keywords(cfg: Any) -> Optional[dict]:
 def calendar_mode_or_none(cfg: Any) -> Optional[str]:
     """Stored calendar mode: exact vocabulary or None (no fire).
 
-    Missing mode keeps the historical ``before_start`` default;
-    an unknown mode is never silently ``on_create``.
+    Missing mode is stock garbage / no config: the poller
+    skips, never fires on a historical default (creation
+    validation supplies ``before_start`` for new routines).
+    An unknown mode is never silently ``on_create``.
     """
     if not isinstance(cfg, dict):
         return None
     mode = cfg.get("mode")
     if mode is None or mode == "":
-        return "before_start"
+        return None
     if isinstance(mode, str) and mode.strip() in CALENDAR_MODES:
         return mode.strip()
     return None

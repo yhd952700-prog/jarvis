@@ -47,6 +47,7 @@ LEVEL_PUBLIC = "public"
 LEVEL_INTERNAL = "internal"
 LEVEL_SENSITIVE = "sensitive"
 
+
 def normalize_level(value: Any) -> Optional[str]:
     """分级标记归一；无法识别/缺失返回 None（调用方按内部级处理并留痕）。
 

@@ -715,6 +715,12 @@ class TeamOrchestrator:
         self.allow_substitute = allow_substitute
         self.synthesize = synthesize
         self._cancelled = threading.Event()
+        # Pre-registered delegation records live here, not in
+        # task.metadata: TaskNode re-judgement (goal_metadata)
+        # strips non-JSON values, so a record parked in metadata
+        # vanished before _run_one and the same delegation was
+        # re-registered inside its own chain -> false cycle.
+        self._preregistered: Dict[str, Any] = {}
         self._bot_locks: Dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
 
@@ -825,7 +831,7 @@ class TeamOrchestrator:
                 or judged_dispatch_id(task.id)),
             chain=current_chain(),
         )
-        task.metadata["_delegation_record"] = record
+        self._preregistered[judged_dispatch_id(task.id)] = record
         task.metadata["delegation_id"] = record.delegation_id
         return record
 
@@ -854,14 +860,17 @@ class TeamOrchestrator:
                     brief,
                     idempotency_key=f"{self.graph.goal.id if self.graph.goal else 'goal'}:{task.id}:{attempt}",
                 )
-        record = task.metadata.pop("_delegation_record", None)
+        from src.common.dispatch_value import judged_dispatch_id
+
+        record = self._preregistered.pop(
+            judged_dispatch_id(task.id), None)
         if record is None or record.child_agent_id != bot_id:
             if record is not None:
                 self.delegation_registry.finish(
                     record.delegation_id, status="failed",
                     error="预登记执行者与实际执行者不一致，作废重登记")
             record = self.register_dispatch(task, bot_id)
-            task.metadata.pop("_delegation_record", None)
+            self._preregistered.pop(judged_dispatch_id(task.id), None)
         try:
             with self._bot_lock(bot_id):
                 result = run_with_chain(

@@ -223,7 +223,13 @@ def issue_deletion_proof(
         "source": str(source),
         "actor": _judged_principal(actor),
         "principal": _judged_principal(principal),
-        "space_id": judged_space_id_or_none(space_id) or "",
+        # Space binds verbatim as issued (principal-check-e):
+        # surrounding space is part of the recorded binding,
+        # judged on the stripped identity; garbage reads "".
+        "space_id": (
+            space_id if type(space_id) is str
+            and judged_space_id_or_none(space_id.strip())
+            else judged_space_id_or_none(space_id) or ""),
         "counts": clean_counts,
         "retained": clean_retained,
         "retained_categories": sorted(clean_retained),

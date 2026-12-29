@@ -171,8 +171,13 @@ CREATE TABLE IF NOT EXISTS connection_oauth_pending (
 
 
 def _pkce_vault_key(state_hash: str) -> str:
-    """Pending PKCE verifier lives in the vault, never DB plaintext."""
-    return f"connctr/oauth-pkce/{state_hash}"
+    """Pending PKCE verifier lives in the vault, never DB plaintext.
+
+    128-bit prefix only: a full 64-hex tail randomly reads
+    secret-shaped to the vault-name judge (~0.4% of hashes),
+    which made begin_oauth fail at random (ci42 expiry flake).
+    """
+    return f"connctr/oauth-pkce/{state_hash[:32]}"
 
 
 class ConnectAppsError(Exception):

@@ -154,9 +154,10 @@ def cron_expr_or_none(value: Any) -> Optional[str]:
     """Canonical 5-field cron expression text, or None.
 
     Whitespace is collapsed to the single-space stored form.
-    Field ranges/steps/names and impossible month days are
-    judged here (cron-check-i); calendar matching stays with
-    croniter in ``CronSchedule``.
+    Field ranges/steps/names are judged here (cron-check-i);
+    impossible month days (Feb 30) stay a calendar verdict for
+    ``CronSchedule.next_after`` (bad_cron) and the preset face,
+    calendar matching stays with croniter in ``CronSchedule``.
     """
     if _clean_text(value) is None:
         return None
@@ -171,14 +172,23 @@ def cron_expr_or_none(value: Any) -> Optional[str]:
               in zip(fields, _FIELD_BOUNDS)]
     if any(values is None for values in judged):
         return None
-    # Impossible date (Feb 30 / Apr 31) with unrestricted
-    # weekday can never fire; with a weekday restriction the
-    # weekday side still fires (cron OR semantics).
-    if fields[4] == "*" and fields[2] != "*" and fields[3] != "*":
-        if not any(day <= _MONTH_MAX_DAY[month - 1]
-                   for day in judged[2] for month in judged[3]):
-            return None
     return expr
+
+
+def _impossible_month_day(expr: str) -> bool:
+    """Feb 30 / Apr 31 with unrestricted weekday can never fire;
+    with a weekday restriction the weekday side still fires
+    (cron OR semantics). Preset verdicts refuse it outright."""
+    fields = expr.split()
+    if len(fields) != 5 or fields[4] != "*" \
+            or fields[2] == "*" or fields[3] == "*":
+        return False
+    days = _field_values(fields[2], 1, 31, {})
+    months = _field_values(fields[3], 1, 12, _MONTH_NAMES)
+    if not days or not months:
+        return False
+    return not any(day <= _MONTH_MAX_DAY[month - 1]
+                   for day in days for month in months)
 
 
 def epoch_or_none(value: Any) -> Optional[float]:
@@ -620,9 +630,33 @@ def judged_preset_cron(verdict: Any) -> Optional[str]:
     if text == "@once":
         return text
     judged = cron_expr_or_none(text)
-    if judged is None or judged != text:
+    if judged is None or judged != text \
+            or _impossible_month_day(text):
         return None
     return text
+
+
+def _uneven_time_ok(value: Any) -> bool:
+    """Uneven-schedule clock text: ``HH:MM`` 24h or ``H:MM AM/PM``.
+
+    The TS core emits the 12-hour form (``9:00 AM``); a bare
+    ``8:00`` is neither canonical form and stays refused.
+    """
+    if type(value) is not str:
+        return False
+    text = value
+    meridiem = text.endswith((" AM", " PM"))
+    if meridiem:
+        text = text[:-3]
+    hour, colon, minute = text.partition(":")
+    if not colon or len(minute) != 2 \
+            or not hour.isascii() or not hour.isdigit() \
+            or not minute.isascii() or not minute.isdigit() \
+            or int(minute) > 59:
+        return False
+    if meridiem:
+        return len(hour) <= 2 and 1 <= int(hour) <= 12
+    return len(hour) == 2 and int(hour) <= 23
 
 
 def judged_classify_schedule(verdict: Any,
@@ -655,15 +689,7 @@ def judged_classify_schedule(verdict: Any,
                 or uneven["unit"] not in limits \
                 or type(uneven["n"]) is not int \
                 or not 1 <= uneven["n"] <= limits[uneven["unit"]] \
-                or type(uneven["time"]) is not str \
-                or len(uneven["time"]) != 5 \
-                or uneven["time"][2] != ":" \
-                or not uneven["time"][:2].isascii() \
-                or not uneven["time"][:2].isdigit() \
-                or not uneven["time"][3:].isascii() \
-                or not uneven["time"][3:].isdigit() \
-                or int(uneven["time"][:2]) > 23 \
-                or int(uneven["time"][3:]) > 59 \
+                or not _uneven_time_ok(uneven["time"]) \
                 or (uneven["cron"] != ""
                     and judged_preset_cron(
                         {"cron": uneven["cron"]}) is None):

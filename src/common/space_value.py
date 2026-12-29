@@ -972,9 +972,10 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
             if not canonical:
                 continue
             from .event_value import _sensitive_key
-            from .grant_value import _named_entity_shadow
+            from .grant_value import (
+                _named_entity_shadow as _entity_shadow_key)
             if _sensitive_key(canonical) \
-                    or _named_entity_shadow(key):
+                    or _entity_shadow_key(key):
                 return None
             if canonical in seen:
                 return None
@@ -1004,7 +1005,7 @@ def office_layout_out(value: Any) -> Dict[str, Any]:
     if len(parsed) > 1000:
         return {}
     design_canonical = {_canonical_key(k)
-                          for k in OFFICE_LAYOUT_KEYS}
+                        for k in OFFICE_LAYOUT_KEYS}
     out: Dict[str, Any] = {}
     seen = set()
     budget = [1000, 65536]

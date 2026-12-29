@@ -12,7 +12,7 @@ S = {"api_key": "SECRETVAL"}
 
 def _schema_marker(d, **kw):
     payload = {"schema": "jarvis.data-schema/1", "version": 99,
-               "written_by": "9.9", "updated_at": "x"}
+               "written_by": "9.9", "updated_at": "2026-01-01T00:00:00Z"}
     payload.update(kw)
     (d / "data-schema.json").write_text(json.dumps(payload))
 
@@ -130,7 +130,7 @@ def test_legit_markers_still_work(tmp_path):
     (tmp_path / "data-format.json").write_text(json.dumps(
         {"schema": "jarvis.data-format/1",
          "integrity_key": "wrapped-v1", "min_version": "0.5.0",
-         "written_by": "0.5.0", "updated_at": "x", "extra": S}))
+         "written_by": "0.5.0", "updated_at": "2026-01-01T00:00:00Z", "extra": S}))
     marker = KF.read_key_format_marker(tmp_path)
     assert marker["min_version"] == "0.5.0" and "extra" not in marker
     assert KF.required_min_build(tmp_path) == "0.5.0"
