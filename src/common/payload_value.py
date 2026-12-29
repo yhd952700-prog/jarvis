@@ -22,6 +22,10 @@ _INVISIBLE = frozenset({
     0x00AD, 0x034F, 0x061C, 0x180E, 0x200B, 0x2028, 0x2029,
     0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x206A, 0x206B,
     0x206C, 0x206D, 0x206E, 0x206F, 0xE0001,
+    # Blank fillers (payload-check-c): Hangul/braille/Khmer
+    # fillers and U+2065 posed as a visible name.
+    0x115F, 0x1160, 0x17B4, 0x17B5, 0x2065, 0x2800,
+    0x3164, 0xFFA0,
 })
 _SECRET_KEY = re.compile(
     r"(token|secret|password|passwd|api[_-]?key|authorization|cookie|approval[_-]?id|credential|private[_-]?key)",
@@ -84,10 +88,15 @@ def has_visible_substance(value: Any) -> bool:
 
 
 def clean_label(value: Any, fallback: str = "该字段") -> str:
+    # Labels are single-line (payload-check-c): a newline/tab
+    # inside a label rode error messages as log injection
+    # while is_unsafe_text allows them in free text.
     if type(fallback) is not str or not fallback.strip() \
+            or any(c in fallback for c in "\n\r\t") \
             or is_unsafe_text(fallback) or secret_text(fallback):
         fallback = "该字段"
     if type(value) is str and value.strip() \
+            and not any(c in value for c in "\n\r\t") \
             and has_visible_substance(value) \
             and not is_unsafe_text(value) and not secret_text(value):
         return value.strip()[:64]
@@ -116,6 +125,9 @@ def strict_json_ok(value: Any) -> bool:
     active: set[int] = set()
     done: set[int] = set()
     nodes = 0
+    # Total text cap (payload-check-c): node count alone let
+    # a 100MB string ride dumps/storage; align scan cap.
+    chars = 0
     while stack:
         current, depth, exiting = stack.pop()
         if exiting:
@@ -129,7 +141,9 @@ def strict_json_ok(value: Any) -> bool:
         if current is None or kind is bool:
             continue
         if kind is str:
-            if is_unsafe_text(current):
+            chars += len(current)
+            if chars > 4 * 1024 * 1024 \
+                    or is_unsafe_text(current):
                 return False
             continue
         if kind is int:
@@ -151,8 +165,14 @@ def strict_json_ok(value: Any) -> bool:
             for key in current:
                 if type(key) is not str or is_unsafe_text(key):
                     return False
-                squashed = squashed_key(key)
-                if squashed and squashed in seen_keys:
+                chars += len(key)
+                if chars > 4 * 1024 * 1024:
+                    return False
+                # Blank/shadow-blank keys are one identity
+                # (payload-check-c; scan face fixed in
+                # guard-check-c, strict face still passed).
+                squashed = squashed_key(key) or "\x00blank"
+                if squashed in seen_keys:
                     return False
                 seen_keys.add(squashed)
             active.add(marker)
@@ -177,13 +197,25 @@ def strict_json_ok(value: Any) -> bool:
 def secret_key(key: Any) -> bool:
     if type(key) is not str:
         return False
-    if _SECRET_KEY.search(key):
-        return True
     from .catalog_value import squashed_key
 
     squashed = squashed_key(key)
-    return squashed in _SECRET_SQUASHED \
-        or squashed.endswith(_SECRET_SUFFIX)
+    # Identifier metadata about a key (api_key_id) is not
+    # the credential (redaction authority contract).
+    if squashed.endswith(("apikeyid", "apikeyids")):
+        return False
+    if _SECRET_KEY.search(key):
+        return True
+    if squashed in _SECRET_SQUASHED \
+            or squashed.endswith(_SECRET_SUFFIX):
+        return True
+    # Synonyms (pwd/passcode/access_key/otp/pin/private...)
+    # delegate to the redaction authority (payload-check-c:
+    # its token table already judged them, this face missed
+    # them and secret values rode the echo unmasked).
+    from .redaction import _is_secret_key
+
+    return _is_secret_key(key)
 
 
 def secret_text(value: Any) -> bool:

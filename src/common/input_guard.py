@@ -421,7 +421,7 @@ def _trim_secret_key(key: Any) -> bool:
     return secret_key(key)
 
 
-def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth: int = 0) -> Any:
+def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth: int = 0, _budget: list | None = None) -> Any:
     """把回显用的 ``input`` 截断到安全长度并脱敏，避免错误体泄密/撑爆。
 
     Guard-check-b: exact shapes only (evil subclass hooks
@@ -436,6 +436,14 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
         max_items = 8 if not valid_bound(max_items) else 1000
     if not valid_bound(_depth):
         _depth = 0
+    # Node budget (payload-check-c): a shared-subobject DAG
+    # expanded exponentially through the echo (20-wide,
+    # depth 5 never finished); expanded visits count here.
+    if _budget is None:
+        _budget = [10000]
+    _budget[0] -= 1
+    if _budget[0] < 0:
+        return "…"
     if type(value) is str:
         from .distill_value import secret_shaped
         # Probe the whole echoed span (payload-check-b: a
@@ -458,11 +466,18 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
             return f"…（大整数，约 {digits} 位）"
         return value
     if type(value) in (bytes, bytearray):
+        # Bounded slice (payload-check-c): the whole blob was
+        # copied and decoded before trimming.
+        head = bytes(value[:max_text + 4096]).decode(
+            "utf-8", "replace")
+        if len(value) > max_text + 4096:
+            head += f"…（共 {len(value)} 字节，已截断）"
         return trim_for_error(
-            bytes(value).decode("utf-8", "replace"),
+            head,
             max_text=max_text,
             max_items=max_items,
             _depth=_depth,
+            _budget=_budget,
         )
     if _depth >= 6:
         return "…（嵌套过深，已省略）"
@@ -477,29 +492,63 @@ def trim_for_error(value: Any, *, max_text: int = 96, max_items: int = 8, _depth
         from .catalog_value import squashed_key
 
         out: dict[str, Any] = {}
+        placeholders: list[tuple[str, Any]] = []
         seen_keys: set[str] = set()
+        # Bounded scan (payload-check-c): garbage/unsafe keys
+        # ate the echo cap and hid every real row behind them;
+        # clean rows collect first, placeholder rows (unsafe/
+        # long/shadow-duplicate keys, guard-check-c contract)
+        # only fill leftover room.
         for index, (key, item) in enumerate(
-                islice(value.items(), max_items)):
-            shown = key if type(key) is str \
-                and len(key) <= 64 \
+                islice(value.items(), 100000)):
+            if len(out) >= max_items:
+                break
+            clean_key = type(key) is str and len(key) <= 64 \
                 and not _payload_is_unsafe_text(key) \
-                and not secret_text(key) else f"…{index}"
-            squashed = squashed_key(shown) or "\x00blank"
-            if squashed in seen_keys:
-                shown = f"…{index}"
-            seen_keys.add(squashed)
+                and not secret_text(key)
+            squashed = squashed_key(key) or "\x00blank" \
+                if clean_key else ""
+            if clean_key and squashed not in seen_keys:
+                seen_keys.add(squashed)
+                out[key] = "***" if _trim_secret_key(key) \
+                    else trim_for_error(
+                        item, max_text=max_text,
+                        max_items=max_items, _depth=_depth + 1,
+                        _budget=_budget)
+            elif len(placeholders) < max_items:
+                placeholders.append((f"…{index}", item, key))
+        for shown, item, key in placeholders:
+            if len(out) >= max_items:
+                break
+            if shown in out:
+                continue
             out[shown] = "***" if _trim_secret_key(key) \
                 else trim_for_error(
                     item, max_text=max_text,
-                    max_items=max_items, _depth=_depth + 1)
+                    max_items=max_items, _depth=_depth + 1,
+                    _budget=_budget)
         return out
     if type(value) in (list, tuple, set, frozenset):
         from itertools import islice
 
-        items = [
-            trim_for_error(item, max_text=max_text, max_items=max_items, _depth=_depth + 1)
-            for item in islice(value, max_items)
-        ]
+        # Bounded scan (payload-check-c): secret/unsafe items
+        # ate the echo cap and hid real items behind them.
+        items: list[Any] = []
+        masked = 0
+        for item in islice(value, 100000):
+            if len(items) >= max_items:
+                break
+            trimmed = trim_for_error(
+                item, max_text=max_text,
+                max_items=max_items, _depth=_depth + 1,
+                _budget=_budget)
+            if trimmed == "***":
+                masked += 1
+                continue
+            items.append(trimmed)
+        while masked and len(items) < max_items:
+            items.append("***")
+            masked -= 1
         if len(value) > max_items:
             items.append(f"…（共 {len(value)} 项，已截断）")
         return items
@@ -636,7 +685,10 @@ def translate_validation_error(
             if type(raw_message) is str else ""
         if message.startswith("Value error, "):
             message = message[len("Value error, "):].strip()
-        if message and not secret_text(message) and not _payload_is_unsafe_text(message) and len(message) <= 200:
+        if message and "\n" not in message and "\r" not in message \
+                and not secret_text(message) \
+                and not _payload_is_unsafe_text(message) \
+                and len(message) <= 200:
             return message
         return f"{label}不符合要求，请检查后重试。"
     if err_type in ("less_than", "greater_than", "less_than_equal",
@@ -674,6 +726,10 @@ def validate_description_field(value, label: str, *, max_chars: int) -> str:
         raise ValueError(f"{label}最多 {max_chars} 个字")
     if cleaned:
         reject_unsafe_text(cleaned, label)
+        # Secret-shaped description rode org/project display
+        # (payload-check-c; name face already refused).
+        if secret_text(cleaned):
+            raise ValueError(f"{label}不能包含密钥内容，请检查后重试。")
     return cleaned
 
 
