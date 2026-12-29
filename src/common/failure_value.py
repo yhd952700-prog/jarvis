@@ -40,8 +40,12 @@ __all__ = [
 _MAX_SPACE_CHARS = 128
 _MAX_TEXT_CHARS = 2000
 _MAX_RAW_CHARS = 8192
-_MAX_ROWS_SCAN = 100000
+_MAX_ROWS_SCAN = 1000000
 _MAX_ROWS_OUT = 10000
+# failure-check-d: total judged params budget, not only
+# per-container caps (10k x 1k ints rode 49MB / 17s).
+_MAX_PARAMS_NODES = 200000
+_MAX_PARAMS_TEXT_CHARS = 8000000
 _DROP = object()
 
 
@@ -105,10 +109,18 @@ def failure_method_or_none(value: Any, methods: Any) -> Optional[str]:
     text = token_or_none(value, _MAX_SPACE_CHARS)
     if text is None:
         return None
-    try:
+    # failure-check-d: an evil methods container's __contains__
+    # hook admitted anything; only exact containers of exact
+    # strings judge, iterated by base access.
+    if type(methods) in (set, frozenset):
         return text if text in methods else None
-    except Exception:
-        return None
+    if type(methods) in (list, tuple):
+        base = list if type(methods) is list else tuple
+        for index in range(min(base.__len__(methods), 10000)):
+            item = base.__getitem__(methods, index)
+            if type(item) is str and item == text:
+                return text
+    return None
 
 
 _MAX_PARAMS_STRING_CHARS = 2_000_000
@@ -140,7 +152,8 @@ def _params_string_ok(value: str, *, scan_secrets: bool = True) -> bool:
 def _clean_params(value: Any, depth: int, max_depth: int,
                   max_items: int, seen: set,
                   poison: list | None = None,
-                  scan_secrets: bool = True) -> Any:
+                  scan_secrets: bool = True,
+                  budget: list | None = None) -> Any:
     """Bounded JSON-safe copy preserving content verbatim.
 
     Secret-named keys drop (log_value segment judgement, on the
@@ -154,6 +167,13 @@ def _clean_params(value: Any, depth: int, max_depth: int,
 
     from src.common.log_value import _secret_key
 
+    if budget is not None:
+        budget[0] -= 1
+        if budget[0] < 0:
+            if poison is not None:
+                poison.append(True)
+            return _DROP
+
     if value is None or type(value) is bool:
         return value
     if isinstance(value, int):
@@ -165,9 +185,17 @@ def _clean_params(value: Any, depth: int, max_depth: int,
         number = float.__float__(value)
         if not math.isfinite(number) and poison is not None:
             poison.append(True)
-        return number if math.isfinite(number) else None
+        # failure-check-d: -0.0 is the one zero, never a second
+        # spelling riding into records/IPC.
+        return (number + 0.0) if math.isfinite(number) else None
     if isinstance(value, str):
         text = str.__getitem__(value, slice(None))
+        if budget is not None:
+            budget[1] -= len(text)
+            if budget[1] < 0:
+                if poison is not None:
+                    poison.append(True)
+                return _DROP
         if _params_string_ok(text, scan_secrets=scan_secrets):
             return text
         if poison is not None:
@@ -188,10 +216,12 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                 poison.append(True)
             out = []
             for index in range(min(base.__len__(value), max_items)):
+                if budget is not None and budget[0] < 0:
+                    break
                 cleaned = _clean_params(
                     base.__getitem__(value, index), depth + 1,
                     max_depth, max_items, seen, poison,
-                    scan_secrets)
+                    scan_secrets, budget)
                 if cleaned is not _DROP:
                     out.append(cleaned)
             return out
@@ -206,13 +236,16 @@ def _clean_params(value: Any, depth: int, max_depth: int,
             if len(items) > max_items and poison is not None:
                 poison.append(True)
             out = {}
+            identities: dict = {}
             for key, item in items[:max_items]:
+                if budget is not None and budget[0] < 0:
+                    break
                 if not isinstance(key, str):
                     if poison is not None:
                         poison.append(True)
                     continue
-                name = _fold_fullwidth_alnum(
-                    str.__getitem__(key, slice(None)))
+                raw_name = str.__getitem__(key, slice(None))
+                name = _fold_fullwidth_alnum(raw_name)
                 if not name or len(name) > _MAX_PARAMS_KEY_CHARS:
                     if poison is not None:
                         poison.append(True)
@@ -224,11 +257,28 @@ def _clean_params(value: Any, depth: int, max_depth: int,
                     if poison is not None:
                         poison.append(True)
                     continue
-                if _secret_key(name, item):
+                # failure-check-d: encoded secret-named keys
+                # (api&lowbar;key / api%5fkey) rode their values;
+                # identity decoding delegates to protocol_value.
+                # Encoded/shadow duplicate keys beside the bare
+                # name are a second identity: later drops (strict
+                # fails closed); case-only content keys both ride.
+                from src.common.protocol_value import (
+                    _decoded_fold_key)
+                identity = _decoded_fold_key(name)
+                if _secret_key(name, item) or _secret_key(
+                        identity, item):
                     continue
+                prior = identities.get(identity)
+                if prior is not None and prior.casefold() \
+                        != raw_name.casefold():
+                    if poison is not None:
+                        poison.append(True)
+                    continue
+                identities.setdefault(identity, raw_name)
                 cleaned = _clean_params(
                     item, depth + 1, max_depth, max_items, seen,
-                    poison, scan_secrets)
+                    poison, scan_secrets, budget)
                 if cleaned is not _DROP:
                     out[name] = cleaned
             return out
@@ -268,7 +318,8 @@ def failure_params_or_none(
         # keys and ran their hooks; _clean_params iterates
         # dict.items with exact-name copies and never mutates.
         value, 0, max_depth, max_items, set(),
-        poison if strict else None, scan_secrets)
+        poison if strict else None, scan_secrets,
+        [_MAX_PARAMS_NODES, _MAX_PARAMS_TEXT_CHARS])
     if strict and poison:
         return None
     return cleaned if isinstance(cleaned, dict) else None
@@ -323,10 +374,19 @@ def failure_record_rows(records: Any) -> list:
     """
     if type(records) not in (list, tuple):
         return []
+    # failure-check-d: scan collects judged rows past a garbage
+    # prefix to the output cap (100k junk hid the real row);
+    # keys copy as exact plain strings so evil subclass hooks
+    # never run downstream.
+    base = list if type(records) is list else tuple
     out = []
-    for row in records[:_MAX_ROWS_SCAN]:
+    for index in range(min(base.__len__(records), _MAX_ROWS_SCAN)):
+        row = base.__getitem__(records, index)
         if type(row) is dict:
-            out.append(dict(row))
+            out.append({
+                str.__getitem__(key, slice(None)): item
+                for key, item in dict.items(row)
+                if type(key) is str or isinstance(key, str)})
             if len(out) >= _MAX_ROWS_OUT:
                 break
     return out
