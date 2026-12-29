@@ -108,6 +108,18 @@ encoded vocabulary (``r&#101;ady``/``pr&#105;vate``/
 garbage keys collided on the empty canonical key and hid
 true rows/meta/layouts.
 
+space-check-f residuals: wrapped/overlay/non-ASCII-namespace
+labels (``[Acme]``/strike-overlay/``human<CJK>alice``) rode
+names/owners/ids beside the department face that refused
+them, a bare-email owner read empty beside the principal
+face that keeps it, leet secret keys (``passw0rd``/``t0ken``)
+rode office layouts, wrapped/leet vocabulary
+(``[private]``/``pr1vate``/``[ready]``) read the wrong word,
+wrapped/variant paths posed beside the bare file, parent/
+affiliate/merchant and leet ownership keys read as no-Space
+global, and
+a leet shadow row key (``0wner``) presented a second owner.
+
 company-check-e residuals: quoted-printable identity
 (``alice=26bob``/``caf=C3=A9``) rode names/owners/ids/
 layouts/paths beside the entity/percent spellings already
@@ -256,6 +268,43 @@ def _namespace_shadow(text: str, *, colon: bool = False) -> bool:
     return False
 
 
+def _label_shadow(text: str, *, display: bool = False) -> bool:
+    """Wrapped/overlay/variant/non-ASCII-namespace label.
+
+    space-check-f: ``[Acme]``/``Acme•``/strike-overlay and
+    ``human<CJK>alice`` rode names beside the department
+    face (department-check-c) that already refused them;
+    judgement delegates to principal/catalog/grant.
+    """
+    from .catalog_value import _encoded_variant_refused
+    from .grant_value import _nonascii_separator_copies
+    from .principal_names import (
+        identity_edge_refused, overlay_mark_refused)
+    if overlay_mark_refused(text) \
+            or identity_edge_refused(text):
+        return True
+    if _encoded_variant_refused(text):
+        # Display names keep typographic dashes (company-
+        # check-e); identity faces refuse them outright.
+        if not display:
+            return True
+        twin = "".join(
+            "-" if ch in "\u2010\u2011\u2012\u2013\u2014"
+            "\u2015\u2212\ufe58\ufe63" else ch
+            for ch in text)
+        if twin == text or _encoded_variant_refused(twin):
+            return True
+    return any(_namespace_shadow(copy, colon=True)
+               for copy in _nonascii_separator_copies(text))
+
+
+def _shadow_candidates(key: str) -> set:
+    """Leet/wrapped judgement spellings of a key."""
+    from .retention_value import shadow_word
+    return {shadow_word(key),
+            shadow_word(key.replace("1", "i"))} - {""}
+
+
 def _qp_shadow(text: str) -> bool:
     """Quoted-printable spelling is a second identity.
 
@@ -319,6 +368,7 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
             or _named_entity_shadow(text) \
             or filler_or_noncharacter(text) \
             or _namespace_shadow(text, colon=True) \
+            or _label_shadow(text, display=True) \
             or not _has_substance(text) \
             or _has_invisible(text) \
             or _secret_variant(text) \
@@ -358,13 +408,19 @@ def company_owner_or_none(value: Any) -> Optional[str]:
     if _encoded_shadow(owner) or _named_entity_shadow(owner) \
             or _qp_shadow(owner) or _unicode_dash_shadow(owner) \
             or "\u3002" in owner \
-            or _namespace_shadow(owner):
+            or _namespace_shadow(owner) \
+            or _label_shadow(owner):
         return None
     # redteam-check-n: Windows-alias/path owners (CON, alice.,
     # a/b) minted shadow companies beside the approval/budget
     # faces that already refuse them; component judgement
     # delegates to the path authority.
-    if component_or_none(owner) is None:
+    # space-check-f: a bare-email owner is the principal
+    # face's kept identity, not a Windows component; the
+    # component judgement must not read it empty.
+    import re as _re
+    if component_or_none(owner) is None and not _re.fullmatch(
+            r"[^@\s]+@[^@\s]+\.[^@\s]+", owner):
         return None
     return owner
 
@@ -480,9 +536,15 @@ _OWNERSHIP_SYNONYMS = _OWNERSHIP_SYNONYMS | frozenset({
 } | {stem + suffix
      for stem in ("firm", "enterprise", "business", "corp",
                   "corporation", "holding", "subsidiary",
-                  "division", "branch", "department", "unit")
-     for suffix in ("slug", "ref", "uuid", "guid", "code",
-                    "key")})
+                  "division", "branch", "department", "unit",
+                  # space-check-f: parent/affiliate/merchant
+                  # stems take the same suffix spellings.
+                  "parent", "affiliate", "franchise", "brand",
+                  "store", "shop", "merchant", "seller",
+                  "vendor", "partner", "supplier", "factory",
+                  "manufacturer", "distributor", "reseller")
+     for suffix in ("id", "slug", "ref", "uuid", "guid",
+                    "code", "key")})
 
 
 def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
@@ -508,10 +570,15 @@ def ownership_meta_view(meta: Any) -> Optional[Dict[str, Any]]:
                 or scanned > 100000:
             return None
         squashed = shadow_key_or_none(key)
-        if squashed in _OWNERSHIP_SQUASHED \
+        # space-check-f: leet ownership keys (``space_1d`` /
+        # ``sp4ce_id``) read as no-Space global beside the
+        # canonical spelling; judgement delegates to the
+        # retention shadow-word authority.
+        candidates = _shadow_candidates(key) | {squashed}
+        if candidates & _OWNERSHIP_SQUASHED \
                 and key not in _OWNERSHIP_KEYS:
             return None
-        if squashed in _OWNERSHIP_SYNONYMS:
+        if candidates & _OWNERSHIP_SYNONYMS:
             return None
         canonical = _canonical_key(key)
         # space-check-e: punctuation-only garbage keys collide
@@ -559,6 +626,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
             or identity_edge_refused(ident) \
             or any(ch in ";|<>?#,\u3002" for ch in ident) \
             or _namespace_shadow(ident) \
+            or _label_shadow(ident) \
             or _has_invisible(ident) \
             or not _has_substance(ident) \
             or _secret_variant(ident):
@@ -641,9 +709,12 @@ def _row_view(row: Any) -> Optional[Dict[str, Any]]:
         # on the empty canonical key and hid the true row.
         if not canonical:
             continue
-        if canonical in seen:
+        # space-check-f: a leet shadow key (``0wner`` beside
+        # ``owner``) presented a second identity in one row.
+        candidates = _shadow_candidates(key) | {canonical}
+        if candidates & seen:
             return None
-        seen.add(canonical)
+        seen |= candidates
         out[key] = value
     return out
 
@@ -1027,7 +1098,12 @@ def _clean_layout_value(value: Any, budget: list, depth: int = 0):
             from .event_value import _sensitive_key
             from .grant_value import (
                 _named_entity_shadow as _entity_shadow_key)
+            from .privacy_value import _is_plaintext_field
+            # space-check-f: leet secret keys (``passw0rd`` /
+            # ``t0ken``) rode layouts beside the synonym keys
+            # already refused; judgement delegates to privacy.
             if _sensitive_key(canonical) \
+                    or _is_plaintext_field(key) \
                     or _entity_shadow_key(key):
                 return None
             if canonical in seen:
@@ -1102,10 +1178,17 @@ def _vocab_word(value: Any) -> str:
     from .threat_value import _decode_encoded
     # company-check-e: QP vocabulary (=70rivate) read the
     # wrong word beside entity/percent spellings.
-    return "".join(
+    decoded = "".join(
         ch for ch in unicodedata.normalize(
             "NFKC", _decode_encoded(decoded_identity_text(text)))
         if not _invisible_char(ch)).strip().casefold()
+    # space-check-f: wrapped/leet vocabulary (``[private]`` /
+    # ``pr1vate`` / ``[ready]``) read the wrong word beside
+    # the encoded spellings already folded true; judgement
+    # delegates to the retention shadow-word authority.
+    from .retention_value import shadow_word
+    shadow = shadow_word(decoded.replace("1", "i"))
+    return shadow or decoded
 
 
 def office_row_out(row: Any) -> Optional[Dict[str, Any]]:
@@ -1184,7 +1267,12 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
         return None
     parts = text.split("/")
     for part in parts:
+        # space-check-f: wrapped/variant/overlay segments
+        # (``[alice].txt``/``alice•bob.txt``) posed beside
+        # the bare file while archive members refused them.
+        stem = part.rsplit(".", 1)[0] if "." in part else part
         if component_or_none(part) is None \
+                or _label_shadow(part) or _label_shadow(stem) \
                 or not _has_substance(part.lstrip(".")):
             return None
     if _secret_variant(text.replace("/", "")):
