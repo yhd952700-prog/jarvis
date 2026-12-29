@@ -171,3 +171,16 @@ def trace_error_parts(error: Any, fallback: str) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = fallback
     return parts
+
+
+
+# --- openai-agents-audit 20261229: tracing export judgement ---
+# OpenAI Agents SDK (MIT) tracing is on by default and exports
+# sensitive inputs/outputs unless opted out. Jarvis inverse sole
+# authority: export only on exact True, sensitive payload only on
+# exact True with export on; garbage/strings/ints never export.
+
+def judged_trace_export(enabled: Any, include_sensitive: Any) -> dict:
+    export = enabled is True
+    sensitive = export and include_sensitive is True
+    return {"export": export, "sensitive": sensitive}
