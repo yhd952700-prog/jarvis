@@ -35,6 +35,10 @@ memory-check-i 20261228 残留：同义词/leet 敏感键照骑 context、
 现敏感键委托 privacy 明文字段、覆盖线委托 principal、影子
 键剥包裹同判、枚举委托 retention 影子词、全角数字 NFKC、
 列表宽扫收集判定行、召回折叠变体标点归一。
+
+recall-check-c 20261228 残留：包裹/编码拼写召回不到裸名、
+垃圾/重复前缀超万行藏真行。现折叠解码委托 protocol、剥
+包裹与尾变体点、owners/tags/str_list 宽扫收集判定行。
 """
 from __future__ import annotations
 import math
@@ -309,7 +313,7 @@ def judged_str_list(value: Any, cap: int = 200) -> list:
     # Garbage/duplicate prefix rows never eat the cap and hide
     # real rows behind them (recall-check-b: 500 empty lessons
     # hid the real one); scan bounded, collect cap valid rows.
-    for item in islice(value, 10000):
+    for item in islice(value, 100000):
         if len(out) >= judged_cap:
             break
         text = judged_text_or_none(item, cap=10000)
@@ -621,6 +625,23 @@ def memory_error_parts(error: Any, refused: str) -> dict:
 
 # ── recall-check 20261228: recall entrance judgement ──
 
+_WRAP_PAIRS = {"[": "]", "(": ")", "{": "}", "\u00ab": "\u00bb",
+               '"': '"', "'": "'", "\u201c": "\u201d",
+               "\u2018": "\u2019", "\u3010": "\u3011"}
+
+
+def _unwrapped(value: Any) -> Any:
+    """Whole-string wrapping brackets/quotes are not identity
+    (recall-check-c: [alice]/[gpu] beside the bare spelling
+    recalled nothing).  Inner text keeps its spelling."""
+    if type(value) is not str:
+        return value
+    text = value.strip()
+    while len(text) >= 2 and _WRAP_PAIRS.get(text[0]) == text[-1]:
+        text = text[1:-1].strip()
+    return text
+
+
 def recall_fold(value: Any) -> str:
     """Judgement spelling for recall matching (key/tag/query/
     subject): shadow fold delegates to the principal authority,
@@ -628,7 +649,20 @@ def recall_fold(value: Any) -> str:
     stored/display text is never rewritten by this fold."""
     if type(value) is not str or len(value) > 100000:
         return ""
-    folded = _shadow_fold(value)
+    # recall-check-c: encoded/wrapped spellings recall the
+    # bare key/tag/query (alice=20bob / alice%20bob /
+    # alice&#32;bob / [gpu] recalled nothing); decoding
+    # delegates to the protocol authority, QP same contract
+    # as catalog decoded_squashed_key.
+    decoded = value
+    if any(ch in decoded for ch in "&%\\="):
+        from src.common.protocol_value import decoded_identity_text
+        decoded = decoded_identity_text(decoded)
+        if "=" in decoded:
+            decoded = re.sub(
+                r"=([0-9a-fA-F]{2})",
+                lambda m: chr(int(m.group(1), 16)), decoded)
+    folded = _shadow_fold(_unwrapped(decoded.strip()))
     # Variant punctuation is the same separator (memory-
     # check-i: alice•bob tag never matched alice.bob recall);
     # fold the catalog variant table to a dot.
@@ -639,7 +673,9 @@ def recall_fold(value: Any) -> str:
                "\u2E3A\u2E3B\u2044\u2215\u29F8\u29F5\u2571"
                "\u2572\u2216"):
         folded = folded.replace(ch, ".")
-    return " ".join(folded.split())
+    # Trailing variant dot is edge punctuation, not identity
+    # (gpu。/gpu• folded to gpu. and missed bare gpu).
+    return " ".join(folded.split()).rstrip(".")
 
 
 def judged_recall_limit(value: Any, default: int = 5,
@@ -668,14 +704,14 @@ def judged_recall_owners(value: Any) -> list:
     owner), each judged to one identity, shadow duplicates
     folded, bounded scan."""
     if type(value) is str:
-        judged = judged_identity(value)
+        judged = judged_identity(_unwrapped(value))
         return [judged] if judged else []
     if type(value) not in (list, tuple, set, frozenset):
         return []
     out = []
     seen = set()
-    for item in islice(value, 10000):
-        judged = judged_identity(item)
+    for item in islice(value, 100000):
+        judged = judged_identity(_unwrapped(item))
         if judged and judged not in seen:
             seen.add(judged)
             out.append(judged)
@@ -739,7 +775,7 @@ def judged_recall_tags(value: Any) -> Optional[set]:
     if type(value) not in (list, tuple, set, frozenset):
         return None
     folded = set()
-    for item in islice(value, 10000):
+    for item in islice(value, 100000):
         text = judged_text_or_none(item, cap=1000)
         if text is None:
             return None
