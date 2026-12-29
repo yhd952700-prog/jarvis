@@ -1,4 +1,4 @@
-"""Actor judgement (actor check 2026-12-27, residual b 2026-12-28).
+"""Actor judgement (actor check 2026-12-27, residuals b/c 2026-12-28).
 
 Single authority for actor identity on residual faces beyond the
 principal surfaces: protected-path human bypass, world-interface
@@ -14,10 +14,20 @@ True posed as a world actor, secret/bidi identity text rode
 usage grouping, and edge/traversal/namespace actor spellings
 rode beside the bare actor.  A request-claimed actor is never
 trusted here -- callers judge their own construction-time actor.
+
+Residual c: filler/format glyphs, ideographic-dot/unicode-dash/
+fullwidth spellings, quoted-printable secret/identity, named
+entity and injection separators, unicode-space wrapping and
+the replacement character rode judged actor, usage identity
+text and the cloud actor beside the bare actor.  Filler
+judgement delegates to ``path_value``, named-entity judgement
+to ``grant_value`` and QP-secret judgement to
+``distill_value``; no second copy of those tables here.
 """
 from __future__ import annotations
 
 import html
+import re
 import unicodedata
 from typing import Any, Optional
 from urllib.parse import unquote
@@ -40,12 +50,55 @@ def _decoded_copies(text: str) -> list:
 
 
 def _secret_shaped(text: str) -> bool:
+    from .distill_value import secret_shaped
     from .grant_value import _split_secret
     from .redaction import contains_secret
 
-    return any(
+    # distill authority also judges the quoted-printable
+    # spelling (=73k-... / sk=2D...) that rode actor faces
+    # beside the entity/percent spellings (actor-check-c).
+    return secret_shaped(text) or any(
         contains_secret(copy) or _split_secret(copy)
         for copy in [text, *_decoded_copies(text)])
+
+
+# Ideographic dot / middle dots / unicode dashes and injection
+# separators address beside the bare actor (actor-check-c):
+# alice\u3002bob, alice\u2010bob and alice;bob grouped and
+# audited as second actors while alice.bob / mary-ann keep.
+# The replacement character is never an actor glyph.
+_SHADOW_SEPARATORS = frozenset(
+    "\u3002\u00b7\u30fb\u2010\u2011\u2012\u2013\u2014\u2015"
+    "\u2212\ufe58\ufe63;|,?#\ufffd")
+
+_QP_SHADOW = re.compile(r"=[0-9A-Fa-f]{2}")
+
+
+def _shadow_text(text: str) -> bool:
+    """Filler/entity/QP/separator shadow spelling of an actor."""
+    from .grant_value import _named_entity_shadow
+    from .path_value import filler_or_noncharacter
+
+    if filler_or_noncharacter(text) or _named_entity_shadow(text):
+        return True
+    if _QP_SHADOW.search(text):
+        # Quoted-printable identity (=61lice / alice=26bob) is
+        # a second spelling; a bare equals (a=b) keeps.
+        return True
+    for ch in text:
+        if ch in _SHADOW_SEPARATORS:
+            return True
+        # Format/control/surrogate/private-use/unassigned and
+        # variation-selector glyphs are invisible padding
+        # beside the bare actor (Cf already refused on the
+        # identity-text face; judged actor missed them).
+        if unicodedata.category(ch) in (
+                "Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") \
+                or ch == "\u034f" \
+                or 0xFE00 <= ord(ch) <= 0xFE0F \
+                or 0xE0100 <= ord(ch) <= 0xE01EF:
+            return True
+    return False
 
 
 def judged_actor_or_none(value: Any) -> Optional[str]:
@@ -56,6 +109,13 @@ def judged_actor_or_none(value: Any) -> Optional[str]:
     bare actor and refuse (principal identity-shape authority);
     secret-shaped actors never ride audit/IPC.
     """
+    if type(value) is str:
+        # Only OWS (space/tab) wrapping reads the bare actor;
+        # NBSP/ideographic-space wrapping was a shadow spelling
+        # reading the true actor (actor-check-c).
+        core = str.__str__(value).strip(" \t")
+        if core[:1].isspace() or core[-1:].isspace():
+            return None
     actor = actor_or_none(value)
     if actor is None:
         return None
@@ -67,6 +127,8 @@ def judged_actor_or_none(value: Any) -> Optional[str]:
             or actor.casefold() in ("null", "none", "undefined") \
             or actor[0] in "._-(!" or actor[-1] in ".,;:!)" \
             or ".." in actor or "::" in actor \
+            or unicodedata.normalize("NFKC", actor) != actor \
+            or _shadow_text(actor) \
             or _secret_shaped(actor):
         return None
     return actor
@@ -108,6 +170,6 @@ def identity_text_or_empty(value: Any, max_chars: int = 256) -> str:
     from .identity_value import _judged_folded
 
     judged = _judged_folded(raw, max_chars)
-    if not judged or _secret_shaped(judged):
+    if not judged or _shadow_text(judged) or _secret_shaped(judged):
         return ""
     return judged

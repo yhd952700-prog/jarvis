@@ -26,7 +26,16 @@ _UPLOAD_RESULT_KEYS = ("remote_id", "url", "message", "status")
 
 def judged_actor(value: Any) -> Optional[str]:
     text = judged_required_text(value)
-    return text.strip() if text else None
+    if not text:
+        return None
+    # Actor judgement is the actor authority, not a local
+    # strip (actor-check-c): filler/QP-secret/entity/
+    # ideographic-dot/injection cloud actors rode beside the
+    # bare actor; alice smith / cafe keep, fullwidth folds
+    # to the one identity.
+    from src.common.actor_value import identity_text_or_empty
+
+    return identity_text_or_empty(text, 512) or None
 
 
 def judged_scope(value: Any) -> Optional[str]:
