@@ -47,6 +47,8 @@ __all__ = [
     "render_template",
     "judged_a2ui_surface",
     "a2ui_surface_may_apply",
+    "judged_3d_backend",
+    "scene_may_start",
 ]
 
 MAX_RENDER_CHARS = 20000
@@ -364,3 +366,29 @@ def judged_three_scene(*, revision, renderer, engines,
 
 def three_scene_may_render(**kwargs) -> bool:
     return judged_three_scene(**kwargs) == "render"
+def judged_3d_backend(*, engine, requested, webgpu_supported,
+                      init_awaited, scene_created, dispose_plan):
+    """Babylon audit 2026-12-29: backend chosen at startup, never swapped.
+
+    Three.js stays the sole 3D engine (no second engine authority).
+    WebGPU only when really supported and async init awaited; otherwise
+    the WebGL2 fallback is named, never silently claimed as WebGPU.
+    A scene already created cannot swap backend. GPU disposal plan is
+    required before start. Garbage reads None, never starts.
+    """
+    if engine != "three" or requested not in ("webgpu", "webgl2"):
+        return None
+    flags = (webgpu_supported, init_awaited, scene_created, dispose_plan)
+    if any(not isinstance(f, bool) for f in flags):
+        return None
+    if scene_created or not dispose_plan:
+        return None
+    if requested == "webgl2":
+        return "webgl2"
+    if webgpu_supported and init_awaited:
+        return "webgpu"
+    return "webgl2_fallback"
+
+
+def scene_may_start(**kwargs) -> bool:
+    return judged_3d_backend(**kwargs) is not None
