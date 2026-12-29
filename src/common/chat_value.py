@@ -1010,3 +1010,58 @@ def judged_topic_message_route(*, space_id, topic,
 
 def topic_message_may_route(**kwargs) -> bool:
     return judged_topic_message_route(**kwargs) == "route_to_topic"
+
+# Rocket.Chat audit (queue 124, 20261229, MIT outside ee/ and
+# apps/meteor/ee/, design learned, no code taken): omnichannel
+# brings website/WhatsApp/SMS customer conversations into the
+# team workspace, routed to departments and agents.  Jarvis had
+# messaging rules (owner sees incoming and reply basis, auto-
+# reply only by owner rules and pausable, outbound always asks)
+# but no sole authority naming when an external conversation may
+# be routed to a Bot.  Stricter than upstream: hidden incoming
+# or hidden reply basis refuses, auto-reply without owner rules
+# or without a pause switch refuses, unapproved external send
+# refuses, unnamed department/agent refuses, garbage reads None
+# and never routes.
+_OMNICHANNEL_SOURCES = ("website", "whatsapp", "sms", "email",
+                        "telegram")
+
+
+def judged_omnichannel_conversation(*, source, space_id, department,
+                                    agent, owner_sees_incoming,
+                                    reply_basis_visible, auto_reply,
+                                    auto_reply_rules,
+                                    auto_reply_pausable,
+                                    external_send_approved):
+    if source not in _OMNICHANNEL_SOURCES:
+        return None
+    if type(space_id) is not str or not space_id.strip() \
+            or len(space_id) > MAX_BRANCH_ID:
+        return None
+    for flag in (owner_sees_incoming, reply_basis_visible, auto_reply,
+                 auto_reply_rules, auto_reply_pausable,
+                 external_send_approved):
+        if type(flag) is not bool:
+            return None
+    if type(department) is not str or type(agent) is not str:
+        return None
+    if not department.strip():
+        return "refuse_unnamed_department"
+    if not agent.strip():
+        return "refuse_unnamed_agent"
+    if not owner_sees_incoming:
+        return "refuse_owner_cannot_see_incoming"
+    if not reply_basis_visible:
+        return "refuse_reply_basis_hidden"
+    if auto_reply and not auto_reply_rules:
+        return "refuse_auto_reply_without_owner_rules"
+    if auto_reply and not auto_reply_pausable:
+        return "refuse_auto_reply_not_pausable"
+    if not external_send_approved:
+        return "refuse_external_send_unapproved"
+    return "route_conversation"
+
+
+def omnichannel_conversation_may_route(**kwargs) -> bool:
+    return judged_omnichannel_conversation(**kwargs) == \
+        "route_conversation"
