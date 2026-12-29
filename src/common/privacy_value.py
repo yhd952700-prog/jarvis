@@ -127,7 +127,7 @@ def _is_plaintext_field(key: Any) -> bool:
     # same field (privacy-l); judged as a second folding so
     # version digits in plain spellings keep their meaning.
     leet = _fold_field(key.translate(str.maketrans(
-        {"@": "a", "$": "s", "3": "e", "0": "o", "1": "i",
+        {"@": "a", "$": "s", "3": "e", "0": "o", "1": "i", "4": "a",
          "5": "s", "7": "t", "!": "i"})))
     if leet != normalized and _is_plaintext_field(leet):
         return True
@@ -170,8 +170,34 @@ def _noncharacter(ch: str) -> bool:
     return 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
 
 
+_BARE_EMAIL = re.compile(
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\Z")
+
+
 def _compact_secret(value: str) -> bool:
     """Secret split by spaces/invisibles still reads as a secret."""
+    # A bare email is an identity, not a credential (privacy-m;
+    # principal-check-o keep); labelled email/PII still refuses
+    # through the redaction authority below.
+    if _BARE_EMAIL.match(value.strip()):
+        return False
+    # Variant-separator synonym labels (magic\u2022link <value>,
+    # invite\u2044code <value>) rode note/record text while the
+    # chaos/compliance faces already refused them (privacy-m);
+    # judgement delegates to the retention joined-secret
+    # authority.  Labelled PII (\u8eab\u4efd\u8bc1\u53f7/voter id/
+    # \u53d6\u4ef6\u7801) likewise rode the audit record; judgement
+    # delegates to redaction pii_violations.
+    from src.common.redaction import pii_violations
+    from src.common.retention_value import _joined_secret
+    if _joined_secret(value) or pii_violations(value):
+        return True
+    # Non-ASCII separator split secret (sk-<CJK><token>,
+    # s<CJK>k-<token>) is the same secret (privacy-m;
+    # consent-check-l same shape on the grant face).
+    ascii_only = re.sub(r"[^\x00-\x7f]+", "", value)
+    if ascii_only != value and contains_secret(ascii_only):
+        return True
     compact = "".join(
         ch for ch in value
         if unicodedata.category(ch) not in ("Zs", "Cf", "Zl", "Zp")
@@ -211,6 +237,11 @@ def _judged_identity(value: Any) -> Optional[str]:
                                            _invisible,
                                            _reserved_identity)
     from src.common.usage_value import usage_label_or_none
+    # A bare email identity was refused as a secret while the
+    # principal authority keeps it (privacy-m; knowledge-l /
+    # vault-i / context-g same fix).
+    if type(value) is str and _BARE_EMAIL.match(value.strip()):
+        return value.strip()
     label = usage_label_or_none(value, 200)
     if not label:
         return None
@@ -228,9 +259,17 @@ def _judged_identity(value: Any) -> Optional[str]:
     # second Space/key identities (privacy-l); judgement
     # delegates to the catalog/principal authorities.
     from src.common.catalog_value import _encoded_variant_refused
-    from src.common.principal_names import identity_shape_refused
+    from src.common.principal_names import (identity_edge_refused,
+                                            identity_shape_refused,
+                                            overlay_mark_refused)
+    # Overlay/wrapped/edge spellings (a\u0336lice, [alice],
+    # \u00abalice\u00bb, alice\u2022) rode as second Space/key
+    # identities beside the bare one (privacy-m); judgement
+    # delegates to the principal authorities, cafe\u0301 keep.
     if _encoded_variant_refused(label) \
             or identity_shape_refused(label) \
+            or overlay_mark_refused(label) \
+            or identity_edge_refused(label) \
             or any(ch in label for ch in ";,?#"):
         return None
     return label
@@ -386,7 +425,12 @@ def judged_spent_map(value: Any, total: float) -> Optional[dict]:
         amount = judged_spent(raw_amount)
         value = total if amount is None else min(amount, total)
         # Duplicate normalized space keeps the larger spent (no refund).
-        spent[space] = min(total, spent.get(space, 0.0) + value)
+        # Case variants (Alice/alice/ALICE) are one ledger, not
+        # three (privacy-m; grant-check-p same shape): merge
+        # casefolded, first spelling wins.
+        existing = next((k for k in spent
+                         if k.casefold() == space.casefold()), space)
+        spent[existing] = min(total, spent.get(existing, 0.0) + value)
     return spent
 
 
@@ -454,15 +498,26 @@ def _exact_json_shape(value: Any, _depth: int = 0,
                     for ch in unicodedata.normalize(
                         "NFKC", decoded_identity_text(
                             _qp_decoded(k)))).strip()))
-            if _depth == 0 and canonical_key.strip(
-                    "[](){}«»<>").replace(
-                    "_", "").replace(" ", "") in ("hash", "prevhash"):
+            # Leet shadow keys (4uthor beside author) are the
+            # same key presented twice (privacy-m); the leet
+            # folding matches _is_plaintext_field.
+            leet_key = canonical_key.translate(str.maketrans(
+                {"@": "a", "$": "s", "3": "e", "0": "o", "1": "i", "4": "a",
+                 "5": "s", "7": "t", "!": "i"}))
+            if leet_key != canonical_key and leet_key in seen_keys:
+                return False
+            if _depth == 0 and re.sub(
+                    r"[^a-z0-9]", "", leet_key.strip(
+                        "[](){}«»<>")) in ("hash", "prevhash",
+                                           "spaceid") \
+                    and canonical_key not in ("space_id",):
                 # Chain fields are minted by append, never carried
                 # in the record body as a second identity.
                 return False
             if canonical_key in seen_keys:
                 return False
             seen_keys.add(canonical_key)
+            seen_keys.add(leet_key)
             _budget[1] -= len(k)
             if _budget[1] < 0 or _unsafe_text(k) or _compact_secret(k):
                 return False
