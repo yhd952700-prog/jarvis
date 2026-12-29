@@ -28,6 +28,10 @@ ftfy (Apache-2.0, Robyn Speer / Luminoso; dependency wcwidth
 MIT): mojibake text repair runs through the unmodified upstream
 wheel (src/common/text_repair.py).
 
+natsort (MIT, Seth Michael Larson / natsort contributors): natural
+sort order runs through the unmodified upstream wheel
+(src/common/natural_sort.py).
+
 keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
 duckdb (MIT, analytics extra only): OS keychain custody, HTML
 sanitization, full-text search and read-only usage analytics run
