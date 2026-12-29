@@ -346,6 +346,34 @@ def _labelled_bad_text_direct(text: str) -> bool:
                 any(ch.isdigit() for ch in rest)
                 or len(rest) >= 12):
             return True
+    # Glued spaced labels (restore-check-m): ``credit
+    # score750`` / ``magic link<value>`` / ``pin code1234``
+    # / ``bank account<digits>`` rode display beside the
+    # separated forms already refused and the profile face
+    # that already split the glued value; split it here
+    # with the same pii/labelled authorities, prose
+    # (``token count 5`` / ``credit score explained``)
+    # keeps.
+    labelled = {
+        "bank_account", "bank_account_number", "account_number",
+        "national_id", "id_number", "ssh_key", "access_key_id",
+        "pin_code", "magic_link", "invite_code", "reset_code",
+        "credit_score"}
+    if tokens:
+        glued = re.fullmatch(r"(.+?)(\d+)", tokens[-1])
+        if glued:
+            prefix = "_".join(tokens[:-1] + [glued.group(1)])
+            if _is_pii_key(prefix) \
+                    or prefix.casefold() in labelled:
+                return True
+        squashed = "_".join(tokens).casefold()
+        for label in labelled:
+            if squashed.startswith(label) \
+                    and len(squashed) > len(label):
+                rest = squashed[len(label):].lstrip("-_")
+                if rest and (any(ch.isdigit() for ch in rest)
+                             or len(rest) >= 12):
+                    return True
     return False
 
 

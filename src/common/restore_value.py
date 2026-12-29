@@ -133,6 +133,22 @@ def _extra_identity_refused(text: str) -> bool:
     if _synonym_namespace_refused(text) or _labelled_bad(text) \
             or " " not in text and identity_edge_refused(text):
         return True
+    # restore-check-m: a space-token namespace/leet identity
+    # (``lead human密alice`` / ``team nu11`` /
+    # ``teacher account:alice``) rode sources, trash, archive
+    # source/extra keys and path segments beside the bare
+    # identity while backup/report faces already refused it;
+    # each whitespace token judges by the grant authority,
+    # symbol tokens (``café ★``) and prose names keep.
+    if " " in text:
+        from src.common.grant_value import (
+            _identity_shape_refused as _grant_shape_refused)
+        if any(any(ch.isalnum() for ch in token)
+               and _grant_shape_refused(token)
+               and (":" in token or not token.isascii()
+                    or _leet_reserved(token))
+               for token in text.split()):
+            return True
     if any(ch in "013457@$!" for ch in text) \
             and _leet_reserved(text):
         return True
@@ -422,7 +438,23 @@ def _path_text(value: Any) -> Optional[str]:
         # ordinary names (``null.txt`` / comma names) keep.
         stem = segment.rsplit(".", 1)[0] \
             if "." in segment[1:] else segment
-        if segment not in (".", "..") and (
+        # restore-check-m: a fullwidth-separator segment
+        # (``alice：bob.txt`` / ``alice－bob.txt``) addressed
+        # a second path beside the ASCII spelling while the
+        # backup face already refused it; ASCII hyphen/
+        # underscore/dot and pure-CJK names keep.
+        if any(ch in segment for ch in "：－＿．") and any(
+                ch.isascii() and ch.isalnum() for ch in segment):
+            return None
+        # restore-check-m: the empty leading segment of an
+        # absolute producer path (``/tmp/x.txt``) read as an
+        # edge identity and refused beside the relative
+        # spelling; only the leading empty segment skips,
+        # internal/trailing empty segments still refuse.
+        if segment not in (".", "..") \
+                and not (index == 0 and (
+                    segment == ""
+                    or re.fullmatch(r"[A-Za-z]:", segment))) and (
                 _extra_identity_refused(segment)
                 or _extra_identity_refused(stem)
                 or " " not in stem

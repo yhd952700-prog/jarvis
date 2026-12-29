@@ -144,3 +144,18 @@ leet/标注委托 mascot、非 ASCII 命名空间与影子源委托 grant，
 - 深层嵌套与 1000 条垃圾前缀后的 secret extra 今后拒绝
   （节点预算封顶）。
 未验：CI 终态、全量 conftest、常驻旧树、真恢复、Windows 真机。
+
+续批 m（restore-check-m 20261228）：空格 token 命名空间/leet
+第二身份照骑源/回收站/归档源与 extra 键、空格与全角分隔
+路径段、粘连标注空格形照骑展示。判定仍归 restore_value
+唯一权威（空格 token 委托 grant、粘连标注修在 mascot 唯一
+权威，不另立副本）。
+- lead human密alice/team nu11/teacher account:alice 今后
+  拒绝；Alice Smith/café ★/read:docs guide/裸邮箱保留。
+- docs/lead human密alice.txt 与 alice：bob/alice－bob/
+  alice＿bob/alice．bob 全角分隔段今后拒绝；ASCII 连字符/
+  下划线/点、逗号名、纯 CJK 名保留。
+- credit score750/magic link<值>/pin code1234/
+  bank account<数字> 今后不进展示；token count 5/
+  bank account explained/credit score explained 散文保留。
+未验：CI 终态、全量 conftest、常驻旧树、真恢复、Windows 真机。
