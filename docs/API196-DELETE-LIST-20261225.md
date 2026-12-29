@@ -489,3 +489,21 @@ lint_control_claims、env_guard）、含旧 accounts 调用 1 项
 backup/import 1 op（批前不删）；界面迁完 5 面 + FILES
 裁定修复 + Boss 重盖章后追加 export/recovery 等。
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R14 32 ops 总对账漏分类 4 面补齐（2026-12-29 线5第十一批）
+
+认账：总对账/证明层非真删非真迁，证明不算完成不算还账。
+workbench-ui 单例美化 b311 占用，界面可迁 5 面不硬撞。
+真发现：此前分类按路径 26 面，openapi deprecated 实为
+32 ops（30 路径），漏分类 4 ops（守卫
+tests/observability/test_oldapi_delete_proof11.py 对账钉死，
+git grep HEAD 全树防 sparse 假绿）：DELETE 与 ack 通知
+两面每界面目录各 1 处调用、无 owner 替代，retain；
+GET accounts/{principal} 与 {principal}/usage scripts
+验收真调用（usage 25 处、模板 4 处）、成员维度不可迁
+owner，retain。总对账：零调用 4 + scripts retain 7 +
+界面 17 + 漏分类 4 = 32，两两不重叠与全集相等。
+安全批直接删：无。须 Hughes 一次批：仍仅 R7
+backup/import 1 op（批前不删）；界面迁完 5 面 + FILES
+裁定修复 + Boss 重盖章后追加 export/recovery 等。
+运行时计数未积累（常驻旧树）如实标注。
