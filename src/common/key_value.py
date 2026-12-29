@@ -87,6 +87,21 @@ def judged_key_path(value) -> Optional[Path]:
             if alias_component_or_none(part) is None \
                     or _invisible_shadow(part, joiner=False):
                 return None
+            # Wrapped/variant/labelled segments posed beside the
+            # bare file (key-check-j; company/tag faces already
+            # refused them). Edge judgement delegates to
+            # principal_names, label shape to catalog, labelled
+            # values to member/redaction; a bare topic filename
+            # (password-manager.txt, no digit/@) keeps.
+            from src.common.catalog_value import label_or_none
+            from src.common.member_value import _labelled_or_secret
+            from src.common.principal_names import (
+                identity_edge_refused)
+            if identity_edge_refused(part) \
+                    or label_or_none(part, _MAX_PATH) is None \
+                    or (_labelled_or_secret(part) and any(
+                        ch.isdigit() or ch == "@" for ch in part)):
+                return None
         return Path(text).expanduser()
     except Exception:  # noqa: BLE001 - evil __fspath__ is not a path
         return None
@@ -157,10 +172,35 @@ def _canonical_identity(value, limit):
     Zs folding + whitespace collapse; homoglyph/filler/
     noncharacter/pure-punctuation/split-secret refuse).
     """
+    from src.common.member_value import _bare_email
+    if type(value) is str and len(value.strip()) <= limit \
+            and _bare_email(value.strip()):
+        # A bare email config identity keeps (key-check-j;
+        # principal/member定版): the usage-label secret shape
+        # read it empty, so its cap/revocation row vanished.
+        return value.strip()
     from src.common.usage_value import usage_label_or_none
 
     label = usage_label_or_none(value, limit)
     if not label:
+        return None
+    # Wrapped/tail-variant, overlay, variant-separator,
+    # non-ASCII-namespace, leet-reserved and labelled-PII /
+    # synonym-secret identities posed beside the bare config
+    # (key-check-j; member/tag faces already refused them), so
+    # a cap or revocation for the real id never reached them.
+    # Edge/overlay delegates to principal_names, label shape
+    # and leet-reserved to catalog, labelled values to
+    # member/redaction; llama3:8b/café/alice密bob keep.
+    from src.common.catalog_value import (
+        _leet_reserved_refused, label_or_none)
+    from src.common.member_value import _labelled_or_secret
+    from src.common.principal_names import (
+        identity_edge_refused, overlay_mark_refused)
+    if identity_edge_refused(label) or overlay_mark_refused(label) \
+            or _leet_reserved_refused(label) \
+            or label_or_none(label, limit) is None \
+            or _labelled_or_secret(label):
         return None
     # Reserved placeholders and Windows device aliases posed
     # as a config/model identity beside the real one
@@ -219,7 +259,17 @@ def judged_key_status(value):
             or _invisible_shadow(value):
         return None
     folded = shadow_fold_text(value).strip()
-    return folded if folded in _KEY_STATUSES else None
+    if folded in _KEY_STATUSES:
+        return folded
+    # Wrapped/leet status spellings read unknown and the
+    # revocation was lost (key-check-j): "[revoked]" /
+    # "rev0ked" / "revoked。" now read their true status.
+    # Shadow-word judgement delegates to retention (1
+    # respells l and i); garbage stays None.
+    from src.common.retention_value import shadow_word
+    squashed = {shadow_word(s): s for s in _KEY_STATUSES}
+    return squashed.get(shadow_word(value)) \
+        or squashed.get(shadow_word(value.replace("1", "i")))
 
 
 def judged_key_reason(value):
@@ -246,6 +296,13 @@ def judged_key_reason(value):
     if any(_unsafe(ch, body=True) for ch in value) \
             or _split_secret(value) or _grant_split(value) \
             or _shadow_glyph(value) or _leading_mark(value.strip()):
+        return None
+    # Space-labelled PII rode the reason (key-check-j):
+    # "信用分 750" passed while the colon spelling was
+    # refused. Judgement delegates to redaction on the
+    # colon copy; ordinary prose keeps.
+    from src.common.redaction import pii_violations
+    if pii_violations(value.replace(" ", "：")):
         return None
     return value
 
@@ -280,7 +337,16 @@ def judged_dynamic_cap(value):
             return None
         state = shadow_fold_text(state).strip()
         if state not in _CAP_STATES:
-            return None
+            # Wrapped/leet cap states read unknown and the
+            # hard stop was lost (key-check-j); shadow-word
+            # judgement delegates to retention.
+            from src.common.retention_value import shadow_word
+            squashed = {shadow_word(s): s for s in _CAP_STATES}
+            state = squashed.get(shadow_word(state)) \
+                or squashed.get(
+                    shadow_word(state.replace("1", "i")))
+            if state not in _CAP_STATES:
+                return None
     return cap, state
 
 
