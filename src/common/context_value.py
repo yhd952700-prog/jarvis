@@ -832,3 +832,50 @@ def context_load_may(tier: Any, chars: Any, budget: Any,
     """True only for a judged tiered context load."""
     return judged_context_load(tier, chars, budget,
                                need_detail) is not None
+
+
+# Context Mode audit 2026-12-29 (Elastic License 2.0, restricted,
+# design only, no code copied): bulky tool output stays out of the
+# context window -- the full text is indexed locally and only a
+# small summary/search result enters. Jarvis had tiered context
+# load and compression fidelity but no tool-output admission
+# authority: a 56 KB snapshot could inline whole. Sole authority
+# here; large output without an indexed, retrievable original and
+# a bounded summary reads None, never truncated-as-complete.
+
+_TOOL_OUTPUT_INLINE_CAP = 4096
+_TOOL_OUTPUT_SUMMARY_CAP = 2048
+
+
+def judged_tool_output_admission(raw_chars: Any, indexed: Any,
+                                 summary_chars: Any) -> Optional[str]:
+    """Tool-output context admission verdict or None.
+
+    "inline" only when raw output fits the inline cap.
+    "summary_only" only when larger output is indexed (exact True,
+    original retrievable) and carries a summary within its cap and
+    at most a quarter of the raw size. Garbage (bool is not an
+    int, non-bool indexed, out-of-range) reads None.
+    """
+    if type(raw_chars) is not int or type(summary_chars) is not int:
+        return None
+    if type(indexed) is not bool:
+        return None
+    if not 1 <= raw_chars <= MAX_ORIGINAL_CHARS:
+        return None
+    if not 0 <= summary_chars <= _TOOL_OUTPUT_SUMMARY_CAP:
+        return None
+    if raw_chars <= _TOOL_OUTPUT_INLINE_CAP:
+        return "inline"
+    if indexed is not True or summary_chars < 1:
+        return None
+    if summary_chars * 4 > raw_chars:
+        return None
+    return "summary_only"
+
+
+def tool_output_may_enter_context(raw_chars: Any, indexed: Any,
+                                  summary_chars: Any) -> bool:
+    """True only for a judged tool-output admission."""
+    return judged_tool_output_admission(
+        raw_chars, indexed, summary_chars) is not None
