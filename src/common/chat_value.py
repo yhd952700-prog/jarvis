@@ -706,6 +706,12 @@ def shared_bot_name_or_none(value: Any) -> Optional[str]:
                     "NFC", str.__str__(value))).split())
     while display[:6].casefold() == "human:":
         display = display[6:].strip()
+    # Participant-check-d: the fullwidth human： prefix folded
+    # to alice in judgement but displayed as a second
+    # namespace identity beside her.
+    if unicodedata.normalize("NFKC", display).casefold() \
+            .startswith("human:"):
+        return clean
     if display and len(display) <= SHARED_BOT_MAX_CHARS \
             and judged_participant_id(display) == clean:
         return display
@@ -730,7 +736,10 @@ def shared_participants_or_empty(value: Any) -> List[str]:
         return []
     out: List[str] = []
     seen = set()
-    for item in list.__getitem__(value, slice(1000)):
+    # Participant-check-d: 1000 garbage entries ate the scan
+    # slice and hid real participants behind them; garbage
+    # does not eat the judged cap (examined still bounded).
+    for item in list.__getitem__(value, slice(10000)):
         name = shared_bot_name_or_none(item)
         if name:
             from .human_value import judged_participant_id

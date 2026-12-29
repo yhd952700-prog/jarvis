@@ -157,6 +157,34 @@ def judged_id(value: Any) -> Optional[str]:
     return clean
 
 
+def _participant_namespace_refused(clean: str) -> bool:
+    """Slash/dot/pipe namespace second identity (participant-d).
+
+    tenant/alice, tenant.alice, speaker:alice and
+    participant/alice posed beside the bare participant while
+    the colon spelling (tenant:alice) and the metrics face
+    already refused them.  Stems delegate to the mascot
+    synonym-namespace authority plus the participant-role
+    stems; read:docs / docs/guide / team-alice keep.
+    """
+    from .mascot_value import _SYNONYM_NAMESPACE_STEMS
+    from .retention_value import _LEET_WORD
+    stems = _SYNONYM_NAMESPACE_STEMS | {
+        "speaker", "participant", "channel", "dept",
+        "用户", "说话人", "参与者", "频道", "群组", "会话"}
+    for token in clean.split():
+        cuts = [token.find(sep) for sep in (":", "/", ".", "|")]
+        cuts = [cut for cut in cuts if cut > 0]
+        if not cuts or min(cuts) >= len(token) - 1:
+            continue
+        head = token[:min(cuts)].strip("[]()«»").casefold()
+        folded = head.translate(_LEET_WORD)
+        if head in stems or folded in stems \
+                or folded.replace("l", "i", 1) in stems:
+            return True
+    return False
+
+
 def judged_participant_id(value: Any) -> Optional[str]:
     """Participant identity: human:/NFC spellings are one person.
 
@@ -180,10 +208,17 @@ def judged_participant_id(value: Any) -> Optional[str]:
     # (ｒｏｌｅ：admin / ＿＿unassigned＿＿) posed as participants.
     squashed = unicodedata.normalize(
         "NFKC", clean).replace(" ", "").casefold()
+    # Participant-check-d: global legacy / global-legacy /
+    # global.legacy respell the reserved bucket beside
+    # global_legacy (chain/pipeline faces already refuse).
+    compact = "".join(
+        c for c in squashed if c not in "_-./|")
     if not clean or len(clean) > MAX_ID \
-            or squashed in ("__unassigned__", "global_legacy") \
+            or squashed == "__unassigned__" \
+            or compact == "globallegacy" \
             or squashed.startswith(("role:", "principal:")) \
             or not _substance(clean) or _secret(clean) \
+            or _participant_namespace_refused(clean) \
             or _identity_refused(clean, reserved=True):
         return None
     return clean
@@ -317,13 +352,36 @@ def clean_responsible_rows(value: Any) -> list:
     # Human-check-e: 1000 cheap garbage rows ate the whole scan
     # budget and hid the real id behind them; garbage does not
     # eat the judged budget (examined still bounded).
-    for item in list.__getitem__(value, slice(10000)):
+    # Participant-check-d: 10000 garbage rows still hid it.
+    for item in list.__getitem__(value, slice(100000)):
         clean = judged_participant_id(item)
         if clean and clean not in out:
             out.append(clean)
             if len(out) >= 50:
                 break
     return out
+
+
+def _field_values(record: dict, field: str) -> list:
+    """Exact + shadow spellings of one field (participant-d).
+
+    Participants/Said/Responsible/Text shadow keys were a
+    second dataset silently ignored beside the exact field;
+    shadow judgement delegates to the retention authority.
+    Exact spelling first.
+    """
+    from .retention_value import shadow_word
+    exact, shadow = [], []
+    for key, value in dict.items(record):
+        if type(key) is not str:
+            continue
+        if key == field:
+            exact.append(value)
+        else:
+            word = shadow_word(key)
+            if word == field or word.replace("l", "i", 1) == field:
+                shadow.append(value)
+    return exact + shadow
 
 
 def clean_participant_rows(record: Any) -> list:
@@ -336,53 +394,77 @@ def clean_participant_rows(record: Any) -> list:
     """
     if type(record) is not dict:
         return []
-    people = _exact(record).get("participants")
-    if type(people) is not dict:
+    people_sets = [people for people in
+                   _field_values(record, "participants")
+                   if type(people) is dict]
+    if not people_sets:
         return []
+    from collections import deque
     from itertools import islice
     merged: dict = {}
-    # Items, never dict.get: an evil subclass key's hash/eq hook
-    # must not run during judgement (human-check-d).
-    # Human-check-e: 1000 non-dict/shadow garbage rows ate the
-    # scan budget and hid real participants behind them.
-    for name, person in islice(dict.items(people), 10000):
-        clean_name = judged_participant_id(name)
-        if clean_name is None or type(person) is not dict:
-            continue
-        person = _exact(person)
-        said = person.get("said")
-        texts = []
-        if type(said) is list:
-            for entry in list.__getitem__(said, slice(-50, None)):
-                if type(entry) is dict:
-                    text = judged_text(_exact(entry).get("text"), 4000)
-                    # Participant-check-c: blank stock said counted
-                    # and overwrote last_said; the writer strips
-                    # and never records a blank turn.
+    examined = 0
+    for people in people_sets:
+        # Items, never dict.get: an evil subclass key's hash/eq
+        # hook must not run during judgement (human-check-d).
+        # Human-check-e: garbage rows ate the scan budget and
+        # hid real participants behind them (examined bounded).
+        for name, person in islice(dict.items(people), 10000):
+            examined += 1
+            if examined > 10000:
+                break
+            clean_name = judged_participant_id(name)
+            if clean_name is None or type(person) is not dict:
+                continue
+            texts = deque(maxlen=50)
+            for said in _field_values(person, "said"):
+                if type(said) is not list:
+                    continue
+                # Participant-check-d: the raw last-50 slice let
+                # a garbage tail hide every real turn; judged
+                # texts keep the last 50 (writer cap), examined
+                # bounded.
+                for entry in list.__getitem__(said, slice(10000)):
+                    if type(entry) is not dict:
+                        continue
+                    text = None
+                    for raw in _field_values(entry, "text"):
+                        text = judged_text(raw, 4000)
+                        if text and text.strip():
+                            break
+                    # Participant-check-c: blank stock said
+                    # counted and overwrote last_said; the
+                    # writer strips and never records blank.
                     if text and text.strip():
                         texts.append(text.strip())
-        responsible = clean_responsible_rows(person.get("responsible"))
-        row = merged.get(clean_name)
-        if row is None:
-            merged[clean_name] = {
-                "name": clean_name, "said_count": len(texts),
-                "last_said": texts[-1] if texts else "",
-                "responsible": list(dict.fromkeys(responsible)),
-            }
-        else:
-            row["said_count"] += len(texts)
-            if texts:
-                row["last_said"] = texts[-1]
-            for part in responsible:
-                if part not in row["responsible"]:
-                    row["responsible"].append(part)
-            row["responsible"] = row["responsible"][:50]
-    rows = list(merged.values())
+            responsible = []
+            for raw in _field_values(person, "responsible"):
+                for part in clean_responsible_rows(raw):
+                    if part not in responsible:
+                        responsible.append(part)
+            row = merged.get(clean_name)
+            if row is None:
+                merged[clean_name] = {
+                    "name": clean_name, "texts": texts,
+                    "responsible": responsible[:50],
+                }
+            else:
+                # Participant-check-d: duplicate spellings
+                # merging inflated said_count past the writer's
+                # per-person 50 cap.
+                row["texts"].extend(texts)
+                for part in responsible:
+                    if part not in row["responsible"]:
+                        row["responsible"].append(part)
+                row["responsible"] = row["responsible"][:50]
+    rows = [{
+        "name": row["name"], "said_count": len(row["texts"]),
+        "last_said": row["texts"][-1] if row["texts"] else "",
+        "responsible": row["responsible"],
+    } for row in merged.values()]
     rows.sort(key=lambda r: r["said_count"], reverse=True)
     # Read face obeys the same participant cap as the write face;
     # stock rows past it never present as extra participants.
     return rows[:MAX_PARTICIPANTS]
-
 
 def clean_op_log(log: Any, kind: Any, limit: Any) -> list:
     """Whitelist op-log rows newest-first; garbage skipped.
