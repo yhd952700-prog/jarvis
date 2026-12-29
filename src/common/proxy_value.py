@@ -46,6 +46,24 @@ MAX_PROXY_URL = 2048
 MAX_NO_PROXY_ENTRIES = 1000
 MAX_NO_PROXY_TEXT = 65536
 MAX_TRUSTED_NETWORKS = 1000
+# Raw-row scan window wider than the collect cap: garbage or
+# duplicate prefixes must not hide true entries (proxy-check-f).
+MAX_SCAN_ENTRIES = 10000
+_UNICODE_DOTS = "\u3002\uff0e\uff61"
+
+
+def _host_punct_garbage(host: str) -> bool:
+    """Injection/entity punctuation is not a host identity.
+
+    ``alice&ampbob`` / ``alice;bob`` / ``alice|bob`` and Unicode
+    sentence dots rode as second spellings of a host (the dot
+    forms IDNA-fold to the true host downstream). Legit proxy
+    hosts are letters/marks/digits plus ``-._`` (underscore
+    kept); IPv6 colons are judged by the IP branch, not here.
+    """
+    return any(ch not in "-._"
+               and unicodedata.category(ch)[0] in "PSZ"
+               for ch in host)
 _PROXY_SCHEMES = ("http", "https", "socks5", "socks5h")
 
 
@@ -106,6 +124,13 @@ def proxy_url_or_none(value: Any) -> Optional[str]:
     # ids, empty username, over-long port text.
     if "%" in host or host.startswith(".") or ".." in host:
         return None
+    if _coerce_ip(host) is None and _host_punct_garbage(host):
+        return None
+    if parsed.username:
+        from src.common.grant_value import _named_entity_shadow
+
+        if _named_entity_shadow(parsed.username):
+            return None
     if "@" in parsed.netloc and not parsed.username:
         return None
     # Unencoded second @ / bad %-escape in userinfo: parsers split
@@ -176,7 +201,10 @@ def _normalize_host(host: Any) -> str:
     if _exact_text(host, 1024) is None:
         return ""
     value = unicodedata.normalize(
-        "NFKC", host.strip()).lower().rstrip(".")
+        "NFKC", host.strip()).lower()
+    for dot in _UNICODE_DOTS:
+        value = value.replace(dot, ".")
+    value = value.rstrip(".")
     if value.startswith("[") and value.endswith("]"):
         value = value[1:-1]
     if "%" in value and _coerce_ip(value.split("%", 1)[0]) is not None:
@@ -228,15 +256,17 @@ def no_proxy_bypasses(host: Any, no_proxy: Any) -> bool:
             or len(no_proxy) > MAX_NO_PROXY_TEXT:
         return False
     host_ip = _coerce_ip(normalized)
-    for raw in no_proxy.split(",")[:MAX_NO_PROXY_ENTRIES]:
+    seen = set()
+    for raw in no_proxy.split(",")[:MAX_SCAN_ENTRIES]:
         # Per-entry isolation (proxy-check-c): one garbage entry
         # must not void the whole bypass list; fullwidth entries
         # fold to the host the operator meant.
         if _exact_text(raw, 1024) is None:
             continue
         entry = unicodedata.normalize("NFKC", raw.strip()).lower()
-        if not entry:
+        if not entry or entry in seen:
             continue
+        seen.add(entry)
         if entry == "*":
             return True
         if "://" in entry:
@@ -260,7 +290,9 @@ def no_proxy_bypasses(host: Any, no_proxy: Any) -> bool:
         else:
             entry_host = entry
         entry_host = _normalize_host(entry_host.lstrip("*.").lstrip("."))
-        if not entry_host:
+        if not entry_host or (
+                _coerce_ip(entry_host) is None
+                and _host_punct_garbage(entry_host)):
             continue
         from src.common.path_value import mixed_homoglyph
 
@@ -290,7 +322,10 @@ def judged_no_proxy_env(value: Any) -> Optional[str]:
     if type(value) is not str or len(value) > MAX_NO_PROXY_TEXT:
         return None
     kept = []
-    for raw in value.split(",")[:MAX_NO_PROXY_ENTRIES]:
+    seen = set()
+    for raw in value.split(",")[:MAX_SCAN_ENTRIES]:
+        if len(kept) >= MAX_NO_PROXY_ENTRIES:
+            break
         # Per-entry isolation + fullwidth fold (proxy-check-c): a
         # fullwidth entry handed to httpx verbatim crashes client
         # build (invalid IDNA), and one garbage entry must not
@@ -317,14 +352,18 @@ def judged_no_proxy_env(value: Any) -> Optional[str]:
         elif "/" in entry:
             try:
                 entry = str(ipaddress.ip_network(entry, strict=False))
-                kept.append(entry)
+                if entry.lower() not in seen:
+                    seen.add(entry.lower())
+                    kept.append(entry)
                 continue
             except ValueError:
                 entry = entry.split("/", 1)[0]
         if not entry or "@" in entry:
             continue
         if entry == "*":
-            kept.append(entry)
+            if entry not in seen:
+                seen.add(entry)
+                kept.append(entry)
             continue
         if entry.startswith("["):
             closing = entry.find("]")
@@ -358,7 +397,11 @@ def judged_no_proxy_env(value: Any) -> Optional[str]:
             if judged_entry is None:
                 continue
             entry = judged_entry
-        if entry:
+        if entry and _coerce_ip(entry) is None \
+                and _host_punct_garbage(entry):
+            continue
+        if entry and entry.lower() not in seen:
+            seen.add(entry.lower())
             kept.append(entry)
     return ",".join(kept) or None
 
@@ -391,8 +434,17 @@ def env_proxy_for_url(url: Any) -> Optional[str]:
     # RFC 6761: *.localhost resolves loopback (proxy-check-c);
     # the bind-face authority does not claim the name, but a
     # credential request to it must never ride a proxy.
+    from src.common.path_value import filler_or_noncharacter
+
+    if filler_or_noncharacter(host) or (
+            _coerce_ip(host) is None and _host_punct_garbage(
+                host.replace(":", ""))):
+        return None
     bare_host = unicodedata.normalize(
-        "NFKC", host).lower().rstrip(".")
+        "NFKC", host).lower()
+    for dot in _UNICODE_DOTS:
+        bare_host = bare_host.replace(dot, ".")
+    bare_host = bare_host.rstrip(".")
     if bare_host == "localhost" or bare_host.endswith(".localhost"):
         return None
     addr = _coerce_ip(host.lower().rstrip("."))
@@ -426,11 +478,13 @@ def trusted_networks(values: Any) -> Tuple:
     elif type(values) in (list, tuple):
         # Exact container slice: a subclass __iter__/__len__ hook
         # must never materialize unbounded entries (proxy-check-b).
-        items = values[:MAX_TRUSTED_NETWORKS]
+        items = values[:MAX_SCAN_ENTRIES]
     else:
         return ()
     networks = []
     for raw in items:
+        if len(networks) >= MAX_TRUSTED_NETWORKS:
+            break
         if _exact_text(raw, 128) is None:
             continue
         value = raw.strip()
@@ -483,7 +537,7 @@ def ip_in_networks(addr: Any, networks: Iterable) -> bool:
     return any(type(net) in (ipaddress.IPv4Network,
                              ipaddress.IPv6Network)
                and addr.version == net.version and addr in net
-               for net in networks[:MAX_TRUSTED_NETWORKS])
+               for net in networks[:MAX_SCAN_ENTRIES])
 
 
 MAX_FORWARDED_FOR = 4096

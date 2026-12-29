@@ -38,8 +38,8 @@ def test_no_proxy_judged_never_crashes_or_loses_bypass():
     assert judged_no_proxy_env(
         "caf\u00e9.example,example.com:443,example.com:99999,"
         "*.ok.com,.sub.com,example.com.,::1%eth0,**") == (
-        "xn--caf-dma.example,example.com,example.com,ok.com,"
-        "sub.com,example.com,::1")
+        # proxy-check-f: shadow duplicates collapse to one entry.
+        "xn--caf-dma.example,example.com,ok.com,sub.com,::1")
     # Double-port entry crashes httpx; host intent kept.
     assert judged_no_proxy_env("example.com:8080:9090") == "example.com"
     # Scheme+userinfo entry is bypass intent, not garbage.
