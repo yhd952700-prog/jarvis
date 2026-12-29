@@ -24,6 +24,27 @@ MAX_EMBEDDING_CELLS = 1_000_000
 CAPABILITIES = frozenset({"chat", "generate", "embeddings", "streaming"})
 
 
+def _identity_refused(value: str) -> bool:
+    """Entity/injection/variant/secret identity second spelling.
+
+    simulation-check-e: a message name or simulation Space
+    spelled ``alice&ampbob`` / ``alice;bob`` / ``alice。bob`` /
+    ``=61lice`` / fullwidth posed beside the bare identity, and
+    a plain/QP secret rode as the name. Shape/edge delegates
+    principal_names, secret shape delegates distill.
+    """
+    import unicodedata
+    from .distill_value import secret_shaped
+    from .principal_names import (
+        identity_edge_refused, identity_shape_refused)
+    return (identity_shape_refused(value)
+            or identity_edge_refused(value)
+            or unicodedata.normalize("NFKC", value) != value
+            or any(ch in value for ch in
+                   ";|<>?#,。｡․‥…‐‑‒–—―−·・∶꞉／＼．－")
+            or secret_shaped(value))
+
+
 def text_or_none(value: Any) -> Optional[str]:
     # simulation-check-c: lone surrogates / NUL and other Cc
     # controls crashed utf-8/JSON downstream of the echo;
@@ -35,6 +56,13 @@ def text_or_none(value: Any) -> Optional[str]:
     # noncharacter dressing rode the echo invisible. Emoji
     # ZWJ/ZWNJ and variation selectors stay legal.
     if not value.strip():
+        return None
+    # simulation-check-e: invisible filler glyphs (Hangul/
+    # Braille blank, object replacement, Khmer filler) read as
+    # a successful simulated echo/embedding whole or mixed;
+    # the filler set delegates principal_names.
+    from .principal_names import _INVISIBLE_FILLERS
+    if any(ch in _INVISIBLE_FILLERS for ch in value):
         return None
     import unicodedata
     for ch in value:
@@ -80,7 +108,8 @@ def last_content_or_none(messages: Any) -> Optional[str]:
         name = message.get("name")
         if name is not None and (
                 text_or_none(name) is None or len(name) > 128
-                or any(ch.isspace() for ch in name)):
+                or any(ch.isspace() for ch in name)
+                or _identity_refused(name)):
             return None
         content = text_or_none(message["content"])
         if content is None:
@@ -184,7 +213,12 @@ def judged_simulation_space(value: Any) -> Optional[str]:
     if not value.strip():
         return "global_legacy"
     from .failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    judged = failure_space_or_none(value)
+    # simulation-check-e: entity/injection/variant/QP Space
+    # spellings posed beside the bare Space identity.
+    if judged is None or _identity_refused(judged):
+        return None
+    return judged
 
 
 def judged_simulation_method(value: Any, methods: Any) -> Optional[str]:
@@ -194,13 +228,36 @@ def judged_simulation_method(value: Any, methods: Any) -> Optional[str]:
     return failure_method_or_none(value, methods)
 
 
+def _scrub_qp_secret(value: Any) -> Any:
+    """Drop QP/encoded secret strings from judged params.
+
+    simulation-check-e: failure params dropped plain/entity
+    secret values but a quoted-printable secret rode the chaos
+    envelope (and error params) whole; secret shape delegates
+    distill, the split-secret sole authority.
+    """
+    from .distill_value import secret_shaped
+    if type(value) is dict:
+        return {key: _scrub_qp_secret(item)
+                for key, item in value.items()
+                if not (type(key) is str and secret_shaped(key))
+                and not (type(item) is str
+                         and secret_shaped(item))}
+    if type(value) is list:
+        return [_scrub_qp_secret(item) for item in value
+                if not (type(item) is str
+                        and secret_shaped(item))]
+    return value
+
+
 def judged_simulation_params(value: Any) -> Optional[dict]:
     """Plain mapping params, secret-named keys dropped; an evil
     dict subclass never runs its hooks."""
     from .failure_value import failure_params_or_none
     if value is not None and type(value) not in (dict, _MappingProxyType):
         return None
-    return failure_params_or_none(value)
+    judged = failure_params_or_none(value)
+    return None if judged is None else _scrub_qp_secret(judged)
 
 
 def simulation_error_parts(error: Any) -> dict:
@@ -217,6 +274,7 @@ def simulation_error_parts(error: Any) -> dict:
         parts["name"] = "Error"
         parts["reason"] = None
     parts["message"] = fallback
+    parts["params"] = _scrub_qp_secret(parts.get("params") or {})
     return parts
 
 
@@ -485,6 +543,13 @@ def chaos_verdict_or_none(value: Any, method: Any,
             return None
         if not math.isfinite(elapsed) \
                 or not 0 <= elapsed <= 3_600_000:
+            return None
+        # simulation-check-e: non-canonical numeric spellings
+        # ("1e3" / "+1000" / "01000" / "1000.") posed beside
+        # the producer's repr(float) staging.
+        if type(raw_elapsed) is str and repr(elapsed) != raw_elapsed \
+                and not (elapsed == int(elapsed)
+                         and raw_elapsed == str(int(elapsed))):
             return None
         duration = round(elapsed)
         if not _exact_text_is(value.get("status"), status) \
@@ -860,9 +925,13 @@ def judged_chaos_history(value: Any) -> list:
     # suffix rows hide every valid drill; scan backwards,
     # bounded, collecting judged rows to a cap instead.
     collected = 0
-    window = value[-100_000:]
-    for offset, row in enumerate(reversed(window)):
-        position = len(window) - 1 - offset
+    # simulation-check-e: the last-100000 window let 100001
+    # garbage suffix rows hide every valid drill again; scan
+    # the whole stored list backwards, collecting judged rows
+    # to the same cap (garbage rows fail the exact-shape
+    # check first, the list is already loaded whole).
+    for offset, row in enumerate(reversed(value)):
+        position = len(value) - 1 - offset
         if collected >= 100:
             break
         judged = chaos_report_or_none(row)
