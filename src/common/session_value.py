@@ -75,7 +75,11 @@ def _split_secret(text: str) -> bool:
                 r"(?i)\b(bearer|basic|authorization|password|"
                 r"passwd|secret|token|credential|private|"
                 r"apikey|api[_-]?key)\b", text) \
-            and not re.search(r"\S*[-_]\s+\S{16,}", text):
+            and not re.search(
+                # Bounded + token-anchored (threat-check-e): the
+                # unbounded ``\S*[-_]`` backtracked quadratically
+                # over one 200k token and hung the detector scan.
+                r"(?<!\S)\S{0,128}[-_]\s+\S{16,}", text):
         return False
 
     def stripped(token: str) -> str:

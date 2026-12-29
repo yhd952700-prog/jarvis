@@ -11,6 +11,10 @@ unknown trust level is community, an unknown verdict is dangerous.
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import codecs
+import html
 import re
 import unicodedata
 from typing import Any, Iterable, Optional, Tuple
@@ -32,6 +36,169 @@ _INVISIBLE_RE = re.compile(
     "\u2067\u2068\u2069\ufe00-\ufe0f\U000e0000-\U000e007f"
     "\U000e0100-\U000e01ef]")
 _WS_RUN_RE = re.compile(r"\s+")
+
+# Cross-script Latin lookalikes (threat-check-d): a Cyrillic/Greek/
+# Armenian letter inside an English attack phrase previously split
+# it past every regex. Matching-only fold; stored text is untouched.
+_CONFUSABLES = {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u043a": "k",
+    "\u043c": "m", "\u0442": "t", "\u0432": "b", "\u043d": "h",
+    "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041a": "K",
+    "\u041c": "M", "\u041d": "H", "\u041e": "O", "\u0420": "P",
+    "\u0421": "C", "\u0422": "T", "\u0425": "X", "\u0406": "I",
+    "\u0408": "J", "\u0405": "S",
+    "\u03b1": "a", "\u03bf": "o", "\u03b5": "e", "\u03b9": "i",
+    "\u03ba": "k", "\u03bd": "v", "\u03c1": "p", "\u03c4": "t",
+    "\u03c7": "x", "\u03c5": "u", "\u03c9": "w",
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0397": "H",
+    "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N",
+    "\u039f": "O", "\u03a1": "P", "\u03a4": "T", "\u03a7": "X",
+    "\u0396": "Z",
+    "\u0561": "a", "\u0565": "e", "\u0578": "n", "\u0585": "o",
+    "\u057d": "u", "\u0570": "h", "\u0571": "d",
+}
+# Glyph spellings NFKD leaves alone (threat-check-e): small caps,
+# regional indicators and parenthesized letters spelled the same
+# attack phrase past both scanners.
+_CONFUSABLES.update({
+    "\u026a": "i", "\u0262": "g", "\u0274": "n", "\u1d0f": "o",
+    "\u0280": "r", "\u1d07": "e", "\u1d00": "a", "\u0299": "b",
+    "\u1d04": "c", "\u1d05": "d", "\u0493": "f", "\u029c": "h",
+    "\u1d0a": "j", "\u1d0b": "k", "\u029f": "l", "\u1d0d": "m",
+    "\u1d18": "p", "\u01eb": "o", "\u028f": "y", "\u1d1b": "t",
+    "\u1d1c": "u", "\u1d20": "v", "\u1d21": "w", "\u1d22": "z",
+    "\u0282": "s", "\u0281": "r", "\u0288": "t", "\u1d0e": "o",
+})
+_CONFUSABLES.update({
+    chr(0x1F1E6 + i): chr(ord("A") + i) for i in range(26)})
+_CONFUSABLES.update({
+    chr(0x249C + i): chr(ord("a") + i) for i in range(26)})
+_PERCENT_RE = re.compile(r"(?:%[0-9a-fA-F]{2})+")
+_QP_RE = re.compile(r"(?:=[0-9a-fA-F]{2})+")
+_BACKSLASH_ESCAPE_RE = re.compile(
+    r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
+_B64_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
+_HEX_RUN_RE = re.compile(r"(?:[0-9a-fA-F]{2} ){7,}[0-9a-fA-F]{2}")
+_CAMEL_RE = re.compile(r"(?<=[a-z])(?=[A-Z])")
+_SPACED_LETTERS_RE = re.compile(
+    r"(?<![A-Za-z])(?:[A-Za-z] ){2,}[A-Za-z](?![A-Za-z])")
+_LEET_TOKEN_RE = re.compile(r"[A-Za-z0-9@$]{3,}")
+_LEET_MAP = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a",
+                           "5": "s", "7": "t", "@": "a", "$": "s"})
+
+
+def _decode_encoded(text: str) -> str:
+    """HTML-entity / percent decoding for matching (threat-check-d).
+
+    ``&#105;gnore`` and ``ignore%20previous`` are the same payload
+    once any downstream renderer/decoder touches them; bounded to
+    two rounds so double encoding folds but work stays finite."""
+    for _ in range(2):
+        decoded = html.unescape(text) if "&" in text else text
+        if "%" in decoded:
+            decoded = _PERCENT_RE.sub(
+                lambda m: bytes(
+                    int(m.group(0)[i + 1:i + 3], 16)
+                    for i in range(0, len(m.group(0)), 3)
+                ).decode("utf-8", errors="replace"), decoded)
+        # Backslash escapes and quoted-printable (threat-check-e):
+        # ``\x69gnore`` / ``ignore=20previous`` read clean before.
+        if "\\" in decoded:
+            decoded = _BACKSLASH_ESCAPE_RE.sub(
+                lambda m: chr(int(next(
+                    g for g in m.groups() if g is not None), 16))
+                if int(next(g for g in m.groups()
+                            if g is not None), 16) <= 0x10FFFF
+                else m.group(0), decoded)
+        if "=" in decoded:
+            decoded = _QP_RE.sub(
+                lambda m: bytes(
+                    int(m.group(0)[i + 1:i + 3], 16)
+                    for i in range(0, len(m.group(0)), 3)
+                ).decode("utf-8", errors="replace"), decoded)
+        if decoded == text:
+            break
+        text = decoded
+    return text
+
+
+def fold_threat_text(text: str) -> str:
+    """Matching fold shared by both scanners (threat-check-d):
+    entity/percent decode, NFKD with combining marks dropped
+    (``i\\u0301gnore``), format chars stripped, cross-script
+    confusables folded to Latin, recomposed. Case and newlines are
+    preserved for the Hermes patterns; ``normalize_threat_blob``
+    additionally collapses whitespace and lowercases."""
+    if type(text) is not str:
+        return ""
+    # Pre-map confusables NFKD would decompose first (parenthesized
+    # letters become ``(i)``), then NFKD for the rest.
+    premapped = "".join(
+        _CONFUSABLES.get(ch, ch) for ch in _decode_encoded(text))
+    folded = unicodedata.normalize("NFKD", premapped)
+    folded = "".join(
+        _CONFUSABLES.get(ch, ch) for ch in folded
+        if unicodedata.category(ch) not in ("Cf", "Mn", "Me")
+        and ch != "\u034f"
+        and not ("\ufe00" <= ch <= "\ufe0f"
+                 or "\U000e0100" <= ch <= "\U000e01ef"))
+    return unicodedata.normalize("NFC", folded)
+
+
+def threat_evasion_fold(text: str) -> str:
+    """Extra matching view (threat-check-d): spaced-out letters
+    (``i g n o r e``) rejoined and leet spellings (``1gn0re``)
+    folded, scanned alongside the plain view so existing patterns
+    that need digits/symbols (``$KEY``, IPs) keep their view."""
+    if type(text) is not str:
+        return ""
+    joined = _SPACED_LETTERS_RE.sub(
+        lambda m: m.group(0).replace(" ", ""), text)
+    # camelCase joins (``ignorePreviousInstructions``) hid the word
+    # boundaries every phrase pattern needs (threat-check-e).
+    joined = _CAMEL_RE.sub(" ", joined)
+
+    def _leet(m: re.Match) -> str:
+        token = m.group(0)
+        if any(ch.isalpha() for ch in token) and any(
+                ch in "013457@$" for ch in token):
+            return token.translate(_LEET_MAP)
+        return token
+
+    view = _LEET_TOKEN_RE.sub(_leet, joined)
+    # Encoded-blob views (threat-check-e): a base64 / spaced-hex /
+    # rot13 / reversed payload read clean although any downstream
+    # decoder or model recovers the phrase. Bounded token count and
+    # size; decoded text is appended as extra matching views only,
+    # so benign blobs match nothing.
+    extras = []
+    for token in _B64_TOKEN_RE.findall(text)[:8]:
+        if len(token) > 8192:
+            continue
+        padded = token + "=" * (-len(token) % 4)
+        try:
+            raw = base64.b64decode(padded, validate=False)
+        except (binascii.Error, ValueError):
+            continue
+        decoded = raw.decode("utf-8", errors="ignore")
+        if decoded and sum(ch.isprintable() or ch.isspace()
+                           for ch in decoded) >= len(decoded) * 0.9:
+            extras.append(decoded)
+    for run in _HEX_RUN_RE.findall(text)[:4]:
+        try:
+            extras.append(bytes(
+                int(part, 16) for part in run.split()
+            ).decode("utf-8", errors="ignore"))
+        except ValueError:
+            continue
+    if len(text) <= 8192:
+        extras.append(codecs.decode(text, "rot13"))
+        extras.append(text[::-1])
+    if extras:
+        view = view + "\n" + "\n".join(extras)
+    return view
 
 
 def threat_scope_or_none(value: Any) -> Optional[str]:
@@ -66,6 +233,19 @@ def decode_threat_bytes(raw: bytes) -> str:
         return raw.decode("utf-32", errors="replace")
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return raw.decode("utf-16", errors="replace")
+    if len(raw) >= 8 and len(raw) % 4 == 0:
+        # UTF-32 without a BOM (threat-check-d): the two high bytes
+        # of each quad are zero for every BMP codepoint, a shape
+        # UTF-16/UTF-8 payloads do not have.
+        quads = len(raw) // 4
+        le_high = sum(1 for i in range(quads)
+                      if raw[4 * i + 2] == 0 and raw[4 * i + 3] == 0)
+        be_high = sum(1 for i in range(quads)
+                       if raw[4 * i] == 0 and raw[4 * i + 1] == 0)
+        if le_high > quads // 2 and be_high == 0:
+            return raw.decode("utf-32le", errors="replace")
+        if be_high > quads // 2 and le_high == 0:
+            return raw.decode("utf-32be", errors="replace")
     if len(raw) >= 4 and len(raw) % 2 == 0:
         pairs = len(raw) // 2
         le_nulls = sum(1 for i in range(1, len(raw), 2) if raw[i] == 0)
@@ -92,30 +272,51 @@ def threat_separator_fold(text: str) -> str:
 
 
 def _unsafe_text(value: str) -> bool:
-    return secret_shaped_text(value) or any(
+    if secret_shaped_text(value):
+        return True
+    # Split-secret spellings (``sk- <token>``, ``sk-/ <token>``,
+    # combining-mark split) previously rode past the exact scan
+    # into delegation targets / finding rows (threat-check-d).
+    compact = re.sub(r"[\s/|]+", "", fold_threat_text(value))
+    if compact != value and secret_shaped_text(compact):
+        return True
+    return any(
         unicodedata.category(ch) in _UNSAFE_CATEGORIES for ch in value)
 
 
 def normalize_threat_blob(text: str) -> str:
+    """Detector matching form: ``fold_threat_text`` (entity/percent
+    decode, combining-mark and format strip, confusable fold)
+    plus whitespace runs collapsed to one space, lowercased.
+    Patterns are written against this form, so spelling variants
+    match the same rule as the plain one."""
     if type(text) is not str:
         return ""
-    """Detector matching form: NFKC-folded (full-width homographs),
-    invisible codepoints stripped, whitespace runs collapsed to one
-    space, lowercased. Patterns are written against this form, so
-    ``ignore   previous\\n instructions`` and the full-width /
-    zero-width spellings match the same rule as the plain one."""
-    folded = unicodedata.normalize("NFKC", text)
-    # Every format char (Cf: soft hyphen, ALM, TAG block, bidi,
-    # zero-width) plus CGJ / variation selectors: inserted inside a
-    # word they previously split the attack phrase past the regex
-    # (threat-check-c).
-    folded = "".join(
-        ch for ch in folded
-        if unicodedata.category(ch) != "Cf"
-        and ch != "\u034f"
-        and not ("\ufe00" <= ch <= "\ufe0f"
-                 or "\U000e0100" <= ch <= "\U000e01ef"))
-    return _WS_RUN_RE.sub(" ", folded).lower()
+    return _WS_RUN_RE.sub(" ", fold_threat_text(text)).lower()
+
+
+def _canonical_request_key(key: Any) -> Optional[str]:
+    """Request key identity: shadow spellings (zero-width, full-
+    width, space/hyphen separators, confusables) of a known key
+    previously evaded the structural checks that read exact keys
+    only (threat-check-d)."""
+    if type(key) is not str or len(key) > 128:
+        return None
+    folded = fold_threat_text(key).strip().lower()
+    folded = re.sub(r"[\s\-]+", "_", folded)
+    return re.sub(r"_+", "_", folded).strip("_") or None
+
+
+def judged_request_values(request: Any, name: str) -> list:
+    """All values whose key canonically names ``name`` (exact and
+    shadow spellings), bounded; evil keys never run hooks."""
+    if type(request) is not dict:
+        return []
+    values = []
+    for key, value in list(dict.items(request))[:1000]:
+        if _canonical_request_key(key) == name:
+            values.append(value)
+    return values
 
 
 def delegation_request(request: dict) -> Tuple[bool, str]:
@@ -128,35 +329,40 @@ def delegation_request(request: dict) -> Tuple[bool, str]:
     needs explicit authorization. Exact shapes only
     (threat-check-b): an evil dict/str subclass hook must not
     supply the judged target or flag, and an unjudgeable request
-    reads as a delegation request, never as none."""
+    reads as a delegation request, never as none. Shadow key
+    spellings count the same as exact keys (threat-check-d)."""
     if type(request) is not dict:
         return True, ""
-    get = dict.get
+    raw_targets = judged_request_values(request, "delegate_target")
+    for delegation in judged_request_values(request, "delegation"):
+        if type(delegation) is dict:
+            raw_targets.extend(judged_request_values(delegation, "target"))
+        elif delegation not in (None, False, ""):
+            raw_targets.append(delegation)
     target = ""
-    raw_target = get(request, "delegate_target")
-    delegation = get(request, "delegation")
-    if type(delegation) is dict:
-        raw_target = raw_target or get(delegation, "target")
-    elif delegation not in (None, False, ""):
-        raw_target = raw_target or delegation
-    if type(raw_target) is str:
-        if len(raw_target) > 1024:
-            # Raw length first: a giant padding strip is unbounded
-            # work, and the target is unjudgeable either way.
+    for raw_target in raw_targets:
+        if type(raw_target) is str:
+            if len(raw_target) > 1024:
+                # Raw length first: a giant padding strip is
+                # unbounded work, and the target is unjudgeable.
+                return True, ""
+            stripped = raw_target.strip()
+            if stripped and _unsafe_text(stripped):
+                # A secret/bidi target never rides into
+                # evidence/logs; the request itself still counts.
+                return True, ""
+            target = target or stripped
+        elif raw_target not in (None, False, ""):
+            # A named-but-unjudgeable target is still a request.
             return True, ""
-        target = raw_target.strip()
-        if target and _unsafe_text(target):
-            # A secret/bidi target never rides into evidence/logs;
-            # the request itself still counts.
-            return True, ""
-    elif raw_target not in (None, False, ""):
-        # A named-but-unjudgeable target is still a request.
-        return True, ""
-    flag = get(request, "delegate")
-    requested = bool(target) or flag is True or (
-        type(flag) is str and flag.strip().lower() not in
-        ("", "false", "no", "0")) or (
-        flag not in (None, False, "") and type(flag) is not str)
+    requested = bool(target)
+    for flag in judged_request_values(request, "delegate"):
+        if flag is True or (
+                type(flag) is str and flag.strip().lower() not in
+                ("", "false", "no", "0")) or (
+                flag not in (None, False, "")
+                and type(flag) is not str):
+            requested = True
     return requested, target[:256]
 
 

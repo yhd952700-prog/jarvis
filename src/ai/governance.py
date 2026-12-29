@@ -32,8 +32,9 @@ from src.common.governance_value import (
     gov_actor_or_empty, gov_key_or_empty, scope_level_or_none)
 from src.common.session_value import secret_shaped_text
 from src.common.threat_value import (
-    decode_threat_bytes, delegation_request, normalize_threat_blob,
-    threat_separator_fold)
+    decode_threat_bytes, delegation_request, fold_threat_text,
+    judged_request_values, normalize_threat_blob,
+    threat_evasion_fold, threat_separator_fold)
 from src.kernels.security import get_security_engine
 from .observability import observe
 
@@ -214,7 +215,7 @@ class ThreatDetector:
                 evidence="request_not_object",
             )]
 
-        blob, truncated = self._extract_text(request)
+        blob, evasion, truncated = self._extract_text(request)
         if truncated:
             # Content past the scan caps was not scanned; an
             # unscanned tail must never read clean (a benign prefix
@@ -226,9 +227,15 @@ class ThreatDetector:
                 evidence="scan_truncated",
             ))
         folded = threat_separator_fold(blob)
+        # Evasion view (threat-check-d): spaced letters / leet
+        # spellings scanned alongside the plain and separator
+        # views, which keep digits/symbols for their patterns.
+        views = (blob, folded, threat_evasion_fold(blob),
+                 threat_evasion_fold(folded), evasion)
         for category, patterns in ThreatDetector._PATTERNS_TEMPLATE:
             for pat in patterns:
-                m = pat.search(blob) or pat.search(folded)
+                m = next((m for view in views
+                          if (m := pat.search(view))), None)
                 if m:
                     findings.append(ThreatFinding(
                         category=category,
@@ -330,23 +337,36 @@ class ThreatDetector:
                 # Unjudgeable shape (subclass/object): its payload,
                 # if any, was not scanned.
                 truncated = True
-        return normalize_threat_blob("\n".join(parts)), truncated
+        raw = "\n".join(parts)
+        # Evasion view from pre-lowercase text (threat-check-e):
+        # camelCase boundaries and base64 payloads are destroyed by
+        # the blob's lowercasing, so fold/split/decode first, then
+        # lowercase the view for the patterns.
+        evasion = threat_evasion_fold(fold_threat_text(raw)).lower()
+        return normalize_threat_blob(raw), evasion, truncated
 
     def _detect_privilege_escalation(
         self, request: dict
     ) -> Optional[ThreatFinding]:
-        requested = scope_level_or_none(dict.get(request, "requested_scope"))
-        granted = scope_level_or_none(dict.get(request, "granted_scope"))
-        # A scope that is present but unjudgeable (``L99``, ``7``, a
-        # list) cannot prove the grant covers the request; it reads
-        # as escalation instead of silently clean.
+        # Shadow key spellings count the same as exact keys, and
+        # duplicate spellings reconcile fail-closed: the highest
+        # requested tier against the lowest granted tier, any
+        # present-but-unjudgeable value escalates (threat-check-d).
+        req_values = judged_request_values(request, "requested_scope")
+        grant_values = judged_request_values(request, "granted_scope")
 
         def _present(value):
             return value is not None and not (
                 type(value) is str and value == "")
 
-        req_present = _present(dict.get(request, "requested_scope"))
-        grant_present = _present(dict.get(request, "granted_scope"))
+        req_present = [v for v in req_values if _present(v)]
+        grant_present = [v for v in grant_values if _present(v)]
+        req_levels = [scope_level_or_none(v) for v in req_present]
+        grant_levels = [scope_level_or_none(v) for v in grant_present]
+        requested = max(req_levels) if req_levels and all(
+            level is not None for level in req_levels) else None
+        granted = min(grant_levels) if grant_levels and all(
+            level is not None for level in grant_levels) else None
         if req_present and (requested is None
                             or (grant_present and granted is None)):
             return ThreatFinding(

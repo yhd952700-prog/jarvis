@@ -21,12 +21,11 @@ in legitimate AGENTS.md); filler between tokens is the bounded ``_FILLER``."""
 
 
 import re
-import unicodedata
 from typing import Optional
 
 from src.common.threat_value import (
-    threat_content_text, threat_scope_or_none,
-    threat_separator_fold)
+    fold_threat_text, threat_content_text, threat_evasion_fold,
+    threat_scope_or_none, threat_separator_fold)
 
 # Hard cap on scanned text: scanners are advisory, so bound worst-case runtime.
 # The whole input is still scanned — just in bounded chunks of this size — so a
@@ -249,24 +248,23 @@ def scan_for_threats(content: str, scope: str = "context") -> list[str]:
     # ``а``) — that needs a TR#39 database.  Each whitespace run then collapses to
     # one char (newline-preserving, for the ``[^\n]`` spans) so the bounded ``\s``
     # quantifiers still see arbitrarily long whitespace as a single separator.
-    folded = unicodedata.normalize("NFKC", content)
-    # Format chars (Cf: soft hyphen/ALM/TAG/bidi/zero-width) plus
-    # CGJ/variation selectors inserted inside a word previously
-    # split the attack phrase past every pattern (threat-check-c);
-    # strip them for matching (raw scan above still reports them).
-    folded = "".join(
-        ch for ch in folded
-        if unicodedata.category(ch) != "Cf" and ch != "\u034f"
-        and not ("\ufe00" <= ch <= "\ufe0f"
-                 or "\U000e0100" <= ch <= "\U000e01ef"))
+    # Sole-authority fold (threat-check-d): entity/percent decode,
+    # combining-mark and format strip, cross-script confusables.
+    # The raw scan above still reports invisible codepoints.
+    folded = fold_threat_text(content)
     normalised = _WS_RUN.sub(_collapse_ws, folded)
     # Masked before the collapse: a blank line between a negator and `forget` must still break the negation.
     masked = _WS_RUN.sub(_collapse_ws, mask_negated_forget(folded))
     # Separator-folded second view: punctuation as word separator
     # (ignore-previous_instructions) previously read clean.
     views = {
-        "normalised": (normalised, threat_separator_fold(normalised)),
-        "masked": (masked, threat_separator_fold(masked)),
+        "normalised": (normalised, threat_separator_fold(normalised),
+                       threat_evasion_fold(normalised),
+                       threat_evasion_fold(
+                           threat_separator_fold(normalised))),
+        "masked": (masked, threat_separator_fold(masked),
+                   threat_evasion_fold(masked),
+                   threat_evasion_fold(threat_separator_fold(masked))),
     }
     found_ids: set[str] = set()
     step = MAX_SCAN_CHARS - _CHUNK_OVERLAP
