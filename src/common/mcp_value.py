@@ -526,3 +526,43 @@ def mcp_description_or_empty(value: Any) -> str:
             or _unsafe_text(value, multiline=True) or _secret(value):
         return ""
     return value
+
+
+# --- github-mcp-server audit 20261229: toolset exposure ---
+# GitHub's official MCP server (MIT; design learned, no code
+# copied) groups tools into toolsets, ships write tools in the
+# default set, and makes read-only mode win over an explicitly
+# listed write tool; lockdown hides untrusted public content.
+# Jarvis sole authority here: a tool exposes only from an
+# enabled toolset, read-only refuses writes even when named,
+# writes need approval, untrusted content reads lockdown.
+# Garbage reads None and never exposes.
+
+
+def judged_mcp_tool_exposure(
+        toolset: Any, toolset_enabled: Any, read_only_tool: Any,
+        read_only_mode: Any, write_approved: Any,
+        untrusted_content: Any) -> Optional[str]:
+    if not isinstance(toolset, str) or not toolset.strip():
+        return None
+    for flag in (toolset_enabled, read_only_tool, read_only_mode,
+                 write_approved, untrusted_content):
+        if not isinstance(flag, bool):
+            return None
+    if not toolset_enabled:
+        return "refuse_toolset_disabled"
+    if read_only_mode and not read_only_tool:
+        return "refuse_read_only_write"
+    if not read_only_tool and not write_approved:
+        return "refuse_write_no_approval"
+    if not read_only_tool:
+        return "expose_write_approved"
+    if untrusted_content:
+        return "expose_read_lockdown"
+    return "expose_read"
+
+
+def mcp_tool_may_expose(*args: Any, **kwargs: Any) -> bool:
+    return judged_mcp_tool_exposure(*args, **kwargs) in (
+        "expose_read", "expose_read_lockdown",
+        "expose_write_approved")
