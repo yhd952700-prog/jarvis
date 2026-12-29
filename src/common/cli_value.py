@@ -210,3 +210,43 @@ def argv_items_or_none(value: Any, *, allow_empty: bool = True,
             return None
         out.append(text)
     return out
+
+
+# --- OpenCLI audit 2026-12-29: agent command contract ---
+# Learned design (jackwener/OpenCLI, Apache-2.0, attribution retained):
+# commands answer one JSON envelope, ok+data or ok+error{code,message,
+# hint}, failure coupled to nonzero exit, logs off stdout. Judgement
+# only; no upstream code copied.
+def judged_agent_result(value: Any, exit_code: Any) -> dict | None:
+    """Exact agent result envelope, or None; garbage never succeeds."""
+    if type(value) is not dict or type(exit_code) is not int:
+        return None
+    if not 0 <= exit_code <= 255:
+        return None
+    ok = dict.get(value, "ok")
+    if type(ok) is not bool:
+        return None
+    if ok:
+        if exit_code != 0 or "data" not in value or "error" in value:
+            return None
+        return {"ok": True, "data": dict.get(value, "data")}
+    if exit_code == 0 or "data" in value:
+        return None
+    error = dict.get(value, "error")
+    if type(error) is not dict:
+        return None
+    code = _clean_text(dict.get(error, "code"))
+    message = _clean_text(dict.get(error, "message"))
+    if code is None or message is None or len(code) > 128:
+        return None
+    out = {"code": code, "message": message}
+    if "hint" in error:
+        hint = _clean_text(dict.get(error, "hint"))
+        if hint is None:
+            return None
+        out["hint"] = hint
+    return {"ok": False, "error": out}
+
+
+def agent_result_may_report(value: Any, exit_code: Any) -> bool:
+    return judged_agent_result(value, exit_code) is not None
