@@ -1589,3 +1589,56 @@ def durable_resume_may_run(history_events: Any,
         history_events, history_contiguous,
         code_version_pinned, side_effects_recorded,
         approval_pending) == "resume"
+
+
+# Kestra audit 2026-12-29: draft/published flow revision.
+# A trigger (schedule/event/webhook) must only ever run
+# the last published revision; a draft being edited is
+# never what fires, and a disabled flow never runs.
+FLOW_REVISION_MAX = 1000000
+
+
+def judged_flow_revision(published, draft, disabled, requested):
+    """Verdict for which flow revision a trigger may run.
+
+    ``run_published`` only when the requested revision is
+    exactly the published one and the flow is enabled;
+    ``refuse_draft`` when the request targets an
+    unpublished draft; ``refuse_unpublished`` when nothing
+    is published; ``refuse_disabled`` when disabled;
+    ``refuse_stale`` for a revision that is neither the
+    published one nor the current draft.  Garbage (shadow
+    bool/string/float, non-positive, draft behind
+    published, over-cap) reads None, never a guess.
+    """
+    if type(disabled) is not bool:
+        return None
+    if type(requested) is not int or not (
+            1 <= requested <= FLOW_REVISION_MAX):
+        return None
+    for value in (published, draft):
+        if value is not None and (
+                type(value) is not int
+                or not 1 <= value <= FLOW_REVISION_MAX):
+            return None
+    if published is not None and draft is not None \
+            and draft < published:
+        return None
+    if disabled:
+        return "refuse_disabled"
+    if published is None:
+        if draft is not None and requested == draft:
+            return "refuse_draft"
+        return "refuse_unpublished"
+    if requested == published:
+        return "run_published"
+    if draft is not None and draft > published \
+            and requested == draft:
+        return "refuse_draft"
+    return "refuse_stale"
+
+
+def flow_trigger_may_run(published, draft, disabled, requested):
+    """True only for the enabled published revision."""
+    return judged_flow_revision(
+        published, draft, disabled, requested) == "run_published"
