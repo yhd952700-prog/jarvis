@@ -98,12 +98,20 @@ class PrivacyBudget:
             budget = cls()
             budget._exhausted = True
             return budget
+        # Unknown/shadow snapshot keys (fullwidth exhausted beside
+        # the exact face) are a second payload: fail closed
+        # (privacy-j).  A garbage total must not restore at the
+        # default 1.0 and refund spent budget either.
+        if not set(snap) <= {"total_epsilon", "spent", "exhausted"}:
+            budget = cls()
+            budget._exhausted = True
+            return budget
         total = _pv.judged_epsilon(snap.get("total_epsilon"))
         budget = cls(total_epsilon=total if total is not None else 1.0)
         exhausted = snap.get("exhausted", False)
         spent = _pv.judged_spent_map(snap.get("spent"), budget._total)
         if exhausted is True or type(exhausted) is not bool \
-                or spent is None or (total is None and not spent):
+                or spent is None or total is None:
             budget._exhausted = True
             return budget
         budget._spent = spent
@@ -165,7 +173,8 @@ def key_rotation_plan(keys: Any, *, space_id: str, now: float) -> dict[str, Any]
         if row_space != space:
             # 他 Space 行不阻断、不泄漏进本 Space 计划（隔离）。
             continue
-        if _pv.has_plaintext_key_field(k):
+        if _pv.has_plaintext_key_field(k) \
+                or _pv.has_secret_text_field(k):
             raise ValueError("plaintext key material forbidden")
         created = _pv.judged_epoch(k.get("created_at"))
         ttl = _pv.judged_ttl_days(k.get("ttl_days"))
@@ -270,7 +279,10 @@ def audit_chain_verify(chain: Any) -> dict[str, Any]:
                 or _pv.judged_hex64(entry.get("hash")) \
                 != _record_hash(prev, judged):
             return {"ok": False, "reason": "tampered", "index": i}
-        prev = entry["hash"].lower()
+        # Fullwidth/upper hash spellings judge to the canonical
+        # digest; the chain head must carry that form or the
+        # next link breaks on spelling alone (privacy-j).
+        prev = _pv.judged_hex64(entry.get("hash"))
     return {"ok": True, "records": len(chain), "head": prev}
 
 

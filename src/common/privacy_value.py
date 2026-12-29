@@ -11,8 +11,10 @@ capability_value，不另立副本。坏形状读 None/False 由调用方按
 """
 from __future__ import annotations
 
+import html
 import json
 import re
+import urllib.parse
 import unicodedata
 from typing import Any, Optional
 
@@ -54,7 +56,10 @@ _PLAINTEXT_SUFFIXES = (
     "secret", "password", "passwd", "apikey", "accesstoken",
     "refreshtoken", "authtoken", "privatekey", "clientsecret",
     "passphrase", "passcode", "passwort", "motdepasse",
-    "contrasena", "wachtwoord",
+    "contrasena", "wachtwoord", "accesskey", "signingkey",
+    "hmackey", "masterkey", "passwordhash", "authcode",
+    "verificationcode", "recoverycode", "recoverycodes",
+    "backupcode", "backupcodes", "keypem",
 )
 # Cyrillic/Greek lookalikes that spell Latin field names visually
 # (p<а>ssword) must judge as the field they impersonate.
@@ -69,7 +74,10 @@ _HOMOGLYPHS = str.maketrans({
 
 
 def _fold_field(key: str) -> str:
-    folded = unicodedata.normalize("NFKC", key).lower()
+    # Entity/percent-encoded spellings (pass&#119;ord, pass%77ord)
+    # are the same field (privacy-j).
+    decoded = urllib.parse.unquote(html.unescape(key))
+    folded = unicodedata.normalize("NFKC", decoded).lower()
     folded = folded.translate(_HOMOGLYPHS)
     # Kana/Hangul decompose under NFKD; keep their composed form.
     if any("\u3040" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7a3"
@@ -109,6 +117,8 @@ def _is_plaintext_field(key: Any) -> bool:
             "\u79c1\u94a5", "\u4ee4\u724c", "\u51ed\u8bc1",
             "\u5bc6\u78bc", "\u5bc6\u9470", "\u79c1\u9470",
             "\u6191\u8b49",
+            "\u8bbf\u95ee\u4ee4\u724c",
+            "\u5237\u65b0\u4ee4\u724c",
             "\u30d1\u30b9\u30ef\u30fc\u30c9",
             "\ube44\ubc00\ubc88\ud638", "\uc554\ud638") \
         or normalized.endswith(_PLAINTEXT_SUFFIXES + ("token",)) \
@@ -128,6 +138,12 @@ def _compact_secret(value: str) -> bool:
         and ch != "\u034f" and not "\ufe00" <= ch <= "\ufe0f"
         and not "\U000e0100" <= ch <= "\U000e01ef")
     if contains_secret(value) or contains_secret(compact):
+        return True
+    # Entity/percent-encoded secret (&#115;k-..., %73k-...) is
+    # the same secret (privacy-j).
+    decoded = urllib.parse.unquote(html.unescape(value))
+    if decoded != value and (contains_secret(decoded)
+                             or _compact_secret(decoded)):
         return True
     # Separator-split secret (s.k-..., sk/-...) is the same
     # secret with punctuation wedged into the prefix
@@ -254,6 +270,39 @@ def has_plaintext_key_field(row: Any, _depth: int = 0,
         return any(
             has_plaintext_key_field(v, _depth + 1, _budget) for v in row)
     if isinstance(row, (dict, list, tuple)):
+        return True
+    return False
+
+
+def has_secret_text_field(row: Any, _depth: int = 0,
+                          _budget: Optional[list] = None) -> bool:
+    """Secret-shaped text anywhere in a metadata row (privacy-j).
+
+    Field-name judgement alone let a benign ``note`` carry key
+    material through key-rotation metadata; values and keys are
+    judged with the same compact-secret authority.  Exact
+    containers only, bounded;异形读有 (fail-closed).
+    """
+    if _budget is None:
+        _budget = [_MAX_PLAINTEXT_NODES]
+    _budget[0] -= 1
+    if _depth > 8 or _budget[0] < 0:
+        return True
+    if type(row) is str:
+        return _compact_secret(row)
+    if type(row) is dict:
+        # Identity fields only exempt exact text scalars (the
+        # judged identity face never echoes a secret-shaped id);
+        # a container under key_id/space_id still recurses.
+        return any(has_secret_text_field(k, _depth + 1, _budget)
+                   or not (k in ("key_id", "space_id")
+                           and type(v) is str)
+                   and has_secret_text_field(v, _depth + 1, _budget)
+                   for k, v in row.items())
+    if type(row) in (list, tuple):
+        return any(has_secret_text_field(v, _depth + 1, _budget)
+                   for v in row)
+    if isinstance(row, (dict, list, tuple, str)):
         return True
     return False
 
