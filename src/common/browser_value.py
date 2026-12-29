@@ -786,3 +786,66 @@ def cached_action_may_replay(cached_origin: Any, current_url: Any,
     return judged_action_cache(
         cached_origin, current_url, selector,
         age_seconds, max_age_seconds) == "replay"
+
+
+def judged_element_relocation(candidates: Any, min_similarity: Any,
+                              min_margin: Any) -> Optional[str]:
+    """Adaptive element relocation verdict, learned from Scrapling
+    (D4Vinci/Scrapling, BSD-3-Clause Copyright (c) 2024 Karim
+    shoair; design only, no code copied): a saved element
+    fingerprint relocates by similarity after the site markup
+    changes instead of failing on a dead selector. Stronger than
+    upstream's best-match pick: relocation accepts only when the
+    best candidate clears ``min_similarity`` AND beats the runner-up
+    by ``min_margin`` -- a weak field reads ``lost`` and a near-tie
+    reads ``ambiguous`` (re-observe, never guess between lookalikes
+    and click the wrong element). Garbage candidates, shadow keys,
+    duplicate selectors, or garbage thresholds refuse (None).
+    """
+    for threshold, low, high in ((min_similarity, 0, 1),
+                                 (min_margin, 0, 1)):
+        if type(threshold) not in (int, float) \
+                or not math.isfinite(threshold):
+            return None
+        if threshold < low or threshold > high:
+            return None
+    if min_similarity <= 0 or min_margin >= 1:
+        return None
+    if type(candidates) not in (list, tuple) \
+            or not 1 <= len(candidates) <= 1000:
+        return None
+    seen = set()
+    scores = []
+    for entry in candidates:
+        if type(entry) is not dict \
+                or set(entry) != {"selector", "similarity"}:
+            return None
+        selector = entry["selector"]
+        similarity = entry["similarity"]
+        if type(selector) is not str or not selector.strip() \
+                or len(selector) > MAX_SELECTOR_CHARS \
+                or _has_surrogate(selector) \
+                or any(ord(ch) < 32 or ord(ch) == 127
+                       for ch in selector):
+            return None
+        if selector in seen:
+            return None
+        seen.add(selector)
+        if type(similarity) not in (int, float) \
+                or not math.isfinite(similarity) \
+                or not 0 <= similarity <= 1:
+            return None
+        scores.append(similarity)
+    scores.sort(reverse=True)
+    if scores[0] < min_similarity:
+        return "lost"
+    if len(scores) > 1 and scores[0] - scores[1] < min_margin:
+        return "ambiguous"
+    return "relocate"
+
+
+def relocated_element_may_use(candidates: Any, min_similarity: Any,
+                              min_margin: Any) -> bool:
+    """True only when ``judged_element_relocation`` says relocate."""
+    return judged_element_relocation(
+        candidates, min_similarity, min_margin) == "relocate"
