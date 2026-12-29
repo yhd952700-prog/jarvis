@@ -85,6 +85,12 @@ def register_document_commands(sub) -> None:
         "duplicates", help="scan a folder for duplicate files, report only")
     p_dup.add_argument("--src", required=True, help="source folder")
     p_dup.add_argument("--out", required=True, help="output report json file")
+    p_contacts = sub.add_parser("contacts", help="contact jobs (real export)")
+    p_contacts_sub = p_contacts.add_subparsers(dest="contacts_command", required=True)
+    p_ctocsv = p_contacts_sub.add_parser(
+        "to-csv", help="export a folder of vCard (.vcf) contacts to CSV + manifest")
+    p_ctocsv.add_argument("--src", required=True, help="source folder")
+    p_ctocsv.add_argument("--out", required=True, help="output csv file")
     p_text = sub.add_parser("text", help="text jobs (real merging)")
     p_text_sub = p_text.add_subparsers(dest="text_command", required=True)
     p_tmerge = p_text_sub.add_parser(
@@ -301,6 +307,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
             {k: manifest[k] for k in
              ("job", "scanned", "failed", "duplicate_groups",
               "duplicate_files", "reclaimable_bytes", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "contacts" and getattr(args, "contacts_command", None) == "to-csv":
+        from src.documents.contacts_job import export_contacts_csv
+
+        try:
+            manifest = export_contacts_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "contacts", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
