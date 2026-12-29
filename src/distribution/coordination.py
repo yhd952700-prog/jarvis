@@ -76,8 +76,8 @@ from src.common.lease_value import (
     redis_text_or_none, ttl_seconds_or_none,
     MAX_ETCD_SCAN_KEYS, etcd_base_url_or_none, etcd_counter_or_none,
     etcd_endpoint_or_none, etcd_flag_or_none, etcd_key_or_none,
-    etcd_kvs_or_none, etcd_row_or_none, etcd_value_or_none,
-    etcd_version_or_none)
+    etcd_kvs_or_none, etcd_reply_or_none, etcd_row_or_none,
+    etcd_value_or_none, etcd_version_or_none)
 from src.common.http_client import httpx_client
 
 from src.kernels.execution.fence import (
@@ -1589,14 +1589,20 @@ class _EtcdHttpAdapter:
             raise CoordinationUnavailableError(
                 f"etcd {path} returned a non-object JSON body"
             )
+        # etcd-check-c: an error envelope at HTTP 200 read as
+        # empty range / fake put-delete-ping success.
+        if etcd_reply_or_none(data) is None:
+            raise CoordinationUnavailableError(
+                f"etcd {path} returned an error envelope")
         return data
 
     def ping(self) -> bool:
         try:
-            self._post("/kv/range", {"key": self._enc(b"__jarvis_ping__")})
+            data = self._post(
+                "/kv/range", {"key": self._enc(b"__jarvis_ping__")})
         except CoordinationUnavailableError:
             return False
-        return True
+        return etcd_reply_or_none(data) is not None
 
     def get(self, key: str) -> Optional[bytes]:
         judged_key = etcd_key_or_none(key)
@@ -1632,8 +1638,12 @@ class _EtcdHttpAdapter:
             raise CoordinationUnavailableError(
                 "etcd lease grant TTL invalid")
         data = self._post("/lease/grant", {"TTL": judged_ttl})
-        lease_id = lease_grant_id_or_none(
-            data.get("ID") if isinstance(data, dict) else None)
+        # etcd-check-c: error envelope / shadow id beside ID.
+        if etcd_reply_or_none(
+                data, shadow_exact=("ID", "TTL", "header")) is None:
+            raise CoordinationUnavailableError(
+                "etcd lease grant returned an error envelope")
+        lease_id = lease_grant_id_or_none(data.get("ID"))
         if lease_id is None:
             raise CoordinationUnavailableError(
                 "etcd lease grant returned no valid ID")
@@ -1651,11 +1661,17 @@ class _EtcdHttpAdapter:
                 raise CoordinationUnavailableError(
                     "etcd put lease id invalid")
             payload["lease"] = str(judged_lease)
-        self._post("/kv/put", payload)
+        if etcd_reply_or_none(
+                self._post("/kv/put", payload)) is None:
+            raise CoordinationUnavailableError(
+                "etcd put returned an error envelope")
 
     def delete(self, key: str) -> None:
-        self._post("/kv/deleterange",
-                   {"key": self._enc(self._key_bytes(key))})
+        if etcd_reply_or_none(self._post(
+                "/kv/deleterange",
+                {"key": self._enc(self._key_bytes(key))})) is None:
+            raise CoordinationUnavailableError(
+                "etcd delete returned an error envelope")
 
     def _cas(
         self, key: str, expected_version: int, value: bytes,
@@ -1689,8 +1705,12 @@ class _EtcdHttpAdapter:
         # proto3 JSON omits false: a failed CAS arrives with no
         # "succeeded" key at all (real etcd), while garbage
         # shapes still fail closed below.
-        succeeded = data.get("succeeded", False) \
-            if isinstance(data, dict) else None
+        # etcd-check-c: error envelope / shadow Succeeded.
+        if etcd_reply_or_none(data, shadow_exact=(
+                "succeeded", "header", "responses")) is None:
+            raise CoordinationUnavailableError(
+                "etcd txn returned an error envelope")
+        succeeded = data.get("succeeded", False)
         if type(succeeded) is not bool:
             raise CoordinationUnavailableError(
                 "etcd txn returned invalid succeeded")

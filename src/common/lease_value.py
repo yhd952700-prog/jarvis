@@ -649,10 +649,20 @@ def etcd_endpoint_or_none(value: Any) -> Optional[Tuple[str, int]]:
         # (etcd-check-b); the stdlib parser is the judgement.
         import ipaddress
 
+        # Zone ids (``fe80::1%eth0``) and IPv4-mapped/compatible
+        # forms are second spellings of one host beside the
+        # dotted quad (etcd-check-c); the zone spelling also
+        # rode unencoded into the gateway URL.
+        if "%" in inner:
+            return None
         try:
-            host = f"[{ipaddress.IPv6Address(inner).compressed}]"
+            addr = ipaddress.IPv6Address(inner)
         except ValueError:
             return None
+        if addr.ipv4_mapped is not None or (
+                int(addr) >> 32 == 0 and int(addr) > 1):
+            return None
+        host = f"[{addr.compressed}]"
         if rest:
             if not rest.startswith(":"):
                 return None
@@ -807,9 +817,84 @@ def _shadow_envelope_keys(value: dict, exact) -> bool:
             continue
         fold = unicodedata.normalize(
             "NFKC", decoded_identity_text(key)).casefold()
-        if fold in exact:
+        if fold in {field.casefold() for field in exact}:
             return True
     return False
+
+
+_ETCD_HEADER_FIELDS = ("cluster_id", "member_id", "revision",
+                       "raft_term")
+_ETCD_ITEM_FIELDS = ("key", "value", "version", "create_revision",
+                     "mod_revision", "lease")
+_ETCD_ERROR_FIELDS = ("error", "code", "message", "details")
+
+
+def etcd_reply_or_none(value: Any, shadow_exact=()):
+    """Gateway reply judged: no error envelope, no shadow fields.
+
+    An error envelope (``{"code": 14, "message": ...}``) read
+    as an empty range / version 0 / fake ping-put-delete
+    success, and shadow ``id``/``Succeeded`` spellings rode
+    beside the exact grant/CAS fields (etcd-check-c).  The
+    reply itself is returned unchanged when judged clean.
+    """
+    if type(value) is not dict:
+        return None
+    if _shadow_envelope_keys(value, _ETCD_ERROR_FIELDS):
+        return None
+    if any(key in _ETCD_ERROR_FIELDS for key in value):
+        return None
+    if shadow_exact and _shadow_envelope_keys(value, shadow_exact):
+        return None
+    return value
+
+
+def _etcd_header_ok(value: dict) -> bool:
+    header = value.get("header")
+    if header is None:
+        return "header" not in value
+    if type(header) is not dict or any(
+            key not in _ETCD_HEADER_FIELDS for key in header):
+        return False
+    from src.common.version_value import judged_counter_version
+
+    return all(judged_counter_version(
+        item, allow_text=True) is not None
+        for item in header.values())
+
+
+def _etcd_envelope_ok(value: dict, rows: int) -> bool:
+    """Range envelope consistency: known fields, count, more.
+
+    Synonym envelopes (``rows``/``keys``/``items``) and extra
+    secret fields read as an empty range hiding live leases;
+    count is proto3 int64 text (``"1"``) or exact int, judged
+    by the version authority (etcd-check-c; the int-only
+    reading refused every real gateway reply).
+    """
+    if any(key not in ("header", "kvs", "count", "more")
+           for key in value):
+        return False
+    if not _etcd_header_ok(value):
+        return False
+    if "count" in value:
+        from src.common.version_value import judged_counter_version
+
+        count = judged_counter_version(
+            value.get("count"), allow_text=True)
+        if count is None or count != rows:
+            return False
+    return "more" not in value or value.get("more") is False
+
+
+def _etcd_item_counters_ok(item: dict) -> bool:
+    if any(key not in _ETCD_ITEM_FIELDS for key in item):
+        return False
+    from src.common.version_value import judged_counter_version
+
+    return all(judged_counter_version(
+        item[field], allow_text=True) is not None
+        for field in _ETCD_ITEM_FIELDS[2:] if field in item)
 
 
 def etcd_kvs_or_none(value: Any):
@@ -822,7 +907,8 @@ def etcd_kvs_or_none(value: Any):
     """
     if type(value) is not dict:
         return None
-    if _shadow_envelope_keys(value, ("kvs", "count", "more")):
+    if _shadow_envelope_keys(
+            value, ("header", "kvs", "count", "more")):
         return None
     kvs = value.get("kvs")
     if kvs is None:
@@ -834,13 +920,7 @@ def etcd_kvs_or_none(value: Any):
     # as complete, silently hid live leases from count_live;
     # duplicate keys last-won in get_prefix (mallory row
     # replaced alice). Garbage shapes fail closed.
-    if "count" in value:
-        # Gateway JSON count is an int; a text count is a
-        # shadow spelling beside it (lease-check-f).
-        count = value.get("count")
-        if type(count) is not int or count != len(kvs):
-            return None
-    if "more" in value and value.get("more") is not False:
+    if not _etcd_envelope_ok(value, len(kvs)):
         return None
     from src.common.base64_codec import b64_decode
 
@@ -849,7 +929,8 @@ def etcd_kvs_or_none(value: Any):
     for item in kvs:
         if type(item) is not dict:
             return None
-        if _shadow_envelope_keys(item, ("key", "value")):
+        if _shadow_envelope_keys(item, _ETCD_ITEM_FIELDS) \
+                or not _etcd_item_counters_ok(item):
             return None
         raw_key, raw_value = item.get("key"), item.get("value", "")
         if type(raw_key) is not str or type(raw_value) is not str \
@@ -883,19 +964,27 @@ def etcd_version_or_none(value: Any, key: Any) -> Optional[int]:
     judged_key = etcd_key_or_none(key)
     if judged_key is None or type(value) is not dict:
         return None
-    if _shadow_envelope_keys(value, ("kvs", "count", "more")):
+    if _shadow_envelope_keys(
+            value, ("header", "kvs", "count", "more")):
         return None
     kvs = value.get("kvs")
     if kvs is None:
-        return 0
+        kvs = []
     if type(kvs) is not list or len(kvs) > 1:
+        return None
+    # Same envelope consistency as the kvs judgement: an
+    # error/synonym envelope or count/more mismatch read as
+    # version 0 (absence) beside the real counter
+    # (etcd-check-c).
+    if not _etcd_envelope_ok(value, len(kvs)):
         return None
     if not kvs:
         return 0
     item = kvs[0]
     if type(item) is not dict:
         return None
-    if _shadow_envelope_keys(item, ("key", "version")):
+    if _shadow_envelope_keys(item, _ETCD_ITEM_FIELDS) \
+            or not _etcd_item_counters_ok(item):
         return None
     raw_key = item.get("key")
     if type(raw_key) is not str or len(raw_key) > 16384:

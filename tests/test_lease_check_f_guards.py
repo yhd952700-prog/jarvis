@@ -84,7 +84,12 @@ def test_etcd_kvs_shadow_envelope():
     # Shadow envelope keys hid truncation/count mismatch.
     assert L.etcd_kvs_or_none({"kvs": [row], "More": True}) is None
     assert L.etcd_kvs_or_none({"kvs": [row], "Count": 99}) is None
-    assert L.etcd_kvs_or_none({"kvs": [row], "count": "1"}) is None
+    # etcd-check-c: count is proto3 int64 text on the real
+    # gateway; canonical "1" reads true, garbage text refuses.
+    assert L.etcd_kvs_or_none({"kvs": [row], "count": "1"}) == [
+        ("jarvis/lease/alice", b"alice|5|1|[]")]
+    assert L.etcd_kvs_or_none({"kvs": [row], "count": "01"}) is None
+    assert L.etcd_kvs_or_none({"kvs": [row], "count": " 1"}) is None
     shadow_value = {"key": _b64("jarvis/lease/alice"),
                     "Value": _b64("mallory|9|1|[]")}
     assert L.etcd_kvs_or_none({"kvs": [shadow_value]}) is None
