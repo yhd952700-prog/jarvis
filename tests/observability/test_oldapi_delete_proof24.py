@@ -55,12 +55,12 @@ def test_pre_epoch_call_does_not_pollute_zero_call(tmp_path):
             "/v1/accounts", EPOCH - 3600)
     # retain 面无 epoch：任何调用都使零调用不成立
     _insert(db, "GET", "/v1/a2a/settings", "/v1/a2a", EPOCH - 3600)
+    # 第二十六批登记完整性：epoch 6 面须全登记 gate 才有效
     snap = store.snapshot(
-        candidate_ops=[("POST", "/v1/accounts/backup/export"),
-                       ("GET", "/v1/a2a/settings")],
+        candidate_ops=sorted(MIGRATED6) + [("GET", "/v1/a2a/settings")],
         legacy_ops=[])
     assert snap["candidate196"]["zero_call_ops"] == [
-        {"method": "POST", "template": "/v1/accounts/backup/export"}]
+        {"method": m, "template": tpl} for m, tpl in sorted(MIGRATED6)]
     # epoch 前调用如实单列不隐藏
     assert snap["candidate196"]["pre_epoch_called_ops"] == [
         {"method": "POST", "template": "/v1/accounts/backup/export"}]

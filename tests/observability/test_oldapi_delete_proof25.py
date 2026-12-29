@@ -13,27 +13,28 @@ FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
 import subprocess
 from pathlib import Path
 
-from src.observability.api_usage import ApiUsageStore
+from src.observability.api_usage import CANDIDATE_OP_EPOCHS, ApiUsageStore
 
 ROOT = Path(__file__).resolve().parents[2]
-OLD6_OP = ("POST", "/v1/accounts/backup/export")
+# 第二十六批登记完整性：epoch 6 面全登记 gate 才有效
+EPOCH6 = sorted(CANDIDATE_OP_EPOCHS)
 
 
 def test_candidate_gate_valid_when_clean(tmp_path):
     store = ApiUsageStore(str(tmp_path / "usage.db"))
     assert store.start()
-    snap = store.snapshot(candidate_ops=[OLD6_OP], legacy_ops=[])
+    snap = store.snapshot(candidate_ops=EPOCH6, legacy_ops=[])
     gate = snap["candidate196"]["observation_gate"]
     assert gate == {"zero_call_evidence_valid": True, "reasons": []}
     assert snap["candidate196"]["zero_call_ops"] == [
-        {"method": "POST", "template": "/v1/accounts/backup/export"}]
+        {"method": m, "template": tpl} for m, tpl in EPOCH6]
 
 
 def test_dropped_writes_invalidate_candidate_zero_call(tmp_path):
     store = ApiUsageStore(str(tmp_path / "usage.db"))
     assert store.start()
     store._dropped = 3
-    snap = store.snapshot(candidate_ops=[OLD6_OP], legacy_ops=[])
+    snap = store.snapshot(candidate_ops=EPOCH6, legacy_ops=[])
     gate = snap["candidate196"]["observation_gate"]
     assert gate["zero_call_evidence_valid"] is False
     assert "dropped_writes" in gate["reasons"]

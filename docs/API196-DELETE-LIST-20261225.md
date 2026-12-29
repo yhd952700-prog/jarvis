@@ -766,3 +766,23 @@ epoch 登记 6 行 + knowledge/query 前缀/注释 2 行共 8 行
 均为批删同步撤的观察登记行，proof24 漏配套更新致守卫
 在 HEAD 已红，本批上限改 8 并注明批删后降 0，不删测试
 不降断言口径。
+
+### 批 R29 删除门登记完整性 + legacy 零调用 fail-closed（2026-12-29 线5第二十六批）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：candidate196 gate 只查登记非空——迁完
+epoch 6 面缺席（如 lazy 路由未补齐 registered_ops 只枚举
+到子集）gate 照样有效、零调用清单照列，与模块 docstring
+「登记不全时 gate 无效、零调用清单清空」不符；legacy 面
+gate 无 pending_writes 口径，legacy_zero_call_ops 只在账本
+不可读时清空，dropped>0 时 gate 已无效零调用清单却照列。
+本批 src/observability/api_usage.py：候选面 epoch 6 面须全
+在登记内否则 registered_ops_incomplete 且 zero_call_ops 与
+pre_epoch_called_ops 同清空；legacy gate 补 pending_writes，
+legacy 零调用清单在账本不可读/观察未启动/丢写/待写时清空
+（calls_observed 不清其它面，调用面本身已排除）。配套更新
+proof24/25 与 api_usage 观察守卫登记 epoch 6 面，不删测试
+不降断言。守卫 tests/observability/test_oldapi_delete_proof26.py
+先红 4 后绿。安全批直接删：无。须 Hughes 一次批 6 面，
+export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
+不代盖章。运行时计数未积累（常驻旧树）如实标注。

@@ -564,8 +564,12 @@ class ApiUsageStore:
 
         def _zero(registered: Iterable[Tuple[str, str]],
                   window: bool = False) -> List[Dict[str, str]]:
-            if ledger_error is not None:
-                return []  # 不可读不读成零调用
+            # 全局证据无效（不可读/未启动/丢写/待写）零调用清单清空，
+            # 与 candidate gate 同口径 fail-closed（第二十六批）；
+            # calls_observed 不在此列，调用面本身已从清单排除。
+            if (ledger_error is not None or not started or self._dropped
+                    or self._queue.unfinished_tasks):
+                return []  # 不可读/丢写不读成零调用
             seen = called_in_window if window else called
             return [
                 {"method": m, "template": t}
@@ -592,6 +596,8 @@ class ApiUsageStore:
                 reasons.append("observation_not_started")
             if self._dropped:
                 reasons.append("dropped_writes")
+            if self._queue.unfinished_tasks:
+                reasons.append("pending_writes")
             if window_mine:
                 reasons.append("calls_observed")
             known = _KNOWN_SURFACE_OPS.get(prefix)
@@ -631,6 +637,11 @@ class ApiUsageStore:
             candidate_reasons.append("pending_writes")
         if not candidate_registered:
             candidate_reasons.append("no_registered_ops")
+        elif not set(CANDIDATE_OP_EPOCHS) <= set(candidate_registered):
+            # 登记不全（第二十六批）：迁完 epoch 6 面缺席（如 lazy
+            # 路由未补齐只枚举到子集）gate 不得有效，零调用清单
+            # 同清空，防子集证据被误读为 6 面零调用成立。
+            candidate_reasons.append("registered_ops_incomplete")
         candidate_gate_valid = not candidate_reasons
         return {
             "observation_started_at": started,

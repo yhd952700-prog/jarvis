@@ -8,6 +8,7 @@ from __future__ import annotations
 import sqlite3
 
 from src.observability.api_usage import (
+    CANDIDATE_OP_EPOCHS,
     ApiUsageStore,
     caller_class,
     classify_template,
@@ -80,20 +81,22 @@ def test_record_counts_and_zero_call_snapshot(tmp_path):
     assert store.record("POST", _scope("/v1/spaces"), 201, {})
     # 非登记面零写入
     assert not store.record("POST", _scope("/v1/chat"), 200, {})
+    # 第二十六批登记完整性：epoch 6 面全登记 gate 才有效、零调用才列
+    epoch6 = sorted(CANDIDATE_OP_EPOCHS)
     snap = store.snapshot(
         candidate_ops=[("GET", "/v1/a2a/settings"),
                        ("PUT", "/v1/a2a/settings"),
-                       ("GET", "/v1/a2a/notifications")],
+                       ("GET", "/v1/a2a/notifications")] + epoch6,
         legacy_ops=[("POST", "/v1/spaces"), ("GET", "/v1/spaces")],
     )
     assert snap["total_calls"] == 3
-    assert snap["candidate196"]["registered_ops"] == 3
+    assert snap["candidate196"]["registered_ops"] == 9
     assert snap["candidate196"]["called_ops"] == 1
     assert snap["candidate196"]["total_calls"] == 2
-    assert snap["candidate196"]["zero_call_ops"] == [
-        {"method": "GET", "template": "/v1/a2a/notifications"},
-        {"method": "PUT", "template": "/v1/a2a/settings"},
-    ]
+    assert snap["candidate196"]["zero_call_ops"] == (
+        [{"method": "GET", "template": "/v1/a2a/notifications"}]
+        + [{"method": m, "template": tpl} for m, tpl in epoch6]
+        + [{"method": "PUT", "template": "/v1/a2a/settings"}])
     assert snap["legacy_surfaces"]["/v1/spaces"]["total_calls"] == 1
     assert "/v1/models" not in snap["legacy_surfaces"]  # B23 deregistered
     assert snap["legacy_zero_call_ops"] == [
