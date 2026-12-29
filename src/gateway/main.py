@@ -2800,61 +2800,82 @@ async def lifespan(app: FastAPI):
     # 悄悄变成"第一次发消息才 500"。
     _startup_ready()
 
-    # ── 启动自检：一条结构化日志回答"能不能写 / 能不能开 / 能不能绑" ──
-    # 这是"只看日志排障"的入口行。字段与 /v1/startup.startup_check 完全一致：
-    # data_dir/data_writable/log_dir/log_writable/db/db_open/port/port_bindable/
-    # console_dist/console_index/provider/model/key_fp。
-    try:
-        from ..logging_config import resolve_data_dir, resolve_log_file
-        from ..observability import boot_report
-        from .console_static import resolve_ui2_dir
+    # health-next8（2026-12-29 真测）：就绪标记后、yield 前的启动自检
+    # emit 同步导入 conversation_store/model_hub.store/console_static
+    # 并跑可写探针（ready->digest 段 0.86s），fail-safe 纯诊断非门禁，
+    # 却堵 health。lazy 开时等就绪事件后台跑、完成打点，
+    # /v1/startup.startup_check 随后填充；默认关同步不变。
+    def _emit_startup_check() -> None:
+        # ── 启动自检：一条结构化日志回答"能不能写 / 能不能开 / 能不能绑" ──
+        # 这是"只看日志排障"的入口行。字段与 /v1/startup.startup_check 完全一致：
+        # data_dir/data_writable/log_dir/log_writable/db/db_open/port/port_bindable/
+        # console_dist/console_index/provider/model/key_fp。
+        try:
+            from ..logging_config import resolve_data_dir, resolve_log_file
+            from ..observability import boot_report
+            from .console_static import resolve_ui2_dir
 
-        _data_dir = resolve_data_dir()
-        _log_dir = resolve_log_file("logs/jarvis.log").parent
-        try:
-            from ..ai.conversation_store import DEFAULT_DB_PATH as _conversation_db
-        except Exception:  # noqa: BLE001 - 自检不能因导入失败而中断
-            _conversation_db = str(_data_dir / "conversation_store.db")
-        try:
-            from ..model_hub.store import default_db_path as _hub_db
-            _model_db = _hub_db()
-        except Exception:  # noqa: BLE001 - 自检不能因导入失败而中断
-            _model_db = str(_data_dir / "model_hub.db")
-        boot_report.emit_startup_check(
-            data_dir=_data_dir,
-            log_dir=_log_dir,
-            db_paths={
-                "audit": (os.environ.get("AUDIT_DB_PATH") or "").strip() or "",
-                "conversation": (os.environ.get("CONVERSATION_DB_PATH") or "").strip()
-                or _conversation_db,
-                # B23：主表默认在 Hub DB（标签保留兼容日志解析）。
-                "model_registry": (
-                    os.environ.get("JARVIS_MODEL_CONFIG_DB") or ""
-                ).strip()
-                or _model_db,
-            },
-            host=(
-                os.environ.get("JARVIS_LISTEN_HOST")
-                or os.environ.get("HOST")
-                or "127.0.0.1"
-            ),
-            # 实际监听端口：网关入口在端口被占时可能已自动顺延（见
-            # ``src/gateway/__main__.py``），``JARVIS_LISTEN_PORT`` 是它写下
-            # 的最终端口；只读 ``PORT`` 会把 8080 记成已启动端口，排障会走偏。
-            port=int(
-                (
-                    os.environ.get("JARVIS_LISTEN_PORT")
-                    or os.environ.get("PORT")
+            _data_dir = resolve_data_dir()
+            _log_dir = resolve_log_file("logs/jarvis.log").parent
+            try:
+                from ..ai.conversation_store import DEFAULT_DB_PATH as _conversation_db
+            except Exception:  # noqa: BLE001 - 自检不能因导入失败而中断
+                _conversation_db = str(_data_dir / "conversation_store.db")
+            try:
+                from ..model_hub.store import default_db_path as _hub_db
+                _model_db = _hub_db()
+            except Exception:  # noqa: BLE001 - 自检不能因导入失败而中断
+                _model_db = str(_data_dir / "model_hub.db")
+            boot_report.emit_startup_check(
+                data_dir=_data_dir,
+                log_dir=_log_dir,
+                db_paths={
+                    "audit": (os.environ.get("AUDIT_DB_PATH") or "").strip() or "",
+                    "conversation": (os.environ.get("CONVERSATION_DB_PATH") or "").strip()
+                    or _conversation_db,
+                    # B23：主表默认在 Hub DB（标签保留兼容日志解析）。
+                    "model_registry": (
+                        os.environ.get("JARVIS_MODEL_CONFIG_DB") or ""
+                    ).strip()
+                    or _model_db,
+                },
+                host=(
+                    os.environ.get("JARVIS_LISTEN_HOST")
+                    or os.environ.get("HOST")
+                    or "127.0.0.1"
+                ),
+                # 实际监听端口：网关入口在端口被占时可能已自动顺延（见
+                # ``src/gateway/__main__.py``），``JARVIS_LISTEN_PORT`` 是它写下
+                # 的最终端口；只读 ``PORT`` 会把 8080 记成已启动端口，排障会走偏。
+                port=int(
+                    (
+                        os.environ.get("JARVIS_LISTEN_PORT")
+                        or os.environ.get("PORT")
+                        or "8080"
+                    ).strip()
                     or "8080"
-                ).strip()
-                or "8080"
-            ),
-            console_dist=resolve_ui2_dir(),
-        )
-        # 有降级组件时补 evt=startup.degraded（与 /v1/startup.degraded 同源）。
-        boot_report.emit_startup_degraded()
-    except Exception:  # noqa: BLE001 - 自检失败不能影响服务
-        logger.warning("启动自检日志写入失败（服务继续）", exc_info=True)
+                ),
+                console_dist=resolve_ui2_dir(),
+            )
+            # 有降级组件时补 evt=startup.degraded（与 /v1/startup.degraded 同源）。
+            boot_report.emit_startup_degraded()
+        except Exception:  # noqa: BLE001 - 自检失败不能影响服务
+            logger.warning("启动自检日志写入失败（服务继续）", exc_info=True)
+        _startup_mark("启动自检完成")
+
+    if _lazy_routes_enabled():
+        def _deferred_startup_check() -> None:
+            _event = getattr(app.state, "routes_start_event", None)
+            if _event is not None:
+                _event.wait(timeout=60)
+            _emit_startup_check()
+
+        threading.Thread(
+            target=_deferred_startup_check,
+            name="jarvis-lazy-startup-check", daemon=True).start()
+        _startup_mark("启动自检延后后台（lazy）")
+    else:
+        _emit_startup_check()
 
     def _warm_observability() -> None:
         from ..observability.tracing import get_tracer
