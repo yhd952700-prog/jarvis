@@ -959,3 +959,66 @@ def judged_coding_discipline(
 
 def coding_task_may_start(**kwargs) -> bool:
     return judged_coding_discipline(**kwargs) == "start"
+
+
+# --- Open Code Review audit (queue 143, design learned) ---
+# Alibaba hybrid review: deterministic pipeline decides file
+# selection/bundling/rules, LLM agent only judges; external
+# positioning + reflection modules; native vs delegation mode.
+# Jarvis stricter: coverage complete, repo rule files never
+# trusted to pull host files, secrets excluded, native-mode
+# LLM egress owner-approved, spend/files bounded.
+
+REVIEW_MODES = frozenset({"native", "delegation"})
+
+
+def judged_code_review_run(
+        space_id, mode, deterministic_file_selection,
+        coverage_complete, rules_registered, repo_rules_trusted,
+        line_anchored, reflection_checked, secrets_excluded,
+        llm_egress_approved, spend_cap_usd, files_count):
+    """Code-review run admission; garbage reads None."""
+    flags = (deterministic_file_selection, coverage_complete,
+             rules_registered, repo_rules_trusted, line_anchored,
+             reflection_checked, secrets_excluded,
+             llm_egress_approved)
+    if any(type(f) is not bool for f in flags):
+        return None
+    if type(space_id) is not str or type(mode) is not str:
+        return None
+    if type(files_count) is not int:
+        return None
+    if type(spend_cap_usd) not in (int, float) \
+            or isinstance(spend_cap_usd, bool):
+        return None
+    if mode not in REVIEW_MODES:
+        return None
+    if space_id == "*":
+        return "refuse_wildcard_space"
+    if not space_id.strip():
+        return None
+    if not deterministic_file_selection:
+        return "refuse_llm_file_selection"
+    if not coverage_complete:
+        return "refuse_incomplete_coverage"
+    if not rules_registered:
+        return "refuse_unregistered_rules"
+    if repo_rules_trusted:
+        return "refuse_repo_rules_trusted"
+    if not line_anchored:
+        return "refuse_position_drift"
+    if not reflection_checked:
+        return "refuse_unreflected_comments"
+    if not secrets_excluded:
+        return "refuse_secrets_in_diff"
+    if mode == "native" and not llm_egress_approved:
+        return "refuse_llm_egress_unapproved"
+    if not 0 < spend_cap_usd <= 50:
+        return "refuse_spend_unbounded"
+    if not 1 <= files_count <= 500:
+        return "refuse_unbounded"
+    return "run"
+
+
+def code_review_may_run(**kwargs) -> bool:
+    return judged_code_review_run(**kwargs) == "run"
