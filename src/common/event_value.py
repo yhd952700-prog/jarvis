@@ -42,6 +42,7 @@ __all__ = [
     "event_error_parts", "judged_event_method",
     "judged_event_params", "judged_event_space",
     "bounded_event_payload", "frame_event_name",
+    "judged_signal_envelope", "MAX_SIGNAL_PAYLOAD_BYTES",
     "summary_text_or_empty",
 ]
 
@@ -359,6 +360,138 @@ def bounded_event_payload(value: Any) -> Any:
         return "[unsupported]"
 
     return walk(value, 0)
+
+
+# --- envelope-check-b: cross-process signal envelope residual ---
+# Probe: evil dict/str hooks crashed or forged priority, unknown
+# top-level fields were a silent second payload, shadow duplicate
+# and shadow attribution keys rode beside the host identity, and
+# plain/split secret, secret keys and bidi text rode the payload
+# onto the bus.  Judgement here (sole event authority); secret
+# shapes delegate payload_value, shadow folding catalog_value.
+MAX_SIGNAL_PAYLOAD_BYTES = 7900
+_SIGNAL_FIELDS = frozenset(
+    {"topic", "payload", "source", "priority", "correlation_id"})
+_SIGNAL_ATTRIBUTION = frozenset(
+    {"company_id", "space_id", "agent_id", "task_id"})
+
+
+def _judged_signal_payload(payload: Any):
+    """(judged copy, reason): exact JSON shapes, no secret/shadow."""
+    from src.common.catalog_value import squashed_key
+    from src.common.payload_value import (
+        is_unsafe_text, secret_key, secret_text)
+
+    budget = [10000]
+
+    def walk(node: Any, depth: int, top: bool = False):
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 64:
+            return None, "payload_too_large"
+        kind = type(node)
+        if node is None or kind is bool:
+            return node, None
+        if kind is int:
+            if abs(node) > 10 ** 18:
+                return None, "payload_not_json"
+            return node, None
+        if kind is float:
+            if node != node or abs(node) == float("inf"):
+                return None, "payload_not_json"
+            return (0.0 if node == 0 else node), None
+        if kind is str:
+            if is_unsafe_text(node) or secret_text(node):
+                return None, "payload_secret"
+            return node, None
+        if kind is dict:
+            out = {}
+            seen = set()
+            for key, item in node.items():
+                if type(key) is not str or len(key) > MAX_ID \
+                        or is_unsafe_text(key) or secret_key(key) \
+                        or secret_text(key):
+                    return None, "payload_secret"
+                squashed = squashed_key(key)
+                if squashed in seen:
+                    return None, "payload_shadow_key"
+                seen.add(squashed)
+                if top and key not in _SIGNAL_ATTRIBUTION and squashed in {
+                        squashed_key(name)
+                        for name in _SIGNAL_ATTRIBUTION}:
+                    # Shadow attribution beside the host identity.
+                    return None, "payload_shadow_key"
+                judged, reason = walk(item, depth + 1)
+                if reason is not None:
+                    return None, reason
+                out[key] = judged
+            return out, None
+        if kind in (list, tuple):
+            out = []
+            for item in node:
+                judged, reason = walk(item, depth + 1)
+                if reason is not None:
+                    return None, reason
+                out.append(judged)
+            return out, None
+        return None, "payload_not_json"
+
+    return walk(payload, 0, top=True)
+
+
+def judged_signal_envelope(raw: Any):
+    """(envelope, reason): judged cross-process signal envelope.
+
+    Exact dict/keys only (evil hooks never run), unknown fields
+    refuse, approval topics refuse (minted server-side only),
+    payload is a judged copy within the byte cap.
+    """
+    import json
+    import re
+
+    if type(raw) is not dict:
+        return None, "not_object"
+    for key in raw:
+        if type(key) is not str:
+            return None, "unknown_field"
+        if key not in _SIGNAL_FIELDS:
+            return None, "unknown_field"
+    topic = event_label(raw.get("topic"), 256)
+    if topic is None or not re.match(
+            r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$", topic):
+        return None, "bad_topic"
+    if topic.startswith(
+            ("approval.", "workflow.approval.", "push.approval.")):
+        return None, "approval_topic_forbidden"
+    payload = raw.get("payload", {})
+    if type(payload) is not dict:
+        return None, "payload_not_object"
+    judged_payload, reason = _judged_signal_payload(payload)
+    if reason is not None:
+        return None, reason
+    try:
+        encoded = json.dumps(
+            judged_payload, ensure_ascii=False, allow_nan=False,
+            separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError, RecursionError):
+        return None, "payload_not_json"
+    if len(encoded) > MAX_SIGNAL_PAYLOAD_BYTES:
+        return None, "payload_too_large"
+    source = event_label(raw.get("source"), 256)
+    if source is None:
+        return None, "bad_source"
+    priority_raw = raw.get("priority", "normal")
+    priority_label = event_label(priority_raw, 32)
+    priority = priority_label.lower() if priority_label else None
+    if priority not in PRIORITIES:
+        return None, "bad_priority"
+    correlation_id = raw.get("correlation_id")
+    if correlation_id is not None:
+        correlation_id = attribution_id(correlation_id)
+        if correlation_id is None:
+            return None, "bad_correlation"
+    return {"topic": topic, "payload": judged_payload,
+            "source": source, "priority": priority,
+            "correlation_id": correlation_id}, None
 
 
 def frame_event_name(raw: Any) -> str:

@@ -6,19 +6,20 @@ exponential reconnect backoff with jitter. JARVIS keeps its sole
 in-process EventBus (no Postgres LISTEN, no second bus): sidecar /
 child processes hand an envelope dict to ``ingest_signal`` and the
 event lands on the kernel bus with Space attribution host-checked.
+
+Shape judgement is the event_value sole authority
+(``judged_signal_envelope``, envelope-check-b); backoff judgement
+is the backoff_value sole authority.  This module only adapts
+reasons to ``SignalRejected`` and publishes.
 """
 from __future__ import annotations
 
-import json
-import math
-import re
-import random
 from typing import Any, Dict, Optional
 
+from src.common.event_value import MAX_SIGNAL_PAYLOAD_BYTES
 from src.kernels.event import Event, EventPriority
 
-MAX_PAYLOAD_BYTES = 7900
-_TOPIC_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+MAX_PAYLOAD_BYTES = MAX_SIGNAL_PAYLOAD_BYTES
 _PRIORITIES = {p.value: p for p in EventPriority}
 
 
@@ -29,60 +30,22 @@ class SignalRejected(ValueError):
 def reconnect_backoff_ms(attempt: int, *, base_ms: int = 500,
                          cap_ms: int = 30000, jitter: float = None) -> int:
     """Exponential backoff with full jitter (Rakazo reconnect shape)."""
-    if isinstance(attempt, bool) or not isinstance(attempt, int) \
-            or attempt < 0:
-        raise SignalRejected("bad_attempt")
-    for _value in (base_ms, cap_ms):
-        if isinstance(_value, bool) \
-                or not isinstance(_value, (int, float)) \
-                or not math.isfinite(_value) or _value < 0:
-            raise SignalRejected("bad_backoff")
-    if jitter is not None and (isinstance(jitter, bool)
-                               or not isinstance(jitter, (int, float))
-                               or not math.isfinite(jitter)):
-        raise SignalRejected("bad_jitter")
-    ceiling = min(cap_ms, base_ms * (2 ** min(attempt, 16)))
-    frac = random.random() if jitter is None else min(1.0, max(0.0, jitter))
-    return int(ceiling * frac)
+    from src.common.backoff_value import judged_reconnect_backoff_ms
+
+    value, reason = judged_reconnect_backoff_ms(
+        attempt, base_ms=base_ms, cap_ms=cap_ms, jitter=jitter)
+    if reason is not None:
+        raise SignalRejected(reason)
+    return value
 
 
 def validate_envelope(raw: Any) -> Dict[str, Any]:
-    from src.common.event_value import attribution_id, event_label
+    from src.common.event_value import judged_signal_envelope
 
-    if not isinstance(raw, dict):
-        raise SignalRejected("not_object")
-    topic = event_label(raw.get("topic"), 256)
-    if topic is None or not _TOPIC_RE.match(topic):
-        raise SignalRejected("bad_topic")
-    if topic.startswith(("approval.", "workflow.approval.", "push.approval.")):
-        # Approval events are minted server-side only; a child process
-        # must never inject one past the approval-authority gate.
-        raise SignalRejected("approval_topic_forbidden")
-    payload = raw.get("payload", {})
-    if not isinstance(payload, dict) or not all(
-            isinstance(k, str) for k in payload):
-        raise SignalRejected("payload_not_object")
-    try:
-        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False,
-                             separators=(",", ":")).encode("utf-8")
-    except (TypeError, ValueError):
-        raise SignalRejected("payload_not_json")
-    if len(encoded) > MAX_PAYLOAD_BYTES:
-        raise SignalRejected("payload_too_large")
-    source = event_label(raw.get("source"), 256)
-    if source is None:
-        raise SignalRejected("bad_source")
-    priority = raw.get("priority", "normal")
-    if not isinstance(priority, str) or priority not in _PRIORITIES:
-        raise SignalRejected("bad_priority")
-    correlation_id = raw.get("correlation_id")
-    if correlation_id is not None:
-        correlation_id = attribution_id(correlation_id)
-        if correlation_id is None:
-            raise SignalRejected("bad_correlation")
-    return {"topic": topic, "payload": payload, "source": source,
-            "priority": priority,
-            "correlation_id": correlation_id}
+    env, reason = judged_signal_envelope(raw)
+    if reason is not None:
+        raise SignalRejected(reason)
+    return env
 
 
 def ingest_signal(bus, raw: Any, *, expected_space_id: Optional[str] = None) -> str:

@@ -236,6 +236,84 @@ def max_seen(value: Any) -> int:
     return value
 
 
+# --- envelope-check-b: channel envelope metadata / delivery ---
+MAX_CHANNEL_METADATA = 64
+DELIVERY_STATES = ("submitted", "confirmed", "failed")
+
+
+def judged_channel_metadata(value: Any) -> None:
+    """Channel envelopes never carry secret material.
+
+    Exact bounded dict only (evil mapping hooks never run);
+    secret keys in any spelling (payload_value authority) and
+    secret/unsafe text values refuse, nested too.  The old local
+    marker list missed shadow token / auth / bearer / csrf / jwt
+    keys and every secret value.
+    """
+    if value is None:
+        return
+    if type(value) is not dict or len(value) > MAX_CHANNEL_METADATA:
+        raise ValueError("metadata must be a bounded mapping")
+    from src.common.payload_value import (
+        is_unsafe_text, secret_key, secret_text)
+
+    budget = [4096]
+
+    def walk(node: Any, depth: int) -> None:
+        budget[0] -= 1
+        if budget[0] < 0 or depth > 16:
+            raise ValueError("metadata is too large")
+        kind = type(node)
+        if node is None or kind is bool:
+            return
+        if kind is int:
+            if abs(node) > 10 ** 18:
+                raise ValueError("metadata number is too large")
+            return
+        if kind is float:
+            if node != node or abs(node) == float("inf"):
+                raise ValueError("metadata number must be finite")
+            return
+        if kind is str:
+            if is_unsafe_text(node) or secret_text(node):
+                raise ValueError(
+                    "metadata looks like a secret; channel "
+                    "envelopes never carry secret material")
+            return
+        if kind is dict:
+            if len(node) > MAX_CHANNEL_METADATA:
+                raise ValueError("metadata must be a bounded mapping")
+            for key, item in node.items():
+                if type(key) is not str or len(key) > MAX_ROUTE_ID \
+                        or is_unsafe_text(key) or secret_key(key) \
+                        or secret_text(key):
+                    raise ValueError(
+                        "metadata key looks like a secret; channel "
+                        "envelopes never carry secret material")
+                walk(item, depth + 1)
+            return
+        if kind in (list, tuple):
+            if len(node) > MAX_CHANNEL_METADATA:
+                raise ValueError("metadata must be a bounded list")
+            for item in node:
+                walk(item, depth + 1)
+            return
+        raise ValueError("metadata values must be plain shapes")
+
+    walk(value, 0)
+
+
+def delivery_status_or_none(value: Any) -> Optional[str]:
+    """Delivery state word: exact text, shadow spelling canonical.
+
+    Evil str eq-hooks never forge a state; garbage reads None.
+    """
+    if type(value) is not str:
+        return None
+    key = _fold(value).lower()
+    return key if key in DELIVERY_STATES else None
+
+
 # --- router-check 续批 c: quality outcome / savings / state path ---
 GRADES = ("light", "hard", "pinned")
 MAX_SAVINGS_USD = 1e9

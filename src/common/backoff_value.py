@@ -28,6 +28,8 @@ __all__ = [
     "jitter_factor",
     "jittered_delay",
     "positive_jitter_delay",
+    "finite_number_or_none",
+    "judged_reconnect_backoff_ms",
 ]
 
 #: Same band as the scheduler's delay_seconds bound (366 days): a
@@ -37,18 +39,56 @@ MAX_MULTIPLIER = 1000.0
 
 
 def _finite_number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    # envelope-check-b: exact types only (evil int/float hooks never
+    # run) and giant ints bound before float() (10**400 crashed
+    # OverflowError instead of reading garbage).
+    if type(value) is int:
+        if abs(value) > 10 ** 18:
+            return None
+        return float(value)
+    if type(value) is not float:
         return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+    return value if math.isfinite(value) else None
+
+
+def finite_number_or_none(value: Any) -> Optional[float]:
+    """Exact finite number or None; never a hook, never a crash."""
+    return _finite_number(value)
 
 
 def attempt_or_default(value: Any, default: int = 1,
                        *, lo: int = 0, hi: int = 10000) -> int:
     """True int attempt clamped to [lo, hi]; garbage reads default."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(lo, min(hi, value))
+
+
+def judged_reconnect_backoff_ms(attempt: Any, *, base_ms: Any = 500,
+                                cap_ms: Any = 30000,
+                                jitter: Any = None):
+    """(ms, reason): exponential backoff with full jitter, judged.
+
+    Garbage reads (None, stable reason); the ceiling never exceeds
+    the backoff band, so a huge finite cap is not an unbounded
+    sleep.  ``jitter=None`` draws a fresh fraction.
+    """
+    if type(attempt) is not int or attempt < 0:
+        return None, "bad_attempt"
+    base = _finite_number(base_ms)
+    cap = _finite_number(cap_ms)
+    if base is None or cap is None or base < 0 or cap < 0:
+        return None, "bad_backoff"
+    if jitter is None:
+        frac = random.random()
+    else:
+        judged = _finite_number(jitter)
+        if judged is None:
+            return None, "bad_jitter"
+        frac = min(1.0, max(0.0, judged))
+    ceiling = min(cap, base * (2 ** min(attempt, 16)),
+                  MAX_BACKOFF_SECONDS * 1000.0)
+    return int(ceiling * frac), None
 
 
 def bounded_seconds(value: Any, default: float,
@@ -100,10 +140,11 @@ def retry_after_header(raw: Any, *, cap: float = 60.0) -> Optional[float]:
     Only true text / true finite numbers count; ``nan``/``inf`` text,
     containers and bools are ignored (None), never a NaN delay.
     """
-    if raw is None or isinstance(raw, bool) \
-            or not isinstance(raw, (str, int, float)):
+    judged_cap = _finite_number(cap)
+    cap = 60.0 if judged_cap is None or judged_cap < 0 else judged_cap
+    if type(raw) not in (str, int, float):
         return None
-    if isinstance(raw, (int, float)):
+    if type(raw) in (int, float):
         seconds = _finite_number(raw)
         if seconds is None or seconds <= 0:
             return None

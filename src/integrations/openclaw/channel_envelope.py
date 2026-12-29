@@ -52,9 +52,6 @@ DELIVERY_SUBMITTED = "submitted"
 DELIVERY_CONFIRMED = "confirmed"
 DELIVERY_FAILED = "failed"
 DELIVERY_UNKNOWN = "unknown"
-_DELIVERY_STATES = {DELIVERY_SUBMITTED, DELIVERY_CONFIRMED, DELIVERY_FAILED}
-
-_SECRET_MARKERS = ("secret", "api_key", "apikey", "token", "password", "credential")
 
 
 class OpenClawChannelDisabled(RuntimeError):
@@ -289,17 +286,10 @@ class ChannelRouter:
         now: float | None = None,
     ) -> NormalizedInbound:
         _require_enabled()
-        if metadata is not None:
-            if not isinstance(metadata, Mapping):
-                raise ValueError("metadata must be a mapping")
-            for key in metadata:
-                if not isinstance(key, str):
-                    raise ValueError("metadata keys must be text")
-                if any(marker in key.lower() for marker in _SECRET_MARKERS):
-                    raise ValueError(
-                        "metadata key looks like a secret; channel "
-                        "envelopes never carry secret material"
-                    )
+        # envelope-check-b: metadata judgement delegates the router
+        # authority (exact bounded dict, secret keys/values refuse);
+        # the local marker list missed shadow/auth/bearer shapes.
+        _rtv.judged_channel_metadata(metadata)
         channel_id = _require_text(channel_id, "channel_id")
         channel_account_id = _require_text(channel_account_id, "channel_account_id")
         external_message_id = _require_text(
@@ -438,9 +428,15 @@ class ChannelRouter:
         """Record a delivery receipt; confirmed requires a prior submit."""
         _require_enabled()
         request_id = _require_text(request_id, "request_id")
-        if not isinstance(status, str) or status not in _DELIVERY_STATES:
+        # envelope-check-b: exact text, shadow spelling canonical;
+        # evil str eq-hooks never forge a delivery state.
+        status = _rtv.delivery_status_or_none(status)
+        if status is None:
             raise ValueError("unknown delivery status")
-        current = self._delivery.get(request_id)
+        if type(self._delivery) is not dict:
+            raise ValueError("delivery ledger is corrupt")
+        current = _rtv.delivery_status_or_none(
+            self._delivery.get(request_id))
         if status == DELIVERY_CONFIRMED and current != DELIVERY_SUBMITTED:
             raise ValueError(
                 "delivery cannot be confirmed before it is submitted"
@@ -457,10 +453,11 @@ class ChannelRouter:
         """No receipt means unknown -- never reported as delivered."""
         _require_enabled()
         cleaned = _rtv.route_id_or_none(request_id)
-        if cleaned is None:
+        if cleaned is None or type(self._delivery) is not dict:
             return DELIVERY_UNKNOWN
-        status = self._delivery.get(cleaned, DELIVERY_UNKNOWN)
-        return status if status in _DELIVERY_STATES else DELIVERY_UNKNOWN
+        status = _rtv.delivery_status_or_none(
+            self._delivery.get(cleaned))
+        return status if status is not None else DELIVERY_UNKNOWN
 
 
 def check_reply_lock(
