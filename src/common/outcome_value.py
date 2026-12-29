@@ -37,3 +37,46 @@ def outcome_error_parts(error: Any) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = "aggregate result core refused"
     return parts
+
+
+# companyos-audit 20261229: outcome close judgement (ELv2 design
+# learned, no code copied). An outcome closes only when a verifier
+# separate from the worker confirms done against a stated
+# definition of done with evidence; self-verify never closes.
+def _token(value):
+    if not isinstance(value, str) or isinstance(value, bool):
+        return None
+    if not value or len(value) > 128 or any(c.isspace() for c in value):
+        return None
+    return value
+
+
+def _bounded_text(value, limit=500):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    if len(value) > limit or any(ord(c) < 32 for c in value):
+        return None
+    return value
+
+
+def judged_outcome_close(worker, verifier, definition, evidence, verdict):
+    w, v = _token(worker), _token(verifier)
+    if w is None or v is None or verdict not in ("done", "not_done"):
+        return None
+    if definition is not None and not isinstance(definition, str):
+        return None
+    if evidence is not None and not isinstance(evidence, str):
+        return None
+    if w == v:
+        return "refuse_self_verify"
+    if _bounded_text(definition) is None:
+        return "refuse_no_definition"
+    if _token(evidence) is None:
+        return "refuse_no_evidence"
+    if verdict != "done":
+        return "hold_not_done"
+    return "close"
+
+
+def outcome_may_close(verdict):
+    return verdict == "close"
