@@ -101,6 +101,29 @@ def _split_secret(text: str) -> bool:
     """
     from .redaction import contains_secret
 
+    # Homoglyph / unicode-dash secret is the same secret
+    # (grant-check-m 20261228: Cyrillic ``s\u043a-`` and
+    # U+2010/U+2011/U+2212 dash spellings rode reason/evidence
+    # past the exact scan; the shadow fold already maps the
+    # homoglyph to ``sk-``).  Judge the folded/NFKC/dash-
+    # normalised copy too; prose (``caf\u00e9``, ``well-known``)
+    # folds to a non-secret and keeps.  The copy is a fixed
+    # point of fold/NFKC/dash-normalisation, so recursion ends.
+    import re as _re_gate
+
+    _dashes = dict.fromkeys(
+        map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015"
+                 "\u2212\ufe58\ufe63\uff0d"), "-")
+    _folded = unicodedata.normalize(
+        "NFKC", _fold_shadow(text)).translate(_dashes)
+    if _folded != text and (
+            contains_secret(_folded)
+            or _re_gate.search(
+                r"(?i)sk|ghp|gho|github|akia|xox|api|password|"
+                r"secret|token|bearer|private", _folded)
+            and _split_secret(_folded)):
+        return True
+
     # Encoded split secret is the same secret (grant-check-l
     # 20261228: ``&#115;k-`` / ``%73k-`` / ``\\u0073k-``
     # spellings rode reason/evidence/id past the separator
@@ -404,6 +427,12 @@ def grant_id_or_none(value: Any) -> Optional[str]:
                     for ch in canonical).split())
         if not canonical:
             return None
+    # Compatibility expansion must not widen the cap
+    # (grant-check-m 20261228: 200 ligature chars judged
+    # under the raw cap, then NFKC expanded to a 400-char
+    # canonical identity).
+    if len(canonical) > MAX_GRANT_ID_CHARS:
+        return None
     squashed = _squashed_shadow(canonical)
     # Mixed-script homoglyph spelling (Cyrillic а in alice) is
     # a shadow identity; pure non-Latin names keep.  Reserved
@@ -553,6 +582,28 @@ def consent_epoch_or_none(value: Any) -> Optional[float]:
     return number + 0.0  # -0.0 reads canonical 0.0 (check f)
 
 
+def _cheap_grant_candidate(value: Any) -> bool:
+    """Cheap shape pre-filter for stored-row scans.
+
+    Rows ``grant_id_or_none`` refuses on sight (non-string,
+    empty, injection separators, slash paths, no alphanumeric
+    substance) must not eat the judged-row cap and mask real
+    grants after a garbage prefix (grant-check-m 20261228:
+    10001 ``;bad`` rows hid alice in stored lists and consent
+    maps, 10001 duplicate alice rows hid bob).  The wildcard
+    keeps; every legit identity passes.
+    """
+    if type(value) is not str or len(value) > MAX_GRANT_ID_RAW_CHARS:
+        return False
+    stripped = value.strip()
+    if not stripped:
+        return False
+    if stripped == "*":
+        return True
+    return not any(ch in ";|<>?#,/\\" for ch in stripped) \
+        and any(ch.isalnum() for ch in stripped)
+
+
 def consent_map_or_empty(value: Any) -> dict:
     """Stored per-principal consent map, cleaned copy.
 
@@ -572,14 +623,20 @@ def consent_map_or_empty(value: Any) -> dict:
     # (grant-check-g).  Scan past cheap non-True rows; rows
     # actually judged and rows returned stay capped.
     judged_rows = 0
+    cache: dict = {}
     for key, flag in islice(value.items(), MAX_CONSENT_MAP_SCAN):
-        if flag is not True:
+        if flag is not True or not _cheap_grant_candidate(key):
             continue
-        if judged_rows >= MAX_CONSENT_MAP_ITEMS \
-                or len(out) >= MAX_CONSENT_MAP_ITEMS:
+        if len(out) >= MAX_CONSENT_MAP_ITEMS:
             break
-        judged_rows += 1
-        judged = grant_id_or_none(key)
+        if key in cache:
+            judged = cache[key]
+        else:
+            if judged_rows >= MAX_CONSENT_MAP_ITEMS:
+                break
+            judged_rows += 1
+            judged = grant_id_or_none(key)
+            cache[key] = judged
         if judged is not None:
             out[judged] = True
     return out
@@ -606,12 +663,20 @@ def stored_grant_ids(value: Any) -> List[str]:
     judged = []
     seen = set()
     judged_rows = 0
+    cache: dict = {}
     for item in value:
-        if len(judged) >= MAX_GRANT_ITEMS \
-                or judged_rows >= MAX_STORED_JUDGED:
+        if len(judged) >= MAX_GRANT_ITEMS:
             break
-        judged_rows += 1
-        ident = grant_id_or_none(item)
+        if not _cheap_grant_candidate(item):
+            continue
+        if item in cache:
+            ident = cache[item]
+        else:
+            if judged_rows >= MAX_STORED_JUDGED:
+                break
+            judged_rows += 1
+            ident = grant_id_or_none(item)
+            cache[item] = ident
         if ident is not None and ident not in seen:
             seen.add(ident)
             judged.append(ident)
@@ -734,7 +799,11 @@ def lease_grant_id_or_none(value: Any) -> Optional[int]:
     """
     if type(value) is int:
         return value if 0 < value <= 2 ** 63 - 1 else None
+    # Leading zeros are a second spelling of the same lease
+    # (grant-check-m 20261228: ``007`` tracked as lease 7
+    # beside the canonical ``7``).
     if type(value) is str and len(value) <= 19 and value \
+            and not (len(value) > 1 and value.startswith("0")) \
             and all("0" <= ch <= "9" for ch in value):
         number = int(value)
         return number if 0 < number <= 2 ** 63 - 1 else None
