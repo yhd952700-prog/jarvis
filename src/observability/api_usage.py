@@ -62,6 +62,7 @@ from ..common.api_usage_value import (  # noqa: E402
     count_or_none,
     db_path_or_raise,
     finite_epoch,
+    header_pairs_or_empty,
     method_or_none,
     methods_or_empty,
     ops_or_empty,
@@ -129,7 +130,6 @@ LEGACY_SPACE_READ_KINDS = (
     "write_rejected_legacy",
 )
 
-_CALLER_CLASSES = ("browser", "desktop", "automation", "sidecar", "unknown")
 _CLIENT_HEADER_VALUES = {
     SIDECAR_CLIENT_VALUE: "sidecar",
     "desktop": "desktop",
@@ -345,15 +345,7 @@ class ApiUsageStore:
         method = clean_method
         # 头快照成对列表：写者线程晚些解析时不依赖请求对象存活，
         # 原文仍只进 caller_class 粗分类、绝不落盘。
-        if headers is None:
-            snapshot_headers: Any = []
-        elif hasattr(headers, "items"):
-            try:
-                snapshot_headers = list(headers.items())[:256]
-            except Exception:  # noqa: BLE001 - 头快照失败读 unknown 类别
-                snapshot_headers = []
-        else:
-            snapshot_headers = headers
+        snapshot_headers = header_pairs_or_empty(headers)
         return (method, template, status_code, snapshot_headers, info)
 
     def record(self, method: Any, scope: Any, status_code: Any,
@@ -420,7 +412,7 @@ class ApiUsageStore:
         写失败 fail-open 计入 dropped，绝不拖垮读路径。同步直写：
         legacy 服务本身已是稀有路径，不进 HTTP 异步队列以免与
         /v1/spaces 计数双记同一事件的两个面。"""
-        if not isinstance(kind, str) or kind not in LEGACY_SPACE_READ_KINDS:
+        if type(kind) is not str or kind not in LEGACY_SPACE_READ_KINDS:
             return False
         try:
             now = time.time()
@@ -475,8 +467,10 @@ class ApiUsageStore:
                     "SELECT method, template, status_class, caller_class,"
                     " group_name, surface, count, first_seen, last_seen"
                     " FROM api_usage_counts"
-                    " ORDER BY count DESC, template, method"
+                    " ORDER BY count DESC, template, method LIMIT 100001"
                 ).fetchall()
+                if len(rows) > 100000:
+                    raise ValueError("api_usage ledger too large")
                 started_row = conn.execute(
                     "SELECT value FROM api_usage_meta"
                     " WHERE key = 'observation_started_at'"
@@ -484,7 +478,10 @@ class ApiUsageStore:
                 legacy_rows = conn.execute(
                     "SELECT kind, count, first_seen, last_seen"
                     " FROM legacy_space_read_counts ORDER BY kind"
+                    " LIMIT 1001"
                 ).fetchall()
+                if len(legacy_rows) > 1000:
+                    raise ValueError("legacy_space_read ledger too large")
                 legacy_started_row = conn.execute(
                     "SELECT value FROM api_usage_meta"
                     " WHERE key ="
@@ -600,7 +597,7 @@ class ApiUsageStore:
         return {
             "observation_started_at": started,
             "observation_days": (
-                round((now - started) / 86400.0, 3) if started else 0.0),
+                max(0.0, round((now - started) / 86400.0, 3)) if started else 0.0),
             "dropped_writes": self._dropped,
             "pending_writes": self._queue.unfinished_tasks,
             "observation_ledger_error": ledger_error,

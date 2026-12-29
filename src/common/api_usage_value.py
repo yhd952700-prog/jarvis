@@ -6,6 +6,13 @@ garbage shapes must never be stored (a container repr or a query string
 would leak ids/tokens into evidence), and unreadable stored rows must
 fail closed rather than read as zero calls.
 
+api-check-c (2026-12-28): a data-carrying template segment (UUID /
+email / long hex or digit id) rode into evidence; a secret-shaped
+method rode beside it; a giant-int timeout crashed flush; an ancient
+stored epoch plus a zero-count row read as a valid zero-call gate;
+filler glyphs and ``:memory:`` rode db_path. Filler judgement
+delegates to ``principal_names`` -- no second copy here.
+
 api-check-b (2026-12-28): a secret/shadow/encoded template segment
 rode into the evidence ledger under a registered prefix; a far-future
 stored epoch read fresh; evil str/int subclasses crashed the pure
@@ -26,6 +33,7 @@ from typing import Any, List, Optional, Tuple
 
 from .org_value import _shadow_text, _split_secret
 from .path_value import _windows_alias_stem
+from .principal_names import _INVISIBLE_FILLERS
 
 _METHOD_RE = re.compile(r"^[A-Z][A-Z0-9_-]{0,31}$")
 _EPOCH_TEXT_RE = re.compile(r"^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?$")
@@ -34,6 +42,12 @@ _MAX_TEMPLATE = 512
 _MAX_OPS_SCAN = 100000
 _MAX_COUNT = 10**12
 _EPOCH_SKEW_SECONDS = 7 * 86400
+_EPOCH_MIN = 1577836800.0  # 2020-01-01: observation never predates it
+_UUID_SEGMENT_RE = re.compile(
+    r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"
+    r"-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$")
+_LONG_HEX_RE = re.compile(r"^[0-9A-Fa-f]{32,}$")
+_LONG_DIGITS_RE = re.compile(r"^[0-9]{12,}$")
 STATUS_CLASSES = ("2xx", "3xx", "4xx", "5xx", "other")
 CALLER_CLASSES = ("browser", "desktop", "automation", "sidecar", "unknown")
 DEFAULT_QUEUE_MAXSIZE = 1024
@@ -56,6 +70,8 @@ def _clean_text(value: Any) -> Optional[str]:
         return None
     if _shadow_glyphs(value):
         return None
+    if any(ch in _INVISIBLE_FILLERS for ch in value):
+        return None
     return value
 
 
@@ -66,7 +82,9 @@ def method_or_none(value: Any) -> Optional[str]:
     if text is None:
         return None
     upper = text.upper()
-    return upper if _METHOD_RE.match(upper) else None
+    if not _METHOD_RE.match(upper) or _split_secret(upper):
+        return None
+    return upper
 
 
 def template_or_none(value: Any) -> Optional[str]:
@@ -95,6 +113,12 @@ def template_or_none(value: Any) -> Optional[str]:
             return None
         if ":" in segment or segment.endswith("."):
             return None  # ADS / Windows-trimmed alias segment
+        if any(ch in segment for ch in "@;="):
+            return None  # email / matrix-param data, never a template
+        if (_UUID_SEGMENT_RE.match(segment)
+                or _LONG_HEX_RE.match(segment)
+                or _LONG_DIGITS_RE.match(segment)):
+            return None  # raw id segment, never a route template
         if _windows_alias_stem(segment):
             return None
         if _shadow_text(segment) or _split_secret(segment):
@@ -117,6 +141,9 @@ def db_path_or_raise(value: Any) -> str:
     text = _clean_text(value.strip())
     if text is None or "\x00" in text or _split_secret(text):
         raise ValueError("api usage db_path invalid")
+    if text.lower() == ":memory:" or text.lower().startswith("file:"):
+        # In-memory/URI stores defeat persisted zero-call evidence.
+        raise ValueError("api usage db_path invalid")
     for segment in re.split(r"[/\\]", text):
         if segment and (_windows_alias_stem(segment)
                         or _split_secret(segment)):
@@ -135,6 +162,8 @@ def timeout_or_zero(value: Any) -> float:
         return -1.0  # sentinel: wait indefinitely (existing contract)
     if type(value) not in (int, float):
         return 0.0
+    if type(value) is int:  # clamp before float(): giant int crashes it
+        return 0.0 if value < 0 else float(min(value, 3600))
     number = float(value)
     if not math.isfinite(number) or number < 0:
         return 0.0
@@ -189,7 +218,7 @@ def finite_epoch(value: Any) -> Optional[float]:
         number = value
     else:
         return None
-    if not math.isfinite(number) or number <= 0:
+    if not math.isfinite(number) or number < _EPOCH_MIN:
         return None
     if number > time.time() + _EPOCH_SKEW_SECONDS:
         return None
@@ -199,7 +228,7 @@ def finite_epoch(value: Any) -> Optional[float]:
 def count_or_none(value: Any) -> Optional[int]:
     if type(value) is not int:
         return None
-    return value if 0 <= value <= _MAX_COUNT else None
+    return value if 1 <= value <= _MAX_COUNT else None
 
 
 def methods_or_empty(value: Any) -> List[str]:
@@ -219,3 +248,19 @@ def methods_or_empty(value: Any) -> List[str]:
 
 def routes_or_empty(value: Any) -> List[Any]:
     return _bounded_entries(value, _MAX_OPS_SCAN)
+
+
+def header_pairs_or_empty(value: Any, cap: int = 256) -> List[Any]:
+    """Bounded header-pair snapshot; never materialise past the cap.
+
+    A garbage/huge ``items()`` iterable must not hang or balloon the
+    writer queue before the slice (api-check-c); unreadable headers
+    read empty and classify unknown downstream.
+    """
+    if value is None or type(value) in (str, bytes):
+        return []
+    try:
+        items = value.items() if hasattr(value, "items") else value
+        return list(itertools.islice(iter(items), cap))
+    except Exception:  # noqa: BLE001 - garbage headers read empty
+        return []
