@@ -132,7 +132,7 @@ def encrypt_bundle(payload: Dict[str, Any], password: str) -> Dict[str, Any]:
     """把 payload 加密成可导出 JSON。``password`` 不保存、不写日志。"""
     from src.common.backup_value import judged_json_object
 
-    if judged_json_object(payload) is None:
+    if judged_json_object(payload, _content_scan=False) is None:
         raise BundleError("BUNDLE_INVALID", "凭据包内容必须是对象")
     plaintext = json.dumps(
         payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -331,7 +331,7 @@ def decrypt_bundle(bundle: Dict[str, Any], password: str) -> Dict[str, Any]:
         payload = json.loads(plaintext.decode("utf-8"))
     except Exception as exc:  # noqa: BLE001
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误") from exc
-    if judged_json_object(payload) is None:
+    if judged_json_object(payload, _content_scan=False) is None:
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
     return payload
 

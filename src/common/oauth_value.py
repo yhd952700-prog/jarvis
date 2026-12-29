@@ -902,7 +902,8 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def _plain_copy_or_none(value: Any, budget: list) -> Optional[Any]:
+def _plain_copy_or_none(value: Any, budget: list,
+                        _allow_keys: Any = ()) -> Optional[Any]:
     """Bounded plain deep copy; secret/invisible text refused.
 
     Pending custom/ownership must never alias the caller's dict
@@ -952,7 +953,14 @@ def _plain_copy_or_none(value: Any, budget: list) -> Optional[Any]:
             # already refused them; key judgement delegates
             # to the same sensitive/shadow authorities.
             # author/token_count keep.
-            if _sensitive_key(key) \
+            # ci51: pending custom/ownership are server-built
+            # records with exact known keys; ``name`` is the
+            # custom-config label field, not PII riding in --
+            # judging it sensitive made every callback
+            # invalid_state.  Only the caller's exact known
+            # top-level keys skip the sensitive-key scan;
+            # nested/unknown keys still refuse.
+            if (key not in _allow_keys and _sensitive_key(key)) \
                     or _shadow_key_identity(key) in seen_keys:
                 return None
             seen_keys.add(_shadow_key_identity(key))
@@ -1018,14 +1026,19 @@ def pending_record_or_none(value: Any, now: float) -> Optional[dict]:
         if judged is None:
             return None
         out[key] = judged
-    for key in ("custom", "ownership"):
+    for key, allow in (
+            ("custom", {"name", "authorization_url", "token_url",
+                        "client_id", "redirect_uri", "scopes",
+                        "client_secret_ref",
+                        "extra_authorize_params"}),
+            ("ownership", {"space_id", "company_id", "agent_id"})):
         raw = fields.get(key)
         if raw is None:
             out[key] = None
             continue
         if type(raw) is not dict:
             return None
-        judged_copy = _plain_copy_or_none(raw, [4096])
+        judged_copy = _plain_copy_or_none(raw, [4096], allow)
         if judged_copy is None:
             return None
         out[key] = judged_copy

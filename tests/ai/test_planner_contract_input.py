@@ -46,7 +46,12 @@ def _planner_contract_ts_core(monkeypatch):
     monkeypatch.setattr(contract, 'default_client', lambda: client)
 
 
-DOOMED_GOAL = 'create a file named beta.txt containing "second run"'
+# ci51: bare 'run' in quoted content no longer conjures a
+# Compute task (masked-text routing); the doomed shape is a
+# real compute keyword beside a file write, still goal-only
+# inputs for python_compute.
+DOOMED_GOAL = ('create a file named beta.txt containing "second" '
+               'and compute the result')
 LEGIT_COMPUTE_GOAL = "calculate the sum of 2 and 3 using python"
 
 

@@ -1828,8 +1828,19 @@ jobs:
           # 同根容器 180s 未 healthy）。等待上限按实测启动时间放宽
           # 到 300s，进程已死则立即失败并打出日志，不再盲等后报
           # curl 连不上。健康标准不变：/v1/health 必须真通。
+          # ci51: health 先活、路由后台补齐（JARVIS_LAZY_ROUTES）；
+          # 只等 health 200 就探业务面，路由未补齐时 bots 是 404
+          # 不是 401（补齐失败时更是永久 404）。等到 health 明示
+          # routes_loading=false 才算就绪，routes_failed 直接失败，
+          # 401 标准不变。
           for i in $(seq 1 300); do
-            if curl -fsS http://127.0.0.1:8099/v1/health >/dev/null 2>&1; then break; fi
+            body=$(curl -fsS http://127.0.0.1:8099/v1/health 2>/dev/null || true)
+            if echo "$body" | grep -Eq '"routes_failed": ?true'; then
+              echo "::error ::gateway deferred route registration failed"
+              tail -n 100 /tmp/gw.log || true
+              exit 1
+            fi
+            if echo "$body" | grep -Eq '"routes_loading": ?false'; then break; fi
             if ! kill -0 "$(cat /tmp/gw.pid)" 2>/dev/null; then
               echo "::error ::gateway process died during startup"
               tail -n 100 /tmp/gw.log || true

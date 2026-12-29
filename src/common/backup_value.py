@@ -623,11 +623,17 @@ def judged_passphrase(value: Any) -> Optional[str]:
     return text or None
 
 
-def judged_json_object(value: Any, _depth: int = 0) -> Optional[dict]:
+def judged_json_object(value: Any, _depth: int = 0,
+                       _content_scan: bool = True) -> Optional[dict]:
     """真 JSON 对象：dict 且键全 str、值递归为 JSON 值（有限数）。
 
     非 dict payload 恢复时读成 {} 是假成功；object()/NaN 经
     default=str 骑行成 repr 文本是静默损坏，一律拒绝。
+
+    ``_content_scan=False`` 只判结构：口令加密凭据包的解密
+    payload 本就合法携带凭据/令牌/口令哈希（AES-GCM 已验
+    完整性），secret/PII 内容扫描用在它身上会把真包判成
+    无效（ci51 bundle 21 红）。元数据/快照面仍全扫描。
     """
     if type(value) is not dict or _depth > 100 or len(value) > 10000:
         return None
@@ -638,9 +644,13 @@ def judged_json_object(value: Any, _depth: int = 0) -> Optional[dict]:
     seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 4096 \
-                or _shadow_text(key) or _secret_text(key) \
-                or not _is_json_value(item, _depth + 1):
+                or (_content_scan
+                    and (_shadow_text(key) or _secret_text(key))) \
+                or not _is_json_value(item, _depth + 1,
+                                      _content_scan):
             return None
+        if not _content_scan:
+            continue
         # backup-check-j: synonym/leet sensitive keys
         # (magic_link/session_token/passw0rd) rode the
         # JSON payload while metadata dropped them;
@@ -658,7 +668,8 @@ def judged_json_object(value: Any, _depth: int = 0) -> Optional[dict]:
     return value
 
 
-def _is_json_value(value: Any, depth: int) -> bool:
+def _is_json_value(value: Any, depth: int,
+                   content_scan: bool = True) -> bool:
     if depth > 100:
         return False
     if value is None or type(value) in (bool, str):
@@ -671,11 +682,11 @@ def _is_json_value(value: Any, depth: int) -> bool:
             # the JSON payload; bare email was refused.
             from src.common.mascot_value import (
                 _labelled_bad_text)
-            if _shadow_text(value) or (
+            if content_scan and (_shadow_text(value) or (
                     not _bare_email(value) and (
                         _secret_text(value)
                         or _pii_text(value)
-                        or _labelled_bad_text(value))):
+                        or _labelled_bad_text(value)))):
                 return False
         return True
     if type(value) is int:
@@ -685,9 +696,11 @@ def _is_json_value(value: Any, depth: int) -> bool:
             value == 0.0 and math.copysign(1.0, value) < 0)
     if type(value) in (list, tuple):
         return len(value) <= 10000 and all(
-            _is_json_value(item, depth + 1) for item in value)
+            _is_json_value(item, depth + 1, content_scan)
+            for item in value)
     if type(value) is dict:
-        return judged_json_object(value, depth) is not None
+        return judged_json_object(
+            value, depth, content_scan) is not None
     return False
 
 

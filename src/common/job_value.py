@@ -376,9 +376,25 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
             # exact {role, content} with a user+assistant pair
             # and real content (filler glyphs refused, sample
             # parity).
-            if type(item) is not dict or set(item) != {"messages"} \
+            # ci51: the real export line is {messages, metadata}
+            # (example_id/category/classification); requiring
+            # exact {messages} refused every exported snapshot
+            # as refused_invalid.  Metadata exact keys, judged
+            # text values; anything else still refuses.
+            if type(item) is not dict \
+                    or set(item) not in ({"messages"},
+                                         {"messages", "metadata"}) \
                     or type(item["messages"]) is not list \
                     or not item["messages"]:
+                return None
+            meta = item.get("metadata")
+            if meta is not None and (
+                    type(meta) is not dict
+                    or set(meta) != {"example_id", "category",
+                                     "classification"}
+                    or any(type(v) is not str or not v.strip()
+                           or len(v) > 200
+                           for v in meta.values())):
                 return None
             roles = []
             for message in item["messages"]:

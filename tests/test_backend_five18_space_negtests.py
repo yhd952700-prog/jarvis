@@ -129,7 +129,14 @@ def env(tmp_path, monkeypatch):
     app.include_router(shared_threads.build_router())
     app.include_router(ai_management.router)
     app.dependency_overrides[org._org_viewer] = lambda: holder["viewer"]
+    # ci51: viewer write sweep moved org writes to
+    # _org_write_viewer; fixture must inject it too, else
+    # create_node 401s and env dies KeyError 'node'.
+    app.dependency_overrides[org._org_write_viewer] = (
+        lambda: holder["viewer"])
     app.dependency_overrides[ai_management._goal_viewer] = (
+        lambda: holder["viewer"])
+    app.dependency_overrides[ai_management._goal_write_viewer] = (
         lambda: holder["viewer"])
     app.dependency_overrides[require_human_principal] = (
         lambda: holder["viewer"].principal)

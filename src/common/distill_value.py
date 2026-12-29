@@ -7,6 +7,7 @@ redaction.contains_secret (sole secret authority)."""
 from __future__ import annotations
 
 import math
+import re as _re
 from typing import Any, Optional
 
 MAX_BODY = 200_000
@@ -858,6 +859,12 @@ def row_or_none(row: Any, categories: Any, labels: Any,
             or (pii_shaped(answer) and not bare_email_text(answer)) \
             or any((labelled_bad_text(v) or secret_shaped(v) or (
                 pii_shaped(v) and not bare_email_text(v)))
+                # ci51: seed teacher label seed:teacher-<model>
+                # is the built-in seed provenance, not a seed
+                # phrase; secret judgement read it labelled and
+                # every seed row vanished from list/retrieve.
+                and not _re.fullmatch(
+                    r"seed:teacher-[a-z0-9][a-z0-9._-]*", v)
                 and not any(namespace_identity_refused(tok)
                             for tok in v.split())
                 for v in (
