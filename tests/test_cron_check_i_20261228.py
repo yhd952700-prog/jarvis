@@ -24,8 +24,10 @@ def test_expr_shape_read_face():
 
 
 def test_classify_uneven_time_and_consistency():
-    base = {"freq": "Interval", "n": 2, "unit": "hours",
-            "time": "08:00", "cron": "0 */2 * * *"}
+    # cron-check-j: 2 hours is even (divides 24), never an
+    # uneven verdict; base is a real uneven shape.
+    base = {"freq": "Interval", "n": 7, "unit": "hours",
+            "time": "08:00", "cron": "0 */7 * * *"}
     ok = {"one_shot": False, "mixed_one_shot": False, "uneven": base}
     assert judged_classify_schedule(ok, 1)["uneven"] == base
     for patch in ({"time": "99:99"}, {"time": "alice;bob"},

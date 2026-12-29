@@ -252,6 +252,11 @@ def timezone_name_or_none(value: Any) -> Optional[str]:
                          and (char.isalnum() or char in "_+-."))
                     for char in segment):
             return None
+    # cron-check-j: labelled bank/pin text is not a timezone
+    # name; judgement delegates the mascot labelled authority.
+    from src.common.mascot_value import _labelled_bad_text
+    if _labelled_bad_text(name):
+        return None
     return name
 
 
@@ -289,7 +294,16 @@ MAX_EPOCH_MS = int(MAX_EPOCH_SECONDS * 1000)
 
 def judged_cron_space(value: Any) -> Optional[str]:
     from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+    judged = failure_space_or_none(value)
+    if judged is None:
+        return None
+    # cron-check-j: synonym/leet namespace spellings
+    # (4ccount:alice) posed beside the bare Space identity;
+    # judgement delegates the mascot namespace authority.
+    from src.common.mascot_value import _synonym_namespace_refused
+    if _synonym_namespace_refused(judged):
+        return None
+    return judged
 
 
 def judged_cron_method(value: Any, methods: Any) -> Optional[str]:
@@ -297,9 +311,66 @@ def judged_cron_method(value: Any, methods: Any) -> Optional[str]:
     return failure_method_or_none(value, methods)
 
 
+def _cron_params_clean(value: Any, depth: int = 0) -> Any:
+    """Drop sensitive keys / labelled values / shadow keys.
+
+    cron-check-j: bank_account/pin_code/magic_link keys and
+    labelled bank/pin values rode IPC params beside the clean
+    facts, and leet/case shadow keys (4uthor beside author)
+    posed as a second param identity. Judgement delegates the
+    mascot sensitive-key/labelled authorities and the
+    retention shadow fold; first spelling wins, bare email
+    and prose keep.
+    """
+    from src.common.mascot_value import (
+        _labelled_bad_text, _secret_key)
+    if depth > 8:
+        return None
+    if type(value) is dict:
+        from src.common.retention_value import shadow_word
+        result = {}
+        seen: set = set()
+        for key, item in value.items():
+            if type(key) is not str:
+                continue
+            # Bare email under its own key is an identity, not
+            # a credential (principal keep list).
+            import re
+            bare_email = key.casefold() == "email" \
+                and type(item) is str and re.fullmatch(
+                    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
+                    r"\.[A-Za-z]{2,}", item) is not None \
+                and not _labelled_bad_text(item)
+            if _secret_key(key, item) and not bare_email:
+                continue
+            folded = shadow_word(key)
+            if folded in seen:
+                continue
+            cleaned = _cron_params_clean(item, depth + 1)
+            if cleaned is None and item is not None:
+                continue
+            seen.add(folded)
+            result[key] = cleaned
+        return result
+    if type(value) is list:
+        result = []
+        for item in value:
+            cleaned = _cron_params_clean(item, depth + 1)
+            if cleaned is None and item is not None:
+                continue
+            result.append(cleaned)
+        return result
+    if type(value) is str and _labelled_bad_text(value):
+        return None
+    return value
+
+
 def judged_cron_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+    judged = failure_params_or_none(value)
+    if judged is None:
+        return None
+    return _cron_params_clean(judged)
 
 
 def cron_error_parts(error: Any) -> dict:
@@ -598,7 +669,10 @@ def judged_missed_decision(verdict: Any) -> Optional[str]:
     if _exact_verdict(verdict, {"decision"}) is None:
         return None
     decision = verdict["decision"]
-    if decision in ("due", "catch_up_once", "skip"):
+    # cron-check-j: exact str only -- an evil eq hook read as
+    # "due" and rode to the caller as the decision object.
+    if type(decision) is str and decision in (
+            "due", "catch_up_once", "skip"):
         return decision
     return None
 
@@ -614,8 +688,10 @@ def judged_execution_window(verdict: Any) -> Optional[dict]:
         return None
     in_window = verdict["in_window"]
     reason = verdict["reason"]
-    if type(in_window) is not bool or reason not in (
-            "ok", "all_day", "invalid_timezone", "invalid_window"):
+    if type(in_window) is not bool or type(reason) is not str \
+            or reason not in (
+                "ok", "all_day", "invalid_timezone",
+                "invalid_window"):
         return None
     if reason != "ok" and in_window is not True:
         return None
@@ -627,6 +703,8 @@ def judged_preset_cron(verdict: Any) -> Optional[str]:
     if _exact_verdict(verdict, {"cron"}) is None:
         return None
     text = verdict["cron"]
+    if type(text) is not str:
+        return None
     if text == "@once":
         return text
     judged = cron_expr_or_none(text)
@@ -685,14 +763,30 @@ def judged_classify_schedule(verdict: Any,
                 uneven, {"freq", "n", "unit", "time", "cron"}) is None:
             return None
         limits = {"minutes": 59, "hours": 23, "days": 31}
-        if uneven["freq"] != "Interval" \
+        if type(uneven["freq"]) is not str \
+                or uneven["freq"] != "Interval" \
+                or type(uneven["unit"]) is not str \
                 or uneven["unit"] not in limits \
                 or type(uneven["n"]) is not int \
                 or not 1 <= uneven["n"] <= limits[uneven["unit"]] \
-                or not _uneven_time_ok(uneven["time"]) \
-                or (uneven["cron"] != ""
-                    and judged_preset_cron(
-                        {"cron": uneven["cron"]}) is None):
+                or not _uneven_time_ok(uneven["time"]):
+            return None
+        # cron-check-j: uneven is a definition, not a label --
+        # an even step (5 minutes divides 60, 6 hours divides
+        # 24, 1 day) resets at the field boundary and the TS
+        # core never emits it as uneven; @once / a cron that
+        # does not spell the same n/unit is a tampered verdict.
+        n, unit, cron = uneven["n"], uneven["unit"], uneven["cron"]
+        if (unit == "minutes" and 60 % n == 0) \
+                or (unit == "hours" and 24 % n == 0) \
+                or (unit == "days" and n == 1):
+            return None
+        interval_cron = {
+            "minutes": f"*/{n} * * * *",
+            "hours": f"0 */{n} * * *",
+            "days": f"0 0 */{n} * *",
+        }[unit]
+        if type(cron) is not str or cron not in ("", interval_cron):
             return None
         uneven = dict(uneven)
     return {"one_shot": one_shot, "mixed_one_shot": mixed,
@@ -711,5 +805,11 @@ def judged_cron_format_text(verdict: Any) -> Optional[str]:
     if _clean_text(text) is None or not text.strip() \
             or len(text) > 500 or text != text.strip() \
             or any(char in "<>;|&`$\\" for char in text):
+        return None
+    # cron-check-j: labelled bank/pin/PII text rode the
+    # description face; judgement delegates the mascot
+    # labelled authority, bare email/prose keep.
+    from src.common.mascot_value import _labelled_bad_text
+    if _labelled_bad_text(text):
         return None
     return text
