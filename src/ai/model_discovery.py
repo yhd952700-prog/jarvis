@@ -277,13 +277,21 @@ def _parse_verdict(provider: str, data: Any):
         fact["group"] = groups[final]
         texts.append(text)
         facts.append(fact)
-    verdict = discovery_items_or_none(
-        _call("parse_items", {"shape": shape, "items": facts}),
-        shape=shape, item_count=len(raw_items))
-    if verdict is None:
-        raise SidecarUnavailableError(
-            "model discovery items verdict refused")
-    return shape, texts, verdict
+    # ci40: 1000 facts exceed the IPC params node cap and
+    # the whole parse refused; chunk the judgement and
+    # re-offset kept indices (dedupe groups already global).
+    kept = []
+    for start in range(0, len(facts), 250):
+        chunk = facts[start:start + 250]
+        verdict = discovery_items_or_none(
+            _call("parse_items", {"shape": shape, "items": chunk}),
+            shape=shape, item_count=len(chunk))
+        if verdict is None:
+            raise SidecarUnavailableError(
+                "model discovery items verdict refused")
+        for entry in verdict["kept"]:
+            kept.append({**entry, "index": entry["index"] + start})
+    return shape, texts, {"kept": kept}
 
 
 def _render_name(texts: list[str], entry: dict[str, Any]) -> str:

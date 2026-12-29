@@ -158,11 +158,21 @@ def _private_ipv4(candidate: Any) -> Optional[str]:
 
 
 def _notice_or_none(value: Any) -> Optional[str]:
-    """状态提示只认有界单行文本，容器绝不 repr 骑行。"""
-    text = principal_or_empty(value)
+    """状态提示只认有界单行文本，容器绝不 repr 骑行。
+
+    ci40: notice is prose (``已关闭。``), not a principal --
+    principal judgement refused the sentence-final CJK
+    punctuation and every real notice read None.  Prose
+    judgement delegates to history_value.
+    """
+    from src.common.history_value import history_text_or_none
+
+    if type(value) is not str:
+        return None
+    text = history_text_or_none(value.strip(), 512)
     if not text or contains_secret(text):
         return None
-    return text[:512] or None
+    return text
 
 
 def _default_lan_ip() -> Optional[str]:

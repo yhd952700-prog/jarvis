@@ -385,7 +385,12 @@ def principal_or_none(value: Any) -> Optional[str]:
     # missing-owner sentinel, ``agent:alice`` beside ``alice``
     # -- approval/budget already refused both, the base
     # authority accepted them as second identities.
-    if reserved_principal_identity(canonical):
+    # ci40 principal-check-m: dotted system/container ids
+    # (jarvis.local.heartbeat, system.status, space.acme)
+    # are legitimate principals; actor stems (agent.alice)
+    # stay refused on this face too.
+    if reserved_principal_identity(
+            canonical, allow_dotted_system=True):
         return None
     # Private-use / unassigned codepoints are invisible shadow
     # padding (principal-check-l; approval _invisible shape).

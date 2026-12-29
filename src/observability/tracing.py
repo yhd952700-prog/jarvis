@@ -31,6 +31,7 @@ import weakref
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
+from ..common import span_value as _sv
 from ..common import tracing_value as _tv
 
 logger = logging.getLogger(__name__)
@@ -111,7 +112,7 @@ def create_span(name: str, scope: Optional[str] = None, **kwargs):
     # instrumentation scope 是模块名，不是 span 名（此前 get_tracer(name)
     # 把每个 span 名都注册成一个 scope）。
     try:
-        tracer = get_tracer(_tv.name(scope, _DEFAULT_SERVICE_NAME))
+        tracer = get_tracer(_sv.name(scope, _DEFAULT_SERVICE_NAME))
         span = tracer.start_span(judged_name, attributes=judged_attrs)
     except Exception:  # noqa: BLE001 - 可观测性不得打断业务
         logger.debug("span creation failed, returning no-op", exc_info=True)
@@ -540,7 +541,7 @@ def get_tracer(name: str = _DEFAULT_SERVICE_NAME):
         logger.debug("OpenTelemetry not available, returning no-op tracer")
         return _NoopTracer()
     _maybe_setup_from_env("traces")
-    judged = _tv.name(name, _DEFAULT_SERVICE_NAME)
+    judged = _sv.name(name, _DEFAULT_SERVICE_NAME)
     if _tracer_provider is not None:
         return _tracer_provider.get_tracer(judged)
     return trace.get_tracer(judged)
@@ -552,7 +553,7 @@ def get_meter(name: str = _DEFAULT_SERVICE_NAME):
         logger.debug("OpenTelemetry not available, returning no meter")
         return None
     _maybe_setup_from_env("metrics")
-    judged = _tv.name(name, _DEFAULT_SERVICE_NAME)
+    judged = _sv.name(name, _DEFAULT_SERVICE_NAME)
     if _meter_provider is not None:
         return _meter_provider.get_meter(judged)
     return metrics.get_meter(judged)

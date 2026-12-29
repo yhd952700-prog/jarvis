@@ -153,4 +153,7 @@ def test_bulkhead_base_exception_releases_slot():
     assert b.active_count == 0 and b.metrics.total_calls == 1
     reg = BulkheadRegistry()
     assert reg.get_or_create("a", max_concurrent=1) is \
+        reg.get_or_create("a", max_concurrent=1)
+    # bulk-check-b config honesty: differing config raises.
+    with pytest.raises(ValueError):
         reg.get_or_create("a", max_concurrent=99)

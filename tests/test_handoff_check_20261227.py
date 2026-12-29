@@ -1,10 +1,16 @@
 """handoff-check 20261227: recovery handoff + local-proof bundle shapes."""
 import json
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from src.gateway import recovery_handoff as rh
 from src.common import local_proof_ipc as ipc
 
-FUTURE = "2999-01-01T00:00:00+00:00"
+# expiry-check-g caps fallback expiry at 1h+skew: a 2999
+# fixture expiry now reads expired, as a real far-future
+# plaintext recovery code should.  Fixture stays in-window.
+FUTURE = (datetime.now(timezone.utc)
+          + timedelta(seconds=600)).isoformat()
 PAST = "2000-01-01T00:00:00+00:00"
 CODE = "RC-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF"
 

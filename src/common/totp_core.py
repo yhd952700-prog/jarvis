@@ -193,7 +193,8 @@ def verify_code_at(
 
     if type(digits) is int and 1 <= digits <= 10:
         normalized_code = digit_code_or_none(
-            code, min_len=digits, max_len=digits) or ""
+            code, min_len=digits, max_len=digits,
+            ascii_only=True) or ""
     else:
         normalized_code = ""
     facts = _params_facts(digits, period)

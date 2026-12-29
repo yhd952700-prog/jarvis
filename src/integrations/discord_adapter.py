@@ -26,7 +26,7 @@ from .base_adapter import (
 )
 from src.common.discord_value import (
     channel_limit, clean_embed_dict, discord_base_url_or_raise,
-    discord_body_or_raise, discord_bool_result,
+    discord_body_or_raise,
     discord_command_name_or_raise, discord_content_or_raise,
     discord_count_value, discord_embed_list_or_raise,
     discord_error_envelope, discord_extra_clean,
@@ -377,13 +377,9 @@ class DiscordAdapter(BaseIntegrationAdapter):
             mid = discord_id_or_raise(message_id, "message_id")
         except ValueError:
             raise self._handle_error("Discord message shape invalid") from None
-        try:
-            result = self._api_call(
-                "DELETE",
-                f"channels/{quote_segment(cid)}/messages/{quote_segment(mid)}")
-        except Exception:
-            return False
-        return discord_bool_result(result)
+        return self._call_bool(
+            "DELETE",
+            f"channels/{quote_segment(cid)}/messages/{quote_segment(mid)}")
 
     def get_channel_messages(self, channel_id: str, limit: int = 50,
                              around: Optional[str] = None,
@@ -505,11 +501,8 @@ class DiscordAdapter(BaseIntegrationAdapter):
         return app_id
 
     def _bool_call(self, method: str, path: str, **kwargs: Any) -> bool:
-        try:
-            result = self._api_call(method, path, **kwargs)
-        except Exception:
-            return False
-        return discord_bool_result(result)
+        # Single authority: base _call_bool (ci40).
+        return self._call_bool(method, path, **kwargs)
 
     def register_slash_command(self, command: DiscordSlashCommand) -> Dict[str, Any]:
         """

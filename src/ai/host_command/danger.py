@@ -17,6 +17,7 @@ from src.common.command_value import (
     ESCALATION_PATTERNS as _ESCALATION_PATTERNS,
     danger_name, escalation_name)
 
+
 @dataclass(frozen=True)
 class DangerReport:
     """一条命令的判定结果；两项都为空即普通命令。"""

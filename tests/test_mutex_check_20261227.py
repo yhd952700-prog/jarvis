@@ -19,7 +19,7 @@ def test_mutex_value_exact_no_truncation_collision():
     assert mutex_name_stem("x"*5000) is None
     assert clean_key_part(Evil("a\x00b")) is None
     assert clean_key_part("x"*5000) is None
-    assert clean_key_part("") == ""
+    assert clean_key_part("") is None  # mutex-check-c: absent part refuses
     assert is_real_lock(threading.Lock()) and is_real_lock(threading.RLock())
     assert not is_real_lock("lock")
 

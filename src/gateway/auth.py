@@ -1055,13 +1055,15 @@ def _ttl_seconds() -> int:
     # read the default via the TTL authority, never a second TTL.
     return int(env_ttl_seconds(
         AUTH_TTL_ENV, DEFAULT_TTL_SECONDS,
-        low=MIN_TTL_SECONDS, high=MAX_TTL_SECONDS))
+        low=MIN_TTL_SECONDS, high=MAX_TTL_SECONDS,
+        warn_logger=logger))
 
 
 def _refresh_ttl_seconds() -> int:
     return int(env_ttl_seconds(
         AUTH_REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL_SECONDS,
-        low=MIN_REFRESH_TTL_SECONDS, high=MAX_REFRESH_TTL_SECONDS))
+        low=MIN_REFRESH_TTL_SECONDS, high=MAX_REFRESH_TTL_SECONDS,
+        warn_logger=logger))
 
 
 def _normalize_principal(principal: str) -> str:

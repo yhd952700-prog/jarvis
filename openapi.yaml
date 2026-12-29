@@ -3885,6 +3885,7 @@ components:
       title: EnableRequest
       type: object
     EnabledRequest:
+      additionalProperties: false
       properties:
         enabled:
           title: Enabled
@@ -9888,6 +9889,7 @@ components:
       title: SubscriptionCreate
       type: object
     SubscriptionRequest:
+      additionalProperties: false
       properties:
         endpoint:
           maxLength: 2048
@@ -11002,6 +11004,7 @@ components:
       title: UnlockRequest
       type: object
     UnsubscribeRequest:
+      additionalProperties: false
       properties:
         endpoint:
           maxLength: 2048

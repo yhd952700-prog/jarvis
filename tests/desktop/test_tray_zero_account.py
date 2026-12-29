@@ -203,11 +203,15 @@ def test_window_icon_fallback_finds_packaged_mascot(tmp_path: Path) -> None:
     # 安装根缺 assets/jarvis.ico 时退到随包白蛋，不露 pythonw 机器人图标。
     icon_dir = tmp_path / "src" / "desktop" / "assets"
     icon_dir.mkdir(parents=True)
-    (icon_dir / "xiaotie.ico").write_bytes(b"mascot")
+    # ci40: corrupt ICO bytes are skipped by the fallback
+    # chain (icon-check-c); fixture must be a valid ICO.
+    valid_ico = (Path(window_icon.__file__).resolve().parent
+                 / "assets" / "xiaotie.ico").read_bytes()
+    (icon_dir / "xiaotie.ico").write_bytes(valid_ico)
     assert window_icon.mascot_icon_path(tmp_path) == icon_dir / "xiaotie.ico"
     # assets/jarvis.ico 在位时仍优先它。
     (tmp_path / "assets").mkdir()
-    (tmp_path / "assets" / "jarvis.ico").write_bytes(b"app")
+    (tmp_path / "assets" / "jarvis.ico").write_bytes(valid_ico)
     assert window_icon.mascot_icon_path(tmp_path) == tmp_path / "assets" / "jarvis.ico"
 
 

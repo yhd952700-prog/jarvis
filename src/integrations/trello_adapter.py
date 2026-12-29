@@ -40,7 +40,7 @@ from src.common.integration_value import (
 from src.common.path_quote import quote_segment
 from src.common.trello_value import (
     crm_retry_after, trello_base_url_or_raise,
-    trello_body_or_raise, trello_bool_param, trello_bool_result,
+    trello_body_or_raise, trello_bool_param,
     trello_bool_value,
     trello_choice_or_raise, trello_color_or_raise,
     trello_date_value,
@@ -266,15 +266,6 @@ class TrelloAdapter(BaseIntegrationAdapter):
                 f"Request error: invalid Trello {what} response")
         return entity
 
-    def _bool_call(self, method: str, path: str,
-                   params: Optional[Dict[str, Any]] = None) -> bool:
-        """删除/增删成员标签：错误信封绝不假成功。"""
-        try:
-            result = self._api_call(method, path, params=params)
-        except Exception:
-            return False
-        return trello_bool_result(result)
-
     # ------------------------------------------------------------------
     # Base interface
     # ------------------------------------------------------------------
@@ -400,7 +391,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_board(self, board_id: str) -> bool:
         judged_id = trello_id_or_raise(board_id, "board_id")
-        return self._bool_call(
+        return self._call_bool(
             "DELETE", f"boards/{quote_segment(judged_id)}")
 
     def _update_params(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -639,7 +630,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_card(self, card_id: str) -> bool:
         judged_id = trello_id_or_raise(card_id, "card_id")
-        return self._bool_call(
+        return self._call_bool(
             "DELETE", f"cards/{quote_segment(judged_id)}")
 
     def add_card_comment(self, card_id: str,
@@ -745,7 +736,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_checklist(self, checklist_id: str) -> bool:
         judged_id = trello_id_or_raise(checklist_id, "checklist_id")
-        return self._bool_call(
+        return self._call_bool(
             "DELETE", f"checklists/{quote_segment(judged_id)}")
 
     def add_check_item(self, checklist_id: str, name: str,
@@ -801,7 +792,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
             checklist_id, "checklist_id")
         judged_item = trello_id_or_raise(
             check_item_id, "check_item_id")
-        return self._bool_call(
+        return self._call_bool(
             "DELETE",
             f"checklists/{quote_segment(judged_list)}"
             f"/checkItems/{quote_segment(judged_item)}")
@@ -843,13 +834,13 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_label(self, label_id: str) -> bool:
         judged_id = trello_id_or_raise(label_id, "label_id")
-        return self._bool_call(
+        return self._call_bool(
             "DELETE", f"labels/{quote_segment(judged_id)}")
 
     def add_label_to_card(self, card_id: str, label_id: str) -> bool:
         judged_card = trello_id_or_raise(card_id, "card_id")
         judged_label = trello_id_or_raise(label_id, "label_id")
-        return self._bool_call(
+        return self._call_bool(
             "POST",
             f"cards/{quote_segment(judged_card)}/idLabels",
             params={"value": judged_label})
@@ -858,7 +849,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
                                label_id: str) -> bool:
         judged_card = trello_id_or_raise(card_id, "card_id")
         judged_label = trello_id_or_raise(label_id, "label_id")
-        return self._bool_call(
+        return self._call_bool(
             "DELETE",
             f"cards/{quote_segment(judged_card)}"
             f"/idLabels/{quote_segment(judged_label)}")
@@ -921,7 +912,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
                                  member_id: str) -> bool:
         judged_board = trello_id_or_raise(board_id, "board_id")
         judged_member = trello_id_or_raise(member_id, "member_id")
-        return self._bool_call(
+        return self._call_bool(
             "DELETE",
             f"boards/{quote_segment(judged_board)}"
             f"/members/{quote_segment(judged_member)}")
@@ -930,7 +921,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
                            member_id: str) -> bool:
         judged_card = trello_id_or_raise(card_id, "card_id")
         judged_member = trello_id_or_raise(member_id, "member_id")
-        return self._bool_call(
+        return self._call_bool(
             "POST",
             f"cards/{quote_segment(judged_card)}/idMembers",
             params={"value": judged_member})
@@ -939,7 +930,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
                                 member_id: str) -> bool:
         judged_card = trello_id_or_raise(card_id, "card_id")
         judged_member = trello_id_or_raise(member_id, "member_id")
-        return self._bool_call(
+        return self._call_bool(
             "DELETE",
             f"cards/{quote_segment(judged_card)}"
             f"/idMembers/{quote_segment(judged_member)}")
@@ -1058,7 +1049,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_webhook(self, webhook_id: str) -> bool:
         judged_id = trello_id_or_raise(webhook_id, "webhook_id")
-        return self._bool_call(
+        return self._call_bool(
             "DELETE", f"webhooks/{quote_segment(judged_id)}")
 
     def verify_webhook_callback(self, callback_url: str) -> bool:

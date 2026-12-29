@@ -37,6 +37,10 @@ from src.common.job_value import (
     job_identity_or_none,
     job_snapshot_or_none, job_text_or_none,
     judged_job_record)
+from src.common.distill_value import (
+    EXAM_MAX_GAP_TO_TEACHER as PASS_MAX_GAP_TO_TEACHER,
+    EXAM_MIN_STUDENT_RATE as PASS_MIN_STUDENT_RATE,
+)
 from src.common.poll_value import clean_poll_result
 from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
 from src.ai.distill import (
@@ -740,12 +744,6 @@ class FineTuneService:
 
 #: 达标线（成文，见证据 LINE-REPORT）：学生通过率 ≥ 0.80，且不低于
 #: 老师通过率 − 0.10，且学生单题成本 < 老师单题成本。三条全过才上岗。
-from src.common.distill_value import (
-    EXAM_MAX_GAP_TO_TEACHER as PASS_MAX_GAP_TO_TEACHER,
-    EXAM_MIN_STUDENT_RATE as PASS_MIN_STUDENT_RATE,
-)
-
-
 def register_student(
     registry: Any,
     *,

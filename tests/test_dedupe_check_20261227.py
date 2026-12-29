@@ -67,9 +67,9 @@ def test_verdict_backfill_judged(monkeypatch):
     rows = [{"index": 0, "id_code": 0, "error": None},
             {"index": 1, "id_code": 1, "error": None}]
     facts = {"nodes_error": None, "rows": rows}
-    good = {"error": None, "code": None, "indices": [1, 0]}
+    good = {"error": None, "code": None, "indices": [0, 1]}
     assert code_graph._raise_verdict(
-        good, {}, {}, "nodes_dedupe", facts) == [1, 0]
+        good, {}, {}, "nodes_dedupe", facts) == [0, 1]
     for bad in (
             "x", {"error": "nope", "code": None},
             {"error": None, "code": SECRET},
@@ -87,7 +87,8 @@ def test_verdict_backfill_judged(monkeypatch):
 
 
 def test_status_and_outcome_verdict_judged():
-    facts = {"built": True, "nodes_len": 3, "links_len": 2}
+    facts = {"built": True, "is_file": True,
+             "nodes_len": 3, "links_len": 2}
     good = {"error": None, "code": None, "include_counts": True,
             "nodes": 3, "links": 2}
     assert code_graph._raise_verdict(

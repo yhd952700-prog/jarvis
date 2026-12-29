@@ -752,8 +752,12 @@ class TeamOrchestrator:
 
     # -- 执行 -----------------------------------------------------------------
     def _bot_lock(self, bot_id: str) -> threading.Lock:
-        from src.common.mutex_value import mutex_key_or_none
-        judged = mutex_key_or_none(bot_id)
+        # ci40 orch/team: child ids are dispatch identities
+        # (team:files), not principals; principal judgement
+        # refused the colon namespace and every team subtask
+        # failed before running.
+        from src.common.dispatch_value import judged_dispatch_id
+        judged = judged_dispatch_id(bot_id) or None
         if judged is None:
             raise ValueError("invalid bot lock id")
         with self._locks_guard:

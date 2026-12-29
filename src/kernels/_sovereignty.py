@@ -222,8 +222,12 @@ class SovereigntyGrant:
         # expiry-check-g: issue caps TTL at MAX_GRANT_TTL_SECONDS,
         # but direct construction with a 100-year window read as
         # a live open-ended approval. The window itself is judged.
+        # ci40: a legitimate 1h grant issued a few seconds ago
+        # (granted=now-10, expires=now+3600) is a 3610s window;
+        # the same 300s clock-skew allowance as the future-
+        # granted check applies to the window ceiling.
         if granted is None or expires is None or expires <= granted \
-                or expires - granted > MAX_GRANT_TTL_SECONDS \
+                or expires - granted > MAX_GRANT_TTL_SECONDS + 300 \
                 or granted > time.time() + 300:
             raise ValueError("sovereignty grant times must be finite and ordered")
         object.__setattr__(self, "granted_at", granted)
@@ -265,11 +269,13 @@ class SovereigntyGrant:
         the 1h issue ceiling read live forever; the window
         (granted -> expires) must fit the ceiling.
         """
-        granted = finite_epoch_or_none(self.granted_at)
-        expires = finite_epoch_or_none(self.expires_at)
+        granted = finite_epoch_or_none(
+            getattr(self, "granted_at", None))
+        expires = finite_epoch_or_none(
+            getattr(self, "expires_at", None))
         if granted is None or expires is None \
                 or expires <= granted \
-                or expires - granted > MAX_GRANT_TTL_SECONDS:
+                or expires - granted > MAX_GRANT_TTL_SECONDS + 300:
             return None
         return expires
 

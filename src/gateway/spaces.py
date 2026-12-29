@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from ..common.input_guard import normalize_required_text
 from ..company_space.member_policy import (
     MemberPolicyError, validate_member_grant, validate_member_removal)
+from ..company_space.roles import SPACE_WRITE_ROLES
 from ..company_space.store import DuplicateCompanyName, get_company_space_store
 from ..spaces.adapter import (
     ConvergedSpaces, LegacySpaceReadOnly, SpaceHasBots)
@@ -173,8 +174,8 @@ def _judged_member_roles(space: Any, *, owner_wins: bool = False) -> Dict[str, A
             # a shadow/duplicate viewer row never demotes them.
             if role == "owner":
                 roles[principal] = "owner"
-        elif roles[principal] in ("owner", "admin", "member") \
-                and role not in ("owner", "admin", "member"):
+        elif roles[principal] in SPACE_WRITE_ROLES \
+                and role not in SPACE_WRITE_ROLES:
             roles[principal] = role
     return roles
 
@@ -211,7 +212,7 @@ def _can_act(context: AccountContext, space: Dict[str, Any]) -> bool:
     principal = principal_or_none(getattr(context, "principal", None))
     roles = _judged_member_roles(space)
     if principal and principal in roles:
-        return roles[principal] in ("owner", "admin", "member")
+        return roles[principal] in SPACE_WRITE_ROLES
     return _root_can_read(context, space)
 
 

@@ -50,6 +50,28 @@ def label_or_none(value: Any, cap: int = MAX_LABEL) -> Optional[str]:
     return required_text_or_none(value, cap)
 
 
+def path_or_none(value: Any, cap: int = 2048) -> Optional[str]:
+    """HTTP path judgement for sync AAD/proof binding.
+
+    ci40: the identity label judgement refused every
+    leading-slash path (empty segment), so seal/proof always
+    raised.  A path is not an identity: bounded absolute
+    path, no query/fragment/backslash/whitespace/control,
+    no empty or dot segments, secret-shaped never rides.
+    """
+    if type(value) is not str or not value.startswith("/") \
+            or len(value) > cap or _contains_secret(value):
+        return None
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127
+           for ch in value) or "?" in value or "#" in value \
+            or "\\" in value:
+        return None
+    segments = value.split("/")[1:]
+    if any(seg in ("", ".", "..") for seg in segments):
+        return None
+    return value
+
+
 def stamp_or_none(value: Any) -> Optional[str]:
     if value is None or (type(value) is str and value == ""):
         return ""

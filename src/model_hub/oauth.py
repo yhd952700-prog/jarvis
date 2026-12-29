@@ -168,7 +168,9 @@ def default_transport(
         # SSL_CERT_FILE 建上下文，其余仍不读环境。
         verify: Any = True
         ca_file = (os.environ.get("SSL_CERT_FILE") or "").strip()
-        if ca_file:
+        # ci40: plain-http (loopback fake provider) never
+        # uses TLS; a garbage CA file must not break it.
+        if ca_file and url.casefold().startswith("https://"):
             # cert-check-b: garbage/missing CA fails closed neutral,
             # never traceback, never silent system-trust fallback.
             from src.common.cert_value import judged_ca_context

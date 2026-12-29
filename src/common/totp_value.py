@@ -126,7 +126,8 @@ def backup_count_or_none(value: Any) -> Optional[int]:
 
 
 def digit_code_or_none(
-        value: Any, *, min_len: int, max_len: int) -> Optional[str]:
+        value: Any, *, min_len: int, max_len: int,
+        ascii_only: bool = False) -> Optional[str]:
     """Presented digit code (TOTP / pairing) canonical or None.
 
     Shadow digits (fullwidth, Arabic-Indic, Devanagari) are
@@ -137,7 +138,9 @@ def digit_code_or_none(
     are tolerated. Anything else -- letters, underscores,
     bidi controls, leading/trailing/doubled separators,
     expansion spellings -- refuses instead of being
-    stripped into a match.
+    stripped into a match.  ``ascii_only`` faces (TOTP verify
+    pyotp-equivalence, pairing claim model) refuse shadow
+    digits outright instead of folding them.
     """
     text = _plain(value)
     if text is None:
@@ -157,6 +160,8 @@ def digit_code_or_none(
         if "0" <= ch <= "9":
             digits.append(ch)
             continue
+        if ascii_only:
+            return None
         folded = unicodedata.normalize("NFKD", ch)
         if len(folded) == 1 and "0" <= folded <= "9":
             digits.append(folded)

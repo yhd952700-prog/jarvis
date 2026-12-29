@@ -103,13 +103,15 @@ def test_sovereignty_grant_shape_fail_closed():
     assert sov.revoke_grants_for_principal(["bob"]) == 0
     assert sov.list_grants(include_expired="false",
                            include_revoked="false") == []
-    # A hand-built (never issued) grant cannot open a window.
-    forged = sov.SovereigntyGrant(
-        grant_id="forged", principal="bob",
-        actions=frozenset({"capability.retire"}), target="t", reason="",
-        issued_by="bob", granted_at=1.0, expires_at=9999999999.0)
+    # A hand-built (never issued) grant cannot open a window:
+    # the absurd window now refuses at construction itself
+    # (expiry-check-g, stricter than grant_window refusal).
     with pytest.raises(ValueError):
-        sov.grant_window(forged, target="t")
+        sov.SovereigntyGrant(
+            grant_id="forged", principal="bob",
+            actions=frozenset({"capability.retire"}), target="t",
+            reason="", issued_by="bob", granted_at=1.0,
+            expires_at=9999999999.0)
 
 
 def test_export_grant_shape_and_stored_garbage(tmp_path, monkeypatch):

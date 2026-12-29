@@ -49,6 +49,14 @@ def _dropbox_cfg():
     return cfg
 
 
+def _trello_cfg():
+    # Trello pins its vendor host (key+token query params
+    # never go to an arbitrary host, adapter-check-c).
+    cfg = _cfg()
+    cfg.base_url = "https://api.trello.com"
+    return cfg
+
+
 def _hex(message: bytes) -> str:
     return hmac.new(SECRET.encode(), message, hashlib.sha256).hexdigest()
 
@@ -87,10 +95,11 @@ def _cases():
          ).decode()),
         ("stripe", lambda s: StripeAdapter(_cfg()).verify_webhook(BODY, s, SECRET),
          f"t={ts},v1={_hex(f'{ts}.{BODY}'.encode())}"),
-        ("trello", lambda s: TrelloAdapter(_cfg()).verify_webhook_signature(
-            BODY, s, "https://cb"),
+        ("trello", lambda s: TrelloAdapter(_trello_cfg()).verify_webhook_signature(
+            BODY, s, "https://cb.example.com/hook"),
          base64.b64encode(
-             hmac.new(SECRET.encode(), (BODY + "https://cb").encode(),
+             hmac.new(SECRET.encode(),
+                      (BODY + "https://cb.example.com/hook").encode(),
                       hashlib.sha1).digest()
          ).decode()),
     ]

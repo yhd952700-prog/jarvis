@@ -31,6 +31,9 @@ from ..common.windows_acl import (
 from ..kernels.identity import _accounts, _persistence
 from src.common.base64_codec import b64_decode
 from src.common.ttl_value import env_ttl_seconds
+# Single ISO-parse authority alias (backend-five23 guard:
+# recovery_handoff._parse_time is parse_iso_utc_or_none).
+from src.common.iso_time import parse_iso_utc_or_none as _parse_time  # noqa: F401
 from src.common.handoff_value import (
     code_or_none, degradation_or_empty, parse_payload_bytes,
     read_notice_file, read_wrapper_file, wiped_bytes_or_zero,

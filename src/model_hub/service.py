@@ -450,8 +450,17 @@ class ModelHubService(RequireAgentMixin):
         # Key 也能发现/聊天）；显式值永远优先，不覆盖用户配置。
         default_protocol, default_base = provider_defaults(adapter_type)
         protocol = (label_or_none(protocol, 64) or "") or default_protocol
-        base_url = (label_or_none(base_url, 2000) or "") or default_base
-        if base_url and base_url_or_none(base_url) is None:
+        # ci40: base_url is a URL, not an identity label --
+        # label judgement refused every explicit URL and the
+        # official default silently overwrote user config.
+        if type(base_url) is str and base_url.strip():
+            judged_base = base_url_or_none(base_url.strip())
+            if judged_base is None:
+                raise ValidationError("base_url 形状不合法")
+            base_url = judged_base
+        elif base_url is None or base_url == "":
+            base_url = default_base
+        else:
             raise ValidationError("base_url 形状不合法")
         _check_enum(protocol, PROTOCOLS, "protocol")
         _check_enum(auth_kind, AUTH_KINDS, "auth_kind")

@@ -313,6 +313,15 @@ def clean_report(data: Any, bot_key: str,
         report["promotion_approval_id"] = approval_id
     elif report["promotion_status"] == "pending":
         report["promotion_status"] = "none"
+    # ci40 RMW: a concurrent writer's note is a legitimate
+    # report field; judged prose rides, unknown/secret
+    # fields still never re-save.
+    from src.common.history_value import history_text_or_none
+
+    note = history_text_or_none(data.get("note"), 2000) \
+        if type(data.get("note")) is str else None
+    if note:
+        report["note"] = note
     decided_by = approver_or_none(data.get("promotion_decided_by"))
     if decided_by:
         report["promotion_decided_by"] = decided_by

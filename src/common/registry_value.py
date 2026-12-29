@@ -368,14 +368,15 @@ def egress_host_or_none(value: Any) -> Optional[str]:
     # IDN canonical form (registry-check-k): münchen.example
     # was refused while its punycode spelling registered, two
     # identities for one host; both now read the punycode form.
-    labels = []
-    for label in text.split("."):
-        if not label.isascii():
-            try:
-                label = label.encode("idna").decode("ascii")
-            except (UnicodeError, ValueError):
-                return None
-        labels.append(label)
+    # IDNA judgement delegates to idna_host (ci40 authority
+    # pin: no stdlib IDNA2003 codec in src).
+    from src.common.idna_host import to_ascii_hostname
+
+    try:
+        text = to_ascii_hostname(text)
+    except ValueError:
+        return None
+    labels = text.split(".")
     if any(not _HOST_LABEL.match(label) for label in labels):
         return None
     text = ".".join(labels)

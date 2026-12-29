@@ -622,7 +622,10 @@ def etcd_base_url_or_none(value: Any) -> Optional[str]:
     from urllib.parse import urlsplit
 
     judged = base_url_or_none(value)
-    if not judged or judged != value.strip():
+    # ci40: judged is the canonical spelling (scheme/host
+    # case folded); requiring judged == raw refused
+    # HTTP://LOCALHOST beside http://localhost.
+    if not judged:
         return None
     try:
         parts = urlsplit(judged)
@@ -638,6 +641,16 @@ def etcd_base_url_or_none(value: Any) -> Optional[str]:
     # scheme/host case folds to one URL identity.
     hostname = parts.hostname
     if not hostname:
+        return None
+    # ci40: canonicalisation strips a trailing dot, so the
+    # raw host spelling must match the judged host (case
+    # aside) or localhost. rides beside localhost.
+    try:
+        raw_hostname = urlsplit(value.strip()).hostname
+    except ValueError:
+        return None
+    if raw_hostname is None \
+            or raw_hostname.casefold() != hostname.casefold():
         return None
     if ":" in hostname:
         import ipaddress

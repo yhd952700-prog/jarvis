@@ -782,15 +782,35 @@ class BaseIntegrationAdapter(ABC):
             return False
         # adapter-check：_api_call 回 False/{"ok": false}/
         # {"success": false}/"false" 此前照样报删除成功。
-        if result is False:
+        if result is False or type(result) is int and result == 0:
+            return False
+        if type(result) is list and not result:
             return False
         if isinstance(result, str) and result.strip().lower() in (
                 "false", "0", "no"):
             return False
-        if isinstance(result, dict) and (
-                result.get("ok") is False
-                or result.get("success") is False):
-            return False
+        if isinstance(result, dict):
+            # Error envelopes never fake success (ci40 trello
+            # _bool_call verdict folded into this authority).
+            for key, item in result.items():
+                squashed = str(key).casefold().replace("_", "")
+                if squashed == "error" and item not in (
+                        None, "", False):
+                    return False
+                if squashed == "errors" and item:
+                    return False
+                if squashed in ("ok", "success") and (
+                        item is False or isinstance(item, str)
+                        and item.strip().lower()
+                        in ("false", "0", "no")):
+                    return False
+            # Discord-style {code:int!=0, message:str} error
+            # envelope (ci40 discord _bool_call folded in).
+            code = result.get("code")
+            message = result.get("message")
+            if type(code) is int and code != 0 \
+                    and type(message) is str and message.strip():
+                return False
         return True
 
     def _delete_bool(self, path: str) -> bool:

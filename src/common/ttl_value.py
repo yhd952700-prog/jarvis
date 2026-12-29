@@ -153,6 +153,7 @@ def env_ttl_seconds(
     *,
     low: float = 0.0,
     high: float = MAX_DURATION_SECONDS,
+    warn_logger=None,
 ) -> float:
     """Env TTL seconds: finite clamps into [low, high], else default.
 
@@ -176,6 +177,15 @@ def env_ttl_seconds(
         return judged_low
     if not raw or len(raw) > 32 \
             or not _CANONICAL_TTL_TEXT.match(raw):
+        if raw and warn_logger is not None:
+            # backend-five22: auth TTL garbage warned once via
+            # warn_logger instead of silently reading default.
+            try:
+                warn_logger.warning(
+                    "%s is not a number -- using %s",
+                    name, judged_default)
+            except Exception:
+                pass
         return judged_default
     return clamped_duration(
         raw, default=judged_default, low=judged_low, high=judged_high)

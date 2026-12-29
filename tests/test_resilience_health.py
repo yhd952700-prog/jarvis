@@ -478,10 +478,14 @@ class TestBulkhead:
 
         bh1 = registry.get_or_create("db", max_concurrent=10)
         bh2 = registry.get_or_create("ai", max_concurrent=5)
-        bh1_again = registry.get_or_create("db", max_concurrent=20)
+        bh1_again = registry.get_or_create("db", max_concurrent=10)
 
         assert bh1 is bh1_again  # Same instance
-        assert bh1.config.max_concurrent == 10  # Original config preserved
+        assert bh1.config.max_concurrent == 10
+        # bulk-check-b config honesty: differing config raises
+        # instead of silently preserving the original.
+        with pytest.raises(ValueError):
+            registry.get_or_create("db", max_concurrent=20)
         assert registry.get("db") is bh1
         assert registry.get("nonexistent") is None
         assert registry.remove("db") is True

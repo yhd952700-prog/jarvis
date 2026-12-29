@@ -291,7 +291,10 @@ def judged_limit(value: Any, default: int = 10, cap: int = 10000) -> int:
     fallback = _judged_default_int(default, 10, 0, judged_cap)
     if type(value) is not int:
         return fallback
-    return min(judged_cap, max(0, value))
+    # ci40 search-check: a negative page size clamps to the
+    # floor of 1 (limit lower-bound precedent), while an
+    # explicit 0 still means recall none.
+    return min(judged_cap, max(1, value) if value < 0 else value)
 
 
 def judged_count(value: Any, default: int, lo: int = 1,
@@ -528,7 +531,9 @@ def judged_recall_limit(value: Any, default: int = 5,
     fallback = _judged_default_int(default, 5, 0, judged_cap)
     if type(value) is not int:
         return fallback
-    return min(judged_cap, max(0, value))
+    # ci40 search-check: negative clamps to floor 1;
+    # explicit 0 still means recall none.
+    return min(judged_cap, max(1, value) if value < 0 else value)
 
 
 def judged_recall_query(value: Any, cap: int = 2000) -> Optional[str]:

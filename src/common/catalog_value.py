@@ -59,6 +59,7 @@ def _label_shape_refused(text: str) -> bool:
     from src.common.principal_names import identity_shape_refused
     return identity_shape_refused(text)
 
+
 def label_or_none(value: Any, high: int = MAX_LABEL, *,
                   allow_secret: bool = False,
                   allow_reserved: bool = False) -> Optional[str]:
@@ -444,10 +445,11 @@ def base_url_or_none(value: Any) -> Optional[str]:
         # EXAMPLE.COM. / münchen.example are the same host
         # as example.com / xn--mnchen-3ya.example, not a
         # second routing profile beside it.
+        from src.common.idna_host import to_ascii_hostname
+
         try:
-            canonical_host = host.rstrip(".").encode(
-                "idna").decode("ascii").casefold()
-        except (UnicodeError, ValueError):
+            canonical_host = to_ascii_hostname(host)
+        except ValueError:
             return None
     # Canonical scheme/port identity (catalog-check-h):
     # HTTPS://host:443 is https://host, not a second base.

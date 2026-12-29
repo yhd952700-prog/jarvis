@@ -468,11 +468,21 @@ def judged_ca_context(ca_file: Any) -> Optional[ssl.SSLContext]:
         if moment < parsed.not_valid_before_utc \
                 or moment > parsed.not_valid_after_utc:
             return None
-        if parsed.not_valid_after_utc - parsed.not_valid_before_utc \
+        # ci40: a self-signed trust anchor's own signature is
+        # never verified, so sha1-signed / >40y system roots
+        # (real CA bundles carry both) must not reject the
+        # whole bundle; weak-hash/lifespan caps still judge
+        # non-self-signed anchors.  Expired/weak-key/duplicate
+        # anchors still reject the bundle.
+        self_signed = parsed.subject == parsed.issuer
+        if not self_signed and \
+                parsed.not_valid_after_utc \
+                - parsed.not_valid_before_utc \
                 > timedelta(days=14610):
             return None
         hash_alg = parsed.signature_hash_algorithm
-        if hash_alg is not None and hash_alg.name.lower() in _WEAK_HASHES:
+        if not self_signed and hash_alg is not None \
+                and hash_alg.name.lower() in _WEAK_HASHES:
             return None
         if not _public_key_strong(parsed.public_key()):
             return None

@@ -105,8 +105,15 @@ class ValidationReport:
                     item, ValidationIssue) else item)
         else:
             raw = value
-        return [ValidationIssue(**item) for item in
+        return [ValidationReport._issue(**item) for item in
                 pipeline_validation_list(raw, severity)]
+
+    @staticmethod
+    def _issue(**fields):
+        # Single ValidationIssue construction authority
+        # (backend-five24): judged-list rebuild and add_*
+        # both build here, never a second literal site.
+        return ValidationIssue(**fields)
 
     @property
     def error_count(self) -> int:
@@ -143,7 +150,7 @@ class ValidationReport:
         if len(issues) >= 10000:
             return
         issues.append(
-            ValidationIssue(
+            self._issue(
                 severity=severity,
                 field=field,
                 message=message,

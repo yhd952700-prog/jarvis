@@ -731,6 +731,17 @@ class WorldInterface:
         metadata = metadata_or_none(request.metadata)
         if not isinstance(params, dict) or metadata is None:
             raise ValueError("invalid shell request shape")
+        # ci40 principal-check-c: a metadata actor claim is
+        # judged by the principal authority and dropped when
+        # garbage; it never overrides the construction actor.
+        if "actor" in metadata:
+            from ..common.principal_names import principal_or_none
+
+            judged_claim = principal_or_none(metadata.get("actor"))
+            metadata = {k: v for k, v in metadata.items()
+                        if k != "actor"}
+            if judged_claim is not None:
+                metadata["actor"] = judged_claim
         command = command_or_none(params.get("command", ""))
         if command is None:
             raise ValueError("invalid shell command shape")

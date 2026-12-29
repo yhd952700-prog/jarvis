@@ -133,9 +133,10 @@ def clean_key_part(value: Any) -> Optional[str]:
         return None
     judged = " ".join(unicodedata.normalize("NFKC", value).split())
     if not judged:
-        # An absent part is "" (callers fail closed on falsy),
-        # not garbage: the empty principal segment is legitimate.
-        return ""
+        # An absent part is garbage (mutex-check-c): callers
+        # fail closed on falsy either way, and "" minted a
+        # bare-separator composite key segment.
+        return None
     if _secret_shaped(judged) or _shadow_shaped(judged):
         return None
     return judged

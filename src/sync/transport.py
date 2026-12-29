@@ -27,7 +27,8 @@ from typing import Any, Dict
 from src.common.base64_codec import b64_decode
 from src.common.atomic_value import strict_json_loads
 from src.common.sync_value import (
-    MAX_CT_B64, envelope_parts, finite_clock_or_none, label_or_none)
+    MAX_CT_B64, envelope_parts, finite_clock_or_none, label_or_none,
+    path_or_none)
 from src.common.token_value import token_text_or_none
 
 ENVELOPE_VERSION = 1
@@ -64,7 +65,7 @@ def token_hash(token: str) -> str:
 def _proof_message(method: str, path: str, ts: int, nonce: str,
                    client_pub_b64: str) -> bytes:
     judged_method = label_or_none(method, 16)
-    judged_path = label_or_none(path, 2048)
+    judged_path = path_or_none(path, 2048)
     if judged_method is None or judged_path is None \
             or type(ts) is not int \
             or label_or_none(nonce, 4096) is None \
@@ -158,7 +159,7 @@ def _derive_key(private, peer_pub_raw: bytes,
 def _aad(direction: str, method: str, path: str,
          client_pub_b64: str, server_pub_b64: str) -> bytes:
     judged_method = label_or_none(method, 16)
-    judged_path = label_or_none(path, 2048)
+    judged_path = path_or_none(path, 2048)
     if judged_method is None or judged_path is None:
         raise TransportError("同步信封形状不合格")
     return "|".join(

@@ -202,6 +202,18 @@ def _split_secret(text: str) -> bool:
     punct_other = re.compile(r"[!-,\./:-@\[-^`{-~]+")
     variants.append(
         [punct_other.sub("", token) for token in tokens])
+    # Unicode dash/middle-dot separators are the same split
+    # (ci40 isolation: ``s\u2013k-`` en-dash rode Space ids past
+    # the ASCII punctuation table).  Deleting only these
+    # dash-like marks reassembles the canonical spelling;
+    # CJK prose punctuation stays content.
+    uni_dash = re.compile(
+        "[\u00b7\u2010-\u2015\u2027\u2212\u30fb\uff0d]+")
+    variants.append(
+        [uni_dash.sub("", token) for token in tokens])
+    variants.append(
+        [punct_other.sub("", uni_dash.sub("", token))
+         for token in tokens])
 
     for chars in (soft, hard):
         pattern = re.compile("[" + re.escape(chars) + "]+")
