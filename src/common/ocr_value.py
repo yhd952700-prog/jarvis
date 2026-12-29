@@ -261,3 +261,78 @@ def judged_offline_ocr_batch(*, engine_local, network_upload,
 
 def offline_ocr_batch_may_run(**kwargs) -> bool:
     return judged_offline_ocr_batch(**kwargs) == "run"
+
+# EasyOCR audit (queue 118, 20261229, Apache-2.0, design
+# learned, no code taken): Reader takes a language list --
+# English is compatible with every language and languages
+# sharing characters are usually compatible, but not all
+# combinations are allowed; detection and recognition
+# weights auto-download to ~/.EasyOCR/model on first use
+# (download_enabled and model_storage_directory are
+# configurable); GPU or CPU is a constructor choice.
+# Jarvis is stricter: named compatible languages only
+# (one non-English script group per reader), no unapproved
+# weight download, an owner-approved model directory, a
+# named device that really exists (no silent GPU claim or
+# silent CPU fallback dressed as GPU), and no paragraph
+# merge when per-line confidence is required. Garbage
+# reads None and never runs.
+_OCR_SCRIPT_GROUPS = {
+    "en": "english",
+    "fr": "latin", "de": "latin", "es": "latin",
+    "it": "latin", "pt": "latin", "nl": "latin",
+    "vi": "latin", "id": "latin", "ms": "latin",
+    "tr": "latin", "pl": "latin", "cs": "latin",
+    "ch_sim": "chinese_simplified",
+    "ch_tra": "chinese_traditional",
+    "ja": "japanese", "ko": "korean", "th": "thai",
+    "ar": "arabic", "fa": "arabic", "ur": "arabic",
+    "hi": "devanagari", "mr": "devanagari",
+    "ne": "devanagari",
+    "ru": "cyrillic", "uk": "cyrillic", "bg": "cyrillic",
+    "be": "cyrillic", "mn": "cyrillic",
+}
+MAX_OCR_READER_LANGUAGES = 4
+
+
+def judged_multilingual_reader(*, languages, download_enabled,
+                               owner_approved_download,
+                               model_dir_owner_approved, device,
+                               gpu_present, paragraph_merge,
+                               confidence_required):
+    flags = (download_enabled, owner_approved_download,
+             model_dir_owner_approved, gpu_present,
+             paragraph_merge, confidence_required)
+    if any(type(flag) is not bool for flag in flags):
+        return None
+    if type(device) is not str:
+        return None
+    if type(languages) not in (list, tuple):
+        return None
+    if any(type(code) is not str for code in languages):
+        return None
+    if not 1 <= len(languages) <= MAX_OCR_READER_LANGUAGES:
+        return "refuse_language_count"
+    if len(set(languages)) != len(languages):
+        return "refuse_duplicate_language"
+    if any(code not in _OCR_SCRIPT_GROUPS for code in languages):
+        return "refuse_unknown_language_code"
+    groups = {_OCR_SCRIPT_GROUPS[code] for code in languages}
+    groups.discard("english")
+    if len(groups) > 1:
+        return "refuse_incompatible_language_scripts"
+    if download_enabled and not owner_approved_download:
+        return "refuse_unapproved_model_download"
+    if not model_dir_owner_approved:
+        return "refuse_unapproved_model_directory"
+    if device not in ("cpu", "gpu"):
+        return "refuse_unknown_device"
+    if device == "gpu" and not gpu_present:
+        return "refuse_gpu_claim_without_gpu"
+    if paragraph_merge and confidence_required:
+        return "refuse_paragraph_merge_drops_confidence"
+    return "run"
+
+
+def multilingual_reader_may_run(**kwargs) -> bool:
+    return judged_multilingual_reader(**kwargs) == "run"
