@@ -38,9 +38,32 @@ REVOCATION_KINDS = ("access", "refresh")
 MAX_REVOCATION_HORIZON_SECONDS = 366 * 24 * 3600
 
 
+_SECRET_CACHE: Dict[str, bool] = {}
+_SENSITIVE_KEY_CACHE: Dict[str, bool] = {}
+_FILLER_CACHE: Any = None
+
+
 def _secret_shaped(text: str) -> bool:
+    # Bounded memo: DAG metadata re-judges the same strings
+    # thousands of times (jwt-check-c timing gate).
+    if len(text) <= 256 and text in _SECRET_CACHE:
+        return _SECRET_CACHE[text]
+    result = _secret_shaped_uncached(text)
+    if len(text) <= 256:
+        if len(_SECRET_CACHE) >= 512:
+            _SECRET_CACHE.clear()
+        _SECRET_CACHE[text] = result
+    return result
+
+
+def _secret_shaped_uncached(text: str) -> bool:
+    from src.common.distill_value import secret_shaped
     from src.common.redaction import contains_secret
-    if contains_secret(text):
+    # QP/entity/percent/split spellings are the same secret
+    # (token-check-l: "=73k-..." / "sk&#45;..." rode metadata,
+    # params and judged JWT payloads); judgement delegates to
+    # the distill authority, no second decoder here.
+    if secret_shaped(text):
         return True
     # Whitespace/invisible inserts must not split a secret past
     # the exact scan ("sk-<NBSP>..." rode subject/metadata/params,
@@ -70,6 +93,15 @@ def _invisible(ch: str, *, display: bool = False) -> bool:
     # emoji variation selectors; identity faces refuse them.
     if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ: names, emoji
         return False
+    # Filler glyphs (Hangul/Braille blank, object replacement,
+    # Khmer filler) are invisible shadow spellings in identity
+    # and text alike (token-check-l; principal filler set).
+    global _FILLER_CACHE
+    if _FILLER_CACHE is None:
+        from src.common.principal_names import _INVISIBLE_FILLERS
+        _FILLER_CACHE = _INVISIBLE_FILLERS
+    if ch in _FILLER_CACHE:
+        return True
     if ch == "\u034f" or "\U000e0000" <= ch <= "\U000e007f" \
             or _is_noncharacter(ch):
         return True
@@ -102,7 +134,14 @@ _RESERVED_IDENTITIES = frozenset({
 def _reserved_identity(text: str) -> bool:
     squashed = "".join(_shadow_key(text).split())
     return squashed in _RESERVED_IDENTITIES or squashed.startswith(
-        ("role:", "principal:"))
+        ("role:", "principal:", "subject:", "login:", "chief:",
+         "guest:", "viewer:", "assistant:"))
+
+
+def _qp_identity(text: str) -> bool:
+    """Quoted-printable identity spelling (``alice=20bob``)."""
+    import re
+    return bool(re.search(r"=[0-9A-Fa-f]{2}", text))
 
 
 def _single_line(value: Any, cap: int,
@@ -124,6 +163,22 @@ def _single_line(value: Any, cap: int,
     from src.common.path_value import mixed_homoglyph
     if mixed_homoglyph(text):
         return None
+    if not display:
+        # Entity/injection/variant/QP spellings pose beside the
+        # bare identity (token-check-l: alice&ampbob / alice;bob /
+        # alice。bob / alice=20bob / «null» rode as subjects and
+        # claims).  Shape judgement delegates to the principal
+        # authority; single-token injection/variant/QP shapes
+        # refuse, prose ("Doe, Jane"), URLs and AT&T/café keep.
+        from src.common.principal_names import identity_shape_refused
+        if identity_shape_refused(text) or identity_shape_refused(value):
+            return None
+        if " " not in text and "://" not in text and (
+                any(ch in text for ch in ";|,?#")
+                or any(ch in text for ch in
+                       "。｡‐‑‒–—―·・．∶꞉⁄∕⧸⧵╱∖˸ˍ᛫܁‧")
+                or _qp_identity(text)):
+            return None
     # Pure combining marks / joiners are an invisible identity.
     if not any(unicodedata.category(ch)[0] in "LNP" for ch in text):
         return None
@@ -339,7 +394,11 @@ def claim_list_clean(value: Any) -> List[str]:
     if type(value) not in (list, tuple):
         return []
     out: List[str] = []
-    for item in value[:MAX_CLAIM_ITEMS]:
+    # Garbage prefix must not hide true claims past the raw cap
+    # (token-check-l): bounded wide scan, collect judged only.
+    for item in value[:100000]:
+        if len(out) >= MAX_CLAIM_ITEMS:
+            break
         label = _single_line(item, MAX_CLAIM_CHARS)
         if label and label not in out:
             out.append(label)
@@ -370,6 +429,41 @@ _SENSITIVE_METADATA_SEGMENTS = frozenset({
 
 
 def _sensitive_metadata_key(key: str) -> bool:
+    if len(key) <= 128 and key in _SENSITIVE_KEY_CACHE:
+        return _SENSITIVE_KEY_CACHE[key]
+    result = _sensitive_metadata_key_uncached(key)
+    if len(key) <= 128:
+        if len(_SENSITIVE_KEY_CACHE) >= 512:
+            _SENSITIVE_KEY_CACHE.clear()
+        _SENSITIVE_KEY_CACHE[key] = result
+    return result
+
+
+def _sensitive_metadata_key_uncached(key: str) -> bool:
+    # Descriptive compound names carry no credential value and
+    # stay exempt before any wider delegation (ci31 rule below).
+    _segments = [seg for seg in
+                 key.replace("-", " ").replace("_", " ").split()
+                 if seg]
+    _camel = []
+    for seg in _segments:
+        start = 0
+        for i in range(1, len(seg)):
+            if seg[i].isupper() and not seg[i - 1].isupper():
+                _camel.append(seg[start:i].lower())
+                start = i
+        _camel.append(seg[start:].lower())
+    if _camel in (["auth", "method"], ["auth", "type"],
+                  ["auth", "source"], ["auth", "status"],
+                  ["auth", "provider"], ["session", "status"]):
+        return False
+    # Synonym/encoded sensitive names (database_url /
+    # connection_string / dsn / jwt / &#97;pi_key / =61pi_key)
+    # are the same secret field (token-check-l); judgement
+    # delegates to the tracing/event authority, no second table.
+    from src.common.tracing_value import sensitive_key
+    if sensitive_key(key):
+        return True
     # Shadow spellings are the same sensitive name: fullwidth /
     # homoglyph "ｐａｓｓｗｏｒｄ" leaked verbatim (jwt-check-e;
     # credential-check-e rule, fold delegates principal_names).
@@ -412,6 +506,15 @@ def _canonical_metadata_key(key: Any) -> Optional[str]:
     canonical = _canonical_text(key)
     if not canonical or len(canonical) > MAX_METADATA_KEY_CHARS \
             or any(_invisible(ch) for ch in canonical):
+        return None
+    # Encoded/QP/variant key spellings pose beside the exact key
+    # (token-check-l: n&#97;me beside name, =61pi_key); shape
+    # judgement delegates to the principal authority.
+    from src.common.principal_names import identity_shape_refused
+    if identity_shape_refused(canonical) \
+            or identity_shape_refused(key) or _qp_identity(canonical) \
+            or any(ch in canonical for ch in
+                   "。｡‐‑‒–—―·・．∶꞉⁄∕⧸⧵╱∖˸ˍ᛫܁‧"):
         return None
     return canonical
 
@@ -489,11 +592,14 @@ def _metadata_clean_obj(value: Any, depth: int = 0,
         return [_metadata_clean_obj(item, depth + 1, budget)
                 for item in value]
     if type(value) is dict:
-        if len(value) > 256:
-            return None
         out: Dict[str, Any] = {}
         seen_shadow = set()
-        for key, item in value.items():
+        # Garbage/sensitive prefix must not hide true rows past
+        # the raw cap (token-check-l): bounded wide scan,
+        # collect judged entries to the cap only.
+        for key, item in list(value.items())[:100000]:
+            if len(out) >= 256:
+                break
             canonical = _canonical_metadata_key(key)
             if canonical is None or _shadow_key(canonical) in seen_shadow \
                     or _sensitive_metadata_key(canonical):
@@ -542,12 +648,25 @@ def metadata_clean(value: Any) -> Dict[str, Any]:
     return cleaned if len(encoded) <= MAX_METADATA_BYTES else {}
 
 
+def _decoded_vocab(value: Any) -> Optional[str]:
+    """Encoded vocabulary spelling reads the true word
+    (token-check-l); padding still refuses, decoding delegates
+    to the protocol authority."""
+    if type(value) is not str or len(value) > 64 \
+            or value != value.strip():
+        return None
+    from src.common.protocol_value import decoded_identity_text
+    decoded = decoded_identity_text(value)
+    return decoded if decoded == decoded.strip() else None
+
+
 def algorithm_or_raise(value: Any) -> str:
     if type(value) is not str:
         raise ValueError("token algorithm must be a string")
-    if len(value) > 32 or value != value.strip():
+    decoded = _decoded_vocab(value)
+    if decoded is None or len(decoded) > 32:
         raise ValueError("unsupported token algorithm")
-    algorithm = value.upper()
+    algorithm = decoded.upper()
     if algorithm not in TOKEN_ALGORITHMS:
         # Never echo the presented value: it may be secret-shaped
         # or a hundred kilobytes into logs/exceptions.
@@ -596,10 +715,10 @@ def audience_or_raise(value: Any) -> Any:
 
 
 def revocation_kind_or_raise(value: Any) -> str:
-    if type(value) is not str or value != value.strip() \
-            or value.lower() not in REVOCATION_KINDS:
+    decoded = _decoded_vocab(value)
+    if decoded is None or decoded.lower() not in REVOCATION_KINDS:
         raise ValueError("revocation kind must be access or refresh")
-    return value.lower()
+    return decoded.lower()
 
 
 def revocation_expiry(value: Any, *, now: float,
@@ -768,8 +887,9 @@ def proof_scope_or_none(value: Any) -> Optional[str]:
     A garbage scope previously minted a token that validated
     under that same garbage scope name.
     """
-    if type(value) is str and value in PROOF_SCOPES:
-        return value
+    decoded = _decoded_vocab(value)
+    if decoded is not None and decoded in PROOF_SCOPES:
+        return decoded
     return None
 
 
@@ -904,32 +1024,39 @@ def _token_param_clean(value: Any, depth: int = 0,
     if type(value) is dict:
         extra = _judged_extra_keys(extra_numeric_keys)
         out: Dict[str, Any] = {}
-        for key, item in list(value.items())[:1000]:
+        seen_shadow = set()
+        # Garbage/sensitive prefix must not hide true rows past
+        # the raw cap (token-check-l): bounded wide scan,
+        # collect judged entries to the cap only.
+        for key, item in list(value.items())[:100000]:
+            if len(out) >= 1000:
+                break
             # Canonical keys, first-wins: CGJ/NBSP/"a " shadow
             # spellings of a sensitive or duplicate key rode
-            # verbatim before (token-check-i).
+            # verbatim before (token-check-i); encoded/QP/case
+            # shadow spellings are the same key (token-check-l:
+            # n&#97;me beside name, Name beside name,
+            # tot&#97;l_tokens as a count fact).
             if type(key) is not str or len(key) > 144:
                 continue
-            canonical = _canonical_text(key)
-            if not canonical or len(canonical) > 128 \
-                    or canonical in out or any(
-                        _invisible(ch) for ch in canonical):
-                continue
-            budget[1] -= len(canonical)
-            if budget[1] < 0:
+            canonical = _canonical_metadata_key(key)
+            if canonical is None or len(canonical) > 128 \
+                    or _shadow_key(canonical) in seen_shadow:
                 continue
             lowered = canonical.lower()
             if lowered in _TOKEN_COUNT_KEYS or lowered.endswith("_tokens") \
                     or lowered in extra or canonical in extra:
                 # Numeric fact, or the adapter's encoded fact dict
                 # {"t": "number"|"none"|..., "v": <number>}.
-                if item is None or type(item) in (int, float):
-                    out[canonical] = _token_param_clean(
-                        item, depth + 1, extra_numeric_keys, budget)
-                elif type(item) is dict and all(
-                        type(k) is str and k in ("t", "v")
-                        for k in item) \
-                        and type(item.get("t")) is str:
+                if item is None or type(item) in (int, float) \
+                        or (type(item) is dict and all(
+                            type(k) is str and k in ("t", "v")
+                            for k in item)
+                            and type(item.get("t")) is str):
+                    budget[1] -= len(canonical)
+                    if budget[1] < 0:
+                        continue
+                    seen_shadow.add(_shadow_key(canonical))
                     out[canonical] = _token_param_clean(
                         item, depth + 1, extra_numeric_keys, budget)
                 continue
@@ -944,6 +1071,10 @@ def _token_param_clean(value: Any, depth: int = 0,
                 item, depth + 1, extra_numeric_keys, budget)
             if cleaned_item is None and item is not None:
                 continue
+            budget[1] -= len(canonical)
+            if budget[1] < 0:
+                continue
+            seen_shadow.add(_shadow_key(canonical))
             out[canonical] = cleaned_item
         return out
     return None
@@ -977,11 +1108,24 @@ def judged_search_token_params(
         return {}
     if type(value) is not dict:
         return None
-    codes = value.get("codes")
-    # Exact-str keys only: comparing an evil str subclass key
-    # ran its eq hook (token-check-i).
-    rest = {k: v for k, v in value.items()
-            if type(k) is str and k != "codes"}
+    # Shadow/encoded codes beside exact codes is a second
+    # codes fact; a lone shadow spelling reads the true fact
+    # (token-check-l).  Exact-str keys only: comparing an evil
+    # str subclass key ran its eq hook (token-check-i).
+    from src.common.protocol_value import decoded_identity_text
+    codes = None
+    codes_seen = False
+    rest = {}
+    for k, v in value.items():
+        if type(k) is not str:
+            continue
+        if _shadow_key(decoded_identity_text(k)).strip() == "codes":
+            if codes_seen:
+                return None
+            codes_seen = True
+            codes = v
+        else:
+            rest[k] = v
     cleaned = _token_param_clean(rest)
     if not isinstance(cleaned, dict):
         return None
@@ -1203,20 +1347,29 @@ def judged_jwt_payload(token: Any,
         "metadata", "device_id", "session_id", "ip_address",
         "user_agent"})
     seen = set()
+    from src.common.protocol_value import decoded_identity_text
     for key, item in payload.items():
         canonical = _canonical_text(key)
         # Shadow judgement spelling: fullwidth/homoglyph reserved
         # keys ("ｓｕｂ"/"ѕub") and shadow duplicate extra keys
         # ("kind"+"kіnd") rode beside the judged claims for
         # another consumer to read differently (jwt-check-e).
-        folded = _shadow_key(canonical)
+        # Encoded spellings decode to the same key too
+        # (token-check-l: s&#117;b beside sub).
+        folded = _shadow_key(decoded_identity_text(canonical)).strip()
         # Invisible/secret extra keys and secret-shaped top-level
-        # values never ride a judged payload (token-check-i).
+        # values never ride a judged payload (token-check-i);
+        # filler text and an entity/injection sub are shadow
+        # identities beside the judged claims (token-check-l).
         if not canonical or folded in seen \
                 or any(_invisible(ch) for ch in key) \
                 or _secret_shaped(key) \
                 or (type(item) is str and _secret_shaped(item)
                     and not _sensitive_metadata_key(canonical)) \
+                or (type(item) is str
+                    and any(_invisible(ch) for ch in item)) \
+                or (key in ("sub", "jti") and type(item) is str
+                    and _single_line(item, MAX_SUBJECT_CHARS) is None) \
                 or (folded in reserved and key not in reserved):
             return None
         seen.add(folded)
@@ -1252,9 +1405,17 @@ def store_path_or_raise(value: Any) -> str:
         if index == 0 and len(segment) == 2 \
                 and segment[1] == ":" and segment[0].isalpha():
             continue  # Windows drive
+        # Entity/QP/variant-traversal segments address a
+        # different file than spelled (token-check-l:
+        # alice&ampbob.db / 。。/evil / ..⁄evil / QP secret).
+        from src.common.principal_names import identity_shape_refused
         if segment != unicodedata.normalize("NFC", segment) \
                 or any(unicodedata.category(ch) == "Zs"
                        and ch != " " for ch in segment) \
+                or identity_shape_refused(segment) \
+                or _qp_identity(segment) or _secret_shaped(segment) \
+                or any(ch in segment for ch in
+                       "。｡‐‑‒–—―·・．∶꞉⁄∕⧸⧵╱∖˸ˍ᛫܁‧") \
                 or component_or_none(segment) is None:
             raise ValueError("revocation store path is malformed")
     return value
