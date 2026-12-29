@@ -56,7 +56,26 @@ def _secret_shaped(text: str) -> bool:
     # messages and evidence past the local separator table;
     # split/encoded judgement delegates to the distill sole
     # authority, the local compact/token copy is deleted.
-    return secret_shaped_text(text) or secret_shaped(text)
+    # drill-check-f: variant-separator synonym secret text
+    # (``magic•link <value>``) rode drill message/evidence
+    # while chaos faces refused it; joined-secret judgement
+    # delegates simulation, no second copy.
+    from src.common.simulation_value import _contains_secret_joined
+    return secret_shaped_text(text) or secret_shaped(text) \
+        or _contains_secret_joined(text)
+
+
+def _sensitive_extra_key(key: str) -> bool:
+    """Sensitive extra key itself, synonym/leet spellings too.
+
+    drill-check-f: ``session_token`` / ``p@ssword`` /
+    ``passw0rd`` / ``s3cret`` rode a passing drill record and
+    evidence beside the event synonym table; plaintext-field
+    judgement delegates privacy, no second copy.
+    """
+    from src.common.event_value import _sensitive_key
+    from src.common.privacy_value import _is_plaintext_field
+    return _sensitive_key(key) or _is_plaintext_field(key)
 
 
 def _decoded(text: str) -> str:
@@ -148,10 +167,10 @@ def _secret_extra(value: Any, depth: int = 0,
         return any(_secret_extra(item, depth + 1, budget)
                    for item in value[:1000])
     if type(value) is dict:
-        from src.common.event_value import _sensitive_key
         for key, item in list(value.items())[:1000]:
             if type(key) is str and (
-                    _secret_shaped(key) or _sensitive_key(key)):
+                    _secret_shaped(key)
+                    or _sensitive_extra_key(key)):
                 return True
             if _secret_extra(item, depth + 1, budget):
                 return True
@@ -437,10 +456,9 @@ def clean_drill_record(outcome: Any, *, at: str) -> dict:
     # (``api_key`` / ``connection_string`` / ``jwt`` with a plain
     # value) rode a passing record; only secret-shaped values
     # were judged.  Sensitive-key judgement delegates event.
-    from src.common.event_value import _sensitive_key
     secret_extra = any(
         type(key) is str and key not in known and (
-            _secret_shaped(key) or _sensitive_key(key)
+            _secret_shaped(key) or _sensitive_extra_key(key)
             or _secret_extra(value))
         for key, value in row.items())
     disk_ok = True
@@ -510,14 +528,13 @@ def _evidence_plain(value: Any, depth: int = 0,
         if len(value) > 100:
             return False
         seen = set()
-        from src.common.event_value import _sensitive_key
         for key, item in value.items():
             label = _label(key)
             # drill-check-e: case-shadow duplicate keys and
             # sensitive synonym keys (``connection_string``)
             # rode passing evidence as plain extras.
             if label is None or label.casefold() in seen \
-                    or _sensitive_key(label):
+                    or _sensitive_extra_key(label):
                 return False
             seen.add(label.casefold())
             if not _evidence_plain(item, depth + 1, budget):
@@ -544,34 +561,44 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
         # check; identity shape/edge delegates principal_names.
         from src.common.principal_names import (
             identity_edge_refused, identity_shape_refused)
+        # drill-check-f: a leet duplicate check name
+        # (``4uthor`` beside ``author``) was two passing
+        # checks; shadow-word judgement delegates retention.
+        from src.common.retention_value import shadow_word
         if label is None or label.casefold() in seen \
+                or shadow_word(label) in seen \
                 or identity_shape_refused(label) \
                 or identity_edge_refused(label) \
                 or any(ch in label for ch in ";|<>?#,"):
             return False
         seen.add(label.casefold())
+        seen.add(shadow_word(label))
         if type(check) is not dict or check.get("ok") is not True:
             return False
         # restore-check-f: a shadow ``ok``/extra key beside the
         # judged one is a second spelling of the same field.
         check_keys = set()
-        from src.common.event_value import _sensitive_key
         for key in check:
             key_label = _label(key)
             # drill-check-e: ``Ok`` beside ``ok`` was a second
             # verdict spelling; sensitive synonym extra keys
             # rode the check as plain data.
+            # drill-check-f: leet shadow ``0k`` beside ``ok``
+            # was a second verdict spelling.
             if key_label is None \
                     or key_label.casefold() in check_keys \
-                    or key != "ok" and _sensitive_key(key_label):
+                    or shadow_word(key_label) in check_keys \
+                    or key != "ok" and (
+                        shadow_word(key_label) == "ok"
+                        or _sensitive_extra_key(key_label)):
                 return False
             check_keys.add(key_label.casefold())
+            check_keys.add(shadow_word(key_label))
         if not _evidence_plain(
                 {k: v for k, v in check.items() if k != "ok"}):
             return False
     top_keys = set()
     stamps = {}
-    from src.common.event_value import _sensitive_key
     for key, value in payload.items():
         key_label = _label(key)
         if key_label is None or key_label.casefold() in top_keys:
@@ -581,15 +608,19 @@ def judged_drill_evidence_ok(payload: Any) -> bool:
         # hid a fake stamp from the stamp judgement.
         # drill-check-e: case shadow (``Ok`` / ``STATUS``) and
         # sensitive synonym extra keys rode the same way.
-        if key_label.casefold() in (
+        # drill-check-f: leet shadow known keys (``0k`` /
+        # ``st4tus`` / ``ch3cks``) beside the verdict read
+        # passed; shadow-word delegates retention.
+        from src.common.retention_value import shadow_word
+        if shadow_word(key_label) in (
                 "checks", "at", "checked_at", "finished_at",
                 "started_at", "ok", "status", "verdict",
-                "result") and key != key_label.casefold():
+                "result") and key != shadow_word(key_label):
             return False
         if key not in ("checks", "at", "checked_at",
                        "finished_at", "started_at", "ok",
                        "status", "verdict", "result") \
-                and _sensitive_key(key_label):
+                and _sensitive_extra_key(key_label):
             return False
         if key == "checks":
             continue

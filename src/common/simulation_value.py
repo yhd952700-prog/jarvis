@@ -748,6 +748,11 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
         # the payload secret-key table; synonym judgement
         # delegates event.
         from .event_value import _sensitive_key
+        # drill-check-f: leet sensitive keys (``p@ssword`` /
+        # ``passw0rd`` / ``s3cret``) rode chaos evidence beside
+        # the event synonym table; plaintext-field judgement
+        # delegates privacy, no second copy.
+        from .privacy_value import _is_plaintext_field
         # chaos-check-e: homoglyph (Cyrillic аuthor) and
         # synonym-namespace (subject:/login:) evidence keys
         # posed beside the bare key; homoglyph delegates path,
@@ -772,7 +777,8 @@ def _chaos_evidence(value: Any) -> Optional[dict]:
                 or secret_key(clean_key) or secret_key(
                     _compact_text(clean_key).replace(
                         "_", "").replace("-", "").replace(".", "")) \
-                or _sensitive_key(clean_key):
+                or _sensitive_key(clean_key) \
+                or _is_plaintext_field(clean_key):
             return None
         if type(item) is bool or item is None:
             out[clean_key] = item
