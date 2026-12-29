@@ -35,9 +35,37 @@ def _fold(value: Any) -> str:
     return " ".join(text.split())
 
 
+def _identity_canon(value: Any) -> str:
+    """Shadow identity canon (router-check-h): wrapped/leet/
+    separator spellings are one identity, never two (Vision/
+    v1sion/\u3010vision\u3011, Qwen/qw3n, X-Route/X-R0ute).  Leet
+    ambiguity (1=l/i) folds both ways like _word_or_none."""
+    text = _squash_shadow(value) if "_squash_shadow" in globals() \
+        else ""
+    if not text and type(value) is str:
+        text = "".join(ch for ch in _fold(value).lower()
+                       if ch.isalnum() or ord(ch) > 127)
+    text = "".join(ch for ch in text
+                   if not unicodedata.category(ch).startswith(
+                       ("P", "S")))
+    return "".join(
+        "i" if ch in "1li" else
+        "e" if ch in "3e" else
+        "a" if ch in "4a" else
+        "o" if ch in "0o" else
+        "s" if ch in "5s" else
+        "t" if ch in "7t" else ch
+        for ch in text)
+
+
 def task_key_or_empty(value: Any) -> str:
-    """任务类型读面归一：strip/lower/连字符转下划线，垃圾读空。"""
-    return _fold(value).lower().replace("-", "_")
+    """任务类型读面归一：strip/lower/连字符转下划线，垃圾读空。
+
+    Wrapped stock spellings (\u3010chat\u3011/chat\u3002) read the true
+    task, never a second routing identity; trailing digits
+    (data3) are part of the name and stay."""
+    return _fold(value).lower().replace("-", "_").strip(
+        "[]()\u00ab\u00bb\u2022\u3002 \u3010\u3011\u300a\u300b")
 
 
 def task_key(value: Any) -> str:
@@ -83,9 +111,10 @@ def capability_names(value: Any,
     seen = set()
     for item in value:
         cleaned = _rv.name(item, field)
-        # Case-shadow duplicates (route-check): Vision/VISION is
+        # Case/wrapped/leet-shadow duplicates (route-check,
+        # router-check-h): Vision/VISION/v1sion/\u3010vision\u3011 is
         # one capability, never two routing identities.
-        key = cleaned.casefold()
+        key = _identity_canon(cleaned)
         if key not in seen:
             seen.add(key)
             out.append(cleaned)
@@ -194,9 +223,15 @@ def attachment_refs(value: Any) -> tuple:
     if type(value) not in (list, tuple) or len(value) > MAX_ATTACHMENTS:
         raise ValueError("attachment_refs must be a bounded list of refs")
     out = []
+    seen = set()
     for item in value:
         cleaned = route_id(item, "attachment_ref")
-        if cleaned not in out:
+        # Wrapped spellings (\u3010a.txt\u3011/a.txt\u2022) are the same
+        # attachment, never a second ref (router-check-h).
+        key = cleaned.strip(
+            "[]()\u00ab\u00bb\u2022\u3002 \u3010\u3011\u300a\u300b")
+        if key not in seen:
+            seen.add(key)
             out.append(cleaned)
     return tuple(out)
 
@@ -459,11 +494,9 @@ def headers(value: Any, field: str = "headers") -> dict:
         # [X-Route], route/router-check-g) are the same header
         # under proxy normalisation, not a second: one shadow-
         # squashed identity, first wins on equal values.
-        folded = "".join(ch for ch in _squash_shadow(cleaned_key)
-                         if ch.isalnum())
+        folded = _identity_canon(cleaned_key)
         for existing in out:
-            if "".join(ch for ch in _squash_shadow(existing)
-                       if ch.isalnum()) == folded:
+            if _identity_canon(existing) == folded:
                 if out[existing] != cleaned:
                     raise ValueError(
                         f"{field} shadow duplicate key")
@@ -479,7 +512,7 @@ def scope_or_none(value: Any) -> Optional[str]:
     Wrapped/lower stock spellings ([L3]/l3/L3。) read the
     true scope (router-check-g); L9/garbage still read None.
     """
-    raw = _fold(value).strip("[]()«»•。 ")
+    raw = _fold(value).strip("[]()«»•。 【】《》")
     # Lowercase l0 is not L0 (routing-check-b/enum-check);
     # fullwidth Ｌ0 folds true, wrapped [L3] reads true.
     if raw[:1] == "l":
@@ -498,9 +531,16 @@ def device_record(value: Any) -> Optional[dict]:
     last_seen = label_or_none(value.get("last_seen"), MAX_ROUTE_ID)
     if device_id is None or last_seen is None:
         return None
+    # router-check-h: a shadow-spelled active=false
+    # ([active]/act1ve) silences the same device, never
+    # revives ringing under the exact-key True.
+    shadow_off = any(
+        type(k) is str and _identity_canon(k) == _identity_canon(
+            "active") and v is not True
+        for k, v in dict.items(value))
     return {
         "device_id": device_id,
-        "active": value.get("active") is True,
+        "active": value.get("active") is True and not shadow_off,
         "last_seen": last_seen,
         "last_active_at": label_or_none(
             value.get("last_active_at"), MAX_ROUTE_ID) or "",
@@ -618,6 +658,16 @@ SENSITIVE_MARKS = frozenset({
     "员工名单", "工资单",
     "sci", "ts_sci", "codeword_protected", "protectively_marked",
     "hipaa", "gdpr_data", "ccpa_data",
+    # router-check-h: ePHI/SPII/OUO/LES/SSI/UCNI acronyms,
+    # foreign official-use phrases, CJK/JP/KR secret and
+    # authorised-personnel / no-photo/no-record marks are the
+    # same stay-local declaration.
+    "ephi", "spii", "ouo", "les", "ssi", "ucni",
+    "nur_fuer_den_dienstgebrauch", "uso_oficial",
+    "商密", "マル秘", "厳秘", "극비", "비밀",
+    "仅限授权人员", "授权人员专用", "指定人员可见",
+    "不得拍照", "严禁拍照", "禁止录音",
+    "不得截屏", "禁止截屏",
 })
 _SENSITIVITY_KEYS = (
     "sensitivity", "sensitive", "is_sensitive", "data_sensitivity",
@@ -764,6 +814,8 @@ _PERMISSION_DENIED = frozenset({
     "unauthorized", "unauthorised", "unapproved",
     "impermissible", "ineligible", "notapproved",
     "notauthorised", "noteligible", "notgranted",
+    # router-check-h: colloquial/verb denial spellings
+    "nope", "forbid", "prohibit", "disallow",
 })
 
 
@@ -805,7 +857,8 @@ def _permission_denied(value: Any) -> bool:
         "disallowed", "banned", "refused", "rejected",
         "declined", "vetoed", "revoked", "suspended",
         "withdrawn", "unauthorized", "unauthorised",
-        "unapproved", "impermissible", "ineligible"}) or \
+        "unapproved", "impermissible", "ineligible",
+        "nope", "forbid", "prohibit", "disallow"}) or \
         tokens[:2] in (["not", "allowed"], ["not", "permitted"],
                        ["not", "authorized"], ["not", "authorised"],
                        ["not", "approved"], ["not", "eligible"],
@@ -819,7 +872,20 @@ def _truthy_declaration(value: Any) -> bool:
         return value >= 1
     if type(value) is float:
         return value == value and value >= 1
-    return _squash_shadow(value) in ("true", "yes", "on", "1")
+    if _squash_shadow(value) in (
+            "true", "yes", "on", "1",
+            # router-check-h: yep/enabled/active affirm the
+            # same declaration (local_only=enabled).
+            "yep", "yeah", "affirmative", "enabled", "active"):
+        return True
+    # Numeric-string level ("2") affirms like the number,
+    # same as the sensitivity scan.
+    if type(value) is str and len(value.strip()) <= 32:
+        try:
+            return float(value.strip()) >= 1
+        except ValueError:
+            return False
+    return False
 
 
 def _bool_key_sensitive(key: Any, value: Any) -> bool:
@@ -913,8 +979,15 @@ def _permission_key(key: Any) -> bool:
         if len(tokens) == 1 or token_set0 & {
                 "can", "may", "allowed", "able", "permitted",
                 "permission", "allow", "eligible", "use",
-                "model", "ai", "ok", "access", "processing"}:
+                "model", "ai", "ok", "access", "processing",
+                # router-check-h: data_training=false denies
+                # training on the data itself.
+                "data"}:
             return True
+    # router-check-h: cross_border=false denies cross-border
+    # movement; cross_border_count=0 never matches.
+    if tokens == ["cross", "border"]:
+        return True
     # router-check-f: can_share/may_share=false stays local; a
     # bare count key (share_count=0) is not a permission denial.
     if set(tokens) & {"share", "shared", "send", "forward"} and (
@@ -1304,6 +1377,36 @@ def _compound_mark_sensitive(value: Any) -> bool:
     if "earnings" in token_set and "before" in token_set and \
             "release" in token_set:
         return True
+    # router-check-h residual compounds: no-third-party /
+    # vendor-forbidden, no-cross-border, air-gapped-only,
+    # data-localization, dual-use/minimum-necessary data,
+    # government/federal/agency/law-enforcement use-only.
+    # Bare third_party/vendor_id/cross_border/government_news/
+    # software_localization never match.
+    if ({"third", "party"} <= token_set
+            or "vendor" in token_set) and token_set & {
+            "no", "never", "not", "forbidden", "prohibited",
+            "denied", "blocked", "banned"}:
+        return True
+    if {"cross", "border"} <= token_set and token_set & {
+            "no", "never", "not", "forbidden", "prohibited",
+            "denied", "blocked"}:
+        return True
+    if {"air", "gapped"} <= token_set:
+        return True
+    if "localization" in token_set and "data" in token_set:
+        return True
+    if ({"dual", "use"} <= token_set
+            or {"minimum", "necessary"} <= token_set) \
+            and token_set & {"data", "information", "record",
+                             "records"}:
+        return True
+    if {"official", "use"} <= token_set:
+        return True
+    if {"use", "only"} <= token_set and token_set & {
+            "government", "federal", "agency", "official",
+            "law", "enforcement"}:
+        return True
     return False
 
 
@@ -1447,13 +1550,26 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
             # (data_residency=eu_only, location=in_country_only)
             # confine routing to that jurisdiction, never a
             # non-sensitive region label (eu-west never matches).
-            if set(_shadow_tokens(k)) & {
+            # router-check-h: opt_out/do_not_sell=true is the
+            # same denial as opt_in=false / consent=false.
+            key_tokens = _shadow_tokens(k)
+            if key_tokens in (["opt", "out"], ["opted", "out"],
+                              ["do", "not", "sell"]) \
+                    and _truthy_declaration(v):
+                return True
+            if set(key_tokens) & {
                     "residency", "location", "jurisdiction",
-                    "sovereignty", "localization", "region"}:
-                value_tokens = _shadow_tokens(v)
-                if len(value_tokens) >= 2 \
-                        and value_tokens[-1] == "only":
-                    return True
+                    "sovereignty", "localization", "region",
+                    # router-check-h: allowed_regions=[eu_only]
+                    # confines routing like data_residency.
+                    "regions", "countries", "boundary"}:
+                candidates = v if type(v) in (list, tuple) \
+                    else [v]
+                for candidate in candidates:
+                    value_tokens = _shadow_tokens(candidate)
+                    if len(value_tokens) >= 2 \
+                            and value_tokens[-1] == "only":
+                        return True
             # sensitivity-check-d: dissemination/distribution/
             # circulation = limited/controlled/restricted is a
             # limited-dissemination declaration; bare "limited"
@@ -1503,9 +1619,10 @@ def model_names(value: Any, *, strict: bool = False) -> tuple:
             if strict:
                 raise ValueError("models entries must be bounded labels")
             continue
-        # Case-shadow duplicates (route-check): Qwen/QWEN is one
+        # Case/wrapped/leet-shadow duplicates (route-check,
+        # router-check-h): Qwen/QWEN/qw3n/\u3010qwen\u3011 is one
         # local model, never two availability identities.
-        key = cleaned.casefold()
+        key = _identity_canon(cleaned)
         if key not in seen:
             seen.add(key)
             out.append(cleaned)
@@ -1540,7 +1657,17 @@ def audit_event(value: Any) -> dict:
                         # author/country_code never match.
                         "pincode", "passcode", "otp",
                         "verificationcode", "recoverycode",
-                        "backupcode", "authcode", "logincode")):
+                        "backupcode", "authcode", "logincode",
+                        # router-check-h: PII identifier keys
+                        # drop like secret keys; author/
+                        # country_code never match (ein exact
+                        # only, checked below).
+                        "cvc", "cardnumber", "iban", "ssn",
+                        "socialsecurity", "driverslicense",
+                        "drivinglicence", "routingnumber",
+                        "taxid", "dateofbirth",
+                        "mothermaiden", "securityanswer")) \
+                or low == "ein":
             continue
         # Shadow-duplicate keys (route-check): Route/route and
         # x-route/x_route are one audit identity, first wins.
