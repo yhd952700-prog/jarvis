@@ -84,7 +84,7 @@ def test_vendor_and_block_material():
 
 
 def test_benign_preserved_and_version():
-    assert REDACTION_VERSION == "30"
+    assert REDACTION_VERSION == "31"
     for text in (
         "the p-a-s-s-w-o-r-d spelling game is fun",
         "password is incorrect, try again",

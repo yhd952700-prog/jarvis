@@ -408,7 +408,7 @@ RULES: tuple[Rule, ...] = (
                     r"\s(?:-p|--password)[=\s]+([^\s,;\"']{4,})"),
          value_group=1),
     Rule("凭据字段明文",
-         re.compile(r"(?i)\bhtpasswd\s+-b\w*\s+\S+\s+\S+\s+"
+         re.compile(r"(?i)\bhtpasswd\s+-b(?![a-z]*n)\w*\s+\S+\s+\S+\s+"
                     r"([^\s,;\"']{4,})"), value_group=1),
     Rule("凭据字段明文",
          re.compile(r"(?i)\bgpg\b[^\r\n]*?\s--passphrase(?:-fd)?"
@@ -421,6 +421,22 @@ RULES: tuple[Rule, ...] = (
                     r"([^\s,;\"']{4,})"), value_group=1),
     Rule("凭据字段明文",
          re.compile(r"(?i)\bopenssl\b[^\r\n]*?\s-pass\s+pass:"
+                    r"([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\baws\s+configure\s+set\b[^\r\n]*?"
+                    r"\b(?:aws_secret_access_key|aws_session_token)\s+"
+                    r"([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\baz\s+login\b[^\r\n]*?\s(?:-p|--password)"
+                    r"[=\s]+([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bhtpasswd\s+-(?=[a-z]*n)(?=[a-z]*b)[a-z]+"
+                    r"\s+\S+\s+([^\s,;\"']{4,})"), value_group=1),
+    Rule("凭据字段明文",
+         re.compile(r"(?i)\bopenssl\s+passwd\s+(?:-salt\s+\S+\s+"
+                    r"|-in\s+\S+\s+|-{1,2}[a-z0-9]+\s+"
+                    r"|\*\*\*REDACTED\*\*\*\s+)*"
+                    r"(?![-\s])(?=[^\s]*\d|[^\s]{12,})"
                     r"([^\s,;\"']{4,})"), value_group=1),
     Rule("凭据字段明文",
          re.compile(r"(?i)\bConvertTo-SecureString\b[^\r\n]*?"
@@ -590,6 +606,67 @@ _SPACED_CN_LABEL = re.compile(
     + r")(?=\s*(?:[=:：＝]|是))")
 
 
+#: 变体/leet/包裹凭据标签（magic•link/magic密link/p@ssword/[password]/
+#: password•）：分隔符、非 ASCII 插入、leet 字母、包裹与尾变体点
+#: 此前整段漏遮且自检假干净。只在已知凭据词+赋值符时折回规范形，
+#: token_count/password manager 等散文不动。
+_CRED_LABEL_CANON = {
+    "password": "password", "passwd": "passwd",
+    "passphrase": "pass_phrase", "passcode": "passcode",
+    "token": "token", "secret": "secret", "apikey": "api_key",
+    "accesstoken": "access_token", "refreshtoken": "refresh_token",
+    "sessiontoken": "session_token", "authtoken": "auth_token",
+    "idtoken": "id_token", "clientsecret": "client_secret",
+    "privatekey": "private_key", "verificationcode": "verification_code",
+    "securitycode": "security_code", "invitecode": "invite_code",
+    "invitelink": "invite_link", "magiclink": "magic_link",
+    "magiccode": "magic_code", "resetcode": "reset_code",
+    "resetlink": "reset_link", "confirmcode": "confirm_code",
+    "confirmationcode": "confirmation_code",
+    "activationcode": "activation_code", "onetimecode": "one_time_code",
+    "onetimepassword": "one_time_password", "backupcode": "backup_code",
+    "backupcodes": "backup_codes", "recoverycode": "recovery_code",
+    "recoverycodes": "recovery_codes", "encryptionkey": "encryption_key",
+    "signingsecret": "signing_secret", "signingkey": "signing_key",
+    "webhooksecret": "webhook_secret", "csrftoken": "csrf_token",
+    "xsrftoken": "xsrf_token", "sessionid": "session_id",
+    "credential": "credential", "credentials": "credentials",
+    "authorization": "authorization", "cookie": "cookie",
+    "otp": "otp", "totp": "totp", "pin": "pin",
+    "seedphrase": "seed_phrase", "mnemonic": "mnemonic",
+    "accesskey": "access_key", "secretkey": "secret_key",
+    "sharedsecret": "shared_secret", "appsecret": "app_secret",
+    "apisecret": "api_secret", "consumersecret": "consumer_secret",
+    "masterkey": "master_key", "rootpassword": "root_password",
+    "adminpassword": "admin_password", "dbpassword": "db_password",
+    "databaseurl": "database_url", "connectionstring": "connection_string",
+    "authcode": "auth_code", "unlockcode": "unlock_code",
+    "verifycode": "verify_code", "verificationlink": "verification_link",
+}
+_CRED_LABEL_VARIANT = re.compile(
+    r"(?<![A-Za-z0-9])[\[\(\u00ab\u3010]?("
+    r"[A-Za-z0-9@$]{1,32}"
+    r"(?:(?:[_\-/\u2022\u00b7\u2044\u29f5\u2982\u2e31\u0589\u0964"
+    r"\u2237\u02f8.]|[^\x00-\x7f\s=:：＝]{1,3})[A-Za-z0-9@$]{1,32}){0,3}"
+    r")[\]\)\u00bb\u3011\u2022\u00b7\u3002]?"
+    r"(?=\s*[\"']?\s*(?:=>|::|[=:：＝]))")
+_LEET = {"@": "a", "4": "a", "0": "o", "3": "e", "1": "i",
+         "5": "s", "7": "t", "$": "s", "8": "b"}
+
+
+def _fold_cred_label_variants(text: str) -> str:
+    if "=" not in text and ":" not in text and "：" not in text:
+        return text
+
+    def repl(m):
+        squashed = "".join(
+            _LEET.get(c, c) for c in m.group(1).lower()
+            if c.isascii() and (c.isalnum() or c in _LEET))
+        return _CRED_LABEL_CANON.get(squashed, m.group(0))
+
+    return _CRED_LABEL_VARIANT.sub(repl, text)
+
+
 def _evasion_view(body: str) -> str:
     """规避视图（独立实现，不复用 redaction）：NFKC 折全角、剥零宽/
     组合标记/bidi 插入、同形字折叠、编码标签解码、空格拆分标签折回。
@@ -635,6 +712,7 @@ def _evasion_view(body: str) -> str:
             lambda m: re.sub(r"[\s.\-_/]", "", m.group(0)).lower(), body)
         body = _SPACED_CN_LABEL.sub(
             lambda m: re.sub(r"\s", "", m.group(0)), body)
+    body = _fold_cred_label_variants(body)
     return body
 
 

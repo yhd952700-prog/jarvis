@@ -137,7 +137,12 @@ from typing import Any, Dict, List, Tuple
 #: 忠诚征兵收养信托驾照车辆登记车牌社保健康卡学贷房贷支票储蓄
 #: 经纪退休账号、性取向性别认同孕期心理 HIV 基因生物识别 DNA
 #: 安全审查信用分此前漏遮且自检假干净；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "30"
+#: v31（2026-12-28 redaction-check-j）：变体/leet/包裹凭据标签
+#: （magic•link/magic密link/p@ssword/[password]/password•）与
+#: aws configure set 空格值、az login -p、htpasswd -nb、
+#: openssl passwd 位置口令此前三面漏遮且自检假干净；
+#: 升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "31"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -301,6 +306,67 @@ def _collapse_spaced_labels(text: str) -> str:
         lambda m: re.sub(r"\s", "", m.group(0)), text)
 
 
+#: 变体/leet/包裹凭据标签（magic•link/magic密link/p@ssword/[password]/
+#: password•）：分隔符、非 ASCII 插入、leet 字母、包裹与尾变体点
+#: 此前整段漏遮且自检假干净。只在已知凭据词+赋值符时折回规范形，
+#: token_count/password manager 等散文不动。
+_CRED_LABEL_CANON = {
+    "password": "password", "passwd": "passwd",
+    "passphrase": "pass_phrase", "passcode": "passcode",
+    "token": "token", "secret": "secret", "apikey": "api_key",
+    "accesstoken": "access_token", "refreshtoken": "refresh_token",
+    "sessiontoken": "session_token", "authtoken": "auth_token",
+    "idtoken": "id_token", "clientsecret": "client_secret",
+    "privatekey": "private_key", "verificationcode": "verification_code",
+    "securitycode": "security_code", "invitecode": "invite_code",
+    "invitelink": "invite_link", "magiclink": "magic_link",
+    "magiccode": "magic_code", "resetcode": "reset_code",
+    "resetlink": "reset_link", "confirmcode": "confirm_code",
+    "confirmationcode": "confirmation_code",
+    "activationcode": "activation_code", "onetimecode": "one_time_code",
+    "onetimepassword": "one_time_password", "backupcode": "backup_code",
+    "backupcodes": "backup_codes", "recoverycode": "recovery_code",
+    "recoverycodes": "recovery_codes", "encryptionkey": "encryption_key",
+    "signingsecret": "signing_secret", "signingkey": "signing_key",
+    "webhooksecret": "webhook_secret", "csrftoken": "csrf_token",
+    "xsrftoken": "xsrf_token", "sessionid": "session_id",
+    "credential": "credential", "credentials": "credentials",
+    "authorization": "authorization", "cookie": "cookie",
+    "otp": "otp", "totp": "totp", "pin": "pin",
+    "seedphrase": "seed_phrase", "mnemonic": "mnemonic",
+    "accesskey": "access_key", "secretkey": "secret_key",
+    "sharedsecret": "shared_secret", "appsecret": "app_secret",
+    "apisecret": "api_secret", "consumersecret": "consumer_secret",
+    "masterkey": "master_key", "rootpassword": "root_password",
+    "adminpassword": "admin_password", "dbpassword": "db_password",
+    "databaseurl": "database_url", "connectionstring": "connection_string",
+    "authcode": "auth_code", "unlockcode": "unlock_code",
+    "verifycode": "verify_code", "verificationlink": "verification_link",
+}
+_CRED_LABEL_VARIANT = re.compile(
+    r"(?<![A-Za-z0-9])[\[\(\u00ab\u3010]?("
+    r"[A-Za-z0-9@$]{1,32}"
+    r"(?:(?:[_\-/\u2022\u00b7\u2044\u29f5\u2982\u2e31\u0589\u0964"
+    r"\u2237\u02f8.]|[^\x00-\x7f\s=:：＝]{1,3})[A-Za-z0-9@$]{1,32}){0,3}"
+    r")[\]\)\u00bb\u3011\u2022\u00b7\u3002]?"
+    r"(?=\s*[\"']?\s*(?:=>|::|[=:：＝]))")
+_LEET = {"@": "a", "4": "a", "0": "o", "3": "e", "1": "i",
+         "5": "s", "7": "t", "$": "s", "8": "b"}
+
+
+def _fold_cred_label_variants(text: str) -> str:
+    if "=" not in text and ":" not in text and "：" not in text:
+        return text
+
+    def repl(m):
+        squashed = "".join(
+            _LEET.get(c, c) for c in m.group(1).lower()
+            if c.isascii() and (c.isalnum() or c in _LEET))
+        return _CRED_LABEL_CANON.get(squashed, m.group(0))
+
+    return _CRED_LABEL_VARIANT.sub(repl, text)
+
+
 def _normalize_evasion(text: str) -> str:
     if any(c in text for c in _ZERO_WIDTH):
         text = "".join(c for c in text if c not in _ZERO_WIDTH)
@@ -308,6 +374,7 @@ def _normalize_evasion(text: str) -> str:
     text = _fold_confusables(text)
     text = _decode_encoded_label(text)
     text = _collapse_spaced_labels(text)
+    text = _fold_cred_label_variants(text)
     text = text.translate(_EVASION_TABLE)
     # 异形十进制数字（阿拉伯-印度/天城文等 Nd 类）折 ASCII，与全角同口径。
     if any(c.isdigit() and not c.isascii() for c in text):
@@ -758,7 +825,7 @@ _COMMAND_CRED = re.compile(
     r"|\b(redis-cli\b[^\r\n]*?\s(?:-a|--pass)[=\s]+)[^\s,;\"']+"
     r"|\b((?:mongosh|mongo)\b[^\r\n]*?\s(?:-p|--password)[=\s]+)"
     r"[^\s,;\"']+"
-    r"|\b(htpasswd\s+-b\w*\s+\S+\s+\S+\s+)[^\s,;\"']+"
+    r"|\b(htpasswd\s+-b(?![a-z]*n)\w*\s+\S+\s+\S+\s+)[^\s,;\"']+"
     r"|\b(gpg\b[^\r\n]*?\s--passphrase(?:-fd)?[=\s]+)[^\s,;\"']+"
     r"|\b(zip\b[^\r\n]*?\s-P\s*)[^\s,;\"']+"
     r"|\b((?:7z|7za|rar)\b[^\r\n]*?\s-p)[^\s,;\"']+"
@@ -779,6 +846,15 @@ _COMMAND_CRED = re.compile(
     r"|\b(openssl\s+enc\b[^\r\n]*?\s-k\s+)[^\s,;\"']+"
     r"|\b(set\s+password\b[^\r\n]*?=\s*password\s*\(\s*')[^']+(')"
     r"|\b(set\s+password\b[^\r\n]*?=\s*')[^']+(')"
+    # aws configure set 空格值、az login -p、htpasswd -nb（无文件段）、
+    # openssl passwd 位置口令此前整段落盘。
+    r"|\b(aws\s+configure\s+set\b[^\r\n]*?\b(?:aws_secret_access_key"
+    r"|aws_session_token)\s+)[^\s,;\"']+"
+    r"|\b(az\s+login\b[^\r\n]*?\s(?:-p|--password)[=\s]+)[^\s,;\"']+"
+    r"|\b(htpasswd\s+-(?=[a-z]*n)(?=[a-z]*b)[a-z]+\s+\S+\s+)[^\s,;\"']+"
+    r"|\b(openssl\s+passwd\s+(?:-salt\s+\S+\s+|-in\s+\S+\s+"
+    r"|-{1,2}[a-z0-9]+\s+|\*\*\*REDACTED\*\*\*\s+)*)"
+    r"(?![-\s])(?=[^\s]*\d|[^\s]{12,})[^\s,;\"']+"
 )
 # 路径令牌 URL（magic-link/reset-password/invite/verify-email/<token>）：
 # 链接本身即凭据，token 段不得原样落盘；普通 slug（team-settings）
@@ -1394,7 +1470,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         + _BENIGN_VALUE + r"\S{4,}"
         r"|\b(?:mongosh|mongo)\b[^\r\n]*?\s(?:-p|--password)[=\s]+"
         + _BENIGN_VALUE + r"\S{4,}"
-        r"|\bhtpasswd\s+-b\w*\s+\S+\s+\S+\s+" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bhtpasswd\s+-b(?![a-z]*n)\w*\s+\S+\s+\S+\s+" + _BENIGN_VALUE + r"\S{4,}"
         r"|\bgpg\b[^\r\n]*?\s--passphrase(?:-fd)?[=\s]+" + _BENIGN_VALUE + r"\S{4,}"
         r"|\bzip\b[^\r\n]*?\s-P\s*" + _BENIGN_VALUE + r"\S{4,}"
         r"|\b(?:7z|7za|rar)\b[^\r\n]*?\s-p" + _BENIGN_VALUE + r"\S{4,}"
@@ -1489,7 +1565,16 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         r"|\bunrar\b[^\r\n]*?\s-p" + _BENIGN_VALUE + r"\S{4,}"
         r"|\bopenssl\s+enc\b[^\r\n]*?\s-k\s+" + _BENIGN_VALUE + r"\S{4,}"
         r"|\bset\s+password\b[^\r\n]*?=\s*(?:password\s*\(\s*)?'"
-        + _BENIGN_VALUE + r"[^']+'")),
+        + _BENIGN_VALUE + r"[^']+'"
+        r"|\baws\s+configure\s+set\b[^\r\n]*?\b(?:aws_secret_access_key"
+        r"|aws_session_token)\s+" + _BENIGN_VALUE + r"\S{4,}"
+        r"|\baz\s+login\b[^\r\n]*?\s(?:-p|--password)[=\s]+"
+        + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bhtpasswd\s+-(?=[a-z]*n)(?=[a-z]*b)[a-z]+\s+\S+\s+"
+        + _BENIGN_VALUE + r"\S{4,}"
+        r"|\bopenssl\s+passwd\s+(?:-salt\s+\S+\s+|-in\s+\S+\s+"
+        r"|-{1,2}[a-z0-9]+\s+|\*\*\*REDACTED\*\*\*\s+)*"
+        r"(?![-\s])(?=[^\s]*\d|[^\s]{12,})" + _BENIGN_VALUE + r"\S{4,}")),
     ("密钥或令牌", re.compile(
         r"(?im)WIFI:[^\r\n]*?;P:" + _BENIGN_VALUE + r"[^;\r\n]+"
         r"|^(?:\*|localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|"
