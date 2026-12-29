@@ -124,7 +124,7 @@ from typing import Any, Dict, List, Tuple
 #: sort/visa/green card/student/employee/medical/policy/claim/
 #: maiden name/place of birth/card expiry，艾特点邮箱、幺洞中文数字
 #: 电话此前漏遮且自检假干净；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "26"
+REDACTION_VERSION = "27"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -1783,6 +1783,55 @@ _LABELLED_PII_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
         r"(?:com|net|org|cn|io|co|edu|gov|info|me|tv|cc|xyz|top|"
         r"site|online)|[\w.+\-]{1,64}@[\w\-]{1,63}。"
         r"[A-Za-z]{2,63})(?![A-Za-z0-9])"), EMAIL_PLACEHOLDER),
+    # pii-check-h 残留：标注证件/户号/取件码/健康/贷款/英文编号值
+    # （须冒号/是分隔，规则说明类散文无冒号值不判）。
+    (re.compile(
+        r"(护士执业证|药师资格证|会计证|建造师|特种作业操作证"
+        r"|预防接种证|健康证|食品经营许可证|卫生许可证|专利"
+        r"|商标注册|机动车登记证书|完税证明|采矿许可证"
+        r"|安全生产许可证|宽带|电费|燃气|水费|供暖|门禁卡|饭卡"
+        r"|校园卡|借书证|低保户)"
+        r"(?:号码|号|编号|账号|账户|卡号|户号|注册号)?\s*(?:[:：]|是)\s*"
+        r"(?=[A-Za-z0-9\-]*\d)([A-Za-z0-9][A-Za-z0-9\-]{3,23})"
+        r"(?![A-Za-z0-9\-])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(快递柜取件码|取件码|车位)(?:号码|号|编号)?\s*(?:[:：]|是)\s*"
+        r"(?=[A-Za-z0-9\-]*\d)([A-Za-z0-9][A-Za-z0-9\-]{2,15})"
+        r"(?![A-Za-z0-9\-])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(视力|血压|血糖|基因检测结果|心理咨询记录|伤残等级"
+        r"|残疾等级)\s*[:：]\s*"
+        r"([一-龥A-Za-z0-9][一-龥A-Za-z0-9./]{0,19})"
+        r"(?=$|[\s，。；;、,）)])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(房贷余额|车贷余额|信用卡额度|信用卡欠款|贷款余额"
+        r"|贷款金额|公积金余额|医保余额|养老金账户余额|退税金额"
+        r"|个税金额)\s*[:：]\s*"
+        r"(\d[\d,]*(?:\.\d+)?\s*(?:元|万元|万)?)(?![0-9])"),
+     LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(voter\s*id|aadhaar(?:\s*number)?|pan\s*card"
+        r"|medicare(?:\s*number)?|medicaid(?:\s*id)?|veteran\s*id"
+        r"|dea\s*number|npi(?:\s*number)?|ein|itin|cvv|security\s*code"
+        r"|bank\s*pin|diagnosis\s*code|prescription\s*number"
+        r"|health\s*insurance\s*id|member\s*id|group\s*number"
+        r"|subscriber\s*id|case\s*number|docket\s*number"
+        r"|inmate\s*number|booking\s*number)\s*[:：]\s*"
+        r"(?=[A-Za-z0-9\-.:/ ]*\d)"
+        r"([A-Za-z0-9](?:[A-Za-z0-9\-.:/]|[ ](?=[A-Za-z0-9])){2,23})"
+        r"(?![A-Za-z0-9\-.:/])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(emergency\s*contact|beneficiary(?:\s*name)?"
+        r"|account\s*holder)\s*[:：]\s*"
+        r"([A-Z][a-z]+(?:[- ][A-Z][a-z]+){1,2})(?![A-Za-z])"),
+     NAME_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(blood\s*pressure)\s*[:：]\s*(\d{2,3}/\d{2,3})"
+        r"(?![0-9])"), LABELLED_PLACEHOLDER),
+    (re.compile(
+        r"(?i)(arrest\s*record)\s*[:：]\s*"
+        r"([A-Za-z0-9]+(?: [A-Za-z0-9]+){0,3})"
+        r"(?=$|[\s，。；;、,）)])"), LABELLED_PLACEHOLDER),
 )
 # 美式街道地址：门牌+大写街名+后缀（或带城市/州/邮编全链）。
 _US_ADDRESS_RE = re.compile(
@@ -2159,7 +2208,38 @@ def pii_violations(text: str) -> List[str]:
             r"|(?:电子邮箱|邮箱)\s*[:：]\s*(?:[\w.+\-]{1,64}艾特"
             r"[\w\-]{1,63}点(?:com|net|org|cn|io|co|edu|gov|info|me|tv|"
             r"cc|xyz|top|site|online)|[\w.+\-]{1,64}@[\w\-]{1,63}。"
-            r"[A-Za-z]{2,63})",
+            r"[A-Za-z]{2,63})"
+            # pii-check-h 镜像：新标注证件/户号/健康/贷款/英文编号同判。
+            r"|(?:护士执业证|药师资格证|会计证|建造师|特种作业操作证"
+            r"|预防接种证|健康证|食品经营许可证|卫生许可证|专利"
+            r"|商标注册|机动车登记证书|完税证明|采矿许可证"
+            r"|安全生产许可证|宽带|电费|燃气|水费|供暖|门禁卡|饭卡"
+            r"|校园卡|借书证|低保户)"
+            r"(?:号码|号|编号|账号|账户|卡号|户号|注册号)?\s*(?:[:：]|是)\s*"
+            r"(?=[A-Za-z0-9\-]*\d)[A-Za-z0-9][A-Za-z0-9\-]{3,23}"
+            r"|(?:快递柜取件码|取件码|车位)(?:号码|号|编号)?"
+            r"\s*(?:[:：]|是)\s*(?=[A-Za-z0-9\-]*\d)"
+            r"[A-Za-z0-9][A-Za-z0-9\-]{2,15}"
+            r"|(?:视力|血压|血糖|基因检测结果|心理咨询记录|伤残等级"
+            r"|残疾等级)\s*[:：]\s*[一-龥A-Za-z0-9][一-龥A-Za-z0-9./]{0,19}"
+            r"|(?:房贷余额|车贷余额|信用卡额度|信用卡欠款|贷款余额"
+            r"|贷款金额|公积金余额|医保余额|养老金账户余额|退税金额"
+            r"|个税金额)\s*[:：]\s*\d[\d,]*(?:\.\d+)?"
+            r"|(?i:voter\s*id|aadhaar(?:\s*number)?|pan\s*card"
+            r"|medicare(?:\s*number)?|medicaid(?:\s*id)?|veteran\s*id"
+            r"|dea\s*number|npi(?:\s*number)?|ein|itin|cvv"
+            r"|security\s*code|bank\s*pin|diagnosis\s*code"
+            r"|prescription\s*number|health\s*insurance\s*id"
+            r"|member\s*id|group\s*number|subscriber\s*id"
+            r"|case\s*number|docket\s*number|inmate\s*number"
+            r"|booking\s*number)\s*[:：]\s*"
+            r"(?=[A-Za-z0-9\-.:/ ]*\d)[A-Za-z0-9]"
+            r"(?:[A-Za-z0-9\-.:/]|[ ](?=[A-Za-z0-9])){2,23}"
+            r"|(?i:emergency\s*contact|beneficiary(?:\s*name)?"
+            r"|account\s*holder)\s*[:：]\s*[A-Z][a-z]+"
+            r"(?:[- ][A-Z][a-z]+){1,2}"
+            r"|(?i:blood\s*pressure)\s*[:：]\s*\d{2,3}/\d{2,3}"
+            r"|(?i:arrest\s*record)\s*[:：]\s*[A-Za-z0-9]+",
             text):
         found.append("证件")
     if re.search(
@@ -2233,7 +2313,9 @@ _PII_KEY_TOKENS = frozenset({
     "telegram", "instagram", "discord", "skype", "nhs", "swift", "bic",
     "political", "serial", "policy", "douyin", "height", "weight",
     "gender", "age", "school", "securities", "paypal", "maiden",
-    "routing", "tracking", "waybill",
+    "routing", "tracking", "waybill", "voter", "medicare", "medicaid",
+    "aadhaar", "beneficiary", "prescription", "ein", "itin", "inmate",
+    "docket", "subscriber",
 })
 _PII_KEY_CN = ("身份证", "银行卡", "银行账号", "银行帐号", "电话", "手机",
                "护照", "地址", "住址", "姓名", "邮箱", "车牌", "微信",
@@ -2258,7 +2340,13 @@ _PII_KEY_CN = ("身份证", "银行卡", "银行账号", "银行帐号", "电话
                "欠款", "逾期", "失信", "资产", "净资产", "奖金", "吸毒",
                "服刑", "前科", "案底", "生育", "哺乳", "性别", "年龄",
                "就读学校", "班级", "工作单位", "党派", "入党",
-               "婚姻状态", "设备号", "终端号", "会员号")
+               "婚姻状态", "设备号", "终端号", "会员号",
+               "宽带", "取件码", "门禁卡", "监护人", "房贷", "车贷",
+               "信用卡", "贷款余额", "养老金", "退税", "个税",
+               "护士执业证", "健康证", "专利号", "商标注册", "血压",
+               "血糖", "视力", "基因检测", "心理咨询", "伤残等级",
+               "残疾等级", "低保", "燃气户号", "水费户号", "供暖户号",
+               "饭卡", "校园卡", "借书证", "车位号")
 # name 词元只在人名语境掩码：file_name/model_name 等不是人名。
 _NAME_KEY_EXEMPT_PREFIX = frozenset({
     "file", "dir", "path", "model", "tool", "skill", "app", "product",
@@ -2291,6 +2379,8 @@ def _is_pii_key(key: str) -> bool:
                 ("sort", "code"), ("visa", "number"),
                 ("policy", "number"), ("claim", "number"),
                 ("medical", "record"), ("national", "insurance"),
+                ("case", "number"), ("group", "number"),
+                ("member", "id"), ("health", "insurance"),
                 ("green", "card")}:
         return True
     return "name" in tokens and tokens[0] not in _NAME_KEY_EXEMPT_PREFIX
