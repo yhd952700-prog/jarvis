@@ -48,6 +48,28 @@ __all__ = [
 _MAX_ID = 256
 _MAX_TITLE = 500
 
+import re as _re
+
+_BARE_EMAIL = _re.compile(
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def _unwrap(text: str) -> str:
+    """Wrapped/variant-tail spelling reads the bare word."""
+    pairs = {"[": "]", "«": "»", "【": "】", "(": ")",
+             "{": "}"}
+    changed = True
+    while changed and len(text) > 2:
+        changed = False
+        if text[0] in pairs and text[-1] == pairs[text[0]]:
+            text = text[1:-1]
+            changed = True
+        stripped = text.rstrip("。｡·・•")
+        if stripped != text:
+            text = stripped
+            changed = True
+    return text
+
 
 def task_text(value: Any, max_chars: int = _MAX_TITLE) -> str:
     """Bounded exact single-line text, else empty.
@@ -57,6 +79,13 @@ def task_text(value: Any, max_chars: int = _MAX_TITLE) -> str:
     caps refuse instead of fabricating, riding or widening (c).
     """
     text = label_or_none(value, max_chars) or ""
+    if text and _BARE_EMAIL.fullmatch(text):
+        # Bare email identity (task-check-k): the catalog
+        # authority keeps it, but the de-marked secret shape
+        # below refused it, so email task ids read empty
+        # beside the owners face.  A bare email is PII, not
+        # a credential; labelled email text still judges.
+        return text
     if text:
         # A combining mark inserted into a secret split it past
         # the exact secret shape (task-check-d); judge the
@@ -136,19 +165,18 @@ def _judged_key(key: Any) -> Optional[str]:
         # second identity and a lone spelling read no field,
         # while invite faces read the true field. Normalize to
         # the bare key; first wins in the caller.
-        pairs = {"[": "]", "«": "»", "【": "】", "(": ")",
-                 "{": "}"}
-        changed = True
-        while changed and len(text) > 2:
-            changed = False
-            if text[0] in pairs and text[-1] == pairs[text[0]]:
-                text = text[1:-1]
-                changed = True
-            stripped = text.rstrip("。｡·・•")
-            if stripped != text:
-                text = stripped
-                changed = True
+        text = _unwrap(text)
     return label_or_none(text, 256)
+
+
+def _key_identity(key: str) -> str:
+    """Leet shadow keys are one identity (task-check-k):
+    ``4uthor``/``auth0r`` beside ``author`` presented twice
+    while definition faces fold them.  Leet translation
+    delegates to the retention authority table; separators
+    stay, so ``my-key``/``my_key`` remain distinct."""
+    from src.common.retention_value import _LEET_WORD
+    return key.casefold().translate(_LEET_WORD)
 
 
 def _identity_refused(text: str) -> bool:
@@ -247,6 +275,18 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
             from src.common.redaction import contains_secret
             if contains_secret(item):
                 return None
+            # Labelled PII rode mapping values verbatim, nested
+            # and list included, while task_text refused it
+            # (task-check-k); judgement delegates to the
+            # redaction PII authority.  A bare email value is
+            # an identity, not a credential, and keeps.  The
+            # digit/colon gate keeps plain prose off the
+            # heavy scan on this high-load host.
+            if not _BARE_EMAIL.fullmatch(item.strip()) and any(
+                    ch.isdigit() or ch in ":：" for ch in item):
+                from src.common.redaction import pii_violations
+                if pii_violations(item):
+                    return None
             # Synonym secret label + spaced value rode mapping
             # values verbatim, long text included (task-check-j);
             # delegate to the compliance joined-secret authority.
@@ -298,10 +338,10 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
                     break
                 scan[0] -= 1
                 key = _judged_key(k)
-                if key and key.casefold() not in seen \
+                if key and _key_identity(key) not in seen \
                         and not _reserved_key(key) \
                         and not _sensitive_key(key):
-                    seen.add(key.casefold())
+                    seen.add(_key_identity(key))
                     out[key] = plain(v, depth + 1)
             return out
         if type(item) in (list, tuple):
@@ -341,10 +381,10 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
         # twice and csrf/jwt/cookie synonym keys rode values
         # (task-check-f); first wins, sensitive judgement
         # delegates to the auth authority, author keeps.
-        if judged and judged.casefold() not in seen \
+        if judged and _key_identity(judged) not in seen \
                 and not _reserved_key(judged) \
                 and not _sensitive_key(judged):
-            seen.add(judged.casefold())
+            seen.add(_key_identity(judged))
             rows.append((judged, item))
             if len(rows) > 10000:
                 return {}
@@ -391,10 +431,25 @@ def _exc_field(exc: Any, name: str) -> Any:
 
 def goal_http_parts(exc: BaseException) -> tuple[int, str, str]:
     """(status, code, message) judged; garbage reads neutral 500."""
-    status = http_status_or_none(_exc_field(exc, "status_code")) or 500
-    code = error_code_or_none(task_text(
-        _decoded_identity(_exc_field(exc, "code")), 128)) \
-        or "goal_action_failed"
+    raw_status = _exc_field(exc, "status_code")
+    if type(raw_status) is str:
+        # Fullwidth status spelling (task-check-k): a stored
+        # ``４００`` read 500 while other faces fold fullwidth
+        # numbers to the true value.
+        folded = unicodedata.normalize("NFKC", raw_status).strip()
+        if folded.isdigit() and len(folded) <= 3:
+            raw_status = int(folded)
+    status = http_status_or_none(raw_status) or 500
+    raw_code = task_text(
+        _decoded_identity(_exc_field(exc, "code")), 128)
+    if raw_code:
+        # Wrapped/leet code spelling (task-check-k):
+        # ``[bad_request]`` read the fallback and
+        # ``b4d_request`` rode as a second code beside the
+        # bare one; unwrap + leet fold read the true code.
+        from src.common.retention_value import _LEET_WORD
+        raw_code = _unwrap(raw_code).translate(_LEET_WORD)
+    code = error_code_or_none(raw_code) or "goal_action_failed"
     message = task_text(_exc_field(exc, "detail"), 2000) \
         or task_text(_exc_field(exc, "message"), 2000)
     return status, code, message
@@ -416,9 +471,25 @@ def owners_list(principal: Any, subtree: Any,
     # Entity/injection spellings are not visible owners (h);
     # encoded spellings read the true owner (i).
     decoded = {_decoded_identity(o) for o in owners}
-    return sorted(o for o in decoded
-                  if type(o) is str and o
-                  and not _identity_refused(o))
+
+    def visible(owner: Any) -> bool:
+        if type(owner) is not str or not owner \
+                or _identity_refused(owner):
+            return False
+        # Non-ASCII namespace separator (task-check-k):
+        # ``human密alice``/``role😀bob`` rode visible owners
+        # beside the bare identity while department/mascot
+        # faces refused them; folding delegates to the grant
+        # authority, ``alice密bob`` keeps.
+        from src.common.grant_value import (
+            _nonascii_separator_copies)
+        from src.common.principal_names import (
+            reserved_principal_identity)
+        return not any(
+            reserved_principal_identity(copy)
+            for copy in _nonascii_separator_copies(owner))
+
+    return sorted(o for o in decoded if visible(o))
 
 
 # ── task-check-b 20261227: dual-engine task contracts ──
@@ -504,6 +575,26 @@ def task_key_text(value: Any, fallback: str) -> str:
     (task-check-e); it reads the fallback instead.
     """
     text = task_text(_decoded_identity(value), 128)
+    if text:
+        # Wrapped/variant-tail grouping key (task-check-k):
+        # ``[alice]``/``alice•`` grouped beside the bare
+        # identity while mapping keys already read bare.
+        text = _unwrap(text)
     if text and (_reserved_key(text) or _identity_refused(text)):
         text = ""
-    return text or task_text(fallback, 128)
+    if text:
+        return text
+    judged_fallback = task_text(fallback, 128)
+    if judged_fallback:
+        return judged_fallback
+    # Caller-chosen grouping fallback (task-check-k): the
+    # production assignee fallback ``unassigned`` read empty
+    # after the label authority began refusing it as a
+    # reserved placeholder, grouping beside the empty key.
+    # A plain bounded ASCII token fallback is the caller's
+    # own label, not a tampered identity, and keeps.
+    if type(fallback) is str and _re.fullmatch(
+            r"[a-z][a-z0-9_]{0,127}", fallback) \
+            and not _reserved_key(fallback):
+        return fallback
+    return ""
