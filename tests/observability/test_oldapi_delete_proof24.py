@@ -55,6 +55,9 @@ def test_pre_epoch_call_does_not_pollute_zero_call(tmp_path):
             "/v1/accounts", EPOCH - 3600)
     # retain 面无 epoch：任何调用都使零调用不成立
     _insert(db, "GET", "/v1/a2a/settings", "/v1/a2a", EPOCH - 3600)
+    # 第三十二批账本指纹：外部插入模拟历史流量后重启读账本，
+    # 同进程缓存连接对外部改写 fail-closed 不再照读。
+    store = ApiUsageStore(db)
     # 第二十六批登记完整性：epoch 6 面须全登记 gate 才有效
     snap = store.snapshot(
         candidate_ops=sorted(MIGRATED6) + [("GET", "/v1/a2a/settings")],
@@ -73,6 +76,7 @@ def test_post_epoch_call_blocks_zero_call(tmp_path):
     assert store.start()
     _insert(db, "POST", "/v1/knowledge/query",
             "/v1/knowledge/query", EPOCH + 3600)
+    store = ApiUsageStore(db)  # 同上：重启读历史账本
     snap = store.snapshot(
         candidate_ops=[("POST", "/v1/knowledge/query")], legacy_ops=[])
     assert snap["candidate196"]["zero_call_ops"] == []

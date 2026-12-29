@@ -250,12 +250,13 @@ class ApiUsageStore:
         # 重启读回 >=1 即 gate 仍无效（精确总数以本进程内存为准，
         # 跨重启读数为下限，如实不冒充精确）。
         self._dropped_persisted = False
-        # 账本文件身份（第三十一批）：连接缓存后文件被删/被换，
-        # 缓存连接仍读旧 inode，gate 照样有效、零调用照列，
-        # 磁盘证据已不存在/已不是同一份却读成零调用成立。
-        # 建连时捕获 (st_dev, st_ino)，缓存连接每次使用前核验
-        # 文件仍是同一份，缺失/被换 fail-closed。
-        self._ledger_identity: Optional[Tuple[int, int]] = None
+        # 账本文件指纹（第三十一/三十二批）：连接缓存后文件被删/
+        # 被换，缓存连接仍读旧 inode，gate 照样有效、零调用照列；
+        # 同一 inode 原地外部改写（删计数行、回拨观察起点）同样
+        # 洗白证据。建连时捕获 (st_dev, st_ino, st_size,
+        # st_mtime_ns)，自家每次 commit 后在锁内刷新，缓存连接
+        # 每次使用前核验指纹未变，缺失/被换/被改 fail-closed。
+        self._ledger_identity: Optional[Tuple[int, int, int, int]] = None
         self._queue: "queue.Queue[Any]" = queue.Queue(
             maxsize=queue_maxsize_or_default(queue_maxsize))
         self._writer_thread: Optional[threading.Thread] = None
@@ -280,10 +281,19 @@ class ApiUsageStore:
                     (str(max(value, self._dropped)),),
                 )
                 conn.commit()
+                self._capture_ledger_identity()
             with self._dropped_lock:
                 self._dropped_persisted = True
         except Exception:  # noqa: BLE001 - 落盘失败不拖垮调用方
             pass
+
+    def _capture_ledger_identity(self) -> None:
+        try:
+            stat = Path(self.db_path).stat()
+        except OSError as exc:
+            raise ValueError("api_usage ledger file missing") from exc
+        self._ledger_identity = (
+            stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
 
     def _verify_ledger_identity(self) -> None:
         if self._ledger_identity is None:
@@ -292,8 +302,10 @@ class ApiUsageStore:
             stat = Path(self.db_path).stat()
         except OSError as exc:
             raise ValueError("api_usage ledger file missing") from exc
-        if (stat.st_dev, stat.st_ino) != self._ledger_identity:
+        if (stat.st_dev, stat.st_ino) != self._ledger_identity[:2]:
             raise ValueError("api_usage ledger file replaced")
+        if (stat.st_size, stat.st_mtime_ns) != self._ledger_identity[2:]:
+            raise ValueError("api_usage ledger file modified externally")
 
     def _connect(self) -> sqlite3.Connection:
         if self._conn is not None:
@@ -385,11 +397,10 @@ class ApiUsageStore:
                     raise
                 self._dropped_persisted = True
             try:
-                stat = Path(self.db_path).stat()
-            except OSError as exc:
+                self._capture_ledger_identity()
+            except ValueError:
                 conn.close()
-                raise ValueError("api_usage ledger file missing") from exc
-            self._ledger_identity = (stat.st_dev, stat.st_ino)
+                raise
             self._conn = conn
         return self._conn
 
@@ -431,6 +442,7 @@ class ApiUsageStore:
                      info["group"], info["surface"], now, now),
                 )
                 conn.commit()
+                self._capture_ledger_identity()
             return True
         except Exception:
             self._note_dropped()
@@ -535,6 +547,7 @@ class ApiUsageStore:
                     (kind, 1, now, now),
                 )
                 conn.commit()
+                self._capture_ledger_identity()
             return True
         except Exception:
             self._note_dropped()

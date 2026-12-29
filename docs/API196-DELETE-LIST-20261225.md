@@ -873,3 +873,24 @@ tests/observability/test_oldapi_delete_proof31.py 先红 3
 后绿 4。安全批直接删：无。须 Hughes 一次批 6 面，
 export/recovery 待 FILES 裁定 + Boss 重盖章，批前不删、
 不代盖章。运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R35 删除门账本指纹核验（2026-12-29 线5第三十二批）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：R34 只验账本文件身份 (dev, ino)，同一
+inode 原地外部改写——删计数行、回拨 observation_started_at
+——snapshot 照样 gate 有效、零调用照列 6 面、观察天数虚增，
+证据同文件改写洗白。本批 src/observability/api_usage.py：
+指纹扩为 (dev, ino, size, mtime_ns)，自家每次 commit 后
+锁内刷新，缓存连接使用前及 snapshot 读后核验，外部改写
+fail-closed gate 无效清单清空；自家写后与干净重启照常有效。
+proof24 历史流量模拟改重启读账本，断言不降。守卫
+tests/observability/test_oldapi_delete_proof32.py 先红 3
+后绿 4，邻居 proof19-24+32 共 27 passed、proof24-31+
+api_usage 观察首跑 48 passed 1 红（proof24 外部插入，
+已改重启）均 --noconftest 标注，盲抽 seed20261229 随机
+keep/删行/回拨/meta/自家写 20 次全对，ruff F,E9 净。
+安全批直接删：无。须 Hughes 一次批 6 面，export/recovery
+待 FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
+运行时计数未积累（常驻旧树）如实标注；mtime 同粒度内
+外部改写且 size 不变仍可能漏检，如实标注。
