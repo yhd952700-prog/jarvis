@@ -34,6 +34,12 @@ def _secret_shaped(text: str) -> bool:
     # Separator-split secret is the same secret (device-check-d):
     # ``s.k-<token>`` rode id/principal/entity/audit faces past
     # the exact scan; judgement delegates to the auth authority.
+    # Count prose is not a credential (device-check-f baseline
+    # regression: ``token count 5`` / ``pin count is 3`` read
+    # empty on entity/audit while mascot/actor faces keep it;
+    # labelled ``pin code 1234`` still refuses via labelled).
+    if re.fullmatch(r"(?i)(?:token|pin) count(?: is)? \d+", text):
+        return False
     from .auth_value import _split_secret
 
     return _split_secret(text)
@@ -67,6 +73,18 @@ def _labelled_bad(text: str) -> bool:
 def _clean_text(value: Any, limit: int = 256) -> str:
     """Exact single-line text; secret/bidi/shadow read empty."""
     text = heartbeat_text(value, limit=limit)
+    if text and not any(ch.isspace() for ch in text):
+        # Wrapped/variant single-token label (【alice】 /
+        # alice•bob) rode entity/enum beside the audit face
+        # that already refused it (device-check-f); segment
+        # judgement delegates to the archive authority.
+        # Spaced prose (café ★) keeps.
+        from .archive_value import _variant_wrapped_overlay
+
+        if _variant_wrapped_overlay(text) or (
+                len(text) > 2 and text[0] in "【《「『〈〔[("
+                and text[-1] in "】》」』〉〕])"):
+            return ""
     if not text or any(ch in _BIDI for ch in text) \
             or _shadow_glyph(text) or _labelled_bad(text) \
             or (_secret_shaped(text)
@@ -191,11 +209,19 @@ def online_id_set(value: Any) -> Set[str]:
     if type(value) not in (list, tuple, set, frozenset):
         return set()
     out = set()
+    from .grant_value import _identity_shape_refused
+    from .mascot_value import _leet_reserved
+
     for item in itertools.islice(value, 20000):
         if len(out) >= MAX_ID_LIST:
             break
         judged = device_id_or_none(item) if type(item) is str else None
-        if judged:
+        # Leet-reserved / namespace-shape ids (nu11 /
+        # gl0bal_legacy) counted as online proof beside the
+        # identity face that already refused them
+        # (device-check-f).
+        if judged and not _leet_reserved(judged) \
+                and not _identity_shape_refused(judged):
             out.add(judged)
     return out
 
@@ -311,19 +337,36 @@ def snapshot_urls(value: Any) -> List[str]:
     if type(value) not in (list, tuple):
         return []
     out: List[str] = []
+    from .archive_value import (
+        _namespace_leet_labelled, _variant_wrapped_overlay)
+
     for item in list(value)[:1000]:
         if len(out) >= 16:
             break
-        text = _clean_text(item, limit=512)
+        # Ordinary prose segments (password-manager /
+        # token-count) are not split secrets (pairing-check-f
+        # archive ordinary-name rule); judge the secret shape
+        # on a neutralised copy so they keep, while wrapped/
+        # namespace/leet-reserved segments (【alice】 /
+        # human<CJK>alice / nu11 / account:alice) refuse via
+        # the archive segment authority (device-check-f).
         # LAN/pair URLs are http(s) only; a stored
         # ``javascript:`` URL rode the snapshot verbatim
-        # (device-check-d).  A wrapped path segment
-        # (``/[alice]``) or labelled query rode beside the
-        # oauth endpoint refusal (device-check-e); the IPv6
-        # loopback host ``[::1]`` keeps.
-        if text and text.lower().startswith(
-                ("http://", "https://")) and text not in out \
-                and not re.search(r"(?<!/)/\[[^\]]+\]", text):
+        # (device-check-d); the IPv6 loopback ``[::1]`` keeps.
+        raw = heartbeat_text(item, limit=512)
+        if not raw or any(ch in _BIDI for ch in raw) \
+                or _shadow_glyph(raw) or _labelled_bad(raw):
+            continue
+        split_copy = re.sub(
+            r"(?i)(?<=/)(?:password[-_]manager|token[-_]count)"
+            r"(?=/|$|\?)", "ordinary", raw)
+        if _secret_shaped(split_copy) \
+                or _namespace_leet_labelled(raw) \
+                or _variant_wrapped_overlay(raw):
+            continue
+        text = raw
+        if text.lower().startswith(
+                ("http://", "https://")) and text not in out:
             out.append(text)
     return out
 
@@ -431,10 +474,18 @@ def judged_bindings(value: Any) -> List[Dict[str, Any]]:
 
 def connection_state_or_unknown(value: Any) -> str:
     """Connection state: exact known label only (evil-eq never
-    proves connected/disconnected)."""
-    if type(value) is str and value in (
-            "connected", "disconnected", "unknown"):
-        return value
+    proves connected/disconnected).
+
+    Wrapped/leet/dot spellings (【connected】 / c0nnected /
+    c.onnected) read phantom unknown beside the shadow-word
+    faces that already read them true (device-check-f);
+    shadow word delegates to retention, garbage unknown."""
+    if type(value) is str:
+        from .retention_value import shadow_word
+
+        folded = shadow_word(value.strip())
+        if folded in ("connected", "disconnected", "unknown"):
+            return folded
     return "unknown"
 
 
