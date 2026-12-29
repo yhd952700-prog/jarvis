@@ -74,7 +74,22 @@ _HOMOGLYPHS = {
     "\u03a4": "t", "\u03a7": "x", "\u0396": "z",
     "\u03c5": "u", "\u03b7": "n", "\u03b2": "b",
     "\u0585": "o", "\u0131": "i",
+    # Small caps / regional / Cherokee / Lisu lookalikes
+    # (principal-check-n; threat-check-e glyph set): a
+    # lookalike letter inside an ASCII name is a second
+    # principal beside the bare spelling.
+    "\u1d00": "a", "\u0299": "b", "\u1d04": "c",
+    "\u1d05": "d", "\u1d07": "e", "\u0493": "f",
+    "\u0262": "g", "\u029c": "h", "\u026a": "i",
+    "\u1d0a": "j", "\u1d0b": "k", "\u029f": "l",
+    "\u1d0d": "m", "\u0274": "n", "\u1d0f": "o",
+    "\u1d18": "p", "\u0280": "r", "\u0282": "s",
+    "\u1d1b": "t", "\u1d1c": "u", "\u1d20": "v",
+    "\u1d21": "w", "\u028f": "y", "\u1d22": "z",
+    "\u13aa": "a", "\ua4ee": "a",
 }
+_HOMOGLYPHS.update({
+    chr(0x1F1E6 + i): chr(ord("a") + i) for i in range(26)})
 
 
 def shadow_fold_text(text: str) -> str:
@@ -138,7 +153,15 @@ RESERVED_PRINCIPAL_NAMESPACES = (
     "user:", "owner:", "space:", "company:", "system:",
     "admin:", "root:", "service:", "team:", "group:",
     "member:", "employee:", "ceo:", "jarvis:", "session:",
-    "device:")
+    "device:",
+    # Role/actor synonyms (principal-check-n):
+    # chief:/viewer:/assistant: beside the bare name is
+    # the same second identity role:/agent: already
+    # refused.  account/actor/identity/tenant/org/
+    # workspace stay out: their dotted spellings are
+    # canonical kernel action/event names.
+    "subject:", "login:", "chief:", "guest:", "viewer:",
+    "assistant:")
 
 #: Actor namespaces: a dotted spelling names a person beside
 #: the bare principal.  System/container stems (jarvis, system,
@@ -146,7 +169,9 @@ RESERVED_PRINCIPAL_NAMESPACES = (
 #: dotted canonical ids.
 _ACTOR_NAMESPACE_STEMS = frozenset({
     "role", "principal", "human", "agent", "bot", "user",
-    "owner", "admin", "root", "member", "employee", "ceo"})
+    "owner", "admin", "root", "member", "employee", "ceo",
+    "subject", "login", "chief", "guest", "viewer",
+    "assistant"})
 
 
 def reserved_principal_identity(
@@ -229,6 +254,10 @@ def identity_shape_refused(text: str) -> bool:
     if re.search(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|amp|lt|gt"
                  r"|quot|apos|nbsp|copy|reg|trade|hellip"
                  r"|mdash|ndash|laquo|raquo);", text) \
+            or re.search(
+                r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+"
+                r"|amp|lt|gt|quot|nbsp|copy|reg)"
+                r"(?=[A-Za-z0-9]|$)", text) \
             or re.search(r"\\(?:u[0-9a-fA-F]{4}"
                          r"|x[0-9a-fA-F]{2})", text) \
             or re.search(r"%[0-9a-fA-F]{2}", text):
@@ -429,6 +458,18 @@ def principal_or_none(value: Any) -> Optional[str]:
     # beside ``alice``.  Symbol names (★, café ★) and internal
     # punctuation (o'brien, alice-bob, llama3:8b) keep.
     if identity_edge_refused(canonical):
+        return None
+    # Injection separators / unicode dot-hyphen / QP spelling
+    # pose beside the bare identity (principal-check-n;
+    # agent/space/invite/owner faces already refused
+    # alice;bob / alice\u3002bob / alice=20bob, the base
+    # authority accepted them as second principals).
+    # Label faces keep their punctuation -- this refusal is
+    # principal-only, not identity_shape_refused.
+    if any(ch in canonical for ch in ";|,?#") \
+            or any(ch in canonical for ch in
+                   "\u3002\u2010\u2011\u2013\u2014") \
+            or re.search(r"=[0-9a-fA-F]{2}", canonical):
         return None
     # Mixed-script homoglyph shadow (principal-check-j):
     # Cyrillic/Greek lookalikes inside an ASCII name are a
