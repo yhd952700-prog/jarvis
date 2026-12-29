@@ -863,3 +863,68 @@ def strip_private_blocks(value: Any) -> Optional[str]:
                 depth -= 1
                 pos = nxt_close + len(_PRIVATE_CLOSE)
     return "".join(out)
+
+
+
+_MEMORY_OPS = ("remember", "recall", "improve", "forget")
+_MEMORY_SCOPES = ("session", "permanent")
+
+
+def judged_memory_operation(op: Any, scope: Any,
+                            session_id: Any = None,
+                            target: Any = None) -> Optional[dict]:
+    """Memory operation judgement (Cognee audit 20261229).
+
+    Cognee (topoteretes/cognee, Apache-2.0, NOTICE retained in
+    docs/COGNEE-AUDIT-20261229.md) exposes exactly four operations
+    -- remember/recall/improve/forget -- over session vs permanent
+    memory, with forget scoped to an item, a dataset, or all.
+    Jarvis had no such authority: a garbage op/scope or an
+    ambiguous forget target could widen into deleting everything.
+    Exact op and scope only; session requires an exact session id,
+    permanent forbids one; forget requires exactly one exact
+    target (item xor dataset xor all=True), garbage or ambiguity
+    reads None, never "all". Non-forget ops take no target."""
+    if type(op) is not str or op not in _MEMORY_OPS:
+        return None
+    if type(scope) is not str or scope not in _MEMORY_SCOPES:
+        return None
+    if scope == "session":
+        sid = judged_id(session_id)
+        if sid is None:
+            return None
+    else:
+        if session_id is not None:
+            return None
+        sid = None
+    if op != "forget":
+        if target is not None:
+            return None
+        return {"op": op, "scope": scope, "session_id": sid,
+                "target": None}
+    if type(target) is not dict or len(target) != 1:
+        return None
+    key = next(iter(target))
+    if key == "all":
+        if target["all"] is not True:
+            return None
+        judged_target = {"all": True}
+    elif key in ("item", "dataset"):
+        ident = judged_id(target[key])
+        if ident is None:
+            return None
+        judged_target = {key: ident}
+    else:
+        return None
+    return {"op": op, "scope": scope, "session_id": sid,
+            "target": judged_target}
+
+
+def memory_operation_may_run(value: Any) -> bool:
+    """Re-judge before running; a stored dict is never trusted."""
+    if type(value) is not dict:
+        return False
+    return judged_memory_operation(
+        value.get("op"), value.get("scope"),
+        session_id=value.get("session_id"),
+        target=value.get("target")) is not None
