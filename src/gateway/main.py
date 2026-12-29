@@ -464,13 +464,22 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
     IPv4 加进来，避免"能启动但所有请求 400"。``JARVIS_TRUSTED_HOSTS`` 可覆盖
     这份推导（例如自定义反代域名）。
     """
-    raw = (os.environ.get(TRUSTED_HOSTS_ENV) or "").strip()
+    raw = (os.environ.get(TRUSTED_HOSTS_ENV) or "").strip(" \t")
     if raw:
         # 条目归一归 host_value：裸 ::1 / IDN Unicode 可用，
-        # * / 127.1 等垃圾不入集（不静默冒充已配置）。
-        hosts = [_normalize_allowed_host(item)
-                 for item in raw.split(",")[:1000]]
-        return [h for h in dict.fromkeys(hosts) if h]
+        # * / 127.1 等垃圾不入集（不静默冒充已配置）。有界扫
+        # 10000 段收集至 1000 distinct，垃圾/重复前缀不藏
+        # 真条目（host-check-h）。
+        hosts: list = []
+        seen: set = set()
+        for item in raw.split(",", 10000)[:10000]:
+            host = _normalize_allowed_host(item)
+            if host and host not in seen:
+                seen.add(host)
+                hosts.append(host)
+                if len(hosts) >= 1000:
+                    break
+        return hosts
 
     hosts = list(_LOOPBACK_HOSTS)
     # testserver 只在明确非生产时放行；production 垃圾值
@@ -478,14 +487,17 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
     if production is False:
         hosts.append("testserver")
     # 裸字符串是一个 origin（不逐字拆）；非字符串项不 str() 化成 repr 主机。
-    for origin in _string_items(allow_origins):
+    # 垃圾/重复前缀不藏真 origin 主机（host-check-h）。
+    for origin in _string_items(allow_origins, scan=10000, collect=10000):
         name = _origin_hostname(origin)
-        if name:
+        if name and name not in hosts:
             hosts.append(name)
+            if len(hosts) >= 1000:
+                break
 
     listen = (
         os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
-    ).strip().lower()
+    ).strip(" \t").lower()
     if listen in ("0.0.0.0", "::", "[::]", "*"):
         hosts.extend(_lan_ipv4_addresses())
         try:
@@ -1387,10 +1399,14 @@ class HostGuardMiddleware:
         self.allowed_hosts = _allowed_host_set(allowed_hosts)
         # 只保留**完整** Origin；裸主机名/IP/``*`` 不会被当成来源白名单。
         self.allowed_origins = set()
-        for item in _string_items(allowed_origins):
+        # 垃圾/重复前缀不藏真 origin（host-check-h）。
+        for item in _string_items(allowed_origins, scan=10000,
+                                  collect=10000):
             value = canonical_origin(item)
             if value:
                 self.allowed_origins.add(value)
+                if len(self.allowed_origins) >= 1000:
+                    break
         self.allow_ip_literals = allow_ip_literals is True
         # 本次实际监听端口：仅用于"本机回环 + 同端口"这一条放行依据。
         self.loopback_port = _listen_port_or_none(loopback_port)

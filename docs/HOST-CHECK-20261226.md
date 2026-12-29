@@ -51,3 +51,12 @@
 4. **裸 IPv6 zone 身份分裂**：配置 `fe80::1%eth0` 归一丢 zone 变 `fe80::1` 扩宽到无 zone 请求，方括号形保留。现两形同身份。
 5. **HostGuard 构造后篡改**：改 allowed_hosts/allow_ip_literals="false"/evil set __contains__ 恒真，evil Host 放行。现判定快照读面，公开属性篡改无效。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。
+
+## 续批 h（host-check-h，2026-12-28，接管停线 host-g）
+范围：主机残留新形状；host a–e、header-c、origin-e、cors-f 已判定面未重做，探针只临时目录先实证。判定仍归 `host_value` + `http_headers.parse_host_header` + `idna_host`（不可见判定新增于 idna_host，空白字形集委托 principal），不新建第二权威。24 家嘲讽按 Hughes 令常开到变态真狠。
+1. **不可见字符第二拼写读真回环**：BOM/ZWSP/WJ/SHY/180E/034F/3164/FFA0/115F/17B4/变体选择符拼的 localhost 被 UTS46 映射剥掉读真主机。现 parse/normalize/to_ascii 同拒，ZWNJ 上下文 IDN 与真 IDN 保留。
+2. **垃圾/重复/非字符串前缀藏真主机**：allowed_host_set、JARVIS_TRUSTED_HOSTS、allow_origins 推导、HostGuard allowed_origins 只扫 1000 原始行。现有界扫 10000 收集至 1000 distinct（string_items 扩 scan/collect 参数，默认不变）。
+3. **zone 身份分裂**：RFC6874 `%25eth0` 与 `%eth0` 互不命中、is_ip_literal 大写 zone 读假。现三面同归一。
+4. **ASCII 标签超 63 照收**：永不命中条目冒充已配置。现与 IDN 面同拒，63 保留。
+5. **Unicode 空白包裹条目**：normalize 全 strip 读真主机而请求同形拒绝。现只剥 OWS 两面同口径。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删）；zone 名恰以 25 开头且长于 2 的接口名按 RFC6874 编码读（登记）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。

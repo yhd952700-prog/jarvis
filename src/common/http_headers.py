@@ -282,7 +282,10 @@ def _canonical_reg_name(host: str) -> Optional[str]:
             return to_ascii_hostname(host)
         except ValueError:
             return None
-    if not all(_HOST_LABEL_RE.match(label) for label in labels):
+    # ASCII 标签超 63 照收是永不命中的白名单条目冒充已配置
+    # （IDN 面 idna 编码早已拒绝，host-check-h）。
+    if not all(len(label) <= 63 and _HOST_LABEL_RE.match(label)
+               for label in labels):
         return None
     return host
 
@@ -306,6 +309,13 @@ def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
     # 不被 IDNA 折成真回环/真主机；真 IDN 保留。
     text = raw.strip(" \t")
     if any(dot in text for dot in ("。", "．", "｡")):
+        return None
+    # 不可见/default-ignorable 字符被 UTS46 映射剥掉读真主机
+    # （BOM/ZWSP 拼 localhost，host-check-h）：判定委托
+    # idna_host 唯一权威，ZWNJ 上下文形保留。
+    from .idna_host import hostname_has_invisible
+
+    if hostname_has_invisible(text):
         return None
     import unicodedata
 
@@ -344,6 +354,10 @@ def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
             return None
         if zone_sep and not zone:
             return None  # 空 zone 不静默丢弃改身份
+        # RFC6874 URI/Host 形 zone 写 %25eth0，与 %eth0 是同一
+        # 身份，两形互不命中即白名单假配置（host-check-h）。
+        if zone.startswith("25") and len(zone) > 2:
+            zone = zone[2:]
         if zone:
             if not re.match(r"^[a-z0-9_.\-]{1,64}$", zone):
                 return None

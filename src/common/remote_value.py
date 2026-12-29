@@ -267,16 +267,28 @@ def external_bind(value: Any) -> bool:
     return not is_loopback_host(host)
 
 
-def string_items(value: Any) -> List[str]:
+def string_items(value: Any, scan: int = 1000,
+                 collect: int = 1000) -> List[str]:
     """容器判定：裸字符串是一个条目（不逐字拆），只收 exact 字符串项。
 
     扫描封顶 1000、单项封顶 8192：存量巨表不无界物化，evil 子类
-    钩子永不跑（lan-check-b）。"""
+    钩子永不跑（lan-check-b）。调用方判定后还要去重/过滤时传
+    更大 scan/collect，垃圾/重复/非字符串前缀不藏真条目
+    （host-check-h）；参数只认有界 exact int，垃圾回默认。"""
+    if type(scan) is not int or not 1 <= scan <= 100000:
+        scan = 1000
+    if type(collect) is not int or not 1 <= collect <= 100000:
+        collect = 1000
     if type(value) is str:
         return [value] if len(value) <= 8192 else []
     if type(value) in (list, tuple):
-        return [item for item in list(value)[:1000]
-                if type(item) is str and len(item) <= 8192]
+        out: List[str] = []
+        for item in list(value)[:scan]:
+            if type(item) is str and len(item) <= 8192:
+                out.append(item)
+                if len(out) >= collect:
+                    break
+        return out
     return []
 
 

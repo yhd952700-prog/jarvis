@@ -28,8 +28,32 @@ IDNA2008/UTS46 不一致，实测三类身份错位：
 from __future__ import annotations
 
 import ipaddress
+import unicodedata
 
 import idna
+
+from .principal_names import _INVISIBLE_FILLERS
+
+
+def hostname_has_invisible(text: str) -> bool:
+    """不可见/default-ignorable 字符拼的主机名第二拼写判定。
+
+    UTS46 映射会把 BOM/ZWSP/WJ/SHY/变体选择符等静默剥掉，
+    ``local<ZWSP>host`` 归一成真 ``localhost``——白名单比对
+    与日志看到的是两个拼写、同一身份（host-check-h）。空白
+    字形集委托 principal 唯一权威；ZWNJ/ZWJ 是 IDN 上下文
+    合法字符（波斯语域名）保留，其余 Cf 一律算不可见。
+    """
+    for ch in text:
+        code = ord(ch)
+        if ch in _INVISIBLE_FILLERS or ch in "\u034f\u17b4\u17b5" \
+                or 0xFE00 <= code <= 0xFE0F \
+                or 0xE0100 <= code <= 0xE01EF:
+            return True
+        if ch not in "\u200c\u200d" \
+                and unicodedata.category(ch) == "Cf":
+            return True
+    return False
 
 
 def canonical_ip_text(address) -> str:
@@ -71,9 +95,14 @@ def to_ascii_hostname(host: str) -> str:
     空串同样抛 ValueError（空主机名不是合法主机名）；需要空值
     语义的调用方先自行判空。
     """
-    value = (host or "").strip().lower().rstrip(".")
+    # 只剥 OWS：NBSP/表意空格包裹不是主机名形，strip() 全
+    # Unicode 空白会把第二拼写读成真主机（host-check-h）。
+    value = (host or "").strip(" \t").lower().rstrip(".")
     if not value:
         raise ValueError("hostname is empty")
+    # 不可见第二拼写拒绝在 Host 白名单面（parse_host_header
+    # 委托 hostname_has_invisible）；出站建连面 UTS46 映射与
+    # 浏览器一致，既有等价口径不改（host-check-h）。
     try:
         return canonical_ip_text(ipaddress.ip_address(value))
     except ValueError:

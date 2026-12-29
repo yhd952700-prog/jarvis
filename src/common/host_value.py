@@ -35,7 +35,9 @@ def normalize_allowed_host(value: Any) -> Optional[str]:
     # （host-check-e）；长度先判。
     if type(value) is not str or len(value) > 512:
         return None
-    text = value.strip()
+    # 只剥 OWS 与请求面同口径：NBSP/表意空格包裹条目读真
+    # 主机而请求同形拒绝，两面分裂（host-check-h）。
+    text = value.strip(" \t")
     if not text:
         return None
     if ":" in text and not text.startswith("["):
@@ -50,6 +52,9 @@ def normalize_allowed_host(value: Any) -> Optional[str]:
             pass
         else:
             if zone_sep:
+                # RFC6874 %25eth0 与 %eth0 同一身份（host-check-h）。
+                if zone.startswith("25") and len(zone) > 2:
+                    zone = zone[2:]
                 if not re.match(r"^[A-Za-z0-9_.\-]{1,64}$", zone):
                     return None
                 return f"{host}%{zone.lower()}"
@@ -59,12 +64,19 @@ def normalize_allowed_host(value: Any) -> Optional[str]:
 
 
 def allowed_host_set(value: Any) -> Set[str]:
-    """容器判定：裸字符串是一个条目，只收规范化成功的条目。"""
+    """容器判定：裸字符串是一个条目，只收规范化成功的条目。
+
+    有界扫 10000 原始行、收集至 1000 distinct：垃圾/重复/
+    非字符串前缀不藏真条目（host-check-h）。"""
     hosts: Set[str] = set()
-    for item in string_items(value)[:MAX_ALLOWED_HOSTS]:
+    for item in string_items(value, scan=10000, collect=10000):
+        if item in hosts:
+            continue
         host = normalize_allowed_host(item)
         if host:
             hosts.add(host)
+            if len(hosts) >= MAX_ALLOWED_HOSTS:
+                break
     return hosts
 
 
@@ -84,9 +96,13 @@ def is_ip_literal_host(host: Any) -> bool:
         parsed = ipaddress.ip_address(address)
     except ValueError:
         return False
+    # zone 大小写与 RFC6874 %25 形与解析面同身份
+    # （host-check-h）：解析面归一小写/%eth0，本面不读假。
+    if zone.startswith("25") and len(zone) > 2:
+        zone = zone[2:]
     if zone_sep and (
         parsed.version != 6
-        or not re.match(r"^[a-z0-9_.\-]{1,64}$", zone)
+        or not re.match(r"^[A-Za-z0-9_.\-]{1,64}$", zone)
     ):
         return False
     if canonical_ip_text(parsed) != address:
