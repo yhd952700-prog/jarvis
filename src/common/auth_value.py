@@ -106,7 +106,17 @@ def _decoded_spelling(text: str) -> str:
 # (auth-check-h); slash/colon stay (issuer URLs, read:docs).
 _SHADOW_IDENTITY_CHARS = frozenset(
     ";|,#?\\\u3002\uff0e\u2010\u2011\u2012\u2013\u2014\u2015"
-    "\u2212\u00b7\u30fb\u2044\u2236\u02f8\ua789\u29c2")
+    "\u2212\u00b7\u30fb\u2044\u2236\u02f8\ua789\u29c2"
+    "\u2022\u2982\u2e31\u0589\u0964\u2237\u29f5")
+
+
+_WRAP_PAIRS = {"[": "]", "(": ")", "{": "}", "<": ">",
+               "\u00ab": "\u00bb", '"': '"', "'": "'"}
+
+
+def _wrapped(text: str) -> bool:
+    return len(text) >= 3 and text[0] in _WRAP_PAIRS \
+        and _WRAP_PAIRS[text[0]] == text[-1]
 
 
 def _shadow_identity(canonical: str) -> bool:
@@ -114,9 +124,18 @@ def _shadow_identity(canonical: str) -> bool:
     # spellings are a second identity beside the bare name
     # (auth-check-i); real "/" and ":" stay (issuer URLs,
     # read:docs).
+    # Variant punctuation (alice\u2022bob), wrapped spellings
+    # ([alice]) and combining-overlay names (a\u0336lice) are the
+    # same second identity (auth-check-j); variant judgement
+    # delegates to the catalog authority, overlay to principal.
+    from src.common.catalog_value import _encoded_variant_refused
+    from src.common.principal_names import overlay_mark_refused
     return any(ch in _SHADOW_IDENTITY_CHARS for ch in canonical) \
         or any("\u249c" <= ch <= "\u24b5" for ch in canonical) \
-        or _decoded_spelling(canonical) != canonical
+        or _decoded_spelling(canonical) != canonical \
+        or _wrapped(canonical) \
+        or overlay_mark_refused(canonical) \
+        or _encoded_variant_refused(canonical)
 
 
 def _is_variation_selector(ch: str) -> bool:
@@ -193,6 +212,18 @@ def _split_secret(text: str) -> bool:
     # (auth-check-h); judgement delegates to distill authority.
     from src.common.distill_value import secret_shaped
     if secret_shaped(text):
+        return True
+    # Synonym-labelled secrets (magic_link/invite_code/
+    # reset_code/verification_code <value>) and PII-labelled
+    # values rode text/metadata/claims verbatim (auth-check-j);
+    # judgement delegates to compliance / redaction authorities.
+    from src.common.compliance_value import _contains_secret_joined
+    if _contains_secret_joined(text) or _contains_secret_joined(
+            re.sub(r"(?i)\b(magic|invite|reset|verification)"
+                   r"[- ](link|code)\b", r"\1_\2", text)):
+        return True
+    from src.common.redaction import pii_violations
+    if pii_violations(text):
         return True
     compact = "".join(
         ch for ch in text
@@ -385,9 +416,14 @@ def auth_scopes_or_none(value: Any) -> Optional[List[str]]:
         if not label or any(ch.isspace() for ch in label):
             return None
         # Case spellings are one scope identity (auth-check-f):
-        # "admin"/"Admin" rode as two scopes.
-        if label.casefold() not in seen:
-            seen.add(label.casefold())
+        # "admin"/"Admin" rode as two scopes.  Leet spellings
+        # are the same identity too (auth-check-j): "admin"/
+        # "4dmin" rode as two scopes.
+        identity = label.casefold().translate(str.maketrans({
+            "@": "a", "0": "o", "1": "l", "3": "e", "4": "a",
+            "5": "s", "7": "t", "$": "s"}))
+        if identity not in seen:
+            seen.add(identity)
             out.append(label)
     return out
 
@@ -436,17 +472,26 @@ def auth_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
         return None
     # Variant slash/colon/backslash metadata keys are a second
     # identity beside the bare key (auth-check-i); values keep
-    # prose spellings.
+    # prose spellings.  Variant-punctuation/wrapped/overlay
+    # keys (name\u2022/name\u3002/[name]) are the same shadow key
+    # beside the bare key (auth-check-j).
+    from src.common.principal_names import overlay_mark_refused
     key_stack = [params]
     while key_stack:
         item = key_stack.pop()
         if type(item) is dict:
             for k, v in item.items():
-                if type(k) is str and any(
-                        ch in "\u2044\u2236\u02f8\ua789\u29c2\\"
-                        or "\u249c" <= ch <= "\u24b5"
-                        for ch in _canonical_key(k)):
-                    return None
+                if type(k) is str:
+                    canonical_key = _canonical_key(k)
+                    if any(
+                            ch in "\u2044\u2236\u02f8\ua789\u29c2\\"
+                            "\u2022\u2982\u2e31\u0589\u0964\u2237"
+                            "\u29f5\u3002"
+                            or "\u249c" <= ch <= "\u24b5"
+                            for ch in canonical_key) \
+                            or _wrapped(canonical_key) \
+                            or overlay_mark_refused(canonical_key):
+                        return None
                 key_stack.append(v)
         elif type(item) in (list, tuple):
             key_stack.extend(item)
@@ -520,9 +565,21 @@ def judged_payload_or_none(payload: Any) -> Optional[Dict[str, Any]]:
         return None
     token_type = dict.get(payload, "type")
     # Encoded token-type spellings read the true word, never a
-    # phantom type (auth-check-h).
+    # phantom type (auth-check-h).  Wrapped/variant-tail/leet
+    # spellings ([access]/access\u3002/acc355) are the same true
+    # word (auth-check-j); garbage still reads invalid.
     if type(token_type) is str:
-        token_type = _decoded_spelling(token_type)
+        token_type = _decoded_spelling(token_type).strip()
+        while _wrapped(token_type):
+            token_type = token_type[1:-1].strip()
+        token_type = token_type.rstrip(
+            "\u3002\uff0e\u2022\u00b7\u30fb")
+        if token_type not in TOKEN_TYPES:
+            leet = token_type.translate(str.maketrans({
+                "@": "a", "0": "o", "1": "l", "3": "e",
+                "4": "a", "5": "s", "7": "t", "$": "s"}))
+            if leet in TOKEN_TYPES:
+                token_type = leet
     if type(token_type) is not str or token_type not in TOKEN_TYPES:
         return None
     out: Dict[str, Any] = {"sub": sub, "type": token_type}
