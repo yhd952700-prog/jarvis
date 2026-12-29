@@ -26,6 +26,9 @@ __all__ = [
     "element_identity_or_none",
     "elements_payload_supported",
     "frame_bytes_or_none",
+    "frame_change_ratio_or_none",
+    "frame_grid_or_none",
+    "frame_worth_sending",
     "observation_matches",
     "real_backend_flag",
 ]
@@ -146,3 +149,69 @@ def element_covers(payload: Any, wanted: Dict[str, Any],
         left, top, right, bottom = bounds
         return left <= x < right and top <= y < bottom
     return None
+
+
+# Frame-change gating (MiniSkydive audit 2026-12-29, design learned
+# from MiG-NJU/MiniSkydive Apache-2.0: watch continuously, send on
+# change). A live watch compares small grayscale grids; only a real
+# change is worth a model frame. Judgement only -- capture/transport
+# stay with their owners.
+_MAX_GRID_CELLS = 16384
+_DEFAULT_CELL_DELTA = 8
+_DEFAULT_CHANGE_THRESHOLD = 0.01
+
+
+def frame_grid_or_none(value: Any) -> Optional[Tuple[int, ...]]:
+    """Exact bounded grayscale grid; garbage reads None.
+
+    Plain bytes/list/tuple of exact ints 0..255 only -- bool, str,
+    subclasses and oversize grids refuse, so a tampered grid cannot
+    fake an unchanged screen.
+    """
+    if type(value) is bytes:
+        cells = tuple(value)
+    elif type(value) in (list, tuple):
+        cells = tuple(value)
+    else:
+        return None
+    if not cells or len(cells) > _MAX_GRID_CELLS:
+        return None
+    if any(type(c) is not int or c < 0 or c > 255 for c in cells):
+        return None
+    return cells
+
+
+def frame_change_ratio_or_none(prev: Any, cur: Any, *,
+                               cell_delta: Any = _DEFAULT_CELL_DELTA
+                               ) -> Optional[float]:
+    """Fraction of grid cells changed beyond ``cell_delta``.
+
+    Length mismatch, garbage grids or a garbage delta read None --
+    never a fabricated 0.0 that would suppress a real change.
+    """
+    if type(cell_delta) is not int or cell_delta < 0 or cell_delta > 255:
+        return None
+    a = frame_grid_or_none(prev)
+    b = frame_grid_or_none(cur)
+    if a is None or b is None or len(a) != len(b):
+        return None
+    changed = sum(1 for x, y in zip(a, b) if abs(x - y) > cell_delta)
+    return changed / len(a)
+
+
+def frame_worth_sending(prev: Any, cur: Any, *,
+                        threshold: Any = _DEFAULT_CHANGE_THRESHOLD,
+                        cell_delta: Any = _DEFAULT_CELL_DELTA) -> bool:
+    """True when the frame changed enough to spend a model frame.
+
+    Unjudgeable input or threshold reads True: never silently drop
+    a frame we cannot prove unchanged.
+    """
+    if type(threshold) not in (int, float) or isinstance(threshold, bool):
+        return True
+    if threshold != threshold or threshold < 0 or threshold > 1:
+        return True
+    ratio = frame_change_ratio_or_none(prev, cur, cell_delta=cell_delta)
+    if ratio is None:
+        return True
+    return ratio >= threshold
