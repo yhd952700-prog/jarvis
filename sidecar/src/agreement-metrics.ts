@@ -84,7 +84,12 @@ function codeList(value: unknown, name: string): number[] {
     return fail("agreement_invalid", `${name} must be a list of codes`);
   }
   for (const item of value) {
-    if (typeof item !== "number" || !Number.isInteger(item) || item < 0) {
+    if (
+      typeof item !== "number" ||
+      !Number.isInteger(item) ||
+      item < 0 ||
+      item > Number.MAX_SAFE_INTEGER
+    ) {
       return fail("agreement_invalid", `${name} must be a list of codes`);
     }
   }
@@ -212,9 +217,19 @@ function krippendorffsAlpha(params: Obj): Record<string, unknown> {
   if (validItems.length < 2) {
     return { value: 0 };
   }
+  // agreement-check-a: alpha is scale-invariant; scale by the
+  // largest magnitude first so finite huge ratings (1e308)
+  // judge true instead of overflowing to NaN/null.
+  const scale = Math.max(
+    ...validItems.flatMap((row) => row.map((v) => Math.abs(v))),
+  );
+  const scaled =
+    scale > 0
+      ? validItems.map((row) => row.map((v) => v / scale))
+      : validItems;
   let dO = 0;
   let totalPairs = 0;
-  for (const itemValues of validItems) {
+  for (const itemValues of scaled) {
     const k = itemValues.length;
     for (let i = 0; i < k; i += 1) {
       for (let j = i + 1; j < k; j += 1) {
@@ -228,7 +243,7 @@ function krippendorffsAlpha(params: Obj): Record<string, unknown> {
     return { value: 0 };
   }
   dO /= totalPairs;
-  const allValues = validItems.flatMap((item) => item);
+  const allValues = scaled.flatMap((item) => item);
   if (allValues.length < 2) {
     return { value: 0 };
   }
@@ -281,6 +296,59 @@ function guardSpace(envelopeSpace: string, claimed: unknown): void {
   }
 }
 
+// agreement-check-a: shadow spellings of the space claim or
+// the data keys (wrapped / leet / suffixed) and ownership keys
+// (tenant_id, org_id, ...) were silently ignored, so a payload
+// claiming another Space or carrying a second dataset judged
+// as if neither existed. Refuse them; the exact space keys
+// still go through guardSpace and unrelated keys pass.
+const KNOWN_KEYS = [
+  "space_id",
+  "agreement_space_id",
+  "annotations_a",
+  "annotations_b",
+  "annotations_matrix",
+  "annotations",
+  "data",
+];
+
+function foldKey(key: string): string {
+  const leet: Record<string, string> = {
+    "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t",
+  };
+  return key
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[【】《》「」『』〈〉〔〕〖〗[\](){}@#]/g, "")
+    .replace(/[_.\-/:\s]/g, "")
+    .replace(/[013457]/g, (ch) => leet[ch]);
+}
+
+function guardShadowKeys(params: Obj): void {
+  const foldedKnown = new Map(KNOWN_KEYS.map((k) => [foldKey(k), k]));
+  for (const key of Object.keys(params)) {
+    const folded = foldKey(key);
+    const known = foldedKnown.get(folded);
+    if (known !== undefined && key !== known) {
+      fail(
+        "agreement_invalid",
+        `shadow spelling of ${known} is not accepted`,
+      );
+    }
+    if (
+      known === undefined &&
+      /^(tenant|org|workspace|company|account|owner)(id|identifier|name|scope|context)?$/.test(
+        folded,
+      )
+    ) {
+      fail(
+        "space_mismatch",
+        "payload space does not match the signed envelope space",
+      );
+    }
+  }
+}
+
 export function dispatchAgreementMetrics(
   request: AgreementMetricsRequest,
 ): Record<string, unknown> {
@@ -290,6 +358,7 @@ export function dispatchAgreementMetrics(
   const params = asObj(request.params);
   guardSpace(envelopeSpace, params.space_id);
   guardSpace(envelopeSpace, params.agreement_space_id);
+  guardShadowKeys(params);
   switch (request.method) {
     case "cohens_kappa":
       return cohensKappa(params);

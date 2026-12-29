@@ -225,8 +225,15 @@ def _sized_list(values: Any, name: str) -> list[Any]:
 def _rating_fact(value: Any) -> float | None:
     if value is None:
         return None
-    if isinstance(value, (bool, int, float)):
-        number = float(value)
+    if isinstance(value, bool):
+        raise TypeError(
+            "data ratings must be numeric or None, got bool")
+    if isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except OverflowError:
+            raise ValueError(
+                "data ratings must be finite numbers or None") from None
         if number != number or number in (float("inf"), float("-inf")):
             raise ValueError("data ratings must be finite numbers or None")
         return number
