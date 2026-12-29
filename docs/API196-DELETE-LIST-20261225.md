@@ -410,3 +410,25 @@ a3m/me/export、a3m/me/usage-policy、auth/idle-lock 两面，
 安全批直接删：无。须 Hughes 一次批：仍仅 R7
 backup/import 1 op（批前不删）；界面迁完 5 面后追加。
 运行时计数未积累（常驻旧树）如实标注。
+
+### 批 R10 未扫目录扩查 + release-lock 锁定副本旧调用（2026-12-29 线5第七批）
+
+认账：证明层非真删非真迁，证明不算完成不算还账。
+workbench-ui 单例被美化 b309 占用，界面可迁 5 面不硬撞。
+本批扩查此前未扫目录（sdk/plugins/examples/installer/
+packaging/go-engine/eap/solutions/skills + frontend/src
+非生成，git grep HEAD 全树防 sparse 假绿，守卫
+tests/observability/test_oldapi_delete_proof7.py 钉死）：
+旧 6 面零调用。真发现：release-lock 锁定副本
+scripts/acceptance/local_attack_surface_e2e.py 仍 4 处旧调用
+（accounts/recovery/local x3 + accounts/backup/export x1），
+scripts 原件已迁 owner 面（owner/recovery/local x3 +
+owner/backup/export x1）。锁定副本哈希盖章（policy lock_files），
+不得手改；删 export/recovery 两旧面前须随正式包流程
+同步锁定副本并重盖章，否则锁定验收副本断链。
+FRONTEND-CANON.md 两处旧面为文档提及、load_shed/main 为
+服务端定义、生成客户端为登记，均非调用方。
+安全批直接删：无。须 Hughes 一次批：仍仅 R7
+backup/import 1 op（批前不删）；界面迁完 5 面 +
+release-lock 重盖章后追加。运行时计数未积累
+（常驻旧树）如实标注。
