@@ -333,26 +333,29 @@ def _mascot_text_or_none(
     # principal authority (agent:/bot:/space:/null/...),
     # Windows alias stems to the path authority (CON/nul/
     # COM1/con.txt beside the bare identity).
+    # Entity/legacy/injection/edge spellings (g/f):
+    # alice&ampbob / alice&copybob / alice;bob / .alice /
+    # [alice] posed beside the bare identity, and rode event
+    # types too because identity=False skipped the whole
+    # block (f).  Shape delegates to principal, named
+    # entities to grant; AT&T / 100% / star / llama3:8b and
+    # dotted event types (session.open) keep.  Only the
+    # reserved-namespace / Windows-alias half is identity-only.
+    from src.common.grant_value import _named_entity_shadow
+    from src.common.principal_names import identity_shape_refused
+    if identity_shape_refused(text) \
+            or _named_entity_shadow(text) \
+            or any(ch in text for ch in ";|<>?#,") \
+            or ".." in text \
+            or text[0] in ".-([{" \
+            or text[-1] in ")]}":
+        return None
     if identity:
-        from src.common.grant_value import _named_entity_shadow
         from src.common.path_value import _windows_alias_stem
         from src.common.principal_names import (
-            identity_shape_refused, reserved_principal_identity)
-        # Entity/legacy/injection/edge spellings (g):
-        # alice&ampbob / alice&copybob / alice;bob / .alice /
-        # [alice] posed beside the bare agent/avatar identity
-        # while profile/context faces already refused them.
-        # Shape delegates to principal, named entities to
-        # grant; AT&T / 100% / star / llama3:8b keep, and
-        # event types (identity=False) are untouched.
+            reserved_principal_identity)
         if reserved_principal_identity(text) \
-                or _windows_alias_stem(text) \
-                or identity_shape_refused(text) \
-                or _named_entity_shadow(text) \
-                or any(ch in text for ch in ";|<>?#,") \
-                or ".." in text \
-                or text[0] in ".-([{" \
-                or text[-1] in ")]}":
+                or _windows_alias_stem(text):
             return None
     return text
 
@@ -436,6 +439,26 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
     return text[:judged_cap]
 
 
+_CHEAP_INVALID_ID = re.compile(
+    r"[;|<>?#,/\\\x00-\x1f\x7f-\x9f"
+    r"\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5"
+    r"\ue000-\uf8ff\ufe00-\ufe0f]"
+    r"|%[0-9a-fA-F]{2}|\.\."
+    r"|&(?:[A-Za-z][A-Za-z0-9]+;|amp|copy|sol|lowbar|hyphen"
+    r"|colon|period|comma|lt|gt|quot|apos|nbsp|reg|trade"
+    r"|hellip|mdash|ndash|dash|minus)(?![A-Za-z])"
+    r"|^\s*[.\-([{]|[])}]\s*$|\.\s*$")
+
+
+def _cheap_invalid_id(item: str) -> bool:
+    # Garbage-prefix rows with a definitely-refused shape
+    # (injection/entity/encoded/control/filler) never eat the
+    # judged-candidate budget (f): 10001 "bad;N" rows hid the
+    # real collaborator behind them.  Conservative: every
+    # shape here is one mascot_id_or_none already refuses.
+    return _CHEAP_INVALID_ID.search(item) is not None
+
+
 def collaborators_or_empty(value: Any) -> list[str]:
     """Collaborator ids: a bare string is one id; only valid ids
     survive, deduped in order and capped."""
@@ -453,7 +476,8 @@ def collaborators_or_empty(value: Any) -> list[str]:
     for item in value[:1000000]:
         if type(item) is not str or not item.strip() \
                 or len(item) > MAX_ID_CHARS + 1024 \
-                or item.casefold() in seen_folded:
+                or item.casefold() in seen_folded \
+                or _cheap_invalid_id(item):
             continue
         candidates += 1
         if candidates > 10000:
@@ -480,7 +504,9 @@ def _json_value_or_none(value: Any, depth: int,
     if value is None or type(value) is bool:
         return value
     if type(value) is int:
-        return value if abs(value) <= _MAX_SEQ else None
+        # JS-unsafe int (f): 9007199254740993 rode the journal
+        # and read back a different number in the sidecar.
+        return value if abs(value) <= 2**53 - 1 else None
     if type(value) is float:
         # Bounded canonical float (e): 1e308 rode the journal,
         # -0.0 was a second spelling of 0.0.
@@ -490,6 +516,7 @@ def _json_value_or_none(value: Any, depth: int,
     if type(value) is str:
         budget[1] -= len(value)
         if (budget[1] < 0 or len(value) > _MAX_PAYLOAD_STR
+                or any(ch in _FILLERS for ch in value)
                 or _shadow_glyph(value)
                 or _has_control(
                     value.replace("\n", "").replace("\t", ""))
@@ -663,8 +690,22 @@ def _exact_key_view(value: Any) -> dict | None:
 
 def activity_or_none(value: Any) -> dict | None:
     """Stored collaborating activity: judged shape or None."""
-    view = _exact_key_view(value)
-    if view is None or type(view.get("type")) is not str:
+    raw_view = _exact_key_view(value)
+    if raw_view is None:
+        return None
+    # Shadow keys hid the true fields (f): "Collaborators" /
+    # fullwidth spellings read an empty collaboration beside
+    # the stored one (detail known-key parity).  Duplicate
+    # folded keys fail closed, never pick a spelling.
+    view: dict[str, Any] = {}
+    for key, item in raw_view.items():
+        folded = unicodedata.normalize(
+            "NFKC", key).strip().casefold()
+        if folded in ("type", "collaborators", "task_id", "step"):
+            if folded in view:
+                return None
+            view[folded] = item
+    if type(view.get("type")) is not str:
         return None
     # Shadow type spelling reads the true activity (e): a
     # ZWSP/fullwidth "collaborating" hid real collaboration.
@@ -754,7 +795,8 @@ def seen_ids_or_empty(value: Any) -> list[str]:
     for item in value[:1000000]:
         if type(item) is not str or not item.strip() \
                 or len(item) > MAX_ID_CHARS + 1024 \
-                or item.casefold() in seen:
+                or item.casefold() in seen \
+                or _cheap_invalid_id(item):
             continue
         candidates += 1
         if candidates > 200000:
