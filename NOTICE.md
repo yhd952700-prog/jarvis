@@ -574,3 +574,7 @@ used unmodified as a library; declared in pyproject.toml.
 zstandard (BSD-3-Clause, Copyright (c) 2016, Gregory Szorc):
 zstd frame compression for `src/common/zstd_compress.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+msgpack (Apache-2.0, Copyright (C) 2008-2011 INADA Naoki):
+MessagePack binary serialization for `src/common/msgpack_codec.py`,
+used unmodified as a library; declared in pyproject.toml.
