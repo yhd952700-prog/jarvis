@@ -19,7 +19,9 @@ from __future__ import annotations
 import codecs as _codecs
 import math
 import os
+import unicodedata
 from pathlib import Path
+from urllib.parse import unquote
 from typing import Any, Callable, Optional
 
 from .journal_value import event_type_or_none, log_field_key_or_none
@@ -39,6 +41,15 @@ _SECRET_SEGMENTS = frozenset({
     # keys rode decision extra_inputs into run inputs
     # (redteam-check-o).
     "pwd", "passphrase", "passcode", "totp", "cvv", "mnemonic",
+    # log-check-c: memory/context learned these synonyms, this
+    # table did not, so jwt/cookie/authorization keys rode log
+    # extras and IPC params beside the judged names.
+    "jwt", "signature", "csrf", "dsn", "cookie", "authorization",
+})
+_SECRET_SQUASHED = frozenset({
+    "databaseurl", "connectionstring", "backupcode", "accesskey",
+    "masterkey", "recoverykey", "authcode", "verificationcode",
+    "onetimecode",
 })
 _SECRET_PAIRS = frozenset({
     ("api", "key"), ("private", "key"), ("secret", "key"),
@@ -50,15 +61,43 @@ _SECRET_PAIRS = frozenset({
 })
 
 
+def _plain_str(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    return str.__getitem__(value, slice(None))
+
+
+_UNSAFE_TEXT = frozenset(
+    "\u00ad\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c"
+    "\u202d\u202e\u2066\u2067\u2068\u2069\ufeff\u3164\uffa0")
+
+
+def _unsafe_text(text: str, allow_newline: bool = False) -> bool:
+    for char in text:
+        if char in _UNSAFE_TEXT:
+            return True
+        if ord(char) < 0x20 or ord(char) == 0x7F:
+            if allow_newline and char in "\n\t":
+                continue
+            return True
+    return False
+
+
 def judged_level_no(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
-    return value if 0 <= value <= 100 else None
+    number = int.__int__(value)
+    return number if 0 <= number <= 100 else None
 
 
 def judged_level_name(value: Any) -> str:
-    if isinstance(value, str) and value.upper() in _LEVEL_NAMES:
-        return value.upper()
+    text = _plain_str(value)
+    if text is not None:
+        # log-check-c: fullwidth ERROR read INFO (shadow enum);
+        # evil str subclass upper() hook ran.
+        folded = unicodedata.normalize("NFKC", text).upper()
+        if folded in _LEVEL_NAMES:
+            return folded
     return "INFO"
 
 
@@ -71,9 +110,43 @@ def judged_component_or_none(value: Any) -> Optional[str]:
 
 
 def judged_message_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > MAX_LOG_MESSAGE_CHARS:
+    text = _plain_str(value)
+    if (text is None or len(text) > MAX_LOG_MESSAGE_CHARS
+            or _unsafe_text(text, allow_newline=True)):
         return None
-    return value
+    return text
+
+
+_DEVICE_NAMES = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)})
+
+
+def _bad_path_component(piece: str) -> bool:
+    """Windows alias component: ADS colon, device name, trailing
+    dot/space, bidi/invisible, encoded or fullwidth traversal
+    (log-check-c: all rode judged_log_path/log_tail_parts)."""
+    if not piece or _unsafe_text(piece):
+        return True
+    if piece != piece.strip() or piece.endswith("."):
+        return True
+    if ":" in piece:
+        return True
+    if piece.split(".")[0].lower() in _DEVICE_NAMES:
+        return True
+    decoded = piece
+    for _ in range(3):
+        nxt = unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    folded = unicodedata.normalize("NFKC", decoded)
+    if folded in ("..", ".") and piece not in ("..", "."):
+        return True
+    if "/" in decoded or "\\" in decoded:
+        return True
+    return False
 
 
 def judged_log_path(value: Any) -> Path:
@@ -83,14 +156,24 @@ def judged_log_path(value: Any) -> Path:
             value = os.fspath(value)
         except Exception:
             raise ValueError("invalid log path") from None
+    text = _plain_str(value)
     if (
-        not isinstance(value, str)
-        or not value.strip()
-        or len(value) > MAX_LOG_PATH_CHARS
-        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+        text is None
+        or not text.strip()
+        or len(text) > MAX_LOG_PATH_CHARS
+        or _unsafe_text(text)
     ):
         raise ValueError("invalid log path")
-    return Path(value)
+    pieces = text.replace("\\", "/").split("/")
+    for index, piece in enumerate(pieces):
+        if piece in ("", ".", ".."):
+            continue
+        if index == 0 and len(piece) == 2 and piece[1] == ":" \
+                and piece[0].isalpha():
+            continue
+        if _bad_path_component(piece):
+            raise ValueError("invalid log path")
+    return Path(text)
 
 
 def _key_segments(key: str) -> list:
@@ -136,6 +219,13 @@ def _secret_key(key: str, value: Any = None) -> bool:
     if any(pair in _SECRET_PAIRS
            for pair in zip(segments, segments[1:])):
         return True
+    squashed = "".join(segments)
+    if squashed in _SECRET_SQUASHED:
+        return True
+    numbered = squashed.rstrip("0123456789")
+    if numbered != squashed and numbered in (
+            "apikey", "password", "passwd", "secret", "token"):
+        return True
     if segments in (["token"], ["auth"]):
         return True
     if segments[-1] == "token" and isinstance(value, str):
@@ -153,6 +243,7 @@ def judged_jsonable(
     max_depth: int = MAX_JSON_DEPTH,
     max_items: int = MAX_JSON_ITEMS,
     max_string_chars: int = MAX_LOG_MESSAGE_CHARS,
+    _budget: Optional[list] = None,
 ) -> Any:
     """JSON-safe bounded copy: cycles/deep/NaN/garbage read None,
     secret-named keys drop, non-token keys drop, strings redacted.
@@ -166,6 +257,15 @@ def judged_jsonable(
     documents the TS core must judge whole). Subclass hooks never run: unbound base-class
     access reads the stored value, so an evil dict/list/str
     subclass cannot crash the cleaner or throw its secret."""
+    # log-check-c: total budget, not only per-container caps --
+    # 20x1000x20k strings judged to 400MB of JSON. Wider explicit
+    # bounds scale the budget so skill documents still judge whole.
+    if _budget is None:
+        _budget = [max(200_000, max_items * (max_depth + 1)),
+                   max(8_000_000, max_string_chars * 400)]
+    if _budget[0] <= 0:
+        return None
+    _budget[0] -= 1
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, int):
@@ -173,10 +273,15 @@ def judged_jsonable(
         return number if abs(number) <= 10**18 else None
     if isinstance(value, float):
         number = float.__float__(value)
-        return number if math.isfinite(number) else None
+        if not math.isfinite(number):
+            return None
+        return 0.0 if number == 0 else number
     if isinstance(value, str):
-        return redact(str.__getitem__(
-            value, slice(max_string_chars)))
+        text = str.__getitem__(value, slice(max_string_chars))
+        if len(text) > _budget[1]:
+            text = text[:max(0, _budget[1])]
+        _budget[1] -= len(text)
+        return redact(text)
     if _depth > max_depth:
         return None
     seen = _seen if _seen is not None else set()
@@ -186,22 +291,32 @@ def judged_jsonable(
         base = list if isinstance(value, list) else tuple
         seen.add(id(value))
         try:
-            return [
-                judged_jsonable(
+            out = []
+            for index in range(min(base.__len__(value), max_items)):
+                if _budget[0] <= 0:
+                    break
+                out.append(judged_jsonable(
                     base.__getitem__(value, index), redact,
                     _depth + 1, seen, stringify,
                     max_depth=max_depth, max_items=max_items,
-                    max_string_chars=max_string_chars)
-                for index in range(
-                    min(base.__len__(value), max_items))
-            ]
+                    max_string_chars=max_string_chars,
+                    _budget=_budget))
+            return out
         finally:
             seen.discard(id(value))
     if isinstance(value, dict):
         seen.add(id(value))
         try:
             out = {}
-            for key, item in list(dict.items(value))[:max_items]:
+            # Garbage/secret prefix must not hide real keys: scan
+            # past dropped rows to collect max_items valid ones.
+            scanned = 0
+            scan_cap = max(10_000, max_items * 10)
+            for key, item in dict.items(value):
+                if len(out) >= max_items or scanned >= scan_cap \
+                        or _budget[0] <= 0:
+                    break
+                scanned += 1
                 judged = log_field_key_or_none(key)
                 if judged is None:
                     continue
@@ -211,7 +326,8 @@ def judged_jsonable(
                 out[judged] = judged_jsonable(
                     item, redact, _depth + 1, seen, stringify,
                     max_depth=max_depth, max_items=max_items,
-                    max_string_chars=max_string_chars)
+                    max_string_chars=max_string_chars,
+                    _budget=_budget)
             return out
         finally:
             seen.discard(id(value))
@@ -220,19 +336,26 @@ def judged_jsonable(
             text = str(value)
         except Exception:
             return None
-        return redact(text[:MAX_LOG_MESSAGE_CHARS]) if text else None
+        if not text:
+            return None
+        text = text[:MAX_LOG_MESSAGE_CHARS]
+        if len(text) > _budget[1]:
+            text = text[:max(0, _budget[1])]
+        _budget[1] -= len(text)
+        return redact(text)
     return None
 
-
 def judged_space_id_or_none(value: Any) -> Optional[str]:
+    text = _plain_str(value)
     if (
-        not isinstance(value, str)
-        or not value.strip()
-        or len(value) > 256
-        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+        text is None
+        or not text.strip()
+        or text != text.strip()
+        or len(text) > 256
+        or _unsafe_text(text)
     ):
         return None
-    return value
+    return text
 
 
 def judged_log_lines(value: Any) -> Optional[list]:
@@ -252,7 +375,7 @@ def judged_log_lines(value: Any) -> Optional[list]:
                 break
             items.append(item[:20000]
                          if type(item) is str else None)
-    except TypeError:
+    except Exception:
         return None
     return items
 
@@ -260,10 +383,18 @@ def judged_log_lines(value: Any) -> Optional[list]:
 def judged_ts_or_none(value: Any) -> Any:
     if isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)):
-        return value if math.isfinite(float(value)) else None
-    if isinstance(value, str) and len(value) <= 128 and not any(ord(c) < 0x20 for c in value):
-        return value
+    if isinstance(value, int):
+        number = int.__int__(value)
+        return number if abs(number) <= 10**18 else None
+    if isinstance(value, float):
+        number = float.__float__(value)
+        if not math.isfinite(number):
+            return None
+        return 0.0 if number == 0 else number
+    text = _plain_str(value)
+    if (text is not None and len(text) <= 128
+            and all(0x20 <= ord(c) <= 0x7E for c in text)):
+        return text
     return None
 
 
@@ -293,9 +424,14 @@ def judged_encoding_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or not value.strip() or len(value) > 64:
         return None
     try:
-        return _codecs.lookup(value.strip()).name
+        codec = _codecs.lookup(value.strip())
     except (LookupError, ValueError):
         return None
+    # log-check-c: base64/hex/rot13 are not text encodings;
+    # open(encoding=...) crashed at emit, dropping the record.
+    if not getattr(codec, "_is_text_encoding", False):
+        return None
+    return codec.name
 
 
 def judged_bool_or_none(value: Any) -> Optional[bool]:
@@ -336,6 +472,8 @@ def log_tail_parts_or_none(parts) -> Optional[list]:
             if piece in ("", "."):
                 continue
             if piece == "..":
+                return None
+            if _bad_path_component(piece):
                 return None
             cleaned.append(piece)
     return cleaned or None
