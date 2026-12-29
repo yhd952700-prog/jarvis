@@ -650,3 +650,66 @@ def local_index_may_claim(owner_scoped: Any,
         owner_scoped, data_dir_separate, namespace_bound,
         embedder, embedder_download_consented, auth_disabled,
         loopback_only, source) == "indexed_local"
+
+
+# --- CodeGraph audit 20261229: code-graph index judgement ---
+# colbymchenry/codegraph (MIT): tree-sitter AST extraction into
+# per-project local SQLite (FTS5), MCP explore tool, file-watcher
+# auto-sync. Jarvis stricter: a graph served as code truth must
+# be AST-deterministic (an LLM summary is not code truth),
+# stored locally, bound to a named Space, fresh or honestly
+# labelled stale while syncing (never silently stale), exposed
+# through one explore tool or an allowlisted narrow set (never
+# an unlisted wide surface), telemetry off unless consented,
+# and installed from a pinned package (never curl|shell).
+# Garbage reads None and never serves.
+CODE_GRAPH_DERIVATIONS = frozenset(
+    {"ast_deterministic", "llm_summary"})
+CODE_GRAPH_STORES = frozenset({"local_sqlite", "remote_service"})
+CODE_GRAPH_FRESHNESS = frozenset(
+    {"fresh", "syncing_labelled_stale", "stale_unlabelled"})
+CODE_GRAPH_SURFACES = frozenset(
+    {"explore_only", "allowlisted_narrow", "all_tools_unlisted"})
+CODE_GRAPH_TELEMETRY = frozenset(
+    {"off", "on_consented", "on_unconsented"})
+CODE_GRAPH_INSTALLS = frozenset(
+    {"pinned_package", "curl_pipe_shell"})
+
+
+def judged_code_graph_index(space_bound: Any, derivation: Any,
+                            store: Any, freshness: Any,
+                            tool_surface: Any, telemetry: Any,
+                            install_route: Any) -> Optional[str]:
+    if not isinstance(space_bound, bool):
+        return None
+    if derivation not in CODE_GRAPH_DERIVATIONS \
+            or store not in CODE_GRAPH_STORES \
+            or freshness not in CODE_GRAPH_FRESHNESS \
+            or tool_surface not in CODE_GRAPH_SURFACES \
+            or telemetry not in CODE_GRAPH_TELEMETRY \
+            or install_route not in CODE_GRAPH_INSTALLS:
+        return None
+    if not space_bound:
+        return "refuse_space_unbound"
+    if derivation == "llm_summary":
+        return "refuse_llm_derived_graph"
+    if store == "remote_service":
+        return "refuse_remote_code_store"
+    if freshness == "stale_unlabelled":
+        return "refuse_stale_unlabelled"
+    if tool_surface == "all_tools_unlisted":
+        return "refuse_unlisted_tool_surface"
+    if telemetry == "on_unconsented":
+        return "refuse_telemetry_unconsented"
+    if install_route == "curl_pipe_shell":
+        return "refuse_unpinned_installer"
+    return "serve_code_graph"
+
+
+def code_graph_may_serve(space_bound: Any, derivation: Any,
+                         store: Any, freshness: Any,
+                         tool_surface: Any, telemetry: Any,
+                         install_route: Any) -> bool:
+    return judged_code_graph_index(
+        space_bound, derivation, store, freshness, tool_surface,
+        telemetry, install_route) == "serve_code_graph"
