@@ -392,3 +392,70 @@ def judged_3d_backend(*, engine, requested, webgpu_supported,
 
 def scene_may_start(**kwargs) -> bool:
     return judged_3d_backend(**kwargs) is not None
+
+
+# Godot audit (queue 112, 20261229, MIT, design learned, no
+# code taken): everything is a reusable scene subtree wired
+# by typed signals, autoload singletons are global-state
+# debt to spend sparingly, resources are shared by
+# reference unless duplicated (mutating a shared resource
+# corrupts every instance), and nodes are freed deferred
+# (queue_free) so in-flight signals never touch dead
+# nodes. Jarvis scene instances mount only from the
+# registered catalog under the same discipline; three.js
+# stays the sole 3D engine. Garbage reads None.
+MAX_SCENE_SINGLETONS = 3
+MAX_SCENE_NODES = 5000
+SCENE_SIGNAL_ARG_TYPES = ("str", "int", "float", "bool")
+
+
+def judged_scene_instance(*, scene, catalog, signals,
+                          singletons,
+                          mutates_shared_resource,
+                          node_count, deferred_free):
+    if type(scene) is not str:
+        return None
+    if type(catalog) not in (list, tuple) or any(
+            type(name) is not str for name in catalog):
+        return None
+    if type(signals) not in (list, tuple):
+        return None
+    for signal in signals:
+        if type(signal) not in (list, tuple) \
+                or len(signal) != 2 \
+                or type(signal[0]) is not str \
+                or type(signal[1]) not in (list, tuple) \
+                or any(type(arg) is not str
+                       for arg in signal[1]):
+            return None
+    if type(singletons) not in (list, tuple) or any(
+            type(name) is not str for name in singletons):
+        return None
+    if type(mutates_shared_resource) is not bool:
+        return None
+    if type(node_count) is not int:
+        return None
+    if type(deferred_free) is not bool:
+        return None
+    if scene not in catalog:
+        return "refuse_unregistered_scene"
+    for name, arg_types in signals:
+        if not name or not arg_types or any(
+                arg not in SCENE_SIGNAL_ARG_TYPES
+                for arg in arg_types):
+            return "refuse_untyped_signal"
+    if len(singletons) > MAX_SCENE_SINGLETONS \
+            or len(set(singletons)) != len(singletons) \
+            or any(not name for name in singletons):
+        return "refuse_singleton_debt"
+    if mutates_shared_resource:
+        return "refuse_shared_resource_mutation"
+    if not 0 < node_count <= MAX_SCENE_NODES:
+        return "refuse_node_count"
+    if not deferred_free:
+        return "refuse_immediate_free"
+    return "mount"
+
+
+def scene_instance_may_mount(**kwargs) -> bool:
+    return judged_scene_instance(**kwargs) == "mount"
