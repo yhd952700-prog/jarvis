@@ -68,22 +68,60 @@ def _judged_dimension_score(dimension: Any, score: Any,
         return None
     if _score_line_mismatch(judged_feedback, judged_score):
         return None
+    # Engine default-feedback shape contradicting its own
+    # dimension/score/quality band is a second verdict
+    # (reflect-check-d): "Accuracy is excellent (0.99)" and
+    # the excellent band on a 0.5 score rode the dimension.
+    import re
+
+    match = re.fullmatch(
+        r"([A-Za-z]+) is (excellent|good|adequate|"
+        r"below average|poor) \(([0-9]+\.[0-9]+)\)",
+        judged_feedback)
+    if match:
+        quality = (
+            "excellent" if judged_score >= 0.9 else
+            "good" if judged_score >= 0.75 else
+            "adequate" if judged_score >= 0.6 else
+            "below average" if judged_score >= 0.4 else "poor")
+        if match.group(1).casefold() != dimension.value \
+                or match.group(2) != quality \
+                or abs(float(match.group(3))
+                       - judged_score) > 0.005:
+            return None
     return dimension, judged_score, judged_feedback
 
 
 
-def _score_line_mismatch(text: str, score: float) -> bool:
-    """A leading ``Score: X`` line contradicting the judged
-    score is a second verdict (reflect-check-c): summary /
-    feedback ``Score: 0.99`` rode a 0.5 critique.  Only the
-    score-line shape judges; prose mentioning scores keeps."""
+_SCORE_LINE = (
+    r"\s*[\[\u3010\u300a\u300c\u300e\u3014\u3016"
+    r"\u3008(]?\s*(?:overall[\s\-_]+)?"
+    r"sc[0o]re\s*[\]\u3011\u300b\u300d\u300f\u3015"
+    r"\u3017\u3009)]?\s*(?:[:\uff1a=\-]|\s)\s*"
+    r"([0-9]+(?:\.[0-9]+)?)\s*%?\s*(?:$|\n)")
+
+
+def _score_line_value(text: str):
+    """Leading score-line value, or None.
+
+    Variant spellings are the same second verdict
+    (reflect-check-d): fullwidth colon, leet ``Sc0re``,
+    wrapped ``【Score】``, ``Score=``/``Score -``/bare-space
+    separators and an ``Overall`` prefix rode beside the
+    judged score while the exact ``Score:`` shape already
+    refused.  Only the score-line shape judges; prose
+    mentioning scores keeps."""
     import re
 
-    match = re.match(
-        r"\s*score\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*(?:$|\n)",
-        text, re.IGNORECASE)
-    return bool(match) and abs(
-        float(match.group(1)) - score) > 0.005
+    match = re.match(_SCORE_LINE, text, re.IGNORECASE)
+    return float(match.group(1)) if match else None
+
+
+def _score_line_mismatch(text: str, score: float) -> bool:
+    """A leading score line contradicting the judged score
+    is a second verdict (reflect-check-c/d)."""
+    value = _score_line_value(text)
+    return value is not None and abs(value - score) > 0.005
 
 
 @dataclass(repr=False)
@@ -266,19 +304,28 @@ class IterationDelta:
         # descriptions ("up") keep.
         import re
 
+        # Case/partial variants are the same second verdict
+        # (reflect-check-d): lowercase and "Improved by X"
+        # without the from/to tail rode a contradicting
+        # change while the exact engine shape already
+        # refused.
         match = re.fullmatch(
-            r"(Improved|Declined) by ([0-9]+\.[0-9]+) from "
-            r"([0-9]+\.[0-9]+) to ([0-9]+\.[0-9]+)",
-            judged["description"])
+            r"(improved|declined) by ([0-9]+(?:\.[0-9]+)?)"
+            r"(?: from ([0-9]+(?:\.[0-9]+)?) to "
+            r"([0-9]+(?:\.[0-9]+)?))?\s*\.?\s*",
+            judged["description"], re.IGNORECASE)
         if match:
-            sign = 1 if match.group(1) == "Improved" else -1
+            sign = 1 if match.group(1).casefold() \
+                == "improved" else -1
             if abs(sign * float(match.group(2))
                    - judged["overall_change"]) > 0.0005 \
-                    or abs(float(match.group(3))
-                           + judged["overall_change"]
-                           - float(match.group(4))) > 0.0015:
+                    or (match.group(3) is not None and abs(
+                        float(match.group(3))
+                        + judged["overall_change"]
+                        - float(match.group(4))) > 0.0015):
                 return None
-        elif judged["description"].startswith("Unchanged at ") \
+        elif re.match(r"unchanged at ", judged["description"],
+                      re.IGNORECASE) \
                 and abs(judged["overall_change"]) > 0.0005:
             return None
         return judged
@@ -379,8 +426,7 @@ class ReflectionEntry:
                 and judged["critique"] is not None:
             import re
 
-            if re.match(r"\s*score\s*:", content,
-                        re.IGNORECASE):
+            if _score_line_value(content) is not None:
                 expected = (
                     f"Score: "
                     f"{judged['critique'].overall_score:.2f}")
@@ -396,7 +442,8 @@ class ReflectionEntry:
         import re
 
         match = re.fullmatch(
-            r"Applying ([0-9]+) suggestions", content)
+            r"applying ([0-9]+) suggestions?(?:\(s\))?\.?\s*",
+            content, re.IGNORECASE)
         if match and "suggestions" in metadata \
                 and int(match.group(1)) != len(
                     metadata["suggestions"]):
@@ -606,13 +653,61 @@ class ReflectionResult:
                         and own is not None:
                     import re
 
-                    match = re.match(
-                        r"\s*overall\s+score\s*:\s*"
-                        r"([0-9]+(?:\.[0-9]+)?)",
+                    if _score_line_mismatch(
+                            entry.content, own.overall_score):
+                        return None
+                    # Engine reflection shape reconciles whole
+                    # (reflect-check-d): fabricated Strengths/
+                    # Weaknesses lists and a compared-to-
+                    # previous move contradicting the critique
+                    # pair rode the journal.
+                    for label, items, mark in (
+                            ("Strengths", own.strengths, "+"),
+                            ("Weaknesses", own.weaknesses, "-")):
+                        head = re.search(
+                            rf"^{label} \(([0-9]+)\):$",
+                            entry.content, re.MULTILINE)
+                        if head:
+                            listed = re.findall(
+                                rf"^  \{mark} (.*)$",
+                                entry.content, re.MULTILINE)
+                            if int(head.group(1)) != len(items) \
+                                    or listed != list(items):
+                                return None
+                    compared = re.search(
+                        r"^Compared to previous iteration: "
+                        r"(improved|declined|unchanged) by "
+                        r"([0-9]+(?:\.[0-9]+)?)$",
+                        entry.content,
+                        re.MULTILINE | re.IGNORECASE)
+                    if compared:
+                        previous = critiques.get(
+                            entry.iteration - 1)
+                        if previous is None:
+                            return None
+                        move = own.overall_score \
+                            - previous.overall_score
+                        direction = (
+                            "improved" if move > 0 else
+                            "declined" if move < 0
+                            else "unchanged")
+                        if compared.group(1).casefold() \
+                                != direction or abs(
+                                    float(compared.group(2))
+                                    - abs(move)) > 0.0005:
+                            return None
+                # Improvement count reconciles with the
+                # iteration critique even without metadata.
+                if entry.phase is ReflectionPhase.IMPROVEMENT \
+                        and own is not None:
+                    import re
+
+                    match = re.fullmatch(
+                        r"applying ([0-9]+) suggestions?"
+                        r"(?:\(s\))?\.?\s*",
                         entry.content, re.IGNORECASE)
-                    if match and abs(
-                            float(match.group(1))
-                            - own.overall_score) > 0.0005:
+                    if match and int(match.group(1)) != len(
+                            own.suggestions):
                         return None
                 if "score" in metadata and (
                         own is None
