@@ -858,3 +858,99 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
         or counts["unknown"] else "pass"
     return {"gate": gate, "counts": counts, "total": len(findings),
             "findings": list(findings.values())}
+
+
+
+def judged_trivy_report(report: Any) -> dict[str, Any]:
+    """Admit a Trivy JSON report to the same fail-closed gate as
+    OSV (queue 96 Trivy audit, 20261229).
+
+    Trivy separates targets from scanners (vuln/secret/misconfig/
+    license/SBOM); Jarvis previously judged only OSV-shaped vuln
+    reports, so a Trivy run could not gate a release at all.
+    Judged here, sole authority: bounded exact-type rows, worst
+    severity kept on duplicate advisory+package, unknown severity
+    fails closed, any secret finding fails and its matched text
+    never rides into the judged output, high/critical/unknown
+    misconfigurations fail.  Garbage is unparseable, never pass.
+    """
+    counts = {s: 0 for s in _SEVERITIES}
+    fail = {"gate": "fail", "reason": "unparseable_report",
+            "counts": counts, "total": 0, "findings": [],
+            "secrets": 0, "misconfigurations": 0}
+    report = _view(report)
+    if report is None \
+            or type(report.get("Results")) is not list \
+            or len(report["Results"]) > MAX_RESULTS:
+        return fail
+    rank = {"unknown": -1, "low": 0, "medium": 1,
+            "high": 2, "critical": 3}
+    findings: dict[tuple[str, str], dict[str, Any]] = {}
+    secrets = 0
+    misconfigurations = 0
+    scanned = 0
+    for raw_result in report["Results"]:
+        result = _view(raw_result)
+        if result is None:
+            return fail
+        for key in ("Vulnerabilities", "Secrets",
+                    "Misconfigurations"):
+            rows = result.get(key)
+            if rows is not None and (type(rows) is not list
+                                     or len(rows) > MAX_RESULTS):
+                return fail
+        for raw_vuln in result.get("Vulnerabilities") or []:
+            scanned += 1
+            if scanned > MAX_RESULTS:
+                return fail
+            vuln = _view(raw_vuln)
+            vuln_id = _text(vuln.get("VulnerabilityID")) \
+                if vuln is not None else None
+            name = _text(vuln.get("PkgName")) \
+                if vuln is not None else None
+            fixed = _text(vuln.get("FixedVersion")) \
+                if vuln is not None else None
+            if vuln is None or vuln_id is None or name is None \
+                    or not _VULN_ID.fullmatch(
+                        _fold_shadow(vuln_id)):
+                return fail
+            severity = _severity(vuln.get("Severity"))
+            key = (_identity(name), _identity(vuln_id))
+            prior = findings.get(key)
+            if prior is None:
+                findings[key] = {"id": vuln_id, "package": name,
+                                 "severity": severity,
+                                 "fixed": fixed}
+            elif rank[severity] > rank[prior["severity"]]:
+                prior["severity"] = severity
+                prior["fixed"] = fixed or prior["fixed"]
+            elif prior["fixed"] is None:
+                prior["fixed"] = fixed
+        for raw_secret in result.get("Secrets") or []:
+            scanned += 1
+            if scanned > MAX_RESULTS \
+                    or _view(raw_secret) is None:
+                return fail
+            # Count only: matched secret text is never copied
+            # into judged output (redaction boundary).
+            secrets += 1
+        for raw_mis in result.get("Misconfigurations") or []:
+            scanned += 1
+            if scanned > MAX_RESULTS:
+                return fail
+            mis = _view(raw_mis)
+            if mis is None:
+                return fail
+            severity = _severity(mis.get("Severity"))
+            if severity in ("critical", "high", "unknown"):
+                misconfigurations += 1
+    for finding in findings.values():
+        counts[finding["severity"]] += 1
+    gate = "fail" if counts["critical"] or counts["high"] \
+        or counts["unknown"] or secrets or misconfigurations \
+        else "pass"
+    return {"gate": gate, "counts": counts,
+            "total": len(findings),
+            "findings": list(findings.values()),
+            "secrets": secrets,
+            "misconfigurations": misconfigurations}
