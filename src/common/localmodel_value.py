@@ -101,4 +101,47 @@ def probe_first_model(models: Any) -> Optional[str]:
 
 
 __all__ = ["assess_verdict", "route_verdict", "probe_first_model",
+           "judged_local_model_load", "local_model_may_load",
            "BACKENDS", "REAL_BACKENDS"]
+
+
+# --- Ollama audit 20261229: local-model load/residency judgement ---
+# Ollama (MIT runtime; weights carry their own licences, cloud is
+# ToS) loads a named model and keeps it resident per keep_alive
+# (default 5m, -1 forever). Jarvis sole authority here: no owner
+# pick never loads (no default model preselected, probed-first is
+# not a pick), unchecked weights licence never loads, a model
+# larger than free memory never loads, and residency is bounded
+# (0..3600s; forever/over-hour refused). Garbage reads None.
+MAX_KEEP_ALIVE_SECONDS = 3600
+
+
+def judged_local_model_load(owner_picked: Any, weights_licence_checked: Any,
+                            model_mb: Any, free_mb: Any,
+                            keep_alive_seconds: Any) -> Optional[str]:
+    if not isinstance(owner_picked, bool) \
+            or not isinstance(weights_licence_checked, bool):
+        return None
+    for value in (model_mb, free_mb, keep_alive_seconds):
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None
+    if model_mb <= 0 or free_mb <= 0 or keep_alive_seconds < -1:
+        return None
+    if not owner_picked:
+        return "refuse_no_owner_pick"
+    if not weights_licence_checked:
+        return "refuse_weights_licence_unchecked"
+    if model_mb > free_mb:
+        return "refuse_too_large"
+    if keep_alive_seconds < 0 \
+            or keep_alive_seconds > MAX_KEEP_ALIVE_SECONDS:
+        return "refuse_unbounded_residency"
+    return "load_bounded"
+
+
+def local_model_may_load(owner_picked: Any, weights_licence_checked: Any,
+                         model_mb: Any, free_mb: Any,
+                         keep_alive_seconds: Any) -> bool:
+    return judged_local_model_load(
+        owner_picked, weights_licence_checked, model_mb, free_mb,
+        keep_alive_seconds) == "load_bounded"
