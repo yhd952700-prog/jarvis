@@ -53,6 +53,10 @@ def register_document_commands(sub) -> None:
         "zip", help="pack a folder into a delivery ZIP + manifest")
     p_zip.add_argument("--src", required=True, help="source folder")
     p_zip.add_argument("--out", required=True, help="output zip file")
+    p_unzip = p_archive_sub.add_parser(
+        "unzip", help="safely extract a ZIP into a folder + manifest")
+    p_unzip.add_argument("--src", required=True, help="source zip file")
+    p_unzip.add_argument("--out", required=True, help="output folder")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -164,6 +168,20 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "archived", "failed", "output", "output_sha256")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "archive" and getattr(args, "archive_command", None) == "unzip":
+        from src.documents.archive_job import unzip_archive
+
+        try:
+            manifest = unzip_archive(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "extracted", "blocked", "failed", "output_dir")},
             ensure_ascii=False,
         ))
         return 0

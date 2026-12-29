@@ -69,3 +69,72 @@ def zip_folder(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     _atomic_write(Path(str(out) + ".manifest.json"),
                   json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
     return manifest
+
+MAX_ENTRIES = 5000
+MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
+
+
+def unzip_archive(src_file: Any, out_dir: Any) -> Dict[str, Any]:
+    """Safely extract ``src_file`` (.zip) into ``out_dir`` + manifest.
+
+    Entries that would escape ``out_dir`` (``..`` / absolute paths) are
+    blocked and recorded, never written. Directories are created;
+    symlinks inside the archive are not recreated. Per-file SHA-256
+    lands in ``out_dir/manifest.json``.
+    """
+    src = Path(src_file).resolve()
+    out = Path(out_dir).resolve()
+    if not src.is_file():
+        raise ValueError(f"源压缩包不存在：{src}")
+    if src.suffix.lower() != ".zip":
+        raise ValueError("源文件须为 .zip")
+    if out == src:
+        raise ValueError("输出文件夹不能是压缩包本身")
+    if not zipfile.is_zipfile(src):
+        raise ValueError("源文件不是有效的 ZIP")
+    out.mkdir(parents=True, exist_ok=True)
+
+    entries = []
+    extracted = blocked = failed = 0
+    total = 0
+    with zipfile.ZipFile(src) as zf:
+        infos = zf.infolist()[:MAX_ENTRIES]
+        for info in infos:
+            name = info.filename
+            if name.endswith("/"):
+                continue
+            target = (out / name).resolve()
+            if out not in target.parents:
+                blocked += 1
+                entries.append({"source": name, "status": "blocked",
+                                "error": "path escapes output folder"})
+                continue
+            if total + info.file_size > MAX_TOTAL_BYTES:
+                blocked += 1
+                entries.append({"source": name, "status": "blocked",
+                                "error": "total size limit"})
+                continue
+            try:
+                body = zf.read(info)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _atomic_write(target, body)
+            except Exception as exc:  # corrupt entry: record, never abort
+                failed += 1
+                entries.append({"source": name, "status": "failed",
+                                "error": f"{type(exc).__name__}: {exc}"})
+                continue
+            total += len(body)
+            extracted += 1
+            entries.append({"source": name, "status": "extracted",
+                            "output": str(target.relative_to(out)),
+                            "sha256": _sha256(body), "bytes": len(body)})
+
+    manifest: Dict[str, Any] = {
+        "job": "archive-unzip",
+        "source": str(src), "output_dir": str(out),
+        "extracted": extracted, "blocked": blocked, "failed": failed,
+        "files": entries,
+    }
+    _atomic_write(out / "manifest.json",
+                  json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+    return manifest
