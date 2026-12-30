@@ -1051,6 +1051,10 @@ Developers, 6.4.0): Vega-Lite chart-spec generation for
 declared in pyproject.toml.
 narwhals (MIT, Copyright (c) 2024 Marco Gorelli, 2.31.0):
 altair transitive dependency, used unmodified as a library.
+pika (BSD-3-Clause, Copyright (c) 2009-2021 Tony Garnock-Jones,
+Gavin M. Roy, Pivotal Software, Inc and others, 1.5.2): AMQP URL
+parsing for `src/common/amqp_url.py`, used unmodified as a
+library; declared in pyproject.toml.
 Faker (MIT, Copyright (c) 2012 Daniele Faraglia, 40.83.0): seeded
 fake test-data generation for `src/common/fake_data.py`, used
 unmodified as a library; declared in pyproject.toml.

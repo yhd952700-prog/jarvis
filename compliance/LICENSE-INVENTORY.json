@@ -1,5 +1,5 @@
 {
-  "count": 445,
+  "count": 446,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1708,6 +1708,13 @@
       "registered": true,
       "risk": "low",
       "version": "9.0.46"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pika",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.2"
     },
     {
       "license": "MIT-CMU",

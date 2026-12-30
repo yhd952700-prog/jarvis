@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 445 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 446 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -251,6 +251,7 @@
 | pdfplumber | 0.11.11 | MIT | low |
 | pefile | 2024.8.26 | MIT | low |
 | phonenumberslite | 9.0.46 | Apache-2.0 | low |
+| pika | 1.5.2 | BSD-3-Clause | low |
 | pillow | 13.0.0 | MIT-CMU | low |
 | pint | 0.26.2 | BSD-3-Clause | low |
 | platformdirs | 4.14.5 | MIT | low |

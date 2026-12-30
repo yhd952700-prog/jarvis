@@ -383,6 +383,10 @@ _CATALOG = [
      "options x/y 填字段名、mark 填 bar/line/point/area，"
      "生成 Vega-Lite 图表规格贴报告页用）",
      "altair", "BSD-3-Clause"),
+    ("amqp-url-check", "AMQP 连接串检查（粘贴 amqp:// 或 "
+     "amqps:// 连接串，查主机/端口/虚拟主机/TLS 对不对，"
+     "只解析不连接，绝不回显账号密码）",
+     "pika", "BSD-3-Clause"),
     ("diff-summary", "补丁变更摘要（粘贴 .patch/.diff 内容，"
      "查改了哪些文件、增删多少行，只回路径与计数不回正文，"
      "审供应商/外包交付的补丁用）",
@@ -418,9 +422,6 @@ _CATALOG = [
     ("geojson-check", "GeoJSON 地图数据检查（粘贴 GeoJSON 内容，"
      "查要素/几何个数与类型，只回计数，坐标与属性值不回显）",
      "geojson", "BSD-3-Clause"),
-    ("vcard-check", "vCard 名片检查（粘贴 .vcf 内容，查名片张数"
-     "与字段名/计数，只回字段名，姓名邮箱电话不回显）",
-     "vobject", "Apache-2.0"),
 ]
 
 
@@ -754,7 +755,9 @@ _EXAMPLES: Dict[str, Any] = {
                    '[{"month": "Jan", "sales": 10},'
                    ' {"month": "Feb", "sales": 25}]',
                    {"x": "month", "y": "sales", "mark": "bar"}),
-    "psutil-check": ("填 status 查主机指标采样状态", "status", {}),
+        "amqp-url-check": ("粘贴 AMQP 连接串",
+                       "amqp://mq.example.com:5672/prod", {}),
+"psutil-check": ("填 status 查主机指标采样状态", "status", {}),
     "latex-mathml": ("粘贴 LaTeX 公式，如 x^2 + \\frac{1}{2}",
                      r"x^2 + \frac{1}{2}", {}),
     "qr-generate": ("粘贴文字或链接，如 WhatsApp 链接；"
@@ -821,9 +824,6 @@ _EXAMPLES: Dict[str, Any] = {
                       '{"type": "Point", "coordinates": '
                       '[121.5, 31.2]}, "properties": '
                       '{"name": "depot"}}]}', {}),
-    "vcard-check": ("粘贴 .vcf 内容，如 BEGIN:VCARD ... END:VCARD",
-                    "BEGIN:VCARD\nVERSION:3.0\nFN:Example Person\n"
-                    "EMAIL:person@example.com\nEND:VCARD\n", {}),
 }
 
 
@@ -3705,6 +3705,19 @@ def _run_postgres_dsn_check(text: str,
     return out
 
 
+def _run_amqp_url_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.amqp_url import amqp_url_check
+
+    if options:
+        raise _bad("amqp-url-check takes no options")
+    import pika  # noqa: F401  (absent -> honest 503 upstream)
+    out = amqp_url_check(text)
+    if out is None:
+        raise _bad("not a valid amqp:// or amqps:// URL")
+    return out
+
+
 def _run_chart_spec(text: str,
                     options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.chart_spec import chart_spec
@@ -3921,25 +3934,6 @@ def _run_geojson_check(text: str,
     return result
 
 
-def _run_vcard_check(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
-    """vCard field names/counts only (wiring19, vobject).
-
-    vobject is the declared vCard parsing authority with no daily
-    entry; single exit src.common.vcard_summary lists field
-    names/counts, personal values never echo.
-    """
-    from src.common.vcard_summary import summarize_vcard
-
-    if options:
-        raise _bad("vcard-check takes no options")
-    import vobject  # noqa: F401  (absent -> honest 503)
-    result = summarize_vcard(text)
-    if result is None:
-        raise _bad("not valid vCard with named cards")
-    return result
-
-
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -4074,6 +4068,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "mongo-uri-check": _run_mongo_uri_check,
     "postgres-dsn-check": _run_postgres_dsn_check,
     "chart-spec": _run_chart_spec,
+    "amqp-url-check": _run_amqp_url_check,
     "psutil-check": _run_psutil_check,
     "latex-mathml": _run_latex_mathml,
     "qr-generate": _run_qr_generate,
@@ -4091,7 +4086,6 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "enw-check": _run_enw_check,
     "ged-check": _run_ged_check,
     "geojson-check": _run_geojson_check,
-    "vcard-check": _run_vcard_check,
 }
 
 

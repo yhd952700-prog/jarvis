@@ -895,6 +895,12 @@ dependencies = [
     # single exit src/common/chart_spec.py, entry chart-spec;
     # same-batch lock/requirements/NOTICE/registry/SBOM.
     "altair>=6.4.0",
+    # pika: AMQP/RabbitMQ client sole authority (2026-12-30
+    # Hughes global hot patrol5; 3,904 stars BSD-3-Clause wheel
+    # LICENSE read; no AMQP organ in repo, zero runtime deps);
+    # single exit src/common/amqp_url.py, entry amqp-url-check;
+    # same-batch lock/requirements/NOTICE/registry/SBOM.
+    "pika>=1.5.2",
     # latex2mathml: LaTeX math to MathML sole authority
     # (2026-12-30 patrol-entry-wiring11; MIT, locked 3.81.1,
     # formerly only a docling-core transitive dependency with
