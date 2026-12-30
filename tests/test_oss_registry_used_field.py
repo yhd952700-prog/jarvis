@@ -246,15 +246,20 @@ _FIND_LIBRARY_RE = re.compile(
     r"""\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
-#: ``importlib.resources.files("pkg")`` / ``pkgutil.get_data("pkg", ...)``
+#: ``importlib.resources.files("pkg")`` 及其 legacy 同族
+#: ``resources.path/read_text/read_binary/open_text/open_binary/
+#: is_resource/contents("pkg", ...)`` / ``pkgutil.get_data("pkg", ...)``
 #: 按包名字面量取包内数据同样是真引用：``from importlib import
 #: resources`` 只留下 importlib 根，包名只出现在字面量里，不写
 #: import 行；扫描器只认 import/动态导入形时，used: no 若只被
 #: 这样引用会假绿。``pkg_resources.resource_*("pkg", ...)`` 同族。
 #: 只认 resources/pkgutil/pkg_resources 前缀的字面量包名（取点
-#: 前段），变量参数与普通对象同名方法不认。
+#: 前段），变量参数与普通对象同名方法不认；只认 files 时，
+#: used: no 若只被 legacy resources 形取数据同样假绿。
 _PACKAGE_DATA_RE = re.compile(
-    r"""(?<![\w.])(?:(?:importlib\s*\.\s*)?resources\s*\.\s*files"""
+    r"""(?<![\w.])(?:(?:importlib\s*\.\s*)?resources\s*\.\s*"""
+    r"""(?:files|path|read_text|read_binary|open_text|open_binary"""
+    r"""|is_resource|contents)"""
     r"""|pkgutil\s*\.\s*get_data"""
     r"""|pkg_resources\s*\.\s*resource_\w+)"""
     r"""\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
@@ -1202,5 +1207,29 @@ def test_scanner_detects_metadata_distribution_from_name_literals():
     assert _roots_from_text(text) == {
         "probepkg",
         "bare_pkg",
+        "thirdpkg",
+    }
+
+
+def test_scanner_detects_resources_legacy_package_data_literals():
+    """元护栏：resources legacy 按包名字面量取数据同样是真引用。
+
+    ``importlib.resources.path("pkg", ...)`` / ``read_text`` /
+    ``contents`` 与 ``resources.files`` 同族，包名只出现在字面量
+    里，不写 import 行；扫描器只认 files 形时，used: no 若只被
+    这样引用，零引用断言就会假绿。合成文本钉死扫描器必须认
+    resources 前缀 legacy 字面量包名（取点前段），且不误认
+    变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = importlib.resources.path('probepkg', 'data.txt')\n"
+        "b = resources.read_text('barepkg', 'x.txt')\n"
+        "c = resources.contents('thirdpkg')\n"
+        "d = resources.path(pkgname, 'x.txt')\n"
+        "e = cache.resources.path('not_a_module', 'x.txt')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
         "thirdpkg",
     }
