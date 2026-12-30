@@ -5726,5 +5726,189 @@
   "agency-marketing-zhihu-strategist": [
     "知乎策略师",
     "策划知乎回答和专栏。"
+  ],
+  "agency-blender-addon-engineer": [
+    "Blender 插件工程师",
+    "开发 Blender 插件和自动化工具。"
+  ],
+  "agency-economy-designer": [
+    "游戏经济设计师",
+    "设计游戏内经济和数值平衡。"
+  ],
+  "agency-game-audio-engineer": [
+    "游戏音频工程师",
+    "做游戏音效和音频系统。"
+  ],
+  "agency-game-designer": [
+    "游戏设计师",
+    "设计游戏玩法和系统。"
+  ],
+  "agency-godot-gameplay-scripter": [
+    "Godot 玩法脚本",
+    "用 Godot 写玩法逻辑脚本。"
+  ],
+  "agency-godot-multiplayer-engineer": [
+    "Godot 多人工程师",
+    "做 Godot 多人联网功能。"
+  ],
+  "agency-godot-shader-developer": [
+    "Godot 着色器开发",
+    "写 Godot Shader 视觉效果。"
+  ],
+  "agency-level-designer": [
+    "关卡设计师",
+    "设计游戏关卡和流程。"
+  ],
+  "agency-narrative-designer": [
+    "叙事设计师",
+    "设计游戏剧情和叙事。"
+  ],
+  "agency-roblox-avatar-creator": [
+    "Roblox 头像创作者",
+    "做 Roblox 虚拟形象和装扮。"
+  ],
+  "agency-roblox-experience-designer": [
+    "Roblox 体验设计师",
+    "设计 Roblox 游戏体验。"
+  ],
+  "agency-roblox-systems-scripter": [
+    "Roblox 系统脚本",
+    "写 Roblox 游戏系统脚本。"
+  ],
+  "agency-technical-artist": [
+    "技术美术",
+    "打通美术与引擎管线。"
+  ],
+  "agency-unity-architect": [
+    "Unity 架构师",
+    "设计 Unity 项目架构。"
+  ],
+  "agency-unity-editor-tool-developer": [
+    "Unity 编辑器工具",
+    "开发 Unity 编辑器扩展工具。"
+  ],
+  "agency-unity-multiplayer-engineer": [
+    "Unity 多人工程师",
+    "做 Unity 多人联网功能。"
+  ],
+  "agency-unity-shader-graph-artist": [
+    "Unity ShaderGraph 美术",
+    "用 ShaderGraph 做材质效果。"
+  ],
+  "agency-unreal-multiplayer-architect": [
+    "虚幻多人架构师",
+    "设计 Unreal 多人联网架构。"
+  ],
+  "agency-unreal-systems-engineer": [
+    "虚幻系统工程师",
+    "开发 Unreal 游戏系统。"
+  ],
+  "agency-unreal-technical-artist": [
+    "虚幻技术美术",
+    "做 Unreal 技术美术管线。"
+  ],
+  "agency-unreal-world-builder": [
+    "虚幻世界构建者",
+    "构建 Unreal 开放世界场景。"
+  ],
+  "agency-gis-3d-scene-developer": [
+    "GIS 三维场景开发",
+    "开发三维地理场景应用。"
+  ],
+  "agency-gis-analyst": [
+    "GIS 分析师",
+    "做地理空间数据分析。"
+  ],
+  "agency-gis-bim-specialist": [
+    "GIS BIM 专家",
+    "打通 GIS 与建筑信息模型。"
+  ],
+  "agency-gis-cartography-designer": [
+    "地图制图设计师",
+    "设计地图样式和制图表达。"
+  ],
+  "agency-gis-drone-reality-mapping": [
+    "无人机实景测绘",
+    "用无人机做实景三维测绘。"
+  ],
+  "agency-gis-geoai-ml-engineer": [
+    "GeoAI 工程师",
+    "用机器学习做地理智能。"
+  ],
+  "agency-gis-geoprocessing-specialist": [
+    "地理处理专家",
+    "做空间数据处理和分析流程。"
+  ],
+  "agency-gis-qa-engineer": [
+    "GIS 质量工程师",
+    "测 GIS 数据和应用质量。"
+  ],
+  "agency-gis-solution-engineer": [
+    "GIS 解决方案工程师",
+    "设计 GIS 解决方案。"
+  ],
+  "agency-gis-spatial-data-engineer": [
+    "空间数据工程师",
+    "建空间数据管线和存储。"
+  ],
+  "agency-gis-spatial-data-scientist": [
+    "空间数据科学家",
+    "用空间统计挖地理规律。"
+  ],
+  "agency-gis-technical-consultant": [
+    "GIS 技术顾问",
+    "给 GIS 项目做技术咨询。"
+  ],
+  "agency-gis-web-gis-developer": [
+    "WebGIS 开发",
+    "开发网页地图应用。"
+  ],
+  "agency-security-ai-generated-code-auditor": [
+    "AI 代码审计师",
+    "审计 AI 生成代码的安全问题。"
+  ],
+  "agency-security-appsec-engineer": [
+    "应用安全工程师",
+    "做应用安全防护和修复。"
+  ],
+  "agency-security-architect": [
+    "安全架构师",
+    "设计系统安全架构。"
+  ],
+  "agency-security-blockchain-security-auditor": [
+    "区块链安全审计师",
+    "审计智能合约和链上安全。"
+  ],
+  "agency-security-cloud-security-architect": [
+    "云安全架构师",
+    "设计云上安全架构。"
+  ],
+  "agency-security-compliance-auditor": [
+    "安全合规审计师",
+    "审计安全合规达标情况。"
+  ],
+  "agency-security-incident-responder": [
+    "安全事件响应",
+    "处置安全事件和入侵。"
+  ],
+  "agency-security-penetration-tester": [
+    "渗透测试员",
+    "授权范围内做渗透测试。"
+  ],
+  "agency-security-secrets-credential-engineer": [
+    "密钥凭证工程师",
+    "管密钥和凭证安全。"
+  ],
+  "agency-security-senior-secops": [
+    "高级安全运营",
+    "运营安全监控和响应。"
+  ],
+  "agency-security-threat-detection-engineer": [
+    "威胁检测工程师",
+    "建威胁检测规则和系统。"
+  ],
+  "agency-security-threat-intelligence-analyst": [
+    "威胁情报分析师",
+    "分析威胁情报和攻击者。"
   ]
 }
