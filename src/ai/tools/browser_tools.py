@@ -551,27 +551,19 @@ class BrowserSession:
         wrapped = wrap_machine_bound(
             json.dumps(state, ensure_ascii=False).encode("utf-8"),
             purpose=SESSION_STATE_PURPOSE)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        # browser-check-c: predictable .tmp name followed a
-        # pre-planted symlink and overwrote its target.
-        import tempfile
-        fd, tmp_name = tempfile.mkstemp(
-            dir=str(target.parent), prefix=target.name + ".",
-            suffix=".tmp")
-        tmp = Path(tmp_name)
+        # selfbuilt-swap shard51: hand temp/replace copy had no
+        # fsync, no directory fsync, no Windows sharing-conflict
+        # retry, no orphan-temp cleanup; use the atomic authority.
+        # Authority preserves existing perms, so tighten a loose
+        # pre-existing session file first (final stays 0600).
+        from src.common.atomic_write import atomic_write_bytes
+
         try:
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(wrapped)
-            try:
-                os.chmod(tmp, 0o600)
-            except OSError:
-                pass  # Windows 靠 DPAPI 本身
-            os.replace(tmp, target)
-        finally:
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
+            if target.is_file() and not target.is_symlink():
+                os.chmod(target, 0o600)
+        except OSError:
+            pass  # Windows 靠 DPAPI 本身
+        atomic_write_bytes(target, wrapped)
         return {"saved": True, "cookies": len(state["cookies"]),
                 "origins": len(state["origins"])}
 
