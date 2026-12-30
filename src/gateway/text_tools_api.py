@@ -273,6 +273,10 @@ _CATALOG = [
      "Chrome DevTools MCP 钉版与硬化开关，只查状态不启动浏览器"
      "不连 Chrome，网络头脱敏、用量统计关）",
      "chrome-devtools-mcp", "BSD-3-Clause"),
+    ("hyperframes-check", "视频合成校验（粘贴 HyperFrames 合成 "
+     "HTML，用上游校验器查 composition-id/时长/stage 齐不齐；"
+     "填 status 查钉版，只校验不渲染不启动浏览器）",
+     "@hyperframes/parsers", "Apache-2.0"),
     ("platform-dirs-check", "应用数据目录落点（粘贴应用名如 Jarvis，"
      "查这台机器上用户数据基目录与该应用数据目录落在哪，"
      "找数据/备份前先确认落点）",
@@ -588,6 +592,11 @@ _EXAMPLES: Dict[str, Any] = {
                   "status", {}),
     "chrome-devtools-check": ("输入 status 查 Chrome 调试钉版与硬化开关",
                               "status", {}),
+    "hyperframes-check": (
+        "粘贴 HyperFrames 合成 HTML，或填 status 查钉版",
+        '<html data-composition-id="main" '
+        'data-composition-duration="5"><body>'
+        '<div id="stage"></div></body></html>', {}),
     "platform-dirs-check": ("粘贴应用名，如 Jarvis", "Jarvis", {}),
     "instance-lock-check": ("粘贴锁名，如 jarvis", "jarvis", {}),
     "json-codec-check": ("粘贴一段 JSON", '{"供应商": "甲", "数量": 100}', {}),
@@ -2753,6 +2762,25 @@ def _run_chrome_devtools_check(text: str,
     return chrome_devtools_status()
 
 
+def _run_hyperframes_check(text: str,
+                           options: Dict[str, Any]
+                           ) -> Dict[str, Any]:
+    from src.common.hyperframes_status import (
+        hyperframes_status, validate_composition)
+
+    if options:
+        raise _bad("hyperframes-check takes no options")
+    if not text.strip():
+        raise _bad("hyperframes-check text must not be empty")
+    if text.strip().lower() == "status":
+        return hyperframes_status()
+    result = validate_composition(text)
+    if not result["available"]:
+        raise HTTPException(status_code=503,
+                            detail=result["note"])
+    return result
+
+
 def _run_five_pages_check(text: str,
                           options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.five_pages_hot import five_pages_status
@@ -3312,6 +3340,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "cdp-method-check": _run_cdp_method_check,
     "cua-check": _run_cua_check,
     "chrome-devtools-check": _run_chrome_devtools_check,
+    "hyperframes-check": _run_hyperframes_check,
     "platform-dirs-check": _run_platform_dirs_check,
     "instance-lock-check": _run_instance_lock_check,
     "json-codec-check": _run_json_codec_check,
