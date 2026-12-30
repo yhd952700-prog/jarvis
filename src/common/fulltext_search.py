@@ -24,6 +24,10 @@
   索引目录可整体删除，下一次检索按账本重建。
 
 本模块是全仓唯一 ``import tantivy`` 的地方（单出口）。
+
+Daily entry landed patrol-entry-wiring10: text-tools
+``fulltext-check`` reports tantivy_status (real-backend
+cutover still owed).
 """
 
 from __future__ import annotations

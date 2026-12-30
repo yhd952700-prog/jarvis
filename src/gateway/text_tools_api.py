@@ -311,6 +311,10 @@ _CATALOG = [
     ("trash-check", "回收站状态（填 status，查 OS 回收站后端装没装、"
      "版本多少，只查状态绝不移动或删除任何文件）",
      "send2trash", "BSD-3-Clause"),
+    ("fulltext-check", "全文检索引擎状态（填 status，查 tantivy "
+     "知识库检索能不能用，不可用时如实标 FTS5 降级，"
+     "只查状态不读任何文档）",
+     "tantivy", "MIT"),
 ]
 
 
@@ -614,6 +618,7 @@ _EXAMPLES: Dict[str, Any] = {
                         "options capacity 填缓存容量",
                         "a,b,a,c", {"capacity": 2}),
     "trash-check": ("填 status 查回收站状态", "status", {}),
+    "fulltext-check": ("填 status 查全文检索引擎状态", "status", {}),
 }
 
 
@@ -3229,6 +3234,18 @@ def _run_lru_cache_check(text: str,
     return result
 
 
+def _run_fulltext_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    """Full-text engine status only (patrol-entry-wiring10, tantivy)."""
+    from src.common.fulltext_search import tantivy_status
+
+    if options:
+        raise _bad("fulltext-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("fulltext-check only accepts: status")
+    return tantivy_status()
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3350,6 +3367,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "circuit-breaker-check": _run_circuit_breaker_check,
     "lru-cache-check": _run_lru_cache_check,
     "trash-check": _run_trash_check,
+    "fulltext-check": _run_fulltext_check,
 }
 
 
