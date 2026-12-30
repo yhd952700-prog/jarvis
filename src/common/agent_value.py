@@ -591,9 +591,13 @@ def clean_record(value: Any) -> Optional[dict]:
     # 1000 raw rows let a secret-key prefix hide the real row
     # (agent-check-c); judged_jsonable scans past dropped rows.
     cleaned = judged_jsonable(value)
-    if not isinstance(cleaned, dict) or _row_split_secret(cleaned):
+    if not isinstance(cleaned, dict) or _row_split_secret(cleaned) \
+            or _surviving_split_secret(value, cleaned):
         # Separator/entity-split secret rode the cleaned copy
         # live (agent-check-b); the whole record refuses.
+        # judged_jsonable now turns secret text into None first
+        # (ci-cluster shard25), so the cleaned copy alone no
+        # longer shows it -- check surviving keys in the original.
         return None
     return prune_judged_none(
         value, _record_value_clean(cleaned))
@@ -713,6 +717,32 @@ def _row_split_secret(row: Any, depth: int = 0) -> bool:
     return False
 
 
+def _surviving_split_secret(original: Any, cleaned: Any,
+                            depth: int = 0) -> bool:
+    """Split-secret in original values whose key survived judging.
+
+    judged_jsonable replaces secret text with None, hiding it from
+    _row_split_secret(cleaned) (ci-cluster shard25).  Keys judged
+    dropped (secret-named) do not refuse their siblings.
+    """
+    if depth > 8:
+        return True
+    if type(original) is str:
+        return _secret_shaped(original)
+    if type(original) is dict and type(cleaned) is dict:
+        return any(
+            _row_split_secret(key, depth + 1)
+            or _surviving_split_secret(original.get(key), sub,
+                                       depth + 1)
+            for key, sub in list(cleaned.items())[:1000])
+    if type(original) is list and type(cleaned) is list \
+            and len(original) == len(cleaned):
+        return any(
+            _surviving_split_secret(item, sub, depth + 1)
+            for item, sub in zip(original[:1000], cleaned[:1000]))
+    return False
+
+
 def pool_task_rows(value: Any) -> List[dict]:
     """Distributed task rows: plain-dict copies, secret keys
     dropped (clean_record); garbage rows dropped, bounded.
@@ -821,7 +851,8 @@ def response_clean(value: Any) -> Any:
 
         cleaned = judged_jsonable(value)
         if not isinstance(cleaned, list) \
-                or _row_split_secret(cleaned):
+                or _row_split_secret(cleaned) \
+                or _surviving_split_secret(value, cleaned):
             return None
         return prune_judged_none(
             value, _record_value_clean(cleaned))

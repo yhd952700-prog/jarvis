@@ -524,10 +524,35 @@ def judged_profile_value(value: Any) -> Any:
         if _secret_shaped(text):
             return ""
         return single_line_for_prompt(text, MAX_VALUE_CHARS)
-    return judged_jsonable(
-        _profile_pre_clean(value),
+    pre = _profile_pre_clean(value)
+    judged = judged_jsonable(
+        pre,
         redact=lambda s: "" if _secret_shaped(s)
         else single_line_for_prompt(s, MAX_VALUE_CHARS))
+    return _blank_judged_none(pre, judged)
+
+
+def _blank_judged_none(original: Any, judged: Any,
+                       depth: int = 0) -> Any:
+    """Profile strings judged secret read '' with key kept.
+
+    judged_jsonable turns secret text into None before the
+    redact callback (ci-cluster shard25), leaving {'note': None}
+    shells; original None/numbers keep their shape.
+    """
+    if depth > 64:
+        return judged
+    if type(original) is str and judged is None:
+        return ""
+    if type(original) is dict and type(judged) is dict:
+        return {key: _blank_judged_none(original.get(key), sub,
+                                         depth + 1)
+                for key, sub in judged.items()}
+    if type(original) is list and type(judged) is list \
+            and len(original) == len(judged):
+        return [_blank_judged_none(item, sub, depth + 1)
+                for item, sub in zip(original, judged)]
+    return judged
 
 
 def render_profile_value(value: Any) -> str:
