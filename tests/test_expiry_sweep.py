@@ -43,40 +43,33 @@ def test_iso_expired_authority():
         assert iso_expired(bad) is True, bad
 
 
-def test_jwt_exp_zero_and_nan_rejected():
+def test_jwt_exp_zero_and_nan_rejected(tmp_path, monkeypatch):
     import jwt as pyjwt
 
     from src.security.jwt_handler import JWTHandler
 
-    handler = JWTHandler.__new__(JWTHandler)
-    # 最小构造：只走 validate 的 exp/nbf 判定面
-    handler.algorithm = "HS256"
-    handler.issuer = "jarvis-ai-os"
-    handler.audience = "jarvis-api"
-    handler.leeway = 0
-    handler._secret_key = b"test-secret-key-for-expiry-sweep-0123456789"
-    handler._private_key = None
-    handler._public_key = None
-
-    class _Rev:
-        def contains(self, *a):
-            return False
-
-    handler._revocations = _Rev()
+    # 真实构造：__new__ 绕过 __init__ 没有 judged-config 快照，
+    # _cfg 会对一切 token 拒（畸形 exp 为错误原因通过、合法被误拒）。
+    monkeypatch.setenv(
+        "JARVIS_JWT_REVOCATION_DB", str(tmp_path / "revocations.db"))
+    secret = b"test-secret-key-for-expiry-sweep-0123456789"
+    handler = JWTHandler(
+        algorithm="HS256", secret_key=secret,
+        issuer="jarvis-ai-os", audience="jarvis-api", leeway=0)
     base = {"sub": "u1", "iss": "jarvis-ai-os", "aud": "jarvis-api",
             "iat": int(time.time()), "jti": "j1", "token_type": "access"}
     for exp in (0, math.nan, math.inf, "9999999999", True):
         token = pyjwt.encode({**base, "exp": exp},
-                             handler._secret_key, algorithm="HS256")
+                             secret, algorithm="HS256")
         with pytest.raises(pyjwt.InvalidTokenError):
             handler.validate_token(token)
     ok = pyjwt.encode({**base, "exp": int(time.time()) + 600},
-                      handler._secret_key, algorithm="HS256")
+                      secret, algorithm="HS256")
     assert handler.validate_token(ok).sub == "u1"
     # nbf 畸形同样拒绝
     token = pyjwt.encode(
         {**base, "exp": int(time.time()) + 600, "nbf": math.nan},
-        handler._secret_key, algorithm="HS256")
+        secret, algorithm="HS256")
     with pytest.raises(pyjwt.InvalidTokenError):
         handler.validate_token(token)
 
