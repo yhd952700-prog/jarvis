@@ -2044,6 +2044,26 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient channel switch/"
                 "whitelist store redirect rides the "
                 "cutover unpinned)")
+    # Email auto-rules trio probed green armed
+    # (next99): JARVIS_EMAIL_RULES_ENABLED defaults off
+    # and JARVIS_EMAIL_RULES_FILE /
+    # JARVIS_EMAIL_RULES_SEEN_FILE override where the
+    # auto-processing rules and seen-dedup store live
+    # (src/ai/email_rules.py); ambient values ride the
+    # cutover and can switch on Gmail polling with
+    # attacker rules that auto-create draft plans from
+    # incoming mail. Launcher/installer never pin
+    # these. Empty/whitespace/unset pass. No echo.
+    for email_name in (
+            "JARVIS_EMAIL_RULES_ENABLED",
+            "JARVIS_EMAIL_RULES_FILE",
+            "JARVIS_EMAIL_RULES_SEEN_FILE"):
+        if str(env.get(email_name) or "").strip():
+            reasons.append(
+                email_name + " must not be set "
+                "for cutover (ambient email auto-rules "
+                "switch/store redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

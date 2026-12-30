@@ -3698,3 +3698,41 @@ def test_preflight_refuses_channel_store_redirect_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_email_auto_rules_env():
+    import socket
+    # Email auto-rules trio probed green armed
+    # (next99): JARVIS_EMAIL_RULES_ENABLED defaults
+    # off, JARVIS_EMAIL_RULES_FILE /
+    # JARVIS_EMAIL_RULES_SEEN_FILE redirect the rules
+    # and seen stores (src/ai/email_rules.py);
+    # ambient values switch on Gmail polling with
+    # attacker rules. Launcher/installer never pin
+    # these. Empty/whitespace pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_EMAIL_RULES_ENABLED",
+                 "JARVIS_EMAIL_RULES_FILE",
+                 "JARVIS_EMAIL_RULES_SEEN_FILE"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " /tmp/attacker-rules.json "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert all("attacker-rules" not in r for r in reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []
