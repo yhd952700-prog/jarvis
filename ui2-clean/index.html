@@ -19237,4 +19237,8 @@ body:not(.mobile) .jc-npanel{left:12px}
 body.mobile .jc-npanel,body:not(.mobile) .jc-npanel{bottom:80px}
 @media (prefers-reduced-motion:reduce){body:not(.mobile) .jc-npanel{transition:none}}
 </style>
+<style>/*beauty6-b328 jc-foldhint: settings fold group header still says tap-to-open after expanding, measured desktop 1280x900 and mobile 390x844 both themes, open head text keeps the hint while switches are already visible below and chevron already rotated; root is b304 makeHead writing the hint once and never updating it on toggle; hide the hint only while aria-expanded=true, collapsed heads keep it, count stays right via margin-left:auto, shape/names/positions unchanged, no new manager*/
+.jc-foldmgr.jc-fold-head[aria-expanded="true"] small{display:none}
+@media (prefers-reduced-motion:reduce){.jc-foldmgr.jc-fold-head{transition:none}}
+</style>
 </body></html>
