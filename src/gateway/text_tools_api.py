@@ -287,6 +287,9 @@ _CATALOG = [
      "options path 填 items.0.price 这类点号路径，查值在不在、"
      "是多少；值是 null 与字段缺失分得清）",
      "jsonpointer", "BSD-3-Clause"),
+    ("keyring-check", "系统钥匙串状态（填 status，查 OS 钥匙串后端"
+     "能不能用，只查状态不读不回显任何密钥）",
+     "keyring", "MIT"),
 ]
 
 
@@ -573,6 +576,7 @@ _EXAMPLES: Dict[str, Any] = {
                        "如 items.0.price",
                        '{"items": [{"price": 7.19, "qty": 500}]}',
                        {"path": "items.0.price"}),
+    "keyring-check": ("填 status 查系统钥匙串状态", "status", {}),
 }
 
 
@@ -3059,6 +3063,18 @@ def _run_dot_path_check(text: str,
     return {"path": path.strip(), "found": True, "value": value}
 
 
+def _run_keyring_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    """OS keychain backend status only (wiring75, keyring)."""
+    from src.common.os_keyring import os_keyring_status
+
+    if options:
+        raise _bad("keyring-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("keyring-check only accepts: status")
+    return os_keyring_status()
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3173,6 +3189,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "json-codec-check": _run_json_codec_check,
     "rate-limit-check": _run_rate_limit_check,
     "dot-path-check": _run_dot_path_check,
+    "keyring-check": _run_keyring_check,
 }
 
 
