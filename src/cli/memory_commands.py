@@ -22,6 +22,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
+from src.common.atomic_write import atomic_write_text
 from src.common.search_value import (
     search_identity_or_none,
     search_limit,
@@ -655,8 +656,10 @@ def handle_memory_command(
             )
             if getattr(args, "output", None):
                 output = path_text_or_raise(args.output, "output")
-                with open(output, "w", encoding="utf-8") as f:
-                    json.dump(result, f, indent=2, ensure_ascii=False)
+                atomic_write_text(
+                    output,
+                    json.dumps(result, indent=2, ensure_ascii=False),
+                )
                 result = {"status": "exported", "file": output, "count": result["count"]}
         elif args.memory_command == "import":
             with open(path_text_or_raise(args.file, "file"), "r", encoding="utf-8") as f:
