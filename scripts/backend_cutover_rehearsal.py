@@ -2861,6 +2861,40 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient identity/"
                 "retention switch disarmed rides "
                 "the cutover unpinned)")
+    # Claim/audit retention shadow env probed armed []
+    # (next131): JARVIS_CLAIM_RETENTION=0
+    # (src/permission_center/claim_sweeper.py
+    # retention_enabled, env_flag default True) stops
+    # pruning expired claim rows, and
+    # JARVIS_AUDIT_RETENTION=0 (audit_retention_enabled,
+    # env_flag default True) stops pruning audit rows;
+    # both pile up unbounded against the disk quota
+    # after cutover; ambient off rides the cutover
+    # unpinned. Launcher/installer pin neither at
+    # runtime. Garbage neighbours read the reader
+    # defaults (both on), never false-refuse. No echo.
+    for ret_name in (
+            "JARVIS_CLAIM_RETENTION",
+            "JARVIS_AUDIT_RETENTION"):
+        ret_raw = str(env.get(
+            ret_name) or "").strip().lower()
+        ret_off = ret_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not ret_off and ret_raw:
+            try:
+                ret_off = float(
+                    ret_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in ret_raw)
+            except ValueError:
+                ret_off = False
+        if ret_off:
+            reasons.append(
+                ret_name + " must not be off "
+                "for cutover (ambient claim/"
+                "audit retention switch disarmed "
+                "rides the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
