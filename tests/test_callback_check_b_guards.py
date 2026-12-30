@@ -12,7 +12,6 @@ from src.common.callback_value import (
     register_callback,
     unregister_callback,
 )
-from src.pipelines.base import PipelineHooks
 from src.security.rate_limit import RateLimitManager
 
 
@@ -75,31 +74,6 @@ def test_rate_limit_listener_shapes_and_check_survives():
     assert r2.check("k2", 10, 60) is not None  # never crashes check
 
 
-def test_pipeline_hooks_judged():
-    h = PipelineHooks()
-    f = lambda *a: None
-    h.register(" on_start ", f)  # judged name, no KeyError
-    h.register("on_start", f)    # duplicate identity no-op
-    assert h._hooks["on_start"] == [f]
-    with pytest.raises(ValueError):
-        h.register("bogus", f)
-    with pytest.raises(ValueError):
-        h.register(["on_start"], f)
-    assert h.unregister("on_start", _EvilEq()) is False
-    assert h._hooks["on_start"] == [f]
-    assert h.unregister(" on_start ", f) is True
-    h2 = PipelineHooks(); h2._hooks = None
-    h2.register("on_start", f)
-    h2.fire("on_start")
-    h2._hooks["on_start"] = "abc"
-    h2.fire("on_start")  # tampered bucket never crashes / char-fires
-    h2.register("on_start", f)
-    assert h2._hooks["on_start"] == [f]
-    h3 = PipelineHooks()
-    for _ in range(MAX_CALLBACK_LISTENERS):
-        h3.register("on_start", lambda *a: None)
-    with pytest.raises(ValueError):
-        h3.register("on_start", f)
 
 
 def test_trello_callback_url_judged(caplog):

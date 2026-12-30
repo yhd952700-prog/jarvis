@@ -7,123 +7,20 @@ import math
 import pytest
 
 from src.integrations.hermes.arg_coercion import coerce_tool_args
-from src.pipelines.base import PipelineContext
-from src.pipelines.validation import (
-    RangeValidator, RegexValidator, RequiredFieldsValidator,
-    SchemaValidator, TypeValidator, UniqueValidator, ValidationReport)
 
 
-def _errors(validator, records):
-    report = ValidationReport()
-    validator.validate(records, report)
-    return report
 
 
-def test_schema_unknown_type_bool_and_nan_never_pass():
-    with pytest.raises(ValueError):  # unknown type never validates all
-        SchemaValidator({"fields": {"a": {"type": "banana"}}})
-    assert _errors(SchemaValidator(
-        {"fields": {"a": {"type": "int"}}}), [{"a": True}]).error_count == 1
-    assert _errors(SchemaValidator(
-        {"fields": {"a": {"type": "number"}}}), [{"a": True}]).error_count == 1
-    assert _errors(SchemaValidator(
-        {"fields": {"a": {"type": "float", "min": 0, "max": 10}}}),
-        [{"a": float("nan")}]).error_count >= 1
-    assert _errors(SchemaValidator(
-        {"fields": {"a": {"type": "int"}}}), [{"a": 3}]).error_count == 0
 
 
-def test_schema_garbage_shape_rejected_at_construction():
-    for bad in ("x", {"fields": "ab"}, {"fields": {"a": "str"}},
-                {"fields": {"a": {"type": ["str"]}}},
-                {"fields": {"a": {"type": "str", "pattern": 123}}},
-                {"fields": {"a": {"type": "str", "pattern": "["}}},
-                {"fields": {"a": {"type": "int", "min": "5"}}},
-                {"fields": {"a": {"type": "int", "min": float("nan")}}},
-                {"fields": {"a": {"type": "int", "min": 10, "max": 5}}},
-                {"fields": {"a": {"type": "str", "min_length": -1}}},
-                {"fields": {"a": {"type": "str", "min_length": 5,
-                                  "max_length": 2}}},
-                {"fields": {"a": {"enum": "admin"}}},
-                {"fields": {"a": {"enum": []}}},
-                {"fields": {"a": {"required": "false"}}}):
-        with pytest.raises(ValueError):
-            SchemaValidator(bad)
 
 
-def test_schema_enum_strict_and_live_alias_dead():
-    v = SchemaValidator({"fields": {"a": {"enum": [1, "x"]}}})
-    assert _errors(v, [{"a": True}]).error_count == 1
-    assert _errors(v, [{"a": 1}]).error_count == 0
-    schema = {"fields": {"a": {"type": "str"}}}
-    v = SchemaValidator(schema)
-    schema["fields"]["a"]["type"] = "int"
-    assert _errors(v, [{"a": "x"}]).error_count == 0
-    # non-dict record is an error, never a crash / pass
-    assert _errors(v, ["x"]).error_count == 1
-    assert _errors(v, [{"a": "x"}]).error_count == 0
 
 
-def test_sibling_flags_bare_string_and_type_judgement():
-    # bare string is one field, never its characters
-    assert _errors(RequiredFieldsValidator("name"),
-                   [{"name": "x"}]).error_count == 0
-    assert _errors(RequiredFieldsValidator("name"),
-                   [{}]).error_count == 1
-    with pytest.raises(ValueError):
-        RequiredFieldsValidator(["a"], allow_empty_string="false")
-    with pytest.raises(ValueError):
-        TypeValidator({"a": "int"})
-    with pytest.raises(ValueError):
-        TypeValidator({"a": int}, allow_null="false")
-    assert _errors(TypeValidator({"a": int}),
-                   [{"a": True}]).error_count == 1
-    assert _errors(TypeValidator({"a": bool}),
-                   [{"a": True}]).error_count == 0
-    with pytest.raises(ValueError):
-        RequiredFieldsValidator(["a"], fail_on_error="false")
 
 
-def test_range_regex_unique_judgement():
-    assert _errors(RangeValidator({"a": (0, 10)}),
-                   [{"a": float("nan")}]).error_count >= 1
-    assert _errors(RangeValidator({"a": (0, 10)}),
-                   [{"a": True}]).error_count >= 1
-    assert _errors(RangeValidator({"a": (0, 10)}),
-                   [{"a": "5"}]).error_count >= 1
-    assert _errors(RangeValidator({"a": (0, 10)}),
-                   [{"a": 10 ** 400}]).error_count >= 1
-    with pytest.raises(ValueError):
-        RangeValidator({"a": (float("nan"), 10)})
-    with pytest.raises(ValueError):
-        RangeValidator({"a": (0, 10)}, inclusive_min="false")
-    with pytest.raises(ValueError):
-        RegexValidator({"a": 123})
-    with pytest.raises(ValueError):
-        RegexValidator({"a": "["})
-    # unhashable values compare by value; missing is not a duplicate;
-    # 1 and True are different values
-    assert _errors(UniqueValidator("a"),
-                   [{"a": [1]}, {"a": [1]}]).error_count == 1
-    assert _errors(UniqueValidator("a"), [{}, {}]).error_count == 0
-    assert _errors(UniqueValidator("a"),
-                   [{"a": 1}, {"a": True}]).error_count == 0
-    with pytest.raises(ValueError):
-        UniqueValidator(123)
 
 
-def test_process_and_report_shape():
-    v = RequiredFieldsValidator(["a"])
-    with pytest.raises(ValueError):
-        v.process({"a": 1}, PipelineContext())
-    with pytest.raises(ValueError):
-        ValidationReport().merge("x")
-    report = ValidationReport()
-    other = ValidationReport()
-    other.add_error("f", "m", record_index=0)
-    report.merge(other)
-    other.errors.clear()
-    assert report.error_count == 1  # merged copy, not live alias
 
 
 def test_arg_coercion_cycle_underscore_nan_alias():

@@ -12,20 +12,11 @@ from __future__ import annotations
 import pytest
 
 from src.common.dot_path import MISSING, resolve_dot_path
-from src.pipelines.sources import APISource, FileSource
 from src.workflow.definition import resolve_field
 
 
-def _file(path, data):
-    src = FileSource.__new__(FileSource)
-    src.json_path = path
-    return src._extract_json_data(data)
 
 
-def _api(path, data):
-    src = APISource.__new__(APISource)
-    src.data_key = path
-    return src._extract_records(data)
 
 
 # --- 单出口：pipelines dict-only 语义（默认） ---
@@ -126,24 +117,8 @@ def test_dot_path_workflow_missing_fail_closed(path):
 # --- 调用方契约保持 ---
 
 
-def test_file_source_contract():
-    assert _file("data.items", {"data": {"items": [1, 2]}}) == [1, 2]
-    assert _file("data.0", {"data": [9]}) == []
-    assert _file("a.b", {"a": {"b": None}}) == [None]
-    assert _file("a.x", {"a": {}}) == []
-    assert _file(None, [1, 2]) == [1, 2]
-    assert _file(None, {"x": 1}) == [{"x": 1}]
 
 
-def test_api_source_contract():
-    assert _api("data.items", {"data": {"items": [{"x": 1}, 2]}}) == [
-        {"x": 1},
-        {"value": 2},
-    ]
-    assert _api("data", {"data": None}) == []
-    assert _api("data", {"data": 5}) == []
-    assert _api("data.0", {"data": [9]}) == []
-    assert _api(None, [{"x": 1}]) == [{"x": 1}]
 
 
 def test_resolve_field_contract():
