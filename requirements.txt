@@ -401,6 +401,10 @@ beartype==0.23.1 \
     #   -c requirements.txt
     #   fastmcp-slim
     #   py-key-value-aio
+bibtexparser==2.1.1 \
+    --hash=sha256:0290265ee0039b669d8a68f2694505fdb8a863eb4b74a43093079f4cfefb8cbe \
+    --hash=sha256:efc4b968be2a964b67fc18e752bde858aebf968aa49d62d4ded033cf7e0c0aaa
+    # via jarvis-ai-os (pyproject.toml)
 boltons==26.2.0 \
     --hash=sha256:41942cbce440211bbcf2487ccdc356964ad674f95a01068b8a0dd7a1d1fed036 \
     --hash=sha256:d39cfd15c1a1c3bd4d705c82252fa9edb8e4f5e8cc039f8e39afac7b1b47e92c
@@ -1366,6 +1370,10 @@ fastapi==0.162.5 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+fastjsonschema==2.22.3 \
+    --hash=sha256:8330c91b027dcf941efcb7b1f0998515ff95d177ea15bbabdfe8671965620901 \
+    --hash=sha256:f670b443830b75aca3f00b75949efa20f4b2a80302ec7a21505c28dd54cffd43
+    # via nbformat
 fastmcp-slim==4.1.2 \
     --hash=sha256:4b703ddbd35165ebf03b2cc560688f458f3fe4db11e635074fcc303496734154 \
     --hash=sha256:58a4e547a0f85cfee2d2219677ed31c0f1c4911741a5c91a1ee5fbf69dde35fa
@@ -1395,7 +1403,9 @@ filelock==4.3.3 \
 filetype==1.2.0 \
     --hash=sha256:66b56cd6474bf41d8c54660347d37afcc3f7d1970648de365c102ef77548aadb \
     --hash=sha256:7ce71b6880181241cf7ac8697a2f1eb6a8bd9b429f7ad6d27b8db9ba5f1c2d25
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 flashtext==2.7 \
     --hash=sha256:a1be2b93e09d4f0deee4aad72b91a7127b61fb8b8034ca9a9c78ea745d8b05cf
     # via
@@ -2334,6 +2344,7 @@ jsonschema==4.26.0 \
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   mcp
+    #   nbformat
 jsonschema-path==0.5.0 \
     --hash=sha256:2790a070bc7abb08ea3dbe4d340ece4efadf639223001f020c7503229ba068e2 \
     --hash=sha256:493b156ba895c97602655b620a8456caa2ce08c1aa389f5a7addec065e6e855c
@@ -2346,6 +2357,10 @@ jsonschema-specifications==2025.9.1 \
     # via
     #   -c requirements.txt
     #   jsonschema
+jupyter-core==5.9.1 \
+    --hash=sha256:4d09aaff303b9566c3ce657f580bd089ff5c91f5f89cf7d8846c3cdf465b5508 \
+    --hash=sha256:ebf87fdc6073d142e114c72c9e29a9d7ca03fad818c5d300ce2adc1fb0743407
+    # via nbformat
 keyring==25.7.0 \
     --hash=sha256:be4a0b195f149690c166e850609a477c532ddbfbaed96a404d4e43f8d5e2689f \
     --hash=sha256:fe01bd85eb3f8fb3dd0405defdeac9a5b4f6f0439edbb3149577f244a2e8245b
@@ -3148,6 +3163,10 @@ natsort==8.4.0 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+nbformat==5.11.1 \
+    --hash=sha256:32d4521c68c6e7d5b29c76defaeed9f42ea733142b9b19f88277ce10390b9c4d \
+    --hash=sha256:cc6698fa75f4fab8755ead786317815f13a6fee3b53311c0abb1a8b51d52f7ec
+    # via jarvis-ai-os (pyproject.toml)
 neo4j==6.4.1 \
     --hash=sha256:f56a281c74355522fc2642df8919bec450115431531b8f3f6fe1cc17acb57a27 \
     --hash=sha256:fac99b7cb9679b93ef97dc23f22a3f0e7c3feb2db223eddfd2521f27005cfeaf
@@ -3658,6 +3677,7 @@ platformdirs==4.14.5 \
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   fastmcp-slim
+    #   jupyter-core
     #   pint
 playwright==1.66.1 \
     --hash=sha256:097918a80904f811c6a7c1f192b6e43c08a9dbd1aa9e9a1c47c0e281659ddc46 \
@@ -4293,6 +4313,10 @@ pyjwt==2.15.1 \
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   mcp
+pylatexenc==2.12 \
+    --hash=sha256:d2d02ea0104795d2db76fa73188f53bcb9bbdb637e7ab6f76653727e9467104b \
+    --hash=sha256:f322fd17ae5d24c05be670fd11fa843f94c0e5ee66f71f49aa3446e76cf5989a
+    # via bibtexparser
 pyobjc-core==13.0 ; sys_platform == 'darwin' \
     --hash=sha256:1e8752b3950ceec603bf36f57083151abed15e0c2e7c5b8c3efded9c81dc732c \
     --hash=sha256:292462e0947a09aca3737a06c44457cb2aa58f267cfc581c16fca036fc073b45 \
@@ -4450,6 +4474,12 @@ pytest==9.2.0 \
 pytest-asyncio==1.5.0 \
     --hash=sha256:557f255ee03cc84f84a8d5f438bc9c6e0f714bf86970ae743c7ecb5a38d7e07d \
     --hash=sha256:92c8fa83ca419fd0d4bd6a34df6520dae435841d3733c319343249492adf37f7
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
+python-barcode==0.16.1 \
+    --hash=sha256:5776567478c9a0dae473374bb86631ba0b5ea99aaf302763b364e367ac51f367 \
+    --hash=sha256:665ed09516b0088b5593061c5ac8662caa0b08d56bdad328388b1cab39939ac5
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
@@ -5026,6 +5056,10 @@ rich-rst==2.2.0 \
     # via
     #   -c requirements.txt
     #   cyclopts
+rispy==0.10.0 \
+    --hash=sha256:0b815b668fcc993e4f540670fd37090576ecfbc58a57e2daae67774241e91c84 \
+    --hash=sha256:acc8b941ab5e7b65b5365e468af2e00f0cb031a9e5c5a6b06538d856151e61be
+    # via jarvis-ai-os (pyproject.toml)
 rouge-score==0.1.2 \
     --hash=sha256:c7d4da2683e68c9abf0135ef915d63a46643666f848e558a1b9f7ead17ff0f04
     # via
@@ -5579,6 +5613,12 @@ trafilatura==2.4.0 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+traitlets==5.16.1 \
+    --hash=sha256:ed900c2b631aa3a112811139fa97b8d2c3bad5e989656bba4b7e52c7852c18c1 \
+    --hash=sha256:f775618166caa0396c8e337099240f2bd3e5e917d203b2e6fbe21a58d3cb1f6b
+    # via
+    #   jupyter-core
+    #   nbformat
 tree-sitter==0.25.2 \
     --hash=sha256:0628671f0de69bb279558ef6b640bcfc97864fe0026d840f872728a86cd6b6cd \
     --hash=sha256:0c8b6682cac77e37cfe5cf7ec388844957f48b7bd8d6321d0ca2d852994e10d5 \

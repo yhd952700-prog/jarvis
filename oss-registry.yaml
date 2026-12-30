@@ -62,6 +62,84 @@ restricted_licenses:
   - CC-BY-NC
 
 components:
+  - name: pylatexenc
+    import_name: pylatexenc
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring116 bibtexparser 传递依赖入锁 (wheel
+      LICENSE 原文已读); 同批配套再生。
+  - name: jupyter-core
+    import_name: jupyter_core
+    license: BSD-3-Clause
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring116 nbformat 传递依赖入锁 (wheel LICENSE
+      原文已读); 同批配套再生。
+  - name: traitlets
+    import_name: traitlets
+    license: BSD-3-Clause
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring116 nbformat 传递依赖入锁 (wheel LICENSE
+      原文已读); 同批配套再生。
+  - name: fastjsonschema
+    import_name: fastjsonschema
+    license: BSD-3-Clause
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring116 nbformat 传递依赖入锁 (wheel LICENSE
+      原文已读); 同批配套再生。
+  - name: bibtexparser
+    import_name: bibtexparser
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring116 直接依赖入锁 (wheel LICENSE 原文已读);
+      src/documents/bib_job.py 单出口 BibTeX 解析唯一权威, 手写正则
+      计数已删; 同批 uv.lock/requirements/NOTICE/SBOM/许可证清单再生。
+  - name: rispy
+    import_name: rispy
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring116 直接依赖入锁 (wheel LICENSE 原文已读);
+      src/documents/ris_job.py 单出口 RIS 解析唯一权威, 手写正则
+      计数已删; 同批 uv.lock/requirements/NOTICE/SBOM/许可证清单再生。
+  - name: nbformat
+    import_name: nbformat
+    license: BSD-3-Clause
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring116 直接依赖入锁 (wheel LICENSE 原文已读);
+      src/documents/ipynb_job.py 单出口 notebook 解析校验唯一权威,
+      手写 JSON 结构计数已删; 同批 uv.lock/requirements/NOTICE/SBOM/
+      许可证清单再生。
+  - name: python-barcode
+    import_name: barcode
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管61 直接依赖入锁（隔离 target wheel 内
+      LICENCE 原文已读）；src/common/barcode_generate.py 单出口条码
+      生成唯一权威，原样使用不修改；同批 uv.lock/requirements/
+      NOTICE/SBOM/许可证清单再生，日常入口欠账标半成品。
   - name: filetype
     import_name: filetype
     license: MIT

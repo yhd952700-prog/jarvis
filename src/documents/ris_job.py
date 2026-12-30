@@ -1,6 +1,8 @@
 """Real job: export a folder of .ris (RIS citation) files to a CSV inventory.
 
-Wiring, not a new parser: record-type counting with stdlib only (PSF).
+Wiring, not a new parser: RIS parsing goes directly through rispy
+(MIT, declared in pyproject.toml and NOTICE.md; no code copied) --
+the hand-rolled TY/DO/UR regex counter it replaces.
 Counts only: entries by TY type (JOUR/BOOK/CONF), DOI (DO) / URL (UR)
 field presence. Authors, titles, venues and DOI/URL values are never
 exported. Bad file recorded failed, never aborts. Local only.
@@ -11,7 +13,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -38,17 +39,20 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
+    import rispy
+
     text = raw.decode("utf-8", errors="strict")
-    types = [t.upper() for t in re.findall(r"(?m)^TY\s+-\s*([A-Za-z]+)\s*$", text)]
-    if not types:
+    records = rispy.loads(text)
+    types = [str(r.get("type_of_reference", "")).upper() for r in records]
+    if not records or not any(types):
         raise ValueError("not ris")
     return {
-        "entry_count": str(len(types)),
+        "entry_count": str(len(records)),
         "journal_count": str(types.count("JOUR")),
         "book_count": str(types.count("BOOK")),
         "conference_count": str(types.count("CONF")),
-        "has_doi": "true" if re.search(r"(?m)^DO\s+-\s*\S", text) else "false",
-        "has_url": "true" if re.search(r"(?m)^UR\s+-\s*\S", text) else "false",
+        "has_doi": "true" if any(r.get("doi") for r in records) else "false",
+        "has_url": "true" if any(r.get("urls") for r in records) else "false",
     }
 
 

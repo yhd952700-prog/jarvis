@@ -723,3 +723,21 @@ library; declared in pyproject.toml.
 filetype (MIT, Copyright (c) 2016 Tomas Aparicio): magic-byte
 file-type detection for `src/common/file_sniff.py`, used
 unmodified as a library; declared in pyproject.toml.
+
+python-barcode (MIT, Copyright (c) 2017-2023 Hugo Osvaldo
+Barrera et al; Copyright (c) 2010-2013 Thorsten Weimann):
+barcode generation for `src/common/barcode_generate.py`, used
+unmodified as a library; declared in pyproject.toml.
+
+bibtexparser (MIT, Copyright (c) 2021 Michael Weiss): BibTeX parsing
+for `src/documents/bib_job.py`, used unmodified as a library;
+declared in pyproject.toml.
+
+rispy (MIT, Copyright (c) 2024 rispy authors): RIS citation parsing
+for `src/documents/ris_job.py`, used unmodified as a library;
+declared in pyproject.toml.
+
+nbformat (BSD-3-Clause, Copyright (c) 2001-2015 IPython Development
+Team; Copyright (c) 2015- Jupyter Development Team): Jupyter
+notebook parsing/validation for `src/documents/ipynb_job.py`, used
+unmodified as a library; declared in pyproject.toml.

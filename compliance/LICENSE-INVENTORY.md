@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 337 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 345 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -31,6 +31,7 @@
 | base58 | 2.2.0 | MIT | low |
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
+| bibtexparser | 2.1.1 | MIT | low |
 | boltons | 26.2.0 | BSD-3-Clause | low |
 | boto3-stubs | 1.44.23 | MIT | low |
 | botocore-stubs | 1.43.126 | MIT | low |
@@ -69,6 +70,7 @@
 | exceptiongroup | 1.3.2 | MIT License | low |
 | face | 26.0.1 | BSD-3-Clause | low |
 | fastapi | 0.162.5 | MIT | low |
+| fastjsonschema | 2.22.3 | BSD-3-Clause | low |
 | fastmcp-slim | 4.1.2 | Apache-2.0 | low |
 | feedparser | 6.0.14 | BSD-2-Clause | low |
 | feedparser-sgmllib | 2.1.0 | PSF-2.0 | low |
@@ -131,6 +133,7 @@
 | jsonschema | 4.26.0 | MIT | low |
 | jsonschema-path | 0.5.0 | Apache Software License | low |
 | jsonschema-specifications | 2025.9.1 | MIT | low |
+| jupyter-core | 5.9.1 | BSD-3-Clause | low |
 | keyring | 25.7.0 | MIT | low |
 | langcodes | 3.5.2 | MIT | low |
 | limits | 5.8.0 | MIT | low |
@@ -149,6 +152,7 @@
 | multidict | 7.2.1 | Apache License 2.0 | low |
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | natsort | 8.4.0 | MIT | low |
+| nbformat | 5.11.1 | BSD-3-Clause | low |
 | neo4j | 6.4.1 | Apache-2.0 | low |
 | networkx | 3.7 | BSD-3-Clause | low |
 | nh3 | 0.3.8 | MIT | low |
@@ -211,6 +215,7 @@
 | pydantic-settings | 2.16.4 | MIT | low |
 | pygments | 2.21.1 | BSD-2-Clause | low |
 | pyjwt | 2.15.1 | MIT | low |
+| pylatexenc | 2.12 | MIT | low |
 | pyobjc-core | 13.0 | MIT | low |
 | pyobjc-framework-cocoa | 13.0 | MIT | low |
 | pyobjc-framework-quartz | 13.0 | MIT | low |
@@ -226,6 +231,7 @@
 | pysubs2 | 1.9.1 | MIT | low |
 | pytest | 9.2.0 | MIT | low |
 | pytest-asyncio | 1.5.0 | Apache-2.0 | low |
+| python-barcode | 0.16.1 | MIT | low |
 | python-dateutil | 2.9.0.post0 | BSD-3-Clause | low |
 | python-docx | 1.2.0 | MIT | low |
 | python-dotenv | 1.2.4 | BSD-3-Clause | low |
@@ -260,6 +266,7 @@
 | restrictedpython | 9.0 | ZPL-2.1 | review |
 | rich | 15.0.0 | MIT License | low |
 | rich-rst | 2.2.0 | MIT | low |
+| rispy | 0.10.0 | MIT | low |
 | rouge-score | 0.1.2 | Apache-2.0 | low |
 | rpds-py | 2026.9.1 | MIT | low |
 | sacrebleu | 2.6.0 | Apache-2.0 | low |
@@ -291,6 +298,7 @@
 | tomlkit | 0.15.3 | MIT | low |
 | tqdm | 4.70.2 | MPL-2.0 AND MIT | low |
 | trafilatura | 2.4.0 | Apache-2.0 | low |
+| traitlets | 5.16.1 | BSD-3-Clause | low |
 | tree-sitter | 0.25.2 | MIT | low |
 | tree-sitter-bash | 0.25.1 | MIT | low |
 | tree-sitter-c | 0.24.2 | MIT | low |

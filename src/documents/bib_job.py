@@ -1,8 +1,10 @@
 """Real job: export a folder of .bib (BibTeX) files to a CSV inventory.
 
-Wiring, not a new parser: entry-type counting with stdlib only (PSF),
-percent comment lines stripped first so commented entries never inflate
-counts. Counts only: entries by common type, DOI/URL field presence.
+Wiring, not a new parser: BibTeX parsing goes directly through
+bibtexparser (MIT, declared in pyproject.toml and NOTICE.md; no code
+copied) -- the hand-rolled regex counter it replaces counted
+commented/fake entries and missed field spellings. Counts only:
+entries by common type, DOI/URL field presence.
 Citation keys, authors, titles, venues and DOI/URL values are never
 exported. Bad file recorded failed, never aborts. Local only.
 """
@@ -11,7 +13,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -32,20 +33,22 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
+    import bibtexparser
+
     text = raw.decode("utf-8", errors="strict")
-    body = "\n".join(
-        line for line in text.splitlines()
-        if not line.lstrip().startswith("%"))
-    types = [t.lower() for t in re.findall(r"@([A-Za-z]+)\s*\{", body)]
-    entries = [t for t in types if t not in _NON_ENTRY]
+    library = bibtexparser.parse_string(text)
+    entries = [e for e in library.entries
+               if e.entry_type.lower() not in _NON_ENTRY]
     if not entries:
         raise ValueError("not bib")
+    types = [e.entry_type.lower() for e in entries]
+    fields = [{k.lower() for k in e.fields_dict} for e in entries]
     return {"entry_count": str(len(entries)),
-            "article_count": str(entries.count("article")),
-            "book_count": str(entries.count("book")),
-            "inproceedings_count": str(entries.count("inproceedings")),
-            "has_doi": "true" if re.search(r"(?im)(?:^|[{,])\s*doi\s*=", body) else "false",
-            "has_url": "true" if re.search(r"(?im)(?:^|[{,])\s*url\s*=", body) else "false"}
+            "article_count": str(types.count("article")),
+            "book_count": str(types.count("book")),
+            "inproceedings_count": str(types.count("inproceedings")),
+            "has_doi": "true" if any("doi" in f for f in fields) else "false",
+            "has_url": "true" if any("url" in f for f in fields) else "false"}
 
 
 def export_bib_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:

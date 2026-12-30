@@ -1,5 +1,5 @@
 {
-  "count": 337,
+  "count": 345,
   "items": [
     {
       "license": "Apache-2.0",
@@ -168,6 +168,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.23.1"
+    },
+    {
+      "license": "MIT",
+      "name": "bibtexparser",
+      "registered": true,
+      "risk": "low",
+      "version": "2.1.1"
     },
     {
       "license": "BSD-3-Clause",
@@ -434,6 +441,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.162.5"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "fastjsonschema",
+      "registered": true,
+      "risk": "low",
+      "version": "2.22.3"
     },
     {
       "license": "Apache-2.0",
@@ -870,6 +884,13 @@
       "version": "2025.9.1"
     },
     {
+      "license": "BSD-3-Clause",
+      "name": "jupyter-core",
+      "registered": true,
+      "risk": "low",
+      "version": "5.9.1"
+    },
+    {
       "license": "MIT",
       "name": "keyring",
       "registered": true,
@@ -994,6 +1015,13 @@
       "registered": true,
       "risk": "low",
       "version": "8.4.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "nbformat",
+      "registered": true,
+      "risk": "low",
+      "version": "5.11.1"
     },
     {
       "license": "Apache-2.0",
@@ -1431,6 +1459,13 @@
     },
     {
       "license": "MIT",
+      "name": "pylatexenc",
+      "registered": true,
+      "risk": "low",
+      "version": "2.12"
+    },
+    {
+      "license": "MIT",
       "name": "pyobjc-core",
       "registered": true,
       "risk": "low",
@@ -1533,6 +1568,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.5.0"
+    },
+    {
+      "license": "MIT",
+      "name": "python-barcode",
+      "registered": true,
+      "risk": "low",
+      "version": "0.16.1"
     },
     {
       "license": "BSD-3-Clause",
@@ -1773,6 +1815,13 @@
       "version": "2.2.0"
     },
     {
+      "license": "MIT",
+      "name": "rispy",
+      "registered": true,
+      "risk": "low",
+      "version": "0.10.0"
+    },
+    {
       "license": "Apache-2.0",
       "name": "rouge-score",
       "registered": true,
@@ -1988,6 +2037,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.4.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "traitlets",
+      "registered": true,
+      "risk": "low",
+      "version": "5.16.1"
     },
     {
       "license": "MIT",

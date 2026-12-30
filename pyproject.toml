@@ -579,6 +579,23 @@ dependencies = [
     # 魔数表；扩展名猜测归调用方不双权威；同批
     # uv.lock/requirements 再生不漏锁，日常入口欠账标半成品）。
     "filetype>=1.2",
+    # python-barcode：条码生成唯一权威（2026-12-30 线6巡逻接管61
+    # 真装真跑 0.16.1，MIT LICENCE 原文已读、NOTICE 在册；此前零
+    # 直接依赖、src 只有 barcode_decode 解码无生成权威，单出口
+    # src/common/barcode_generate.py fail-closed，直接用上游成熟
+    # 代码不自研编码表；同批 uv.lock/requirements 再生不漏锁，
+    # 日常入口欠账标半成品）。
+    "python-barcode>=0.16",
+    # bibtexparser/rispy/nbformat: real-job bib/ris/ipynb 三面解析
+    # 唯一权威 (2026-12-30 线4 wiring116 矫正自研解析器, 真装真跑
+    # bibtexparser 2.1.1 MIT / rispy 0.10.0 MIT / nbformat 5.11.1
+    # BSD-3-Clause, LICENSE 原文已读、NOTICE 在册; 此前三面手写
+    # 正则/JSON 计数已删不留 fallback, 直接用上游成熟代码;
+    # m3u8 6.0.0 MIT 实测只认 HLS 丢普通播放单, 审计不适用不加;
+    # 同批 uv.lock/requirements 再生不漏锁)。
+    "bibtexparser>=2.1",
+    "rispy>=0.10",
+    "nbformat>=5.11",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

@@ -1,7 +1,9 @@
 """Real job: export a folder of .ipynb (Jupyter notebook) files to CSV.
 
-Wiring, not a new parser: JSON structure counting with stdlib json
-only (PSF). Counts only: cells by type (code/markdown/raw/other),
+Wiring, not a new parser: notebook parsing/validation goes directly
+through nbformat (BSD-3-Clause, declared in pyproject.toml and
+NOTICE.md; no code copied) -- the hand-rolled JSON structure counter
+it replaces accepted structurally invalid notebooks. Counts only: cells by type (code/markdown/raw/other),
 outputs, executed code cells, has_kernelspec/has_language_info flags,
 nbformat version numbers. Cell source, output text and metadata
 values are never exported. Bad file recorded failed, never aborts.
@@ -50,38 +52,27 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
-    doc = json.loads(raw.decode("utf-8"))
-    if not isinstance(doc, dict):
-        raise ValueError("not ipynb")
-    cells = doc.get("cells")
-    nbformat = doc.get("nbformat")
-    if not isinstance(cells, list) or not isinstance(nbformat, int) or isinstance(nbformat, bool):
-        raise ValueError("not ipynb")
-    minor = doc.get("nbformat_minor")
-    if not isinstance(minor, int) or isinstance(minor, bool):
-        minor = 0
+    import nbformat
+
+    nb = nbformat.reads(raw.decode("utf-8"), as_version=4)
     counts = {k: 0 for k in FIELDS[1:]}
-    for cell in cells:
-        if not isinstance(cell, dict):
-            counts["other_cell_count"] += 1
-            continue
+    for cell in nb.cells:
         counts[_TYPE_FIELD.get(cell.get("cell_type"), "other_cell_count")] += 1
         outputs = cell.get("outputs")
         if isinstance(outputs, list):
             counts["output_count"] += len(outputs)
-        if (
-            cell.get("cell_type") == "code"
-            and isinstance(cell.get("execution_count"), int)
-            and not isinstance(cell.get("execution_count"), bool)
+        if cell.get("cell_type") == "code" and isinstance(
+            cell.get("execution_count"), int
         ):
             counts["executed_code_count"] += 1
-    counts["cell_count"] = len(cells)
-    meta = doc.get("metadata")
-    if isinstance(meta, dict):
-        counts["has_kernelspec"] = 1 if isinstance(meta.get("kernelspec"), dict) else 0
-        counts["has_language_info"] = 1 if isinstance(meta.get("language_info"), dict) else 0
-    counts["nbformat"] = nbformat
-    counts["nbformat_minor"] = minor
+    counts["cell_count"] = len(nb.cells)
+    meta = nb.metadata
+    counts["has_kernelspec"] = 1 if isinstance(meta.get("kernelspec"), dict) else 0
+    counts["has_language_info"] = (
+        1 if isinstance(meta.get("language_info"), dict) else 0
+    )
+    counts["nbformat"] = int(nb.nbformat)
+    counts["nbformat_minor"] = int(nb.nbformat_minor)
     return {k: str(v) for k, v in counts.items()}
 
 
