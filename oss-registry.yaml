@@ -2841,6 +2841,29 @@ components:
       单出口 SQL 方言转译唯一权威, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
 
+  - name: sympy
+    import_name: sympy
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管90 传递转直接入锁 (隔离 target 1.14.0
+      LICENSE 原文已读, 传递 mpmath BSD 同批登记);
+      src/common/symbolic_math.py 单出口多项式精确求解/因式分解
+      唯一权威, 结构化系数不解析表达式, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+
+  - name: mpmath
+    import_name: mpmath
+    license: BSD
+    category: runtime-transitive
+    used: "no"
+    risk: low
+    action: >-
+      sympy 1.14.0 传递依赖 (2026-12-30 线6巡逻接管90 同批登记,
+      LICENSE 原文已读 BSD); 不作独立权威扩张。
+
   - name: strawberry-graphql
     import_name: strawberry_graphql
     license: MIT

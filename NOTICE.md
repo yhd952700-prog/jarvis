@@ -839,3 +839,8 @@ used unmodified as a library; declared in pyproject.toml.
 sqlglot (MIT, Copyright 2026 Toby Mao): SQL dialect transpilation
 for `src/common/sql_transpile.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+sympy (BSD-3-Clause, Copyright 2006-2023 SymPy Development Team):
+exact polynomial solving/factoring for
+`src/common/symbolic_math.py`, used unmodified as a library;
+declared in pyproject.toml.

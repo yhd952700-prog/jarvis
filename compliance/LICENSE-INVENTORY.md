@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 375 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 377 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -161,6 +161,7 @@
 | mem0ai | 2.2.1 | Apache-2.0 | low |
 | meteorjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | low |
 | more-itertools | 11.2.1 | MIT | low |
+| mpmath | 1.3.0 | BSD | low |
 | msgpack | 1.2.4 | Apache-2.0 | low |
 | multidict | 7.2.1 | Apache License 2.0 | low |
 | mwparserfromhell | 0.7.3 | MIT | low |
@@ -313,6 +314,7 @@
 | starlette | 1.10.0 | BSD-3-Clause | low |
 | striprtf | 0.0.35 | BSD-3-Clause | low |
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
+| sympy | 1.14.0 | BSD-3-Clause | low |
 | tabulate | 0.10.0 | MIT | low |
 | tantivy | 0.27.0 | MIT | low |
 | tenacity | 9.1.4 | Apache-2.0 | low |

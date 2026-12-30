@@ -1148,6 +1148,7 @@ import snappy  # noqa: F401
 import snowballstemmer  # noqa: F401
 import sqids  # noqa: F401
 import sqlparse  # noqa: F401
+import sympy  # noqa: F401
 import stl  # noqa: F401
 import striprtf  # noqa: F401
 import textile  # noqa: F401

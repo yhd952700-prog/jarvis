@@ -693,6 +693,12 @@ dependencies = [
     # fail-closed, empty/multi-statement pitfalls blocked at exit;
     # same-batch lock/requirements regen, daily entry owed).
     "sqlglot>=30.0",
+    # sympy: exact polynomial solve/factor sole authority
+    # (2026-12-30 patrol takeover90, 1.14.0 BSD-3-Clause LICENSE
+    # read, transitive mpmath BSD registered; single exit
+    # src/common/symbolic_math.py structured coefficients only,
+    # parse_expr code-exec pitfall blocked; same-batch regen).
+    "sympy>=1.14",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则
