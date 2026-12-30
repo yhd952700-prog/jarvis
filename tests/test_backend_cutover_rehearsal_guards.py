@@ -77,7 +77,8 @@ def test_preflight_fail_closed_on_missing_module_and_busy_port():
         env={"JARVIS_LAZY_ROUTES": "true", "HOST": "127.0.0.1",
              "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"},
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"},
         min_free_mb=1)
     assert ok == []
     missing = MOD.assess_preflight(
@@ -152,7 +153,8 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
         env={"JARVIS_LAZY_ROUTES": "true", "HOST": "127.0.0.1",
              "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"},
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"},
         min_free_mb=1,
         backup_archive=archive,
         expected_backup_sha256=backup_digest)
@@ -195,7 +197,8 @@ def test_gate_pre_requires_verified_backup(tmp_path):
                      "HOST": "127.0.0.1", "PORT": "19053",
                      "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"},
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"},
                 min_free_mb=1)
     assert MOD.assess_gate_pre(
         **base, backup_archive=archive,
@@ -231,7 +234,8 @@ def test_preflight_port_free_despite_time_wait():
         env={"JARVIS_LAZY_ROUTES": "true", "HOST": "127.0.0.1",
              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"},
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"},
         min_free_mb=1)
     assert reasons == [], reasons
     # a truly listening socket still blocks
@@ -1369,7 +1373,8 @@ def test_cutover_env_must_match_start_recipe():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for drop in ("PORT", "JARVIS_PORT_AUTO_SWITCH"):
@@ -1416,7 +1421,8 @@ def test_cutover_shadow_env_must_not_rebind_or_reject(tmp_path):
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for extra in ({"JARVIS_REMOTE_MODE": "tailscale"}, {}):
@@ -1465,7 +1471,8 @@ def test_cutover_shadow_env_must_not_seed_demo_or_open_docs():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for extra, marker in (
@@ -1512,7 +1519,8 @@ def test_cutover_shadow_env_must_not_downgrade_secrets_or_signing():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for extra, marker in (
@@ -1565,7 +1573,8 @@ def test_cutover_shadow_env_must_not_declare_nonproduction():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name in ("JARVIS_ENV", "LIUHAO_ENV", "ENVIRONMENT",
@@ -1618,7 +1627,8 @@ def test_cutover_shadow_env_must_not_enable_mock_surfaces():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name, value in (
@@ -1664,7 +1674,8 @@ def test_preflight_refuses_fault_injection_and_armed_switches():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name, value in (
@@ -1711,7 +1722,8 @@ def test_preflight_refuses_simulated_downgrade_remote_recovery():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name, value in (
@@ -1759,7 +1771,8 @@ def test_preflight_refuses_remote_backup_export():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " True ", "yes", "ON",
@@ -1801,7 +1814,8 @@ def test_preflight_refuses_mcp_adapter_and_stdio_allowlist():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " True ", "yes", "ON",
@@ -1853,7 +1867,8 @@ def test_preflight_requires_trusted_launch():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " True ", "yes", "ON",
@@ -1899,7 +1914,8 @@ def test_preflight_refuses_nonloopback_cors_and_host_command():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("https://evil.example", "*",
@@ -1951,7 +1967,8 @@ def test_preflight_refuses_acp_enabled():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " 1 ", "１"):
@@ -1983,7 +2000,8 @@ def test_preflight_refuses_bot_terminal_and_shell():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name in ("JARVIS_BOT_TERMINAL_ENABLED",
@@ -2019,7 +2037,8 @@ def test_preflight_refuses_automation_and_upgrade_auto():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " True ", "yes", "ON"):
@@ -2063,7 +2082,8 @@ def test_preflight_refuses_disarmed_permission_and_confirm():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name, bad in (
@@ -2099,7 +2119,8 @@ def test_preflight_refuses_full_authority_and_sandbox_disarm():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("full", " Full ", "FULL"):
@@ -2143,7 +2164,8 @@ def test_preflight_refuses_ambient_network_grants():
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
-              "JARVIS_TRUSTED_LAUNCH": "1"}
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     reasons = MOD.assess_preflight(
@@ -2168,3 +2190,45 @@ def test_preflight_refuses_ambient_network_grants():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_INTEL_ALLOW_NETWORK": value}) == [], value
+
+
+def test_preflight_requires_kernel_policy_armed():
+    # JARVIS_KERNEL_POLICY_ENFORCE unset probed green:
+    # reader src/kernels/_enforcement.py enforces
+    # nothing when unset (record-only), production
+    # manifest arms CRITICAL, garbage raises in the
+    # reader. Cutover recipe must arm CRITICAL
+    # explicitly; HIGH-only, garbage and unset refuse.
+    # Fullwidth folds like the reader (NFKC). No echo.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("HIGH,CRITICAL", "critical",
+                  "ＣＲＩＴＩＣＡＬ",
+                  "CRITICAL,memory.auto_cleanup"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_KERNEL_POLICY_ENFORCE": value}) == [], value
+    for value in ("", "HIGH", "garbage", "LOW", "CRITICAL,garbage"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_KERNEL_POLICY_ENFORCE": value})
+        assert any("JARVIS_KERNEL_POLICY_ENFORCE" in r
+                   for r in reasons), (value, reasons)
+    env = {k: v for k, v in recipe.items()
+           if k != "JARVIS_KERNEL_POLICY_ENFORCE"}
+    reasons = MOD.assess_preflight(
+        modules=(), port=port, env=env, min_free_mb=0)
+    assert any("JARVIS_KERNEL_POLICY_ENFORCE" in r
+               for r in reasons), reasons

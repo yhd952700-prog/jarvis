@@ -1242,6 +1242,30 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_INTEL_ALLOW_NETWORK must not be "
             "armed for cutover (ambient outbound "
             "intel network grant)")
+    # Kernel policy enforcement probed green unarmed:
+    # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
+    # nothing (record-only, src/kernels/_enforcement.py
+    # library default OFF; production manifest arms
+    # CRITICAL), HIGH-only leaves CRITICAL actions
+    # unblocked, and a garbage token raises in the
+    # reader at request time. Recipe must arm CRITICAL
+    # explicitly; tokens fold NFKC like the reader,
+    # dotted action names pass for the reader to
+    # validate. No echo.
+    enforce_tokens = [
+        unicodedata.normalize("NFKC", token).strip()
+        for token in str(
+            env.get("JARVIS_KERNEL_POLICY_ENFORCE")
+            or "").split(",")]
+    enforce_tokens = [t for t in enforce_tokens if t]
+    if "CRITICAL" not in [t.upper() for t in enforce_tokens] \
+            or any(t.upper() not in ("HIGH", "CRITICAL")
+                   and "." not in t
+                   for t in enforce_tokens):
+        reasons.append(
+            "JARVIS_KERNEL_POLICY_ENFORCE must arm "
+            "CRITICAL for cutover (unset is record-only, "
+            "garbage raises in the reader)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
