@@ -59,6 +59,12 @@ def test_visual_baseline_registered_and_scenes_dual():
     # approved shape from the CI artifact; threshold stays 0.001.
     assert "ci52-frontend" in register
     assert "52630254839" in register
+    # ci56-frontend (CI 52704663763): only mobile390-create diff
+    # 0.033901 > 0.001 (beauty b335 centers mobile avatar last row,
+    # approved shape); baseline follows that CI artifact, eye-checked
+    # 4 scenes, threshold stays 0.001, budget/gzip unchanged.
+    assert "ci56-frontend" in register
+    assert "52704663763" in register
 
 
 def test_old_scattered_diff_tool_deleted():
