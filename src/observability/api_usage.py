@@ -47,6 +47,7 @@ DB 不存在、起点无值、计数 0 行属「观察从未启动」，不是�
 from __future__ import annotations
 
 import hashlib
+import os
 import queue
 import sqlite3
 import threading
@@ -302,7 +303,19 @@ class ApiUsageStore:
             raise ValueError("api_usage ledger file missing") from exc
         return digest.hexdigest()
 
+    def _reject_ledger_sidecars(self) -> None:
+        # WAL 侧车覆盖层（第三十四批）：本店 DELETE journal 模式
+        # 永不合法产生 -wal/-shm；外部切 WAL 在覆盖层改写、再恢复
+        # 主文件字节与 mtime，主文件指纹全同而 snapshot 读到覆盖
+        # 层洗白证据。捕获/核验见侧车即 fail-closed。重启首连的
+        # WAL 迁移 checkpoint 在捕获前已由 connect_no_mmap 完成，
+        # 不在此误杀；-journal 为自家崩溃恢复面不在本批。
+        for suffix in ("-wal", "-shm"):
+            if os.path.lexists(self.db_path + suffix):
+                raise ValueError("api_usage ledger sidecar present")
+
     def _capture_ledger_identity(self) -> None:
+        self._reject_ledger_sidecars()
         try:
             stat = Path(self.db_path).stat()
         except OSError as exc:
@@ -314,6 +327,7 @@ class ApiUsageStore:
     def _verify_ledger_identity(self) -> None:
         if self._ledger_identity is None:
             return
+        self._reject_ledger_sidecars()
         try:
             stat = Path(self.db_path).stat()
         except OSError as exc:

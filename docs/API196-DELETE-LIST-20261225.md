@@ -914,3 +914,24 @@ keep/回拨/删行/改计数/自家写 20 次全对，ruff F,E9 净。
 待 FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
 运行时计数未积累（常驻旧树）如实标注；commit 与哈希
 捕获之间外部并发改写仍可能被捕获为自家指纹，如实标注。
+
+### 批 R37 删除门账本 WAL 侧车核验（2026-12-29 线5第三十四批）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：R36 内容哈希只核主文件——探针实证外部
+切 WAL 在 -wal 覆盖层回拨 observation_started_at 90 天、
+恢复主文件字节与 mtime_ns，主文件指纹全同而 snapshot 读到
+覆盖层 gate 有效、零调用照列 6 面、观察天数虚增 90 天。
+本批 src/observability/api_usage.py：本店 DELETE journal
+模式永不合法产生 -wal/-shm，指纹捕获与核验见侧车即
+fail-closed gate 无效清单清空，写路径不采纳覆盖层；自家
+写后与干净重启照常有效。守卫
+tests/observability/test_oldapi_delete_proof34.py 先红 3
+后绿 4，邻居 proof24-34+api_usage 观察 61 passed
+（--noconftest 标注），盲抽 seed20261229 随机侧车/干净
+20 次全对，ruff F,E9 净。
+安全批直接删：无。须 Hughes 一次批 6 面，export/recovery
+待 FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
+运行时计数未积累（常驻旧树）如实标注；重启首连 WAL 迁移
+checkpoint 与 -journal 崩溃恢复面不在本批，commit 与捕获
+之间外部并发改写仍可能被捕获，如实标注。
