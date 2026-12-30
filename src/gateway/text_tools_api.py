@@ -41,9 +41,9 @@ exits.
 Remaining patrol libraries still have no daily entry: owed, stated in
 docs/CLOSURE-NEXT29-20261229.md, not hidden by this batch.
 
-API-connected is NOT frontend-clickable and NOT repayment: the workbench
-entry (beauty line, workbench-ui singleton) and the real backend cutover
-are still owed, so ``frontend_connected`` stays honestly False/0.
+Frontend entry landed b358 (tools view panel, desktop+mobile mounts,
+catalog-driven list, shared text/options fields, per-tool run button);
+real backend cutover is still owed before Hughes can run it live.
 Invalid input fails closed with 400 (the single exits return None);
 unknown tools return 404, never fake results.
 
@@ -717,7 +717,7 @@ def get_catalog() -> Dict[str, Any]:
             "library": library,
             "licence": licence,
             "api_connected": tool_id in _RUNNERS,
-            "frontend_connected": False,
+            "frontend_connected": True,
             "frontend_entry": {
                 "method": "POST",
                 "endpoint": "/v1/text-tools/run/" + tool_id,
@@ -729,7 +729,7 @@ def get_catalog() -> Dict[str, Any]:
         "total": len(tools),
         "api_connected": connected,
         "api_pending": len(tools) - connected,
-        "frontend_connected": 0,
+        "frontend_connected": connected,
         "tools": tools,
     }
 

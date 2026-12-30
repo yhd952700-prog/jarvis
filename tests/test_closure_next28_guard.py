@@ -1,7 +1,7 @@
 """Closure next28: patrol libraries batch 10 entry.
 
 Half-finished honesty: API connected != frontend clickable != repayment.
-frontend_connected stays honestly False/0 until Hughes can click it.
+frontend_connected semantic total since b358 entry landed.
 Remaining patrol libraries still have no daily entry -- owed.
 Semantic assertions only: no exact catalog count pin (count pins were
 a CI-red root; connected==total is the invariant).
@@ -25,12 +25,12 @@ def test_text_tools_batch10_catalog_honest():
     assert body["total"] >= 31
     assert body["api_connected"] == body["total"]
     assert body["api_pending"] == 0
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
     ids = {t["id"] for t in body["tools"]}
     assert {"sun-times", "holiday-calendar", "locale-format"} <= ids
     for tool in body["tools"]:
         assert tool["api_connected"] is True
-        assert tool["frontend_connected"] is False
+        assert tool["frontend_connected"] is True
 
 
 def test_text_tools_batch10_real_runs():

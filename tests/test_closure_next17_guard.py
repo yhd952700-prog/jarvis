@@ -22,14 +22,14 @@ def test_catalog_batch1_honest_frontend_zero():
     assert body["total"] >= 7  # next19 batch2 grew catalog
     assert body["api_connected"] == body["total"]
     assert body["api_pending"] == 0
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
     ids = {t["id"] for t in body["tools"]}
     assert {
         "language-detect", "emoji-list", "kana-convert",
         "cron-describe"} <= ids
     for tool in body["tools"]:
         assert tool["api_connected"] is True
-        assert tool["frontend_connected"] is False
+        assert tool["frontend_connected"] is True
         assert tool["frontend_entry"]["endpoint"] == (
             "/v1/text-tools/run/" + tool["id"])
 
