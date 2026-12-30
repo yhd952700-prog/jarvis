@@ -21,6 +21,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from src.common.atomic_write import atomic_write_text
+
 from . import paths
 from .manifest import sha256_file
 from .models import SmokeResult
@@ -179,7 +181,7 @@ def check_console_pages(
     output = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
     try:
         Path(evidence_root).mkdir(parents=True, exist_ok=True)
-        (Path(evidence_root) / "pages_check.txt").write_text(output, encoding="utf-8")
+        atomic_write_text(Path(evidence_root) / "pages_check.txt", output)
     except OSError:
         pass
     if proc.returncode == 0:
