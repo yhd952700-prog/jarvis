@@ -2063,6 +2063,10 @@ idna==3.20 \
     #   requests
     #   tldextract
     #   yarl
+immutabledict==4.3.1 \
+    --hash=sha256:c9facdc0ff30fdb8e35bd16532026cac472a549e182c94fa201b51b25e4bf7bf \
+    --hash=sha256:f844a669106cfdc73f47b1a9da003782fb17dc955a54c80972e0d93d1c63c514
+    # via jarvis-ai-os (pyproject.toml)
 inflect==7.6.0 \
     --hash=sha256:9fefad5c0c174d8a38f8c33d3033817e38fca8475f7f226c62efc39d46c83e8a \
     --hash=sha256:b46875b50534a7cd5fcfb5a7c971bb93fe68948c43ca53e9833bd1e1a69221bd

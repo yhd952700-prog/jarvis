@@ -1,5 +1,5 @@
 {
-  "count": 353,
+  "count": 354,
   "items": [
     {
       "license": "Apache-2.0",
@@ -735,6 +735,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.20"
+    },
+    {
+      "license": "MIT",
+      "name": "immutabledict",
+      "registered": true,
+      "risk": "low",
+      "version": "4.3.1"
     },
     {
       "license": "MIT",

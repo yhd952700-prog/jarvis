@@ -3583,6 +3583,17 @@ components:
     used: "yes"
     risk: low
     action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: immutabledict
+    import_name: immutabledict
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管76 直接依赖入锁 (隔离 target 4.3.1
+      MIT LICENSE 原文已读); src/common/frozen_mapping.py
+      单出口不可变映射唯一权威, 原样使用不修改; 同批
+      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: inflect
     import_name: inflect
     license: MIT

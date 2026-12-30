@@ -634,6 +634,13 @@ dependencies = [
     # control chars blocked at exit; same-batch lock/requirements
     # regen, daily entry owed half-finished).
     "wcwidth>=0.9",
+    # immutabledict: hashable frozen mapping sole authority
+    # (2026-12-30 patrol takeover76, 4.3.1 MIT LICENSE read,
+    # NOTICE registered; single exit src/common/frozen_mapping.py
+    # fail-closed, nested-mutable/unhashable/dup-key pitfalls
+    # blocked at exit; same-batch lock/requirements regen,
+    # daily entry owed half-finished).
+    "immutabledict>=4.3",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

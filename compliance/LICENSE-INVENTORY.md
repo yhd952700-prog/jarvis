@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 353 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 354 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -112,6 +112,7 @@
 | hypothesis | 6.170.15 | MPL-2.0 | low |
 | icalendar | 7.3.3 | BSD-2-Clause | low |
 | idna | 3.20 | BSD-3-Clause | low |
+| immutabledict | 4.3.1 | MIT | low |
 | inflect | 7.6.0 | MIT | low |
 | iniconfig | 2.3.1 | MIT | low |
 | intervaltree | 3.2.1 | Apache-2.0 | low |
