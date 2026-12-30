@@ -834,6 +834,22 @@ _ENTRY_OPTIONS: Dict[str, Any] = {
     "images-contact-sheet": [{"key": "cols", "label": "列数",
                               "default": 4, "min": 1, "max": 12}],
 }
+# Output-file suffix the panel must append/prompt for: runners refuse
+# wrong suffixes with 400, so the contract must carry it (wiring113
+# ran all 98 endpoints from contract fields alone and caught this).
+# Default for file-out jobs is .csv; folder-out jobs carry None.
+_OUT_SUFFIX = {
+    "images-contact-sheet": ".png",
+    "images-to-pdf": ".pdf",
+    "pdf-merge": ".pdf",
+    "sheets-merge": ".xlsx",
+    "archive-zip": ".zip",
+    "files-duplicates": ".json",
+    "contacts-merge": ".vcf",
+    "calendar-merge": ".ics",
+    "text-merge": ".md",
+}
+_SRC_SUFFIX = {"archive-unzip": ".zip"}
 _GROUP_PREFIXES = (
     ("docs-", "文档"), ("images-", "图片"), ("pdf-", "PDF"),
     ("sheets-", "表格"), ("archive-", "压缩包"), ("contacts-", "通讯录"),
@@ -868,7 +884,17 @@ def catalog() -> Dict[str, Any]:
                 "src_label": "源文件夹" if src_kind == "folder" else "源文件",
                 "out_label": "输出文件夹" if out_kind == "folder" else "输出文件",
                 "src_placeholder": "粘贴源路径",
-                "out_placeholder": "粘贴输出路径（不能在源里面）",
+                "src_suffix": _SRC_SUFFIX.get(job_id),
+                "out_suffix": (
+                    _OUT_SUFFIX.get(job_id, ".csv")
+                    if out_kind == "file" else None
+                ),
+                "out_placeholder": (
+                    f"粘贴输出路径（{_OUT_SUFFIX.get(job_id, '.csv')} "
+                    "文件，不能在源里面）"
+                    if out_kind == "file"
+                    else "粘贴输出路径（不能在源里面）"
+                ),
                 "options": _ENTRY_OPTIONS.get(job_id, []),
             },
         }
