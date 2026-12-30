@@ -1860,7 +1860,7 @@ def _run_natural_date(text: str,
         except ValueError:
             raise _bad("base must be an ISO datetime")
     else:
-            raise _bad("base must be an ISO datetime string")
+        raise _bad("base must be an ISO datetime string")
     import dateparser  # noqa: F401  (absent -> honest 503 upstream)
     result = parse_natural_date(text, base=base)
     if result is None:
