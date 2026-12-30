@@ -230,6 +230,9 @@ _CATALOG = [
     ("cosine-similarity", "向量相似度（两行各贴一个向量，逗号或空格分隔，"
      "查两组数据方向有多像，-1 到 1，1 为完全同向）",
      "numpy", "BSD-3-Clause"),
+    ("disk-cache-check", "磁盘缓存校验（粘贴 JSON 对象，临时缓存写入再读回"
+     "验完整性，查供应商数据能不能安全缓存用，只用临时目录不留数据）",
+     "diskcache", "Apache-2.0"),
 ]
 
 
@@ -482,6 +485,8 @@ _EXAMPLES: Dict[str, Any] = {
                         {"format": "html"}),
     "cosine-similarity": ("两行各贴一个向量，如第一行 1, 0 第二行 1, 1",
                           "1, 0\n1, 1", {}),
+    "disk-cache-check": ("粘贴 JSON 对象；临时缓存往返校验，不留数据",
+                    '{"supplier": "ABC", "price": 7.5, "qty": 500}', {}),
 }
 
 
@@ -2592,6 +2597,40 @@ def _run_cosine_similarity(text: str,
     return {"similarity": cosine_similarity(vectors[0], vectors[1]),
             "dimensions": len(vectors[0])}
 
+def _run_disk_cache_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    import json
+    import tempfile
+
+    from src.common.disk_cache import DiskCacheStore
+
+    if options:
+        raise _bad("disk-cache-check takes no options")
+    if not text.strip():
+        raise _bad("text must be a non-empty JSON object")
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise _bad("text must be valid JSON") from exc
+    if not isinstance(data, dict) or not data:
+        raise _bad("text must be a non-empty JSON object")
+    import diskcache  # noqa: F401  (absent -> honest 503 upstream)
+    with tempfile.TemporaryDirectory() as tmp:
+        store = DiskCacheStore(tmp)
+        if store is None:
+            raise _bad("disk cache unavailable")
+        try:
+            ok = store.set("entry", data) and store.get("entry") == data
+            deleted = store.delete("entry")
+        finally:
+            store.close()
+    return {
+        "roundtrip_ok": bool(ok and deleted),
+        "key_count": len(data),
+        "keys": sorted(data)[:200],
+    }
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2689,6 +2728,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "five-pages-check": _run_five_pages_check,
     "doc-to-markdown": _run_doc_to_markdown,
     "cosine-similarity": _run_cosine_similarity,
+    "disk-cache-check": _run_disk_cache_check,
 }
 
 

@@ -14,6 +14,9 @@ are silently stored as invalid JSON tokens, so non-finite floats are
 refused anywhere in the value; negative/bool expire is silently
 accepted, so expire must be a positive bounded number or None.
 Keys are bounded text; garbage returns None/False, never raises.
+Daily entry landed patrol-entry-wiring3: text-tools
+``disk-cache-check`` round-trips pasted JSON through a temporary
+store (real-backend cutover still owed).
 """
 from __future__ import annotations
 
