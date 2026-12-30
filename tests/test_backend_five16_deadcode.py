@@ -262,10 +262,9 @@ def test_new_uuid_single_authority():
 # ---------------------------------------------------------------- listeners
 def test_remove_listener_mixin():
     from src.common.listeners import ListenerRegistryMixin
-    from src.compliance.registry import ComplianceRegistry
     from src.security.rate_limit import RateLimitManager
 
-    for cls in (ComplianceRegistry, RateLimitManager):
+    for cls in (RateLimitManager,):
         assert issubclass(cls, ListenerRegistryMixin), cls
         assert "remove_listener" not in cls.__dict__, cls
 

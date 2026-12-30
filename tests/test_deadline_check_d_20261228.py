@@ -78,13 +78,3 @@ def test_shadow_open_status_still_deadline_row():
         assert upcoming_deadline_row(_gap(status)) is None, status
 
 
-def test_open_gap_count_matches_deadline_row():
-    from src.compliance.registry import ComplianceRegistry, GapFinding
-
-    registry = ComplianceRegistry()
-    gap = GapFinding(gap_id="g1", framework="iso27001",
-                     control_id="c1", description="d",
-                     severity="high", target_date=1700000000.0,
-                     status="ＯＰＥＮ")
-    registry._gaps = {"g1": gap}
-    assert [g.gap_id for g in registry.get_open_gaps()] == ["g1"]

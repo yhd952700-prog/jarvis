@@ -12,7 +12,6 @@ from src.common.callback_value import (
     register_callback,
     unregister_callback,
 )
-from src.compliance.registry import ComplianceRegistry
 from src.pipelines.base import PipelineHooks
 from src.security.rate_limit import RateLimitManager
 
@@ -54,32 +53,6 @@ def test_authority_judges_callbacks():
     assert callback_timeout_or_default(0) == 10.0
 
 
-def test_compliance_listener_shapes_and_log_immutable():
-    c = ComplianceRegistry()
-    with pytest.raises(ValueError):
-        c.add_listener("not-callable")
-    f = lambda e: None
-    c.add_listener(f); c.add_listener(f)
-    assert c._listeners == [f]
-    c2 = ComplianceRegistry()
-    seen = []
-    def mut(entry):
-        entry["action"] = "HACKED"
-        entry["details"]["api_key"] = "sk-secret"
-        if len(seen) < 3:
-            c2.add_listener(mut)
-        seen.append(1)
-    c2.add_listener(mut)
-    c2._log_activity("real", {"x": 1})
-    assert seen == [1]  # snapshot: no notify-time amplification
-    assert c2._activity_log[0]["action"] == "real"
-    assert "api_key" not in c2._activity_log[0]["details"]
-    c3 = ComplianceRegistry(); c3._listeners = "abc"
-    c3.add_listener(f)
-    assert c3._listeners == [f]
-    c3._listeners = None
-    c3._log_activity("a", {})  # tampered listeners never crash logging
-    assert c3._activity_log[-1]["action"] == "a"
 
 
 def test_rate_limit_listener_shapes_and_check_survives():

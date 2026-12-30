@@ -278,15 +278,7 @@ def test_signal_consume_and_framework_toggle_single_authority():
     assert cc._consume_failure() == "bad"
     assert cc._consume_failure() is None
 
-    from src.compliance.registry import ComplianceFramework, ComplianceRegistry
 
-    assert "_set_framework" in _src("src/compliance/registry.py")
-    registry = ComplianceRegistry()
-    framework = next(iter(ComplianceFramework))
-    registry.register_framework(framework)
-    assert registry.is_framework_active(framework) is True
-    registry.unregister_framework(framework)
-    assert registry.is_framework_active(framework) is False
 
 
 # ---------------------------------------------------------- principals store write side

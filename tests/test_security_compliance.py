@@ -85,12 +85,6 @@ from src.compliance.gdpr import (
     ProcessingActivityType,
     ProcessingRecordsManager,
 )
-from src.compliance.registry import (
-    ComplianceFramework,
-    ComplianceRegistry,
-    ControlStatus as RegControlStatus,
-    EvidenceStatus,
-)
 
 
 # =========================================================================
@@ -852,64 +846,3 @@ class TestPrivacyByDesign:
 # =========================================================================
 
 
-class TestComplianceRegistry:
-    """Tests for the compliance registry."""
-
-    def test_register_framework(self):
-        reg = ComplianceRegistry()
-        reg.register_framework(ComplianceFramework.GDPR)
-        assert reg.is_framework_active(ComplianceFramework.GDPR) is True
-
-    def test_register_control(self):
-        reg = ComplianceRegistry()
-        control = reg.register_control(
-            "ctrl-001",
-            "Access Control",
-            "Implement role-based access control",
-            ComplianceFramework.SOC2,
-            "CC6.1",
-            category="access_control",
-        )
-        assert control.control_id == "ctrl-001"
-
-    def test_update_control_status(self):
-        reg = ComplianceRegistry()
-        reg.register_control("c1", "Test", "Desc", ComplianceFramework.GDPR, "R1")
-        reg.update_control_status("c1", RegControlStatus.IMPLEMENTED)
-        control = reg.get_control("c1")
-        assert control.status == RegControlStatus.IMPLEMENTED
-
-    def test_evidence_collection(self):
-        reg = ComplianceRegistry()
-        reg.register_control("c1", "Test", "Desc", ComplianceFramework.GDPR, "R1")
-        evidence = reg.add_evidence(
-            "Access Policy Evidence",
-            "Documented policy",
-            "policy",
-            control_ids=["c1"],
-        )
-        assert evidence.status == EvidenceStatus.COLLECTED
-
-    def test_gap_analysis(self):
-        reg = ComplianceRegistry()
-        reg.register_framework(ComplianceFramework.GDPR)
-        reg.register_control("c1", "Test", "Desc", ComplianceFramework.GDPR, "R1")
-        gaps = reg.identify_gaps()
-        assert len(gaps) >= 1
-
-    def test_compliance_report(self):
-        reg = ComplianceRegistry()
-        reg.register_framework(ComplianceFramework.SOC2)
-        reg.register_control("c1", "Ctrl1", "Desc1", ComplianceFramework.SOC2, "CC1")
-        reg.register_control("c2", "Ctrl2", "Desc2", ComplianceFramework.SOC2, "CC2")
-        reg.update_control_status("c1", RegControlStatus.IMPLEMENTED)
-        report = reg.generate_report()
-        assert report.total_controls == 2
-        assert report.overall_compliance_score > 0
-
-    def test_dashboard_data(self):
-        reg = ComplianceRegistry()
-        reg.register_framework(ComplianceFramework.GDPR)
-        reg.register_control("c1", "Ctrl", "Desc", ComplianceFramework.GDPR, "R1")
-        dashboard = reg.get_dashboard_data()
-        assert dashboard.total_controls >= 1

@@ -1,7 +1,7 @@
 """Listener removal sole authority (backend-five16).
 
-ComplianceRegistry and RateLimitManager copied the identical
-``remove_listener`` (remove-or-False). One mixin; registration and
+RateLimitManager copied the identical
+``remove_listener`` (remove-or-False) (compliance registry deleted repay4-next15). One mixin; registration and
 notification stay with each owner.
 
 Judgement (removed returns True, ValueError including

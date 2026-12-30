@@ -176,23 +176,3 @@ def test_global_legacy_deadline_verdict_shapes(monkeypatch):
     assert "?" in clause and params[0].startswith("2026-01-31")
 
 
-def test_registry_upcoming_deadlines_shapes():
-    from src.compliance.registry import ComplianceRegistry
-
-    registry = ComplianceRegistry()
-    registry._gaps = {
-        "a": NS(status="open", target_date=math.inf, gap_id="a",
-                description=SECRET, severity=SECRET),
-        "b": NS(status="open", target_date=math.nan, gap_id=SECRET,
-                description="x" * 10000, severity="high"),
-        "c": NS(status="open", target_date=10 ** 400, gap_id="c",
-                description="ok", severity="low"),
-        "d": "badrow",
-        "e": NS(status="open", target_date=123.0, gap_id="e",
-                description="ok", severity="low"),
-        "f": NS(status="open", target_date=99.0, gap_id="f",
-                description="first", severity="high"),
-    }
-    deadlines = registry.get_dashboard_data().upcoming_deadlines
-    assert [d["gap_id"] for d in deadlines] == ["f", "e"]
-    assert "SECRET123" not in repr(deadlines)
