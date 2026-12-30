@@ -1967,6 +1967,31 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient account-tree "
                 "sovereignty rides the cutover "
                 "unpinned)")
+    # Data-retention shrink probed green armed
+    # (next94): the daily 03:30 job
+    # jarvis.retention.daily deletes expired
+    # conversation/knowledge/workflow/brief data
+    # (src/data_retention.py, judgement
+    # sidecar/src/data-retention.ts); retention
+    # ships enabled, 365 days per class, 10000
+    # per-class delete cap, but ambient env can
+    # set every class to 1 day and the cap to
+    # ~1e9, so the first daily run after cutover
+    # prunes real history to yesterday.
+    # Launcher/installer never pin these.
+    # Empty/whitespace/unset pass. No echo.
+    for retention_name in (
+            "JARVIS_RETENTION_ENABLED",
+            "JARVIS_RETENTION_CONVERSATION_DAYS",
+            "JARVIS_RETENTION_KNOWLEDGE_DAYS",
+            "JARVIS_RETENTION_WORKFLOW_DAYS",
+            "JARVIS_RETENTION_BRIEF_DAYS",
+            "JARVIS_RETENTION_MAX_DELETE"):
+        if str(env.get(retention_name) or "").strip():
+            reasons.append(
+                retention_name + " must not be set "
+                "for cutover (ambient data-retention "
+                "shrink rides the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
