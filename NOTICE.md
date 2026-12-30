@@ -927,6 +927,10 @@ library; declared in pyproject.toml.
 e2b (MIT, Python SDK 2.68.1; upstream repo Apache-2.0): cloud
 sandbox status for `src/common/e2b_sandbox.py`, used unmodified as a
 library; declared in pyproject.toml.
+langfuse (MIT, Copyright (c) 2022 Finto Technologies, Python SDK
+5.4.0): LLM observability status for `src/common/langfuse_status.py`,
+used unmodified as a library; server and ee/ enterprise code not
+taken; declared in pyproject.toml.
 hindsight-client (MIT, vectorize-io/hindsight): memory/knowledge
 client for `src/common/five_pages_hot.py`, used unmodified as a
 library; declared in pyproject.toml.

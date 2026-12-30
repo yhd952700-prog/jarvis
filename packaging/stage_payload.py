@@ -1080,6 +1080,7 @@ import htmldate  # noqa: F401
 import pefile  # noqa: F401
 import markitdown  # noqa: F401
 import e2b  # noqa: F401
+import langfuse  # noqa: F401
 import tzfpy  # noqa: F401
 import pptx  # noqa: F401
 import py_vapid  # noqa: F401

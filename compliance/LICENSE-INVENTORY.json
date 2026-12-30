@@ -1,5 +1,5 @@
 {
-  "count": 423,
+  "count": 424,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1106,6 +1106,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.5.2"
+    },
+    {
+      "license": "MIT",
+      "name": "langfuse",
+      "registered": true,
+      "risk": "low",
+      "version": "5.4.0"
     },
     {
       "license": "MIT",

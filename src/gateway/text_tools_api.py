@@ -219,6 +219,8 @@ _CATALOG = [
      "email-validator", "Unlicense"),
     ("sandbox-check", "云沙箱状态（E2B 是否已配置，只查状态不执行代码，"
      "不回显密钥）", "e2b", "MIT"),
+    ("langfuse-check", "LLM 追踪状态（Langfuse SDK 是否已配置，只查状态"
+     "不发数据、不回显密钥，企业版 ee 不拿）", "langfuse", "MIT"),
     ("five-pages-check", "五页热门装没装（连接应用/技能/工具/"
      "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
      "风险与默认开关，微信桥封号风险默认关）",
@@ -448,6 +450,7 @@ _EXAMPLES: Dict[str, Any] = {
                  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
                  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", {}),
     "sandbox-check": ("输入 status 查云沙箱配置状态", "status", {}),
+    "langfuse-check": ("输入 status 查 Langfuse 配置状态", "status", {}),
     "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
                   '<html><head><meta property="article:published_time" '
                   'content="2026-12-01T10:00:00+08:00"></head>'
@@ -2536,6 +2539,21 @@ def _run_sandbox_check(text: str,
     return status
 
 
+def _run_langfuse_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.langfuse_status import langfuse_status
+
+    if options:
+        raise _bad("langfuse-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("langfuse-check text must be: status")
+    import langfuse  # noqa: F401  (absent -> honest 503 upstream)
+    status = langfuse_status()
+    if status is None:
+        raise _bad("langfuse SDK unavailable")
+    return status
+
+
 def _run_five_pages_check(text: str,
                           options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.five_pages_hot import five_pages_status
@@ -2759,6 +2777,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "pe-check": _run_pe_check,
     "html-date": _run_html_date,
     "sandbox-check": _run_sandbox_check,
+    "langfuse-check": _run_langfuse_check,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,

@@ -755,24 +755,22 @@ components:
     import_name: langfuse
     license: MIT
     category: observability
-    # 候选未接入（2026-12-17 P0-2）：唯一引用方是未接线的遗留包
-    # src/adapters/observability/（旧 SDK API），已整包删除；langfuse
-    # 依赖同步从 pyproject / requirements.txt / uv.lock 移除，src/ 零
-    # import。本条目保留为候选登记（不是现役依赖），勿仅凭登记宣布已接线。
-    used: "no"
-    risk: review
+    used: "yes"
+    risk: low
     acknowledged: >-
       Langfuse 核心为 MIT，但服务端仓库 ee/、web/src/ee/、worker/src/ee/、
       packages/shared/src/server/ee/ 为企业许可证：不得随包分发、无商业
-      协议时不得使用（SSO/SCIM、审计日志、数据保留、ingestion masking、
-      加密、计量导出等在 EE 内）。自托管须只跑 MIT 核心，所需功能逐项
-      对照 ee 清单；Python SDK 本体 MIT 不等于服务端全功能可用。
+      协议时不得使用。本批只装 Python SDK 本体（5.4.0，MIT LICENSE
+      原文 Copyright (c) 2022 Finto Technologies 实读），服务端与 ee
+      一行不拿；OTel 仍唯一追踪权威、Opik 仍唯一 LLM 评估权威，
+      不造第二追踪权威。
     action: >-
-      LLM 可观测候选（trace/评估/数据集/prompt/成本），与 Opik 同池。
-      部署形态（自有服务器常驻 vs 随安装包分发）未定前不接入、不预装
-      依赖、不重写适配；定形态后按当时 SDK（OTel 式 observation API）
-      新写 exporter 并做 ee/ 功能逐项核查，再改 used 与依赖声明。
-
+      2026-12-30 Hughes 语音/文档/观测/沙箱堆拍板直接依赖 SDK；
+      单出口 src/common/langfuse_status.py 状态唯一权威，只查配置
+      不发数据不回显密钥，入口 text-tools langfuse-check；真 exporter
+      需 Hughes 自有 host+密钥未接（欠账明说）；同批 uv.lock/
+      requirements/NOTICE/许可证清单/SBOM 再生对齐。旧遗留包
+      src/adapters/observability/ 已于 2026-12-17 整包删除不复活。
   - name: opik
     import_name: opik
     license: Apache-2.0

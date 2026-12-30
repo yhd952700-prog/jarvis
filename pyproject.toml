@@ -840,6 +840,14 @@ dependencies = [
     # needs Hughes key + approval; same-batch lock/requirements/
     # NOTICE/registry/SBOM).
     "e2b>=2.68.1",
+    # langfuse: LLM observability SDK sole authority (2026-12-30
+    # Hughes voice/doc/obs/sandbox batch direct use; SDK 5.4.0 MIT
+    # LICENSE original Copyright (c) 2022 Finto Technologies;
+    # server + ee/ enterprise code NOT taken, OTel stays sole
+    # tracing authority); single exit src/common/langfuse_status.py
+    # status-only, exporter needs Hughes host + keys; same-batch
+    # lock/requirements/NOTICE/registry/SBOM).
+    "langfuse>=5.4.0",
     # tzfpy: offline lat/lon -> IANA timezone sole authority
     # (2026-12-30 patrol takeover110 direct use; MIT LICENSE
     # original read Copyright 2022 ringsaturn, 2.2.0 zero runtime
@@ -1104,12 +1112,9 @@ dependencies = [
     "sacrebleu>=2.6.0,<3.0.0",
     "rouge-score>=0.1.2,<0.2.0",
     # langgraph/langchain* 已于 B-15 整组移除（shadow 循环已删，src/ 零 import）。
-    # langfuse 已于 2026-12-17（P0-2）从依赖中移除：唯一引用方是未接线的
-    # 遗留包 src/adapters/observability/（自标 LEGACY/NOT WIRED，且用的是
-    # 已移除的旧 SDK API），该包已整包删除，src/ 内 langfuse 零 import。
-    # Langfuse 保留为 LLM 可观测候选（oss-registry.yaml 登记 used: no）：
-    # 部署形态（自有服务器常驻 vs 随包分发）未定前不重写适配、不预装依赖；
-    # 真接入时按当时 SDK 重写并注意 ee/ 企业目录红线（见 oss-registry）。
+    # langfuse 旧遗留包已于 2026-12-17 整包删除；2026-12-30 Hughes
+    # 拍板按现行 SDK 5.4.0 重新直接依赖（声明见上 langfuse 条），
+    # 只装 SDK 不装服务端、ee/ 企业目录不拿（见 oss-registry）。
     # arize-phoenix 已于 0.4.6 从分发依赖中移除：它是 Elastic-2.0 许可证，
     # 打包合规门禁（packaging/third_party_notices.py）禁止随安装包分发；
     # 其传递依赖 arize-phoenix-evals（Elastic-2.0）与 ldap3（LGPL v3）同理。

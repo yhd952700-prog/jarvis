@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 423 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 424 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -165,6 +165,7 @@
 | jupyter-core | 5.9.1 | BSD-3-Clause | low |
 | keyring | 25.7.0 | MIT | low |
 | langcodes | 3.5.2 | MIT | low |
+| langfuse | 5.4.0 | MIT | low |
 | lark | 1.3.1 | MIT | low |
 | limits | 5.8.0 | MIT | low |
 | lxml | 6.1.3 | BSD-3-Clause | low |

@@ -3068,6 +3068,7 @@ dependencies = [
     { name = "parse" },
     { name = "pathvalidate" },
     { name = "e2b" },
+    { name = "langfuse" },
     { name = "hindsight-client" },
     { name = "pefile" },
     { name = "phonenumberslite" },
@@ -3412,6 +3413,7 @@ requires-dist = [
     { name = "parse", specifier = ">=1.22.4" },
     { name = "pathvalidate", specifier = ">=3.3.1" },
     { name = "e2b", specifier = ">=2.68.1" },
+    { name = "langfuse", specifier = ">=5.4.0" },
     { name = "hindsight-client", specifier = ">=1.4.1" },
     { name = "pefile", specifier = ">=2024.8.26" },
     { name = "phonenumberslite", specifier = ">=9.0.46" },
@@ -4019,6 +4021,26 @@ dependencies = [
     { name = "six" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/0e/72/a3add0e4eec4eb9e2569554f7c70f4a3c27712f40e3284d483e88094cc0e/langdetect-1.0.9.tar.gz", hash = "sha256:cbc1fef89f8d062739774bd51eda3da3274006b3661d199c2655f6b3f6d605a0", size = 981474, upload-time = "2021-05-07T07:54:13.562Z" }
+
+[[package]]
+name = "langfuse"
+version = "5.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "backoff" },
+    { name = "httpx" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+    { name = "packaging" },
+    { name = "pydantic" },
+    { name = "typing-extensions" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e0/67/a9abd9e95f19db994da5a2a25d0c6880f19e28cf8cdea507fec6039ec731/langfuse-5.4.0.tar.gz", hash = "sha256:779990c7c7e1156cb3de50284d6a14eee9220b5874491b627165c4217285f981", size = 461463, upload-time = "2026-12-29T11:06:38.081Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8f/80/588031cc446709d33b464a25768300156df67369dd9a4003c79bfb64a589/langfuse-5.4.0-py3-none-any.whl", hash = "sha256:2dba48c2a3a21c04c49df740e881a69534b40b5878b7bebeda3395f3a82b7752", size = 807123, upload-time = "2026-12-29T11:06:36.457Z" },
+]
 
 [[package]]
 name = "langgraph"
