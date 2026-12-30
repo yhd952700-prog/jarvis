@@ -345,6 +345,9 @@ _CATALOG = [
      "如供应商页面复制的标题/列表/链接，转成 Markdown "
      "贴进文档或报价说明，脚本内容自动去掉）",
      "markdownify", "MIT"),
+    ("cron-next", "定时表达式下次运行（输入 5 段 cron，options "
+     "base 填起始时刻、count 填个数 1-10，算接下来几次几点跑）",
+     "croniter", "MIT"),
 ]
 
 
@@ -666,6 +669,8 @@ _EXAMPLES: Dict[str, Any] = {
     "html-to-markdown": ("粘贴 HTML 片段，如 <h1>标题</h1><p>正文</p>",
                          "<h1>报价</h1><p>单价 <b>$7.19</b></p>"
                          "<ul><li>MOQ 500</li></ul>", {}),
+    "cron-next": ("输入 cron 表达式，如 0 9 * * 1（每周一 9 点）；"
+                  "options count 填个数", "0 9 * * 1", {"count": 5}),
 }
 
 
@@ -3400,6 +3405,20 @@ def _run_icalendar_check(text: str,
     return icalendar_status()
 
 
+def _run_cron_next(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """Cron next-fire times only (wiring79, croniter)."""
+    from src.common.cron_next import cron_next_fires
+
+    if set(options) - {"base", "count"}:
+        raise _bad("cron-next options: base, count")
+    result = cron_next_fires(text, options.get("base"),
+                             options.get("count", 5))
+    if result is None:
+        raise _bad("invalid cron expression, base or count")
+    return result
+
+
 def _run_html_to_markdown(text: str,
                           options: Dict[str, Any]) -> Dict[str, Any]:
     """Pasted HTML -> Markdown (patrol-entry-wiring12, markdownify).
@@ -3551,6 +3570,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "qr-generate": _run_qr_generate,
     "icalendar-check": _run_icalendar_check,
     "html-to-markdown": _run_html_to_markdown,
+    "cron-next": _run_cron_next,
 }
 
 
