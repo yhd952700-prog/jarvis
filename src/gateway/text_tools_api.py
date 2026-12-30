@@ -206,6 +206,9 @@ _CATALOG = [
     ("html-date", "网页发布日期提取（粘贴网页 HTML，抽发布时间，"
      "查供应商/买家页面新旧用，不抓取网址）",
      "htmldate", "Apache-2.0"),
+    ("font-check", "字体文件校验（粘贴 .ttf/.otf/.woff 字体的 base64，"
+     "查字体名/字形数/字符覆盖，验供应商给的字体文件用，只查不安装）",
+     "fontTools", "MIT"),
 ]
 
 
@@ -421,6 +424,27 @@ _EXAMPLES: Dict[str, Any] = {
                   '<html><head><meta property="article:published_time" '
                   'content="2026-12-01T10:00:00+08:00"></head>'
                   "<body>news</body></html>", {}),
+    "font-check": ("粘贴字体文件（.ttf/.otf/.woff）的 base64；只查不安装",
+                  "AAEAAAAKAIAAAwAgT1MvMmjIYlEAAAFoAAAAYGNtYXAAEQVWAAAByAAAADBnbHlm"
+                  "FlGcGQAAAKwAAAAwaGVhZBMZkjsAAAEEAAAANmhoZWEHdQI8AAABRAAAACRobXR4"
+                  "BE0AlAAAATwAAAAIbG9jYQAYAAAAAAD8AAAABm1heHAABgAkAAAA3AAAACBuYW1l"
+                  "IPA6bwAAAfgAAAGecG9zdP+fADIAAAOYAAAAIAACAGIAAAIyAsoABgAJAAAzETMB"
+                  "FSERESEBYloBdv6KAQb++gLK/o5M/vQBWAEDAAABAAAAAgAjAAMAAAAAAAEAAAAA"
+                  "AAAAAAAAAAAAAAAAAAAAAAAYAAAAAQAAAAIAACgw9D1fDzz1AAMD6AAAAADUr7rS"
+                  "AAAAANwLk70ABf/wA0EC2QAAAAYAAgAAAAAAAAH0ADICWQBiAAEAAAQt/tsAAANZ"
+                  "AAUABQNBAAEAAAAAAAAAAAAAAAAAAAACAAQCVAGQAAUAAAKKAlgAAABLAooCWAAA"
+                  "AV4AMgFCAAACCwUCBAUEAgIEAAAAAAIAAAAAAAAAAgAAAEdPT0cBQP////8ELf7b"
+                  "AAAELQElAAAAAQAAAAACGALKAAAAIAAAAAAAAgAAAAQAAAAUAAMACgAAABQADAAA"
+                  "AAAAHAAAAAAAAAABAAECgAABAoAAAAABAAAABwBaAAMAAQQJAAAAXgAAAAMAAQQJ"
+                  "AAEAIABeAAMAAQQJAAIADgB+AAMAAQQJAAMAQgCMAAMAAQQJAAQAMADOAAMAAQQJ"
+                  "AAUAGgD+AAMAAQQJAAYALAEYAEMAbwBwAHkAcgBpAGcAaAB0ACAAMgAwADEANwAg"
+                  "AEcAbwBvAGcAbABlACAASQBuAGMALgAgAEEAbABsACAAUgBpAGcAaAB0AHMAIABS"
+                  "AGUAcwBlAHIAdgBlAGQALgBOAG8AdABvACAAUwBhAG4AcwAgAEwAeQBjAGkAYQBu"
+                  "AFIAZQBnAHUAbABhAHIAMgAuADAAMAAwADsARwBPAE8ARwA7AE4AbwB0AG8AUwBh"
+                  "AG4AcwBMAHkAYwBpAGEAbgAtAFIAZQBnAHUAbABhAHIATgBvAHQAbwAgAFMAYQBu"
+                  "AHMAIABMAHkAYwBpAGEAbgAgAFIAZQBnAHUAbABhAHIAVgBlAHIAcwBpAG8AbgAg"
+                  "ADIALgAwADAAMABOAG8AdABvAFMAYQBuAHMATAB5AGMAaQBhAG4ALQBSAGUAZwB1"
+                  "AGwAYQByAAAAAwAAAAAAAP+cADIAAAAAAAAAAAAAAAAAAAAAAAAAAA==", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -2365,6 +2389,29 @@ def _run_html_date(text: str,
     return {"date": date}
 
 
+def _run_font_check(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+    import binascii
+
+    from src.common.font_info import font_info
+
+    if options:
+        raise _bad("font-check takes no options")
+    compact = "".join(text.split())
+    if not compact:
+        raise _bad("text must be non-empty base64 of a font file")
+    try:
+        raw = base64.b64decode(compact, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise _bad("text must be valid base64") from exc
+    import fontTools  # noqa: F401  (absent -> honest 503 upstream)
+    info = font_info(raw)
+    if info is None:
+        raise _bad("not a parseable font (.ttf/.otf/.woff) file")
+    return {**info, "tables": list(info["tables"])}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2454,6 +2501,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "header-check": _run_header_check,
     "pe-check": _run_pe_check,
     "html-date": _run_html_date,
+    "font-check": _run_font_check,
 }
 
 

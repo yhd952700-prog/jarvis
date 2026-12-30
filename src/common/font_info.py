@@ -9,9 +9,9 @@ metadata is exposed (names, units-per-em, glyph/codepoint counts,
 table tags); glyph outlines are never exported. Font collections
 (.ttc) are refused rather than silently reading the first face.
 Fail-closed: non-bytes, empty/oversized (>32 MiB), truncated or
-unparseable input returns None, never raises. Daily entry
-(workbench) is still owed -- this exit alone is not a user-facing
-completion.
+unparseable input returns None, never raises. Daily entry:
+text-tools ``font-check`` (patrol-entry-wiring2); real backend
+cutover still owed before Hughes can run it live.
 """
 from __future__ import annotations
 
