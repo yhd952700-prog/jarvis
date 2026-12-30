@@ -31,10 +31,10 @@ def test_network_result_keeps_readable_text_sources_and_stamp():
 
 
 def test_dict_without_business_field_uses_json_not_python_repr():
-    payload = {"key": "value", "nested": {"n": 1}}
+    payload = {"label": "value", "nested": {"n": 1}}
     text = task_result_text(payload)
     assert text is not None
-    assert "{'key'" not in text
+    assert "{'label'" not in text
     assert json.loads(text) == payload
 
 
