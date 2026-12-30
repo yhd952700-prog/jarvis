@@ -119,6 +119,7 @@ _CATALOG = [
     ("ordered-unique", "保序去重（每行一项）", "ordered-set", "MIT"),
     ("jsonl-codec", "JSON Lines 解析与生成", "jsonlines", "BSD-3-Clause"),
     ("frozen-mapping", "只读映射快照（JSON 对象）", "immutabledict", "MIT"),
+    ("dead-code-scan", "Python 死代码扫描（未用函数/变量）", "vulture", "MIT"),
 ]
 
 
@@ -183,6 +184,8 @@ _EXAMPLES: Dict[str, Any] = {
     "jsonl-codec": ("每行一条 JSON，如 {\"a\": 1}", '{"a": 1}\n{"b": 2}', {}),
     "frozen-mapping": ("输入 JSON 对象，值只能是文字/数字/布尔/null",
                        '{"name": "jarvis", "count": 3}', {}),
+    "dead-code-scan": ("粘贴 Python 代码，找出没人用的函数/变量",
+                       "def used():\n    return 1\n\ndef unused_xyz():\n    return 2\n\nprint(used())\n", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -881,6 +884,19 @@ def _run_frozen_mapping(text: str,
             "hashable": True}
 
 
+def _run_dead_code_scan(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.dead_code_scan import scan_dead_code
+
+    if not text.strip():
+        raise _bad("text must be non-empty Python source")
+    findings = scan_dead_code({"input.py": text},
+                              options.get("min_confidence", 60))
+    if findings is None:
+        raise _bad("text must be valid Python source")
+    return {"findings": findings, "count": len(findings)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -924,6 +940,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "ordered-unique": _run_ordered_unique,
     "jsonl-codec": _run_jsonl_codec,
     "frozen-mapping": _run_frozen_mapping,
+    "dead-code-scan": _run_dead_code_scan,
 }
 
 
