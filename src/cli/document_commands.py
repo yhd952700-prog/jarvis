@@ -519,6 +519,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of textile files to CSV + manifest")
     p_textiletocsv.add_argument("--src", required=True, help="source folder")
     p_textiletocsv.add_argument("--out", required=True, help="output csv file")
+    p_pod = sub.add_parser("pod", help="pod perl documentation files (real export)")
+    p_pod_sub = p_pod.add_subparsers(dest="pod_command", required=True)
+    p_podtocsv = p_pod_sub.add_parser(
+        "to-csv", help="export a folder of pod files to CSV + manifest")
+    p_podtocsv.add_argument("--src", required=True, help="source folder")
+    p_podtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1473,6 +1479,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.org_job import export_org_csv
         try:
             manifest = export_org_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "pod" and getattr(args, "pod_command", None) == "to-csv":
+        from src.documents.pod_job import export_pod_csv
+        try:
+            manifest = export_pod_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next20 connect remaining batches (88 total, 1 pending). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next20 connect remaining batches (89 total, 2 pending). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -110,6 +110,7 @@ _CATALOG = [
     ("rst-to-csv", "rst to-csv", "reStructuredText 文稿清单导出 CSV", "folder", "file"),
     ("org-to-csv", "orgmode to-csv", "Org-mode 文稿清单导出 CSV", "folder", "file"),
     ("textile-to-csv", "textile to-csv", "Textile 文稿清单导出 CSV", "folder", "file"),
+    ("pod-to-csv", "pod to-csv", "Perl POD 文稿清单导出 CSV", "folder", "file"),
 ]
 
 
