@@ -5774,6 +5774,13 @@ non_python_components:
     shipped: false
     source: https://github.com/infiniflow/ragflow
     evidence: GitHub infiniflow/ragflow v1.1.0 Apache-2.0 LICENSE read via API, about 97k stars, PyPI ragflow 0.0.1 placeholder wheel 1490 bytes not the engine, real distribution docker stack pinned infiniflow/ragflow:v1.1.0 in docker/.env at the tag; pinned dev preset single exit src/common/ragflow_status.py, status entry ragflow-check only, never imports ragflow, never pulls docker, not bundled, src/knowledge stays sole shipped RAG authority, retrieval runs need Hughes approval own/authorised documents. Pipecat remains guard-pinned not installed (second voice pipeline authority, oss-registry pipecat-ai used no), alternative is the shipped voice pipeline plus LiveKit/sherpa already given.
+  - name: browser-use
+    version: 1.0.12
+    license: MIT
+    category: browser-agent
+    shipped: false
+    source: https://github.com/browser-use/browser-use
+    evidence: PyPI browser-use 1.0.12 wheel 311804 bytes 10 declared deps, LICENSE in wheel MIT Copyright (c) 2024 Gregor Zunic, telemetry ON by default in shipped config.py ANONYMIZED_TELEMETRY defaults true and false turns it off; pinned dev preset single exit src/common/browser_use_status.py, status entry browser-use-check only, never imports browser_use, not bundled, cdp-use stays shipped CDP exit, browser runs need Hughes approval own/authorised sites with telemetry hard off. freefall remains whole desktop agent not taken (6 security advisories, second authority), REA remains own/authorised approval-gated not hard-installed (npm unpacked about 210MB).
   - name: hyperframes-parsers
     version: 0.10.83
     license: Apache-2.0

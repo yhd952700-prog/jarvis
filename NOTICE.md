@@ -604,6 +604,15 @@ src/knowledge stays sole shipped RAG authority, running
 retrieval needs Hughes approval and own/authorised
 documents only.
 
+Browser Use (browser-use/browser-use 1.0.12, MIT,
+Copyright (c) 2024 Gregor Zunic): optional dev-time
+browser-agent preset, pinned version, status entry only;
+not bundled or redistributed, cdp-use stays the shipped
+CDP exit, upstream telemetry defaults on so
+ANONYMIZED_TELEMETRY=false is hard-required, running a
+browser task needs Hughes approval and own/authorised
+sites only.
+
 HyperFrames parsers (@hyperframes/parsers 0.10.83, Apache-2.0,
 HeyGen): optional composition HTML validator invoked via node
 when installed, pinned; full CLI/render (puppeteer) not bundled
