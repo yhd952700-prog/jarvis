@@ -3733,6 +3733,27 @@ components:
       LICENSE 原文已读); src/common/disk_cache.py 单出口
       持久磁盘缓存唯一权威 JSONDisk-only, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: radon
+    import_name: radon
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管85 直接入锁 (隔离 target 6.0.1
+      LICENSE 原文已读); src/common/code_complexity.py 单出口
+      圈复杂度唯一权威, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: mando
+    import_name: mando
+    license: MIT
+    category: runtime-transitive
+    used: "no"
+    risk: low
+    action: >-
+      radon 6.0.1 传递依赖 (2026-12-30 线6巡逻接管85 同批登记,
+      LICENSE 原文已读 MIT Copyright 2013 Michele Lacchia);
+      不作独立权威扩张。
   - name: inflect
     import_name: inflect
     license: MIT

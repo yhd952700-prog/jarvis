@@ -457,7 +457,9 @@ biopython==1.89 \
     --hash=sha256:f0751b9fe47a4996115a5babe2b338c41576164ee228ed1b28ad362a74702f86 \
     --hash=sha256:f1783d4292b12d2b122342e18c0eee21b1713de27a7551aeedd64c1e0a81b7c9 \
     --hash=sha256:f2daf98b8f333258211de93c5708bdb94d607cb9ecebd70ee68aec81553fb53c
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 boltons==26.2.0 \
     --hash=sha256:41942cbce440211bbcf2487ccdc356964ad674f95a01068b8a0dd7a1d1fed036 \
     --hash=sha256:d39cfd15c1a1c3bd4d705c82252fa9edb8e4f5e8cc039f8e39afac7b1b47e92c
@@ -1090,6 +1092,7 @@ colorama==0.4.6 \
     #   -c requirements.txt
     #   pytest
     #   qrcode
+    #   radon
     #   sacrebleu
     #   tqdm
 comtypes==1.5.0 ; sys_platform == 'win32' \
@@ -1372,7 +1375,9 @@ deprecated==3.0.1 \
 diskcache==5.6.4 \
     --hash=sha256:2aef168044f9ca1323b7771423b60f63af912430795f82e868891bf4f2f0a21c \
     --hash=sha256:b7e1a5b62f7a3846abce2e809251c681af45e53f6b1f2ef30d354026cdafb622
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 distro==1.9.0 \
     --hash=sha256:2fa77c6fd8940f116ee1d6b94a2f90b13b5ea8d019b98bc8bafdcabcdd9bdbed \
     --hash=sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2
@@ -1400,7 +1405,9 @@ docstring-parser==0.18.0 \
 docutils==0.23.2 \
     --hash=sha256:6a1fd7a2f948c0f79c004e7667a1e33a7bd201c3eacdcdede797bf5d5ac23d57 \
     --hash=sha256:fec9e0c783ddf63dd47727924e28382f5ba2ceae089eb68f150781cd8c4a8bee
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 email-validator==2.3.0 \
     --hash=sha256:80f13f623413e6b197ae73bb10bf4eb0908faf509ad8362c5edeb0be7fd450b4 \
     --hash=sha256:9fc05c37f2f6cf439ff414f8fc46d917929974a82244c20eb10231ba60c54426
@@ -2728,6 +2735,10 @@ lz4==4.4.5 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+mando==0.7.1 \
+    --hash=sha256:18baa999b4b613faefb00eac4efadcf14f510b59b924b66e08289aa1de8c3500 \
+    --hash=sha256:26ef1d70928b6057ee3ca12583d73c63e05c49de8972d620c278a7b206581a8a
+    # via radon
 markdown==3.11.4 \
     --hash=sha256:2e30b19cead1968f391206e184ca67dfe6805c2eb8f383fb07b4dc90f8288075 \
     --hash=sha256:c911a757f33d64a2578bed2d20c57e007b2aedd8a67bceabd593b31143d54ead
@@ -4942,6 +4953,10 @@ qtpy==2.4.3 ; sys_platform == 'openbsd6' \
     # via
     #   -c requirements.txt
     #   pywebview
+radon==6.0.1 \
+    --hash=sha256:632cc032364a6f8bb1010a2f6a12d0f14bc7e5ede76585ef29dc0cecf4cd8859 \
+    --hash=sha256:d1ac0053943a893878940fedc8b19ace70386fc9c9bf0a09229a44125ebf45b5
+    # via jarvis-ai-os (pyproject.toml)
 rapidfuzz==3.14.7 \
     --hash=sha256:02b67d7120a9f15964da2807e86599fe829e1a00d8a5390b3119736dd7502d22 \
     --hash=sha256:03b6f1aeae4369bbbf8ba4d1dc1dc6f9cb5409a65003cd712f5a06fa468b1e2d \
@@ -5562,6 +5577,7 @@ six==1.17.0 \
     --hash=sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81
     # via
     #   -c requirements.txt
+    #   mando
     #   python-dateutil
     #   pywinauto
     #   rouge-score

@@ -1,5 +1,5 @@
 {
-  "count": 368,
+  "count": 370,
   "items": [
     {
       "license": "Apache-2.0",
@@ -989,6 +989,13 @@
       "version": "4.4.5"
     },
     {
+      "license": "MIT",
+      "name": "mando",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.1"
+    },
+    {
       "license": "BSD-3-Clause",
       "name": "markdown",
       "registered": true,
@@ -1848,6 +1855,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.4.3"
+    },
+    {
+      "license": "MIT",
+      "name": "radon",
+      "registered": true,
+      "risk": "low",
+      "version": "6.0.1"
     },
     {
       "license": "MIT",

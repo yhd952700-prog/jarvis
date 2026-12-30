@@ -817,3 +817,7 @@ used unmodified as a library; declared in pyproject.toml.
 diskcache (Apache-2.0, Copyright 2016-2022 Grant Jenks):
 persistent disk cache for `src/common/disk_cache.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+radon (MIT, Copyright (c) 2012-2017 Michele Lacchia):
+cyclomatic complexity for `src/common/code_complexity.py`,
+used unmodified as a library; declared in pyproject.toml.

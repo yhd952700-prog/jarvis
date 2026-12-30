@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 368 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 370 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -148,6 +148,7 @@
 | limits | 5.8.0 | MIT | low |
 | lxml | 6.1.3 | BSD-3-Clause | low |
 | lz4 | 4.4.5 | BSD-3-Clause | low |
+| mando | 0.7.1 | MIT | low |
 | markdown | 3.11.4 | BSD-3-Clause | low |
 | markdown-it-py | 4.3.0 | MIT License | low |
 | markupsafe | 3.0.4 | BSD-3-Clause | low |
@@ -271,6 +272,7 @@
 | qdrant-client | 1.20.0 | Apache-2.0 | low |
 | qrcode | 8.3.1 | BSD-3-Clause | low |
 | qtpy | 2.4.3 | MIT | low |
+| radon | 6.0.1 | MIT | low |
 | rapidfuzz | 3.14.7 | MIT | low |
 | redis | 8.1.0 | MIT | review |
 | referencing | 0.37.0 | MIT | low |
