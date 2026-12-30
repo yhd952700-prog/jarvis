@@ -47,6 +47,15 @@ def _roots_from_text(text):
         m = _IMPORT_RE.match(line)
         if m:
             roots.add(m.group(1).split(".")[0])
+            # 逗号 import 的第二及以后模块同样是真引用：
+            # ``import csv, hashlib`` 只抓第一个会让只被逗号引用的
+            # used: no 组件假绿。
+            stripped = line.strip()
+            if stripped.startswith("import "):
+                for part in stripped[len("import ") :].split(","):
+                    name = part.strip().split()[0] if part.strip() else ""
+                    if re.fullmatch(r"[A-Za-z_][\w.]*", name):
+                        roots.add(name.split(".")[0])
     for m in _DYNAMIC_IMPORT_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     return roots
@@ -151,3 +160,13 @@ def test_scanner_detects_dynamic_imports():
         'x = "not_a_module"\n'
     )
     assert _roots_from_text(text) == {"dynpkg", "otherpkg"}
+
+
+def test_scanner_detects_comma_imports():
+    """元护栏：``import a, b`` 的 b 同样是真引用。
+
+    只抓行首第一个模块时，某个 ``used: no`` 组件若只作为逗号
+    import 的第二及以后项被引用，零引用断言就会假绿。
+    """
+    text = "import csv, hashlib as h, json.decoder\nfrom os import path\n"
+    assert _roots_from_text(text) == {"csv", "hashlib", "json", "os"}
