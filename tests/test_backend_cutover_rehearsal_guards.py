@@ -4476,3 +4476,44 @@ def test_preflight_refuses_account_skillscan_shadow_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_router_scheduler_shadow_env():
+    import socket
+    # Router/scheduler shadow env probed armed []
+    # (next124): JARVIS_MODEL_ROUTER=0
+    # (src/ai/model_router.py _routing_disabled,
+    # env_flag default True) kills model routing on
+    # the live path, and JARVIS_WORKFLOW_SCHEDULER=0
+    # (src/workflow/scheduler.py, env_flag default
+    # True) stops the workflow scheduler thread so
+    # scheduled workflows silently never run; both
+    # ride cutover unpinned. Garbage reads reader
+    # defaults (both on), never false-refuse. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_MODEL_ROUTER",
+                 "JARVIS_WORKFLOW_SCHEDULER"):
+        for value in ("0", " false ", "NO", "off",
+                      "disabled", "0.0", "-0"):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), \
+                (name, value, reasons)
+        for ok in ("", "   ", "1", "on", "garbage"):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []

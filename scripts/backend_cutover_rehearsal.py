@@ -2593,6 +2593,40 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient account/"
                 "skill-scan switch disarmed rides "
                 "the cutover unpinned)")
+    # Router/scheduler shadow env probed armed []
+    # (next124): JARVIS_MODEL_ROUTER=0
+    # (src/ai/model_router.py _routing_disabled,
+    # env_flag default True) kills model routing on
+    # the live path, and JARVIS_WORKFLOW_SCHEDULER=0
+    # (src/workflow/scheduler.py, env_flag default
+    # True) stops the workflow scheduler thread so
+    # scheduled workflows silently never run;
+    # ambient off rides the cutover unpinned.
+    # Launcher/installer pin neither at runtime.
+    # Garbage neighbours read the reader defaults
+    # (both on), never false-refuse. No echo.
+    for route_name in (
+            "JARVIS_MODEL_ROUTER",
+            "JARVIS_WORKFLOW_SCHEDULER"):
+        route_raw = str(env.get(
+            route_name) or "").strip().lower()
+        route_off = route_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not route_off and route_raw:
+            try:
+                route_off = float(
+                    route_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in route_raw)
+            except ValueError:
+                route_off = False
+        if route_off:
+            reasons.append(
+                route_name + " must not be off "
+                "for cutover (ambient router/"
+                "scheduler switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
