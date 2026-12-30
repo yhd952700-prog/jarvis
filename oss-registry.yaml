@@ -1129,6 +1129,20 @@ components:
       web_extract 全文与 date_natural 自然语言各归其出口
       不双权威, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: pefile
+    import_name: pefile
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管109 直接依赖 (隔离 target 2024.8.26
+      LICENSE 原文已读 MIT Copyright 2004-2024 Ero Carrera, 零运行
+      依赖, 此前不在锁内); 单出口 src/common/pe_inspect.py
+      Windows PE 检查唯一权威 (安装包/二进制架构、DLL/EXE、节表、
+      导入 DLL, 正式包验货真用得上), 压缩包解析各归其出口
+      不双权威, bytes-only 不读路径不执行, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: dateparser
     import_name: dateparser
     license: BSD-3-Clause

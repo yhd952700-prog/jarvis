@@ -1,5 +1,5 @@
 {
-  "count": 403,
+  "count": 404,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1491,6 +1491,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.3.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pefile",
+      "registered": true,
+      "risk": "low",
+      "version": "2024.8.26"
     },
     {
       "license": "Apache-2.0",

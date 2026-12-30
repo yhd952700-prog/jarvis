@@ -912,6 +912,9 @@ unmodified as a library; declared in pyproject.toml.
 htmldate (Apache-2.0, Adrien Barbaresi): webpage publication-date
 extraction for `src/common/html_date.py`, used unmodified as a
 library; declared in pyproject.toml.
+pefile (MIT, Copyright (c) 2004-2024 Ero Carrera): Windows PE
+inspection for `src/common/pe_inspect.py`, used unmodified as a
+library; declared in pyproject.toml.
 validators (MIT, Copyright (c) 2013-2026 Konsta Vesterinen):
 IBAN/card-number validation for `src/common/payment_id.py`, used
 unmodified as a library; declared in pyproject.toml.

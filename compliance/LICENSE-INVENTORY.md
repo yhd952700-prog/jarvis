@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 403 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 404 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -220,6 +220,7 @@
 | parse | 1.22.4 | MIT | low |
 | pathable | 0.6.0 | Apache Software License | low |
 | pathvalidate | 3.3.1 | MIT | low |
+| pefile | 2024.8.26 | MIT | low |
 | phonenumberslite | 9.0.46 | Apache-2.0 | low |
 | pillow | 13.0.0 | MIT-CMU | low |
 | pint | 0.26.2 | BSD-3-Clause | low |

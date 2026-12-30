@@ -807,6 +807,16 @@ dependencies = [
     # web_extract full article / date_natural not dual authority;
     # same-batch uv.lock/requirements/NOTICE/registry/SBOM).
     "htmldate>=1.11.0",
+    # pefile: Windows PE inspection sole authority (2026-12-30
+    # patrol takeover109 direct use; MIT LICENSE original read
+    # Copyright 2004-2024 Ero Carrera, 2024.8.26 zero runtime deps,
+    # previously absent from lock); single exit
+    # src/common/pe_inspect.py fail-closed bytes-only (never a path,
+    # never executes) for installer/binary architecture, DLL vs EXE,
+    # sections and imported DLLs; archive parsing stays its own
+    # exits, no dual authority; same-batch lock/requirements/
+    # NOTICE/registry/SBOM).
+    "pefile>=2024.8.26",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则
