@@ -1,0 +1,74 @@
+"""Five-pages host-switch readiness (batch10): comparison prep only.
+
+定版 untouched, host switch waits for Hughes's nod. The check script
+reports which island mounts the host actually calls today (apps only)
+versus exported-but-uncalled (the other four), so the nod decision is
+made on real call sites, not on the comparison page's word. After the
+nod, --require-all must pass before anyone claims the switch landed.
+"""
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/five_pages_host_switch.py"
+PAGE = ROOT / "docs/five-pages-comparison-20261230.html"
+DOC = ROOT / "docs/FIVE-PAGES-20261230.md"
+MOUNTS = {
+    "apps": "mountAppsIsland",
+    "skills": "mountSkillRunIsland",
+    "tools": "mountToolsRunIsland",
+    "channels": "mountChannelsIsland",
+    "memory": "mountMemoryIsland",
+}
+
+
+def _mod():
+    spec = importlib.util.spec_from_file_location("fp_host_switch", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_scan_reports_real_host_call_sites():
+    rows = _mod().scan(ROOT)
+    assert [r["page"] for r in rows] == list(MOUNTS)
+    by = {r["page"]: r for r in rows}
+    for page, mount in MOUNTS.items():
+        assert by[page]["mount"] == mount
+        assert by[page]["exported"] is True, page
+    # today only apps is called by the host; the rest wait for the nod
+    assert by["apps"]["host_called"] is True
+    for page in ("skills", "tools", "channels", "memory"):
+        assert by[page]["host_called"] is False, page
+
+
+def test_cli_check_and_require_all_fail_closed():
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT), "--check", "--json",
+         "--root", str(ROOT)],
+        check=False, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    rows = json.loads(out.stdout)
+    assert len(rows) == 5
+    strict = subprocess.run(
+        [sys.executable, str(SCRIPT), "--require-all",
+         "--root", str(ROOT)],
+        check=False, capture_output=True, text=True)
+    # switch not landed yet: strict mode must fail, never fake green
+    assert strict.returncode != 0
+    assert "mountMemoryIsland" in strict.stdout + strict.stderr
+
+
+def test_comparison_page_shows_host_switch_table():
+    html = PAGE.read_text(encoding="utf-8")
+    for mount in MOUNTS.values():
+        assert mount in html, mount
+    assert "宿主已调" in html
+    assert "等点头未调" in html
+    assert "five_pages_host_switch.py" in html
+    doc = DOC.read_text(encoding="utf-8")
+    assert "batch10" in doc
+    assert "five_pages_host_switch.py" in doc

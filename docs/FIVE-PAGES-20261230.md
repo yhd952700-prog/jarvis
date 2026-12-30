@@ -21,3 +21,5 @@
 双端真截图（batch8）：脚本加 --executable 支持系统浏览器（不下载避配额）、对照页五节加 data-jc-five-page 标记；实测系统 Chrome 需 Hatch WebGL 策略 headless 起不来、Playwright headless shell 下载失败且 /tmp 约 33M，真截图仍 0 张如实欠。即使拍成也是对照页截图非宿主实机，宿主五岛实机截图待 Hughes 点头合入切换+真后端切换后真拍。
 
 双端真截图（batch9）：Playwright headless shell 装 /dev/shm 内存盘（避 home 配额满与 /tmp 512M），真拍桌面 1440×900/手机 390×844×浅/深×五页共 20 张落 docs/five-pages-shots/，对照页嵌图；仍是对照页截图非宿主实机，宿主页面切换等 Hughes 点头、真后端未切换 Hughes 点不到实机，定版不动。
+
+宿主切换对照准备（batch10）：scripts/five_pages_host_switch.py 实查宿主调用点——五岛 mount 均已导出（entry.ts），宿主 ui2-clean 目前只调 mountAppsIsland，其余四岛等点头未调；对照页加逐页宿主调用表。点头后接四岛调用，--require-all 全绿才算切换落地；定版不动、真后端未切换 Hughes 点不到实机如实欠。
