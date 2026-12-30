@@ -28,7 +28,7 @@ def test_hosts_check_in_catalog():
     assert tool["api_connected"] is True
     assert tool["frontend_connected"] is True
     assert catalog["api_pending"] == 0
-    assert catalog["total"] == catalog["api_connected"] >= 136
+    assert catalog["total"] == catalog["api_connected"] >= 137
     assert tool["frontend_entry"]["example_text"]
 
 
