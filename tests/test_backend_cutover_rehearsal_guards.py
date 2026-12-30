@@ -3108,3 +3108,42 @@ def test_preflight_refuses_audit_tsa_env():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, name: ok}) == [], (name, ok)
+
+
+def test_preflight_refuses_audit_rot_pubring_env():
+    import socket
+    # Audit RoT public keyring probed green
+    # armed: JARVIS_AUDIT_ROT_PUBRING points
+    # KeyRing.from_env at an environment-
+    # supplied directory whose *.pem files all
+    # become attestation verification keys,
+    # ahead of the already-refused single
+    # ROT_KEY_PUB. Any non-empty value must
+    # refuse (reader does not strip);
+    # empty/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for bad in ("/tmp/evil-pubring", " "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_AUDIT_ROT_PUBRING": bad})
+        assert any("JARVIS_AUDIT_ROT_PUBRING" in r
+                   for r in reasons), (bad, reasons)
+        assert "evil" not in " ".join(reasons)
+    assert MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe,
+             "JARVIS_AUDIT_ROT_PUBRING": ""}) == []

@@ -1580,8 +1580,16 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
     # not strip: whitespace is a truthy path that
     # fail-closes at load); empty/unset pass.
     # No echo.
+    # JARVIS_AUDIT_ROT_PUBRING probed green armed
+    # too (next77): KeyRing.from_env checks the
+    # pubring directory FIRST, ahead of the
+    # single ROT_KEY_PUB above, and every *.pem
+    # in an environment-supplied directory
+    # becomes a trusted attestation verification
+    # key. Launcher/installer never pin it.
     for _rot_env in ("JARVIS_AUDIT_ROT_KEY",
-                     "JARVIS_AUDIT_ROT_KEY_PUB"):
+                     "JARVIS_AUDIT_ROT_KEY_PUB",
+                     "JARVIS_AUDIT_ROT_PUBRING"):
         if str(env.get(_rot_env) or ""):
             reasons.append(
                 f"{_rot_env} must not be set for "
