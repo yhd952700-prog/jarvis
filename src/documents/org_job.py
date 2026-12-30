@@ -16,6 +16,7 @@ import json
 import orgparse
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -39,9 +40,6 @@ FIELDS = [
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _strip_comments(lines: List[str]) -> List[str]:
@@ -76,6 +74,7 @@ def _row(raw: bytes) -> Dict[str, str]:
     has_title = any(ln.upper().startswith("#+TITLE:") for ln in lines)
     if not (h1 or h2 or h3 or has_title):
         raise ValueError("not org")
+
     def line_count(pred) -> str:
         return str(sum(1 for ln in lines if pred(ln)))
     return {
@@ -89,7 +88,7 @@ def _row(raw: bytes) -> Dict[str, str]:
         "list_item_count": line_count(lambda ln: ln.lstrip().startswith(("- ", "+ ")) or (ln.lstrip()[:1].isdigit() and ". " in ln.lstrip()[:5])),
         "table_count": line_count(lambda ln: ln.strip().startswith("|-") and ln.strip().endswith("-|")),
         "src_block_count": line_count(lambda ln: ln.upper().startswith("#+BEGIN_SRC")),
-        "link_count": str(body.count("[[") ),
+        "link_count": str(body.count("[[")),
         "has_title": "true" if has_title else "false",
         "has_author": "true" if any(ln.upper().startswith("#+AUTHOR:") for ln in lines) else "false",
     }

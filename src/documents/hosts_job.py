@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from python_hosts import Hosts
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 FIELDS = ["source", "address", "family", "hostnames", "hostname_count"]
@@ -27,9 +28,6 @@ _HOST = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _rows(raw: bytes) -> List[Dict[str, str]]:

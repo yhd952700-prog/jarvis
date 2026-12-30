@@ -15,6 +15,7 @@ import json
 import mwparserfromhell
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -43,9 +44,6 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
-
-
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
@@ -59,6 +57,7 @@ def _row(raw: bytes) -> Dict[str, str]:
         raise ValueError("not mediawiki")
     tags = [str(t.tag) for t in wiki.filter_tags()]
     links = wiki.filter_wikilinks()
+
     def link_kind(prefixes) -> int:
         return sum(1 for link in links if str(link.title).strip().lower().startswith(prefixes))
     file_count = link_kind(("file:", "image:", "media:"))

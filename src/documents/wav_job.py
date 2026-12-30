@@ -19,6 +19,7 @@ import json
 import wave
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_TRACKS = 100000
@@ -28,9 +29,6 @@ FIELDS = ["source", "channels", "sample_rate", "sample_width_bytes",
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _track(path: Path) -> Dict[str, Any]:

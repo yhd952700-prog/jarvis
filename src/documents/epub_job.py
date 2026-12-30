@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from src.common.xml_parse import parse_xml
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_BOOKS = 100000
@@ -35,9 +36,6 @@ FIELDS = ["title", "creator", "language", "identifier", "publisher",
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _local(tag: Any) -> str:

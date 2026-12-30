@@ -23,6 +23,7 @@ import mailbox
 from email.header import decode_header
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_MESSAGES = 100000
@@ -32,9 +33,6 @@ FIELDS = ("date", "from", "to", "subject", "attachments",
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _header(msg: Any, name: str) -> str:

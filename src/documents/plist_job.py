@@ -20,6 +20,7 @@ import json
 import plistlib
 from pathlib import Path
 from typing import Any, Dict
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 SUPPORTED_SUFFIXES = {".plist"}
@@ -27,9 +28,6 @@ SUPPORTED_SUFFIXES = {".plist"}
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _jsonable(value: Any) -> Any:

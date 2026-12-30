@@ -19,6 +19,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_ENTRIES = 10000
@@ -29,9 +30,6 @@ _SUFFIXES = (".rss", ".atom", ".xml")
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def export_feeds_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:

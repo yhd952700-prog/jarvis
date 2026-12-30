@@ -24,6 +24,7 @@ from typing import Any, Dict, List
 from urllib.parse import urlsplit, urlunsplit
 
 from src.common.json_codec import loads_json
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_ENTRIES = 100000
@@ -33,9 +34,6 @@ FIELDS = ("started", "method", "url", "status", "status_text",
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _entries(doc: Any) -> List[Dict[str, Any]]:

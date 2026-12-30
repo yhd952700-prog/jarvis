@@ -12,6 +12,7 @@ import io
 import re
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -22,9 +23,6 @@ _ENTITY = re.compile(r"^#\d+\s*=\s*([A-Z][A-Z0-9_]*)\s*\(", re.MULTILINE)
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _row(raw: bytes) -> Dict[str, str]:

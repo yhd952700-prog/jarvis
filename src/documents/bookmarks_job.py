@@ -20,6 +20,7 @@ import json
 from lxml import html as lxml_html
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_BOOKMARKS = 10000
@@ -28,9 +29,6 @@ FIELDS = ("title", "url", "folder", "add_date", "source")
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _bookmark_rows(raw: bytes) -> List[Tuple[str, str, str, str]]:

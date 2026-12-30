@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from src.common.env_file import parse_env_text
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 FIELDS = ["source", "key", "has_value"]
@@ -27,9 +28,6 @@ FIELDS = ["source", "key", "has_value"]
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _is_env_file(name: str) -> bool:

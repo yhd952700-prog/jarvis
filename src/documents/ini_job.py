@@ -19,6 +19,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any, Dict
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 SUPPORTED_SUFFIXES = {".ini", ".cfg"}
@@ -26,9 +27,6 @@ SUPPORTED_SUFFIXES = {".ini", ".cfg"}
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _parse_ini(text: str) -> Dict[str, Any]:

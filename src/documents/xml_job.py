@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from src.common.xml_parse import parse_xml
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 SUPPORTED_SUFFIXES = {".xml"}
@@ -26,9 +27,6 @@ SUPPORTED_SUFFIXES = {".xml"}
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _element_to_json(element: Any) -> Dict[str, Any]:

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from torrent_parser import BEncoder, TorrentFileParser
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_BYTES = 10 * 1024 * 1024
@@ -24,9 +25,6 @@ FIELDS = ["source", "name", "infohash", "total_bytes", "file_count",
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 _HASH_FIELDS = ["pieces", "ed2k", "filehash", "pieces root"]

@@ -15,6 +15,7 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 SUPPORTED_SUFFIXES = {".yaml", ".yml"}
@@ -22,9 +23,6 @@ SUPPORTED_SUFFIXES = {".yaml", ".yml"}
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def convert_yaml_folder(src_dir: Any, out_dir: Any) -> Dict[str, Any]:

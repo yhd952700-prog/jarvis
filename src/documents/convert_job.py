@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from src.knowledge.extractors import ExtractionError, extract_document
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 SUPPORTED_SUFFIXES = {
@@ -32,9 +33,6 @@ SUPPORTED_SUFFIXES = {
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def convert_folder(src_dir: Any, out_dir: Any) -> Dict[str, Any]:

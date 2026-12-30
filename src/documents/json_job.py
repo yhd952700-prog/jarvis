@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from src.common.json_codec import dumps_json, loads_json
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_RECORDS = 100000
@@ -29,9 +30,6 @@ MAX_RECORDS = 100000
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _cell(value: Any) -> str:

@@ -17,6 +17,7 @@ from html.parser import HTMLParser
 import textile
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -38,9 +39,6 @@ FIELDS = [
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 class _Counter(HTMLParser):
@@ -95,6 +93,7 @@ def _row(raw: bytes) -> Dict[str, str]:
         "image_count": str(t.count("img")),
         "footnote_count": str(counter.footnote),
     }
+
 
 def export_textile_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     src = Path(src_dir).resolve()

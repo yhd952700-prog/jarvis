@@ -18,6 +18,7 @@ import json
 import configparser
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 FIELDS = ["source", "section", "key", "value", "has_value"]
@@ -26,9 +27,6 @@ SAFE_VALUE_KEYS = {"Description", "After", "Wants", "Type", "Restart", "WantedBy
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _rows(raw: bytes) -> List[Dict[str, str]]:
@@ -48,6 +46,7 @@ def _rows(raw: bytes) -> List[Dict[str, str]]:
     if not rows:
         raise ValueError("no unit entries")
     return rows
+
 
 def export_service_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     src = Path(src_dir).resolve()

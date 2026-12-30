@@ -17,12 +17,10 @@ import html as _html
 import json
 from pathlib import Path
 from typing import Any, Dict
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 _MD_SUFFIXES = {".md", ".markdown"}
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def convert_markdown_folder(src_dir: Any, out_dir: Any) -> Dict[str, Any]:

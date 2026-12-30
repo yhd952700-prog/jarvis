@@ -19,6 +19,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_ROWS = 100000
@@ -26,9 +27,6 @@ MAX_ROWS = 100000
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _table(raw: bytes) -> Tuple[List[str], List[List[str]]]:

@@ -17,6 +17,7 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_EVENTS = 10000
@@ -24,9 +25,6 @@ MAX_EVENTS = 10000
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def merge_calendars(src_dir: Any, out_file: Any) -> Dict[str, Any]:

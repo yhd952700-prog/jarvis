@@ -239,6 +239,7 @@ _EXAMPLES: Dict[str, Any] = {
                    "1, 0, -4", {}),
 }
 
+
 class TextToolRunRequest(BaseModel):
     text: str = Field(..., max_length=100000)
     options: Dict[str, Any] = Field(default_factory=dict)
@@ -906,7 +907,6 @@ def _run_jsonl_codec(text: str,
                        "without null items")
         return {"jsonl": result, "count": len(options["rows"])}
     raise _bad("mode must be parse or dump")
-
 
 
 def _run_frozen_mapping(text: str,

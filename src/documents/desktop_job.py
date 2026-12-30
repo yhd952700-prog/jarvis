@@ -16,6 +16,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 FIELDS = ["source", "name", "type", "categories", "terminal", "has_exec", "has_url"]
@@ -23,9 +24,6 @@ FIELDS = ["source", "name", "type", "categories", "terminal", "has_exec", "has_u
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _entry(raw: bytes) -> Dict[str, str]:

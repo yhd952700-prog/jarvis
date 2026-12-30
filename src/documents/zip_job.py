@@ -20,6 +20,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_MEMBERS = 100000
@@ -29,9 +30,6 @@ FIELDS = ["archive", "member", "type", "size", "compressed_size",
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def _members(path: Path) -> List[Dict[str, Any]]:
