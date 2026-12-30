@@ -17,11 +17,10 @@ from __future__ import annotations
 
 import logging
 import os
-import secrets
 from pathlib import Path
 from typing import MutableMapping, Optional
 
-from ..common.atomic_write import exclusive_file_lock
+from ..common.atomic_write import atomic_write_text, exclusive_file_lock
 from ..common.env_file import parse_env_line
 from .encryption import (
     MachineBoundKeyError,
@@ -90,24 +89,21 @@ def _migrate_plain_line_locked(path: Path, name: str, plain: str) -> bool:
             break
     if target is None:
         return False
-    tmp: Optional[Path] = None
     try:
         wrapped = wrap_machine_bound(
             plain.encode("utf-8"), purpose=SECRET_KEY_DPAPI_PURPOSE
         ).decode("ascii")
         lines[target] = f"{name}={wrapped}{newline}"
-        tmp = path.with_name(
-            f".{path.name}.migrate-{os.getpid()}-{secrets.token_hex(4)}.tmp"
-        )
-        tmp.write_text("".join(lines), encoding="utf-8", newline="")
+        # 落盘走 atomic_write 唯一权威（fsync + Windows 共享冲突重试 +
+        # 目录 fsync + 保留既有权限）；不再手写 tmp+replace 弱副本。
+        # 落盘已是 DPAPI 包裹形态非明文，ACL 收紧替换后 best-effort 追上。
+        atomic_write_text(path, "".join(lines))
         try:
             from ..common.windows_acl import tighten_current_user_only
 
-            tighten_current_user_only(tmp)
+            tighten_current_user_only(path)
         except Exception:  # noqa: BLE001 - ACL 加固失败不阻断迁移
             pass
-        os.replace(tmp, path)
-        tmp = None
         logger.info("SECRET_KEY 已迁移为 DPAPI 机器绑定格式：%s", path)
         return True
     except Exception as exc:  # noqa: BLE001 - 迁移失败不得阻断启动
@@ -118,12 +114,6 @@ def _migrate_plain_line_locked(path: Path, name: str, plain: str) -> bool:
             exc,
         )
         return False
-    finally:
-        if tmp is not None:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
 
 
 def ensure_secret_key(
