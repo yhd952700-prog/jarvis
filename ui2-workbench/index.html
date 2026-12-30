@@ -19265,4 +19265,8 @@ body.mobile #jcAppsPop{left:12px!important;width:calc(100vw - 24px)}
 #templatesWrap .cards>*:last-child,#phTemplatesWrap .cards>*:last-child{grid-column:auto}
 @media (prefers-reduced-motion:reduce){#templatesWrap .cards>*:last-child,#phTemplatesWrap .cards>*:last-child{transition:none}}
 </style>
+<style>/*beauty6-b335 jc-avlast: mobile create-employee mascot family 14 avatars in 4 columns, last row only 2 at x32/x115 w75 with right half 198-356 empty at 390x844, desktop 7 columns 14 exact two rows hid it; root is .avgrid mobile repeat(4,1fr) 14 mod 4 = 2 last row not centered; move 13th to column 2 under 700px so last row centers with equal margins, desktop untouched, shape/names/positions unchanged, no new manager*/
+@media(max-width:700px){.avgrid>.avopt:nth-child(13):nth-last-child(2){grid-column:2}}
+@media (prefers-reduced-motion:reduce){.avgrid>.avopt{transition:none}}
+</style>
 </body></html>
