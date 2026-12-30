@@ -2443,9 +2443,233 @@
     "写好说明文件",
     "为开源项目撰写或改进 README 说明文件。"
   ],
+  "google-ads-api-account-diagnostics": [
+    "google-ads-api-account-diagnostics技能",
+    "按 Google 官方技能处理google-ads-api-account-diagnostics相关任务，照上游流程真跑验货。"
+  ],
+  "google-ads-api-mcp-setup": [
+    "google-ads-api-mcp-setup技能",
+    "按 Google 官方技能处理google-ads-api-mcp-setup相关任务，照上游流程真跑验货。"
+  ],
+  "google-ads-api-quickstart": [
+    "google-ads-api-quickstart技能",
+    "按 Google 官方技能处理google-ads-api-quickstart相关任务，照上游流程真跑验货。"
+  ],
+  "google-ads-ios-app-promotion-developer": [
+    "google-ads-ios-app-promotion-developer技能",
+    "按 Google 官方技能处理google-ads-ios-app-promotion-developer相关任务，照上游流程真跑验货。"
+  ],
+  "google-agents-cli-onboarding": [
+    "google-agents-cli-onboarding技能",
+    "按 Google 官方技能处理google-agents-cli-onboarding相关任务，照上游流程真跑验货。"
+  ],
+  "google-analytics-admin-api-basics": [
+    "google-analytics-admin-api-basics技能",
+    "按 Google 官方技能处理google-analytics-admin-api-basics相关任务，照上游流程真跑验货。"
+  ],
+  "google-analytics-data-api-basics": [
+    "google-analytics-data-api-basics技能",
+    "按 Google 官方技能处理google-analytics-data-api-basics相关任务，照上游流程真跑验货。"
+  ],
+  "google-cicd-deploy": [
+    "google-cicd-deploy技能",
+    "按 Google 官方技能处理google-cicd-deploy相关任务，照上游流程真跑验货。"
+  ],
+  "google-cicd-pipeline-design": [
+    "google-cicd-pipeline-design技能",
+    "按 Google 官方技能处理google-cicd-pipeline-design相关任务，照上游流程真跑验货。"
+  ],
+  "google-cicd-release-orchestration": [
+    "google-cicd-release-orchestration技能",
+    "按 Google 官方技能处理google-cicd-release-orchestration相关任务，照上游流程真跑验货。"
+  ],
+  "google-cicd-terraform": [
+    "google-cicd-terraform技能",
+    "按 Google 官方技能处理google-cicd-terraform相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-filestore-auditing": [
+    "google-cloud-filestore-auditing技能",
+    "按 Google 官方技能处理google-cloud-filestore-auditing相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-filestore-autoscale": [
+    "google-cloud-filestore-autoscale技能",
+    "按 Google 官方技能处理google-cloud-filestore-autoscale相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-filestore-log-troubleshooting": [
+    "google-cloud-filestore-log-troubleshooting技能",
+    "按 Google 官方技能处理google-cloud-filestore-log-troubleshooting相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-filestore-nfs-browser": [
+    "google-cloud-filestore-nfs-browser技能",
+    "按 Google 官方技能处理google-cloud-filestore-nfs-browser相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-global-frontend-configuration": [
+    "google-cloud-global-frontend-configuration技能",
+    "按 Google 官方技能处理google-cloud-global-frontend-configuration相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-networking-observability": [
+    "google-cloud-networking-observability技能",
+    "按 Google 官方技能处理google-cloud-networking-observability相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-recipe-auth": [
+    "google-cloud-recipe-auth技能",
+    "按 Google 官方技能处理google-cloud-recipe-auth相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-recipe-foundation-builder": [
+    "google-cloud-recipe-foundation-builder技能",
+    "按 Google 官方技能处理google-cloud-recipe-foundation-builder相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-recipe-onboarding": [
+    "google-cloud-recipe-onboarding技能",
+    "按 Google 官方技能处理google-cloud-recipe-onboarding相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-release-radar": [
+    "google-cloud-release-radar技能",
+    "按 Google 官方技能处理google-cloud-release-radar相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-scc-query": [
+    "google-cloud-scc-query技能",
+    "按 Google 官方技能处理google-cloud-scc-query相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-scc-remediation": [
+    "google-cloud-scc-remediation技能",
+    "按 Google 官方技能处理google-cloud-scc-remediation相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-slo-alert-configuration": [
+    "google-cloud-slo-alert-configuration技能",
+    "按 Google 官方技能处理google-cloud-slo-alert-configuration相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-agentic-ai-bidirectional-streaming": [
+    "google-cloud-solution-agentic-ai-bidirectional-streaming技能",
+    "按 Google 官方技能处理google-cloud-solution-agentic-ai-bidirectional-streaming相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-agentic-ai-borderless-data-lakehouse": [
+    "google-cloud-solution-agentic-ai-borderless-data-lakehouse技能",
+    "按 Google 官方技能处理google-cloud-solution-agentic-ai-borderless-data-lakehouse相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-agentic-ai-data-science-workflow": [
+    "google-cloud-solution-agentic-ai-data-science-workflow技能",
+    "按 Google 官方技能处理google-cloud-solution-agentic-ai-data-science-workflow相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-agentic-analytics-spark-knowledge-catalog": [
+    "google-cloud-solution-agentic-analytics-spark-knowledge-catalog技能",
+    "按 Google 官方技能处理google-cloud-solution-agentic-analytics-spark-knowledge-catalog相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-architecture": [
+    "google-cloud-solution-architecture技能",
+    "按 Google 官方技能处理google-cloud-solution-architecture相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-build-deploy-agents": [
+    "google-cloud-solution-build-deploy-agents技能",
+    "按 Google 官方技能处理google-cloud-solution-build-deploy-agents相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-event-driven-decoupling": [
+    "google-cloud-solution-event-driven-decoupling技能",
+    "按 Google 官方技能处理google-cloud-solution-event-driven-decoupling相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-graph-ml": [
+    "google-cloud-solution-graph-ml技能",
+    "按 Google 官方技能处理google-cloud-solution-graph-ml相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-guided-gke-ai-migration": [
+    "google-cloud-solution-guided-gke-ai-migration技能",
+    "按 Google 官方技能处理google-cloud-solution-guided-gke-ai-migration相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-hybrid-search-alloydb": [
+    "google-cloud-solution-hybrid-search-alloydb技能",
+    "按 Google 官方技能处理google-cloud-solution-hybrid-search-alloydb相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-multi-agent-security": [
+    "google-cloud-solution-multi-agent-security技能",
+    "按 Google 官方技能处理google-cloud-solution-multi-agent-security相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-n-tier-serverless-web-app": [
+    "google-cloud-solution-n-tier-serverless-web-app技能",
+    "按 Google 官方技能处理google-cloud-solution-n-tier-serverless-web-app相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-rag-enterprise-search-gke-sqldb": [
+    "google-cloud-solution-rag-enterprise-search-gke-sqldb技能",
+    "按 Google 官方技能处理google-cloud-solution-rag-enterprise-search-gke-sqldb相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-solution-telco-dtwin-readiness": [
+    "google-cloud-solution-telco-dtwin-readiness技能",
+    "按 Google 官方技能处理google-cloud-solution-telco-dtwin-readiness相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-storage-basics": [
+    "google-cloud-storage-basics技能",
+    "按 Google 官方技能处理google-cloud-storage-basics相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-storage-bucket-architect": [
+    "google-cloud-storage-bucket-architect技能",
+    "按 Google 官方技能处理google-cloud-storage-bucket-architect相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-storage-diagnostic": [
+    "google-cloud-storage-diagnostic技能",
+    "按 Google 官方技能处理google-cloud-storage-diagnostic相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-storage-fuse": [
+    "google-cloud-storage-fuse技能",
+    "按 Google 官方技能处理google-cloud-storage-fuse相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-waf-cost-optimization": [
+    "google-cloud-waf-cost-optimization技能",
+    "按 Google 官方技能处理google-cloud-waf-cost-optimization相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-waf-operational-excellence": [
+    "google-cloud-waf-operational-excellence技能",
+    "按 Google 官方技能处理google-cloud-waf-operational-excellence相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-waf-performance-optimization": [
+    "google-cloud-waf-performance-optimization技能",
+    "按 Google 官方技能处理google-cloud-waf-performance-optimization相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-waf-reliability": [
+    "google-cloud-waf-reliability技能",
+    "按 Google 官方技能处理google-cloud-waf-reliability相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-waf-security": [
+    "google-cloud-waf-security技能",
+    "按 Google 官方技能处理google-cloud-waf-security相关任务，照上游流程真跑验货。"
+  ],
+  "google-cloud-waf-sustainability": [
+    "google-cloud-waf-sustainability技能",
+    "按 Google 官方技能处理google-cloud-waf-sustainability相关任务，照上游流程真跑验货。"
+  ],
+  "google-mobile-ads-android-migrate-to-next-gen": [
+    "google-mobile-ads-android-migrate-to-next-gen技能",
+    "按 Google 官方技能处理google-mobile-ads-android-migrate-to-next-gen相关任务，照上游流程真跑验货。"
+  ],
+  "google-mobile-ads-banner": [
+    "google-mobile-ads-banner技能",
+    "按 Google 官方技能处理google-mobile-ads-banner相关任务，照上游流程真跑验货。"
+  ],
+  "google-mobile-ads-get-started": [
+    "google-mobile-ads-get-started技能",
+    "按 Google 官方技能处理google-mobile-ads-get-started相关任务，照上游流程真跑验货。"
+  ],
+  "google-mobile-ads-interstitial": [
+    "google-mobile-ads-interstitial技能",
+    "按 Google 官方技能处理google-mobile-ads-interstitial相关任务，照上游流程真跑验货。"
+  ],
+  "google-mobile-ads-rewarded": [
+    "google-mobile-ads-rewarded技能",
+    "按 Google 官方技能处理google-mobile-ads-rewarded相关任务，照上游流程真跑验货。"
+  ],
+  "google-mobile-ads-validate": [
+    "google-mobile-ads-validate技能",
+    "按 Google 官方技能处理google-mobile-ads-validate相关任务，照上游流程真跑验货。"
+  ],
+  "google-publisher-tag-migrate-to-setconfig": [
+    "google-publisher-tag-migrate-to-setconfig技能",
+    "按 Google 官方技能处理google-publisher-tag-migrate-to-setconfig相关任务，照上游流程真跑验货。"
+  ],
   "google-workspace-ops": [
     "Google 办公套件运营",
     "把 Drive、Docs、Sheets、Slides 当一套工作面统一操作。"
+  ],
+  "graph-flow-gnn": [
+    "graph-flow-gnn技能",
+    "按 Google 官方技能处理graph-flow-gnn相关任务，照上游流程真跑验货。"
   ],
   "graphify": [
     "知识图谱",
@@ -2611,9 +2835,41 @@
     "多语言文案同步",
     "翻译并同步应用的语言文件，保持各语言文案一致。"
   ],
+  "iam-helper-for-code-aware-access": [
+    "iam-helper-for-code-aware-access技能",
+    "按 Google 官方技能处理iam-helper-for-code-aware-access相关任务，照上游流程真跑验货。"
+  ],
+  "iam-helper-for-policy-management": [
+    "iam-helper-for-policy-management技能",
+    "按 Google 官方技能处理iam-helper-for-policy-management相关任务，照上游流程真跑验货。"
+  ],
+  "iam-helper-for-policy-simulator": [
+    "iam-helper-for-policy-simulator技能",
+    "按 Google 官方技能处理iam-helper-for-policy-simulator相关任务，照上游流程真跑验货。"
+  ],
+  "iam-helper-for-privileged-access-management": [
+    "iam-helper-for-privileged-access-management技能",
+    "按 Google 官方技能处理iam-helper-for-privileged-access-management相关任务，照上游流程真跑验货。"
+  ],
+  "iam-helper-for-troubleshooting": [
+    "iam-helper-for-troubleshooting技能",
+    "按 Google 官方技能处理iam-helper-for-troubleshooting相关任务，照上游流程真跑验货。"
+  ],
+  "iap-agent-platform-troubleshooting": [
+    "iap-agent-platform-troubleshooting技能",
+    "按 Google 官方技能处理iap-agent-platform-troubleshooting相关任务，照上游流程真跑验货。"
+  ],
   "idea-refine": [
     "想法打磨",
     "把模糊想法打磨成清晰可执行的概念并压力测试假设。"
+  ],
+  "ima-dai-sdk": [
+    "ima-dai-sdk技能",
+    "按 Google 官方技能处理ima-dai-sdk相关任务，照上游流程真跑验货。"
+  ],
+  "ima-sdk-client-side": [
+    "ima-sdk-client-side技能",
+    "按 Google 官方技能处理ima-sdk-client-side相关任务，照上游流程真跑验货。"
   ],
   "impeccable": [
     "前端设计打磨",
@@ -2646,6 +2902,14 @@
   "inherit-legacy-style": [
     "继承旧代码风格",
     "改旧代码时跟它原有风格走不另起一套。"
+  ],
+  "integration-connectors-network-troubleshooting": [
+    "integration-connectors-network-troubleshooting技能",
+    "按 Google 官方技能处理integration-connectors-network-troubleshooting相关任务，照上游流程真跑验货。"
+  ],
+  "integration-connectors-troubleshooting": [
+    "integration-connectors-troubleshooting技能",
+    "按 Google 官方技能处理integration-connectors-troubleshooting相关任务，照上游流程真跑验货。"
   ],
   "intent-driven-development": [
     "意图驱动开发",
@@ -2863,6 +3127,10 @@
     "液态玻璃设计",
     "使用 iOS 26 液态玻璃材质做带模糊和反光的界面设计。"
   ],
+  "litert-google-tensor": [
+    "litert-google-tensor技能",
+    "按 Google 官方技能处理litert-google-tensor相关任务，照上游流程真跑验货。"
+  ],
   "living-docs-governance": [
     "文档防腐治理",
     "给长期项目文档定清职责，防止文档慢慢过期失效。"
@@ -2914,6 +3182,22 @@
   "make-pdf": [
     "生成 PDF",
     "一条命令把 markdown 转 PDF。"
+  ],
+  "managed-airflow-dag-authoring": [
+    "managed-airflow-dag-authoring技能",
+    "按 Google 官方技能处理managed-airflow-dag-authoring相关任务，照上游流程真跑验货。"
+  ],
+  "managed-airflow-dag-troubleshooting": [
+    "managed-airflow-dag-troubleshooting技能",
+    "按 Google 官方技能处理managed-airflow-dag-troubleshooting相关任务，照上游流程真跑验货。"
+  ],
+  "managed-airflow-migrations": [
+    "managed-airflow-migrations技能",
+    "按 Google 官方技能处理managed-airflow-migrations相关任务，照上游流程真跑验货。"
+  ],
+  "managed-airflow-recommendations": [
+    "managed-airflow-recommendations技能",
+    "按 Google 官方技能处理managed-airflow-recommendations相关任务，照上游流程真跑验货。"
   ],
   "manim-video": [
     "Manim动画讲解",
@@ -3038,6 +3322,26 @@
   "ml-adoption-playbook": [
     "机器学习落地手册",
     "把机器学习算法加进现有产品的方法与步骤。"
+  ],
+  "mldiagnostics-byo-profile": [
+    "mldiagnostics-byo-profile技能",
+    "按 Google 官方技能处理mldiagnostics-byo-profile相关任务，照上游流程真跑验货。"
+  ],
+  "mldiagnostics-infra-setup": [
+    "mldiagnostics-infra-setup技能",
+    "按 Google 官方技能处理mldiagnostics-infra-setup相关任务，照上游流程真跑验货。"
+  ],
+  "mldiagnostics-mlrun-discovery": [
+    "mldiagnostics-mlrun-discovery技能",
+    "按 Google 官方技能处理mldiagnostics-mlrun-discovery相关任务，照上游流程真跑验货。"
+  ],
+  "mldiagnostics-profile-capture": [
+    "mldiagnostics-profile-capture技能",
+    "按 Google 官方技能处理mldiagnostics-profile-capture相关任务，照上游流程真跑验货。"
+  ],
+  "mldiagnostics-run-analysis": [
+    "mldiagnostics-run-analysis技能",
+    "按 Google 官方技能处理mldiagnostics-run-analysis相关任务，照上游流程真跑验货。"
   ],
   "mle-workflow": [
     "机器学习工程流程",
@@ -3274,6 +3578,10 @@
   "parallel-execution-optimizer": [
     "并行执行优化",
     "把任务拆成可并行的多条线，提速执行。"
+  ],
+  "pathways-workload": [
+    "pathways-workload技能",
+    "按 Google 官方技能处理pathways-workload相关任务，照上游流程真跑验货。"
   ],
   "pdf": [
     "PDF 处理",
@@ -3799,6 +4107,10 @@
     "检索诊断",
     "追多跳证据在权限、索引、检索、打包各段哪里丢了支撑。"
   ],
+  "retrieving-developer-knowledge": [
+    "retrieving-developer-knowledge技能",
+    "按 Google 官方技能处理retrieving-developer-knowledge相关任务，照上游流程真跑验货。"
+  ],
   "retro": [
     "编程复盘",
     "对一次编程会话做复盘总结。"
@@ -3883,6 +4195,34 @@
     "先搜再写",
     "写代码前先搜现成工具、技能与开源项目，避免重复造轮子。"
   ],
+  "secops-cases": [
+    "secops-cases技能",
+    "按 Google 官方技能处理secops-cases相关任务，照上游流程真跑验货。"
+  ],
+  "secops-detection-engineering": [
+    "secops-detection-engineering技能",
+    "按 Google 官方技能处理secops-detection-engineering相关任务，照上游流程真跑验货。"
+  ],
+  "secops-hunt": [
+    "secops-hunt技能",
+    "按 Google 官方技能处理secops-hunt相关任务，照上游流程真跑验货。"
+  ],
+  "secops-investigate": [
+    "secops-investigate技能",
+    "按 Google 官方技能处理secops-investigate相关任务，照上游流程真跑验货。"
+  ],
+  "secops-logging-best-practices": [
+    "secops-logging-best-practices技能",
+    "按 Google 官方技能处理secops-logging-best-practices相关任务，照上游流程真跑验货。"
+  ],
+  "secops-siem-data-architecture": [
+    "secops-siem-data-architecture技能",
+    "按 Google 官方技能处理secops-siem-data-architecture相关任务，照上游流程真跑验货。"
+  ],
+  "secops-triage": [
+    "secops-triage技能",
+    "按 Google 官方技能处理secops-triage相关任务，照上游流程真跑验货。"
+  ],
   "secret-serialization": [
     "密钥泄露排查",
     "找出密钥、令牌和密码通过数据序列化泄露的隐患。"
@@ -3939,6 +4279,10 @@
     "SEO 与 AEO 优化",
     "优化页面元信息、站点地图和结构化数据，提升搜索可见度。"
   ],
+  "servicehealth-incident-correlation": [
+    "servicehealth-incident-correlation技能",
+    "按 Google 官方技能处理servicehealth-incident-correlation相关任务，照上游流程真跑验货。"
+  ],
   "setup-deploy": [
     "部署配置",
     "配置合并部署的设置。"
@@ -3978,6 +4322,10 @@
   "show-me-your-work": [
     "给我看过程",
     "长活留一份能复查的决策账：每行一个决定、为什么、证据、结果。"
+  ],
+  "sign-in-with-google-web": [
+    "sign-in-with-google-web技能",
+    "按 Google 官方技能处理sign-in-with-google-web相关任务，照上游流程真跑验货。"
   ],
   "simplify-codebase": [
     "代码库简化审计",
@@ -4050,6 +4398,22 @@
   "source-driven-development": [
     "源码驱动开发",
     "先读源码实据再动手，不凭印象。"
+  ],
+  "spanner-basics": [
+    "spanner-basics技能",
+    "按 Google 官方技能处理spanner-basics相关任务，照上游流程真跑验货。"
+  ],
+  "spanner-graph-query-tuning": [
+    "spanner-graph-query-tuning技能",
+    "按 Google 官方技能处理spanner-graph-query-tuning相关任务，照上游流程真跑验货。"
+  ],
+  "spanner-graph-schema-best-practices": [
+    "spanner-graph-schema-best-practices技能",
+    "按 Google 官方技能处理spanner-graph-schema-best-practices相关任务，照上游流程真跑验货。"
+  ],
+  "spanner-relational-to-graph": [
+    "spanner-relational-to-graph技能",
+    "按 Google 官方技能处理spanner-relational-to-graph相关任务，照上游流程真跑验货。"
   ],
   "spec": [
     "写规格",
@@ -4598,6 +4962,10 @@
   "workers-profiling": [
     "Workers 性能剖析",
     "剖析已部署 Workers 与 Durable Objects 的 CPU 与内存占用。"
+  ],
+  "workload-manager-basics": [
+    "workload-manager-basics技能",
+    "按 Google 官方技能处理workload-manager-basics相关任务，照上游流程真跑验货。"
   ],
   "workspace-surface-audit": [
     "工作区全面审计",
