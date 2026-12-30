@@ -561,6 +561,11 @@ dev-time LLM evaluation preset, pinned, telemetry hard-off
 or redistributed, running an evaluation needs Hughes approval
 and own/authorised targets only.
 
+Crawl4AI (crawl4ai 0.9.7, Apache-2.0, unclecode): optional
+dev-time web crawl preset, pinned, status entry only; not
+bundled or redistributed, running a crawl needs Hughes
+approval and own/authorised targets only.
+
 HyperFrames parsers (@hyperframes/parsers 0.10.83, Apache-2.0,
 HeyGen): optional composition HTML validator invoked via node
 when installed, pinned; full CLI/render (puppeteer) not bundled
