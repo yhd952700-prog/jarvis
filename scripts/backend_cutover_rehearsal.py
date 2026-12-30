@@ -1332,6 +1332,27 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_audit_key_env} must not be set for "
                 "cutover (ambient audit-chain key "
                 "redirect outside the data dir)")
+    # Master/secret key file redirect probed green
+    # armed: JARVIS_MASTER_KEY_FILE (reader
+    # src/security/encryption.py resolve_master_key_file:
+    # any non-empty stripped value wins over the data
+    # root) and JARVIS_SECRET_KEY_FILE (reader
+    # src/security/secret_store.py require_secret_backend:
+    # existing file selects the encrypted store KEK)
+    # point the master key / secret-store key at ambient
+    # files outside the data dir, so cutover would
+    # silently re-key encrypted data and old secrets
+    # would never decrypt. Neither is set by the
+    # launcher. Set must refuse; empty/whitespace/unset
+    # pass. No echo.
+    for _master_key_env in (
+            "JARVIS_MASTER_KEY_FILE",
+            "JARVIS_SECRET_KEY_FILE"):
+        if str(env.get(_master_key_env) or "").strip():
+            reasons.append(
+                f"{_master_key_env} must not be set for "
+                "cutover (ambient master/secret key file "
+                "redirect outside the data dir)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
