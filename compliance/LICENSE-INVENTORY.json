@@ -1,5 +1,5 @@
 {
-  "count": 373,
+  "count": 374,
   "items": [
     {
       "license": "Apache-2.0",
@@ -2016,6 +2016,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.6.6"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "semver",
+      "registered": true,
+      "risk": "low",
+      "version": "3.2.2"
     },
     {
       "license": "BSD-3-Clause",

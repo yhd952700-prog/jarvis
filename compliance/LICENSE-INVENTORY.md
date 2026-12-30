@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 373 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 374 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -295,6 +295,7 @@
 | sacrebleu | 2.6.0 | Apache-2.0 | low |
 | secretstorage | 3.5.0 | BSD-3-Clause | low |
 | segno | 1.6.6 | BSD-3-Clause | low |
+| semver | 3.2.2 | BSD-3-Clause | low |
 | send2trash | 2.2.0 | BSD-3-Clause | low |
 | sentry-sdk | 3.1.0 | MIT | low |
 | sherpa-onnx | 2.0.4 | Apache-2.0 | low |

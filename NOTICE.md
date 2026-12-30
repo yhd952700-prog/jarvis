@@ -833,3 +833,6 @@ used unmodified as a library; declared in pyproject.toml.
 gemtext (MIT, Copyright 2026 Dave Pearson): Gemtext parsing for
 `src/documents/gemtext_job.py`, used unmodified as a library;
 declared in pyproject.toml.
+semver (BSD-3-Clause, Copyright 2013 Konstantine Rybnikov):
+SemVer 2.0.0 parsing/comparison for `src/common/semver_compare.py`,
+used unmodified as a library; declared in pyproject.toml.

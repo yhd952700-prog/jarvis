@@ -681,6 +681,12 @@ dependencies = [
     # fail-closed, non-common %import escape blocked at exit;
     # same-batch lock/requirements regen, daily entry owed).
     "lark>=1.3",
+    # semver: SemVer 2.0.0 parse/compare sole authority
+    # (2026-12-30 patrol takeover87, 3.2.2 BSD-3-Clause LICENSE.txt
+    # read, NOTICE registered; single exit src/common/semver_compare.py
+    # fail-closed, v-prefix/partial/leading-zero rejected not
+    # normalised; same-batch lock/requirements regen, daily entry owed).
+    "semver>=3.0",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

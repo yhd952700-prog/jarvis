@@ -3776,6 +3776,17 @@ components:
       src/common/grammar_parse.py 单出口 EBNF 文法解析唯一权威,
       原样使用不修改; 同批 uv.lock/requirements/NOTICE/许可证
       清单/SBOM 再生对齐。
+  - name: semver
+    import_name: semver
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管87 直接入锁 (隔离 target 3.2.2
+      LICENSE.txt 原文已读); src/common/semver_compare.py 单出口
+      SemVer 解析/比较唯一权威, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: mando
     import_name: mando
     license: MIT
