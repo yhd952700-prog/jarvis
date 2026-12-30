@@ -1,10 +1,10 @@
 import json, subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-def test_catalog_602_en_fields():
+def test_catalog_en_fields():
     s=(ROOT/'frontend/src/workbench/skill-catalog.ts').read_text(encoding='utf-8')
     data=json.loads(s[s.find('= [')+2:s.rfind(']')+1])
-    assert len(data)==602
+    assert len(data)>=660  # 602 + poteto pstack 58 (2026-12-30)
     for d in data:
         assert d[0] and d[2] and d[3] and d[4], d
 def test_source_en_switch():

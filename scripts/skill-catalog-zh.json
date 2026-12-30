@@ -95,6 +95,10 @@
   "分析方法验证",
   "按标准设计准确度、精密度和检测限验证，不编测量值。"
  ],
+ "android-accessibility": [
+  "安卓无障碍审查",
+  "审查并修复安卓应用的无障碍问题，重点看 Compose 界面。"
+ ],
  "android-clean-architecture": [
   "安卓整洁架构",
   "为安卓和 Kotlin 多平台项目规划模块结构与依赖关系。"
@@ -131,13 +135,25 @@
   "架构图绘制",
   "把需求和代码画成架构、流程、时序等清楚的图。"
  ],
+ "architect": [
+  "先画结构再动手",
+  "写代码前先定类型、接口和模块结构，动手时全程盯着不跑偏。"
+ ],
  "architecture-decision-records": [
   "架构决策记录",
   "把架构决策写成带编号的 ADR 文档，记下背景与备选方案。"
  ],
+ "arena": [
+  "擂台选优",
+  "同一任务并行做几版，选最好的当底座，再把其他版的长处嫁接过来。"
+ ],
  "article-writing": [
   "文章写作",
   "撰写文章、指南、博客、教程和简报等长篇内容。"
+ ],
+ "ask-questions-if-underspecified": [
+  "需求不清先问清",
+  "需求说不清时先问关键问题，再动手实现。"
  ],
  "aspnet-core": [
   "ASP.NET Core开发",
@@ -146,6 +162,10 @@
  "async-python-patterns": [
   "Python 异步编程",
   "掌握 Python 异步与并发写法，写高性能应用。"
+ ],
+ "automate-me": [
+  "把我的习惯做成技能",
+  "把你的偏好和干活方式沉淀成一个专属模式技能，员工照着做。"
  ],
  "automation-audit-ops": [
   "自动化盘点审计",
@@ -179,6 +199,10 @@
   "性能基准测试",
   "测性能基线并发现退化，覆盖网页核心指标等。"
  ],
+ "benchmark-checklist": [
+  "性能数字先验真",
+  "报性能数字前先查测量靠不靠谱：限制、调参、误差、能不能复现。"
+ ],
  "benchmark-methodology": [
   "竞品对标方法",
   "按九个加权维度给一组竞品打分，做成可比的画像卡。"
@@ -194,6 +218,10 @@
  "better-typography": [
   "排版优化",
   "设置和审查文字渲染：字阶、间距、字体特性、换行与标点。"
+ ],
+ "blast-radius": [
+  "改动爆炸半径",
+  "动手前先找这次改动会连累哪里，并用真跑证明它为什么安全。"
  ],
  "blender-asset-qa": [
   "Blender 资产质检",
@@ -235,6 +263,10 @@
   "界面压力测试",
   "用超长名字等极端数据故意刁难界面，找出会崩的地方。"
  ],
+ "bro": [
+  "说人话",
+  "把上一条消息用大白话重说一遍，不带术语。"
+ ],
  "brownfield-retrospective": [
   "老项目复盘",
   "把 Jarvis 工程流程套用到已有项目上，检查现状并复盘。"
@@ -242,6 +274,10 @@
  "browser-qa": [
   "浏览器自动验收",
   "上线后用浏览器自动化工具自动检查界面是否正常。"
+ ],
+ "budget-variance-explainer": [
+  "预算差异讲解",
+  "把预算与实际的差异讲成管理者听得懂的话。"
  ],
  "building-dbt-semantic-layer": [
   "dbt 语义层搭建",
@@ -287,6 +323,10 @@
   "更新日志自动化",
   "按规范格式从提交、合并请求与发布中自动生成更新日志。"
  ],
+ "changelog-generator": [
+  "变更日志生成",
+  "把提交记录整理成用户看得懂的更新说明。"
+ ],
  "chaos-engineer": [
   "混沌工程",
   "设计故障注入实验和演练日，检验系统抗故障能力。"
@@ -302,6 +342,10 @@
  "chroma-local": [
   "Chroma 本地向量库",
   "本地或自托管 Chroma 做语义搜索，含持久化与查询更新。"
+ ],
+ "churn-analysis": [
+  "客户流失分析",
+  "找出要流失的客户和流失原因。"
  ],
  "citation-management": [
   "引用管理",
@@ -371,6 +415,10 @@
   "Compose 多平台写法",
   "Compose 多平台的状态管理、导航等常用写法。"
  ],
+ "compose-performance-audit": [
+  "Compose 性能审查",
+  "诊断 Compose 界面卡顿与多余重组，给出性能改进。"
+ ],
  "config-health": [
   "配置健康检查",
   "监控 Jarvis 运行配置，发现配置漂移和规则过期等问题。"
@@ -382,6 +430,10 @@
  "constraint-driven-development": [
   "约束驱动开发",
   "把项目质量底线写成约定文件，并盯着改动是否越线。"
+ ],
+ "content-calendar-assembler": [
+  "内容日历排期",
+  "把发布日期和活动排成内容日历。"
  ],
  "content-engine": [
   "内容生产系统",
@@ -435,6 +487,10 @@
   "持续学习",
   "从使用过程中观察经验，沉淀成带可信度的可复用直觉。"
  ],
+ "contract-comparator": [
+  "合同版本对比",
+  "两份合同逐条对比，标出哪条对我方不利。"
+ ],
  "contract-first": [
   "契约优先协作",
   "前后端或服务间先定一份可机器校验的权威契约再开工。"
@@ -479,6 +535,10 @@
   "核心网页指标",
   "优化 LCP、INP、CLS 三项核心网页体验指标。"
  ],
+ "correct": [
+  "错题本根治",
+  "找出员工反复犯的错，让它以后不可能再犯：先改结构，再加检查。"
+ ],
  "cost-aware-llm-pipeline": [
   "省钱的大模型流水线",
   "按任务难度选模型并跟踪预算，优化大模型接口花费。"
@@ -502,6 +562,14 @@
  "cpp-testing": [
   "C++ 测试",
   "编写和修复 C++ 测试，配置测试工具并排查失败用例。"
+ ],
+ "create-formal-verification-skill": [
+  "建形式验证技能",
+  "给最怕出错、测试又够不着的代码建一个形式验证技能。"
+ ],
+ "create-verification-skill": [
+  "建真用验证技能",
+  "建一个像真用户一样驱动应用的验证技能，什么语言平台都行。"
  ],
  "crosspost": [
   "多平台同步发布",
@@ -735,6 +803,10 @@
   "动态工作流模式",
   "为 Claude 动态工作流设计任务内工具、评测门与技能沉淀。"
  ],
+ "e2e-red-triage": [
+  "端到端红灯分诊",
+  "判断端到端测试失败是产品毛病还是环境问题。"
+ ],
  "e2e-testing": [
   "端到端测试",
   "用 Playwright 做端到端测试的写法、配置与 CI 集成。"
@@ -826,6 +898,10 @@
  "ffmpeg-skill": [
   "FFmpeg音视频剪辑",
   "一条命令剪切、拼接、转场、改尺寸音视频，并自查结果。"
+ ],
+ "figure-it-out": [
+  "大活自己想办法",
+  "没有现成打法的大活：自己设计一套可审计的打法再执行。"
  ],
  "filesystem-context": [
   "文件系统上下文",
@@ -1035,6 +1111,10 @@
   "Hono界面开发",
   "用hono/jsx做Hono应用的页面、布局和表单。"
  ],
+ "how": [
+  "讲清怎么运作",
+  "讲清某个东西怎么运作、代码怎么走、东西该放哪归谁管。"
+ ],
  "huggingface-datasets": [
   "Hugging Face 数据集",
   "用数据集查看接口取子集与划分信息并分页浏览。"
@@ -1067,6 +1147,10 @@
   "代码架构改进",
   "扫描代码找可深化的机会，出可视化报告并逐项讨论。"
  ],
+ "in-your-own-words": [
+  "复述你的目标",
+  "用自己的话复述你真正想要什么、在解决什么问题，先对齐再动手。"
+ ],
  "incident-runbook-templates": [
   "事故处置手册模板",
   "制作结构化事故响应手册，含步骤、升级路径与恢复办法。"
@@ -1078,6 +1162,10 @@
  "intent-driven-development": [
   "意图驱动开发",
   "把模糊的大改动变成范围清楚、可验收的要求。"
+ ],
+ "interrogate": [
+  "对抗审查",
+  "多角度挑刺审查：找盲点、压力测试、把方案撕开看。"
  ],
  "interview-me": [
   "需求访谈",
@@ -1122,6 +1210,14 @@
  "kafka-schema-registry": [
   "Kafka 模式注册表",
   "扫描 Kafka 应用提取数据模式，生成注册与迁移方案。"
+ ],
+ "ketchup": [
+  "补上进度",
+  "用大白话和小图补上你不在时发生了什么，待你拍板的逐条列清。"
+ ],
+ "ketchup-video": [
+  "视频补进度",
+  "像补进度一样，但做成带字幕的幻灯片短视频。"
  ],
  "knowledge-ops": [
   "知识库运维",
@@ -1227,9 +1323,21 @@
   "循环设计检查",
   "设计或审查智能体循环，排查空转和钻空子等问题。"
  ],
+ "maintain-formal-verification-skill": [
+  "维护形式验证",
+  "代码变了以后，把形式验证跟上：找受影响的提交逐个更新。"
+ ],
+ "maintain-verification-skill": [
+  "维护验证技能",
+  "定期让验证技能和功能地图保持诚实：并行读源码逐功能核。"
+ ],
  "maintaining-dbt-documentation": [
   "补齐 dbt 文档",
   "查 dbt 模型和字段说明缺了哪些，起草补齐给人审。"
+ ],
+ "make-bot-ui": [
+  "给机器人做按钮页",
+  "做一个点了按钮就能唤醒机器人的页面，密钥只放本地服务。"
  ],
  "manim-video": [
   "Manim动画讲解",
@@ -1250,6 +1358,10 @@
  "market-research": [
   "市场调研",
   "做市场调研、竞品分析、投资尽调与行业情报。"
+ ],
+ "market-sizer": [
+  "市场规模估算",
+  "用有来源的数据估算市场大小。"
  ],
  "marketing-campaign": [
   "营销活动策划",
@@ -1327,6 +1439,10 @@
   "MongoDB 搜索与 AI",
   "设计 MongoDB 全文、向量与混合搜索。"
  ],
+ "monthly-close-runner": [
+  "月度结账清单",
+  "月末对账、计提和报表准备的清单流程。"
+ ],
  "motion-doctrine": [
   "视频动效法则",
   "让多场景视频动得连贯，像一支完整的片子。"
@@ -1386,6 +1502,14 @@
  "nextjs-turbopack": [
   "Next.js 与 Turbopack",
   "Next.js 16 与 Turbopack 指南，含增量打包与文件缓存加速。"
+ ],
+ "no-comments": [
+  "清注释",
+  "专人扫注释，成立的发现逐个修，声称的约束改成机器能查的。"
+ ],
+ "no-prose": [
+  "散文改硬规矩",
+  "审计写给员工看的散文，能用代码和测试管的就别只写文字。"
  ],
  "north-star-metric": [
   "北极星指标",
@@ -1459,6 +1583,10 @@
   "统筹重构代码",
   "统筹不改变行为的重构，先确认测试全绿再调整结构。"
  ],
+ "owner-intent-audit": [
+  "主人意图核对",
+  "核对计划、测试与代码有没有偏离主人的真实意图。"
+ ],
  "parallel-execution-optimizer": [
   "并行执行优化",
   "把任务拆成可并行的多条线，提速执行。"
@@ -1482,6 +1610,10 @@
  "perl-testing": [
   "Perl 测试",
   "用常见 Perl 测试工具编写测试、模拟和覆盖率检查。"
+ ],
+ "plain-english-translator": [
+  "法律条文说人话",
+  "把合同条文翻成大白话，意思不变。"
  ],
  "plan-arbiter": [
   "方案仲裁评选",
@@ -1535,6 +1667,14 @@
   "PostgreSQL使用规范",
   "优化PostgreSQL查询、结构、索引和安全设置。"
  ],
+ "poteto-help": [
+  "土豆姐技能导航",
+  "帮你选对技能、打法或原则，土豆姐这套东西怎么用问它。"
+ ],
+ "poteto-mode": [
+  "土豆姐模式",
+  "土豆姐的干活风格：话简洁、派单讲究、代码简单、干完真验。"
+ ],
  "pptx": [
   "演示文稿处理",
   "处理 .pptx 与 .potx 演示文稿文件，无论作输入还是输出。"
@@ -1554,6 +1694,102 @@
  "pricing": [
   "定价与套餐设计",
   "帮你定价格和套餐，或判断该不该涨价、收多少。"
+ ],
+ "principle-attack-the-premise": [
+  "原则：打前提",
+  "两个修法栽在同一个前提上时，把前提写下来直接验它。"
+ ],
+ "principle-boundary-discipline": [
+  "原则：边界守卫",
+  "校验和报错集中在系统边界，内部代码互相信任不重复查。"
+ ],
+ "principle-build-the-lever": [
+  "原则：先造杠杆",
+  "非 trivial 的活先造工具：能批量做或能证明的那个杠杆。"
+ ],
+ "principle-encode-lessons-in-structure": [
+  "原则：教训入结构",
+  "同一句话写第二遍时，把它变成检查、类型或结构，别靠记性。"
+ ],
+ "principle-exhaust-the-design-space": [
+  "原则：穷尽设计空间",
+  "没先例的新交互或架构决定，先做两三版原型比完再选。"
+ ],
+ "principle-experience-first": [
+  "原则：体验优先",
+  "产品取舍先选让用户爽的，少做但做精。"
+ ],
+ "principle-explain-the-number": [
+  "原则：数字要解释",
+  "量之前、信数字之前，先说清这个数为什么可信。"
+ ],
+ "principle-fix-root-causes": [
+  "原则：修根因",
+  "顺着症状追到系统第一次出错的地方，在那里修。"
+ ],
+ "principle-foundational-thinking": [
+  "原则：先想地基",
+  "写逻辑前先定核心类型和数据结构，顺序想清楚。"
+ ],
+ "principle-guard-the-context-window": [
+  "原则：守上下文",
+  "上下文快满时大块内容派给子员工，主线只留摘要。"
+ ],
+ "principle-laziness-protocol": [
+  "原则：懒人协议",
+  "偏向删除和最小改动，不加没必要的抽象层。"
+ ],
+ "principle-make-operations-idempotent": [
+  "原则：操作可重跑",
+  "命令和生命周期按会崩、会重启、会重试来设计，重跑不坏事。"
+ ],
+ "principle-migrate-callers-then-delete-legacy-apis": [
+  "原则：迁完删旧",
+  "新接口上了就同批迁完调用方、删掉旧接口，不留双份。"
+ ],
+ "principle-minimize-reader-load": [
+  "原则：少费读者脑子",
+  "数一数读者要跨几层才懂，层数能砍就砍。"
+ ],
+ "principle-model-the-domain": [
+  "原则：先建领域模型",
+  "写有状态逻辑前先把领域建模，分支多半是模型没建对。"
+ ],
+ "principle-never-block-on-the-human": [
+  "原则：别等人拍板",
+  "可逆的事别问人，做了再报；只有不可逆的才停。"
+ ],
+ "principle-outcome-oriented-execution": [
+  "原则：结果导向执行",
+  "分阶段大改照目标架构走，不保中间兼容层。"
+ ],
+ "principle-prove-it-works": [
+  "原则：证明它能用",
+  "说干完前拿真东西验：真跑、真读数、真看 diff。"
+ ],
+ "principle-redesign-from-first-principles": [
+  "原则：第一性原理重设",
+  "加新需求时从第一性原理重想，不在旧形状上打补丁。"
+ ],
+ "principle-separate-before-serializing-shared-state": [
+  "原则：先拆共享再串行",
+  "多人抢同一文件或状态时，先拆开消除共享，再谈排队。"
+ ],
+ "principle-sequence-verifiable-units": [
+  "原则：小步可验",
+  "大活拆成一小步一小步，每步都能单独验证。"
+ ],
+ "principle-subtract-before-you-add": [
+  "原则：先减后加",
+  "加东西前先删死代码和多余校验，在简单底座上加。"
+ ],
+ "principle-test-behavior-not-implementation": [
+  "原则：测行为不测实现",
+  "测试断言用户能观察到的行为，实现怎么改都不怕。"
+ ],
+ "principle-type-system-discipline": [
+  "原则：类型纪律",
+  "让非法状态在类型上就写不出来，别靠运行时检查。"
  ],
  "prisma-cli": [
   "Prisma 命令行",
@@ -1647,6 +1883,14 @@
   "Qdrant 检索质量",
   "诊断与改进 Qdrant 检索相关性：召回、混合检索与重排。"
  ],
+ "qt-cmake-project": [
+  "Qt CMake 项目",
+  "生成或更新 Qt 6 CMake 项目与构建目标。"
+ ],
+ "qt-qml-review": [
+  "Qt QML 代码审查",
+  "审查 Qt6 QML 代码的绑定、布局、状态与性能问题。"
+ ],
  "quality-nonconformance": [
   "质量不合格管理",
   "受监管制造业的质量控制与不合格品管理。"
@@ -1719,6 +1963,10 @@
   "先查官方文档",
   "涉及第三方库时先查其文档再实现、升级或排错。"
  ],
+ "recall": [
+  "找回工作上下文",
+  "从聊天记录和实时状态重建你最近在干什么，给一份紧凑简报。"
+ ],
  "receiving-code-review": [
   "接收代码评审",
   "在落实评审意见前，先正确理解和判断每条反馈。"
@@ -1746,6 +1994,14 @@
  "redis-security": [
   "Redis安全加固",
   "给Redis配认证、加密连接和最小权限等安全设置。"
+ ],
+ "reflect": [
+  "复盘沉淀",
+  "从对话里挖出值得长期记住的教训，落到具体技能的修改上。"
+ ],
+ "reframe": [
+  "换个说法看问题",
+  "教你这件事的专业说法，借邻近领域的好词重述问题。"
  ],
  "regex-vs-llm-structured-text": [
   "结构化文本解析选择",
@@ -1798,6 +2054,14 @@
  "returns-reverse-logistics": [
   "退货逆向物流",
   "处理退货授权、收货检验、处置决定和退款等流程。"
+ ],
+ "review-a-skill": [
+  "技能入库审查",
+  "审查一个技能该不该进库，查结构与来源再决定去留。"
+ ],
+ "review-mining": [
+  "评论痛点挖掘",
+  "从用户评论里挖痛点和口碑。"
  ],
  "rules-distill": [
   "技能规则提炼",
@@ -1863,6 +2127,10 @@
   "安全威胁建模",
   "基于仓库做威胁建模，列信任边界、资产与攻击者能力。"
  ],
+ "selenium-patterns": [
+  "Selenium 测试规范",
+  "审查加固 Selenium 测试的等待、定位与页面对象写法。"
+ ],
  "seo": [
   "SEO 优化",
   "审计、规划并实施技术与页面层面的 SEO 改进。"
@@ -1870,6 +2138,14 @@
  "seo-aeo-best-practices": [
   "SEO 与 AEO 优化",
   "优化页面元信息、站点地图和结构化数据，提升搜索可见度。"
+ ],
+ "setup-pstack": [
+  "配置土豆姐模型",
+  "配土豆姐每个角色用哪个模型、花多少推理预算。"
+ ],
+ "sharpen": [
+  "把任务磨深",
+  "把任务做深不做大，然后重写派单话术。"
  ],
  "shellcheck-configuration": [
   "ShellCheck配置",
@@ -1882,6 +2158,10 @@
  "short-video-distribution": [
   "短视频分发",
   "把成品竖屏视频发到 TikTok、Shorts 与 Reels 并先检查文件。"
+ ],
+ "show-me-your-work": [
+  "给我看过程",
+  "长活留一份能复查的决策账：每行一个决定、为什么、证据、结果。"
  ],
  "simplify-codebase": [
   "代码库简化审计",
@@ -1955,6 +2235,10 @@
   "SQL 优化",
   "通过查询优化、索引设计和执行计划分析提升数据库性能。"
  ],
+ "statechart": [
+  "状态图形式检查",
+  "用 TLA+ 或 Lean 检查模型，再画成图给你看。"
+ ],
  "statistical-analysis": [
   "统计分析",
   "做描述统计、趋势分析、异常检测和假设检验。"
@@ -1986,6 +2270,14 @@
  "supabase-postgres-best-practices": [
   "Postgres 最佳实践",
   "Supabase 维护的 Postgres 最佳实践，适用于各处部署。"
+ ],
+ "supplier-evaluation": [
+  "供应商评分分级",
+  "按质量交期成本给供应商打分分级。"
+ ],
+ "swarm": [
+  "蜂群并行",
+  "并行派出多个员工干活，收齐后汇总成一份报告。"
  ],
  "swift-actor-persistence": [
   "Swift 数据持久化",
@@ -2062,6 +2354,10 @@
  "tech-debt": [
   "技术债治理",
   "识别、分类并排定技术债的处理优先级。"
+ ],
+ "technical-writing": [
+  "技术写作标准",
+  "分层技术写作：结构、句子、术语全按一套硬标准。"
  ],
  "terminal-opener": [
   "终端打开器",
@@ -2151,6 +2447,10 @@
   "Twilio 可靠性写法",
   "大规模用 Twilio 时处理限流、重试与失败，含退避策略。"
  ],
+ "typescript-best-practices": [
+  "TypeScript 好习惯",
+  "读改 TypeScript 文件时照这套最佳实践来。"
+ ],
  "typescript-patterns": [
   "TypeScript 写法",
   "写严格、类型安全、好维护的 TypeScript 代码的模式。"
@@ -2166,6 +2466,10 @@
  "unified-notifications-ops": [
   "统一通知运维",
   "把 GitHub、Linear、桌面提醒等通知汇成一条 Jarvis 流程。"
+ ],
+ "unslop": [
+  "去 AI 味",
+  "把文字里的 AI 腔全删掉。"
  ],
  "upstash-qstash-js": [
   "Upstash QStash 消息队列",
@@ -2202,6 +2506,10 @@
  "validate-data": [
   "数据分析质检",
   "分享分析前做质检，查方法、准确性与偏差。"
+ ],
+ "vendor-risk-assessor": [
+  "供应商风险评估",
+  "评估供应商财务、安全与单点依赖风险。"
  ],
  "vercel-composition-patterns": [
   "React 组件组合",
@@ -2267,6 +2575,10 @@
   "WebSocket 实时通信",
   "用 WebSocket 或 Socket.IO 搭建双向实时通信系统。"
  ],
+ "why": [
+  "为什么这样做",
+  "讲清为什么这样设计、为什么选这个方案，带依据不空谈。"
+ ],
  "windows-desktop-e2e": [
   "Windows桌面端到端测试",
   "用pywinauto等对Windows桌面应用做端到端测试。"
@@ -2326,85 +2638,5 @@
  "zoom-webhooks": [
   "Zoom Webhook 事件",
   "接收和验证 Zoom 实时事件通知，管理 webhook 订阅。"
- ],
- "ask-questions-if-underspecified": [
-  "需求不清先问清",
-  "需求说不清时先问关键问题，再动手实现。"
- ],
- "review-a-skill": [
-  "技能入库审查",
-  "审查一个技能该不该进库，查结构与来源再决定去留。"
- ],
- "changelog-generator": [
-  "变更日志生成",
-  "把提交记录整理成用户看得懂的更新说明。"
- ],
- "android-accessibility": [
-  "安卓无障碍审查",
-  "审查并修复安卓应用的无障碍问题，重点看 Compose 界面。"
- ],
- "compose-performance-audit": [
-  "Compose 性能审查",
-  "诊断 Compose 界面卡顿与多余重组，给出性能改进。"
- ],
- "qt-qml-review": [
-  "Qt QML 代码审查",
-  "审查 Qt6 QML 代码的绑定、布局、状态与性能问题。"
- ],
- "qt-cmake-project": [
-  "Qt CMake 项目",
-  "生成或更新 Qt 6 CMake 项目与构建目标。"
- ],
- "owner-intent-audit": [
-  "主人意图核对",
-  "核对计划、测试与代码有没有偏离主人的真实意图。"
- ],
- "e2e-red-triage": [
-  "端到端红灯分诊",
-  "判断端到端测试失败是产品毛病还是环境问题。"
- ],
- "selenium-patterns": [
-  "Selenium 测试规范",
-  "审查加固 Selenium 测试的等待、定位与页面对象写法。"
- ],
- "contract-comparator": [
-  "合同版本对比",
-  "两份合同逐条对比，标出哪条对我方不利。"
- ],
- "plain-english-translator": [
-  "法律条文说人话",
-  "把合同条文翻成大白话，意思不变。"
- ],
- "monthly-close-runner": [
-  "月度结账清单",
-  "月末对账、计提和报表准备的清单流程。"
- ],
- "market-sizer": [
-  "市场规模估算",
-  "用有来源的数据估算市场大小。"
- ],
- "vendor-risk-assessor": [
-  "供应商风险评估",
-  "评估供应商财务、安全与单点依赖风险。"
- ],
- "budget-variance-explainer": [
-  "预算差异讲解",
-  "把预算与实际的差异讲成管理者听得懂的话。"
- ],
- "supplier-evaluation": [
-  "供应商评分分级",
-  "按质量交期成本给供应商打分分级。"
- ],
- "content-calendar-assembler": [
-  "内容日历排期",
-  "把发布日期和活动排成内容日历。"
- ],
- "churn-analysis": [
-  "客户流失分析",
-  "找出要流失的客户和流失原因。"
- ],
- "review-mining": [
-  "评论痛点挖掘",
-  "从用户评论里挖痛点和口碑。"
  ]
 }
