@@ -772,6 +772,10 @@ jsonlines (BSD-3-Clause, Copyright (c) 2016 wouter bolsterlee):
 JSON Lines codec for `src/common/jsonl_codec.py`,
 used unmodified as a library;
 declared in pyproject.toml.
+vulture (MIT, Copyright (c) 2012-2020 Jendrik Seipp):
+dead-code scan for `src/common/dead_code_scan.py`,
+used unmodified as a library;
+declared in pyproject.toml.
 
 orgparse (BSD-2-Clause, Copyright (c) 2012, Takafumi Arakaki): Org-mode
 parsing for `src/documents/org_job.py`, used unmodified as a library;

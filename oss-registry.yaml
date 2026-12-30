@@ -3626,6 +3626,17 @@ components:
       LICENSE.rst 原文已读); src/common/jsonl_codec.py
       单出口 JSON Lines 编解码唯一权威, 原样使用不修改; 同批
       uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: vulture
+    import_name: vulture
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管80 直接入锁 (隔离 target 2.16
+      LICENSE.txt 原文已读); src/common/dead_code_scan.py
+      单出口死代码扫描唯一权威, 原样使用不修改; 同批
+      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: inflect
     import_name: inflect
     license: MIT

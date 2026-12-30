@@ -655,6 +655,13 @@ dependencies = [
     # blank-line/NaN pitfalls blocked at exit; same-batch
     # lock/requirements regen, daily entry owed half-finished).
     "jsonlines>=4.0",
+    # vulture: dead-code scan sole authority
+    # (2026-12-30 patrol takeover80, 2.16 MIT LICENSE.txt read,
+    # NOTICE registered; single exit src/common/dead_code_scan.py
+    # fail-closed, silent syntax-error/None pitfalls blocked at
+    # exit; same-batch lock/requirements regen, daily entry owed
+    # half-finished).
+    "vulture>=2.14",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

@@ -1,5 +1,5 @@
 {
-  "count": 357,
+  "count": 358,
   "items": [
     {
       "license": "Apache-2.0",
@@ -2415,6 +2415,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.9.13"
+    },
+    {
+      "license": "MIT",
+      "name": "vulture",
+      "registered": true,
+      "risk": "low",
+      "version": "2.16"
     },
     {
       "license": "MIT License",
