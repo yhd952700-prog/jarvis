@@ -58,6 +58,11 @@ def test_scan_reports_real_host_call_sites():
     # route must exist in gateway source or the nod switch clicks 404.
     for page in MOUNTS:
         assert by[page]["backend_route"] is True, page
+    # batch14: route defined is not route served -- each router must
+    # also be include_router-registered in gateway main.py, or the
+    # nod switch still clicks 404 on a defined-but-unmounted router.
+    for page in MOUNTS:
+        assert by[page]["backend_registered"] is True, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -91,6 +96,8 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch11" in html
     assert "batch12" in html
     assert "batch13" in html
+    assert "batch14" in html
+    assert "后端已注册" in html
     assert "后端路由齐" in html
     assert "源码链齐" in html
     assert "build:secondary" in html
@@ -102,4 +109,5 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch11" in doc
     assert "batch12" in doc
     assert "batch13" in doc
+    assert "batch14" in doc
     assert "five_pages_host_switch.py" in doc

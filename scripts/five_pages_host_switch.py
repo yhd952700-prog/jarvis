@@ -22,6 +22,10 @@ backend route is missing, so each page also checks its gateway
 route exists in source (memory composes prefix + /entries).
 Route in source is not a switched backend; Hughes still cannot
 click real data until cutover, labelled owed.
+Batch14: a defined router that gateway main.py never
+include_router-registers still serves 404, so each page also
+checks its import + include_router registration in main.py.
+Registered in source is still not a switched backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -34,17 +38,27 @@ from pathlib import Path
 
 PAGES = (
     ("apps", "连接应用", "mountAppsIsland", "apps-island.tsx",
-     "src/gateway/connect_apps.py", ('"/v1/connect-apps"',)),
+     "src/gateway/connect_apps.py", ('"/v1/connect-apps"',),
+     ("from .connect_apps import router as connect_apps_router",
+      "app.include_router(connect_apps_router")),
     ("skills", "技能", "mountSkillRunIsland", "skill-run-island.tsx",
-     "src/gateway/skills.py", ('"/v1/skills"',)),
+     "src/gateway/skills.py", ('"/v1/skills"',),
+     ("from .skills import router as skills_router",
+      "app.include_router(skills_router")),
     ("tools", "工具", "mountToolsRunIsland", "tools-run-island.tsx",
-     "src/gateway/text_tools_api.py", ('"/v1/text-tools"',)),
+     "src/gateway/text_tools_api.py", ('"/v1/text-tools"',),
+     ("from .text_tools_api import router as text_tools_router",
+      "app.include_router(text_tools_router")),
     ("channels", "聊天渠道", "mountChannelsIsland",
      "channels-island.tsx", "src/gateway/channels.py",
-     ('"/v1/channels"',)),
+     ('"/v1/channels"',),
+     ("from .channels import build_router as _build_channels_router",
+      "app.include_router(_build_channels_router(")),
     ("memory", "记忆·知识", "mountMemoryIsland", "memory-island.tsx",
      "src/gateway/account_memory.py",
-     ('prefix="/v1/memory"', '@router.get("/entries")')),
+     ('prefix="/v1/memory"', '@router.get("/entries")'),
+     ("from .account_memory import router as memory_router",
+      "app.include_router(memory_router)")),
 )
 
 
@@ -59,8 +73,10 @@ def scan(root):
     wb = root / "frontend/src/workbench"
     loader = (wb / "secondary-loader.ts").read_text(encoding="utf-8")
     chunk = (wb / "secondary-chunk.tsx").read_text(encoding="utf-8")
+    gateway_main = (root / "src/gateway/main.py").read_text(
+        encoding="utf-8")
     rows = []
-    for page, title, mount, island, route_file, needles in PAGES:
+    for page, title, mount, island, route_file, needles, reg in PAGES:
         island_src = (wb / island).read_text(encoding="utf-8")
         defined = (f"export function {mount}" in island_src
                    or f"export const {mount}" in island_src)
@@ -84,6 +100,7 @@ def scan(root):
             "backend_route": all(
                 n in (root / route_file).read_text(encoding="utf-8")
                 for n in needles),
+            "backend_registered": all(n in gateway_main for n in reg),
         })
     return rows
 
@@ -109,12 +126,14 @@ def main(argv=None):
                       else "不在宿主 bundle")
             chain = "源码链齐" if r["source_chain_ready"] else "源码链缺"
             route = "后端路由齐" if r["backend_route"] else "后端路由缺"
+            reg = "后端已注册" if r["backend_registered"] else "后端未注册"
             print(f"{r['title']} {r['mount']} exported="
-                  f"{r['exported']} {chain} {route} {bundle} {state}")
+                  f"{r['exported']} {chain} {route} {reg} {bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
                    if not r["source_chain_ready"]
                    or not r["backend_route"]
+                   or not r["backend_registered"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]

@@ -28,3 +28,4 @@
 
 宿主切换对照深化（batch12）：scripts/five_pages_host_switch.py 加查源码链——五岛岛定义→secondary-chunk 转出→secondary-loader proxy→entry 导出全齐，bundle 只是过期不是缺源码；重建命令 npm --prefix frontend run build:secondary + build:islands。--require-all 同时要求源码链齐、在 bundle 内且宿主已调，不假绿；定版不动、真后端未切换 Hughes 点不到实机如实欠。
 宿主切换对照深化（batch13）：scripts/five_pages_host_switch.py 加查后端路由——五岛 /v1/connect-apps、/v1/skills、/v1/text-tools、/v1/channels、/v1/memory/entries（prefix+entries 组合）源码全齐，点头切换不点 404；--require-all 同时要求后端路由齐。路由在源码不等于真后端已切换，Hughes 点不到实机如实欠，定版不动。
+宿主切换对照深化（batch14）：scripts/five_pages_host_switch.py 加查后端注册——五岛路由在 src/gateway/main.py 全部 import + include_router 注册（connect_apps/skills/text_tools/channels build_router/account_memory），不是定义了没挂载；--require-all 同时要求后端已注册。注册在源码不等于真后端已切换，Hughes 点不到实机如实欠，定版不动。
