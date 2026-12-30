@@ -45,9 +45,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
-
 from ..common.atomic_write import atomic_write_json, exclusive_file_lock
 from ..common.remote_value import (
     external_bind,
@@ -59,7 +56,6 @@ from ..common.remote_value import (
     tailscale_ipv4_or_none,
 )
 from ..common.upgrade_value import read_marker_json_file
-from .policy import require_admin_principal
 
 #: 环境变量：``off``（默认）或 ``tailscale``。环境变量优先于持久化设置。
 REMOTE_MODE_ENV = "JARVIS_REMOTE_MODE"
@@ -92,7 +88,73 @@ RISK_NOTICE = (
     "注意：电脑关机、断电或断网时，手机照样连不上。"
 )
 
-router = APIRouter(prefix="/v1/remote-access", tags=["remote-access"])
+# health-next11(2026-12-29真测): 本模块在绑端口前被入口导入
+# (resolve_remote_mode/effective_bind_host), 此前顶层连带
+# fastapi/pydantic 与 .policy(kernels执法链), 隔离导入0.93s。
+# 设置页 router 只在路由注册(lazy后台)/设置调用时才需要,
+# 改 PEP 562 懒构建; router/RemoteModeRequest/端点名对外不变。
+_LAZY_ROUTER_NAMES = (
+    "router", "RemoteModeRequest",
+    "remote_access_status_endpoint", "remote_access_set_mode",
+)
+
+
+def _build_router():
+    """首次取 router 时才导入 Web 栈并注册设置页端点(仅管理员)。"""
+    cached = globals().get("router")
+    if cached is not None:
+        return cached
+    from fastapi import APIRouter, Depends, HTTPException
+    from pydantic import BaseModel
+
+    from .policy import require_admin_principal
+
+    router = APIRouter(prefix="/v1/remote-access", tags=["remote-access"])
+
+    @router.get("/status", response_model=Dict)
+    def remote_access_status_endpoint(
+            _: str = Depends(require_admin_principal)) -> Dict:
+        return remote_access_status()
+
+    class RemoteModeRequest(BaseModel):
+        mode: str
+
+    @router.post("/mode", response_model=Dict)
+    def remote_access_set_mode(
+        body: RemoteModeRequest, _: str = Depends(require_admin_principal)
+    ) -> Dict:
+        mode = remote_mode_or_none(body.mode)
+        if mode is None:
+            raise HTTPException(
+                status_code=400, detail="远程模式只能是 off 或 tailscale。")
+        try:
+            persist_remote_mode(mode)
+        except OSError as exc:
+            raise HTTPException(
+                status_code=500, detail="保存远程模式失败。") from exc
+        status = remote_access_status()
+        status["saved"] = True
+        return status
+
+    globals().update(
+        router=router,
+        RemoteModeRequest=RemoteModeRequest,
+        remote_access_status_endpoint=remote_access_status_endpoint,
+        remote_access_set_mode=remote_access_set_mode,
+    )
+    return router
+
+
+def __getattr__(name):
+    if name in _LAZY_ROUTER_NAMES:
+        _build_router()
+        return globals()[name]
+    raise AttributeError(
+        f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_LAZY_ROUTER_NAMES))
 
 
 # ==================== Tailscale 地址探测 ====================
@@ -335,29 +397,3 @@ def remote_access_status() -> Dict[str, Any]:
     }
 
 
-# ==================== HTTP 接口（设置页用；仅管理员） ====================
-
-
-@router.get("/status", response_model=Dict)
-def remote_access_status_endpoint(_: str = Depends(require_admin_principal)) -> Dict:
-    return remote_access_status()
-
-
-class RemoteModeRequest(BaseModel):
-    mode: str
-
-
-@router.post("/mode", response_model=Dict)
-def remote_access_set_mode(
-    body: RemoteModeRequest, _: str = Depends(require_admin_principal)
-) -> Dict:
-    mode = remote_mode_or_none(body.mode)
-    if mode is None:
-        raise HTTPException(status_code=400, detail="远程模式只能是 off 或 tailscale。")
-    try:
-        persist_remote_mode(mode)
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail="保存远程模式失败。") from exc
-    status = remote_access_status()
-    status["saved"] = True
-    return status
