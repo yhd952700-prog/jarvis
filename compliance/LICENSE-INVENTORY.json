@@ -1,5 +1,5 @@
 {
-  "count": 322,
+  "count": 336,
   "items": [
     {
       "license": "Apache-2.0",
@@ -205,6 +205,13 @@
       "version": "3.4"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "brotli",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.2.1"
+    },
+    {
       "license": "MIT",
       "name": "cachetools",
       "registered": true,
@@ -287,6 +294,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.5.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "cramjam",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.15.1"
     },
     {
       "license": "UNREGISTERED",
@@ -471,6 +485,13 @@
       "version": "0.4"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "fonttools",
+      "registered": false,
+      "risk": "unknown",
+      "version": "4.69.1"
+    },
+    {
       "license": "Apache-2.0",
       "name": "frozenlist",
       "registered": true,
@@ -483,6 +504,13 @@
       "registered": false,
       "risk": "unknown",
       "version": "6.3.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "geographiclib",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.2"
     },
     {
       "license": "UNREGISTERED",
@@ -567,6 +595,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.4.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "hijridate",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.7.0"
     },
     {
       "license": "UNREGISTERED",
@@ -835,6 +870,13 @@
       "version": "25.7.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "langcodes",
+      "registered": false,
+      "risk": "unknown",
+      "version": "3.5.2"
+    },
+    {
       "license": "MIT",
       "name": "limits",
       "registered": true,
@@ -847,6 +889,13 @@
       "registered": true,
       "risk": "low",
       "version": "6.1.3"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "lz4",
+      "registered": false,
+      "risk": "unknown",
+      "version": "4.4.5"
     },
     {
       "license": "BSD-3-Clause",
@@ -1529,6 +1578,13 @@
     },
     {
       "license": "UNREGISTERED",
+      "name": "python-snappy",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.7.3"
+    },
+    {
+      "license": "UNREGISTERED",
       "name": "python-ulid",
       "registered": false,
       "risk": "unknown",
@@ -1794,6 +1850,13 @@
       "version": "1.3.1"
     },
     {
+      "license": "BSD-3-Clause",
+      "name": "snowballstemmer",
+      "registered": true,
+      "risk": "low",
+      "version": "3.2.1"
+    },
+    {
       "license": "Apache Software License",
       "name": "sortedcontainers",
       "registered": true,
@@ -1813,6 +1876,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.1.10"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "sqlparse",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.6.1"
     },
     {
       "license": "BSD-3-Clause",
@@ -1876,6 +1946,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.14.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tinycss2",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.5.1"
     },
     {
       "license": "UNREGISTERED",
@@ -2165,6 +2242,13 @@
       "version": "2.8.1"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "utm",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.9.0"
+    },
+    {
       "license": "MIT",
       "name": "uuid6",
       "registered": true,
@@ -2205,6 +2289,20 @@
       "registered": false,
       "risk": "unknown",
       "version": "0.9.6"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "webcolors",
+      "registered": true,
+      "risk": "low",
+      "version": "26.12.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "webencodings",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.6.1"
     },
     {
       "license": "BSD-3-Clause",
@@ -2264,7 +2362,9 @@
     "babel",
     "base58",
     "boltons",
+    "brotli",
     "cbor2",
+    "cramjam",
     "cron-descriptor",
     "deepdiff",
     "emoji",
@@ -2272,14 +2372,19 @@
     "flashtext",
     "flexcache",
     "flexparser",
+    "fonttools",
     "ftfy",
+    "geographiclib",
     "glom",
+    "hijridate",
     "holidays",
     "humanize",
     "inflect",
     "intervaltree",
     "jaconv",
     "jellyfish",
+    "langcodes",
+    "lz4",
     "natsort",
     "orderly-set",
     "parse",
@@ -2288,16 +2393,21 @@
     "py3langid",
     "pypinyin",
     "python-slugify",
+    "python-snappy",
     "python-ulid",
     "pytimeparse2",
     "requests-file",
     "send2trash",
     "sqids",
+    "sqlparse",
     "striprtf",
     "text-unidecode",
+    "tinycss2",
     "tldextract",
     "typeguard",
     "uniseg",
-    "wcwidth"
+    "utm",
+    "wcwidth",
+    "webencodings"
   ]
 }

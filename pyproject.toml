@@ -565,6 +565,13 @@ dependencies = [
     # 样式表解析仍 tinycss2 不双权威；同批 uv.lock/requirements 再生不漏锁，
     # 日常入口欠账标半成品）。
     "webcolors>=26.12",
+    # snowballstemmer：多语言词干提取唯一权威（2026-12-29 线6巡逻
+    # 接管54 真装真跑 3.2.1，BSD-3-Clause LICENSE 原文已读、NOTICE
+    # 在册；此前零直接依赖、src 零 snowballstemmer，单出口
+    # src/common/word_stem.py fail-closed，直接用上游成熟代码不自研
+    # 词干规则；语言识别仍 py3langid、分词归调用方不双权威；同批
+    # uv.lock/requirements 再生不漏锁，日常入口欠账标半成品）。
+    "snowballstemmer>=3.2",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

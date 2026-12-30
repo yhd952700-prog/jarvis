@@ -713,3 +713,9 @@ webcolors (BSD-3-Clause, Copyright (c) James Bennett, and
 contributors): CSS/HTML color name/hex/RGB conversion for
 `src/common/css_color.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+snowballstemmer (BSD-3-Clause, Copyright (c) 2001, Dr Martin Porter;
+Copyright (c) 2004,2005, Richard Boulton; Copyright (c) 2013,
+Yoshiki Shibukawa; Copyright (c) 2006-2025, Olly Betts): Snowball
+word stemming for `src/common/word_stem.py`, used unmodified as a
+library; declared in pyproject.toml.

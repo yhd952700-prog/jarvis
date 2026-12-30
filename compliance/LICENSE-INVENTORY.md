@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 322 项，未登记 39 项（标 UNREGISTERED，不编造许可证）。
+> 共 336 项，未登记 51 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -36,6 +36,7 @@
 | botocore-stubs | 1.43.126 | MIT | low |
 | bottle | 0.13.5 | MIT License | low |
 | bracex | 3.4 | MIT | low |
+| brotli | 1.2.1 | UNREGISTERED | unknown |
 | cachetools | 8.0.5 | MIT | low |
 | caio | 0.12.10 | Apache-2.0 | low |
 | cbor2 | 6.3.0 | UNREGISTERED | unknown |
@@ -48,6 +49,7 @@
 | colorama | 0.4.6 | BSD License | low |
 | comtypes | 1.5.0 | MIT | low |
 | courlan | 1.5.0 | Apache-2.0 | low |
+| cramjam | 2.15.1 | UNREGISTERED | unknown |
 | cron-descriptor | 2.3.27 | UNREGISTERED | unknown |
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
@@ -74,8 +76,10 @@
 | flashtext | 2.7 | UNREGISTERED | unknown |
 | flexcache | 0.3 | UNREGISTERED | unknown |
 | flexparser | 0.4 | UNREGISTERED | unknown |
+| fonttools | 4.69.1 | UNREGISTERED | unknown |
 | frozenlist | 1.8.0 | Apache-2.0 | low |
 | ftfy | 6.3.1 | UNREGISTERED | unknown |
+| geographiclib | 2.2 | UNREGISTERED | unknown |
 | glom | 25.12.0 | UNREGISTERED | unknown |
 | google-api-core | 2.46.2 | Apache Software License | low |
 | google-auth | 2.62.1 | Apache Software License | low |
@@ -88,6 +92,7 @@
 | grpcio | 1.85.1 | Apache-2.0 | low |
 | h11 | 0.16.0 | MIT License | low |
 | h2 | 4.4.1 | MIT | low |
+| hijridate | 2.7.0 | UNREGISTERED | unknown |
 | holidays | 0.111 | UNREGISTERED | unknown |
 | hpack | 4.2.0 | MIT | low |
 | htmldate | 1.11.0 | Apache-2.0 | low |
@@ -126,8 +131,10 @@
 | jsonschema-path | 0.5.0 | Apache Software License | low |
 | jsonschema-specifications | 2025.9.1 | MIT | low |
 | keyring | 25.7.0 | MIT | low |
+| langcodes | 3.5.2 | UNREGISTERED | unknown |
 | limits | 5.8.0 | MIT | low |
 | lxml | 6.1.3 | BSD-3-Clause | low |
+| lz4 | 4.4.5 | UNREGISTERED | unknown |
 | markdown | 3.11.4 | BSD-3-Clause | low |
 | markdown-it-py | 4.3.0 | MIT License | low |
 | markupsafe | 3.0.4 | BSD-3-Clause | low |
@@ -225,6 +232,7 @@
 | python-multipart | 0.0.37 | Apache-2.0 | low |
 | python-pptx | 1.0.2 | MIT | low |
 | python-slugify | 10.0.1 | UNREGISTERED | unknown |
+| python-snappy | 0.7.3 | UNREGISTERED | unknown |
 | python-ulid | 4.2.0 | UNREGISTERED | unknown |
 | pythonnet | 3.2.1 | MIT | low |
 | pytimeparse2 | 1.7.1 | UNREGISTERED | unknown |
@@ -263,9 +271,11 @@
 | simpleeval | 1.0.8 | MIT | low |
 | six | 1.17.0 | MIT License | low |
 | sniffio | 1.3.1 | Apache Software License | low |
+| snowballstemmer | 3.2.1 | BSD-3-Clause | low |
 | sortedcontainers | 2.4.0 | Apache Software License | low |
 | sqids | 0.5.2 | UNREGISTERED | unknown |
 | sqlalchemy | 2.1.10 | MIT | low |
+| sqlparse | 0.6.1 | UNREGISTERED | unknown |
 | sse-starlette | 3.7.0 | BSD-3-Clause | low |
 | starlette | 1.10.0 | BSD-3-Clause | low |
 | striprtf | 0.0.35 | UNREGISTERED | unknown |
@@ -275,6 +285,7 @@
 | tenacity | 9.1.4 | Apache-2.0 | low |
 | text-unidecode | 1.3 | UNREGISTERED | unknown |
 | tiktoken | 0.14.0 | MIT | low |
+| tinycss2 | 1.5.1 | UNREGISTERED | unknown |
 | tldextract | 5.4.0 | UNREGISTERED | unknown |
 | tomlkit | 0.15.3 | MIT | low |
 | tqdm | 4.70.2 | MPL-2.0 AND MIT | low |
@@ -316,12 +327,15 @@
 | uncalled-for | 0.6.1 | MIT License | low |
 | uniseg | 0.10.1 | UNREGISTERED | unknown |
 | urllib3 | 2.8.1 | MIT | low |
+| utm | 0.9.0 | UNREGISTERED | unknown |
 | uuid6 | 2025.0.1 | MIT | low |
 | uvicorn | 0.54.0 | BSD-3-Clause | low |
 | vobject | 0.9.13 | Apache-2.0 | low |
 | watchfiles | 1.3.0 | MIT License | low |
 | wcmatch | 13.0.2 | MIT | low |
 | wcwidth | 0.9.6 | UNREGISTERED | unknown |
+| webcolors | 26.12.1 | BSD-3-Clause | low |
+| webencodings | 0.6.1 | UNREGISTERED | unknown |
 | websockets | 17.4 | BSD-3-Clause | low |
 | wrapt | 2.5.2 | BSD-2-Clause | low |
 | xlsxwriter | 3.3.7 | BSD-2-Clause | low |
