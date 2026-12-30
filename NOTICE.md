@@ -694,3 +694,7 @@ hijridate (MIT, Copyright (c) Mohammed Alshehri): Hijri
 (Umm al-Qura) / Gregorian date conversion for
 `src/common/hijri_calendar.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+fontTools (MIT, Copyright (c) 2017 Just van Rossum): font file
+metadata parsing for `src/common/font_info.py`, used unmodified
+as a library; declared in pyproject.toml.
