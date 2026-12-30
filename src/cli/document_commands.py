@@ -369,6 +369,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of fb2 ebook files to CSV + manifest")
     p_fb2tocsv.add_argument("--src", required=True, help="source folder")
     p_fb2tocsv.add_argument("--out", required=True, help="output csv file")
+    p_osm = sub.add_parser("osm", help="osm map files (real export)")
+    p_osm_sub = p_osm.add_subparsers(dest="osm_command", required=True)
+    p_osmtocsv = p_osm_sub.add_parser(
+        "to-csv", help="export a folder of osm map files to CSV + manifest")
+    p_osmtocsv.add_argument("--src", required=True, help="source folder")
+    p_osmtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1115,6 +1121,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.xmp_job import export_xmp_csv
         try:
             manifest = export_xmp_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "osm" and getattr(args, "osm_command", None) == "to-csv":
+        from src.documents.osm_job import export_osm_csv
+        try:
+            manifest = export_osm_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
