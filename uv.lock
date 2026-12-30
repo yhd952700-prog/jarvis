@@ -1773,6 +1773,15 @@ wheels = [
 ]
 
 [[package]]
+name = "geographiclib"
+version = "2.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/08/3b/76c31fdd3f593ee1d7404310d53afa9d94d9ba36b62b3b53b800b7c29d13/geographiclib-2.2.tar.gz", hash = "sha256:a9bc607a19088210cd331ef72336c091252f9b4425c669ac73af75c26e39e726", size = 37133, upload-time = "2026-12-29T20:55:52.963Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1d/99/584fddf0e68d7aa6c9de9bb95024dafb20af819c7b58b887ab4b52b3369e/geographiclib-2.2-py3-none-any.whl", hash = "sha256:952e9b9134b7f03c619ce481ea2fc19414c3cefd0b08a4152b95cadae6275427", size = 40847, upload-time = "2026-12-29T20:55:51.928Z" },
+]
+
+[[package]]
 name = "glom"
 version = "25.12.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2611,6 +2620,7 @@ dependencies = [
     { name = "feedparser" },
     { name = "flashtext" },
     { name = "ftfy" },
+    { name = "geographiclib" },
     { name = "glom" },
     { name = "graphiti-core", extra = ["relate"] },
     { name = "greenlet" },
@@ -2873,6 +2883,7 @@ requires-dist = [
     { name = "flashtext", specifier = ">=2.7" },
     { name = "ftfy", specifier = ">=6.3.1" },
     { name = "garak", marker = "extra == 'dev'", specifier = "==0.18.0" },
+    { name = "geographiclib", specifier = ">=2.0" },
     { name = "glom", specifier = ">=25.12.0" },
     { name = "google-genai", marker = "extra == 'google'", specifier = ">=2.22.0" },
     { name = "graphifyy", marker = "extra == 'codegraph'", specifier = ">=0.9.132,<1.0.0" },
@@ -7809,7 +7820,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h11" },
     { name = "jh2" },
-    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32')" },
+    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32') or platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and (sys_platform == 'linux' or sys_platform == 'win32')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4e/16/c2d71fcbd58b399f9ef491c41bca99ff828a4710686a7f36a9ff68fc6b5b/urllib3_future-2.25.909.tar.gz", hash = "sha256:808319164a1b61bdbc4f5ed98b92c2f50e2f3b4866c1f1aeede5d530f3aa1b43", size = 1734364, upload-time = "2026-12-02T10:15:45.413Z" }
 wheels = [

@@ -657,3 +657,8 @@ respective authors):
 Code syntax-highlight tokenisation for
 `src/common/code_highlight.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+geographiclib (MIT, Copyright (c) 2012-2025, Charles Karney):
+WGS84 geodesic distance/bearing/destination for
+`src/common/geo_distance.py`, used unmodified as a library;
+declared in pyproject.toml.

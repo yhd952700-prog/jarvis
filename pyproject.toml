@@ -469,6 +469,15 @@ dependencies = [
     # 同批 uv.lock/requirements 再生不漏锁，日常入口欠账标
     # 半成品）。
     "pygments>=2.21.0",
+    # geographiclib：WGS84 大地线距离/方位/终点唯一权威
+    # （2026-12-29 线6巡逻接管36 真装真跑 2.2，MIT LICENSE 原文
+    # 已读、NOTICE 在册；此前零直接依赖 src 零 geodesic/haversine，
+    # 单出口 src/common/geo_distance.py fail-closed，同点方位回
+    # None 不拿库的 180 冒充；单位换算仍 pint、日出日落仍 astral
+    # 不双权威，geopy/haversine 弃选（前者带联网地理编码面、后者
+    # 球面近似）；同批 uv.lock/requirements 再生不漏锁，日常入口
+    # 欠账标半成品）。
+    "geographiclib>=2.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
