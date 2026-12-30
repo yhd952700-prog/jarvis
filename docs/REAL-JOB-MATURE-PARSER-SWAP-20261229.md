@@ -317,3 +317,21 @@ MIT AND MPL-2.0 过重; m3u-ipytv 拒裸单; pyiges 0.4.0
 requirements/LICENSE-INVENTORY/SBOM再生 --check 绿。
 手写剩约9面 (cue/lrc/m3u/iges/log/off/ply/wrl 等, 估计)
 逐批换。半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。
+
+## wiring144 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| log | 手写 _TS/_ERR/_WARN 正则 | pygrok 1.0.0 Grok TIMESTAMP_ISO8601/LOGLEVEL 预定义模式计数 | MIT |
+
+LICENSE 原文已读 Copyright (c) 2014, 传递 regex 已在锁。
+无效月13/秒60 时间戳不再导出 (grok 范围校验)。
+审计拒绝: cuesheet 0.2.0 名撞 LLM 回放非 cue 解析;
+playlistparser 3.0.0b10 AGPL-3.0; karaoke 0.0.2 未成熟;
+syncedlyrics 1.0.1 在线抓取无本地解析 API;
+point-cloud-utils 0.34.0 原生 9.7MB+scipy 过重;
+PyVRML97 2.3.1 老 sdist; pylrc sdist 无 LICENSE 原文。
+配套同批 pyproject/NOTICE/oss-registry/uv.lock/
+requirements/LICENSE-INVENTORY/SBOM再生 --check 绿。
+手写剩约8面 (cue/lrc/m3u/iges/off/ply/wrl 等, 估计)
+逐批换。半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。

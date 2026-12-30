@@ -4681,6 +4681,11 @@ pygltflib==1.16.5 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+pygrok==1.0.0 \
+    --hash=sha256:ae635e3c0ba0eab76aec9d86ae1bab70883e8e71505ec2d6cb8989e66f5810af
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pygments==2.21.1 \
     --hash=sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6 \
     --hash=sha256:53c6f74de0141a082ac434e208b3f467b4698804b75b40e5e1570f331b04243d

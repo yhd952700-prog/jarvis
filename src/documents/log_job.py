@@ -1,7 +1,8 @@
 """Real job: export a folder of .log files to a CSV inventory.
 
-Wiring: stdlib ``re`` (PSF licence) counts lines and ERROR/WARNING
-lines and lists first/last ISO timestamps only. Log body text is
+Wiring: pygrok 1.0.0 (MIT) Grok predefined TIMESTAMP_ISO8601 /
+LOGLEVEL patterns count lines and ERROR/WARNING lines and list
+first/last ISO timestamps only; hand regex deleted. Log body text is
 never exported, so secrets inside a log cannot reach the CSV or
 manifest. A bad file is recorded failed (exception class only);
 never aborts. Local only.
@@ -11,17 +12,52 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
+from pygrok import Grok
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 FIELDS = ["source", "lines", "error_lines", "warning_lines",
           "first_timestamp", "last_timestamp"]
-_TS = re.compile(r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})")
-_ERR = re.compile(r"\b(ERROR|FATAL|CRITICAL)\b")
-_WARN = re.compile(r"\b(WARN|WARNING)\b")
+_TS_GROK = Grok(r"^%{TIMESTAMP_ISO8601:ts}")
+_LEVEL_GROK = Grok(r"%{LOGLEVEL:level}")
+_ERROR_LEVELS = {"ERROR", "FATAL", "CRITICAL"}
+_WARNING_LEVELS = {"WARN", "WARNING"}
+
+
+def _timestamp(line: str) -> str:
+    match = _TS_GROK.match(line)
+    if not match:
+        return ""
+    ts = match["ts"][:19]
+    if (len(ts) < 19 or ts[4] != "-" or ts[7] != "-" or ts[10] not in "T "
+            or ts[13] != ":" or ts[16] != ":"):
+        return ""
+    if not all(c.isdigit() for i, c in enumerate(ts)
+               if i not in (4, 7, 10, 13, 16)):
+        return ""
+    return ts
+
+
+def _levels(line: str) -> set:
+    found = set()
+    pos = 0
+    while pos < len(line):
+        match = _LEVEL_GROK.match(line[pos:])
+        if not match:
+            break
+        level = match["level"]
+        idx = line.find(level, pos)
+        if idx < 0:
+            break
+        before = line[idx - 1] if idx > 0 else " "
+        after = line[idx + len(level)] if idx + len(level) < len(line) else " "
+        if not (before.isalnum() or before == "_") and \
+                not (after.isalnum() or after == "_"):
+            found.add(level)
+        pos = idx + 1
+    return found
 
 
 def _sha256(data: bytes) -> str:
@@ -31,10 +67,12 @@ def _sha256(data: bytes) -> str:
 def _row(raw: bytes) -> Dict[str, str]:
     text = raw.decode("utf-8-sig", errors="strict")
     lines = text.splitlines()
-    stamps = [m.group(1) for ln in lines if (m := _TS.match(ln))]
+    stamps = [ts for ln in lines if (ts := _timestamp(ln))]
     return {"lines": str(len(lines)),
-            "error_lines": str(sum(1 for ln in lines if _ERR.search(ln))),
-            "warning_lines": str(sum(1 for ln in lines if _WARN.search(ln))),
+            "error_lines": str(sum(1 for ln in lines
+                                   if _levels(ln) & _ERROR_LEVELS)),
+            "warning_lines": str(sum(1 for ln in lines
+                                     if _levels(ln) & _WARNING_LEVELS)),
             "first_timestamp": stamps[0] if stamps else "",
             "last_timestamp": stamps[-1] if stamps else ""}
 

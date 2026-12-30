@@ -1,5 +1,5 @@
 {
-  "count": 402,
+  "count": 403,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1722,6 +1722,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pygrok",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.0"
     },
     {
       "license": "MIT",

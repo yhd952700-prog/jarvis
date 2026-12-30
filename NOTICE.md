@@ -931,3 +931,6 @@ library; declared in pyproject.toml.
 python-dotenv (BSD-3-Clause, Copyright (c) 2014, Saurabh Kumar):
 .env parsing for `src/common/env_file.py`, used unmodified as a
 library; declared in pyproject.toml.
+pygrok (MIT, Copyright (c) 2014): Grok log parsing for
+`src/documents/log_job.py`, used unmodified as a library;
+declared in pyproject.toml.

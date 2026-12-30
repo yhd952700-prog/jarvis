@@ -210,3 +210,11 @@ def test_wiring143_faces_use_mature_parser():
     assert "SHAPES" not in svg
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"svgelements>=' in text
+
+
+def test_wiring144_faces_use_mature_parser():
+    log = (ROOT / "src/documents/log_job.py").read_text(encoding="utf-8")
+    assert "from pygrok import Grok" in log and "TIMESTAMP_ISO8601" in log
+    assert "import re" not in log and "re.compile" not in log
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"pygrok>=' in text

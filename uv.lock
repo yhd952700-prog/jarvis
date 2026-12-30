@@ -3022,6 +3022,7 @@ dependencies = [
     { name = "pygltflib" },
     { name = "pygments" },
     { name = "pygments-step" },
+    { name = "pygrok" },
     { name = "pyjwt" },
     { name = "pylatexenc" },
     { name = "pyotp" },
@@ -3365,6 +3366,7 @@ requires-dist = [
     { name = "pygltflib", specifier = ">=1.16" },
     { name = "pygments", specifier = ">=2.21.0" },
     { name = "pygments-step", specifier = ">=0.3" },
+    { name = "pygrok", specifier = ">=1.0.0" },
     { name = "pyjwt", specifier = ">=2.15.0" },
     { name = "pylatexenc", specifier = ">=2.12" },
     { name = "pyotp", specifier = ">=2.9.0" },
@@ -6167,6 +6169,15 @@ sdist = { url = "https://files.pythonhosted.org/packages/7e/6a/5f738533445f33665
 wheels = [
     { url = "https://files.pythonhosted.org/packages/41/17/f9912dd4a75d0ae97a8006805ecac62cf3b632349d54b1a72727742c8f53/pygments_step-0.3.0-py3-none-any.whl", hash = "sha256:1cfa3e213e8b2b020657ccf05e695ac304e9013cfe3f3d9ef8d3b7125d55c444", size = 13181, upload-time = "2026-10-09T16:37:37.271Z" },
 ]
+
+[[package]]
+name = "pygrok"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "regex" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ce/a5/963d78c4eda7edb0ea827679dbcf5f77e4d767562b59681bd23ea5913af6/pygrok-1.0.0.tar.gz", hash = "sha256:ae635e3c0ba0eab76aec9d86ae1bab70883e8e71505ec2d6cb8989e66f5810af", size = 18997, upload-time = "2016-09-24T08:32:38.164Z" }
 
 [[package]]
 name = "pyjwt"
