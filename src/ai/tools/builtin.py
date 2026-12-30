@@ -22,6 +22,8 @@ from datetime import datetime, timedelta
 from typing import Any, Optional
 from pathlib import Path
 
+from src.common.atomic_write import atomic_write_text
+
 from .base import (
     BaseTool,
     ParameterSchema,
@@ -1226,7 +1228,7 @@ class FileTool(BaseTool):
                 def _do_write() -> None:
                     resolved.parent.mkdir(
                         parents=True, exist_ok=True)
-                    resolved.write_text(content, encoding="utf-8")
+                    atomic_write_text(resolved, content)
 
                 outcome = FILE_WRITE_QUEUE.write_queued(
                     str(resolved), _do_write)
