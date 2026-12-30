@@ -111,6 +111,18 @@ _SPEC_FROM_FILE_RE = re.compile(
     r"""\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
 )
 
+#: ``ctypes.CDLL("lib")`` / ``ctypes.WinDLL("kernel32")`` 原生库加载
+#: 同样是真引用：src/desktop/dpi.py 以它加载 user32/shcore、
+#: src/gateway/export_pool.py 加载 ``"libc.so.6"``、src/desktop/
+#: auto_login.py 裸名 ``WinDLL("crypt32")``，都不写 import 行；
+#: non_python 的 used: no 若只被这样加载会假绿。只认 ctypes 前缀
+#: 或裸名的字面量库名（取点前段小写），变量参数与普通对象同名
+#: 方法不认。
+_CTYPES_DLL_RE = re.compile(
+    r"""(?<![\w.])(?:ctypes\s*\.\s*)?(?:CDLL|WinDLL|PyDLL|OleDLL)"""
+    r"""\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -157,6 +169,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     for m in _SPEC_FROM_FILE_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
+    for m in _CTYPES_DLL_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     return roots
 
 
@@ -488,3 +502,23 @@ def test_scanner_detects_spec_from_file_location():
         'd = loader.spec_from_file_location("not_a_module", p)\n'
     )
     assert _roots_from_text(text) == {"probepkg", "barepkg"}
+
+
+def test_scanner_detects_ctypes_dll_loads():
+    """元护栏：``ctypes.WinDLL("kernel32")`` 原生库加载同样是真引用。
+
+    src/desktop/dpi.py 以 ``ctypes.WinDLL("user32")`` 加载系统库、
+    src/gateway/export_pool.py 以 ``ctypes.CDLL("libc.so.6")`` 加载
+    libc、src/desktop/auto_login.py 裸名 ``WinDLL("crypt32")``，
+    都不写 import 行；扫描器只认 import 行时，non_python 的
+    used: no 若只被这样加载，零引用断言就会假绿。合成文本钉死
+    扫描器必须认 ctypes 前缀与裸名字面量，且不误认变量参数与
+    普通对象同名方法。
+    """
+    text = (
+        'a = ctypes.WinDLL("probepkg", use_last_error=True)\n'
+        "b = CDLL('bare-lib.so.6')\n"
+        "c = ctypes.CDLL(name)\n"
+        'd = loader.CDLL("not_a_module")\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_lib"}
