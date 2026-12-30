@@ -42,8 +42,24 @@ def _member_key(name: str) -> str:
     # Case/NFC variants ("State.db"+"state.db", composed vs
     # decomposed accents) are distinct on Linux but one file
     # on Windows/macOS rollback targets: same overwrite.
+    # Backslash is a separator on Windows rollback targets:
+    # "a/b.txt" + "a\\b.txt" is one file there, and
+    # "..\\evil" traverses while Linux sees one harmless name.
     return unicodedata.normalize(
-        "NFC", posixpath.normpath(name)).casefold()
+        "NFC", posixpath.normpath(
+            name.replace("\\", "/"))).casefold()
+
+
+def _member_unsafe(member) -> bool:
+    parts = member.name.replace("\\", "/").split("/")
+    if member.name.startswith(("/", "\\")) or ".." in parts:
+        return True
+    if len(parts[0]) == 2 and parts[0][1] == ":":
+        return True
+    # File member "." / "a/." passed assess (gate-pre green)
+    # but restore crashed IsADirectoryError at rollback.
+    return bool(member.isfile() and (
+        not member.name or parts[-1] in (".", "")))
 
 
 def _resolve_partial(path: Path) -> Path:
@@ -133,10 +149,28 @@ def create_backup(source: Path, archive: Path) -> str:
                 f"refused: {item.relative_to(source)}")
         seen_keys.add(key)
     archive.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(archive, "w:gz") as tar:
-        for item in items:
-            tar.add(item, arcname=str(item.relative_to(source)),
-                    recursive=False)
+    # Atomic publish: writing in place meant a disk-full /
+    # unreadable failure mid-backup destroyed the previous
+    # verified archive, the only rollback copy. Temp sibling
+    # (same filesystem, outside source like the archive) +
+    # os.replace; failure leaves old bytes and no temp.
+    import tempfile
+    fd, tmp_name = tempfile.mkstemp(
+        dir=archive.parent, prefix=archive.name + ".tmp-")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        with tarfile.open(tmp, "w:gz") as tar:
+            for item in items:
+                tar.add(item,
+                        arcname=str(item.relative_to(source)),
+                        recursive=False)
+        with tmp.open("rb") as handle:
+            os.fsync(handle.fileno())
+        os.replace(tmp, archive)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return sha256_file(archive)
 
 
@@ -159,11 +193,11 @@ def restore_backup(archive: Path, destination: Path,
     if expected_sha256 is not None and \
             sha256_file(archive) != expected_sha256:
         raise ValueError("backup sha256 mismatch; refusing restore")
-    destination.mkdir(parents=True, exist_ok=True)
-    root = destination.resolve()
+    root = _resolve_partial(destination)
     with tarfile.open(archive, "r:gz") as tar:
         seen: set[str] = set()
-        for member in tar.getmembers():
+        members = tar.getmembers()
+        for member in members:
             # Last copy wins on extract: a duplicate member can
             # overwrite real data with an empty file at rollback.
             if _member_key(member.name) in seen:
@@ -175,6 +209,22 @@ def restore_backup(archive: Path, destination: Path,
                 raise ValueError(f"unsafe path in backup: {member.name}")
             if member.issym() or member.islnk():
                 raise ValueError(f"link in backup refused: {member.name}")
+            if _member_unsafe(member):
+                raise ValueError(
+                    f"unsafe path in backup: {member.name}")
+        # No space check meant disk-full mid-extract left a
+        # partial destination the non-empty refusal then made
+        # unretryable at rollback. Refuse before writing.
+        total = sum(m.size for m in members if m.isfile())
+        probe = destination
+        while not probe.exists() and probe.parent != probe:
+            probe = probe.parent
+        free = shutil.disk_usage(probe).free
+        if total > free:
+            raise ValueError(
+                f"restore needs {total}B > free space {free}B")
+        destination.mkdir(parents=True, exist_ok=True)
+        root = destination.resolve()
         tar.extractall(root, filter="data")
 
 
@@ -408,8 +458,7 @@ def assess_backup(archive: Path | None,
                 elif not (member.isfile() or member.isdir()):
                     reasons.append(
                         f"backup special member refused: {member.name}")
-                parts = Path(member.name).parts
-                if Path(member.name).is_absolute() or ".." in parts:
+                if _member_unsafe(member):
                     reasons.append(
                         f"backup unsafe path member: {member.name}")
     except Exception:

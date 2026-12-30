@@ -344,3 +344,29 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+非原子备份/点成员/恢复空间真缺陷（2026-12-29 cutover-next21，integration 1c8c85d66）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=1c8c85d66全sha，路由补齐loading=false/failed=false，
+  根200/2907601B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 075db31b…a27b、restore diff全对。常驻19052
+  探针200→收尾000（自身抖动）全程未碰，Hughes数据未碰。
+- 真缺陷一：create_backup原地覆盖，写一半失败（磁盘满/
+  不可读）毁掉上一份已验证档案——唯一回滚副本。现临时
+  同级文件+fsync+os.replace原子发布，失败旧字节 intact
+  且不留临时文件。
+- 真缺陷二：文件成员"."/"a/."过assess_backup（gate-pre绿）
+  却在restore崩IsADirectoryError；反斜杠重复"a/b"+"a\b"
+  与"..\evil"在Windows回滚目标同文件/穿越、Linux看是
+  无害名。现_member_key认反斜杠分隔、_member_unsafe
+  assess/restore双拒。
+- 真缺陷三：restore无解压体积对剩余空间预检，磁盘满
+  中途留半成品目录、非空拒又使重试不可能。现写前拒。
+- 守卫先红1后绿22 passed（--noconftest标注），盲抽
+  seed20261229 200组assess/restore一致零不一致，ruff
+  F,E9净。gate-pre诚实rc1：dirty2（本批改动）+tools-venv
+  缺tenacity/rouge_score/sacrebleu/tantivy/
+  requests_toolbelt五件，pin venv须装齐。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

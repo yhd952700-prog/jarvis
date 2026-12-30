@@ -632,3 +632,67 @@ def test_restore_nonempty_dest_and_case_collision_refused(tmp_path):
         with pytest.raises(ValueError, match="duplicate"):
             MOD.restore_backup(evil, tmp_path / "out",
                                MOD.sha256_file(evil))
+
+
+def test_backup_atomic_and_member_names_and_restore_space(tmp_path,
+                                                           monkeypatch):
+    import io
+    import shutil
+    from collections import namedtuple
+
+    import pytest
+    # A failed re-backup overwrote the previous verified archive
+    # in place: disk-full/unreadable mid-write destroyed the only
+    # rollback copy. Write must be temp+replace, old bytes intact.
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "a.txt").write_text("good", encoding="utf-8")
+    (src / "b.txt").write_text("more", encoding="utf-8")
+    archive = tmp_path / "backup.tar.gz"
+    digest = MOD.create_backup(src, archive)
+    old_bytes = archive.read_bytes()
+    real_add = tarfile.TarFile.add
+    calls = {"n": 0}
+
+    def flaky_add(self, name, arcname=None, recursive=True, **kw):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("disk full simulated")
+        return real_add(self, name, arcname=arcname,
+                        recursive=recursive, **kw)
+
+    monkeypatch.setattr(tarfile.TarFile, "add", flaky_add)
+    with pytest.raises(OSError):
+        MOD.create_backup(src, archive)
+    monkeypatch.undo()
+    assert archive.read_bytes() == old_bytes
+    assert MOD.sha256_file(archive) == digest
+    assert not list(tmp_path.glob("*.tmp*"))
+    # File member "." (or "a/.") passed assess_backup (gate-pre
+    # green) but restore crashed IsADirectoryError at rollback;
+    # backslash duplicates ("a/b" + "a\\b") are one file on
+    # Windows and "..\\evil" traverses there while Linux parts
+    # see one harmless name.
+    for names in ((".",), ("a/.",), ("a/b.txt", "a\\b.txt"),
+                  ("..\\evil.txt",)):
+        evil = tmp_path / "evil.tar.gz"
+        with tarfile.open(evil, "w:gz") as tar:
+            for name in names:
+                info = tarfile.TarInfo(name)
+                info.size = 1
+                tar.addfile(info, io.BytesIO(b"x"))
+        reasons = MOD.assess_backup(evil, MOD.sha256_file(evil))
+        assert reasons, names
+        with pytest.raises(ValueError):
+            MOD.restore_backup(evil, tmp_path / "out",
+                               MOD.sha256_file(evil))
+    # Restore had no uncompressed-size vs free-space check:
+    # disk-full mid-extract left a partial destination that the
+    # non-empty refusal then made unretryable at rollback.
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage",
+                        lambda p: usage(100, 99, 1))
+    dst = tmp_path / "restore-out"
+    with pytest.raises(ValueError, match="free space"):
+        MOD.restore_backup(archive, dst, digest)
+    assert not dst.exists() or not any(dst.iterdir())
