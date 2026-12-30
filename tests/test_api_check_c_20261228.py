@@ -71,16 +71,17 @@ def test_legacy_kind_evil_and_headers_snapshot_bounded(tmp_path):
                 consumed[0] += 1
                 yield (f"x-{i}", "v")
 
-    scope = {"route": SimpleNamespace(path="/v1/auth/login")}
+    scope = {"route": SimpleNamespace(path="/v1/spaces")}
     item = store._classify("GET", scope, 200, Headers())
     assert item is not None and len(item[3]) <= 256
     assert consumed[0] <= 256
 
 
 def test_stored_ancient_start_zero_count_fail_closed(tmp_path):
+    assert classify_template("/v1/auth/login") is None  # proof43 candidate prefixes withdrawn
     db = str(tmp_path / "u.db")
     store = ApiUsageStore(db)
-    scope = {"route": SimpleNamespace(path="/v1/a2a/x")}
+    scope = {"route": SimpleNamespace(path="/v1/spaces/x")}
     assert store.record("GET", scope, 200) is True
     conn = sqlite3.connect(db)
     conn.execute(

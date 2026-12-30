@@ -115,14 +115,15 @@ def test_db_path_secret_shadow_rejected(tmp_path):
         ApiUsageStore("/tmp/\ue000.db")
     store = ApiUsageStore(str(tmp_path / "café.db"))
     assert store.record(
-        "GET", SimpleNamespace(path="/v1/a2a/x") and
-        {"route": SimpleNamespace(path="/v1/a2a/x")}, 200) is True
+        "GET", SimpleNamespace(path="/v1/spaces/x") and
+        {"route": SimpleNamespace(path="/v1/spaces/x")}, 200) is True
 
 
 def test_stored_future_row_fail_closed(tmp_path):
+    assert classify_template("/v1/a2a/x") is None  # proof43 candidate prefixes withdrawn
     db = str(tmp_path / "u.db")
     store = ApiUsageStore(db)
-    scope = {"route": SimpleNamespace(path="/v1/a2a/x")}
+    scope = {"route": SimpleNamespace(path="/v1/spaces/x")}
     assert store.record("GET", scope, 200) is True
     future = time.time() + 10 * 365 * 86400
     conn = sqlite3.connect(db)
