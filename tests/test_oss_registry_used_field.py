@@ -353,6 +353,19 @@ _METADATA_DISTRIBUTIONS_RE = re.compile(
     r"""\s*\(\s*name\s*=\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
+#: ``metadata.version(distribution_name="dist")`` 关键字形按发行名
+#: 字面量探活同样是真引用：与位置形 metadata.version("dist") 同族，
+#: 发行名只出现在 distribution_name= 字面量里，不写 import 行；
+#: 扫描器只认位置形时，used: no 若只被这样探活会假绿。
+#: distribution/requires/files/metadata 同签名同理。只认 metadata
+#: 前缀的 distribution_name= 字面量发行名（连字符归一、取点前段、
+#: 小写），变量参数与普通对象同名方法不认。
+_METADATA_KWARG_RE = re.compile(
+    r"""(?<![\w.])(?:importlib\s*\.\s*metadata|_?metadata)\s*\.\s*"""
+    r"""(?:version|distribution|requires|files|metadata)"""
+    r"""\s*\(\s*distribution_name\s*=\s*["']([A-Za-z_][\w.-]*)["']"""
+)
+
 
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
@@ -437,6 +450,8 @@ def _roots_from_text(text):
     for m in _PKG_RESOURCES_ENTRY_POINT_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     for m in _METADATA_DISTRIBUTIONS_RE.finditer(text):
+        roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
+    for m in _METADATA_KWARG_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     return roots
 
@@ -1309,6 +1324,31 @@ def test_scanner_detects_metadata_distributions_name_literals():
         "c = _metadata.Distribution.discover(name='thirdpkg')\n"
         "d = metadata.distributions(name=distname)\n"
         "e = cache.distributions(name='not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "bare_pkg",
+        "thirdpkg",
+    }
+
+
+def test_scanner_detects_metadata_distribution_name_kwarg_literals():
+    """元护栏：metadata 关键字形按发行名字面量探活同样是真引用。
+
+    ``metadata.version(distribution_name="dist")`` 与位置形
+    metadata.version("dist") 同族，发行名只出现在
+    distribution_name= 字面量里，不写 import 行；扫描器只认位置形
+    时，used: no 若只被这样探活，零引用断言就会假绿。合成文本
+    钉死扫描器必须认 metadata 前缀 distribution_name= 字面量
+    发行名（连字符归一、取点前段、小写），且不误认变量参数与
+    普通对象同名方法。
+    """
+    text = (
+        "a = metadata.version(distribution_name='probepkg')\n"
+        'b = importlib.metadata.distribution(distribution_name="bare-pkg")\n'
+        "c = _metadata.requires(distribution_name='thirdpkg')\n"
+        "d = metadata.version(distribution_name=distname)\n"
+        "e = cache.version(distribution_name='not_a_module')\n"
     )
     assert _roots_from_text(text) == {
         "probepkg",
