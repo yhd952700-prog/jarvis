@@ -88,3 +88,15 @@ def test_wiring125_faces_use_mature_parser():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     for dep in ('"pygltflib>=', '"numpy-stl>='):
         assert dep in text, dep
+
+
+def test_wiring126_faces_use_mature_parser():
+    rst = (ROOT / "src/documents/rst_job.py").read_text(encoding="utf-8")
+    nbib = (ROOT / "src/documents/nbib_job.py").read_text(encoding="utf-8")
+    assert "publish_doctree" in rst
+    assert "from Bio import Medline" in nbib and "Medline.parse" in nbib
+    for src in (rst, nbib):
+        assert "import re" not in src and "re.findall" not in src
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    for dep in ('"docutils>=', '"biopython>='):
+        assert dep in text, dep

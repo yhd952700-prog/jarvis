@@ -1,5 +1,5 @@
 {
-  "count": 365,
+  "count": 367,
   "items": [
     {
       "license": "Apache-2.0",
@@ -175,6 +175,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.1.1"
+    },
+    {
+      "license": "LicenseRef-Biopython-License-Agreement",
+      "name": "biopython",
+      "registered": true,
+      "risk": "low",
+      "version": "1.89"
     },
     {
       "license": "BSD-3-Clause",
@@ -406,6 +413,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.18.0"
+    },
+    {
+      "license": "BSD-0-Clause",
+      "name": "docutils",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.2"
     },
     {
       "license": "Unlicense",

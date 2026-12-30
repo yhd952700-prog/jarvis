@@ -1,6 +1,7 @@
 """Real job: export a folder of .rst (reStructuredText) files to CSV.
 
-Wiring, not a new parser: structure counting with stdlib only (PSF).
+Wiring, not a new parser: docutils publish_doctree is the single
+parsing authority (public-domain/BSD-0-Clause, COPYING read).
 Counts only: title/section/subsection headings, directives, list items,
 grid tables, code blocks, inline links, image directives, toc presence.
 Heading text, link targets, image paths, directive arguments and body
@@ -13,7 +14,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -32,8 +32,6 @@ FIELDS = [
     "image_count",
     "has_toc",
 ]
-_DIRECTIVE = re.compile(r"^\s*\.\.\s+[a-zA-Z][\w-]*::")
-_ADORN = re.compile(r"^([=\-~^\"'#_*+])\1{2,}\s*$")
 
 
 def _sha256(data: bytes) -> str:
@@ -43,65 +41,75 @@ def _sha256(data: bytes) -> str:
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
-def _strip_comments(lines: List[str]) -> List[str]:
-    out: List[str] = []
-    i = 0
-    while i < len(lines):
-        ln = lines[i]
-        if (
-            re.match(r"^\.\.(\s|$)", ln)
-            and not _DIRECTIVE.match(ln)
-            and not re.match(r"^\.\.\s+(_|\[|\|)", ln)
-        ):
-            i += 1
-            while i < len(lines) and (not lines[i].strip() or lines[i][:1] in (" ", "\t")):
-                i += 1
-            continue
-        out.append(ln)
-        i += 1
-    return out
-
-
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
-    lines = _strip_comments(text.splitlines())
-    body = "\n".join(lines)
-    title = section = subsection = 0
-    for i in range(len(lines) - 1):
-        head, under = lines[i].strip(), lines[i + 1].strip()
-        m = _ADORN.match(under)
-        if not head or not m or _ADORN.match(head):
-            continue
-        if len(under) < 3:
-            continue
-        if m.group(1) == "=":
-            title += 1
-        elif m.group(1) == "-":
-            section += 1
-        else:
-            subsection += 1
-    directives = [ln for ln in lines if _DIRECTIVE.match(ln)]
+    from docutils import nodes
+    from docutils.core import publish_doctree
+
+    tree = publish_doctree(
+        text,
+        settings_overrides={
+            "report_level": 5,
+            "halt_level": 5,
+            "file_insertion_enabled": False,
+            "raw_enabled": False,
+        },
+    )
+    title = 1 if tree.get("title") else 0
+    section = subsection = 0
+
+    def walk_sections(node: Any, depth: int) -> None:
+        nonlocal section, subsection
+        for child in node.children:
+            if isinstance(child, nodes.section):
+                if depth == 0:
+                    section += 1
+                else:
+                    subsection += 1
+                walk_sections(child, depth + 1)
+            elif hasattr(child, "children"):
+                walk_sections(child, depth)
+
+    walk_sections(tree, 0)
+    # docutils promotes a lone section to subtitle; it is still a section.
+    section += len(list(tree.findall(nodes.subtitle)))
+    topics = list(tree.findall(nodes.topic))
+    images = [
+        n for n in tree.findall(nodes.image)
+        if not isinstance(n.parent, nodes.figure)
+    ]
+    figures = list(tree.findall(nodes.figure))
+    code_blocks = [
+        n for n in tree.findall(nodes.literal_block)
+        if "code" in n.get("classes", [])
+    ]
+    admonitions = list(tree.findall(nodes.admonition))
+    directives = len(topics) + len(images) + len(figures) + len(code_blocks) + len(admonitions)
     if not (title or section or subsection or directives):
         raise ValueError("not rst")
+    toc_ids = {id(n) for t in topics for n in t.findall()}
 
-    def count(pat: str) -> str:
-        return str(len(re.findall(pat, body, re.M)))
+    def outside_toc(node_list: Any) -> int:
+        return sum(1 for n in node_list if id(n) not in toc_ids)
 
+    has_toc = any("contents" in t.get("classes", []) for t in topics) or any(
+        "toctree" in n.astext() for n in tree.findall(nodes.system_message)
+    )
     return {
         "title_count": str(title),
         "section_count": str(section),
         "subsection_count": str(subsection),
-        "directive_count": str(len(directives)),
-        "list_item_count": count(r"^\s*(?:[-*+]|\d+[.)])\s+\S"),
-        "table_count": count(r"^\+(?:=+\+)+$"),
-        "code_block_count": count(r"^\s*\.\.\s+(?:code-block|code)::"),
-        "link_count": count(r"`[^`<>]+<[^`<>]+>`_+"),
-        "image_count": count(r"^\s*\.\.\s+(?:image|figure)::"),
-        "has_toc": "true"
-        if re.search(r"^\s*\.\.\s+(?:contents|toctree)::", body, re.M)
-        else "false",
+        "directive_count": str(directives),
+        "list_item_count": str(outside_toc(tree.findall(nodes.list_item))),
+        "table_count": str(len(list(tree.findall(nodes.table)))),
+        "code_block_count": str(len(code_blocks)),
+        "link_count": str(outside_toc(
+            n for n in tree.findall(nodes.reference) if n.get("refuri")
+        )),
+        "image_count": str(len(images) + len(figures)),
+        "has_toc": "true" if has_toc else "false",
     }
 
 

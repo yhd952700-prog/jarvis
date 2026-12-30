@@ -804,3 +804,12 @@ library; declared in pyproject.toml.
 numpy-stl (BSD-3-Clause, Copyright (c) 2016 Rick van Hattem):
 STL mesh parsing for `src/documents/stl_job.py`, used unmodified as
 a library; declared in pyproject.toml.
+
+docutils (public domain / BSD-0-Clause, David Goodger and
+contributors): reStructuredText parsing for
+`src/documents/rst_job.py`, used unmodified as a library;
+declared in pyproject.toml.
+
+biopython (Biopython License Agreement, The Biopython
+Contributors): MEDLINE parsing for `src/documents/nbib_job.py`,
+used unmodified as a library; declared in pyproject.toml.

@@ -1,6 +1,7 @@
 """Real job: export a folder of .nbib (PubMed/MEDLINE tagged) files to CSV.
 
-Wiring, not a new parser: record-type counting with stdlib only (PSF).
+Wiring, not a new parser: Biopython Bio.Medline is the single
+parsing authority (Biopython License Agreement, LICENSE read).
 Counts only: entries by PMID, PT publication types (Journal Article /
 Review), DOI presence (AID ... [doi]). Authors, titles, journals and
 PMID/DOI values are never exported. Bad file recorded failed, never
@@ -12,7 +13,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -32,15 +32,27 @@ def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
-    entries = re.findall(r"(?m)^PMID-\s*\S", text)
-    if not entries:
+    from Bio import Medline
+
+    records = [r for r in Medline.parse(io.StringIO(text)) if r.get("PMID")]
+    if not records:
         raise ValueError("not nbib")
-    types = [t.strip().lower() for t in re.findall(r"(?m)^PT\s*-\s*(.+?)\s*$", text)]
+    types = [
+        t.strip().lower()
+        for r in records
+        for t in (r.get("PT") or [])
+    ]
     return {
-        "entry_count": str(len(entries)),
+        "entry_count": str(len(records)),
         "journal_count": str(types.count("journal article")),
         "review_count": str(types.count("review")),
-        "has_doi": "true" if re.search(r"(?m)^AID\s*-\s*\S.*\[doi\]", text) else "false",
+        "has_doi": "true"
+        if any(
+            str(a).strip().lower().endswith("[doi]")
+            for r in records
+            for a in (r.get("AID") or [])
+        )
+        else "false",
     }
 
 

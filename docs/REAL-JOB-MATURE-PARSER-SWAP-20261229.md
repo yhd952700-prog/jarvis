@@ -98,3 +98,18 @@ BSD-3-Clause 逐家读 LICENSE 登记; deprecated/wrapt 已在锁。
 配套同批 pyproject/NOTICE/oss-registry/uv.lock/requirements/
 LICENSE-INVENTORY/SBOM 再生 --check。手写剩约25面逐批换。
 半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。
+
+## wiring126 再换2面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| rst | 手写 adornment/directive 正则计数 | docutils 0.23.2 publish_doctree | 公有领域/BSD-0-Clause |
+| nbib | 手写 PMID/PT/AID 正则计数 | biopython 1.89 Bio.Medline.parse | Biopython License Agreement |
+
+docutils lone section 被提升为 subtitle, 出口按 section 计;
+file_insertion/raw 关闭防 include 读文件。审计拒绝: asciidoc/
+asciidoc3 GPL/AGPL、vrmlxpy GPL 不入锁; steputils 0.1a 老 alpha
+暂缓; srdedupe 0.1 新包不成熟。配套同批 pyproject/NOTICE/
+oss-registry/uv.lock/requirements/LICENSE-INVENTORY(367项未登记0)/
+SBOM(1130组件)再生 --check 绿。手写剩约23面逐批换。半成品标
+欠账:未推公开/CI未绿/真后端未切换,不销账。
