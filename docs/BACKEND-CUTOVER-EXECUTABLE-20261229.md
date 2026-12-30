@@ -396,3 +396,28 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   requests_toolbelt五件，pin venv须装齐。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+父文件冲突/Windows非法名真缺陷（2026-12-29 cutover-next23，integration b0fb566ef）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=b0fb566ef全sha，路由补齐loading=false/failed=false，
+  根200/2909343B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 dbcb2ec3…92fb3、restore diff全对。常驻19052
+  探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：文件成员是另一成员父级（"a"+"a/b.txt"任一序）
+  过assess_backup（gate-pre绿），restore中途崩
+  NotADirectory/IsADirectory留半成品目录、非空拒使重试
+  不可能。现_member_conflicts assess/restore写前双拒。
+- 真缺陷二：Windows非法名"state.db:evil"（NTFS备用数据流）
+  与<>"|?*/控制字符过assess，Windows回滚数据落流里或建
+  不出；create_backup源内同名照样打包。现_member_unsafe
+  双拒、源内同拒不延后。
+- 真缺陷三：>255字节组件过assess，restore死
+  ENAMETOOLONG。现同拒。
+- 守卫先红1后绿24 passed（--noconftest标注），盲抽
+  seed20261229 200组assess/restore一致零不一致，ruff
+  F,E9净。gate-pre诚实rc1：dirty2（本批改动）+tools-venv
+  缺tenacity/rouge_score/sacrebleu/tantivy/
+  requests_toolbelt五件，pin venv须装齐。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

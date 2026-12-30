@@ -751,3 +751,42 @@ def test_archive_inside_source_dotdot_and_windows_names(tmp_path,
     MOD.create_backup(src, archive)
     monkeypatch.undo()
     assert len(fsynced) >= 2
+
+
+def test_parent_file_conflict_and_windows_invalid_names(tmp_path):
+    import io
+
+    import pytest
+    # next23 rehearsal: a file member that is also another
+    # member's parent ("a" + "a/b.txt", either order) passed
+    # assess_backup (gate-pre green) and restore crashed
+    # NotADirectory/IsADirectory mid-extract, leaving a partial
+    # destination the non-empty refusal makes unretryable.
+    # Windows-invalid names ("state.db:evil" is an NTFS
+    # alternate data stream, "<>|?*" cannot be created) and
+    # >255-byte components likewise passed assess and only
+    # failed at rollback.
+    for names in (("a", "a/b.txt"), ("a/b.txt", "a"),
+                  ("state.db:evil",), ("a<b>.txt",),
+                  ("x" * 300,)):
+        evil = tmp_path / "evil.tar.gz"
+        with tarfile.open(evil, "w:gz") as tar:
+            for name in names:
+                info = tarfile.TarInfo(name)
+                info.size = 1
+                tar.addfile(info, io.BytesIO(b"x"))
+        assert MOD.assess_backup(evil, MOD.sha256_file(evil)), names
+        with pytest.raises(ValueError):
+            MOD.restore_backup(evil, tmp_path / "out",
+                               MOD.sha256_file(evil))
+        assert not (tmp_path / "out").exists() or \
+            not any((tmp_path / "out").iterdir())
+    # create_backup must not pack a Windows-unrestorable name
+    # either (Linux happily stores "state.db:evil").
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "state.db:evil").write_bytes(b"x")
+    archive = tmp_path / "backup.tar.gz"
+    with pytest.raises(ValueError, match="invalid|unsafe|windows"):
+        MOD.create_backup(src, archive)
+    assert not archive.exists()

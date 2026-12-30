@@ -75,10 +75,36 @@ def _member_unsafe(member) -> bool:
         stem = part.rstrip(" .").split(".")[0].upper()
         if stem in _WINDOWS_RESERVED:
             return True
+        # "state.db:evil" is an NTFS alternate data stream on a
+        # Windows rollback target (data lands in a stream, not
+        # the file); <>"|?* and control chars cannot be created
+        # there at all. Both passed assess as harmless names.
+        if any(c in '<>:"|?*' or ord(c) < 32 for c in part):
+            return True
+        # A >255-byte component cannot be created on ext4 or
+        # NTFS: assess passed it, restore died ENAMETOOLONG.
+        if len(part.encode("utf-8", "surrogateescape")) > 255:
+            return True
     # File member "." / "a/." passed assess (gate-pre green)
     # but restore crashed IsADirectoryError at rollback.
     return bool(member.isfile() and (
         not member.name or parts[-1] in (".", "")))
+
+
+def _member_conflicts(members) -> list[str]:
+    # A file member that is also another member's parent ("a" +
+    # "a/b.txt", either order) passed assess_backup and restore
+    # crashed mid-extract, leaving a partial destination the
+    # non-empty refusal then made unretryable at rollback.
+    file_keys = {_member_key(m.name) for m in members if m.isfile()}
+    conflicts = []
+    for member in members:
+        parts = _member_key(member.name).split("/")
+        for i in range(1, len(parts)):
+            if "/".join(parts[:i]) in file_keys:
+                conflicts.append(member.name)
+                break
+    return conflicts
 
 
 def _resolve_partial(path: Path) -> Path:
@@ -185,6 +211,12 @@ def create_backup(source: Path, archive: Path) -> str:
                 raise ValueError(
                     "reserved device name in backup source "
                     f"refused: {item.relative_to(source)}")
+            if any(c in '<>:"|?*' or ord(c) < 32 for c in part):
+                # Same deferral for Windows-invalid / ADS names
+                # Linux stores happily ("state.db:evil").
+                raise ValueError(
+                    "windows-invalid name in backup source "
+                    f"refused: {item.relative_to(source)}")
     archive.parent.mkdir(parents=True, exist_ok=True)
     # Atomic publish: writing in place meant a disk-full /
     # unreadable failure mid-backup destroyed the previous
@@ -261,6 +293,10 @@ def restore_backup(archive: Path, destination: Path,
             if _member_unsafe(member):
                 raise ValueError(
                     f"unsafe path in backup: {member.name}")
+        conflicts = _member_conflicts(members)
+        if conflicts:
+            raise ValueError(
+                f"parent-file conflict in backup: {conflicts[0]}")
         # No space check meant disk-full mid-extract left a
         # partial destination the non-empty refusal then made
         # unretryable at rollback. Refuse before writing.
@@ -510,6 +546,9 @@ def assess_backup(archive: Path | None,
                 if _member_unsafe(member):
                     reasons.append(
                         f"backup unsafe path member: {member.name}")
+            for name in _member_conflicts(members):
+                reasons.append(
+                    f"backup parent-file conflict member: {name}")
     except Exception:
         reasons.append("backup archive unreadable")
     return reasons
