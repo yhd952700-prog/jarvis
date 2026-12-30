@@ -331,6 +331,10 @@ _CATALOG = [
      "options error 填 l/m/q/h 选纠错等级，生成 SVG 二维码，"
      "发买家/贴报价单用）",
      "segno", "BSD-3-Clause"),
+    ("icalendar-check", "日历文件引擎状态（填 status，查 icalendar "
+     ".ics 日历解析/序列化引擎装没装、版本多少，只查状态不读"
+     "任何日历与日程）",
+     "icalendar", "BSD-2-Clause"),
 ]
 
 
@@ -644,6 +648,7 @@ _EXAMPLES: Dict[str, Any] = {
     "qr-generate": ("粘贴文字或链接，如 WhatsApp 链接；"
                     "options error 填 l/m/q/h",
                     "https://wa.me/85298718421", {"error": "m"}),
+    "icalendar-check": ("填 status 查日历文件引擎状态", "status", {}),
 }
 
 
@@ -3344,6 +3349,18 @@ def _run_qr_generate(text: str,
     return result
 
 
+def _run_icalendar_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    """iCalendar engine status only (wiring78, icalendar)."""
+    from src.common.icalendar_status import icalendar_status
+
+    if options:
+        raise _bad("icalendar-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("icalendar-check only accepts: status")
+    return icalendar_status()
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3470,6 +3487,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "psutil-check": _run_psutil_check,
     "latex-mathml": _run_latex_mathml,
     "qr-generate": _run_qr_generate,
+    "icalendar-check": _run_icalendar_check,
 }
 
 
