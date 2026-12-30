@@ -19336,4 +19336,8 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 .jc-apps-tools .jc-apps-q,.jc-apps-tools .chip,#skillsWrap .jc-sk-q,#phSkillsWrap .jc-sk-q,#skillsWrap .jc-card-acts .chip,#phSkillsWrap .jc-card-acts .chip{min-height:var(--ctl)}
 @media (prefers-reduced-motion:reduce){.jc-apps-tools .chip{transition:none}}
 </style>
+<style>/*beauty6-b354 jc-imgviewfit: image preview bar buttons (prev/next/zoom/close) measured 36x36 at 1280 and 700 when opening the welcome image, while every other tap target has been restored to the 44 var(--ctl) size; root is the b170 preview layer hard-coding width/height 36px and later small-target rounds never covering the preview state, so restore var(--ctl) on the preview bar buttons only, shape/names/position unchanged*/
+#jcImgView .jc-iv-bar button{width:var(--ctl);height:var(--ctl);min-width:var(--ctl);min-height:var(--ctl)}
+@media (prefers-reduced-motion:reduce){#jcImgView .jc-iv-bar button{transition:none}}
+</style>
 </body></html>
