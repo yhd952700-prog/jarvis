@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -448,6 +449,143 @@ _WHICH_KWARG_RE = re.compile(
 )
 
 
+# AST 根治层（registry54）：前 44 轮逐个补正则形态（位置形→关键字形
+# 一族一族漏）证明正则打地鼠到不了头——同一调用换个参数写法就假绿。
+# 改用 ast 解析调用链 + 参数表统一提取：位置/关键字两种写法、表内
+# 新关键字形一次覆盖。正则层保留作解析失败/字符串内代码的兜底
+# （-c 内联、-m 列表、sys.modules 查表等非调用形仍靠正则）。
+# 只认表内确切调用链，普通对象同名方法（cache.which 等）不误认；
+# 变量参数不认。kind: module/dist/exe/cmd/argv 决定字面量归一方式。
+_AST_CALLS = {}
+
+
+def _ast_register(chains, kind, arg_index=0, kwargs=()):
+    for chain in chains:
+        _AST_CALLS[chain] = (kind, arg_index, kwargs)
+
+
+_ast_register(["__import__", "import_module", "importlib.import_module",
+               "find_spec", "importlib.util.find_spec"], "module", 0, ("name",))
+_ast_register(["runpy.run_module", "_runpy.run_module"], "module", 0, ("mod_name",))
+_ast_register(["spec_from_file_location", "importlib.util.spec_from_file_location",
+               "SourceFileLoader", "ExtensionFileLoader", "SourcelessFileLoader",
+               "importlib.machinery.SourceFileLoader",
+               "importlib.machinery.ExtensionFileLoader",
+               "importlib.machinery.SourcelessFileLoader"], "module", 0, ("name",))
+_ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fullname",))
+_ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
+_ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
+_ast_register(["pkgutil.get_data", "_pkgutil.get_data"], "module", 0, ("package",))
+_ast_register(["resources.files", "importlib.resources.files"], "module", 0, ("anchor", "package"))
+for _fn in ("path", "read_text", "read_binary", "open_text", "open_binary",
+            "is_resource", "contents"):
+    _ast_register([f"resources.{_fn}", f"importlib.resources.{_fn}"],
+                  "module", 0, ("anchor", "package"))
+for _pre in ("metadata", "_metadata", "importlib.metadata"):
+    for _fn in ("version", "distribution", "requires", "files", "metadata"):
+        _ast_register([f"{_pre}.{_fn}"], "dist", 0, ("distribution_name",))
+    _ast_register([f"{_pre}.Distribution.from_name"], "dist", 0, ("name",))
+    _ast_register([f"{_pre}.distributions", f"{_pre}.Distribution.discover"],
+                  "dist", None, ("name",))
+for _pre in ("pkg_resources", "_pkg_resources"):
+    _ast_register([f"{_pre}.get_distribution"], "dist", 0, ("dist",))
+    _ast_register([f"{_pre}.require"], "dist", 0, ("requirements",))
+    _ast_register([f"{_pre}.load_entry_point", f"{_pre}.get_entry_info"],
+                  "dist", 0, ("dist",))
+_ast_register(["shutil.which", "_shutil.which"], "exe", 0, ("cmd",))
+_ast_register(["find_library", "ctypes.util.find_library"], "exe", 0, ("name",))
+for _fn in ("CDLL", "WinDLL", "PyDLL", "OleDLL"):
+    _ast_register([_fn, f"ctypes.{_fn}"], "exe", 0, ("name",))
+for _pre in ("subprocess", "_subprocess"):
+    for _fn in ("run", "Popen", "call", "check_output", "check_call"):
+        _ast_register([f"{_pre}.{_fn}"], "argv", 0, ("args",))
+    for _fn in ("getoutput", "getstatusoutput"):
+        _ast_register([f"{_pre}.{_fn}"], "cmd", 0, ("cmd",))
+for _pre in ("os", "_os"):
+    _ast_register([f"{_pre}.system"], "cmd", 0, ("command",))
+    _ast_register([f"{_pre}.popen"], "cmd", 0, ("cmd",))
+    _ast_register([f"{_pre}.startfile"], "exe", 0, ("filepath", "path"))
+    _ast_register([f"{_pre}.posix_spawn", f"{_pre}.posix_spawnp"],
+                  "exe", 0, ("path",))
+for _pre in ("asyncio", "_asyncio"):
+    _ast_register([f"{_pre}.create_subprocess_exec"], "exe", 0, ("program",))
+    _ast_register([f"{_pre}.create_subprocess_shell"], "cmd", 0, ("cmd",))
+
+
+def _ast_chain(node):
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+        return ".".join(reversed(parts))
+    return None
+
+
+def _ast_root(value, kind):
+    if kind == "cmd":
+        value = value.strip().split()[0] if value.strip() else ""
+    if kind in ("exe", "cmd"):
+        value = re.split(r"[\\/]", value)[-1]
+        value = value.split(".")[0].replace("-", "_").lower()
+    elif kind == "dist":
+        m = re.match(r"[A-Za-z_][\w.-]*", value)
+        value = (m.group(0) if m else "").replace("-", "_").split(".")[0].lower()
+    else:
+        m = re.match(r"[A-Za-z_]\w*", value)
+        value = m.group(0) if m else ""
+    return value or None
+
+
+def _roots_from_ast(text):
+    """AST 提取 import 与表内调用的字面量根名；解析失败返回空集。"""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return set()
+    roots = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                roots.add(alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 0 and node.module:
+                roots.add(node.module.split(".")[0])
+        elif isinstance(node, ast.Call):
+            chain = _ast_chain(node.func)
+            spec = _AST_CALLS.get(chain) if chain else None
+            if spec is None and chain and chain.startswith(
+                    ("pkg_resources.resource_", "_pkg_resources.resource_")):
+                spec = ("module", 0, ("package",))
+            if spec is None and chain and re.fullmatch(
+                    r"_?os\.(exec[lvpe]*|spawn[lvpe]*)", chain):
+                spec = ("exe", 1 if ".spawn" in chain else 0, ("path",))
+            if spec is None:
+                continue
+            kind, arg_index, kwargs = spec
+            arg = None
+            if arg_index is not None and len(node.args) > arg_index:
+                arg = node.args[arg_index]
+            else:
+                for kw in node.keywords:
+                    if kw.arg in kwargs:
+                        arg = kw.value
+                        break
+            if arg is None:
+                continue
+            if kind == "argv" and isinstance(arg, (ast.List, ast.Tuple)):
+                if arg.elts and isinstance(arg.elts[0], ast.Constant) and isinstance(arg.elts[0].value, str):
+                    root = _ast_root(arg.elts[0].value, "exe")
+                    if root:
+                        roots.add(root)
+            elif isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                root = _ast_root(arg.value, "cmd" if kind == "argv" else kind)
+                if root:
+                    roots.add(root)
+    return roots
+
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -546,6 +684,7 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0])
     for m in _WHICH_KWARG_RE.finditer(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
+    roots |= _roots_from_ast(text)
     return roots
 
 
@@ -1596,4 +1735,34 @@ def test_scanner_detects_shutil_which_cmd_kwarg_literals():
         "probepkg",
         "probe_tool",
         "bare_tool",
+    }
+
+
+def test_scanner_ast_layer_covers_kwarg_call_forms():
+    """元护栏：AST 层统一认表内调用的关键字形字面量。
+
+    前 44 轮正则逐族补形态仍漏 subprocess.run(args=[...]) /
+    os.system(command=...) / CDLL(name=...) / resources.files(
+    anchor=...) 等关键字写法，used: no 只被这样引用就假绿。
+    AST 调用链+参数表一次覆盖位置/关键字两形；变量参数与
+    普通对象同名方法不误认。
+    """
+    text = (
+        "a = subprocess.run(args=['probepkg', '-x'])\n"
+        "b = os.system(command='barepkg -x')\n"
+        "c = ctypes.CDLL(name='libpkg')\n"
+        "d = find_library(name='sslprobe')\n"
+        "e = resources.files(anchor='anchor_pkg')\n"
+        "f = pkgutil.get_data(package='datapkg', resource='x')\n"
+        "g = metadata.Distribution.from_name(name='probe-dist')\n"
+        "h = asyncio.create_subprocess_exec(program='execpkg')\n"
+        "i = asyncio.create_subprocess_shell(cmd='shellpkg -x')\n"
+        "j = pkg_resources.get_distribution(dist='dist-pkg')\n"
+        "k = subprocess.run(args=[toolname])\n"
+        "l = cache.run(args=['not_a_tool'])\n"
+        "m = cache.system(command='not_a_tool2')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "barepkg", "libpkg", "sslprobe", "anchor_pkg",
+        "datapkg", "probe_dist", "execpkg", "shellpkg", "dist_pkg",
     }
