@@ -24,17 +24,15 @@
 
 存储约定与 ``SkillStore`` 一致：路径经 ``resolve_store_path`` 解析
 （优先 ``JARVIS_WORKSPACE_ROOT``，其次 ``JARVIS_DATA_DIR``，最后仓库根），
-写入先写同目录临时文件再 ``os.replace``。文件损坏 / 读不懂时按“没有改过”
+写入走 ``atomic_write_json`` 唯一权威。文件损坏 / 读不懂时按“没有改过”
 处理（只用默认档），不编一个空开关表假装全关——B/C 档默认就是关的，
 A 档默认开是写明的档位，不是猜的。
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import tempfile
 import threading
 from typing import Any, Dict, List, Optional
 
@@ -715,38 +713,14 @@ def _write_overrides(overrides: Dict[str, bool], path: Optional[str] = None) -> 
     target = judged_path(path) if path is not None else settings_path()
     if target is None:
         raise ValueError("聊天工具开关路径无效。")
-    directory = os.path.dirname(os.path.abspath(target))
-    os.makedirs(directory, exist_ok=True)
     document = {"version": 1, "updated_at": _now(),
                 "tools": judged_overrides(overrides, CHAT_TOOL_GRADES)}
-    payload = json.dumps(document, ensure_ascii=False, indent=2)
-    handle = None
-    tmp_path = ""
+    from src.common.atomic_write import atomic_write_json
+
     try:
-        fd, tmp_path = tempfile.mkstemp(
-            prefix=".chat-tools-", suffix=".tmp", dir=directory
-        )
-        handle = os.fdopen(fd, "w", encoding="utf-8")
-        handle.write(payload)
-        handle.flush()
-        os.fsync(handle.fileno())
-        handle.close()
-        handle = None
-        os.replace(tmp_path, target)
-        tmp_path = ""
+        atomic_write_json(target, document)
     except OSError as exc:
         raise OSError("聊天工具开关写入失败。本次修改没有落盘。") from exc
-    finally:
-        if handle is not None:
-            try:
-                handle.close()
-            except OSError:  # pragma: no cover - 关闭失败无处可退
-                pass
-        if tmp_path:
-            try:
-                os.unlink(tmp_path)
-            except OSError:  # pragma: no cover - 临时文件残留无处可退
-                pass
 
 
 def is_chat_tool_enabled(tool_id: str, *, path: Optional[str] = None) -> bool:
