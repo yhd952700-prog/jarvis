@@ -618,3 +618,7 @@ used unmodified as a library; declared in pyproject.toml.
 base58 (MIT, Copyright (c) 2015 David Keijser):
 Base58 encoding/decoding for `src/common/base58_codec.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+sqids (MIT, Copyright (c) 2023-present Sqids maintainers):
+Short ID generation from numbers for `src/common/short_id.py`,
+used unmodified as a library; declared in pyproject.toml.

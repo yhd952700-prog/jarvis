@@ -323,7 +323,9 @@ backoff==2.2.1 \
 base58==2.2.0 \
     --hash=sha256:456b6e0fdf45f16946db82b81e6b063b3d8c3c2b3e1aa50847717a4808fef4ab \
     --hash=sha256:5b92602c87008ae5f070611eaab68a76749085dcebb26c9847c5bc88d955f157
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 bcrypt==5.0.0 \
     --hash=sha256:046ad6db88edb3c5ece4369af997938fb1c19d6a699b9c1b27b0db432faae4c4 \
     --hash=sha256:0c418ca99fd47e9c59a301744d63328f17798b5947b0f791e9af3c1c499c2d0a \
@@ -4849,6 +4851,10 @@ sortedcontainers==2.4.0 \
     #   jarvis-ai-os (pyproject.toml)
     #   hypothesis
     #   intervaltree
+sqids==0.5.2 \
+    --hash=sha256:0089ba823e21fd44290c7225f02fb0b5140c36e41959c04d86d3f6f2513799be \
+    --hash=sha256:5ac08f0c5c9b6814bc2e7c79ee5931e0849d25d95c50e415771b022a44f58af9
+    # via jarvis-ai-os (pyproject.toml)
 sqlalchemy==2.1.10 \
     --hash=sha256:00be316a58033765b73b1a863275a973c14c21e0ea0800cca0c7e82f5ef4132c \
     --hash=sha256:00e8ad332db1bee2f77141aade7a216355359e78707cbfec50b57de0235a35ea \

@@ -406,6 +406,13 @@ dependencies = [
     # base64_codec 不双权威；同批 uv.lock/requirements 再生不漏锁，
     # 日常入口欠账标半成品）。
     "base58>=2.0.0",
+    # sqids：数字生成短 ID 唯一权威（2026-12-29 线6巡逻接管27
+    # 真装真跑 0.5.2，MIT LICENSE 原文已读、NOTICE 在册；此前零
+    # 直接依赖 src 零 sqids，单出口 src/common/short_id.py
+    # fail-closed；随机 UUID 仍 ids.py、字节编码仍 base58_codec
+    # 不双权威；同批 uv.lock/requirements 再生不漏锁，日常入口
+    # 欠账标半成品）。
+    "sqids>=0.5.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
