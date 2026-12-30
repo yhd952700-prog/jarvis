@@ -48,6 +48,8 @@ Batch 15 (audit-monetise wiring12) adds terminal display width
 (wcwidth, MIT) through its existing single exit.
 Batch 16 (audit-monetise wiring14) adds barcode SVG generation
 (python-barcode, MIT) through its existing single exit.
+Batch 17 (audit-monetise wiring15) adds order-preserving dedupe
+(ordered-set, MIT) through its existing single exit.
 Remaining patrol libraries still have no daily entry: owed, stated in
 docs/CLOSURE-NEXT29-20261229.md, not hidden by this batch.
 
@@ -110,6 +112,7 @@ _CATALOG = [
     ("zh-segment", "中文分词与关键词", "jieba", "MIT"),
     ("display-width", "文字显示宽度", "wcwidth", "MIT"),
     ("barcode-generate", "条码生成（SVG）", "python-barcode", "MIT"),
+    ("ordered-unique", "保序去重（每行一项）", "ordered-set", "MIT"),
 ]
 
 
@@ -170,6 +173,7 @@ _EXAMPLES: Dict[str, Any] = {
     "display-width": ("输入要量宽度的文字", "中文a", {}),
     "barcode-generate": ("输入条码内容", "Jarvis-123",
                          {"format": "code128"}),
+    "ordered-unique": ("每行一项，重复行只留第一次出现", "b\na\nb\nc\na", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -805,6 +809,22 @@ def _run_barcode_generate(text: str,
     return result
 
 
+def _run_ordered_unique(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.ordered_unique import ordered_unique
+
+    if "items" in options:
+        source = options["items"]
+    else:
+        source = [line for line in text.splitlines() if line != ""]
+    result = ordered_unique(source)
+    if result is None or not result:
+        raise _bad("items must be a non-empty list of same-type "
+                   "strings or integers (or one item per line)")
+    return {"items": result, "count": len(result),
+            "removed": len(source) - len(result)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -845,6 +865,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "zh-segment": _run_zh_segment,
     "display-width": _run_display_width,
     "barcode-generate": _run_barcode_generate,
+    "ordered-unique": _run_ordered_unique,
 }
 
 
