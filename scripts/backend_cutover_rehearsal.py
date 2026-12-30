@@ -2175,6 +2175,28 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient embedding "
                 "endpoint redirect rides the "
                 "cutover unpinned)")
+    # Engine binary redirect probed green armed
+    # (next106): JARVIS_GO_ENGINE_BIN is read first by
+    # src/common/go_engine.py _binary (env path wins over
+    # the bundled go-engine/bin binary, spawned as the
+    # file-hash judgement sidecar) and JARVIS_JCODE_BIN
+    # first by src/ai/tools/jcode_tool.py
+    # find_jcode_binary (env path wins over PATH jcode,
+    # run with the provider API key in its env). Ambient
+    # values ride the cutover and Hughes clicks run an
+    # attacker binary instead of the pinned bundled one.
+    # Launcher/installer pin neither at runtime (staging
+    # reads JARVIS_GO_ENGINE_BIN at build time only).
+    # Empty/whitespace/unset pass. No echo.
+    for engine_name in (
+            "JARVIS_GO_ENGINE_BIN",
+            "JARVIS_JCODE_BIN"):
+        if str(env.get(engine_name) or "").strip():
+            reasons.append(
+                engine_name + " must not be set "
+                "for cutover (ambient engine "
+                "binary redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
