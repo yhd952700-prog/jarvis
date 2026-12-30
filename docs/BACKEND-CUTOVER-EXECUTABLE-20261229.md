@@ -47,3 +47,18 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
 - 本批未重跑网关隔离启动（venv 须按 pin 带 hash 安装、宿主满载，
   前批 health200 证据在案）；常驻19052探针000未碰。CI绿才切换，
   半成品不算还账，欠账到真切换 Hughes 点得到。
+
+## 隔离演练真启动（2026-12-29 rehearsal-next，integration c69b9bbdd）
+- 19053 lazy+隔离/tmp数据+常驻同venv只读借用(fastapi0.162.5/uvicorn0.54.0)，
+  常驻19052探针000全程未碰、Hughes数据未碰、CI未绿未切换。
+- 首启health200于19.6s(routes_loading=true,commit初null后补齐)，
+  路由补齐loading=false/failed=false/commit=c69b9bbdd全sha，
+  startup ready(elapsed85.1s)，根200 2898336B工作台，
+  /v1/real-jobs/catalog 401(路由在、认证闸门)，system/health401。
+- 演练工具health --expected-commit c69b9bbdd rc0 rollback_reasons=[]；
+  degraded=mock+缺rouge-score/sacrebleu/tantivy(blocks_readiness=false)。
+- 停网关→工具backup sha256 2c256bd8…d0a→restore校验摘要diff全对→
+  恢复数据重启health200于19s、路由补齐71s、工具health rc0、
+  盲抽seed20261229 /v1/startup200。演练进程已杀19053下线。
+- 守卫3 passed(--noconftest标注) ruff F,E9净。半成品不算还账：
+  欠CI全绿→pin→真切换19052→工作台真后端Hughes点得到。
