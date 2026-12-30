@@ -104,6 +104,11 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
         reasons.append("JARVIS_LAZY_ROUTES not enabled")
     if port:
         with socket.socket() as sock:
+            # Match uvicorn bind semantics: a just-stopped resident
+            # leaves TIME_WAIT sockets; without SO_REUSEADDR the
+            # probe false-reports busy for ~60s and blocks cutover.
+            sock.setsockopt(socket.SOL_SOCKET,
+                            socket.SO_REUSEADDR, 1)
             try:
                 sock.bind(("127.0.0.1", port))
             except OSError:

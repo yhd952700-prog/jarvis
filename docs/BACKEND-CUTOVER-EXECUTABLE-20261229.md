@@ -123,3 +123,21 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   backup: 理由；盲抽 seed20261229 200组零不一致；ruff
   F,E9 净。常驻19052探针000未碰。半成品不算还账：
   欠CI全绿→gate-pre绿→真切换19052→gate-post绿→Hughes点得到。
+
+## 当前头隔离真演练（2026-12-29 cutover-next7，integration 0f241ae04）
+- 不再加门。19053 lazy+隔离/tmp数据+常驻同venv只读借用，
+  常驻19052探针000全程未碰、Hughes数据未碰、CI未绿未切换。
+- 首启health200于28.4s(routes_loading=true,commit=0f241ae04全sha)，
+  路由补齐38.2s后loading=false/failed=false；gate-post rc0
+  (health200/根200/2899168B/catalog401,rollback_reasons=[])。
+- 停网关→backup sha256 ce6fce1e…9f77→restore校验摘要diff全对→
+  恢复数据重启health200于14.4s、路由补齐54.5s、gate-post rc0、
+  盲抽seed20261229抽中根路径200/2899168B。演练进程已杀19053下线。
+- 真缺陷：停网关后TIME_WAIT约60s，gate-pre端口探测无
+  SO_REUSEADDR误报port busy，会在真切换停常驻后假拦。
+  preflight探测改与uvicorn同语义SO_REUSEADDR，真监听仍拦；
+  守卫先红1后绿9 passed(--noconftest)，盲抽200零不一致，
+  ruff F,E9净。修后gate-pre只剩缺rouge_score/sacrebleu/
+  tantivy三件诚实rc1（pin/backup/端口/lazy/磁盘全过）。
+- 半成品不算还账：欠CI全绿→pin→装齐三件或明示降级→
+  gate-pre绿→真切换19052→gate-post绿→Hughes点得到。

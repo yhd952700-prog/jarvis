@@ -193,3 +193,37 @@ def test_gate_pre_requires_verified_backup(tmp_path):
         **base, backup_archive=archive,
         expected_backup_sha256="0" * 64))
     assert any(r.startswith("backup:") for r in MOD.assess_gate_pre(**base))
+
+
+def test_preflight_port_free_despite_time_wait():
+    # Cutover stops the resident then runs gate-pre: the just-closed
+    # listener leaves TIME_WAIT sockets, and a plain bind() reports
+    # busy for ~60s even though uvicorn (SO_REUSEADDR) can rebind.
+    # Preflight must match server bind semantics, not false-block.
+    import socket
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    cli = socket.create_connection(("127.0.0.1", port))
+    conn, _ = srv.accept()
+    conn.close()  # server closes first -> TIME_WAIT on this port
+    cli.close()
+    srv.close()
+    reasons = MOD.assess_preflight(
+        modules=["json"], port=port,
+        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+    assert not any("port" in r for r in reasons), reasons
+    # a truly listening socket still blocks
+    srv2 = socket.socket()
+    srv2.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv2.bind(("127.0.0.1", 0))
+    srv2.listen(1)
+    try:
+        busy = MOD.assess_preflight(
+            modules=["json"], port=srv2.getsockname()[1],
+            env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+        assert any("port" in r for r in busy)
+    finally:
+        srv2.close()
