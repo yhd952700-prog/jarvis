@@ -1,5 +1,5 @@
 {
-  "count": 442,
+  "count": 443,
   "items": [
     {
       "license": "Apache-2.0",
@@ -126,6 +126,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "asyncpg",
+      "registered": true,
+      "risk": "low",
+      "version": "0.32.0"
     },
     {
       "license": "MIT",

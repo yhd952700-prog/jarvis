@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 442 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 443 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -25,6 +25,7 @@
 | apscheduler | 3.11.4 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
 | astral | 3.2 | Apache-2.0 | low |
+| asyncpg | 0.32.0 | Apache-2.0 | low |
 | attrs | 26.1.0 | MIT | low |
 | authlib | 1.9.5 | BSD-3-Clause | low |
 | av | 18.1.1 | BSD-3-Clause | low |

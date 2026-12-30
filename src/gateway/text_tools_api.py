@@ -365,6 +365,10 @@ _CATALOG = [
      "连接串，查主机/数据库/选项名对不对，只解析不连接，"
      "绝不回显账号密码）",
      "pymongo", "Apache-2.0"),
+    ("postgres-dsn-check", "PostgreSQL 连接串检查（粘贴 "
+     "postgresql:// 连接串，查主机/数据库/SSL 模式对不对，"
+     "只解析不连接，绝不回显账号密码）",
+     "asyncpg", "Apache-2.0"),
     ("diff-summary", "补丁变更摘要（粘贴 .patch/.diff 内容，"
      "查改了哪些文件、增删多少行，只回路径与计数不回正文，"
      "审供应商/外包交付的补丁用）",
@@ -696,6 +700,9 @@ _EXAMPLES: Dict[str, Any] = {
                   "42", {"count": 3, "locale": "zh_CN"}),
     "mongo-uri-check": ("粘贴 MongoDB 连接串",
                         "mongodb://db.example.com:27017/shop", {}),
+    "postgres-dsn-check": ("粘贴 PostgreSQL 连接串",
+                           "postgresql://db.example.com:5432/shop",
+                           {}),
     "psutil-check": ("填 status 查主机指标采样状态", "status", {}),
     "latex-mathml": ("粘贴 LaTeX 公式，如 x^2 + \\frac{1}{2}",
                      r"x^2 + \frac{1}{2}", {}),
@@ -3558,6 +3565,19 @@ def _run_mongo_uri_check(text: str,
     return out
 
 
+def _run_postgres_dsn_check(text: str,
+                            options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.postgres_dsn import postgres_dsn_check
+
+    if options:
+        raise _bad("postgres-dsn-check takes no options")
+    import asyncpg  # noqa: F401  (absent -> honest 503 upstream)
+    out = postgres_dsn_check(text)
+    if out is None:
+        raise _bad("not a valid postgresql:// DSN")
+    return out
+
+
 def _run_diff_summary(text: str,
                       options: Dict[str, Any]) -> Dict[str, Any]:
     """Unified diff summary, counts only (patrol-entry-wiring14).
@@ -3747,6 +3767,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "fulltext-check": _run_fulltext_check,
     "fake-data": _run_fake_data,
     "mongo-uri-check": _run_mongo_uri_check,
+    "postgres-dsn-check": _run_postgres_dsn_check,
     "psutil-check": _run_psutil_check,
     "latex-mathml": _run_latex_mathml,
     "qr-generate": _run_qr_generate,

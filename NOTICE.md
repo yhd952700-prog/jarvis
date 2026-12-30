@@ -1014,6 +1014,9 @@ LiveKit agents framework not bundled; declared in pyproject.toml.
 pymongo (Apache-2.0, 4.20.3): MongoDB connection-string parsing
 for `src/common/mongo_uri.py`, used unmodified as a library;
 declared in pyproject.toml.
+asyncpg (Apache-2.0, 0.32.0): PostgreSQL DSN parsing for
+`src/common/postgres_dsn.py`, used unmodified as a library;
+declared in pyproject.toml.
 Faker (MIT, Copyright (c) 2012 Daniele Faraglia, 40.83.0): seeded
 fake test-data generation for `src/common/fake_data.py`, used
 unmodified as a library; declared in pyproject.toml.

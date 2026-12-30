@@ -880,6 +880,14 @@ dependencies = [
     # mongo-uri-check; same-batch lock/requirements/NOTICE/
     # registry/SBOM.
     "pymongo>=4.20.3",
+    # asyncpg: PostgreSQL driver sole authority (2026-12-30
+    # Hughes global hot patrol3; 8,141 stars Apache-2.0 wheel
+    # LICENSE read; no Postgres driver in repo, psycopg is
+    # LGPL-3.0 not taken, zero runtime deps on py>=3.11);
+    # single exit src/common/postgres_dsn.py, entry
+    # postgres-dsn-check; same-batch lock/requirements/NOTICE/
+    # registry/SBOM.
+    "asyncpg>=0.32.0",
     # latex2mathml: LaTeX math to MathML sole authority
     # (2026-12-30 patrol-entry-wiring11; MIT, locked 3.81.1,
     # formerly only a docling-core transitive dependency with

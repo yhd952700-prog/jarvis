@@ -785,6 +785,21 @@ components:
       src/common/mongo_uri.py 解析连接串绝不回显凭据，入口
       text-tools mongo-uri-check；同批 uv.lock/requirements/
       NOTICE/许可证清单/SBOM 再生对齐。
+  - name: asyncpg
+    import_name: asyncpg
+    license: Apache-2.0
+    category: database
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      asyncpg 0.32.0 Apache-2.0 wheel LICENSE 原文实读；全球巡逻
+      补给，PostgreSQL 驱动器官此前缺失，psycopg 为 LGPL-3.0
+      不拿，py>=3.11 零运行时依赖。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
+      src/common/postgres_dsn.py 解析连接串绝不回显凭据，入口
+      text-tools postgres-dsn-check；同批 uv.lock/requirements/
+      NOTICE/许可证清单/SBOM 再生对齐。
   - name: Faker
     import_name: faker
     license: MIT
