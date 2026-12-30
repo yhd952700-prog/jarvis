@@ -260,6 +260,19 @@ _PACKAGE_DATA_RE = re.compile(
     r"""\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
 )
 
+#: ``importlib.machinery.SourceFileLoader("pkg", path)`` 按名加载
+#: 模块同样是真引用：与 spec_from_file_location 同族，模块名只
+#: 出现在字面量首参里，不写 import 行；扫描器只认
+#: spec_from_file_location 形时，used: no 若只被这样加载会假绿。
+#: ExtensionFileLoader / SourcelessFileLoader 同族。只认裸名或
+#: machinery 前缀的字面量模块名（取点前段），变量参数与普通
+#: 对象同名方法不认。
+_LOADER_CLASS_RE = re.compile(
+    r"""(?<![\w.])(?:(?:importlib\s*\.\s*)?machinery\s*\.\s*)?"""
+    r"""(?:SourceFileLoader|ExtensionFileLoader|SourcelessFileLoader)"""
+    r"""\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -330,6 +343,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     for m in _PACKAGE_DATA_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
+    for m in _LOADER_CLASS_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
     return roots
 
 
@@ -354,7 +369,7 @@ def _components():
 def _used_no_entries():
     """used=no 全集：components + non_python_components 两截都要算。
 
-    总数口径（211 + 13 = 224）含 non_python 那一截；零引用断言若只扫
+    总数口径（209 + 13 = 222）含 non_python 那一截；零引用断言若只扫
     components，pyobjc/qtpy/tomlkit 等 13 项被真引用也假绿。
     """
     data = _registry()
@@ -1004,6 +1019,33 @@ def test_scanner_detects_package_data_literals():
         "d = pkg_resources.resource_filename('fourthpkg', 'x')\n"
         "e = resources.files(pkgname)\n"
         "f = cache.files('not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
+        "thirdpkg",
+        "fourthpkg",
+    }
+
+
+def test_scanner_detects_loader_class_literals():
+    """元护栏：Loader 类按名字面量加载模块同样是真引用。
+
+    ``importlib.machinery.SourceFileLoader("pkg", path)`` 模块名
+    只出现在字面量首参里，不写 import 行；扫描器只认
+    spec_from_file_location 形时，used: no 若只被这样加载，
+    零引用断言就会假绿。合成文本钉死扫描器必须认
+    Source/Extension/SourcelessFileLoader 裸名与 machinery
+    前缀字面量模块名（取点前段），且不误认变量参数与普通
+    对象同名方法。
+    """
+    text = (
+        "a = importlib.machinery.SourceFileLoader('probepkg', path)\n"
+        "b = SourceFileLoader('barepkg.sub', path)\n"
+        "c = machinery.ExtensionFileLoader('thirdpkg', path)\n"
+        "d = importlib.machinery.SourcelessFileLoader('fourthpkg', path)\n"
+        "e = SourceFileLoader(modname, path)\n"
+        "f = loader.SourceFileLoader('not_a_module', path)\n"
     )
     assert _roots_from_text(text) == {
         "probepkg",

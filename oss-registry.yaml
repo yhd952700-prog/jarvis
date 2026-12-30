@@ -887,12 +887,12 @@ components:
     import_name: tree_sitter
     license: MIT
     category: observability
-    used: "no"
+    used: "yes"
     risk: low
     action: >-
-      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
-      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
-      登记以便 SBOM/许可证清单对齐。
+      2026-12-30 wiring141 起直接依赖（pyproject tree-sitter>=0.25.2），
+      src/documents/pod_job.py 直引 Language/Parser 解析 POD，
+      tree-sitter-pod grammar 运行时唯一权威。
   - name: tree-sitter-javascript
     import_name: tree_sitter_javascript
     license: MIT
