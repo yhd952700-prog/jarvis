@@ -160,6 +160,8 @@ _CATALOG = [
      "dnspython", "ISC"),
     ("china-workday", "中国法定工作日与调休查询（输入日期）",
      "chinese-calendar", "MIT"),
+    ("idna-host", "国际域名转 punycode 并查假 A-label/不可见字符拼写",
+     "idna", "BSD-3-Clause"),
 ]
 
 
@@ -287,6 +289,9 @@ _EXAMPLES: Dict[str, Any] = {
     "china-workday": ("输入日期 YYYY-MM-DD，查是不是中国法定工作日、"
                       "节假日还是调休上班",
                       "2026-02-14", {}),
+    "idna-host": ("粘贴主机名/国际域名，转 ASCII punycode 形式，"
+                  "并查假 xn-- 标签与不可见字符第二拼写",
+                  "例子.测试", {}),
 }
 
 
@@ -1698,6 +1703,35 @@ def _run_china_workday(text: str,
     return {"date": day.isoformat(), "weekday": day.weekday(), **detail}
 
 
+def _run_idna_host(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.idna_host import (
+        has_fake_a_label,
+        hostname_has_invisible,
+        to_ascii_hostname,
+    )
+
+    if options:
+        raise _bad("idna-host takes no options")
+    stripped = text.strip(" \t")
+    if not stripped:
+        raise _bad("text must be non-empty")
+    import idna  # noqa: F401  (absent -> honest 503 upstream)
+    fake = has_fake_a_label(stripped)
+    try:
+        ascii_host = to_ascii_hostname(stripped)
+    except ValueError:
+        if not fake:
+            raise _bad("text must be a valid hostname")
+        ascii_host = None
+    return {
+        "ascii": ascii_host,
+        "is_ascii": stripped.isascii(),
+        "fake_a_label": fake,
+        "has_invisible": hostname_has_invisible(stripped),
+    }
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1767,6 +1801,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "china-id-check": _run_china_id_check,
     "dns-name": _run_dns_name,
     "china-workday": _run_china_workday,
+    "idna-host": _run_idna_host,
 }
 
 
