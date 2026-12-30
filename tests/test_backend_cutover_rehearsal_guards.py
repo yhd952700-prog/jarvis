@@ -74,7 +74,9 @@ def test_preflight_fail_closed_on_missing_module_and_busy_port():
     import socket
     ok = MOD.assess_preflight(
         modules=["json", "hashlib"], port=19053,
-        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+        env={"JARVIS_LAZY_ROUTES": "true", "HOST": "127.0.0.1",
+             "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0"},
+        min_free_mb=1)
     assert ok == []
     missing = MOD.assess_preflight(
         modules=["no_such_module_xyz"], port=19053,
@@ -145,7 +147,9 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
         actual_commit="abc1234def", expected_commit="abc1234",
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3), modules=["json"], port=19053,
-        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1,
+        env={"JARVIS_LAZY_ROUTES": "true", "HOST": "127.0.0.1",
+             "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0"},
+        min_free_mb=1,
         backup_archive=archive,
         expected_backup_sha256=backup_digest)
     assert pre_ok == []
@@ -181,8 +185,12 @@ def test_gate_pre_requires_verified_backup(tmp_path):
     backup_digest = MOD.create_backup(src, archive)
     base = dict(actual_commit="abc1234def", expected_commit="abc1234",
                 requirements=req, expected_sha256=digest,
-                python_version=(3, 12, 3), modules=["json"], port=19053,
-                env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+                python_version=(3, 12, 3), modules=["json"],
+                port=19053,
+                env={"JARVIS_LAZY_ROUTES": "true",
+                     "HOST": "127.0.0.1", "PORT": "19053",
+                     "JARVIS_PORT_AUTO_SWITCH": "0"},
+                min_free_mb=1)
     assert MOD.assess_gate_pre(
         **base, backup_archive=archive,
         expected_backup_sha256=backup_digest) == []
@@ -214,8 +222,10 @@ def test_preflight_port_free_despite_time_wait():
     srv.close()
     reasons = MOD.assess_preflight(
         modules=["json"], port=port,
-        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
-    assert not any("port" in r for r in reasons), reasons
+        env={"JARVIS_LAZY_ROUTES": "true", "HOST": "127.0.0.1",
+             "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0"},
+        min_free_mb=1)
+    assert reasons == [], reasons
     # a truly listening socket still blocks
     srv2 = socket.socket()
     srv2.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -1331,3 +1341,49 @@ def test_host_numeric_hostname_port_shadow_and_sha_case(tmp_path):
     MOD.restore_backup(archive, out,
                        f" {backup_digest.upper()} ")
     assert (out / "state.db").read_bytes() == b"state"
+
+
+def test_cutover_env_must_match_start_recipe():
+    import socket
+    # Start recipe (BACKEND-CUTOVER-PREP): HOST=127.0.0.1
+    # PORT=19052 JARVIS_PORT_AUTO_SWITCH=0. Gate-pre green
+    # must mean that exact bind: PORT unset defaults the
+    # gateway to 8080, auto-switch default-on steps to
+    # another port when busy, and HOST=0.0.0.0 exposes the
+    # cutover gateway to the LAN. A specific loopback
+    # HOST (127.0.0.2) was also never probed at its own
+    # address, so a listener there passed the 127.0.0.1
+    # probe and bind failed after the resident stopped.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for drop in ("PORT", "JARVIS_PORT_AUTO_SWITCH"):
+        env = {k: v for k, v in recipe.items() if k != drop}
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, env=env, min_free_mb=0)
+        assert any(drop in r for r in reasons), (drop, reasons)
+    reasons = MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe, "JARVIS_PORT_AUTO_SWITCH": "1"})
+    assert any("AUTO_SWITCH" in r for r in reasons), reasons
+    for host in ("0.0.0.0", "::"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "HOST": host})
+        assert any("HOST" in r for r in reasons), (host, reasons)
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.2", port))
+    listener.listen(1)
+    try:
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "HOST": "127.0.0.2"})
+        assert any("busy" in r for r in reasons), reasons
+    finally:
+        listener.close()

@@ -698,7 +698,18 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
         if host_ip is not None:
             family = socket.AF_INET6 if host_ip.version == 6 \
                 else socket.AF_INET
+            # Cutover recipe binds loopback only: HOST=0.0.0.0
+            # (or a LAN address) passed gate-pre and exposed
+            # the new gateway beyond this machine. A specific
+            # loopback (127.0.0.2) was never probed at its own
+            # address either, so a listener there passed the
+            # 127.0.0.1 probe and bind failed after the
+            # resident was stopped. Probe the exact address.
             if host_ip.is_unspecified or not host_ip.is_loopback:
+                reasons.append(
+                    "HOST env must be loopback for cutover "
+                    "(wildcard/LAN bind refused)")
+            if (family, inner) not in probe_addresses:
                 probe_addresses.append((family, inner))
         elif all(c in "0123456789." for c in inner) or \
                 inner.lower().startswith("0x"):
@@ -733,10 +744,36 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                     "HOST env unresolvable (gateway would "
                     "refuse to start)")
             for family, _type, _proto, _name, sockaddr in resolved:
+                try:
+                    resolved_ip = ipaddress.ip_address(sockaddr[0])
+                except ValueError:
+                    resolved_ip = None
+                if resolved_ip is None or \
+                        not resolved_ip.is_loopback:
+                    reasons.append(
+                        "HOST env must resolve to loopback "
+                        "for cutover")
+                    break
                 entry = (family, sockaddr[0])
                 if entry not in probe_addresses:
                     probe_addresses.append(entry)
+    # Start recipe sets PORT explicitly: unset, the gateway
+    # defaults to 8080, so gate-pre green on the cutover
+    # port still left Hughes clicking a dead 19052 after
+    # the resident was stopped. Auto-switch is likewise
+    # default-on in the gateway: a busy race steps to
+    # another port instead of failing. Recipe pins both.
+    if str(env.get("JARVIS_PORT_AUTO_SWITCH") or "") \
+            .strip().lower() not in (
+                "0", "false", "no", "off", "disabled"):
+        reasons.append(
+            "JARVIS_PORT_AUTO_SWITCH must be explicitly off "
+            "for cutover (default steps to another port)")
     port_raw = str(env.get("PORT") or "").strip()
+    if not port_raw:
+        reasons.append(
+            "PORT env missing (gateway would default to "
+            "8080, not the probed cutover port)")
     if port_raw:
         # int() accepts shadow spellings (+19052, 019052,
         # 19_052, fullwidth digits) that the gateway bind

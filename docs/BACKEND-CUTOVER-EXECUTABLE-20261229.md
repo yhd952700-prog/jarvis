@@ -637,3 +637,29 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   五件，pin venv须装齐、切换树须完整检出。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+启动定式env真缺陷（2026-12-29 cutover-next34，integration ba2c3533d）
+- 不再加门，先清库存。19053 lazy+隔离数据+tools-venv，
+  定式env（HOST=127.0.0.1 PORT=19053 AUTO_SWITCH=0），
+  health200 commit=ba2c3533d全sha，路由补齐
+  loading=false/failed=false，根200/2913617B/catalog401；
+  status=degraded，gate-post诚实rc1唯一理由degraded。
+  停网关backup sha256 088b4853…fec1、restore diff全对。
+  常驻19052探针200未碰，Hughes数据未碰。
+- 真缺陷一：PORT未设preflight全绿，网关默认绑8080，
+  停常驻后Hughes点19052是死的。现PORT必须显式等于
+  探针口（规范拼写）。
+- 真缺陷二：JARVIS_PORT_AUTO_SWITCH默认开preflight不查，
+  忙口竞态网关顺延到别的口。现必须显式关（定式=0）。
+- 真缺陷三：HOST=0.0.0.0/局域网地址preflight全绿，
+  切换网关对外暴露；HOST=127.0.0.2从不探自身地址，
+  那里有监听也全绿、停常驻后bind才失败。现HOST必须
+  回环（域名解析须全回环）且探确切地址。
+- 守卫先红1后绿35 passed（--noconftest标注），盲抽
+  seed20261229 200组env判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+sparse3683+
+  tools-venv缺tenacity/rouge_score/sacrebleu/tantivy/
+  requests_toolbelt五件+19052常驻占用（停前预期），
+  pin venv须装齐、切换树须完整检出。
+- CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙（估计）。
