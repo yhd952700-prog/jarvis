@@ -182,6 +182,8 @@ _CATALOG = [
      "simpleeval", "MIT"),
     ("sorted-list", "清单排序（每行一项，供应商名/价格表排序用）",
      "sortedcontainers", "Apache-2.0"),
+    ("currency-convert", "汇率换算（输入金额，按欧洲央行历史汇率换币种，"
+     "报价换汇用）", "CurrencyConverter", "Apache-2.0"),
 ]
 
 
@@ -346,6 +348,11 @@ _EXAMPLES: Dict[str, Any] = {
     "sorted-list": ("每行一项粘贴清单；options mode=numeric 按数字排"
                     "（默认按文字排）",
                     "banana\napple\ncherry", {}),
+    "currency-convert": ("输入金额；options from/to 填币种代码、date 填"
+                         "汇率日期（必填，欧洲央行历史汇率，数据至"
+                         "2026-11-23，不冒充实时汇率）",
+                         "100", {"from": "USD", "to": "CNY",
+                                 "date": "2026-11-20"}),
 }
 
 
@@ -2043,6 +2050,42 @@ def _run_sorted_list(text: str,
     return {"mode": mode, "count": len(result), "sorted": result}
 
 
+def _run_currency_convert(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.currency_convert import convert_currency
+
+    if set(options) - {"from", "to", "date"}:
+        raise _bad("currency-convert options only accept from/to/date")
+    src = options.get("from")
+    dst = options.get("to")
+    when = options.get("date")
+    if not isinstance(src, str) or not isinstance(dst, str):
+        raise _bad("currency-convert needs options.from and options.to")
+    if not isinstance(when, str) or not when.strip():
+        raise _bad("currency-convert needs options.date (YYYY-MM-DD); "
+                   "no-date would masquerade the latest embedded ECB "
+                   "rate as current")
+    stripped = text.strip()
+    if not stripped:
+        raise _bad("text must be a non-empty amount")
+    try:
+        amount = float(stripped)
+    except ValueError:
+        raise _bad("text must be a number amount")
+    import math
+
+    if not math.isfinite(amount) or amount < 0:
+        raise _bad("amount must be finite and non-negative")
+    import currency_converter  # noqa: F401  (absent -> honest 503 upstream)
+    converted = convert_currency(amount, src, dst, when.strip())
+    if converted is None:
+        raise _bad("cannot convert: unknown currency code or date "
+                   "outside ECB rate bounds")
+    return {"amount": amount, "from": src.strip().upper(),
+            "to": dst.strip().upper(), "date": when.strip(),
+            "converted": converted}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2123,6 +2166,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "payment-check": _run_payment_check,
     "safe-calc": _run_safe_calc,
     "sorted-list": _run_sorted_list,
+    "currency-convert": _run_currency_convert,
 }
 
 
