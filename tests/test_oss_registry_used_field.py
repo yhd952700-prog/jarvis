@@ -143,11 +143,14 @@ _CTYPES_ATTR_RE = re.compile(
 #: 只被这样直跑会假绿。只认 subprocess/_subprocess 前缀
 #: run/Popen/call/check_output/check_call 的列表/元组首元素
 #: 字面量（取点前段、连字符归一、小写），变量 argv、变量首元素
-#: 与普通对象同名方法不认。
+#: 与普通对象同名方法不认。首元素写成路径
+#: ``["/usr/bin/git", ...]`` / ``[r"C:\Tools\git.exe"]`` 同理：
+#: 可执行名在路径末段，只认裸名会漏路径形直跑。
 _SUBPROCESS_ARGV0_RE = re.compile(
     r"""(?:subprocess|_subprocess)\s*\.\s*"""
     r"""(?:run|Popen|call|check_output|check_call)"""
-    r"""\s*\(\s*[\[(]\s*["']([A-Za-z_][\w.-]*)["']"""
+    r"""\s*\(\s*[\[(]\s*[rR]?["'](?:[A-Za-z]:)?[\\/]?"""
+    r"""(?:[\w.-]+[\\/])*([A-Za-z_][\w.-]*)["']"""
 )
 
 #: ``subprocess.run("ffmpeg -version", shell=True)`` 字符串命令同样
@@ -812,5 +815,25 @@ def test_scanner_detects_find_library_probes():
         'c = ctypes.util.find_library("third-pkg.so.6")\n'
         "d = ctypes.util.find_library(libname)\n"
         'e = runner.find_library("not_a_module")\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
+
+
+def test_scanner_detects_subprocess_argv0_path_literals():
+    """元护栏：argv[0] 写成路径的直跑同样是真引用。
+
+    ``subprocess.run(["/usr/bin/tool", ...])`` 可执行名在路径末段
+    里，不写 import 行；扫描器只认裸名 argv[0] 时，non_python 的
+    used: no 若只被这样直跑，零引用断言就会假绿。合成文本钉死
+    扫描器必须认 subprocess 前缀路径形 argv[0]（正反斜杠路径取
+    末段、.exe 取点前段、连字符归一），且不误认变量首元素与
+    普通对象同名方法。
+    """
+    text = (
+        'a = subprocess.run(["/usr/bin/probepkg", "-x"])\n'
+        "b = subprocess.Popen([r'C:\\Tools\\bare-tool.exe', '/c', t])\n"
+        'c = _subprocess.call(("./third-pkg", "-x"))\n'
+        'd = subprocess.run([exe, "-x"])\n'
+        'e = runner.run(["/usr/bin/not_a_module", "-x"])\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
