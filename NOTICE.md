@@ -566,6 +566,12 @@ dev-time web crawl preset, pinned, status entry only; not
 bundled or redistributed, running a crawl needs Hughes
 approval and own/authorised targets only.
 
+PaddleOCR (paddleocr 3.8.0, Apache-2.0, PaddlePaddle):
+optional dev-time OCR preset, pinned, status entry only; not
+bundled or redistributed, RapidOCR stays sole shipped OCR
+authority, running OCR needs Hughes approval and
+own/authorised documents only.
+
 HyperFrames parsers (@hyperframes/parsers 0.10.83, Apache-2.0,
 HeyGen): optional composition HTML validator invoked via node
 when installed, pinned; full CLI/render (puppeteer) not bundled
