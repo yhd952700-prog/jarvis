@@ -5575,7 +5575,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   function opsUpgradeStatus(){return request("/v1/upgrade/status")}
   function opsBeSuggestC(){return request("/v1/be-suggest-c/status")}
   function opsUpgradeCheck(){return request("/v1/upgrade/check",{method:"POST",body:{}})}
-  function opsBackupList(){return request("/v1/a2a/backup/list")}
+  function opsBackupList(){return request("/v1/me/backup/list")}
   function opsLearningStats(){return request("/v1/skills/learning-stats")}   function opsMemorySleep(spaceId){return request("/v1/memory/sleep-status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEvolution(){return request("/v1/evolution/experiments")}   function opsGoldenStatus(){return request("/v1/golden/status")}
   function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId, act, payload) {
     var q = "?space_id=" + encodeURIComponent(spaceId || "");
@@ -5627,8 +5627,8 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   }
   function opsEnterpriseMail(spaceId){return request("/v1/enterprise/mail/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsSelfHeal(){return request("/v1/system/self-heal")}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}
   function opsTwin(){return request("/v1/simulation/twin")}
-  function opsBackupDrill(){return request("/v1/a2a/backup/drill",{method:"POST",body:{}})}
-  function opsBackupRestore(id){return request("/v1/a2a/backup/restore",{method:"POST",body:{backup_id:String(id),collection:"auto"}})}
+  function opsBackupDrill(){return request("/v1/me/backup/drill",{method:"POST",body:{}})}
+  function opsBackupRestore(id){return request("/v1/me/backup/restore",{method:"POST",body:{backup_id:String(id),collection:"auto"}})}
   function opsAudit(){return request("/v1/owner/audit?limit=500")}
   
   function opsBackendDStatus(){return request("/v1/ops/backend-d-status")}
@@ -6275,12 +6275,12 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     return request("/v1/owner/host-command/allowlist/rollback",
       { method: "POST", body: { version: needId(version, "旧版本"), confirm: !!confirm } });
   }
-  function backupStatus() { return request("/v1/a2a/backup/status"); }
+  function backupStatus() { return request("/v1/me/backup/status"); }
   function backupRunNow() {
-    return request("/v1/a2a/backup/run-now", { method: "POST", body: {} });
+    return request("/v1/me/backup/run-now", { method: "POST", body: {} });
   }
   function backupRestoreLatest() {
-    return request("/v1/a2a/backup/restore-latest", { method: "POST", body: {} });
+    return request("/v1/me/backup/restore-latest", { method: "POST", body: {} });
   }
   function backupExportBundle(passphrase, scope) {
     return request("/v1/accounts/backup/export",

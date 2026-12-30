@@ -5,7 +5,7 @@ adapter 宿主零调用全量重数 25 名（fe20 已先行真接
 identityPermissions/readyCheck/desktopStatus，登记口径
 27→25），内部组合/重复通道已消费 10，真未消费 15，
 或动作/明细/重复通道不属既有 ops 行。真缺口一处：
-GET /v1/a2a/backup/list 已由 opsBackupList 单通道加载，
+GET /v1/me/backup/list 已由 opsBackupList 单通道加载，
 但恢复前快照（snapshots/snapshot_count）与加密分档
 宿主零呈现（snapshot_count/snapshots/encrypted 计数
 全为 0），用户看不到可恢复备份与快照的真实构成。
@@ -36,7 +36,7 @@ def test_frontend_consumes_backup_list_counts():
     # 单通道防重复消费：同端点两 adapter 合计恰好一处调用
     assert page.count("A.opsBackupList()") == 1
     assert page.count("A.backupList()") == 0
-    assert page.count('request("/v1/a2a/backup/list")') == 1  # ci-i single
+    assert page.count('request("/v1/me/backup/list")') == 1  # ci-i single
     # 计数-only 文案与 warning 如实分档
     for label in ("可恢复备份 ", "恢复前快照 ", "已加密 ",
                   "未加密 ", "暂无可恢复备份", "读不到备份清单",

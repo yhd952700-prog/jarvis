@@ -4959,10 +4959,8 @@ def get_app() -> FastAPI:
         # A2a 第二批后端能力（/v1/a2a）：记忆导入、备份可见性、推送合同、
         # 语言时区、邀请链接、用量上限、通知、自检、人话报错、恢复入口、
         # 多设备同步、每天 8 点待办。端点内部都要人类登录（_require_human）。
-        from .a2a import router as a2a_router
         from .a2a import settings_router as a2a_settings_router
 
-        app.include_router(a2a_router, dependencies=[Depends(_require_human)])
         app.include_router(a2a_settings_router, dependencies=[Depends(_require_human)])
         _startup_mark("路由：a2a（第二批后端能力）完成")
 

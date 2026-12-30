@@ -60,8 +60,8 @@ CANONICAL_HOST_CALLS = (
 )
 # Converged endpoints: exactly one literal in the adapter segment.
 SINGLE_LITERAL_ENDPOINTS = (
-    '"/v1/about"', '"/v1/system/health"', '"/v1/a2a/backup/status"',
-    '"/v1/a2a/backup/run-now"', '"/v1/governance/control/status"',
+    '"/v1/about"', '"/v1/system/health"', '"/v1/me/backup/status"',
+    '"/v1/me/backup/run-now"', '"/v1/governance/control/status"',
     '"/v1/governance/control/emergency-stop"',
     '"/v1/governance/control/emergency-stop/clear"',
     '"/v1/governance/tool-whitelist/grant"',

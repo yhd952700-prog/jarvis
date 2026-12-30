@@ -2652,11 +2652,10 @@ MAINLINE = {
 
 
 # ---------------------------------------------------------------------------
-# HTTP 路由（/v1/a2a；挂载见 src/gateway/main.py）
+# HTTP 路由（/v1/me 正式面；挂载见 src/gateway/main.py）
 # ---------------------------------------------------------------------------
 
-router = APIRouter(prefix="/v1/a2a", tags=["a2a"], deprecated=True)
-# proof40/41: formal faces /v1/me/settings + /v1/me/notifications (old a2a faces deleted)
+# proof40/41/42: formal faces /v1/me/settings + /v1/me/notifications + /v1/me/backup (old a2a faces deleted)
 settings_router = APIRouter(prefix="/v1/me", tags=["me"])
 
 
@@ -2840,12 +2839,12 @@ def _ws_viewer(websocket: WebSocket):
         return None
 
 
-@router.get("/backup/status")
+@settings_router.get("/backup/status")
 def get_backup_status(context=Depends(_principal)) -> Dict[str, Any]:
     return backup_status()
 
 
-@router.get("/backup/list")
+@settings_router.get("/backup/list")
 def get_backup_list(context=Depends(_principal)) -> Dict[str, Any]:
     return list_local_backups()
 
@@ -2855,7 +2854,7 @@ class RestoreBody(BaseModel):
     collection: str = "auto"
 
 
-@router.post("/backup/restore")
+@settings_router.post("/backup/restore")
 def post_restore_by_id(body: RestoreBody, context=Depends(_write_principal)) -> Dict[str, Any]:
     outcome = restore_backup_by_id(body.backup_id, collection=body.collection or "auto")
     if not outcome.get("ok"):
@@ -2863,7 +2862,7 @@ def post_restore_by_id(body: RestoreBody, context=Depends(_write_principal)) -> 
     return outcome
 
 
-@router.post("/backup/restore-latest")
+@settings_router.post("/backup/restore-latest")
 def post_restore_latest(context=Depends(_write_principal)) -> Dict[str, Any]:
     outcome = restore_latest_backup()
     if not outcome.get("ok"):
@@ -2871,7 +2870,7 @@ def post_restore_latest(context=Depends(_write_principal)) -> Dict[str, Any]:
     return outcome
 
 
-@router.post("/backup/drill")
+@settings_router.post("/backup/drill")
 def post_restore_drill(context=Depends(_write_principal)) -> Dict[str, Any]:
     return run_restore_drill()
 
@@ -2895,7 +2894,7 @@ def run_backup_now() -> Dict[str, Any]:
     }
 
 
-@router.post("/backup/run-now")
+@settings_router.post("/backup/run-now")
 def post_run_backup_now(context=Depends(_write_principal)) -> Dict[str, Any]:
     try:
         return run_backup_now()

@@ -52,5 +52,5 @@ def test_retain_auth_ops_still_deprecated():
         assert op in dep, f"retain op lost deprecated mark: {op}"
 
 
-def test_deprecated_total_is_11():
-    assert len(_deprecated_ops()) == 11
+def test_deprecated_total_is_5():
+    assert len(_deprecated_ops()) == 5

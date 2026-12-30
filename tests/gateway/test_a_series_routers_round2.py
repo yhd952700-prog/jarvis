@@ -53,8 +53,8 @@ def _auth(client: TestClient) -> Dict[str, str]:
 
 
 PROTECTED_GETS = [
-    "/v1/a2a/backup/status",
-    "/v1/a2a/backup/list",
+    "/v1/me/backup/status",
+    "/v1/me/backup/list",
     "/v1/voice/status",
     "/v1/ocr/status",
 ]
@@ -73,7 +73,7 @@ def test_routes_reject_garbage_token_401(client, path):
 
 
 def test_backup_status_smoke(client):
-    r = client.get("/v1/a2a/backup/status", headers=_auth(client))
+    r = client.get("/v1/me/backup/status", headers=_auth(client))
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["auto_backup_hour"] == 3
