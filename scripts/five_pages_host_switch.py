@@ -53,6 +53,14 @@ entrypoint/params/mode, tools text/options, channels
 sender_id, memory text/source, apps api_key/redirect_uri/
 disabled via the host) with the backend model fields. Request
 shape in source is still not a switched backend.
+Batch19: right fields still miss the route if a dynamic path
+segment needs escaping and is spliced raw -- apps/skills/tools
+encodeURIComponent their ids, but channels splices ch.name and
+memory splices en.id unencoded, so a name/id carrying a slash,
+space or # 404s (or hits the wrong route) after the nod switch;
+path_encoding is honestly False for those two until the nod
+wiring encodes them. Encoding in source is still not a switched
+backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -170,6 +178,37 @@ REQUESTS = {
 }
 
 
+# page -> (frontend file, encoded needles, raw-splice needles that
+# must be absent); a page is encoded only if every dynamic segment
+# it splices goes through encodeURIComponent.
+ENCODING = {
+    "apps": ("ui2-clean/index.html",
+             ('connect-apps/accounts/" + encodeURIComponent(id',),
+             ('connect-apps/accounts/" + id',)),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ("encodeURIComponent(skill.id)",
+                "encodeURIComponent(approvalId)"),
+               ('"/v1/skills/" + skill.id', "+ approvalId +")),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ("encodeURIComponent(picked.id)",),
+              ('"/v1/text-tools/run/" + picked.id',)),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ("encodeURIComponent(ch.name)",),
+                 ('"/v1/channels/" + ch.name',)),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ("encodeURIComponent(query)",
+                "encodeURIComponent(en.id)"),
+               ('"/v1/memory/entries/" + en.id',)),
+}
+
+
+def _encoding_match(root, page):
+    front_file, encoded, raw = ENCODING[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return (all(n in front for n in encoded)
+            and not any(n in front for n in raw))
+
+
 def _request_match(root, page, route_file):
     front_file, front_needles, back_needles = REQUESTS[page]
     front = (root / front_file).read_text(encoding="utf-8")
@@ -237,6 +276,7 @@ def scan(root):
                                                    route_file),
             "response_shape": _shape_match(root, page, route_file),
             "request_shape": _request_match(root, page, route_file),
+            "path_encoding": _encoding_match(root, page),
             "auth_header": (
                 'headers["Authorization"] = "Bearer " + token' in host
                 if page == "apps" else
@@ -275,9 +315,11 @@ def main(argv=None):
                      else "响应形状缺")
             req = ("请求形状齐" if r["request_shape"]
                    else "请求形状缺")
+            enc = ("路径编码齐" if r["path_encoding"]
+                   else "路径编码缺")
             print(f"{r['title']} {r['mount']} exported="
                   f"{r['exported']} {chain} {route} {reg} {calls} {auth} "
-                  f"{shape} {req} "
+                  f"{shape} {req} {enc} "
                   f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
@@ -288,6 +330,7 @@ def main(argv=None):
                    or not r["auth_header"]
                    or not r["response_shape"]
                    or not r["request_shape"]
+                   or not r["path_encoding"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]

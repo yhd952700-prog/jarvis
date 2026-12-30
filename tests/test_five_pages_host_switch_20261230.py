@@ -94,6 +94,15 @@ def test_scan_reports_real_host_call_sites():
     # clicks 422 on a mounted, authenticated route.
     for page in MOUNTS:
         assert by[page]["request_shape"] is True, page
+    # batch19: right fields still 404 on a dynamic segment that
+    # needs escaping -- skills/tools/apps encodeURIComponent their
+    # ids, but channels splices ch.name and memory splices en.id
+    # raw into the path, so a name/id with a slash, space or #
+    # breaks the route after the nod switch.
+    for page in ("apps", "skills", "tools"):
+        assert by[page]["path_encoding"] is True, page
+    for page in ("channels", "memory"):
+        assert by[page]["path_encoding"] is False, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -132,6 +141,9 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch16" in html
     assert "batch17" in html
     assert "batch18" in html
+    assert "batch19" in html
+    assert "路径编码齐" in html
+    assert "路径编码缺" in html
     assert "请求形状齐" in html
     assert "响应形状齐" in html
     assert "鉴权头缺" in html
@@ -153,4 +165,5 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch16" in doc
     assert "batch17" in doc
     assert "batch18" in doc
+    assert "batch19" in doc
     assert "five_pages_host_switch.py" in doc

@@ -35,3 +35,5 @@
 宿主切换对照深化（batch17）：scripts/five_pages_host_switch.py 加查响应形状——五岛解析的字段（data.skills/total/state/approval、data.tools/api_connected/result、data.channels、data.entries、连接应用 needs_attention）与后端返回键逐对实查全齐，不是鉴权过了 200 却因字段名对不上空页；--require-all 同时要求响应形状齐。形状在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
 
 宿主切换对照深化（batch18）：scripts/five_pages_host_switch.py 加查请求形状——五岛 POST/PATCH 请求体字段（技能 entrypoint/params/mode、工具 text/options、聊天渠道 sender_id、记忆 text/source、连接应用 api_key/redirect_uri/disabled）与后端请求模型字段逐对实查全齐，不是路由挂载了、鉴权过了却因字段名对不上 422；--require-all 同时要求请求形状齐。形状在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch19）：scripts/five_pages_host_switch.py 加查路径编码——连接应用/技能/工具的动态路径段都过 encodeURIComponent（路径编码齐），聊天渠道把 ch.name、记忆把 en.id 裸拼进路径（路径编码缺），名字/id 带斜杠、空格或 # 就会点错路由，点头接线时须一并编码；--require-all 同时要求路径编码齐。编码在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
