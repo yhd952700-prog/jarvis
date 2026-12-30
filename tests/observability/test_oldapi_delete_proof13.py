@@ -29,35 +29,35 @@ def _show(path):
 
 
 def test_4_pairs_same_handler_dual_mounted():
+    # 旧 accounts 双挂已真删（proof39）：owner 单挂为唯一权威，
+    # 旧前缀/deprecated 双挂不得复活。
     for path, suffix in DUAL:
         src = _show(path)
-        assert 'prefix="/v1/accounts"' in src and "deprecated=True" in src
+        assert 'prefix="/v1/accounts"' not in src, path
         assert 'prefix="/v1/owner"' in src
         lines = src.splitlines()
         hits = [i for i, ln in enumerate(lines)
                 if f'.post("/{suffix}")' in ln]
-        assert len(hits) == 2, (path, suffix, hits)
-        # 两装饰器相邻叠挂同一函数：下一非装饰器行是同一def
-        assert hits[1] == hits[0] + 1, (path, suffix)
-        nxt = lines[hits[1] + 1]
-        assert "def " in nxt, (path, suffix, nxt)
-        decos = lines[hits[0]] + lines[hits[1]]
-        assert "owner" in decos, (path, suffix, decos)
+        assert len(hits) == 1, (path, suffix, hits)
+        assert "owner" in lines[hits[0]], (path, suffix)
+        assert "def " in lines[hits[0] + 1], (path, suffix)
 
 
 def test_knowledge_two_handlers_shape_diff():
     src = _show("src/api/routes/knowledge.py")
     assert '@core.post("/search")' in src
-    assert '@core.post("/query", deprecated=True)' in src
-    # 两独立handler，迁须改读hits[].text不可直换路径
-    assert '"sources": [' in src and '"hits"' in src
+    # 旧 /query deprecated handler 已真删，只剩 search 正式面
+    assert '@core.post("/query"' not in src
+    assert "get_knowledge_service().search(" in src
 
 
 def test_load_shed_dual_rows_delete_must_clean():
     src = _show("src/gateway/load_shed.py")
-    for p in ("/v1/accounts/backup/export", "/v1/owner/backup/export",
-              "/v1/accounts/backup/import", "/v1/owner/backup/import"):
+    # 删旧面同步清旧行已落地：load_shed 只剩 owner 新行
+    for p in ("/v1/owner/backup/export", "/v1/owner/backup/import"):
         assert p in src, p
+    for p in ("/v1/accounts/backup/export", "/v1/accounts/backup/import"):
+        assert p not in src, p
 
 
 def test_delete_list_registers_r16_batch():

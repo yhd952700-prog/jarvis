@@ -19,8 +19,8 @@ ZERO = [
     "/v1/auth/unlock",
 ]
 SCRIPTS_RETAIN = {
-    "/v1/a2a/backup/status": 1,
-    "/v1/a2a/notifications": 7,
+    "/v1/a2a/backup/status": 0,
+    "/v1/a2a/notifications": 0,
     "/v1/auth/device": 2,
     "/v1/auth/local-session": 27,
     "/v1/auth/logout": 8,
@@ -82,9 +82,10 @@ def test_scripts_callers_only_retain_surfaces():
 
 
 def test_ui_only_remainder_pinned():
+    # 界面线已迁完：旧面在 scripts/sidecar/ui 双树零调用，不得复活
     for path in UI_ONLY:
         hits = _hits(path, DIRS)
-        assert hits and set(hits) <= {"ui2-clean", "ui2-workbench"}, (path, hits)
+        assert hits == [], (path, hits)
 
 
 def test_delete_list_registers_r8_batch():

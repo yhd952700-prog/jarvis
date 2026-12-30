@@ -94,7 +94,7 @@ def test_account_user_text_has_no_hierarchy_words(_isolate):
         member_denials = [
             ("post", "/v1/accounts", {"json": {"principal": "child1"}}),
             ("patch", "/v1/accounts/self-registration", {"json": {"allow": True}}),
-            ("get", "/v1/accounts/root1", {}),
+            ("get", "/v1/owner/members/root1", {}),
             ("get", "/v1/audit/events?principal=root1", {}),
         ]
         for method, path, kwargs in member_denials:
@@ -103,7 +103,7 @@ def test_account_user_text_has_no_hierarchy_words(_isolate):
             _assert_neutral(response.json())
 
         # 4) 成员自己的账号详情（正常响应）同样不带结构词
-        response = client.get("/v1/accounts/self1", headers=member)
+        response = client.get("/v1/owner/members/self1", headers=member)
         assert response.status_code == 200, response.text
         _assert_neutral(response.json())
 

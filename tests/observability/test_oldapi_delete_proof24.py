@@ -41,6 +41,8 @@ def _epoch6_registry(monkeypatch):
     # 旧6面2026-12-29 Hughes批真删、epoch登记已撤；合成登记续验机制。
     monkeypatch.setattr(_api_usage, "CANDIDATE_OP_EPOCHS",
                         {op: EPOCH for op in MIGRATED6})
+    monkeypatch.setattr(_api_usage, "CANDIDATE_PREFIXES",
+                        ("/v1/accounts",))
 
 
 def test_migrated6_epochs_registered():

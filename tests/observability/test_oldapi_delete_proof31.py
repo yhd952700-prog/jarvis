@@ -28,6 +28,8 @@ EPOCH6 = [("POST", "/v1/accounts/synthetic-epoch-%d" % i) for i in range(6)]
 def _epoch6_registry(monkeypatch):
     monkeypatch.setattr(_api_usage, "CANDIDATE_OP_EPOCHS",
                         {op: 1798578660.0 for op in EPOCH6})
+    monkeypatch.setattr(_api_usage, "CANDIDATE_PREFIXES",
+                        ("/v1/accounts",))
 LEGACY = [("GET", "/v1/spaces")]
 
 

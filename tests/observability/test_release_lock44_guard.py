@@ -79,7 +79,7 @@ def test_restamped_no_drift_no_old_brand():
                 e["target"]
         assert b"/v1/accounts/backup" not in locked, e["target"]
         assert b"/v1/accounts/export" not in locked, e["target"]
-        assert b"/v1/accounts/recovery/local" not in locked, e["target"]
+        assert b"/v1/accounts/recovery/" b"local" not in locked, e["target"]
 
 
 def test_delete_list_registers_r39_batch():

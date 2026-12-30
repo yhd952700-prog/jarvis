@@ -267,24 +267,24 @@ def _goal_owners(client: TestClient, headers: Dict[str, str]) -> Dict[str, str]:
 
 def test_cross_branch_account_access_is_neutral_404(tree, client):
     # 兄弟、父级：与不存在逐字一致，不暴露"存在但无权"。
-    sibling = client.get("/v1/accounts/child2", headers=tree.child1)
-    missing = client.get("/v1/accounts/no-such-account", headers=tree.child1)
+    sibling = client.get("/v1/owner/members/child2", headers=tree.child1)
+    missing = client.get("/v1/owner/members/no-such-account", headers=tree.child1)
     _assert_neutral_404(sibling, missing=missing)
     _assert_no_hierarchy_leak(sibling.json())
 
-    parent = client.get("/v1/accounts/root1", headers=tree.child1)
+    parent = client.get("/v1/owner/members/root1", headers=tree.child1)
     _assert_neutral_404(parent, missing=missing)
 
     # 孙账号看不到祖父 / 叔伯。
     for target in ("root1", "child2"):
         _assert_neutral_404(
-            client.get(f"/v1/accounts/{target}", headers=tree.grand1),
+            client.get(f"/v1/owner/members/{target}", headers=tree.grand1),
             missing=missing,
         )
 
     # 子树内可读：child1 能读 grand1，root 能读任何成员。
-    assert client.get("/v1/accounts/grand1", headers=tree.child1).status_code == 200
-    assert client.get("/v1/accounts/grand1", headers=tree.root).status_code == 200
+    assert client.get("/v1/owner/members/grand1", headers=tree.child1).status_code == 200
+    assert client.get("/v1/owner/members/grand1", headers=tree.root).status_code == 200
 
     # 写类成员管理路由（activation-code / 建成员）已于批2删除：一律 404，
     # 不再区分越界/越级/直接下级（内核管理判定由内核单测覆盖）。
@@ -477,7 +477,7 @@ def test_borrowed_key_usage_is_attributed_to_borrower(tree, client):
     assert chat.status_code != 200, chat.text
 
     # 成员本人视角：自己一次都没调用，账上是零。
-    member_view = client.get("/v1/accounts/child1/usage", headers=tree.child1)
+    member_view = client.get("/v1/owner/members/child1/usage", headers=tree.child1)
     assert member_view.status_code == 200, member_view.text
     member_payload = member_view.json()
     assert member_payload["calls"] == 0
@@ -485,7 +485,7 @@ def test_borrowed_key_usage_is_attributed_to_borrower(tree, client):
 
     # 兄弟看 child1 的用量：中性 404。
     _assert_neutral_404(
-        client.get("/v1/accounts/child1/usage", headers=tree.child2)
+        client.get("/v1/owner/members/child1/usage", headers=tree.child2)
     )
 
 
@@ -985,7 +985,7 @@ def test_concurrent_permission_updates_are_consistent(client):
         ),
     )
     assert len(granted) == len(scopes)
-    final = client.get("/v1/accounts/permchild", headers=root).json()["account"]
+    final = client.get("/v1/owner/members/permchild", headers=root).json()["account"]
     assert set(final["permissions"]) == set(scopes), final
 
     revoked = _parallel(
@@ -995,7 +995,7 @@ def test_concurrent_permission_updates_are_consistent(client):
         ),
     )
     assert len(revoked) == len(scopes)
-    final = client.get("/v1/accounts/permchild", headers=root).json()["account"]
+    final = client.get("/v1/owner/members/permchild", headers=root).json()["account"]
     assert final["permissions"] == [], final
 
 def test_auth_me_is_root_false_for_second_and_third_level(tree):

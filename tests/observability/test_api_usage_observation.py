@@ -176,9 +176,9 @@ def test_candidate_routers_marked_deprecated_not_deleted():
 
     assert not hasattr(a2a, "router")
     assert a2a.settings_router.routes
-    # a2b 网关面只剩 delegate 一条，已随批5 删除：router 为空（模块
-    # 进程内函数保留），空挂载不产生任何 op。
-    assert a2b.router.routes == []
+    # a2b 网关面 delegate 已删、router 本体亦撤（进程内函数保留），
+    # 无挂载不产生任何 op。
+    assert not hasattr(a2b, "router")
     assert importlib.util.find_spec("src.gateway.slack") is None
 
 
