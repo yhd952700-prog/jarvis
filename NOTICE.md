@@ -862,3 +862,8 @@ unmodified as a library; declared in pyproject.toml.
 openlocationcode (Apache-2.0): Plus Code encode/decode for
 `src/common/plus_code.py`, used unmodified as a library;
 declared in pyproject.toml.
+all2md (MIT, Copyright (c) 2025 Tom Villani, Ph.D.): AsciiDoc parsing for
+`src/documents/adoc_job.py`, used unmodified as a library;
+declared in pyproject.toml. Its transitive dependencies mistune
+(BSD-3-Clause, Copyright (c) 2014 Hsiaoming Yang) and tomli-w
+(MIT) are used unmodified.

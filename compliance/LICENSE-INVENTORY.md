@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 383 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 386 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -15,6 +15,7 @@
 | aiologic | 0.17.1 | ISC | low |
 | aiosignal | 1.4.0 | Apache Software License | low |
 | aiosqlite | 0.22.1 | MIT License | low |
+| all2md | 1.21.0 | MIT | low |
 | annotated-doc | 0.0.7 | MIT | low |
 | annotated-types | 0.8.0 | MIT | low |
 | anthropic | 0.125.0 | MIT | low |
@@ -163,6 +164,7 @@
 | mdurl | 0.1.2 | MIT License | low |
 | mem0ai | 2.2.1 | Apache-2.0 | low |
 | meteorjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | low |
+| mistune | 3.4.0 | BSD-3-Clause | low |
 | more-itertools | 11.2.1 | MIT | low |
 | mpmath | 1.3.0 | BSD | low |
 | msgpack | 1.2.4 | Apache-2.0 | low |
@@ -329,6 +331,7 @@
 | tiktoken | 0.14.0 | MIT | low |
 | tinycss2 | 1.5.1 | BSD-3-Clause | low |
 | tldextract | 5.4.0 | BSD-3-Clause | low |
+| tomli-w | 1.2.0 | MIT | low |
 | tomlkit | 0.15.3 | MIT | low |
 | torrent-parser | 0.4.1 | MIT | low |
 | tqdm | 4.70.2 | MPL-2.0 AND MIT | low |

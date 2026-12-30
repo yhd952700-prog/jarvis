@@ -138,3 +138,11 @@ def test_wiring131_faces_use_mature_parser():
     assert "import re" not in creole and "re.findall" not in creole
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"creoleparser>=' in text
+
+
+def test_wiring133_faces_use_mature_parser():
+    adoc = (ROOT / "src/documents/adoc_job.py").read_text(encoding="utf-8")
+    assert "from all2md import to_ast" in adoc
+    assert "import re" not in adoc and "re.findall" not in adoc
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"all2md>=' in text

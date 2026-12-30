@@ -767,6 +767,14 @@ dependencies = [
     # 多 FILE 破契约/ezdxf recover 仍严格/meshio obj vt 崩/m3u8 裸行
     # 空/lrcparser 多戳展开破契约拒绝; 同批配套再生)。
     "creoleparser>=0.7",
+    # all2md: real-job adoc 面解析唯一权威 (2026-12-30 线4
+    # wiring133; MIT LICENSE 原文已读, 传递 mistune BSD-3-Clause/
+    # tomli-w MIT 逐家读 LICENSE, platformdirs/pyyaml 已在锁; 手写
+    # 正则结构计数已删, AST 节点计数; plyfile GPL/cuetools 不支持
+    # REM/asciidoc GPL/asciidoc3 AGPL/pyiges 样本崩/PyWavefront
+    # 混合面崩/dxfgrabber 静默丢 DIMENSION/HATCH/VIEWPORT 拒绝;
+    # 同批配套再生)。
+    "all2md>=1.21",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

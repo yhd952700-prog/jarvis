@@ -178,3 +178,22 @@ lrcparser 0.2.0 MIT 多时间戳行展开丢 timed_line/timestamp 区分
 requirements/LICENSE-INVENTORY(379项未登记0)/SBOM再生 --check
 绿。手写剩约17面逐批换。半成品标欠账:未推公开/CI未绿/真后端
 未切换,不销账。
+
+## wiring133 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| adoc | 手写正则结构计数 | all2md 1.21 AsciiDoc AST 节点计数 | MIT |
+
+传递 mistune BSD-3-Clause、tomli-w MIT 逐家读 LICENSE
+(platformdirs/pyyaml 已在锁)。审计拒绝: plyfile GPLv3;
+asciidoc GPL/asciidoc3 AGPL; pyiges 0.4.0 MIT 样本 ValueError;
+PyWavefront 1.3.3 BSD 混合面格式 IndexError; ezdxf 1.4.5 MIT
+recover 仍拒缺 AcDbPolyline 子类; cuetools 1.1.2 MIT 不支持
+REM 注释行 CueParseError; dxfgrabber 1.0.1 MIT 静默丢
+DIMENSION/HATCH/VIEWPORT 实体 (盲抽50坏36) 破 entity_count;
+ply_parser 3.0.1 MIT 不露 format/property_count。配套同批
+pyproject/NOTICE/oss-registry/uv.lock/requirements/
+LICENSE-INVENTORY(386项未登记0, rebase追平后再生)/SBOM再生 --check 绿。手写剩
+约16面逐批换。半成品标欠账:未推公开/CI未绿/真后端未切换,
+不销账。

@@ -350,6 +350,26 @@ components:
     action: >-
       2026-12-30 线4 wiring131 creoleparser 传递依赖入锁 (BSD COPYING
       原文已读); 同批配套再生。
+  - name: all2md
+    import_name: all2md
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring133 直接依赖入锁 (MIT LICENSE 原文已读,
+      传递 mistune BSD-3-Clause/tomli-w MIT 逐家读 LICENSE);
+      src/documents/adoc_job.py 单出口 AsciiDoc 解析唯一权威,
+      手写正则结构计数已删; 同批配套再生。
+  - name: mistune
+    import_name: mistune
+    license: BSD-3-Clause
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring133 all2md 传递依赖入锁 (BSD-3-Clause
+      LICENSE 原文已读); 同批配套再生。
   - name: python-barcode
     import_name: barcode
     license: MIT

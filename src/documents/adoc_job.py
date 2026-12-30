@@ -1,10 +1,11 @@
 """Real job: export a folder of .adoc (AsciiDoc) files to CSV.
 
-Wiring, not a new parser: structure counting with stdlib only (PSF).
-Counts only: title/section/subsection headings, list items, table and
-code blocks, link/image macros, toc presence. Heading text, link targets,
-image paths and body text are never exported. Comment lines are stripped
-before counting. Bad file recorded failed, never aborts. Local only.
+Wiring, not a new parser: all2md 1.21 (MIT, declared in pyproject)
+AsciiDoc AST is the single parsing authority; hand regex structure
+counting deleted wiring133. Counts only: title/section/subsection
+headings, list items, table and code blocks, link/image macros, toc
+presence. Heading text, link targets, image paths and body text are
+never exported. Bad file recorded failed, never aborts. Local only.
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
@@ -41,25 +41,54 @@ def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
-    lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith("//")]
-    body = "\n".join(lines)
-    if not re.search(r"^=+\s+\S", body, re.M) and not re.search(r"^:[a-zA-Z][\w-]*:", body, re.M):
+    from all2md import to_ast
+
+    document = to_ast(text.encode("utf-8"), source_format="asciidoc")
+    counts = {"title": 0, "section": 0, "subsection": 0, "list_item": 0,
+              "table": 0, "code_block": 0, "link": 0, "image": 0}
+    kinds = {"ListItem": "list_item", "Table": "table",
+             "CodeBlock": "code_block", "Link": "link", "Image": "image"}
+    stack: List[Any] = [document]
+    seen = set()
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        kind = type(node).__name__
+        if kind == "Heading":
+            level = getattr(node, "level", 0)
+            if level == 1:
+                counts["title"] += 1
+            elif level == 2:
+                counts["section"] += 1
+            elif level == 3:
+                counts["subsection"] += 1
+        elif kind in kinds:
+            counts[kinds[kind]] += 1
+        if isinstance(node, (list, tuple)):
+            stack.extend(node)
+        elif hasattr(node, "__dict__"):
+            stack.extend(
+                value for key, value in vars(node).items()
+                if key not in ("metadata", "source_location")
+            )
+    metadata = getattr(document, "metadata", {}) or {}
+    attrs = {key for key in metadata
+             if key not in ("confidence", "source_path")}
+    if not (counts["title"] or counts["section"] or counts["subsection"]
+            or attrs):
         raise ValueError("not adoc")
-
-    def count(pat: str) -> str:
-        return str(len(re.findall(pat, body, re.M)))
-
-    table_marks = sum(1 for ln in lines if ln.strip() == "|===")
     return {
-        "title_count": count(r"^=\s+\S"),
-        "section_count": count(r"^==\s+\S"),
-        "subsection_count": count(r"^===\s+\S"),
-        "list_item_count": count(r"^(?:\*+|\.+|-)\s+\S"),
-        "table_count": str(table_marks // 2),
-        "code_block_count": count(r"^\[source[,\]]"),
-        "link_count": count(r"\blink:[^\s\[]+\["),
-        "image_count": count(r"\bimage::?[^\s\[]+\["),
-        "has_toc": "true" if re.search(r"^:toc:", body, re.M) else "false",
+        "title_count": str(counts["title"]),
+        "section_count": str(counts["section"]),
+        "subsection_count": str(counts["subsection"]),
+        "list_item_count": str(counts["list_item"]),
+        "table_count": str(counts["table"]),
+        "code_block_count": str(counts["code_block"]),
+        "link_count": str(counts["link"]),
+        "image_count": str(counts["image"]),
+        "has_toc": "true" if "toc" in metadata else "false",
     }
 
 

@@ -1,5 +1,5 @@
 {
-  "count": 383,
+  "count": 386,
   "items": [
     {
       "license": "Apache-2.0",
@@ -56,6 +56,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.22.1"
+    },
+    {
+      "license": "MIT",
+      "name": "all2md",
+      "registered": true,
+      "risk": "low",
+      "version": "1.21.0"
     },
     {
       "license": "MIT",
@@ -1092,6 +1099,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.13.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "mistune",
+      "registered": true,
+      "risk": "low",
+      "version": "3.4.0"
     },
     {
       "license": "MIT",
@@ -2254,6 +2268,13 @@
       "registered": true,
       "risk": "low",
       "version": "5.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tomli-w",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.0"
     },
     {
       "license": "MIT",
