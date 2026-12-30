@@ -4434,3 +4434,45 @@ def test_preflight_refuses_email_domain_shadow_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_account_skillscan_shadow_env():
+    import socket
+    # Account/skill-scan shadow env probed armed []
+    # (next123): JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED=0
+    # (integrations/paperclip/account_handle.py, default
+    # on via env_flag) kills the handle-safety guard
+    # before credential_ref construction in Model Hub,
+    # and JARVIS_HERMES_SKILL_DRAFT_ENABLED=0
+    # (integrations/hermes/skill_draft.py, default on)
+    # kills the Hermes risk scan the approver sees in
+    # the skill install preview; both ride cutover
+    # unpinned. Garbage reads reader defaults, never
+    # false-refuse. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED",
+                 "JARVIS_HERMES_SKILL_DRAFT_ENABLED"):
+        for value in ("0", " false ", "NO", "off",
+                      "disabled", "0.0", "-0"):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), \
+                (name, value, reasons)
+        for ok in ("", "   ", "1", "on", "garbage"):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []

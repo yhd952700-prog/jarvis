@@ -2556,6 +2556,43 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient email/"
                 "domain switch disarmed rides "
                 "the cutover unpinned)")
+    # Account/skill-scan shadow env probed armed []
+    # (next123): JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED=0
+    # (integrations/paperclip/account_handle.py, default
+    # on via env_flag) kills the handle-safety guard
+    # before credential_ref construction in Model Hub
+    # so an unsafe account id can name a secret key,
+    # and JARVIS_HERMES_SKILL_DRAFT_ENABLED=0
+    # (integrations/hermes/skill_draft.py, default on)
+    # kills the Hermes risk scan (pipe-to-shell /
+    # destructive-rm / secret-read / injection) the
+    # approver sees in the skill install preview;
+    # ambient off rides the cutover unpinned.
+    # Launcher/installer pin neither at runtime.
+    # Garbage neighbours read the reader defaults
+    # (both on), never false-refuse. No echo.
+    for acct_name in (
+            "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED",
+            "JARVIS_HERMES_SKILL_DRAFT_ENABLED"):
+        acct_raw = str(env.get(
+            acct_name) or "").strip().lower()
+        acct_off = acct_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not acct_off and acct_raw:
+            try:
+                acct_off = float(
+                    acct_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in acct_raw)
+            except ValueError:
+                acct_off = False
+        if acct_off:
+            reasons.append(
+                acct_name + " must not be off "
+                "for cutover (ambient account/"
+                "skill-scan switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
