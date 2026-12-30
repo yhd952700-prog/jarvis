@@ -392,6 +392,9 @@ _CATALOG = [
     ("bib-check", "BibTeX 文献条目检查（粘贴 .bib 内容，查每条"
      "引用键/类型/标题/年份，只回字段名，作者与 DOI 不回显）",
      "bibtexparser", "MIT"),
+    ("ipynb-check", "Jupyter 笔记本检查（粘贴 .ipynb 内容，查"
+     "单元格/输出个数与内核信息，只回计数，代码与输出不回显）",
+     "nbformat", "BSD-3-Clause"),
 ]
 
 
@@ -756,6 +759,16 @@ _EXAMPLES: Dict[str, Any] = {
     "bib-check": ("粘贴 BibTeX，如 @article{doe2024, title={...}}",
                   "@article{doe2024, title={Hello World}, "
                   "year={2024}\n", {}),
+    "ipynb-check": ("粘贴 .ipynb 内容，如 {\"cells\": [...]}",
+                    '{"cells": [{"cell_type": "code", '
+                    '"execution_count": 1, "metadata": {}, '
+                    '"outputs": [], "source": "print(1)"}], '
+                    '"metadata": {"kernelspec": '
+                    '{"name": "python3", "display_name": '
+                    '"Python 3", "language": "python"}, '
+                    '"language_info": '
+                    '{"name": "python"}}, "nbformat": 4, '
+                    '"nbformat_minor": 5}', {}),
 }
 
 
@@ -3715,6 +3728,25 @@ def _run_json_schema(text: str,
     return result
 
 
+def _run_ipynb_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    """Notebook counts only (wiring17, nbformat).
+
+    nbformat is the declared notebook parsing authority with no
+    daily entry; single exit src.common.ipynb_summary counts
+    cells/outputs, source/output/metadata values never echo.
+    """
+    from src.common.ipynb_summary import summarize_ipynb
+
+    if options:
+        raise _bad("ipynb-check takes no options")
+    import nbformat  # noqa: F401  (absent -> honest 503)
+    result = summarize_ipynb(text)
+    if result is None:
+        raise _bad("not a valid Jupyter notebook")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3858,6 +3890,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "hosts-check": _run_hosts_check,
     "json-schema": _run_json_schema,
     "bib-check": _run_bib_check,
+    "ipynb-check": _run_ipynb_check,
 }
 
 
