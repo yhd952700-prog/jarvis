@@ -60157,7 +60157,32 @@
     },
     {
       "bom-ref": "requirements-L6621",
-      "description": "requirements line 6621: vobject==0.9.13",
+      "description": "requirements line 6621: validators==0.36.0",
+      "externalReferences": [
+        {
+          "comment": "implicit dist url",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "92ad9ed00bbed320b784cec0ea90b213cf08904cf605b3d0852cfa4108e32a2c"
+            },
+            {
+              "alg": "SHA-256",
+              "content": "c52ad00435e385b95fa4d6dd3081cb20c0660e7fd07b214523c8584dd2edba34"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://pypi.org/simple/validators/"
+        }
+      ],
+      "name": "validators",
+      "purl": "pkg:pypi/validators@0.36.0",
+      "type": "library",
+      "version": "0.36.0"
+    },
+    {
+      "bom-ref": "requirements-L6627",
+      "description": "requirements line 6627: vobject==0.9.13",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60181,8 +60206,8 @@
       "version": "0.9.13"
     },
     {
-      "bom-ref": "requirements-L6627",
-      "description": "requirements line 6627: vulture==2.16",
+      "bom-ref": "requirements-L6633",
+      "description": "requirements line 6633: vulture==2.16",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60206,8 +60231,8 @@
       "version": "2.16"
     },
     {
-      "bom-ref": "requirements-L6633",
-      "description": "requirements line 6633: watchfiles==1.3.0",
+      "bom-ref": "requirements-L6639",
+      "description": "requirements line 6639: watchfiles==1.3.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60355,8 +60380,8 @@
       "version": "1.3.0"
     },
     {
-      "bom-ref": "requirements-L6672",
-      "description": "requirements line 6672: wcmatch==13.0.2",
+      "bom-ref": "requirements-L6678",
+      "description": "requirements line 6678: wcmatch==13.0.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60380,8 +60405,8 @@
       "version": "13.0.2"
     },
     {
-      "bom-ref": "requirements-L6679",
-      "description": "requirements line 6679: wcwidth==0.9.6",
+      "bom-ref": "requirements-L6685",
+      "description": "requirements line 6685: wcwidth==0.9.6",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60513,8 +60538,8 @@
       "version": "0.9.6"
     },
     {
-      "bom-ref": "requirements-L6713",
-      "description": "requirements line 6713: webcolors==26.12.1",
+      "bom-ref": "requirements-L6719",
+      "description": "requirements line 6719: webcolors==26.12.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60538,8 +60563,8 @@
       "version": "26.12.1"
     },
     {
-      "bom-ref": "requirements-L6719",
-      "description": "requirements line 6719: webencodings==0.6.1",
+      "bom-ref": "requirements-L6725",
+      "description": "requirements line 6725: webencodings==0.6.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60563,8 +60588,8 @@
       "version": "0.6.1"
     },
     {
-      "bom-ref": "requirements-L6725",
-      "description": "requirements line 6725: websockets==17.4",
+      "bom-ref": "requirements-L6731",
+      "description": "requirements line 6731: websockets==17.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -61221,8 +61246,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L6884",
-      "description": "requirements line 6884: wrapt==2.5.2",
+      "bom-ref": "requirements-L6890",
+      "description": "requirements line 6890: wrapt==2.5.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -61642,8 +61667,8 @@
       "version": "2.5.2"
     },
     {
-      "bom-ref": "requirements-L6991",
-      "description": "requirements line 6991: xlsxwriter==3.3.7",
+      "bom-ref": "requirements-L6997",
+      "description": "requirements line 6997: xlsxwriter==3.3.7",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -61667,8 +61692,8 @@
       "version": "3.3.7"
     },
     {
-      "bom-ref": "requirements-L6997",
-      "description": "requirements line 6997: xxhash==4.1.0",
+      "bom-ref": "requirements-L7003",
+      "description": "requirements line 7003: xxhash==4.1.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -62580,8 +62605,8 @@
       "version": "4.1.0"
     },
     {
-      "bom-ref": "requirements-L7225",
-      "description": "requirements line 7225: yarl==1.25.1",
+      "bom-ref": "requirements-L7231",
+      "description": "requirements line 7231: yarl==1.25.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -63173,8 +63198,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L7368",
-      "description": "requirements line 7368: zstandard==0.26.0",
+      "bom-ref": "requirements-L7374",
+      "description": "requirements line 7374: zstandard==0.26.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -63478,8 +63503,8 @@
       "version": "0.26.0"
     },
     {
-      "bom-ref": "requirements-L7444",
-      "description": "requirements line 7444: zxing-cpp==3.2.2",
+      "bom-ref": "requirements-L7450",
+      "description": "requirements line 7450: zxing-cpp==3.2.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -64740,16 +64765,16 @@
       "ref": "requirements-L6633"
     },
     {
-      "ref": "requirements-L6672"
+      "ref": "requirements-L6639"
     },
     {
-      "ref": "requirements-L6679"
+      "ref": "requirements-L6678"
     },
     {
       "ref": "requirements-L668"
     },
     {
-      "ref": "requirements-L6713"
+      "ref": "requirements-L6685"
     },
     {
       "ref": "requirements-L6719"
@@ -64758,25 +64783,28 @@
       "ref": "requirements-L6725"
     },
     {
-      "ref": "requirements-L6884"
+      "ref": "requirements-L6731"
     },
     {
-      "ref": "requirements-L6991"
+      "ref": "requirements-L6890"
     },
     {
       "ref": "requirements-L6997"
     },
     {
+      "ref": "requirements-L7003"
+    },
+    {
       "ref": "requirements-L715"
     },
     {
-      "ref": "requirements-L7225"
+      "ref": "requirements-L7231"
     },
     {
-      "ref": "requirements-L7368"
+      "ref": "requirements-L7374"
     },
     {
-      "ref": "requirements-L7444"
+      "ref": "requirements-L7450"
     },
     {
       "ref": "requirements-L785"

@@ -1073,6 +1073,7 @@ import playwright  # noqa: F401
 import portalocker  # noqa: F401
 import price_parser  # noqa: F401
 import dateparser  # noqa: F401
+import validators  # noqa: F401
 import pptx  # noqa: F401
 import py_vapid  # noqa: F401
 import pyasn1  # noqa: F401

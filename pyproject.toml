@@ -774,6 +774,15 @@ dependencies = [
     # date_parse/dateutil, web dates stay htmldate, no dual
     # authority; same-batch lock/NOTICE/registry/SBOM regen).
     "dateparser>=1.5.1",
+    # validators: IBAN/card-number sole authority (2026-12-30 patrol
+    # takeover105, 0.36.0 MIT LICENSE original read, zero runtime
+    # deps; schwifty rejected for LGPL pycountry transitive, bank-lint
+    # 0.1 immature, iban-validation-py AVX2 wheel; single exit
+    # src/common/payment_id.py fail-closed strips human spacing,
+    # strict-True only, never echoes values; email/phone/China-ID
+    # stay with their exits, no dual authority; same-batch
+    # lock/requirements/NOTICE/registry/SBOM regen).
+    "validators>=0.36.0",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

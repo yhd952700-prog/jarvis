@@ -6618,6 +6618,12 @@ uvicorn==0.54.0 \
     #   jarvis-ai-os (pyproject.toml)
     #   fastmcp-slim
     #   mcp
+validators==0.36.0 \
+    --hash=sha256:c52ad00435e385b95fa4d6dd3081cb20c0660e7fd07b214523c8584dd2edba34 \
+    --hash=sha256:92ad9ed00bbed320b784cec0ea90b213cf08904cf605b3d0852cfa4108e32a2c
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 vobject==0.9.13 \
     --hash=sha256:63cf3d8ff8b8b59ade359006009e9de40b8bc8cc622b2187f4f08e0909b7ddde \
     --hash=sha256:e8b94c3bd3e77ba8cf8f4f3cd98528be88602910e7370345fb70517b73620008

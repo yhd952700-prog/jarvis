@@ -1106,6 +1106,22 @@ components:
       解析与 aware base 丢时区 fail-closed, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
 
+  - name: validators
+    import_name: validators
+    license: MIT
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管105 直接依赖 (隔离 target 0.36.0
+      LICENSE 原文已读 MIT Copyright Konsta Vesterinen, 零运行
+      依赖; schwifty 因传递 pycountry LGPL 拒, bank-lint 0.1
+      不成熟拒, iban-validation-py AVX2 轮子拒); 单出口
+      src/common/payment_id.py IBAN/卡号校验唯一权威 (mod-97/
+      Luhn, 人类空格格式归一, strict-True, 不回显值), 邮箱/
+      电话/身份证仍各归其出口不双权威, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+
   # ---------------- 安全 ----------------
   - name: hvac
     import_name: hvac

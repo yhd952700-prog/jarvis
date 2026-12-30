@@ -898,6 +898,9 @@ as a library; declared in pyproject.toml.
 dateparser (BSD-3-Clause, Copyright (c) 2014 Scrapinghub):
 natural-language date parsing for `src/common/date_natural.py`, used
 unmodified as a library; declared in pyproject.toml.
+validators (MIT, Copyright (c) 2013-2026 Konsta Vesterinen):
+IBAN/card-number validation for `src/common/payment_id.py`, used
+unmodified as a library; declared in pyproject.toml.
 ezdxf (MIT, Copyright (c) 2020 Manfred Moitzi): DXF tag parsing
 for `src/documents/dxf_job.py`, used unmodified as a library;
 declared in pyproject.toml.
