@@ -1,4 +1,4 @@
-"""compliance-check-b guards: HIPAA/PCI residual surfaces.
+"""compliance-check-b guards: HIPAA residual surfaces.
 
 Probe-proven 2026-12-27: garbage shapes crashed managers, rode in
 containers/secrets, false-strings read true, terminated BAAs
@@ -11,10 +11,6 @@ import pytest
 from src.compliance.hipaa import (
     BaaManager, BaaStatus, BreachClassification, HipaaBreachManager,
     MinimumNecessityEnforcer, PhiType, SecurityRuleChecker,
-)
-from src.compliance.pci_dss import (
-    PciAccessControlManager, PciDssComplianceManager, PciDssControls,
-    PciDssGoal, PciVulnerabilityManager, SaqManager, SaqType,
 )
 
 SECRET = "sk-probe-secret-1234567890abcdef"
@@ -126,80 +122,3 @@ def test_hipaa_breach_garbage_and_notify_once():
     br.hhs_notified = "false"
     assert h.get_pending_notifications() == [br]
     assert SECRET not in repr(br)
-
-
-def test_pci_controls_vuln_access_tampered_rows():
-    c = PciDssControls()
-    assert c.get_control(["req_01"]) is None
-    assert len(c.list_controls(goal=PciDssGoal.GOAL_1)) == 2
-    assert c.list_controls(goal="banana") == []
-    assert len(c.list_controls(implemented_only="false")) == 12
-    assert c.list_controls(implemented_only=True) == []
-    c._controls["junk"] = "x"
-    c._controls["req_01"].implemented = "false"
-    assert c.list_controls(implemented_only=True) == []
-    assert len(c.get_requirements_for_goal("goal_1")) == 2
-    c._controls["req_02"].evidence = "tampered"
-    assert c.mark_implemented("req_02", "done", "ev") is True
-    assert c._controls["req_02"].evidence == ["ev"]
-
-    v = PciVulnerabilityManager()
-    with pytest.raises(ValueError):
-        v.record_scan({"api_key": SECRET}, critical=1)
-    scan = v.record_scan("srv", scanner="nessus", critical="5",
-                         high=-3, medium=float("nan"))
-    assert (scan.critical_count, scan.high_count,
-            scan.medium_count) == (0, 0, 0)
-    scan2 = v.record_scan("srv", critical=2, high=3)
-    scan2.remediated = "false"
-    assert v.get_open_high_critical() == 5
-    scan2.scanned_at = "yesterday"
-    assert v.get_last_quarterly_scans() == [scan]
-    assert v.mark_scan_remediated(["x"]) is False
-    assert v.mark_scan_remediated(scan2.scan_id) is True
-    assert v.mark_scan_remediated(scan2.scan_id) is False
-    with pytest.raises(ValueError):
-        v.record_penetration_test({"t": SECRET}, critical="5")
-    pen = v.record_penetration_test("network", critical=1, high=2)
-    assert pen.findings_count == 3
-    pen.conducted_at = "x"
-    assert v.get_last_annual_pen_test() is None
-
-    a = PciAccessControlManager()
-    with pytest.raises(ValueError):
-        a.record_access_review({"t": SECRET}, total_users="10")
-    review = a.record_access_review("quarterly", total_users=50,
-                                    access_revoked=-1)
-    assert review.access_revoked == 0
-    review.conducted_at = time.time() + 10 * 365 * 86400
-    assert a.get_last_review() is None
-    assert a.is_quarterly_review_current() is False
-
-
-def test_saq_and_report_garbage_never_yes_or_crash():
-    q = SaqManager(saq_type="banana")
-    with pytest.raises(ValueError):
-        q.add_question({"api_key": SECRET}, "text", "req_01",
-                       [SaqType.SAQ_D])
-    q.add_question("q1", "text", "req_01", "D")
-    with pytest.raises(ValueError):
-        q.add_question("q1", "other", "req_01", [SaqType.SAQ_D])
-    assert q.answer_question("q1", "false",
-                             notes={"api_key": SECRET}) is False
-    assert q.get_completion_percentage() == 0.0
-    assert q.answer_question("q1", True, compensation_control="false",
-                             notes="ok") is True
-    assert q.get_yes_percentage() == 100.0
-    assert q.get_questions_for_saq("banana") == []
-    q._questions["junk"] = "x"
-    assert q.get_completion_percentage() == 100.0
-
-    mgr = PciDssComplianceManager()
-    mgr.vulnerability.record_scan("srv", critical=2, high=1)
-    mgr._controls._controls["junk"] = "x"
-    mgr._controls._controls["req_01"].implemented = "false"
-    report = mgr.generate_report()
-    assert report.total_requirements == 12
-    assert report.fully_implemented == 0
-    assert report.open_vulnerabilities_critical == 2
-    assert SECRET not in repr(report)

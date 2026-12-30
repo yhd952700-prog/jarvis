@@ -4,7 +4,6 @@ Compliance module for Jarvis AI OS.
 Provides comprehensive compliance framework support including:
 - GDPR (gdpr.py) - EU General Data Protection Regulation
 - HIPAA (hipaa.py) - Health Insurance Portability and Accountability Act
-- PCI DSS (pci_dss.py) - Payment Card Industry Data Security Standard
 - Compliance Registry (registry.py) - Unified framework registry
 """
 
@@ -43,26 +42,6 @@ from .hipaa import (
     PhiType,
     SecurityRuleChecker,
     SecurityRuleStandard,
-)
-from .pci_dss import (
-    AccessReviewRecord,
-    CdeComponent,
-    CdeComponentType,
-    CdeManager,
-    CardDataType,
-    PciAccessControlManager,
-    PciDssComplianceManager,
-    PciDssComplianceReport,
-    PciDssControl,
-    PciDssControls,
-    PciDssGoal,
-    PciDssRequirement,
-    PciVulnerabilityManager,
-    PenetrationTest,
-    SaqManager,
-    SaqQuestion,
-    SaqType,
-    VulnerabilityScan,
 )
 from .registry import (
     ComplianceControl,
@@ -111,25 +90,6 @@ __all__ = [
     "PhiType",
     "SecurityRuleChecker",
     "SecurityRuleStandard",
-    # PCI DSS
-    "AccessReviewRecord",
-    "CdeComponent",
-    "CdeComponentType",
-    "CdeManager",
-    "CardDataType",
-    "PciAccessControlManager",
-    "PciDssComplianceManager",
-    "PciDssComplianceReport",
-    "PciDssControl",
-    "PciDssControls",
-    "PciDssGoal",
-    "PciDssRequirement",
-    "PciVulnerabilityManager",
-    "PenetrationTest",
-    "SaqManager",
-    "SaqQuestion",
-    "SaqType",
-    "VulnerabilityScan",
     # Registry
     "ComplianceControl",
     "ComplianceFramework",

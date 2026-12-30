@@ -10,8 +10,6 @@ Covers:
 - Audit trail (event logging, hash chain, suspicious activity detection)
 - GDPR compliance (consent, DSR, DPIA, breach, privacy by design)
 - HIPAA compliance (PHI access, minimum necessary, BAA, security rule)
-- SOC 2 compliance (controls, evidence, testing, gap analysis)
-- PCI DSS compliance (CDE, controls, vulnerability, access review)
 - Compliance registry (frameworks, controls, evidence, gaps, reports)
 """
 
@@ -97,15 +95,6 @@ from src.compliance.hipaa import (
     PhiAccessManager,
     PhiType,
     SecurityRuleChecker,
-)
-from src.compliance.pci_dss import (
-    CdeComponentType,
-    CdeManager,
-    PciDssComplianceManager,
-    PciDssControls,
-    PciDssGoal,
-    PciDssRequirement,
-    SaqType,
 )
 from src.compliance.registry import (
     ComplianceFramework,
@@ -955,70 +944,6 @@ class TestHipaaSecurityRule:
         assert status["implemented_controls"] >= 1
 
 
-
-
-# =========================================================================
-# PCI DSS Compliance Tests
-# =========================================================================
-
-
-class TestPciDss:
-    """Tests for PCI DSS compliance."""
-
-    def test_cde_component(self):
-        cde = CdeManager()
-        comp = cde.add_component(
-            "web-server-01",
-            CdeComponentType.SERVER,
-            "10.0.1.10",
-            in_cde=True,
-            network_zone="cde",
-        )
-        assert comp.component_type == CdeComponentType.SERVER
-
-    def test_cde_summary(self):
-        cde = CdeManager()
-        cde.add_component("s1", CdeComponentType.SERVER, "10.0.0.1", in_cde=True)
-        cde.add_component("db1", CdeComponentType.DATABASE, "10.0.0.2", in_cde=True)
-        cde.add_component("fw1", CdeComponentType.FIREWALL, "10.0.0.3", in_cde=True, network_zone="dmz")
-        summary = cde.get_cde_summary()
-        assert summary["in_cde"] == 3
-
-    def test_pci_controls(self):
-        controls = PciDssControls()
-        all_controls = controls.list_controls()
-        assert len(all_controls) == 12
-
-    def test_controls_by_goal(self):
-        controls = PciDssControls()
-        goal1_controls = controls.get_requirements_for_goal(PciDssGoal.GOAL_1)
-        assert len(goal1_controls) == 2  # Req 1 & 2
-
-    def test_vulnerability_scan(self):
-        pci = PciDssComplianceManager()
-        scan = pci.vulnerability.record_scan(
-            "server1",
-            scanner="nessus",
-            critical=1,
-            high=3,
-            medium=5,
-        )
-        assert scan.critical_count == 1
-
-    def test_access_review(self):
-        pci = PciDssComplianceManager()
-        review = pci.access_control.record_access_review(
-            "quarterly",
-            "security_manager",
-            total_users=50,
-            access_revoked=2,
-        )
-        assert review.total_users_reviewed == 50
-
-    def test_compliance_report(self):
-        pci = PciDssComplianceManager()
-        report = pci.generate_report()
-        assert report.total_requirements == 12
 
 
 # =========================================================================

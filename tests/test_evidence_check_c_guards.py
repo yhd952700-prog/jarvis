@@ -12,7 +12,6 @@ inflate the report.
 import pytest
 
 from src.compliance.hipaa import SecurityRuleChecker
-from src.compliance.pci_dss import PciDssControls
 from src.compliance.registry import (
     ComplianceFramework,
     ComplianceRegistry,
@@ -125,10 +124,3 @@ def test_framework_mark_evidence_container_refused():
     assert hipaa.mark_control_implemented(cid, evidence="policy doc") is True
     assert hipaa._controls[cid]["evidence"] == ["policy doc"]
 
-    pci = PciDssControls()
-    rid = next(iter(pci._controls))
-    assert pci.mark_implemented(rid, details=["x"], evidence="e") is False
-    assert pci._controls[rid].implemented is False
-    assert pci.mark_implemented(rid, evidence=["e"]) is False
-    assert pci.mark_implemented(rid, details="done", evidence="scan") is True
-    assert pci._controls[rid].evidence == ["scan"]
