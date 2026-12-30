@@ -127,7 +127,7 @@ D:\Jarvis-AI-OS\
 |------|--------------|------|
 | src/ | 138 | 主源码 |
 | src/api/routes/ | 2 (knowledge.py + metrics.py) | 路由层精简（其他路由分散在 src/* 内） |
-| src/identity/ | 多文件 | RBAC + ABAC + 治理 |
+| src/identity/ | 多文件 | RBAC + ABAC + 治理 | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
 | src/ai/ | 多文件 | Agent + Provider + Tool + Workflow Bridge |
 | tests/ | 27+ | 跨域覆盖 |
 | libs/jarvis-core/ | 待统计 | 内部库 |
@@ -218,7 +218,7 @@ D:\Jarvis-AI-OS\
 
 ## 7. Critical API Inventory（src/api/routes/*）
 
-⚠️ **关键发现**：`src/api/routes/` 只暴露 2 个文件（knowledge.py + metrics.py），但**实际 API 路由分散在 src/* 各处**（如 src/api/routes/crm.py、src/identity/auth.py 等）。Y1 审计显示已有 80+ 个 API 端点（auth/CRM/知识库/Dashboard/AI 等）。
+⚠️ **关键发现**：`src/api/routes/` 只暴露 2 个文件（knowledge.py + metrics.py），但**实际 API 路由分散在 src/* 各处**（如 src/api/routes/crm.py、src/identity/auth.py 等）。Y1 审计显示已有 80+ 个 API 端点（auth/CRM/知识库/Dashboard/AI 等）。 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
 
 ### 7.1 已知存在的关键 API 模块（来自 docs/）
 
@@ -254,12 +254,12 @@ D:\Jarvis-AI-OS\
 |----------|----------|------|
 | **Identity / RBAC** | users / organizations / rbac_roles / rbac_permissions / principals | ✅ alembic init 已建 |
 | **API Keys** | api_keys / jwt_tokens | ✅ |
-| **AI Employee** | `src/workforce/employee.py` 中的 AIEmployee 模型 + EmployeePerformanceModel | ✅ Y1 实现 |
+| **AI Employee** | `src/workforce/employee.py` 中的 AIEmployee 模型 + EmployeePerformanceModel | ✅ Y1 实现 | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
 | **Agent Model** | ❌ 无 agents / agent_versions / agent_relationships / agent_states 表 | ❌ MISSING（Definition Lock §30 §75） |
 | **Memory** | `Memory` + 10 层记忆系统（短期/中期/长期/核心） | ✅ Y1 实现（`src/knowledge/memory.py`） |
 | **Task / Workflow** | tasks 表 + workflow 实例 + planner | ✅ Y1 实现 |
 | **Knowledge** | documents / chunks / embeddings + Qdrant | ✅ Y1 实现 |
-| **Audit** | audit_logs + Merkle 树 | ✅ Y1 实现（`src/security/secrets.py`） |
+| **Audit** | audit_logs + Merkle 树 | ✅ Y1 实现（`src/security/secrets.py`） | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
 | **Capability / Permission / Policy** | ❌ 无独立 capabilities / permissions / role_permissions / policies / approval_requests 表 | ❌ MISSING（Definition Lock §45 §47 §75） |
 | **Organization / KPI** | ❌ 无 departments / teams / organization_members / kpis 表 | ❌ MISSING（Definition Lock §58 §62） |
 | **Budget / Usage** | ⚠️ ai_cost_records 局部存在 | ⚠️ 部分（Definition Lock §67 §75） |
@@ -421,13 +421,13 @@ Phase 0 Hard Gate: PARTIALLY_VERIFIED（实跑后定 PASS/FAIL）
 
 | Kernel | 当前实现 | 差距 | 优先级 |
 |--------|---------|------|--------|
-| **Identity Kernel** | ✅ `src/identity/` 完整（RBAC + ABAC + governance） | 需扩展到 Definition Lock §30 完整字段（trust/budget/authority_scope 等） | P2 |
+| **Identity Kernel** | ✅ `src/identity/` 完整（RBAC + ABAC + governance） | 需扩展到 Definition Lock §30 完整字段（trust/budget/authority_scope 等） | P2 | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
 | **Memory Kernel** | ✅ `src/knowledge/memory.py` 10 层记忆 + `mem0ai` 集成 | 需扩展到 §38-§42（12 种 memory type + L0-L7 scope + permission model） | P2 |
 | **Context Kernel** | ❌ 不存在 | 需新增（§42 Context Engine） | P2 |
-| **Capability Kernel** | ⚠️ ToolRegistry 部分（`src/ai/tools.py`） | 需扩展到 §46 Tool Registry + §45 Capability vs Permission vs Policy 分离 | P1 |
-| **Policy Kernel** | ⚠️ `src/security/policy.py` 部分 | 需升级到 §47 Policy Engine（ALLOW/DENY/REQUIRE_APPROVAL 三态机） | P0 |
-| **Execution Kernel** | ⚠️ `src/workflow/executor.py` + `src/ai/orchestrator.py` | 需统一为 §50 Execution Engine（含 Sequential/Parallel/Hierarchical/Contingency/Long Horizon） | P0 |
-| **Resource Kernel** | ⚠️ `src/ai/cost_tracker.py` 部分 | 需扩展到 §66（CPU/Memory/Storage/Tokens/Money/Quota） | P1 |
+| **Capability Kernel** | ⚠️ ToolRegistry 部分（`src/ai/tools.py`） | 需扩展到 §46 Tool Registry + §45 Capability vs Permission vs Policy 分离 | P1 | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
+| **Policy Kernel** | ⚠️ `src/security/policy.py` 部分 | 需升级到 §47 Policy Engine（ALLOW/DENY/REQUIRE_APPROVAL 三态机） | P0 | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
+| **Execution Kernel** | ⚠️ `src/workflow/executor.py` + `src/ai/orchestrator.py` | 需统一为 §50 Execution Engine（含 Sequential/Parallel/Hierarchical/Contingency/Long Horizon） | P0 | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
+| **Resource Kernel** | ⚠️ `src/ai/cost_tracker.py` 部分 | 需扩展到 §66（CPU/Memory/Storage/Tokens/Money/Quota） | P1 | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
 | **Event Kernel** | ❌ 不存在统一事件模型 | 需新增 §72 统一事件 + Kafka 集成 | P0 |
 | **Network Kernel** | ❌ 不存在 | 需新增 §63（A2A / MCP / gRPC / WebSocket） | P2 |
 | **Trust Kernel** | ❌ 不存在（占位 1.0） | 需新增 §65（capability/risk/trust 三评分） | P0 |
@@ -509,14 +509,14 @@ Y1 前端已有完整的**业务前端**（Dashboard、CRM、SEO、独立站、K
 
 | DNA | Definition Lock §6 范畴 | Y1 模块映射 | 状态 |
 |-----|----------------------|------------|------|
-| **ULTRON**（Agency/Autonomy/Scale） | Agent Factory + 多 Agent + Spawning + Lifecycle | `src/ai/agents.py` + `src/ai/orchestrator.py` + `src/workforce/employee.py` | ⚠️ 50%（缺 Spawning/Lifecycle/Checkpoint） |
+| **ULTRON**（Agency/Autonomy/Scale） | Agent Factory + 多 Agent + Spawning + Lifecycle | `src/ai/agents.py` + `src/ai/orchestrator.py` + `src/workforce/employee.py` | ⚠️ 50%（缺 Spawning/Lifecycle/Checkpoint） | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
 | **VISION**（Perception） | Image/Video/Audio/Document/OCR/Multimodal | ❌ 无独立模块 | ❌ 0% |
-| **ADA**（Computation/Analysis/Data） | SQL/Python/Statistics/Visualization/Anomaly | ⚠️ `src/mlops/` 部分 | ⚠️ 20% |
+| **ADA**（Computation/Analysis/Data） | SQL/Python/Statistics/Visualization/Anomaly | ⚠️ `src/mlops/` 部分 | ⚠️ 20% | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
 | **EDITH**（World Interface） | Browser/Computer/Filesystem/Shell/Git/Cloud/HTTP/Email/Calendar/Enterprise/IoT/Devices | ⚠️ `src/integrations/` + 部分 adapter | ⚠️ 40% |
-| **FRIDAY**（Realtime/Monitoring） | Realtime Monitoring/Agent Monitoring/Task Monitoring/Event Detection/Alert | ⚠️ `src/adapters/observability/` 部分 | ⚠️ 30% |
-| **JARVIS**（Human Intelligence Interface） | Natural Language/Intent/Goal/Planning/Delegation/Conversation/Personalization | ⚠️ `src/ai/command_processor.py` + `src/ai/planner.py` | ⚠️ 30% |
-| **JOCaSTA**（Organization/Management） | Organization/Hiring/Role/Department/Team/Assignment/Delegation/KPI/Budget/Performance/Governance | ⚠️ `src/identity/governance.py` + `src/workforce/` | ⚠️ 40% |
-| **KAREN**（Personal Context/Personal Intelligence） | User Context/Personal Memory/Preferences/Conversation History/Personalization | ⚠️ `src/identity/models.py` 部分 | ⚠️ 20% |
+| **FRIDAY**（Realtime/Monitoring） | Realtime Monitoring/Agent Monitoring/Task Monitoring/Event Detection/Alert | ⚠️ `src/adapters/observability/` 部分 | ⚠️ 30% | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
+| **JARVIS**（Human Intelligence Interface） | Natural Language/Intent/Goal/Planning/Delegation/Conversation/Personalization | ⚠️ `src/ai/command_processor.py` + `src/ai/planner.py` | ⚠️ 30% | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
+| **JOCaSTA**（Organization/Management） | Organization/Hiring/Role/Department/Team/Assignment/Delegation/KPI/Budget/Performance/Governance | ⚠️ `src/identity/governance.py` + `src/workforce/` | ⚠️ 40% | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
+| **KAREN**（Personal Context/Personal Intelligence） | User Context/Personal Memory/Preferences/Conversation History/Personalization | ⚠️ `src/identity/models.py` 部分 | ⚠️ 20% | truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/ |
 | **ENOCH**（Long-Horizon/Persistent Intelligence） | Persistent Agents/Long-running Tasks/Scheduled Missions/Continuous Monitoring/Event-driven/Long-horizon Planning | ❌ 无独立模块 | ❌ 0% |
 | **ZOON**（Specialized Intelligence） | Domain Agent/Skills/Knowledge/Specialized Tools/Memory/Evaluation/Agent Templates/Expert Teams | ⚠️ `src/plugins/` 部分 | ⚠️ 25% |
 
@@ -716,34 +716,34 @@ Total                                   : 38-58 周（约 9-13 个月）
 
 - `src/api/app.py` — FastAPI 工厂入口
 - `src/gateway/main.py` — Uvicorn 启动入口
-- `src/identity/` — RBAC + ABAC + 治理
-- `src/ai/agents.py` — Agent 系统
-- `src/ai/orchestrator.py` — 多 Agent 编排
+- `src/identity/` — RBAC + ABAC + 治理 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/ai/agents.py` — Agent 系统 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/ai/orchestrator.py` — 多 Agent 编排 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
 - `src/ai/providers.py` — Model Gateway（含 4 级回退）
-- `src/ai/tools.py` — Tool Registry
-- `src/ai/planner.py` — Planner（Goal → Task Graph）
-- `src/ai/workflow_bridge.py` — Plan → Workflow 桥
-- `src/ai/cost_tracker.py` — 成本追踪
-- `src/ai/command_processor.py` — 目标解析（关键词匹配）
-- `src/workflow/executor.py` — 工作流执行
-- `src/workflow/trade_templates.py` — 外贸业务模板
+- `src/ai/tools.py` — Tool Registry —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/ai/planner.py` — Planner（Goal → Task Graph） —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/ai/workflow_bridge.py` — Plan → Workflow 桥 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/ai/cost_tracker.py` — 成本追踪 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/ai/command_processor.py` — 目标解析（关键词匹配） —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/workflow/executor.py` — 工作流执行 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/workflow/trade_templates.py` — 外贸业务模板 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
 - `src/knowledge/memory.py` — 10 层记忆系统
-- `src/knowledge/rag_pipeline.py` — RAG Pipeline
-- `src/knowledge/company_brain.py` — 企业大脑
-- `src/security/secrets.py` — Vault (PBKDF2 + AES-256 + Merkle)
-- `src/security/policy.py` — Policy Engine 雏形
-- `src/security/audit_policy.py` — 审计策略
-- `src/security/sandbox/` — 沙箱执行
-- `src/adapters/observability/` — OpenTelemetry 适配
-- `src/mlops/` — MLOps（实验/训练/评估/模型注册/A-B）
-- `src/integrations/providers.py` — WhatsApp/Facebook/LinkedIn Provider
-- `src/integrations/translation.py` — 多语言翻译
-- `src/workforce/employee.py` — AI Employee 模型
-- `src/crm/engines.py` — 自动获客引擎
-- `src/business/supplier/risk_agent.py` — 供应商风险分析
-- `src/modules/ceo_dashboard_module.py` — CEO Dashboard
-- `src/evolve/growth.py` — 元学习
-- `src/database/` — 旧路径（已迁移到 src/models/ + src/storage/）
+- `src/knowledge/rag_pipeline.py` — RAG Pipeline —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/knowledge/company_brain.py` — 企业大脑 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/security/secrets.py` — Vault (PBKDF2 + AES-256 + Merkle) —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/security/policy.py` — Policy Engine 雏形 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/security/audit_policy.py` — 审计策略 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/security/sandbox/` — 沙箱执行 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/adapters/observability/` — OpenTelemetry 适配 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/mlops/` — MLOps（实验/训练/评估/模型注册/A-B） —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/integrations/providers.py` — WhatsApp/Facebook/LinkedIn Provider —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/integrations/translation.py` — 多语言翻译 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/workforce/employee.py` — AI Employee 模型 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/crm/engines.py` — 自动获客引擎 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/business/supplier/risk_agent.py` — 供应商风险分析 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/modules/ceo_dashboard_module.py` — CEO Dashboard —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/evolve/growth.py` — 元学习 —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
+- `src/database/` — 旧路径（已迁移到 src/models/ + src/storage/） —truly deleted (tombstone) 已真删、无活等价不冒充；身份/审计/权限活权威见 src/kernels/identity/、src/kernels/audit/、src/permission_center/
 
 ### 18.3 关键配置入口
 
