@@ -44,6 +44,8 @@ Batch 13 (audit-monetise wiring10) adds comment-preserving YAML
 config editing (ruamel.yaml, MIT) through its existing single exit.
 Batch 14 (audit-monetise wiring11) adds Chinese word segmentation
 and TF-IDF keywords (jieba, MIT) through its existing single exit.
+Batch 15 (audit-monetise wiring12) adds terminal display width
+(wcwidth, MIT) through its existing single exit.
 Remaining patrol libraries still have no daily entry: owed, stated in
 docs/CLOSURE-NEXT29-20261229.md, not hidden by this batch.
 
@@ -104,6 +106,7 @@ _CATALOG = [
     ("phone-parse", "电话号码解析与校验", "phonenumberslite", "Apache-2.0"),
     ("yaml-edit", "YAML 配置保注释改值", "ruamel.yaml", "MIT"),
     ("zh-segment", "中文分词与关键词", "jieba", "MIT"),
+    ("display-width", "文字显示宽度", "wcwidth", "MIT"),
 ]
 
 
@@ -161,6 +164,7 @@ _EXAMPLES: Dict[str, Any] = {
     "yaml-edit": ("输入 YAML 配置（注释会保留）", "# 名字\nname: old\n",
                   {"keys": ["name"], "value": "new"}),
     "zh-segment": ("输入中文句子", "智能员工平台帮助 Hughes 干活", {}),
+    "display-width": ("输入要量宽度的文字", "中文a", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -772,6 +776,19 @@ def _run_zh_segment(text: str,
             "keywords": keywords}
 
 
+def _run_display_width(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.display_width import char_width, text_width
+
+    width = text_width(text)
+    if width is None:
+        raise _bad("cannot measure display width of this text")
+    per_char = [char_width(ch) for ch in text]
+    if any(w is None for w in per_char):
+        raise _bad("cannot measure display width of this text")
+    return {"width": width, "chars": len(text), "per_char": per_char}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -810,6 +827,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "phone-parse": _run_phone_parse,
     "yaml-edit": _run_yaml_edit,
     "zh-segment": _run_zh_segment,
+    "display-width": _run_display_width,
 }
 
 
