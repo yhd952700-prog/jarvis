@@ -1137,6 +1137,7 @@ import nbformat  # noqa: F401
 import opencc  # noqa: F401
 import openlocationcode  # noqa: F401
 import orgparse  # noqa: F401
+import pangu  # noqa: F401
 import phonenumbers  # noqa: F401
 import pint  # noqa: F401
 import py3langid  # noqa: F401

@@ -2919,6 +2919,7 @@ dependencies = [
     { name = "orgparse" },
     { name = "orjson" },
     { name = "packaging" },
+    { name = "pangu" },
     { name = "parse" },
     { name = "pathvalidate" },
     { name = "phonenumberslite" },
@@ -3241,6 +3242,7 @@ requires-dist = [
     { name = "orgparse", specifier = ">=0.5" },
     { name = "orjson", specifier = ">=3.10.0" },
     { name = "packaging", specifier = ">=23.0" },
+    { name = "pangu", specifier = ">=7.0.0" },
     { name = "parse", specifier = ">=1.22.4" },
     { name = "pathvalidate", specifier = ">=3.3.1" },
     { name = "phonenumberslite", specifier = ">=9.0.46" },
@@ -5314,6 +5316,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/82/66/4833124c4b62a49127a59c58ac545469b5ed677e2c42872d00f15aba1927/pandas-3.1.2-cp312-cp312-pyemscripten_2024_0_wasm32.whl", hash = "sha256:e4c2eac02e69b812e0194fd14896bbc3db6504559c035887fb3444c5169fc8d3", size = 8097111, upload-time = "2026-11-30T17:13:13.51Z" },
     { url = "https://files.pythonhosted.org/packages/c4/2f/df6247a8ae7aec2c14fe5adf0e423c0e66f72f9375e93bf96dde7f643699/pandas-3.1.2-cp312-cp312-win_amd64.whl", hash = "sha256:32a1b598e148b8c1ea028f3dc1324dd0d8f4d2850e968151638edf6efd31c276", size = 10679544, upload-time = "2026-11-30T17:13:15.719Z" },
     { url = "https://files.pythonhosted.org/packages/90/4e/334f3b8031f75ec56dea863d156619744326e1a2b3e2a9248a3ad6d63a48/pandas-3.1.2-cp312-cp312-win_arm64.whl", hash = "sha256:948d13a9a54861004797f0137ef2018df7a0283440e24b5f5ca8429a8b27b811", size = 10128274, upload-time = "2026-11-30T17:13:18.411Z" },
+]
+
+[[package]]
+name = "pangu"
+version = "7.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/9b/2a/aff18c92f9f21d48e72888ff56f82d7557e3e0db942d4cdb10d14ef6d577/pangu-7.0.0.tar.gz", hash = "sha256:e8e6ad4cc87573c78e623a4b0295717ca69fdf528a8830724df63c48926428b8", size = 21750, upload-time = "2026-12-05T09:04:54.73Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9f/7d/a76be4a33a3fc46353fb66d117fdc958f7e78d034a8010487d84f1541ccd/pangu-7.0.0-py3-none-any.whl", hash = "sha256:b20afc8f6b38555962e79a688ae6581fd60f1c56d6a6842d6b714d73c4424c9d", size = 19218, upload-time = "2026-12-05T09:04:53.659Z" },
 ]
 
 [[package]]

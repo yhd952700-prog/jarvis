@@ -874,3 +874,6 @@ tinyobjloader (MIT AND ISC, Copyright (c) 2012-Present Syoyo
 Fujita and many contributors; earcut ISC Copyright (c) 2015
 Mapbox): Wavefront OBJ parsing for `src/documents/obj_job.py`,
 used unmodified as a library; declared in pyproject.toml.
+pangu (MIT, Copyright (c) 2013 Vinta): CJK/Latin text spacing
+for `src/common/cjk_spacing.py`, used unmodified as a library;
+declared in pyproject.toml.

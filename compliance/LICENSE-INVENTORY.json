@@ -1,5 +1,5 @@
 {
-  "count": 388,
+  "count": 389,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1414,6 +1414,13 @@
       "registered": true,
       "risk": "low",
       "version": "26.3"
+    },
+    {
+      "license": "MIT",
+      "name": "pangu",
+      "registered": true,
+      "risk": "low",
+      "version": "7.0.0"
     },
     {
       "license": "MIT",

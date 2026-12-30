@@ -475,7 +475,9 @@ boltons==26.2.0 \
     #   glom
 borax==4.1.3 \
     --hash=sha256:bdba9abe1c3be4ba1b6a014b3b4a97a7ba254a08c7f40cd4428a13b84db02558
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 boto3-stubs==1.44.23 \
     --hash=sha256:6045e436654242cb5de200d6e8ffe0e9e688b5345dda83cf73e60afe3e89caad \
     --hash=sha256:940d1436a27d4cafdd281eba3dba0fa3e8f89e73520c31bca7d55c0d6468715a
@@ -3823,6 +3825,10 @@ packaging==26.3 \
     #   opentelemetry-instrumentation
     #   pytest
     #   qtpy
+pangu==7.0.0 \
+    --hash=sha256:b20afc8f6b38555962e79a688ae6581fd60f1c56d6a6842d6b714d73c4424c9d \
+    --hash=sha256:e8e6ad4cc87573c78e623a4b0295717ca69fdf528a8830724df63c48926428b8
+    # via jarvis-ai-os (pyproject.toml)
 parse==1.22.4 \
     --hash=sha256:706d458feed5a81b02768d3156e8070baf6cee7d150a3a3c0cd43101a875c3b5 \
     --hash=sha256:ae430a4477316eed4a9710f642b2db968ec89d5d82e6b0908b8169673b476847
