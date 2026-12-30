@@ -14,12 +14,11 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
-import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Optional
 
+from src.common.atomic_write import atomic_write_bytes
 from src.common.retention_value import (
     payload_bytes_or_none,
     record_id_or_none,
@@ -87,14 +86,10 @@ class LocalFsColdStorage(ColdStorageBackend):
             raise ValueError("cold storage put shape invalid")
         self._ensure_root()  # lazy: only a real write materialises the root
         path = self._path(one)
-        tmp = f"{path}.{os.getpid()}-{uuid.uuid4().hex[:12]}.tmp"
-        try:
-            with open(tmp, "wb") as fh:
-                fh.write(payload)
-            shutil.move(tmp, path)  # atomic replace
-        finally:
-            if os.path.exists(tmp):
-                os.remove(tmp)
+        # Sole atomic authority: fsync + dir fsync + Windows replace
+        # retry + existing-permission preservation (the former hand
+        # copy had none and silently tightened 0644 to 0600).
+        atomic_write_bytes(path, payload)
         return f"file://{path}"
 
     def get(self, key: str) -> bytes:
