@@ -78,22 +78,6 @@ def test_sizing_counts_judged():
     assert benchmark_verify_cost(conn, 3)["broken_links"] == 0.0
 
 
-def test_mlops_experiment_id_judged():
-    from src.mlops.evaluator import MlopsEvaluator
-
-    class Exp:
-        experiment_id = ["secret-token"]
-
-    with pytest.raises((TypeError, ValueError)):
-        MlopsEvaluator().evaluate(Exp())
-    with pytest.raises((TypeError, ValueError)):
-        MlopsEvaluator().evaluate(None)
-
-    class Good:
-        experiment_id = "exp-1"
-
-    assert MlopsEvaluator().evaluate(Good())["experiment_id"] == "exp-1"
-
 
 def test_record_fields_never_repr(monkeypatch):
     """Container dataset/model/actor read empty, never stored repr."""

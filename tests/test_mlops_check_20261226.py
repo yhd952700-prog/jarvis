@@ -2,7 +2,6 @@ import math
 
 import pytest
 
-from src.mlops.experiment import MlopsExperiment, TrainingJob
 from src.mlops.experiment_tracker import ExperimentTracker, RunStatus
 from src.mlops.feature_store import (
     FeatureDefinition,
@@ -10,9 +9,7 @@ from src.mlops.feature_store import (
     FeatureType,
     FeatureValue,
 )
-from src.mlops.model_registry import FeedbackModelRegistry
 from src.mlops.model_registry_mlops import MLOpsModelRegistry, ModelStage
-from src.mlops.trainer import Trainer
 
 
 def test_tracker_identity_tags_and_lookups_fail_closed():
@@ -178,24 +175,3 @@ def test_registry_shapes_stage_metrics_approval_judged():
     assert tree["children"][0].get("error") == "circular_reference"
 
 
-def test_lightweight_experiment_trainer_feedback_judged():
-    with pytest.raises((TypeError, ValueError)):
-        MlopsExperiment(experiment_id={"token": 1})
-    exp = MlopsExperiment(name=["a"], version={"v": 1})
-    assert exp.name == "" and exp.version == "v1"
-    result = TrainingJob(exp).run()
-    assert result["model_version"] == "vv1"
-    with pytest.raises(TypeError):
-        TrainingJob("nope")
-    with pytest.raises(TypeError):
-        Trainer().train(None)
-    trained = Trainer().train(exp)
-    assert trained["experiment_id"] == exp.experiment_id
-    reg = FeedbackModelRegistry()
-    with pytest.raises((TypeError, ValueError)):
-        reg.register({"token": 1}, {"acc": 0.9})
-    model = reg.register("v1", {"acc": 0.9, "bad": float("nan")})
-    assert model.metrics == {"acc": 0.9}
-    assert reg.get({"x": 1}) is None
-    assert reg.list_versions() == ["v1"]
-    assert "nan" not in repr(model)

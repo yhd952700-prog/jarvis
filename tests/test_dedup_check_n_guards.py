@@ -23,7 +23,7 @@ def test_domain_names_exist():
     assert defs("OrmGoal") == ["src/integrations/orm_models.py"]
     assert defs("HermesMemoryScope") == ["src/integrations/hermes/bounded_memory.py"]
     assert defs("EvolutionExperiment") == ["src/ai/evolution.py"]
-    assert defs("MlopsExperiment") == ["src/mlops/experiment.py"]
+    assert defs("MlopsExperiment") == []
     assert defs("SandboxBackendResourceLimits") == ["src/plugins/sandbox/backends/base.py"]
     assert defs("SelfModResourceLimits") == ["src/selfmod/models.py"]
     assert defs("PerceptionObservation") == ["src/ai/perception.py"]

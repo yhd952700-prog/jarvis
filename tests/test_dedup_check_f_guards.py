@@ -12,7 +12,7 @@ def test_canonical_names_unique():
     assert defs("CircuitBreaker") == ["src/resilience/circuit_breaker.py"]
     assert defs("CircuitBreakerConfig") == ["src/resilience/circuit_breaker.py"]
     assert defs("CircuitBreakerState") == []
-    assert defs("DiskCache") == ["src/performance/cache.py"]
+    assert defs("DiskCache") == []  # repay4-next8 performance deleted
     assert defs("Evaluator") == ["src/kernels/evaluation/__init__.py"]
     assert defs("OpenAIProvider") == ["src/ai/providers.py"]
     assert defs("Verifier") == ["src/kernels/execution/__init__.py"]
@@ -20,9 +20,9 @@ def test_domain_names_exist():
     assert defs("DisasterBackupManager") == []  # repay4-next2 src/sre truly deleted
     assert defs("ModelCircuitBreaker") == ["src/model_gateway/router.py"]
     assert defs("ModelCircuitBreakerState") == ["src/model_gateway/router.py"]
-    assert defs("EndpointCircuitBreakerConfig") == ["src/model_gateway/load_balancer.py"]
-    assert defs("EndpointCircuitBreakerState") == ["src/model_gateway/load_balancer.py"]
-    assert defs("PromptDiskCache") == ["src/model_gateway/prompt_cache.py"]
-    assert defs("MlopsEvaluator") == ["src/mlops/evaluator.py"]
+    assert defs("EndpointCircuitBreakerConfig") == []  # repay4-next5 deleted
+    assert defs("EndpointCircuitBreakerState") == []
+    assert defs("PromptDiskCache") == []  # repay4-next3 deleted
+    assert defs("MlopsEvaluator") == []
     assert defs("OpenAIStubProvider") == ["src/providers/openai.py"]
     assert defs("EvidenceBundleVerifier") == ["src/security/evidence/interfaces.py"]

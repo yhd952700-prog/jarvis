@@ -7,12 +7,10 @@ import pytest
 from src.ai.evolution import EvolutionEngine
 from src.common import experiment_value as ev
 from src.common import mlops_value as mv
-from src.mlops.experiment import MlopsExperiment, TrainingJob
 from src.mlops.experiment_tracker import (
     Artifact, Experiment, ExperimentRun, ExperimentTracker, MetricLog,
     RunStatus,
 )
-from src.mlops.trainer import Trainer
 
 SECRET = "sk-" + "A" * 40
 
@@ -102,27 +100,6 @@ def test_secret_bidi_and_evil_text_never_rides():
     assert run.hyperparameters == {"lr": 0.1}
     with pytest.raises(TypeError):
         tracker.log_metrics(EvilDict())
-    exp = MlopsExperiment(name=SECRET, description=SECRET,
-                          version=SECRET, created_at=SECRET)
-    assert SECRET not in str(vars(exp))
-    exp.version = SECRET
-    exp.experiment_id = SECRET
-    result = TrainingJob(exp).run()
-    assert SECRET not in str(result)
-
-    class EvilExp(MlopsExperiment):
-        @property
-        def experiment_id(self):
-            return SECRET
-
-        @experiment_id.setter
-        def experiment_id(self, value):
-            pass
-
-    with pytest.raises((TypeError, ValueError)):
-        TrainingJob(EvilExp(name="n"))
-    with pytest.raises((TypeError, ValueError)):
-        Trainer().train(EvilExp(name="n"))
 
 
 def test_shared_dag_and_unbounded_shapes_are_bounded():

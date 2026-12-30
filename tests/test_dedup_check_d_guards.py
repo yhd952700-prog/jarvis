@@ -20,5 +20,5 @@ def test_orm_session_manager_renamed():
     assert "SessionManager" not in classes("src/integrations/orm_models.py")
     assert "OrmSessionManager" in classes("src/integrations/orm_models.py")
 def test_mlops_registry_renamed():
-    assert "ModelRegistry" not in classes("src/mlops/model_registry.py")
-    assert "FeedbackModelRegistry" in classes("src/mlops/model_registry.py")
+    # repay4-next11: simulated feedback registry truly deleted
+    assert not (ROOT / "src/mlops/model_registry.py").exists()
