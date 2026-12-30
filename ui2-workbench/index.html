@@ -19313,4 +19313,10 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 .jc-leftguide-acts button{min-height:var(--ctl)}
 @media (prefers-reduced-motion:reduce){.jc-connect-local,.jc-leftguide-acts button{transition:none}}
 </style>
+<style>/*beauty6-b347 jc-setctlfit: settings expanded controls measured the only sub-40 tap targets left in the seven-width deep probe - segmented buttons 88x29/50x29, accent swatches 28x28 and the font-size range 16 tall at 641-1280, while every other control has been restored to the 44 var(--ctl) height and earlier batches passed these as compact-segmented; give segmented buttons min-height var(--ctl), swatches a 44x44 hit area with 8px padding and background-clip content-box so the 28px colour dot stays, and the range height var(--ctl), shape/names/positions unchanged, no new manager*/
+#settingsWrap [class*='-seg'] button{min-height:var(--ctl)}
+#settingsWrap .jc-acc-seg button{width:var(--ctl);height:var(--ctl);min-width:var(--ctl);box-sizing:border-box;padding:8px;background-clip:content-box}
+#settingsWrap .jc-fontscale input[type=range]{height:var(--ctl)}
+@media (prefers-reduced-motion:reduce){#settingsWrap [class*='-seg'] button{transition:none}}
+</style>
 </body></html>
