@@ -1037,6 +1037,7 @@ import bracex  # noqa: F401
 import cachetools  # noqa: F401
 import casbin  # noqa: F401
 import charset_normalizer  # noqa: F401
+import chinese_calendar  # noqa: F401
 import croniter  # noqa: F401
 import cryptography  # noqa: F401
 import dateutil  # noqa: F401

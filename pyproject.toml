@@ -743,6 +743,13 @@ dependencies = [
     # ID never echoed; same-batch lock/requirements/NOTICE/
     # registry/SBOM regen).
     "id-validator>=1.0.20",
+    # chinese-calendar: China statutory workday/调休 sole authority
+    # (2026-12-30 patrol takeover100, 1.12.1 MIT LICENSE original
+    # read, zero runtime deps; single exit src/common/china_workday.py
+    # fail-closed blocks upstream NotImplementedError on garbage /
+    # out-of-range years; same-batch lock/requirements/NOTICE/
+    # registry/SBOM regen).
+    "chinese-calendar>=1.12.1",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

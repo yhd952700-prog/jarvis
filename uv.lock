@@ -879,6 +879,15 @@ wheels = [
 ]
 
 [[package]]
+name = "chinese-calendar"
+version = "1.12.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/4d/7b/f5f66c5d2d01610fc23a4619923d59d94523ef5c70b67c1aadb9234de05a/chinese_calendar-1.12.1.tar.gz", hash = "sha256:9355e6398cd360100fab75262971dd28e1ca61cac994ccb3768cfb84b77466fe", size = 18123, upload-time = "2026-11-05T10:32:32.973Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e8/c7/152a1cc368ff364cdf7917198bd78dcd56267a5b1dc2cf44d2dbd752e971/chinese_calendar-1.12.1-py3-none-any.whl", hash = "sha256:201168423c879a9584b5cd13054f039a2ff34dad9cf5f822dd1133379983a79e", size = 12412, upload-time = "2026-11-05T10:32:30.604Z" },
+]
+
+[[package]]
 name = "click"
 version = "8.5.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2853,6 +2862,7 @@ dependencies = [
     { name = "cachetools" },
     { name = "cbor2" },
     { name = "charset-normalizer" },
+    { name = "chinese-calendar" },
     { name = "clr-loader", marker = "sys_platform == 'win32'" },
     { name = "cn2an" },
     { name = "creoleparser" },
@@ -3163,6 +3173,7 @@ requires-dist = [
     { name = "caldav", marker = "extra == 'calendar'", specifier = ">=3.7.0" },
     { name = "cbor2", specifier = ">=6.0.0" },
     { name = "charset-normalizer", specifier = ">=3.0.0" },
+    { name = "chinese-calendar", specifier = ">=1.12.1" },
     { name = "click", marker = "extra == 'context-compression'", specifier = ">=8.5.0" },
     { name = "clr-loader", marker = "sys_platform == 'win32'", specifier = "==0.3.1" },
     { name = "cn2an", specifier = ">=0.5.24" },
@@ -8530,7 +8541,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h11" },
     { name = "jh2" },
-    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32') or platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and (sys_platform == 'linux' or sys_platform == 'win32')" },
+    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4e/16/c2d71fcbd58b399f9ef491c41bca99ff828a4710686a7f36a9ff68fc6b5b/urllib3_future-2.25.909.tar.gz", hash = "sha256:808319164a1b61bdbc4f5ed98b92c2f50e2f3b4866c1f1aeede5d530f3aa1b43", size = 1734364, upload-time = "2026-12-02T10:15:45.413Z" }
 wheels = [

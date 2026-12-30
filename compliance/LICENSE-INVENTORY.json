@@ -1,5 +1,5 @@
 {
-  "count": 391,
+  "count": 392,
   "items": [
     {
       "license": "Apache-2.0",
@@ -287,6 +287,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.5.3"
+    },
+    {
+      "license": "MIT",
+      "name": "chinese-calendar",
+      "registered": true,
+      "risk": "low",
+      "version": "1.12.1"
     },
     {
       "license": "BSD-3-Clause",

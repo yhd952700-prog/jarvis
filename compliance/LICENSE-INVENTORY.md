@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 391 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 392 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -48,6 +48,7 @@
 | certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | low |
 | cffi | 2.1.1 | MIT-0 | low |
 | charset-normalizer | 3.5.3 | MIT | low |
+| chinese-calendar | 1.12.1 | MIT | low |
 | click | 8.5.1 | BSD-3-Clause | low |
 | cloudpickle | 3.1.3 | BSD License | low |
 | clr-loader | 0.3.1 | MIT | low |

@@ -883,3 +883,6 @@ library; declared in pyproject.toml.
 bibliography-io (MIT, Copyright (c) 2026 Gerit Wagner and Julian
 Prester): EndNote tagged parsing for `src/documents/enw_job.py`,
 used unmodified as a library; declared in pyproject.toml.
+chinese-calendar (MIT, Copyright (c) 2017 Lirian Su): China
+statutory workday/调休 calendar for `src/common/china_workday.py`,
+used unmodified as a library; declared in pyproject.toml.

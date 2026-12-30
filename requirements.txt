@@ -1076,6 +1076,10 @@ charset-normalizer==3.5.3 \
     #   reportlab
     #   requests
     #   trafilatura
+chinese-calendar==1.12.1 \
+    --hash=sha256:201168423c879a9584b5cd13054f039a2ff34dad9cf5f822dd1133379983a79e \
+    --hash=sha256:9355e6398cd360100fab75262971dd28e1ca61cac994ccb3768cfb84b77466fe
+    # via jarvis-ai-os (pyproject.toml)
 click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37 \
     --hash=sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4
@@ -2169,7 +2173,9 @@ icalendar==7.3.3 \
     #   jarvis-ai-os (pyproject.toml)
 id-validator==1.0.20 \
     --hash=sha256:90b73b89f807f8b387beaa7f1f86baa4a64fa5674df5db9ab1a7362433f8e3b8
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 idna==3.20 \
     --hash=sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44 \
     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c

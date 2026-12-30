@@ -3768,6 +3768,19 @@ components:
       类型校验挡上游 TypeError 泄漏, 完整证件号不回显,
       原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: chinese-calendar
+    import_name: chinese_calendar
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管100 新入锁 (隔离 target 1.12.1
+      LICENSE 原文已读 MIT, 零运行时依赖);
+      src/common/china_workday.py 单出口中国法定工作日/调休唯一权威,
+      类型校验挡上游 NotImplementedError 泄漏, 越界年份回 None,
+      原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: cramjam
     import_name: cramjam
     license: MIT
