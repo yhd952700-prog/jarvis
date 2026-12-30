@@ -476,12 +476,15 @@ _ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fu
 _ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
 _ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
 _ast_register(["pkgutil.get_data", "_pkgutil.get_data"], "module", 0, ("package",))
-_ast_register(["resources.files", "importlib.resources.files"], "module", 0, ("anchor", "package"))
+_ast_register(["resources.files", "importlib.resources.files",
+               "importlib_resources.files"], "module", 0, ("anchor", "package"))
 for _fn in ("path", "read_text", "read_binary", "open_text", "open_binary",
             "is_resource", "contents"):
-    _ast_register([f"resources.{_fn}", f"importlib.resources.{_fn}"],
+    _ast_register([f"resources.{_fn}", f"importlib.resources.{_fn}",
+                   f"importlib_resources.{_fn}"],
                   "module", 0, ("anchor", "package"))
-for _pre in ("metadata", "_metadata", "importlib.metadata"):
+for _pre in ("metadata", "_metadata", "importlib.metadata",
+             "importlib_metadata"):
     for _fn in ("version", "distribution", "requires", "files", "metadata"):
         _ast_register([f"{_pre}.{_fn}"], "dist", 0, ("distribution_name",))
     _ast_register([f"{_pre}.Distribution.from_name"], "dist", 0, ("name",))
@@ -1787,3 +1790,27 @@ def test_scanner_detects_ctypes_loader_load_library():
         "e = cache.LoadLibrary('not_a_lib')\n"
     )
     assert _roots_from_text(text) == {"probepkg", "barepkg", "libpkg"}
+
+
+def test_scanner_detects_importlib_backport_literals():
+    # importlib_metadata/importlib_resources 是 stdlib 同族 backport 名：
+    # 直呼 Distribution.from_name/distributions(name=)/files/read_text
+    # 时发行/包名只在字面量里，表外漏认会假绿；普通对象同名不认。
+    for src in (
+        "import importlib_metadata\n"
+        "x = importlib_metadata.Distribution.from_name('probepkg')\n",
+        "import importlib_metadata\n"
+        "x = list(importlib_metadata.distributions(name='probepkg'))\n",
+        "import importlib_metadata\n"
+        "x = importlib_metadata.version(distribution_name='probepkg')\n",
+        "import importlib_resources\n"
+        "x = importlib_resources.files('probepkg')\n",
+        "import importlib_resources\n"
+        "x = importlib_resources.read_text('probepkg', 'a.txt')\n",
+        "import importlib_resources\n"
+        "x = importlib_resources.files(anchor='probepkg')\n",
+    ):
+        assert "probepkg" in _roots_from_text(src), src
+    assert "probepkg" not in _roots_from_text("x = cache.files('probepkg')\n")
+    assert "probepkg" not in _roots_from_text(
+        "import importlib_resources\nx = importlib_resources.files(pkg)\n")
