@@ -40,18 +40,21 @@
   宿主页面切换；真后端未切换前点不到实机，如实标欠账。</p></section>
 </div>
 <h2>真截图（每页桌面浅色 + 手机深色，其余 10 张在 five-pages-shots/）</h2><div class="grid"><section><h3>连接应用</h3><img src="five-pages-shots/apps-desktop-light.png" alt="连接应用桌面浅色截图"><img src="five-pages-shots/apps-mobile-dark.png" alt="连接应用手机深色截图"></section><section><h3>技能</h3><img src="five-pages-shots/skills-desktop-light.png" alt="技能桌面浅色截图"><img src="five-pages-shots/skills-mobile-dark.png" alt="技能手机深色截图"></section><section><h3>工具</h3><img src="five-pages-shots/tools-desktop-light.png" alt="工具桌面浅色截图"><img src="five-pages-shots/tools-mobile-dark.png" alt="工具手机深色截图"></section><section><h3>聊天渠道</h3><img src="five-pages-shots/channels-desktop-light.png" alt="聊天渠道桌面浅色截图"><img src="five-pages-shots/channels-mobile-dark.png" alt="聊天渠道手机深色截图"></section><section><h3>记忆·知识</h3><img src="five-pages-shots/memory-desktop-light.png" alt="记忆·知识桌面浅色截图"><img src="five-pages-shots/memory-mobile-dark.png" alt="记忆·知识手机深色截图"></section></div>
-<h2>宿主切换对照（batch10 实查调用点）</h2>
-<p>五岛 mount 均已导出，宿主目前只调连接应用；其余四岛等点头未调，
+<h2>宿主切换对照（batch10 实查调用点 · batch11 实查 bundle）</h2>
+<p>五岛 mount 均已在源码导出，宿主目前只调连接应用；其余四岛等点头未调，
+且四岛不在宿主 bundle 也不在 secondary-islands chunk 里（batch11 实查，
+只有连接应用两处都在），点头后须先重建 islands bundle 才有得调。
 点头前不合入。复核：<code>python3 scripts/five_pages_host_switch.py --check</code>，
 点头接完后 <code>--require-all</code> 全绿才算切换落地。</p>
 <div class="grid">
-<section><h3>连接应用</h3><p><code>mountAppsIsland</code> · 宿主已调</p></section>
-<section><h3>技能</h3><p><code>mountSkillRunIsland</code> · 等点头未调</p></section>
-<section><h3>工具</h3><p><code>mountToolsRunIsland</code> · 等点头未调</p></section>
-<section><h3>聊天渠道</h3><p><code>mountChannelsIsland</code> · 等点头未调</p></section>
-<section><h3>记忆·知识</h3><p><code>mountMemoryIsland</code> · 等点头未调</p></section>
-<section><h3>点头后三步</h3><p>①宿主接四岛调用（现有入口体系、形状不变）
-②真后端切换后逐页真点 ③宿主五岛实机双端截图。</p></section>
+<section><h3>连接应用</h3><p><code>mountAppsIsland</code> · 在宿主 bundle · 宿主已调</p></section>
+<section><h3>技能</h3><p><code>mountSkillRunIsland</code> · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>工具</h3><p><code>mountToolsRunIsland</code> · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>聊天渠道</h3><p><code>mountChannelsIsland</code> · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>记忆·知识</h3><p><code>mountMemoryIsland</code> · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>点头后四步</h3><p>①重建 islands bundle 让四岛进
+secondary chunk 与宿主 boot ②宿主接四岛调用（现有入口体系、形状不变）
+③真后端切换后逐页真点 ④宿主五岛实机双端截图。</p></section>
 </div>
 </body>
 </html>

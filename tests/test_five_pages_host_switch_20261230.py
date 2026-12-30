@@ -43,6 +43,15 @@ def test_scan_reports_real_host_call_sites():
     assert by["apps"]["host_called"] is True
     for page in ("skills", "tools", "channels", "memory"):
         assert by[page]["host_called"] is False, page
+    # batch11: exported in source is not in the shipped bundle.
+    # Only apps is in the host bundle + secondary chunk today; the
+    # other four mounts exist only in entry.ts source, so the nod
+    # switch must rebuild the islands bundle before host calls.
+    assert by["apps"]["in_host_bundle"] is True
+    assert by["apps"]["in_secondary_bundle"] is True
+    for page in ("skills", "tools", "channels", "memory"):
+        assert by[page]["in_host_bundle"] is False, page
+        assert by[page]["in_secondary_bundle"] is False, page
 
 
 def test_cli_check_and_require_all_fail_closed():
@@ -68,7 +77,11 @@ def test_comparison_page_shows_host_switch_table():
         assert mount in html, mount
     assert "宿主已调" in html
     assert "等点头未调" in html
+    assert "batch11" in html
+    assert "不在宿主 bundle" in html
+    assert "点头后四步" in html
     assert "five_pages_host_switch.py" in html
     doc = DOC.read_text(encoding="utf-8")
     assert "batch10" in doc
+    assert "batch11" in doc
     assert "five_pages_host_switch.py" in doc

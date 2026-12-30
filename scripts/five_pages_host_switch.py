@@ -5,6 +5,11 @@ Comparison prep only: the 定版 workbench is untouched and the host
 page switch waits for Hughes's nod. This reports, from real source,
 which of the five island mounts the host (ui2-clean/index.html)
 actually calls today versus exported-but-uncalled in entry.ts.
+Batch11: exported in source is not shipped -- a mount also has to
+be present in the host bundle and the secondary-islands chunk, or
+the host has nothing to call. Today only apps is in both bundles;
+the other four exist only in entry.ts source, so the nod switch
+must rebuild the islands bundle before wiring host calls.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -28,11 +33,16 @@ def scan(root):
     host = (root / "ui2-clean/index.html").read_text(encoding="utf-8")
     entry = (root / "frontend/src/workbench/entry.ts").read_text(
         encoding="utf-8")
+    secondary_path = root / "ui2-clean/assets/secondary-islands.js"
+    secondary = (secondary_path.read_text(encoding="utf-8")
+                 if secondary_path.exists() else "")
     return [{
         "page": page,
         "title": title,
         "mount": mount,
         "exported": mount in entry,
+        "in_host_bundle": mount in host,
+        "in_secondary_bundle": mount in secondary,
         "host_called": ("." + mount + "(") in host,
     } for page, title, mount in PAGES]
 
@@ -53,10 +63,16 @@ def main(argv=None):
     else:
         for r in rows:
             state = "宿主已调" if r["host_called"] else "等点头未调"
+            bundle = ("在宿主 bundle" if r["in_host_bundle"]
+                      and r["in_secondary_bundle"]
+                      else "不在宿主 bundle")
             print(f"{r['title']} {r['mount']} exported="
-                  f"{r['exported']} {state}")
+                  f"{r['exported']} {bundle} {state}")
     if args.require_all:
-        missing = [r["mount"] for r in rows if not r["host_called"]]
+        missing = [r["mount"] for r in rows
+                   if not r["host_called"]
+                   or not r["in_host_bundle"]
+                   or not r["in_secondary_bundle"]]
         if missing:
             print("host switch not landed, uncalled: "
                   + ", ".join(missing), file=sys.stderr)
