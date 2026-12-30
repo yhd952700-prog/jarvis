@@ -680,3 +680,8 @@ unmodified as a library; declared in pyproject.toml.
 brotli (MIT, Copyright (c) 2009, 2010, 2013-2016 by the Brotli
 Authors): Brotli compression for `src/common/brotli_compress.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+python-snappy (BSD-3-Clause, Copyright (c) 2011-2017, Andres
+Moreira): Snappy raw-block compression for
+`src/common/snappy_compress.py`, used unmodified as a library;
+declared in pyproject.toml.

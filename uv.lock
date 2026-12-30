@@ -987,6 +987,31 @@ wheels = [
 ]
 
 [[package]]
+name = "cramjam"
+version = "2.15.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/3e/d1/c7baa6a6887c95588a41c062ed2e98b42de5f8dc406e9c43ccd8f6827b61/cramjam-2.15.1.tar.gz", hash = "sha256:24fb6788d6e4e1c087fe527dfe524eb06d32cd6f61e674183c5dba4f716aeecc", size = 118074, upload-time = "2026-12-21T10:22:52.982Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/51/0d/b6a9ddfc6fde600bc4aea1c2da2f4039860808a75d53ed636f6cf159e63c/cramjam-2.15.1-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:2cca59ca42d478be98dd46bf54d3b7ba9b0716af8037044860b42dcf3973f4ce", size = 3482795, upload-time = "2026-12-21T10:16:05.871Z" },
+    { url = "https://files.pythonhosted.org/packages/80/9a/4cdd210e399e358cac858d19a11f24e5bdc19841dcf40e7a614dc640ab56/cramjam-2.15.1-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:a3d8566ffb155dfa9e4b287d65d489272270c9e4fc4bfe28f8d21393f65924f6", size = 1846759, upload-time = "2026-12-21T10:16:07.607Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/aa/56bf491cc07fbb0bcb215129db9a9b6cbc1ce4d9da5b335785b4218b1d10/cramjam-2.15.1-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:0df366f574f15e5d1266014863679dde8f46af01b02128e90350cf0491104ead", size = 1657059, upload-time = "2026-12-21T10:16:09.182Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/9e/63ae9f1552989c5b54c7e7b0138db53844eb7c3b666186723ada043478c4/cramjam-2.15.1-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:fa8f7d92df0bc678192c7f5a653c4d0b5da3793ef872035ad5b766483ee48ec5", size = 1882628, upload-time = "2026-12-21T10:16:10.993Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/ca/4e6bd89c45fe1b6c1f02e690e89b4ae083fdf06b005fda877820e9dbcc09/cramjam-2.15.1-cp312-cp312-manylinux_2_28_i686.whl", hash = "sha256:f0fe29a3564f4abdbad9c8d698badbf5d8f84e369f86186c609901459babd5c4", size = 2007091, upload-time = "2026-12-21T10:16:12.55Z" },
+    { url = "https://files.pythonhosted.org/packages/68/5a/5b11dc54a4358f300b8a91b77d0554d846a826f6b36aa26dc34695c94951/cramjam-2.15.1-cp312-cp312-manylinux_2_28_ppc64le.whl", hash = "sha256:e5d74d8e935fcdd34e99dfec7b6693b680b02874ae38bb768a6734637ec0278e", size = 2201612, upload-time = "2026-12-21T10:16:14.139Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/22/d9362a29832ed2f07f2626644c720dd7743f4067266237fc19d73830404f/cramjam-2.15.1-cp312-cp312-manylinux_2_28_s390x.whl", hash = "sha256:688e73d6a6a976a43eb45fd66fab9b2cf9c03b99e16c4ff77b1a6f3e92fd3288", size = 2408674, upload-time = "2026-12-21T10:16:15.829Z" },
+    { url = "https://files.pythonhosted.org/packages/fa/9a/7592dfc3a6758c4926a8bc2c787c124355e58992af4c33d7866de6b7cb45/cramjam-2.15.1-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:0883ba09452f4f4d493695540c41d94f9fa80702a45c62278bd26471c26ee82d", size = 1984538, upload-time = "2026-12-21T10:16:17.476Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/75/cb067d9fff3ec6092d7b6f986550dfef31f8a629c5d430e36f05ad5e6586/cramjam-2.15.1-cp312-cp312-manylinux_2_31_armv7l.whl", hash = "sha256:38b8b895744459240531e295392ea49f96e14348d2839b671463dc708877c185", size = 1851934, upload-time = "2026-12-21T10:16:19.245Z" },
+    { url = "https://files.pythonhosted.org/packages/12/11/91be469ed74d1ca0aaa68dc44600415469b9fcd143be0504c3ab6282abee/cramjam-2.15.1-cp312-cp312-manylinux_2_34_riscv64.manylinux_2_39_riscv64.whl", hash = "sha256:567f43d0e8b20e675c4f57d8ede9c049f94ce27472a24277a2c1413e4353e1c4", size = 2127809, upload-time = "2026-12-21T10:16:21.039Z" },
+    { url = "https://files.pythonhosted.org/packages/86/63/c9c98e3deb25a6a59d9335ca1dd4871d98d97f65e4a8aaddcd3ef512ef43/cramjam-2.15.1-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:a0f12eb5c1f3a9d8564776985843d24c5055e9ec545086f8a2514db35f7cb468", size = 1959475, upload-time = "2026-12-21T10:16:22.686Z" },
+    { url = "https://files.pythonhosted.org/packages/56/a1/fb70970c4b8e8e0b19809222f3d0a77d32a707fb19855a6f578d701badd4/cramjam-2.15.1-cp312-cp312-musllinux_1_2_armv7l.whl", hash = "sha256:e53248955f73d01299d513a81ad2fd0d5f1682bac869b9cc8562fd55e90ddd07", size = 1801247, upload-time = "2026-12-21T10:16:24.295Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/d6/55ba8a918a2dd666da85f27858872007170d9f8218f7e8c409db9b710f2a/cramjam-2.15.1-cp312-cp312-musllinux_1_2_i686.whl", hash = "sha256:4e7f12b797477711cd70fabfad183cde515a06b1539407c302314bc8c6000452", size = 2143934, upload-time = "2026-12-21T10:16:26.209Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/e4/1da96cd59304cf75ebe49536c6dd763476ea72b962840b5d6257de08a3f5/cramjam-2.15.1-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:142eca61beecdd0ba42da8944e1697860c5e7475e040a8f03332ba117bb59f69", size = 2071402, upload-time = "2026-12-21T10:16:27.831Z" },
+    { url = "https://files.pythonhosted.org/packages/be/e2/515a35a7e1c04f56d1093237beecc37ce1c6d47609d4a066b5eb8e208b72/cramjam-2.15.1-cp312-cp312-win32.whl", hash = "sha256:2d71fbb7963fcf69bb10899b6b7e1416ad08f8a0ce5f5b19da2c74a75857dae9", size = 1702321, upload-time = "2026-12-21T10:16:29.456Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/7f/63c1ec4f4092dba2f356111fe2a748b0f9ce3a8232f10f7409a333891ce3/cramjam-2.15.1-cp312-cp312-win_amd64.whl", hash = "sha256:110d2f303c080cc6f48adcca3cda652f2f155a0a2621f01f222a07892ea18c68", size = 1832330, upload-time = "2026-12-21T10:16:31.056Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/34/237bc1b4151d98191e676d6c11998b45b26fac87cbcbf64bb302280f8410/cramjam-2.15.1-cp312-cp312-win_arm64.whl", hash = "sha256:918ee3d0f0484bc5b764e8f884d90a064ed0ab1efd14796e0529ba18283804e0", size = 1752861, upload-time = "2026-12-21T10:16:32.971Z" },
+]
+
+[[package]]
 name = "cron-descriptor"
 version = "2.3.27"
 source = { registry = "https://pypi.org/simple" }
@@ -2731,6 +2756,7 @@ dependencies = [
     { name = "python-frontmatter" },
     { name = "python-pptx" },
     { name = "python-slugify" },
+    { name = "python-snappy" },
     { name = "python-ulid" },
     { name = "pythonnet", marker = "sys_platform == 'win32'" },
     { name = "pytimeparse2" },
@@ -3013,6 +3039,7 @@ requires-dist = [
     { name = "python-frontmatter", specifier = ">=1.3.0,<2.0.0" },
     { name = "python-pptx", specifier = ">=1.0.0,<2.0.0" },
     { name = "python-slugify", specifier = ">=10.0.1" },
+    { name = "python-snappy", specifier = ">=0.7" },
     { name = "python-ulid", specifier = ">=4.0.0" },
     { name = "pythonnet", marker = "sys_platform == 'win32'", specifier = "==3.2.1" },
     { name = "pytimeparse2", specifier = ">=1.7.1" },
@@ -5953,6 +5980,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ba/24/5321e53ed20648ddc2ebc3013a77526cd7aeaf89418b5099e6c96410f9f5/python_slugify-10.0.1.tar.gz", hash = "sha256:b69543fb9bc065b751a7daf34936b3dcfb876627d45f75e20ff857ef5c25b6f3", size = 77524, upload-time = "2026-12-26T23:11:30.076Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5a/44/a60b64ff1b9284cadd12c9fc35982c4c10fb09ba7cdb6be7ce5298479276/python_slugify-10.0.1-py3-none-any.whl", hash = "sha256:2a6163ef8d3e0b2c9b7d5da446fdf52bfddcc330833ef9e1c69fd6813d65bfa7", size = 16447, upload-time = "2026-12-26T23:11:29.259Z" },
+]
+
+[[package]]
+name = "python-snappy"
+version = "0.7.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cramjam" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/39/66/9185fbb6605ba92716d9f77fbb13c97eb671cd13c3ad56bd154016fbf08b/python_snappy-0.7.3.tar.gz", hash = "sha256:40216c1badfb2d38ac781ecb162a1d0ec40f8ee9747e610bcfefdfa79486cee3", size = 9337, upload-time = "2024-08-29T13:16:05.705Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/86/c1/0ee413ddd639aebf22c85d6db39f136ccc10e6a4b4dd275a92b5c839de8d/python_snappy-0.7.3-py3-none-any.whl", hash = "sha256:074c0636cfcd97e7251330f428064050ac81a52c62ed884fc2ddebbb60ed7f50", size = 9155, upload-time = "2024-08-29T13:16:04.773Z" },
 ]
 
 [[package]]
