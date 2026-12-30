@@ -558,6 +558,27 @@ _ast_register(["EntryPoint", "importlib.metadata.EntryPoint",
 _ast_register(["pydoc.locate", "pydoc.safeimport"],
               "module", 0, ("path",))
 _ast_register(["pydoc.resolve"], "module", 0, ("thing",))
+# 具体 machinery loader 方法面（registry70）：Builtin/Frozen/
+# Namespace/SourceFile/ExtensionFile/SourcelessFile loader 的
+# get_code/get_source/is_package/load_module 与文件 loader 的
+# get_filename/get_resource_reader 按 fullname/name 字面量
+# 加载/探活，是 finder 类 find_spec 与 abc loader 方法同族，
+# 只登记构造/find_spec 漏认假绿。签名 inspect 实查：
+# get_code(fullname)、load_module(name=None)（文件 loader）、
+# get_filename(name=None)。
+for _loader in ("BuiltinImporter", "FrozenImporter", "NamespaceLoader",
+                "SourceFileLoader", "ExtensionFileLoader",
+                "SourcelessFileLoader"):
+    for _fn in ("get_code", "get_source", "is_package", "load_module"):
+        _ast_register([f"{_loader}.{_fn}",
+                       f"importlib.machinery.{_loader}.{_fn}"],
+                      "module", 0, ("fullname", "name"))
+for _loader in ("SourceFileLoader", "ExtensionFileLoader",
+                "SourcelessFileLoader"):
+    for _fn in ("get_filename", "get_resource_reader"):
+        _ast_register([f"{_loader}.{_fn}",
+                       f"importlib.machinery.{_loader}.{_fn}"],
+                      "module", 0, ("fullname", "name"))
 _ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fullname",))
 _ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
 _ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
@@ -2338,4 +2359,33 @@ def test_scanner_detects_pydoc_name_import_literals():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg",
+    }
+
+
+def test_scanner_detects_machinery_loader_method_literals():
+    # 具体 machinery loader 方法按 fullname 字面量加载/探活
+    # 模块（registry70）：Builtin/Frozen/Namespace/SourceFile/
+    # ExtensionFile/SourcelessFile 的 get_code/get_source/
+    # is_package/load_module 与文件 loader 的 get_filename/
+    # get_resource_reader(name=) 都是模块名，是 finder 类
+    # find_spec 与 abc loader 方法同族，只登记构造与 find_spec
+    # 时 used: no 若只被这样引用会假绿。普通对象同名方法与
+    # 变量参数不认。签名 inspect 实查：get_code(fullname)、
+    # load_module(name=None)（文件 loader）、get_filename(
+    # name=None)。src/scripts 内此形零命中（git grep 核）。
+    text = (
+        "a = BuiltinImporter.get_code('probepkg')\n"
+        "b = importlib.machinery.FrozenImporter.load_module('secondpkg')\n"
+        "c = NamespaceLoader.is_package(fullname='thirdpkg')\n"
+        "d = SourceFileLoader.get_source('fourthpkg')\n"
+        "e = ExtensionFileLoader.load_module(name='fifthpkg')\n"
+        "f = SourcelessFileLoader.get_filename(name='sixthpkg')\n"
+        "g = importlib.machinery.SourceFileLoader.get_resource_reader('seventhpkg')\n"
+        "h = FrozenImporter.get_source(fullname='eighthpkg.sub')\n"
+        "i = cache.SourceFileLoader.get_code('not_a_pkg')\n"
+        "j = BuiltinImporter.get_code(modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
     }
