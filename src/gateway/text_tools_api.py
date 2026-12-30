@@ -386,6 +386,9 @@ _CATALOG = [
      "类型对不对，只校验绝不联网取 schema，"
      "核供应商/API 返回结构用）",
      "jsonschema", "MIT"),
+    ("bib-check", "BibTeX 文献条目检查（粘贴 .bib 内容，查每条"
+     "引用键/类型/标题/年份，只回字段名，作者与 DOI 不回显）",
+     "bibtexparser", "MIT"),
 ]
 
 
@@ -745,6 +748,10 @@ _EXAMPLES: Dict[str, Any] = {
                             "name": {"type": "string"},
                             "qty": {"type": "integer",
                                     "minimum": 1}}}}),
+    "bib-check": ("粘贴 BibTeX，如 @article{doe2024, title={...}}",
+                  "@article{doe2024, title={Hello World}, "
+                  "year={2024}
+", {}),
 }
 
 
@@ -3652,6 +3659,25 @@ def _run_hosts_check(text: str,
         raise _bad("not valid hosts text")
     return result
 
+def _run_bib_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """BibTeX entries only (wiring81, bibtexparser).
+
+    bibtexparser is the declared BibTeX parsing authority with no
+    daily entry; single exit src.common.bib_summary lists
+    key/type/title/year/field-names, author/DOI values never echo.
+    """
+    from src.common.bib_summary import summarize_bib
+
+    if options:
+        raise _bad("bib-check takes no options")
+    import bibtexparser  # noqa: F401  (absent -> honest 503)
+    result = summarize_bib(text)
+    if result is None:
+        raise _bad("not valid BibTeX with entries")
+    return result
+
+
 
 def _run_json_schema(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
@@ -3815,6 +3841,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "feed-parse": _run_feed_parse,
     "hosts-check": _run_hosts_check,
     "json-schema": _run_json_schema,
+    "bib-check": _run_bib_check,
 }
 
 
