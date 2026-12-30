@@ -517,6 +517,20 @@ for _pre in ("os", "_os"):
     _ast_register([f"{_pre}.startfile"], "exe", 0, ("filepath", "path"))
     _ast_register([f"{_pre}.posix_spawn", f"{_pre}.posix_spawnp"],
                   "exe", 0, ("path",))
+# 旧等价面（registry59）：pty.spawn/distutils.spawn 是
+# subprocess/shutil.which 的前身、get_entry_map 按发行名查、
+# extend_path/declare_namespace 按包名声明，同族漏认假绿。
+_ast_register(["pty.spawn"], "argv", 0, ("argv",))
+for _pre in ("distutils.spawn", "setuptools._distutils.spawn", "spawn"):
+    _ast_register([f"{_pre}.find_executable"], "exe", 0, ("executable",))
+    _ast_register([f"{_pre}.spawn"], "argv", 0, ("cmd",))
+_ast_register(["pkg_resources.get_entry_map",
+               "_pkg_resources.get_entry_map"], "dist", 0, ("dist",))
+_ast_register(["pkgutil.extend_path", "_pkgutil.extend_path"],
+              "module", 1, ("name",))
+_ast_register(["pkg_resources.declare_namespace",
+               "_pkg_resources.declare_namespace"],
+              "module", 0, ("packageName",))
 _ast_register(["multiprocessing.set_executable"], "exe", 0, ("executable",))
 _ast_register(["multiprocessing.spawn.set_executable"], "exe", 0, ("exe",))
 for _pre in ("asyncio", "_asyncio"):
@@ -1871,4 +1885,30 @@ def test_scanner_detects_executable_override_literals():
     assert _roots_from_text(text) == {
         "placeholder", "x", "probepkg", "probe_tool", "bare_tool",
         "thirdpkg", "fourthpkg", "fifthpkg",
+    }
+
+
+def test_scanner_detects_legacy_equivalent_literals():
+    # 已登记面的旧等价面：pty.spawn 跑 argv0、distutils.spawn 的
+    # find_executable/spawn 是 shutil.which/subprocess 的前身、
+    # pkg_resources.get_entry_map 按发行名查、pkgutil.extend_path/
+    # declare_namespace 按包名声明——字面量只在这些调用里，表外
+    # 漏认会让只被这样引用的 used: no 假绿；普通对象同名不认。
+    text = (
+        "a = pty.spawn(['probepkg', '-x'])\n"
+        "b = distutils.spawn.find_executable('probe-tool')\n"
+        "c = spawn.find_executable(executable='thirdpkg')\n"
+        "d = distutils.spawn.spawn(['fourthpkg', '-y'])\n"
+        "e = pkg_resources.get_entry_map('fifthpkg')\n"
+        "f = pkg_resources.get_entry_map(dist='sixthpkg')\n"
+        "g = pkgutil.extend_path(__path__, 'seventhpkg.sub')\n"
+        "h = pkg_resources.declare_namespace('eighthpkg')\n"
+        "i = pty.spawn(argv=['ninthpkg'])\n"
+        "j = cache.spawn(['not_a_tool'])\n"
+        "k = cache.find_executable('not_a_tool2')\n"
+        "l = pty.spawn(argv=toolname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "probe_tool", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg", "ninthpkg",
     }
