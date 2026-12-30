@@ -561,6 +561,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of fdx files to CSV + manifest")
     p_fdxtocsv.add_argument("--src", required=True, help="source folder")
     p_fdxtocsv.add_argument("--out", required=True, help="output csv file")
+    p_ipynb = sub.add_parser("ipynb", help="ipynb files (real export)")
+    p_ipynb_sub = p_ipynb.add_subparsers(dest="ipynb_command", required=True)
+    p_ipynbtcsv = p_ipynb_sub.add_parser(
+        "to-csv", help="export a folder of ipynb files to CSV + manifest")
+    p_ipynbtcsv.add_argument("--src", required=True, help="source folder")
+    p_ipynbtcsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1541,6 +1547,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.fdx_job import export_fdx_csv
         try:
             manifest = export_fdx_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "ipynb" and getattr(args, "ipynb_command", None) == "to-csv":
+        from src.documents.ipynb_job import export_ipynb_csv
+        try:
+            manifest = export_ipynb_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
