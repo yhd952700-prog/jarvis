@@ -424,6 +424,17 @@ _PKGUTIL_KWARG_RE = re.compile(
 )
 
 
+#: ``__import__(name="pkg")`` 关键字形动态导入同样是真引用：
+#: 与位置形 ``__import__("pkg")`` 同族，模块名只出现在 name=
+#: 字面量里，不写 import 行；扫描器只认位置形与
+#: import_module/find_spec 的 name= 形时，used: no 若只被这样
+#: 导入会假绿。只认裸名 __import__ 的 name= 字面量模块名
+#: （取点前段），变量参数与普通对象同名方法不认。
+_DUNDER_IMPORT_KWARG_RE = re.compile(
+    r"""(?<![\w.])__import__\s*\(\s*name\s*=\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -517,6 +528,8 @@ def _roots_from_text(text):
     for m in _SPEC_LOADER_KWARG_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     for m in _PKGUTIL_KWARG_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
+    for m in _DUNDER_IMPORT_KWARG_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     return roots
 
@@ -1521,4 +1534,26 @@ def test_scanner_detects_pkgutil_kwarg_literals():
         "barepkg",
         "thirdpkg",
         "fourthpkg",
+    }
+
+
+def test_scanner_detects_dunder_import_name_kwarg_literals():
+    """元护栏：__import__ 关键字形动态导入同样是真引用。
+
+    ``__import__(name="pkg")`` 与位置形 ``__import__("pkg")``
+    同族，模块名只出现在 name= 字面量里，不写 import 行；
+    扫描器只认位置形时，used: no 若只被这样导入，零引用断言
+    就会假绿。合成文本钉死扫描器必须认裸名 __import__ 的
+    name= 字面量模块名（取点前段），且不误认变量参数与普通
+    对象同名方法。
+    """
+    text = (
+        "a = __import__(name='probepkg')\n"
+        'b = __import__(name="barepkg.sub")\n'
+        "c = __import__(name=modname)\n"
+        "d = cache.__import__(name='not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
     }
