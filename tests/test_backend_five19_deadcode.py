@@ -113,16 +113,13 @@ def test_skill_document_mixin_single_authority(tmp_path):
 # ---------------------------------------------------------- persistence health
 def test_persistence_health_mixin_single_authority():
     from src.security.audit_logger import CryptoAuditLogger
-    from src.security.audit_policy import AuditKernel
     from src.security.persistence_health import (
         PersistenceHealth, PersistenceHealthMixin)
 
-    for cls in (CryptoAuditLogger, AuditKernel):
+    for cls in (CryptoAuditLogger,):
         assert issubclass(cls, PersistenceHealthMixin), cls
         assert cls.persistence_health is PersistenceHealthMixin.persistence_health, cls
     assert CryptoAuditLogger(
-        hwm_path=None).persistence_health() is PersistenceHealth.IDLE
-    assert AuditKernel(
         hwm_path=None).persistence_health() is PersistenceHealth.IDLE
 
 

@@ -55,7 +55,7 @@ EXPECTED = {
     "HC-07": "COMPLIANT",
     # HC-08 marketplace store deleted 2026-12-19 (skill share sole authority).
     "HC-09": "UNVERIFIED",   # durability: memory-only, pending decision D19
-    "HC-10": "UNVERIFIED",   # durability: memory-only (D19=A+); NON-AUTHORITATIVE
+    # HC-10 audit_policy deleted repay4-next12 (retired non-authoritative).
     # HC-11 is the MECHANISM status and answers only "does the row
     # authentication code fail closed?". Measured: it does, in BOTH key
     # postures (see POSTURE below). It is UNVERIFIED here only because
@@ -364,46 +364,6 @@ def probe_hc09() -> None:
         migration="N/A (nothing is persisted)")
 
 
-def probe_hc10() -> None:
-    from enum import Enum
-    from src.security.audit_policy import AuditKernel, AuditPolicyEventType as AuditEventType
-
-    hc = "HC-10"
-    etype = next(iter(AuditEventType))
-    kernel = AuditKernel()
-    a1 = kernel.log(etype, "p-1", result="ok")
-    a2 = kernel.log(etype, "p-2", result="ok")
-
-    et = a2.event_type.value if isinstance(a2.event_type, Enum) else a2.event_type
-    chain_data = {
-        "id": a2.id, "timestamp": a2.timestamp.isoformat(), "event_type": et,
-        "principal_id": a2.principal_id, "permission": a2.permission,
-        "scope": a2.scope, "result": a2.result, "reason": a2.reason,
-        "correlation_id": a2.correlation_id, "prev_hash": a2.prev_hash,
-    }
-    included = sha256_hex(canon(chain_data)) == a2.hash
-    excluded = sha256_hex(canon({k: v for k, v in chain_data.items() if k != "prev_hash"})) != a2.hash
-
-    ok0, _ = kernel.verify_integrity()
-    a2.principal_id = "TAMPERED"
-    ok_t, _ = kernel.verify_integrity()
-    a2.principal_id = "p-2"
-
-    pk = AuditKernel()
-    q1 = pk.log(etype, "p-fc", result="ok")
-    q1.hash_alg = "sha3-512-not-registered"
-    ok_u, _ = pk.verify_integrity()
-
-    put(hc,
-        declaration="DECLARED " + str(a1.hash_alg),
-        canonicalization="12-field json(sort_keys,separators); timestamp isoformat, event_type=value; metadata+canon_version included",
-        prev_hash="INCLUDED in input" if included and excluded else "UNKNOWN",
-        persistence="VOLATILE (AuditKernel._entries list; no persistence call)",
-        verification="VERIFIED" if ok0 is True else "FAILED",
-        tamper="DETECTED" if ok_t is False else "NOT DETECTED",
-        unknown_alg="FAIL_CLOSED" if ok_u is False else "FAIL_OPEN",
-        legacy_data="NONE",
-        migration="N/A (nothing is persisted)")
 
 
 # ===========================================================================
@@ -498,11 +458,10 @@ def main() -> int:
     probe_hc01()
     probe_json_chains()
     probe_hc09()
-    probe_hc10()
     probe_hc11()
 
     order = ["HC-01", "HC-02", "HC-03", "HC-04", "HC-06", "HC-07",
-             "HC-09", "HC-10", "HC-11"]  # HC-05/HC-08 stores deleted
+             "HC-09", "HC-11"]  # HC-05/HC-08 stores deleted
     derived = {}
     print("")
     print("=" * 78)

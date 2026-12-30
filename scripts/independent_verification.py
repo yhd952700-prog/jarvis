@@ -234,7 +234,6 @@ def main(argv):
 
     known_gaps = [
         "HC-09 (CryptoAuditLogger): volatile by design (in-memory only) -- NOT evidence-grade",
-        "HC-10 (AuditKernel): volatile by design (in-memory only) -- NOT evidence-grade",
         "HC-01: frozen human-sovereignty decision (GO=BLOCKED) -- HUMAN DECISION PENDING",
         "C8 observability / C9 deployment / G2 clean-env run: NOT VERIFIED (separate gates)",
     ]

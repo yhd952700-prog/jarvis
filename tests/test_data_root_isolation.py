@@ -119,9 +119,7 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
 
     # 审计 HWM 的单例可能已被其他用例按旧数据根创建过，先重置（用例结束自动恢复）。
     import src.security.audit_logger as audit_logger
-    import src.security.audit_policy as audit_policy
 
-    monkeypatch.setattr(audit_policy, "_global_audit_kernel", None)
     monkeypatch.setattr(audit_logger, "_default_logger", None)
 
     from src.ai.web_research import _settings_path
@@ -141,7 +139,6 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
     from src.models.registry import ModelRegistry
     from src.observability.alerts.store import AlertStore
     from src.security.audit_logger import get_crypto_audit_logger
-    from src.security.audit_policy import get_audit_kernel
     from src.security.encryption import resolve_master_key_file
     from src.security.jwt_handler import RevocationStore
     from src.tasks.journal import task_journal_path
@@ -161,7 +158,6 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
     assert default_database_url().startswith(f"sqlite:///{data}")
 
     # 第三批：审计高水位 / 主密钥 / 队列四类
-    assert _under(get_audit_kernel()._hwm_path, data)
     assert _under(get_crypto_audit_logger()._hwm_path, data)
     assert _under(resolve_master_key_file(), data)
     for path in (

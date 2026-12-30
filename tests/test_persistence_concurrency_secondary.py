@@ -16,7 +16,6 @@ from src.observability.store import ObservabilityStore
 from src.plugins.base import PluginMetadata
 from src.plugins.manager import PluginManager
 from src.security.audit_logger import CryptoAuditLogger
-from src.security.audit_policy import AuditKernel
 
 
 def _run_threads(targets):
@@ -100,23 +99,18 @@ def test_gateway_model_registry_concurrent_persist_keeps_all(tmp_path):
 
 def test_audit_hwm_is_monotonic_under_concurrency(tmp_path):
     logger_path = str(tmp_path / "audit_hwm.json")
-    policy_path = str(tmp_path / "policy_hwm.json")
 
     def bump(index):
         def run():
             audit = CryptoAuditLogger(hwm_path=logger_path)
             audit._entries_ever_written = index * 10
             audit._save_hwm()
-
-            policy = AuditKernel(hwm_path=policy_path)
-            policy._entries_ever_written = index * 10
-            policy._save_hwm()
         return run
 
     errors = _run_threads([(bump(i), f"hwm-{i}") for i in range(6)])
     assert errors == [], f"并发写 HWM 出现异常：{errors[:5]}"
 
-    for path in (logger_path, policy_path):
+    for path in (logger_path,):
         with open(path, "r", encoding="utf-8") as fh:
             assert json.load(fh)["entries_ever_written"] == 50
 

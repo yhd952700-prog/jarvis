@@ -15,8 +15,6 @@ from src.audit.export import export_jsonl
 from src.audit.models import AuditLogEvent, auth_event
 from src.audit.store import LegacyJsonAuditStore
 from src.security.audit_logger import CryptoAuditLogger, CryptoOperation
-from src.security.audit_policy import AuditPolicyEventType as PolicyType
-from src.security.audit_policy import AuditKernel
 from src.security.audit_trail import (
     AuditTrailEvent as TrailEvent,
     AuditTrailEventType,
@@ -154,28 +152,6 @@ def test_trail_store_filters_cleanup_duplicate():
     assert auditor.verify_chain(end_time=0) == (True, 0, [])
 
 
-def test_policy_kernel_log_and_query_shape():
-    kernel = AuditKernel(hwm_path="")
-    entry = kernel.log(PolicyType.RBAC_CHECK, "alice", result="deny")
-    assert kernel.query(filter_principal="") == []
-    assert kernel.query(event_types=[]) == []
-    assert len(kernel.query(filter_principal="alice")) == 1
-    for bad in (
-        lambda: kernel.log("bogus_type", "alice"),
-        lambda: kernel.log(PolicyType.RBAC_CHECK, ["alice"]),
-        lambda: kernel.log(PolicyType.RBAC_CHECK, "alice", scope=["L7"]),
-        lambda: kernel.log(PolicyType.RBAC_CHECK, "alice", metadata=["x"]),
-        lambda: kernel.query(filter_since="yesterday"),
-        lambda: kernel.query(event_types="rbac_check"),
-    ):
-        with pytest.raises(ValueError):
-            bad()
-    assert len(kernel.query()) == 1  # refused logs appended nothing
-    assert kernel.verify_integrity() == (True, None)
-    assert entry.event_type is PolicyType.RBAC_CHECK
-    # String event type from a stored/legacy caller normalizes.
-    kernel.log("rbac_check", "bob", result="allow")
-    assert kernel.stats()["by_event_type"] == {"rbac_check": 2}
 
 
 def test_crypto_logger_shape_and_limit():

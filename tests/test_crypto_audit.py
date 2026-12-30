@@ -18,7 +18,6 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from src.security.audit_logger import CryptoAuditLogger, CryptoOperation  # noqa: E402
-from src.security.audit_policy import AuditKernel, AuditPolicyEventType  # noqa: E402
 from src.security.persistence_health import (  # noqa: E402
     PersistenceHealth,
     resolve_persistence_health,
@@ -97,26 +96,8 @@ def test_hwm_file_is_counter_only_and_fail_open(tmp_path) -> None:
 # ---------------------------------------------------------------------------
 # AuditKernel (HC-10) — D19 (same pattern)
 # ---------------------------------------------------------------------------
-def test_audit_kernel_ring_eviction_counts_dropped() -> None:
-    kernel = AuditKernel(hwm_path=None)
-    etype = next(iter(AuditPolicyEventType))
-    for _ in range(10001):
-        kernel.log(etype, "p", result="ok")
-    assert kernel.dropped_count == 1
-    assert len(kernel._entries) == 10000
 
 
-def test_audit_kernel_high_water_mark_survives_restart(tmp_path) -> None:
-    hwm = str(tmp_path / "ak_hwm.json")
-    k1 = AuditKernel(hwm_path=hwm)
-    etype = next(iter(AuditPolicyEventType))
-    for _ in range(12):
-        k1.log(etype, "p", result="ok")
-    assert k1.high_water_mark == 12
-    k2 = AuditKernel(hwm_path=hwm)
-    assert k2.high_water_mark == 12
-    k2.log(etype, "p", result="ok")
-    assert k2.high_water_mark == 13
 
 
 # ---------------------------------------------------------------------------
@@ -223,50 +204,6 @@ def test_epoch_baseline_keeps_unaccounted_loss_consistent_with_the_verdict() -> 
         assert loss >= 0
 
 
-class TestRestartDoesNotFalselyAlert:
-    """End-to-end on the real kernel: a restart must not manufacture a TRUNCATED."""
-
-    def test_rewriting_the_same_entries_after_restart_is_healthy(self, tmp_path):
-        hwm = tmp_path / "hwm.json"
-        etype = AuditPolicyEventType.ACCESS_DECISION
-
-        first = AuditKernel(hwm_path=str(hwm))
-        for _ in range(5):
-            first.log(etype, "p", result="ok")
-
-        # Restart: HWM reloads, dropped_count resets. Rewriting the SAME five
-        # entries is a perfectly healthy chain.
-        second = AuditKernel(hwm_path=str(hwm))
-        for _ in range(5):
-            second.log(etype, "p", result="ok")
-
-        assert second.persistence_health() is PersistenceHealth.EXPECTED_EVICTION
-        stats = second.stats()
-        assert stats["unaccounted_loss"] == 0
-        assert stats["evidence_destroyed"] is False, (
-            "a healthy post-restart chain reported evidence_destroyed -- "
-            "this is the false alarm that trains operators to ignore the check"
-        )
-
-    def test_empty_buffer_after_restart_is_still_reported_destroyed(self, tmp_path):
-        """The fix must not blind the check: volatile loss is still reported."""
-        hwm = tmp_path / "hwm.json"
-        first = AuditKernel(hwm_path=str(hwm))
-        for _ in range(5):
-            first.log(AuditPolicyEventType.ACCESS_DECISION, "p", result="ok")
-
-        second = AuditKernel(hwm_path=str(hwm))
-        assert second.persistence_health() is PersistenceHealth.DESTROYED
-
-    def test_in_epoch_silent_removal_is_still_caught(self, tmp_path):
-        """Detection survives the epoch fix: bypassing the eviction counter
-        inside this process is still TRUNCATED."""
-        kernel = AuditKernel(hwm_path=str(tmp_path / "hwm.json"))
-        for _ in range(10):
-            kernel.log(AuditPolicyEventType.ACCESS_DECISION, "p", result="ok")
-        # Simulate a removal that does NOT go through the ring's eviction path.
-        kernel._entries.popleft()
-        assert kernel.persistence_health() is PersistenceHealth.TRUNCATED
 
 
 class TestCryptoLoggerPersistenceHealth:
@@ -337,46 +274,3 @@ class TestCryptoLoggerPersistenceHealth:
         assert stats["evidence_destroyed"] is False
 
 
-class TestAuditKernelPersistenceHealth:
-    """HC-10 (AuditKernel) — same contract, independently pinned."""
-
-    def test_fresh_kernel_is_idle(self) -> None:
-        assert AuditKernel(hwm_path=None).persistence_health() is (
-            PersistenceHealth.IDLE
-        )
-
-    def test_healthy_kernel_is_not_an_alert(self) -> None:
-        """CONTROL."""
-        kernel = AuditKernel(hwm_path=None)
-        etype = next(iter(AuditPolicyEventType))
-        for _ in range(4):
-            kernel.log(etype, "p", result="ok")
-        assert kernel.persistence_health() is PersistenceHealth.EXPECTED_EVICTION
-
-    def test_eviction_is_accounted(self) -> None:
-        """CONTROL."""
-        kernel = AuditKernel(hwm_path=None)
-        etype = next(iter(AuditPolicyEventType))
-        for _ in range(10001):
-            kernel.log(etype, "p", result="ok")
-        assert kernel.dropped_count == 1
-        assert kernel.persistence_health() is PersistenceHealth.EXPECTED_EVICTION
-
-    def test_silent_removal_is_truncated(self) -> None:
-        kernel = AuditKernel(hwm_path=None)
-        etype = next(iter(AuditPolicyEventType))
-        for _ in range(5):
-            kernel.log(etype, "p", result="ok")
-        kernel._entries.popleft()
-        assert kernel.persistence_health() is PersistenceHealth.TRUNCATED
-
-    def test_stats_carries_the_verdict(self) -> None:
-        kernel = AuditKernel(hwm_path=None)
-        etype = next(iter(AuditPolicyEventType))
-        kernel.log(etype, "p", result="ok")
-        stats = kernel.stats()
-        assert stats["persistence_health"] == (
-            PersistenceHealth.EXPECTED_EVICTION.value
-        )
-        assert stats["unaccounted_loss"] == 0
-        assert stats["evidence_destroyed"] is False

@@ -28,7 +28,7 @@ def test_domain_names_exist():
     assert defs("SelfModResourceLimits") == ["src/selfmod/models.py"]
     assert defs("PerceptionObservation") == ["src/ai/perception.py"]
     assert defs("DesktopAuditEntry") == ["src/ai/desktop_control/models.py"]
-    assert defs("AuditPolicyEntry") == ["src/security/audit_policy.py"]
+    assert defs("AuditPolicyEntry") == []
     assert defs("AvatarEvent") == ["src/avatar_state/engine.py"]
     assert defs("ObservabilityEvent") == ["src/observability/models.py"]
     assert defs("DesktopActionRequest") == ["src/gateway/desktop_control.py"]

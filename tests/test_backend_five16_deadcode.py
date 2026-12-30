@@ -222,10 +222,9 @@ def test_stoppable_thread_mixin():
 # --------------------------------------------------------------------- hwm
 def test_hwm_save_mixin(tmp_path):
     from src.security.audit_logger import CryptoAuditLogger
-    from src.security.audit_policy import AuditKernel
     from src.security.hwm_counter import HwmSaveMixin
 
-    for cls in (CryptoAuditLogger, AuditKernel):
+    for cls in (CryptoAuditLogger,):
         assert issubclass(cls, HwmSaveMixin), cls
         assert "_save_hwm" not in cls.__dict__, cls
         assert "_load_hwm" not in cls.__dict__, cls

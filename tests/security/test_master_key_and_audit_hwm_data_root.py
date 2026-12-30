@@ -246,16 +246,6 @@ class TestMasterKeyConcurrency:
 
 
 class TestAuditHwmPaths:
-    def test_audit_kernel_hwm_follows_the_data_root(self, monkeypatch, tmp_path):
-        import src.security.audit_policy as audit_policy
-
-        monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
-        monkeypatch.delenv("AUDIT_KERNEL_HWM_PATH", raising=False)
-        monkeypatch.setattr(audit_policy, "_global_audit_kernel", None)
-
-        kernel = audit_policy.get_audit_kernel()
-
-        assert Path(kernel._hwm_path) == tmp_path / "data" / "audit_kernel_hwm.json"
 
     def test_crypto_audit_hwm_follows_the_data_root(self, monkeypatch, tmp_path):
         import src.security.audit_logger as audit_logger
@@ -269,19 +259,14 @@ class TestAuditHwmPaths:
         assert Path(logger._hwm_path) == tmp_path / "data" / "audit_hwm.json"
 
     def test_explicit_hwm_variables_still_win(self, monkeypatch, tmp_path):
-        import src.security.audit_policy as audit_policy
         import src.security.audit_logger as audit_logger
 
         monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
-        monkeypatch.setenv("AUDIT_KERNEL_HWM_PATH", str(tmp_path / "kernel.json"))
         monkeypatch.setenv("AUDIT_HWM_PATH", str(tmp_path / "crypto.json"))
-        monkeypatch.setattr(audit_policy, "_global_audit_kernel", None)
         monkeypatch.setattr(audit_logger, "_default_logger", None)
 
-        kernel = audit_policy.get_audit_kernel()
         logger = audit_logger.get_crypto_audit_logger()
 
-        assert Path(kernel._hwm_path) == tmp_path / "kernel.json"
         assert Path(logger._hwm_path) == tmp_path / "crypto.json"
 
 

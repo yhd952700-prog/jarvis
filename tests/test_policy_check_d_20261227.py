@@ -109,21 +109,3 @@ def test_gateway_authority_owner_flag_only_true(monkeypatch):
     assert getattr(ei.value, "status_code", None) == 403
 
 
-def test_audit_policy_entry_hash_shapes():
-    from datetime import datetime, timezone
-
-    from src.security.audit_policy import AuditPolicyEntry
-
-    base = dict(id="a1", timestamp=datetime.now(timezone.utc),
-                event_type="rbac_check", principal_id="alice",
-                scope="L1", result="allow", reason="r",
-                correlation_id="c1", permission=None)
-    for kw in (dict(hash_alg=["sha256"]),
-               dict(hash_alg={"k": "SECRET"}),
-               dict(hash_alg="md5"),
-               dict(canon_version={"k": "SECRET"}),
-               dict(canon_version="x" * 100000)):
-        with pytest.raises(ValueError):
-            AuditPolicyEntry(**base, **kw)
-    entry = AuditPolicyEntry(**base)
-    assert len(entry.compute_hash()) == 64
