@@ -33,7 +33,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from src.common.secret_value import secret_env_flag
-from src.common.atomic_write import exclusive_file_lock
+from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock
 from src.common.env_compat import get_env
 from src.common.path_value import literal_glob_pattern_or_none
 from src.common.fs_permissions import (
@@ -1183,7 +1183,7 @@ class EncryptionManager:
     def _save_key_file(self, path: str, key: bytes) -> None:
         """Save master key to file and restrict it to the current user."""
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_bytes(base64.urlsafe_b64encode(key))
+        atomic_write_bytes(path, base64.urlsafe_b64encode(key))
         # 明文格式保持不变（跨机/跨用户备份恢复要能直接读），只收紧访问权限。
         ensure_restricted_to_current_user(Path(path))
 
