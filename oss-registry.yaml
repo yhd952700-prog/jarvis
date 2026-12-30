@@ -455,7 +455,7 @@ components:
     import_name: rapidfuzz
     license: MIT
     category: observability
-    used: "no"
+    used: "guarded"
     risk: low
     action: >-
       2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
@@ -1622,7 +1622,7 @@ components:
     import_name: zstandard
     license: "BSD-3-Clause"
     category: network
-    used: "no"
+    used: "yes"
     risk: low
     action: "随包传递依赖（实测 0.25.0）；src/ 无直接 import。"
   - name: bottle
@@ -1824,7 +1824,7 @@ components:
     import_name: distro
     license: Apache Software License
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
     action: 保持；0.4.6 随包版本 1.9.0，传递依赖。
 
@@ -1936,7 +1936,7 @@ components:
     import_name: jmespath
     license: MIT License
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
     action: 保持；0.4.6 随包版本 1.1.0，传递依赖。
 
@@ -1960,7 +1960,7 @@ components:
     import_name: jsonpatch
     license: BSD License
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
     action: 保持；0.4.6 随包版本 1.33，传递依赖。
 
@@ -2504,7 +2504,7 @@ components:
     import_name: sortedcontainers
     license: Apache Software License
     category: runtime-transitive
-    used: "no"
+    used: "guarded"
     risk: low
     action: 保持；0.4.6 随包版本 2.4.0，传递依赖。
 
@@ -2947,7 +2947,7 @@ components:
     import_name: msgpack
     license: "Apache-2.0"
     category: tooling
-    used: "no"
+    used: "yes"
     risk: low
     action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。CacheControl 传递依赖（实测 1.2.4）；src/ 无直接 import。"
   - name: packageurl-python

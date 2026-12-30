@@ -148,7 +148,17 @@ def exact_text(value: Any, *, limit: int = MAX_TEXT) -> str | None:
         return None
     from .session_value import secret_shaped_text
 
-    if secret_shaped_text(text):
+    # ci55: long spaced prose (registry acknowledged reasons)
+    # is not a name/license label; the labelled-secret scan
+    # fabricates prefixes from prose tokens and refused most
+    # ack texts.  Real secret tokens still refuse via the
+    # redaction authority; short labels keep the strict scan.
+    if len(text) > 48 and " " in text:
+        from .redaction import contains_secret
+
+        if contains_secret(text):
+            return None
+    elif secret_shaped_text(text):
         return None
     # Split secret (license-check-e): a space / combining mark
     # inside the token ("sk- <token>") bypassed the exact shape
@@ -161,7 +171,8 @@ def exact_text(value: Any, *, limit: int = MAX_TEXT) -> str | None:
         and not unicodedata.category(ch).startswith("M")
         and unicodedata.category(ch) not in ("Cf", "Zl", "Zp")
         and ch != "\u034f")
-    if compact != text and secret_shaped_text(compact):
+    if compact != text and not (len(text) > 48 and " " in text) \
+            and secret_shaped_text(compact):
         return None
     return text
 

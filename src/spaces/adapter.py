@@ -451,7 +451,10 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
             try:
                 company = auth.create_company(judged_name, space["owner"])
             except DuplicateCompanyName:
-                suffix = f" ({legacy_id[-6:]})"
+                # ci55: parenthesised suffix is a wrapped
+                # spelling the name judge refuses, so the
+                # rename retry died with "name required".
+                suffix = f" - {legacy_id[-6:]}"
                 new_name = judged_name[:256 - len(suffix)] + suffix
                 company = auth.create_company(new_name, space["owner"])
                 report["renamed"].append(

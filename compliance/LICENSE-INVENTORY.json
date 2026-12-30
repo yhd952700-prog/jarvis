@@ -1,5 +1,5 @@
 {
-  "count": 277,
+  "count": 317,
   "items": [
     {
       "license": "Apache-2.0",
@@ -107,6 +107,13 @@
       "version": "3.13.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "astral",
+      "registered": false,
+      "risk": "unknown",
+      "version": "3.2"
+    },
+    {
       "license": "MIT",
       "name": "attrs",
       "registered": true,
@@ -128,11 +135,25 @@
       "version": "18.1.1"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "babel",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.19.0"
+    },
+    {
       "license": "MIT License",
       "name": "backoff",
       "registered": true,
       "risk": "low",
       "version": "2.2.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "base58",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.2.0"
     },
     {
       "license": "Apache Software License",
@@ -147,6 +168,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.23.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "boltons",
+      "registered": false,
+      "risk": "unknown",
+      "version": "26.2.0"
     },
     {
       "license": "MIT",
@@ -191,9 +219,16 @@
       "version": "0.12.10"
     },
     {
-      "license": "Mozilla Public License 2.0 (MPL 2.0)",
+      "license": "UNREGISTERED",
+      "name": "cbor2",
+      "registered": false,
+      "risk": "unknown",
+      "version": "6.3.0"
+    },
+    {
+      "license": "UNREGISTERED",
       "name": "certifi",
-      "registered": true,
+      "registered": false,
       "risk": "low",
       "version": "2026.10.23"
     },
@@ -296,6 +331,13 @@
       "version": "9.16.1"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "deepdiff",
+      "registered": false,
+      "risk": "unknown",
+      "version": "9.3.0"
+    },
+    {
       "license": "PSF-2.0",
       "name": "defusedxml",
       "registered": true,
@@ -352,6 +394,13 @@
       "version": "1.3.2"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "face",
+      "registered": false,
+      "risk": "unknown",
+      "version": "26.0.1"
+    },
+    {
       "license": "MIT",
       "name": "fastapi",
       "registered": true,
@@ -387,11 +436,46 @@
       "version": "4.3.3"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "flashtext",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.7"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "flexcache",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.3"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "flexparser",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.4"
+    },
+    {
       "license": "Apache-2.0",
       "name": "frozenlist",
       "registered": true,
       "risk": "low",
       "version": "1.8.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "ftfy",
+      "registered": false,
+      "risk": "unknown",
+      "version": "6.3.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "glom",
+      "registered": false,
+      "risk": "unknown",
+      "version": "25.12.0"
     },
     {
       "license": "Apache Software License",
@@ -471,6 +555,13 @@
       "version": "4.4.1"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "holidays",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.111"
+    },
+    {
       "license": "MIT",
       "name": "hpack",
       "registered": true,
@@ -527,6 +618,13 @@
       "version": "1.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "humanize",
+      "registered": false,
+      "risk": "unknown",
+      "version": "4.17.0"
+    },
+    {
       "license": "Apache-2.0",
       "name": "hvac",
       "registered": true,
@@ -548,6 +646,13 @@
       "version": "6.170.15"
     },
     {
+      "license": "BSD-2-Clause",
+      "name": "icalendar",
+      "registered": true,
+      "risk": "low",
+      "version": "7.3.3"
+    },
+    {
       "license": "BSD-3-Clause",
       "name": "idna",
       "registered": true,
@@ -555,11 +660,25 @@
       "version": "3.20"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "inflect",
+      "registered": false,
+      "risk": "unknown",
+      "version": "7.6.0"
+    },
+    {
       "license": "MIT",
       "name": "iniconfig",
       "registered": true,
       "risk": "low",
       "version": "2.3.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "intervaltree",
+      "registered": false,
+      "risk": "unknown",
+      "version": "3.2.1"
     },
     {
       "license": "MIT License",
@@ -590,6 +709,13 @@
       "version": "0.9.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "jellyfish",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.3.0"
+    },
+    {
       "license": "BSD License",
       "name": "jinja2",
       "registered": true,
@@ -602,6 +728,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.19.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "jmespath",
+      "registered": true,
+      "risk": "low",
+      "version": "1.1.0"
     },
     {
       "license": "BSD-3-Clause",
@@ -630,6 +763,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.15.3"
+    },
+    {
+      "license": "BSD License",
+      "name": "jsonpatch",
+      "registered": true,
+      "risk": "low",
+      "version": "1.49"
     },
     {
       "license": "BSD-3-Clause",
@@ -751,9 +891,16 @@
       "version": "11.2.1"
     },
     {
-      "license": "Apache License 2.0",
-      "name": "multidict",
+      "license": "Apache-2.0",
+      "name": "msgpack",
       "registered": true,
+      "risk": "low",
+      "version": "1.2.4"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "multidict",
+      "registered": false,
       "risk": "low",
       "version": "7.2.1"
     },
@@ -763,6 +910,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.44.8"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "natsort",
+      "registered": false,
+      "risk": "unknown",
+      "version": "8.4.0"
     },
     {
       "license": "Apache-2.0",
@@ -793,7 +947,7 @@
       "version": "3.10.4"
     },
     {
-      "license": "BSD License",
+      "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
       "name": "numpy",
       "registered": true,
       "risk": "low",
@@ -947,6 +1101,13 @@
       "version": "2.5.16"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "orderly-set",
+      "registered": false,
+      "risk": "unknown",
+      "version": "5.5.0"
+    },
+    {
       "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
       "name": "orjson",
       "registered": true,
@@ -961,11 +1122,25 @@
       "version": "26.3"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "parse",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.22.4"
+    },
+    {
       "license": "Apache Software License",
       "name": "pathable",
       "registered": true,
       "risk": "low",
       "version": "0.6.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "pathvalidate",
+      "registered": false,
+      "risk": "unknown",
+      "version": "3.3.1"
     },
     {
       "license": "Apache-2.0",
@@ -980,6 +1155,13 @@
       "registered": true,
       "risk": "low",
       "version": "13.0.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "pint",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.26.2"
     },
     {
       "license": "MIT",
@@ -1024,7 +1206,7 @@
       "version": "2.0.2"
     },
     {
-      "license": "Apache-2.0",
+      "license": "Apache-2.0 AND BSD-2-Clause",
       "name": "prometheus-client",
       "registered": true,
       "risk": "low",
@@ -1234,6 +1416,13 @@
       "version": "1.11.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "pypinyin",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.56.0"
+    },
+    {
       "license": "MIT",
       "name": "pyrage",
       "registered": true,
@@ -1304,11 +1493,32 @@
       "version": "1.0.2"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "python-slugify",
+      "registered": false,
+      "risk": "unknown",
+      "version": "10.0.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "python-ulid",
+      "registered": false,
+      "risk": "unknown",
+      "version": "4.2.0"
+    },
+    {
       "license": "MIT",
       "name": "pythonnet",
       "registered": true,
       "risk": "low",
       "version": "3.2.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "pytimeparse2",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.7.1"
     },
     {
       "license": "MIT License",
@@ -1430,6 +1640,13 @@
       "version": "2.34.2"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "requests-file",
+      "registered": false,
+      "risk": "unknown",
+      "version": "3.0.1"
+    },
+    {
       "license": "BSD License",
       "name": "requests-oauthlib",
       "registered": true,
@@ -1500,6 +1717,13 @@
       "version": "1.6.6"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "send2trash",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.2.0"
+    },
+    {
       "license": "MIT",
       "name": "sentry-sdk",
       "registered": true,
@@ -1549,6 +1773,13 @@
       "version": "2.4.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "sqids",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.5.2"
+    },
+    {
       "license": "MIT",
       "name": "sqlalchemy",
       "registered": true,
@@ -1568,6 +1799,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.10.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "striprtf",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.0.35"
     },
     {
       "license": "MIT OR Apache-2.0",
@@ -1598,11 +1836,25 @@
       "version": "9.1.4"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "text-unidecode",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.3"
+    },
+    {
       "license": "MIT",
       "name": "tiktoken",
       "registered": true,
       "risk": "low",
       "version": "0.14.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tldextract",
+      "registered": false,
+      "risk": "unknown",
+      "version": "5.4.0"
     },
     {
       "license": "MIT",
@@ -1815,6 +2067,13 @@
       "version": "0.10.5"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "typeguard",
+      "registered": false,
+      "risk": "unknown",
+      "version": "4.8.0"
+    },
+    {
       "license": "MIT",
       "name": "types-s3transfer",
       "registered": true,
@@ -1906,6 +2165,13 @@
       "version": "13.0.2"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "wcwidth",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.9.6"
+    },
+    {
       "license": "BSD-3-Clause",
       "name": "websockets",
       "registered": true,
@@ -1927,11 +2193,25 @@
       "version": "3.3.7"
     },
     {
+      "license": "BSD-2-Clause",
+      "name": "xxhash",
+      "registered": true,
+      "risk": "low",
+      "version": "4.1.0"
+    },
+    {
       "license": "Apache-2.0",
       "name": "yarl",
       "registered": true,
       "risk": "low",
       "version": "1.25.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "zstandard",
+      "registered": true,
+      "risk": "low",
+      "version": "0.26.0"
     },
     {
       "license": "Apache-2.0",
@@ -1944,5 +2224,42 @@
   "registry": "oss-registry.yaml",
   "sbom": "docs/compliance/sbom-cyclonedx.json",
   "source": "requirements.txt (uv pip compile lock)",
-  "unregistered": []
+  "unregistered": [
+    "astral",
+    "babel",
+    "base58",
+    "boltons",
+    "cbor2",
+    "certifi",
+    "deepdiff",
+    "face",
+    "flashtext",
+    "flexcache",
+    "flexparser",
+    "ftfy",
+    "glom",
+    "holidays",
+    "humanize",
+    "inflect",
+    "intervaltree",
+    "jellyfish",
+    "multidict",
+    "natsort",
+    "orderly-set",
+    "parse",
+    "pathvalidate",
+    "pint",
+    "pypinyin",
+    "python-slugify",
+    "python-ulid",
+    "pytimeparse2",
+    "requests-file",
+    "send2trash",
+    "sqids",
+    "striprtf",
+    "text-unidecode",
+    "tldextract",
+    "typeguard",
+    "wcwidth"
+  ]
 }

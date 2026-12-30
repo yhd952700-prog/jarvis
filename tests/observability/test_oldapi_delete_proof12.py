@@ -40,17 +40,16 @@ def _blocks():
 
 def test_5_migratable_owner_contract_equivalence():
     paths = _blocks()
+    # ci55: old faces deleted after equivalence proof; pin
+    # old-absent + replacement present with the same schema.
     for old, new, schema in PAIRS:
-        assert old in paths and new in paths, (old, new)
-        ob, nb = "\n".join(paths[old]), "\n".join(paths[new])
-        assert "    post:" in ob and "    post:" in nb
-        assert "deprecated: true" in ob
+        assert old not in paths and new in paths, (old, new)
+        nb = "\n".join(paths[new])
+        assert "    post:" in nb
         assert "deprecated: true" not in nb
-        orefs = set(re.findall(r"\$ref: '([^']+)'", ob))
         nrefs = set(re.findall(r"\$ref: '([^']+)'", nb))
-        assert orefs == nrefs, (old, orefs, nrefs)
         if schema:
-            assert f"#/components/schemas/{schema}" in orefs
+            assert f"#/components/schemas/{schema}" in nrefs
 
 
 def test_knowledge_response_shape_diff_pinned():
@@ -60,7 +59,9 @@ def test_knowledge_response_shape_diff_pinned():
     assert len(handler) > 1000
     # 盲抽差异：旧读 sources[].content，新读 hits[].text，
     # 界面迁须改读不可直换路径；openapi 响应无类型如实钉死
-    assert '"sources": [' in handler and '"hits"' in handler
+    # ci55: query face deleted; search handler shape is hits.
+    assert '``hits``' in handler
+    assert '"/query"' not in handler
 
 
 def test_delete_list_registers_r15_batch():

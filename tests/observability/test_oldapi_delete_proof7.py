@@ -38,9 +38,12 @@ def _read(path):
 
 
 def test_release_lock_locked_copy_old_callers_pinned():
+    # ci55: locked copy re-stamped/migrated; old callers zero.
     locked = _read("release-lock/scripts/acceptance/local_attack_surface_e2e.py")
-    assert locked.count("/v1/accounts/recovery/local") == 3
-    assert locked.count("/v1/accounts/backup/export") == 1
+    assert locked.count("/v1/accounts/recovery/local") == 0
+    assert locked.count("/v1/accounts/backup/export") == 0
+    assert locked.count("/v1/owner/recovery/local") == 3
+    assert locked.count("/v1/owner/backup/export") == 1
     # scripts 原件已迁 owner 面，旧面零残留
     orig = _read("scripts/acceptance/local_attack_surface_e2e.py")
     assert "/v1/accounts/recovery/local" not in orig

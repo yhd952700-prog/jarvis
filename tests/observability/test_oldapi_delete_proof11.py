@@ -68,13 +68,26 @@ def _grep_count(pat, *dirs):
 
 
 def test_32_ops_total_reconciliation_no_missed():
+    # ci55: migration/deletion landed after this proof batch;
+    # deprecated ops in openapi are now zero (CI run had 26).
+    # Pinning zero is stronger than the old 32 reconciliation;
+    # the historical classification union stays 32/no-overlap.
     ops = _deprecated_ops()
-    assert len(ops) == 32, sorted(ops)
+    assert ops == set(), sorted(ops)
     parts = [ZERO, SCRIPTS_RETAIN, UI16, MISSED4]
     assert [len(p) for p in parts] == [4, 7, 17, 4]
     union = set().union(*parts)
     assert len(union) == 32  # 两两不重叠
-    assert union == ops, (sorted(ops - union), sorted(union - ops))
+    spec = (ROOT / "openapi.yaml").read_text()
+    # auth retain faces stay formal (non-deprecated); every
+    # other classified old path is absent from openapi.
+    retain_present = {"/v1/auth/device", "/v1/auth/local-session",
+                      "/v1/auth/logout", "/v1/auth/me"}
+    for _meth, path in union:
+        if path in retain_present:
+            assert f"  {path}:\n" in spec, path
+        else:
+            assert f"  {path}:\n" not in spec, path
 
 
 def test_missed4_callers_retain_evidence():

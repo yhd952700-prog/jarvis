@@ -429,8 +429,14 @@ def _clean_payload_value(value: Any, depth: int = 0) -> Any:
             # dropped it), restored only as a plain count.
             if _second_identity_text(key):
                 continue
+            # ci55: generic numeric ``value`` is job data
+            # (handler payload {"value": 7}), not a credential
+            # plaintext field; secret-shaped string values
+            # still read None below.
+            numeric_value = key == "value" and type(item) in (
+                int, float, bool)
             if key not in ("job_key", "token_count") \
-                    and not bare_email and (
+                    and not bare_email and not numeric_value and (
                     _is_secret_key(key) or _is_secret_key(squashed)
                     or squashed in _SECRET_SYNONYMS
                     or _secret_shaped(key)

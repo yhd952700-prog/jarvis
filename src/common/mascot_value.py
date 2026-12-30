@@ -422,7 +422,14 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
                  text.replace("_", " ")}:
         if _joined_secret(copy):
             return True
-    tokens = [t for t in re.split(r"[-_ ]+", text) if t]
+    # ci55: "Apache License 2.0" / "GNU ... License v3" is a
+    # license phrase, not a labelled secret value; strip the
+    # version tail before token judgement (license key/value
+    # shapes without a version tail still judge).
+    _lic_tail = re.sub(
+        r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
+        r"\1", text)
+    tokens = [t for t in re.split(r"[-_ ]+", _lic_tail) if t]
     for token in tokens:
         if _is_plaintext_field(token) and (
                 "_" in token or "-" in token or "@" in token
@@ -433,12 +440,31 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
                 or any(a.isdigit() and b.isalpha()
                        for a, b in zip(token, token[1:]))):
             return True
+    # ci55: joining space-separated prose tokens with "_"
+    # fabricated a pii prefix (``... field username <long
+    # prose>`` -> ``..._username``), refusing the vault
+    # approval detail and plain prose as labelled secrets.
+    # A digit rest is a labelled value either way; an alpha
+    # long rest only refuses when the prefix was originally
+    # joined by [-_] and the rest is one value token.
+    spans = [(m.group(), m.start(), m.end())
+             for m in re.finditer(r"[^-_ ]+", text)]
     for cut in range(1, len(tokens)):
         prefix = "_".join(tokens[:cut])
         rest = "".join(tokens[cut:])
-        if _is_pii_key(prefix) and "_" in prefix and (
-                any(ch.isdigit() for ch in rest)
-                or len(rest) >= 12):
+        if not (_is_pii_key(prefix) and "_" in prefix):
+            continue
+        if any(ch.isdigit() for ch in rest):
+            return True
+        joined = cut >= 2 and len(spans) == len(tokens) and all(
+            " " not in text[spans[i][2]:spans[i + 1][1]]
+            for i in range(cut - 1))
+        # ci55: separator-folded copies fabricate a joined
+        # prefix before Chinese sentence prose; an alpha
+        # labelled value is one token-shaped rest.
+        if joined and len(tokens) - cut == 1 and len(rest) >= 12 \
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._~+/=-]*",
+                                 rest):
             return True
     # Glued spaced labels (restore-check-m): ``credit
     # score750`` / ``magic link<value>`` / ``pin code1234``
@@ -465,8 +491,13 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
             if squashed.startswith(label) \
                     and len(squashed) > len(label):
                 rest = squashed[len(label):].lstrip("-_")
+                # ci55: multi-token alpha rest is prose
+                # (``credit score explained in detail``),
+                # not a labelled value; digit rest and a
+                # single/glued value token still refuse.
                 if rest and (any(ch.isdigit() for ch in rest)
-                             or len(rest) >= 12):
+                             or (len(rest) >= 12 and len(tokens)
+                                 <= label.count("_") + 2)):
                     return True
     return False
 
@@ -504,6 +535,9 @@ def _labelled_bad_text_scan(text: str) -> bool:
     from src.common.profile_value import _bare_identifier_shape
     if _bare_identifier_shape(text):
         return False
+    # ci55: license version tail is not a labelled value.
+    text = re.sub(r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
+                  r"\1", text)
     if _labelled_bad_text_direct(text):
         return True
     separated = re.sub(

@@ -297,7 +297,14 @@ def _labelled_bad_plain_scan(text: str) -> bool:
                  text.replace("_", " ")}:
         if _joined_secret(copy):
             return True
-    tokens = [t for t in re.split(r"[-_ ]+", text) if t]
+    # ci55: "Apache License 2.0" / "GNU ... License v3" is a
+    # license phrase, not a labelled secret value; strip the
+    # version tail before token judgement (license key/value
+    # shapes without a version tail still judge).
+    _lic_tail = re.sub(
+        r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
+        r"\1", text)
+    tokens = [t for t in re.split(r"[-_ ]+", _lic_tail) if t]
     for token in tokens:
         if _is_plaintext_field(token) and (
                 "_" in token or "-" in token or "@" in token
@@ -335,12 +342,27 @@ def _labelled_bad_plain_scan(text: str) -> bool:
         # Single topic word + numeric id tail (key-001,
         # session-001) is an identity, not a labelled value;
         # compound labels (magic_link/credit_score) judge.
-        if ("_" in prefix or prefix.casefold() in labelled) and (
-                _is_pii_key(prefix)
-                or _is_plaintext_field(prefix)
-                or prefix.casefold() in labelled) \
-                and (re.search(r"\d{2,}", rest)
-                     or len(rest) >= 12):
+        if not (("_" in prefix or prefix.casefold() in labelled)
+                and (_is_pii_key(prefix)
+                     or _is_plaintext_field(prefix)
+                     or prefix.casefold() in labelled)):
+            continue
+        if re.search(r"\d{2,}", rest):
+            return True
+        # ci55: an alpha long rest after a space-joined
+        # fabricated prefix is prose (vault detail field
+        # username + Chinese prose), not a labelled value;
+        # originally-joined prefixes and known labels with
+        # a single value token still refuse.
+        spans = [(m.start(), m.end())
+                 for m in re.finditer(r"[^-_ ]+", text)]
+        joined = cut >= 2 and len(spans) == len(tokens) and all(
+            " " not in text[spans[i][1]:spans[i + 1][0]]
+            for i in range(cut - 1))
+        if len(rest) >= 12 and len(rest_tokens) == 1 and (
+                joined or prefix.casefold() in labelled) \
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._~+/=-]*",
+                                 rest):
             return True
     # No-separator labelled values (org-check-d): 信用分750 /
     # credit-score750 / magic-link<value> rode beside the
@@ -368,8 +390,10 @@ def _labelled_bad_plain_scan(text: str) -> bool:
             if squashed.startswith(label) \
                     and len(squashed) > len(label):
                 rest = squashed[len(label):].lstrip("-_")
+                # ci55: multi-token alpha rest is prose.
                 if rest and (any(ch.isdigit() for ch in rest)
-                             or len(rest) >= 12):
+                             or (len(rest) >= 12 and len(tokens)
+                                 <= label.count("_") + 2)):
                     return True
     return False
 
@@ -408,6 +432,9 @@ def _labelled_bad_text_scan(text: str) -> bool:
     only judge label-shaped tokens so a decimal in prose
     (``(0.85)``) and ``docs/guide`` keep.
     """
+    # ci55: license version tail is not a labelled value.
+    text = re.sub(r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
+                  r"\1", text)
     if _labelled_bad_plain(text):
         return True
     from .retention_value import _LEET_WORD

@@ -213,6 +213,12 @@ def _pii_text(text: str) -> bool:
     authorities already refused them."""
     if _bare_email(text):
         return False
+    # ci55: prefixed system ids (apr_000000000001) are
+    # identifiers, not phone PII (ci50 bare-identifier shape).
+    from .profile_value import _bare_identifier_shape
+
+    if _bare_identifier_shape(text.strip()):
+        return False
     from .redaction import pii_violations
 
     text = _strip_emails(text)

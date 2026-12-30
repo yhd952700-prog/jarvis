@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 277 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 317 项，未登记 36 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -22,19 +22,24 @@
 | apprise | 2.4.0 | BSD-2-Clause | low |
 | apscheduler | 3.11.4 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
+| astral | 3.2 | UNREGISTERED | unknown |
 | attrs | 26.1.0 | MIT | low |
 | authlib | 1.9.5 | BSD-3-Clause | low |
 | av | 18.1.1 | BSD-3-Clause | low |
+| babel | 2.19.0 | UNREGISTERED | unknown |
 | backoff | 2.2.1 | MIT License | low |
+| base58 | 2.2.0 | UNREGISTERED | unknown |
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
+| boltons | 26.2.0 | UNREGISTERED | unknown |
 | boto3-stubs | 1.44.23 | MIT | low |
 | botocore-stubs | 1.43.126 | MIT | low |
 | bottle | 0.13.5 | MIT License | low |
 | bracex | 3.4 | MIT | low |
 | cachetools | 8.0.5 | MIT | low |
 | caio | 0.12.10 | Apache-2.0 | low |
-| certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | low |
+| cbor2 | 6.3.0 | UNREGISTERED | unknown |
+| certifi | 2026.10.23 | UNREGISTERED | low |
 | cffi | 2.1.1 | MIT-0 | low |
 | charset-normalizer | 3.5.3 | MIT | low |
 | click | 8.5.1 | BSD-3-Clause | low |
@@ -49,6 +54,7 @@
 | cyclopts | 5.4.2 | Apache-2.0 | low |
 | dateparser | 1.5.1 | BSD-3-Clause | low |
 | ddgs | 9.16.1 | MIT | low |
+| deepdiff | 9.3.0 | UNREGISTERED | unknown |
 | defusedxml | 0.7.1 | PSF-2.0 | low |
 | deprecated | 3.0.1 | MIT | low |
 | distro | 1.9.0 | Apache Software License | low |
@@ -57,12 +63,18 @@
 | email-validator | 2.3.0 | Unlicense | low |
 | et-xmlfile | 2.0.0 | MIT | low |
 | exceptiongroup | 1.3.2 | MIT License | low |
+| face | 26.0.1 | UNREGISTERED | unknown |
 | fastapi | 0.162.5 | MIT | low |
 | fastmcp-slim | 4.1.2 | Apache-2.0 | low |
 | feedparser | 6.0.14 | BSD-2-Clause | low |
 | feedparser-sgmllib | 2.1.0 | PSF-2.0 | low |
 | filelock | 4.3.3 | MIT | low |
+| flashtext | 2.7 | UNREGISTERED | unknown |
+| flexcache | 0.3 | UNREGISTERED | unknown |
+| flexparser | 0.4 | UNREGISTERED | unknown |
 | frozenlist | 1.8.0 | Apache-2.0 | low |
+| ftfy | 6.3.1 | UNREGISTERED | unknown |
+| glom | 25.12.0 | UNREGISTERED | unknown |
 | google-api-core | 2.46.2 | Apache Software License | low |
 | google-auth | 2.62.1 | Apache Software License | low |
 | google-genai | 3.0.0 | Apache-2.0 | low |
@@ -74,6 +86,7 @@
 | grpcio | 1.85.1 | Apache-2.0 | low |
 | h11 | 0.16.0 | MIT License | low |
 | h2 | 4.4.1 | MIT | low |
+| holidays | 0.111 | UNREGISTERED | unknown |
 | hpack | 4.2.0 | MIT | low |
 | htmldate | 1.11.0 | Apache-2.0 | low |
 | http-ece | 1.2.3 | MIT | low |
@@ -82,21 +95,28 @@
 | httpx | 0.28.1 | BSD-3-Clause | low |
 | httpx2 | 2.16.0 | BSD-3-Clause | low |
 | httpx2-jsfetch | 1.0 | BSD-3-Clause | low |
+| humanize | 4.17.0 | UNREGISTERED | unknown |
 | hvac | 2.4.0 | Apache-2.0 | low |
 | hyperframe | 6.1.0 | MIT License | low |
 | hypothesis | 6.170.15 | MPL-2.0 | low |
+| icalendar | 7.3.3 | BSD-2-Clause | low |
 | idna | 3.20 | BSD-3-Clause | low |
+| inflect | 7.6.0 | UNREGISTERED | unknown |
 | iniconfig | 2.3.1 | MIT | low |
+| intervaltree | 3.2.1 | UNREGISTERED | unknown |
 | jaraco-classes | 3.4.0 | MIT License | low |
 | jaraco-context | 6.1.2 | MIT | low |
 | jaraco-functools | 4.6.0 | MIT | low |
 | jeepney | 0.9.0 | MIT | low |
+| jellyfish | 1.3.0 | UNREGISTERED | unknown |
 | jinja2 | 3.1.6 | BSD License | low |
 | jiter | 0.19.0 | MIT | low |
+| jmespath | 1.1.0 | MIT License | low |
 | joblib | 1.6.0 | BSD-3-Clause | low |
 | joserfc | 1.8.0 | BSD License | low |
 | json-repair | 0.64.10 | MIT | low |
 | json-rpc | 1.15.3 | MIT | low |
+| jsonpatch | 1.49 | BSD License | low |
 | jsonpointer | 3.12 | BSD-3-Clause | low |
 | jsonref | 1.1.0 | MIT | low |
 | jsonschema | 4.26.0 | MIT | low |
@@ -114,13 +134,15 @@
 | mem0ai | 2.2.1 | Apache-2.0 | low |
 | meteorjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | low |
 | more-itertools | 11.2.1 | MIT | low |
-| multidict | 7.2.1 | Apache License 2.0 | low |
+| msgpack | 1.2.4 | Apache-2.0 | low |
+| multidict | 7.2.1 | UNREGISTERED | low |
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
+| natsort | 8.4.0 | UNREGISTERED | unknown |
 | neo4j | 6.4.1 | Apache-2.0 | low |
 | networkx | 3.7 | BSD-3-Clause | low |
 | nh3 | 0.3.8 | MIT | low |
 | nltk | 3.10.4 | Apache-2.0 | low |
-| numpy | 2.5.5 | BSD License | low |
+| numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | low |
 | oauthlib | 4.0.1 | BSD-3-Clause | low |
 | odfpy | 1.4.1 | Apache-2.0 | review |
 | olefile | 0.47 | BSD-2-Clause | low |
@@ -142,18 +164,22 @@
 | opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | low |
 | opentelemetry-util-http | 0.66b2 | Apache-2.0 | low |
 | opik | 2.5.16 | Apache-2.0 | low |
+| orderly-set | 5.5.0 | UNREGISTERED | unknown |
 | orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
+| parse | 1.22.4 | UNREGISTERED | unknown |
 | pathable | 0.6.0 | Apache Software License | low |
+| pathvalidate | 3.3.1 | UNREGISTERED | unknown |
 | phonenumberslite | 9.0.46 | Apache-2.0 | low |
 | pillow | 13.0.0 | MIT-CMU | low |
+| pint | 0.26.2 | UNREGISTERED | unknown |
 | platformdirs | 4.14.5 | MIT | low |
 | playwright | 1.66.1 | Apache-2.0 | low |
 | pluggy | 1.7.0 | MIT License | low |
 | portalocker | 4.4.2 | BSD-3-Clause | low |
 | posthog | 7.91.0 | MIT | low |
 | primp | 2.0.2 | MIT | low |
-| prometheus-client | 0.26.0 | Apache-2.0 | low |
+| prometheus-client | 0.26.0 | Apache-2.0 AND BSD-2-Clause | low |
 | propcache | 0.5.4 | Apache Software License | low |
 | proto-plus | 1.29.0 | Apache-2.0 | low |
 | protobuf | 6.33.6 | 3-Clause BSD License | low |
@@ -183,6 +209,7 @@
 | pypdf | 7.4.2 | BSD-3-Clause | low |
 | pypdfium2 | 5.15.2 | BSD-3-Clause AND Apache-2.0 | low |
 | pyperclip | 1.11.0 | BSD License | low |
+| pypinyin | 0.56.0 | UNREGISTERED | unknown |
 | pyrage | 1.3.0 | MIT | low |
 | pysubs2 | 1.9.1 | MIT | low |
 | pytest | 9.2.0 | MIT | low |
@@ -193,7 +220,10 @@
 | python-frontmatter | 1.3.0 | MIT | low |
 | python-multipart | 0.0.37 | Apache-2.0 | low |
 | python-pptx | 1.0.2 | MIT | low |
+| python-slugify | 10.0.1 | UNREGISTERED | unknown |
+| python-ulid | 4.2.0 | UNREGISTERED | unknown |
 | pythonnet | 3.2.1 | MIT | low |
+| pytimeparse2 | 1.7.1 | UNREGISTERED | unknown |
 | pytz | 2026.6 | MIT License | low |
 | pywebpush | 2.5.0 | MPL-2.0 | review |
 | pywebview | 6.2.1 | BSD License | low |
@@ -211,6 +241,7 @@
 | relate-db | 1.0.1 | Apache-2.0 | low |
 | reportlab | 4.5.1 | BSD-3-Clause | low |
 | requests | 2.34.2 | Apache Software License | low |
+| requests-file | 3.0.1 | UNREGISTERED | unknown |
 | requests-oauthlib | 2.0.0 | BSD License | low |
 | requests-toolbelt | 1.0.0 | Apache Software License | low |
 | restrictedpython | 9.0 | ZPL-2.1 | review |
@@ -221,6 +252,7 @@
 | sacrebleu | 2.6.0 | Apache-2.0 | low |
 | secretstorage | 3.5.0 | BSD-3-Clause | low |
 | segno | 1.6.6 | BSD-3-Clause | low |
+| send2trash | 2.2.0 | UNREGISTERED | unknown |
 | sentry-sdk | 3.1.0 | MIT | low |
 | sherpa-onnx | 2.0.4 | Apache-2.0 | low |
 | sherpa-onnx-core | 2.0.4 | Apache-2.0 | low |
@@ -228,14 +260,18 @@
 | six | 1.17.0 | MIT License | low |
 | sniffio | 1.3.1 | Apache Software License | low |
 | sortedcontainers | 2.4.0 | Apache Software License | low |
+| sqids | 0.5.2 | UNREGISTERED | unknown |
 | sqlalchemy | 2.1.10 | MIT | low |
 | sse-starlette | 3.7.0 | BSD-3-Clause | low |
 | starlette | 1.10.0 | BSD-3-Clause | low |
+| striprtf | 0.0.35 | UNREGISTERED | unknown |
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
 | tabulate | 0.10.0 | MIT | low |
 | tantivy | 0.27.0 | MIT | low |
 | tenacity | 9.1.4 | Apache-2.0 | low |
+| text-unidecode | 1.3 | UNREGISTERED | unknown |
 | tiktoken | 0.14.0 | MIT | low |
+| tldextract | 5.4.0 | UNREGISTERED | unknown |
 | tomlkit | 0.15.3 | MIT | low |
 | tqdm | 4.70.2 | MPL-2.0 AND MIT | low |
 | trafilatura | 2.4.0 | Apache-2.0 | low |
@@ -266,6 +302,7 @@
 | tree-sitter-verilog | 1.0.3 | MIT | low |
 | tree-sitter-zig | 1.1.2 | MIT | low |
 | truststore | 0.10.5 | MIT | low |
+| typeguard | 4.8.0 | UNREGISTERED | unknown |
 | types-s3transfer | 0.19.3 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |
 | typing-inspection | 0.4.5 | MIT | low |
@@ -279,8 +316,11 @@
 | vobject | 0.9.13 | Apache-2.0 | low |
 | watchfiles | 1.3.0 | MIT License | low |
 | wcmatch | 13.0.2 | MIT | low |
+| wcwidth | 0.9.6 | UNREGISTERED | unknown |
 | websockets | 17.4 | BSD-3-Clause | low |
 | wrapt | 2.5.2 | BSD-2-Clause | low |
 | xlsxwriter | 3.3.7 | BSD-2-Clause | low |
+| xxhash | 4.1.0 | BSD-2-Clause | low |
 | yarl | 1.25.1 | Apache-2.0 | low |
+| zstandard | 0.26.0 | BSD-3-Clause | low |
 | zxing-cpp | 3.2.2 | Apache-2.0 | low |

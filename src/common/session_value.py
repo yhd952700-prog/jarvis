@@ -344,6 +344,12 @@ def _secret_shaped(text: str) -> bool:
     # principal / role) thousands of times; the authority scan
     # is a large regex battery.  Cache only negative results
     # for plain tokens -- secret-shaped text is never retained.
+    # ci55: license version tail (incl. parenthesised abbrev)
+    # is a license phrase, not a labelled secret value.
+    text = re.sub(
+        r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*"
+        r"\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
+        r"\1", text)
     plain = _PLAIN_TOKEN_RE.match(text) is not None
     # ci48: eligibility was plain tokens only, but hot paths also
     # re-judge the same short spaced/labelled benign text; the
@@ -391,6 +397,13 @@ def _secret_shaped(text: str) -> bool:
         from .mascot_value import _labelled_bad_text
         from .redaction import contains_secret
         segments = [s for s in stripped.split("/") if s]
+        # ci55: slash-labelled secret (password/<value>) is
+        # the same labelled value as password=<value>.
+        if len(segments) >= 2 and segments[0].strip(
+                "._-").casefold() in (
+                "password", "passwd", "secret", "token",
+                "api-key", "apikey", "credential", "private-key"):
+            return True
         if segments and not any(
                 s.strip("._-").casefold() in (
                     "sk", "ghp", "gho", "akia", "aiza", "xox")
