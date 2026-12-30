@@ -1766,3 +1766,54 @@ def test_preflight_refuses_remote_backup_export():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, **extra}) == [], extra
+
+
+def test_preflight_refuses_mcp_adapter_and_stdio_allowlist():
+    # Armed shadow env probed green before this check:
+    # JARVIS_MCP_ADAPTER_ENABLED via env_flag (default
+    # False, src/adapters/mcp/mcp_adapter.py
+    # is_adapter_enabled) makes chat/gateway MCP faces
+    # really connect; stdio transport executes the
+    # configured command string. JARVIS_MCP_STDIO_
+    # ALLOWED_COMMANDS replaces the default command
+    # allowlist wholesale (sh/bash/curl probed green).
+    # Mirror env_flag's table; allowlist override must
+    # be empty like API_DEBUG_ALLOWLIST. Values never
+    # echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("1", " True ", "yes", "ON",
+                  "enable", "enabled", "1.0", "+1"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_MCP_ADAPTER_ENABLED": value})
+        assert any("MCP_ADAPTER_ENABLED" in r
+                   for r in reasons), (value, reasons)
+        assert value.strip() not in " ".join(reasons)
+    for value in ("sh,bash,curl", "python"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_MCP_STDIO_ALLOWED_COMMANDS": value})
+        assert any("MCP_STDIO_ALLOWED_COMMANDS" in r
+                   for r in reasons), (value, reasons)
+        assert value.strip() not in " ".join(reasons)
+    for extra in ({"JARVIS_MCP_ADAPTER_ENABLED": "0"},
+                  {"JARVIS_MCP_ADAPTER_ENABLED": "off"},
+                  {"JARVIS_MCP_ADAPTER_ENABLED": "2"},
+                  {"JARVIS_MCP_ADAPTER_ENABLED": "garbage"},
+                  {"JARVIS_MCP_ADAPTER_ENABLED": ""},
+                  {"JARVIS_MCP_STDIO_ALLOWED_COMMANDS": ""},
+                  {"JARVIS_MCP_STDIO_ALLOWED_COMMANDS": " , "}):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, **extra}) == [], extra

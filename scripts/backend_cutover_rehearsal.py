@@ -637,6 +637,26 @@ def _dirty_or_sentinel(repo: Path) -> list[str]:
     return ["<git status failed>"] if entries is None else entries
 
 
+def _env_flag_on(env: dict, name: str) -> bool:
+    """Mirror env_flag's bool table (sole authority
+    src/common/env_parse.py env_flag -> bool_value):
+    1/true/yes/on/enable/enabled plus numeric-one
+    spellings like 1.0/+1. Off-shape neighbours
+    (0/off/2/garbage) read off, never false-refuse.
+    """
+    raw = str(env.get(name) or "").strip().lower()
+    if raw in ("1", "true", "yes", "on", "enable",
+               "enabled"):
+        return True
+    if not raw:
+        return False
+    try:
+        return float(raw) == 1.0 and all(
+            c in "+-0123456789.e" for c in raw)
+    except ValueError:
+        return False
+
+
 def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                      env: dict | None = None,
                      min_free_mb: int = 1024) -> list[str]:
@@ -973,22 +993,35 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
     # Mirror the reader's table so off-shape
     # neighbours (0/off/2/garbage) never
     # false-refuse. Never echo the value.
-    export_raw = str(
-        env.get("JARVIS_ALLOW_REMOTE_BACKUP_EXPORT")
-        or "").strip().lower()
-    export_on = export_raw in (
-        "1", "true", "yes", "on", "enable", "enabled")
-    if not export_on and export_raw:
-        try:
-            export_on = float(export_raw) == 1.0 and all(
-                c in "+-0123456789.e" for c in export_raw)
-        except ValueError:
-            export_on = False
-    if export_on:
+    if _env_flag_on(
+            env, "JARVIS_ALLOW_REMOTE_BACKUP_EXPORT"):
         reasons.append(
             "JARVIS_ALLOW_REMOTE_BACKUP_EXPORT must be "
             "off for cutover (non-local backup export "
             "disarmed)")
+    # Armed shadow env probed green before this check:
+    # JARVIS_MCP_ADAPTER_ENABLED via env_flag (default
+    # False, src/adapters/mcp/mcp_adapter.py
+    # is_adapter_enabled) makes chat/gateway MCP faces
+    # really connect and stdio transport executes the
+    # configured command string on the real backend;
+    # JARVIS_MCP_STDIO_ALLOWED_COMMANDS replaces the
+    # default stdio command allowlist wholesale
+    # (sh/bash/curl probed green). Adapter must be
+    # off and the allowlist override empty (reader
+    # falls back to defaults on empty/blank names).
+    # Never echo values.
+    if _env_flag_on(env, "JARVIS_MCP_ADAPTER_ENABLED"):
+        reasons.append(
+            "JARVIS_MCP_ADAPTER_ENABLED must be off "
+            "for cutover (MCP connections disarmed)")
+    if any(part.strip() for part in str(
+            env.get("JARVIS_MCP_STDIO_ALLOWED_COMMANDS")
+            or "").split(",")):
+        reasons.append(
+            "JARVIS_MCP_STDIO_ALLOWED_COMMANDS must "
+            "be empty for cutover (default stdio "
+            "command allowlist kept)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

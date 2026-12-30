@@ -822,3 +822,24 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   常驻19052未碰，Hughes数据未碰。
 - 还账第2条未还：CI绿才切换，pin→备份→真切换→
   工作台真同步，估计2026-12-31至2027-01-02（估计）。
+
+## next43 武装影子env（2026-12-29）
+- 真缺陷：JARVIS_MCP_ADAPTER_ENABLED真值
+  （env_flag唯一权威，默认False，
+  src/adapters/mcp/mcp_adapter.py
+  is_adapter_enabled）preflight全绿，聊天/网关
+  MCP面真连接、stdio传输执行配置命令字符串
+  随切换上真后端；JARVIS_MCP_STDIO_
+  ALLOWED_COMMANDS整表替换默认stdio命令
+  白名单（sh/bash/curl实测全绿）。
+- 现两者全拒：适配器照env_flag词表镜像
+  （抽_env_flag_on唯一helper与next42共用），
+  白名单覆盖须空（空/空白名读者回退默认
+  不误拒），off-shape邻居（"0"/"off"/"2"/
+  "garbage"）不误拒。值永不回显。
+- 守卫先红1后绿44 passed（--noconftest标注；
+  长TMPDIR两socket假红，短TMPDIR复跑绿），
+  盲抽seed43 200组零不一致，ruff新增0
+  （存量19）。常驻19052未碰，Hughes数据未碰。
+- 还账第2条未还：CI绿才切换，pin→备份→真切换→
+  工作台真同步，估计2026-12-31至2027-01-02（估计）。
