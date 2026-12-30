@@ -550,6 +550,14 @@ _ast_register(["EntryPoint", "importlib.metadata.EntryPoint",
                "importlib_metadata.EntryPoint",
                "pkg_resources.EntryPoint", "_pkg_resources.EntryPoint"],
               "module", 1, ("value", "module_name"))
+# pydoc 按名导入面（registry69）：pydoc.locate/safeimport
+# 的 path 与 pydoc.resolve 的 thing 按点分名字面量真导入
+# 模块，是 import_module/find_spec 同族，漏认假绿。签名
+# inspect 实查：locate(path, forceload=0)、resolve(thing,
+# forceload=0)、safeimport(path, forceload=0, cache={})。
+_ast_register(["pydoc.locate", "pydoc.safeimport"],
+              "module", 0, ("path",))
+_ast_register(["pydoc.resolve"], "module", 0, ("thing",))
 _ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fullname",))
 _ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
 _ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
@@ -2299,6 +2307,33 @@ def test_scanner_detects_eval_builtins_inline_imports():
         "g = cache.eval(\"exec('import not_a_pkg')\")\n"
         "h = eval(code)\n"
         "i = builtins.exec(code)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg",
+    }
+
+
+def test_scanner_detects_pydoc_name_import_literals():
+    # pydoc.locate/resolve/safeimport 按点分名字面量真导入
+    # 模块（registry69）：locate/safeimport 的 path 与 resolve
+    # 的 thing 都是模块名，是 import_module/find_spec 同族，
+    # 只认 import 行与 import_module 时 used: no 若只被这样
+    # 引用会假绿。普通对象同名方法与变量参数不认。签名
+    # inspect 实查：locate(path, forceload=0)、resolve(thing,
+    # forceload=0)、safeimport(path, forceload=0, cache={})。
+    # src/scripts 内 pydoc.locate/resolve/safeimport 零命中
+    # （git grep 核，仅 pydoc_data 字符串）。
+    text = (
+        "a = pydoc.locate('probepkg.sub')\n"
+        "b = pydoc.resolve('secondpkg.attr')\n"
+        "c = pydoc.safeimport('thirdpkg')\n"
+        "d = pydoc.locate(path='fourthpkg')\n"
+        "e = pydoc.resolve(thing='fifthpkg.sub')\n"
+        "f = pydoc.safeimport(path='sixthpkg', forceload=1)\n"
+        "g = cache.locate('not_a_pkg')\n"
+        "h = pydoc.locate(modname)\n"
+        "i = cache.resolve('not_a_pkg2')\n"
     )
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
