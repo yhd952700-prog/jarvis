@@ -1,6 +1,6 @@
 """Real job: export a folder of .ged (GEDCOM genealogy) files to CSV.
 
-Wiring, not a new parser: record-type counting with stdlib only (PSF).
+Wiring: gedcom7 (MIT) parses records; counting only.
 Counts only: level-0 INDI / FAM / SOUR records, BIRT and MARR presence.
 Names, dates, places, titles and source values are never exported. Bad
 file recorded failed, never aborts. Local only.
@@ -11,7 +11,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -31,14 +30,19 @@ def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
-    if not re.search(r"(?m)^0 HEAD\b", text):
+    from gedcom7 import loads
+
+    records = loads(text)
+    if not records or records[0].tag != "HEAD":
         raise ValueError("not ged")
+    tags = [r.tag for r in records]
+    child_tags = {c.tag for r in records for c in r.children}
     return {
-        "individual_count": str(len(re.findall(r"(?m)^0 @[^@]+@ INDI\b", text))),
-        "family_count": str(len(re.findall(r"(?m)^0 @[^@]+@ FAM\b", text))),
-        "source_count": str(len(re.findall(r"(?m)^0 @[^@]+@ SOUR\b", text))),
-        "has_birth": "true" if re.search(r"(?m)^1 BIRT\b", text) else "false",
-        "has_marriage": "true" if re.search(r"(?m)^1 MARR\b", text) else "false",
+        "individual_count": str(tags.count("INDI")),
+        "family_count": str(tags.count("FAM")),
+        "source_count": str(tags.count("SOUR")),
+        "has_birth": "true" if "BIRT" in child_tags else "false",
+        "has_marriage": "true" if "MARR" in child_tags else "false",
     }
 
 

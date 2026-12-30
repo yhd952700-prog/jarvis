@@ -65,3 +65,14 @@ def test_wiring123_faces_use_mature_parser():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     for dep in ('"textile>=', '"fountain-parser>='):
         assert dep in text, dep
+
+
+def test_wiring124_faces_use_mature_parser():
+    ged = (ROOT / "src/documents/ged_job.py").read_text(encoding="utf-8")
+    service = (ROOT / "src/documents/service_job.py").read_text(encoding="utf-8")
+    assert "from gedcom7 import" in ged and "loads(" in ged
+    assert "import configparser" in service and "RawConfigParser" in service
+    for src in (ged, service):
+        assert "import re" not in src and "re.findall" not in src
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"gedcom7>=' in text

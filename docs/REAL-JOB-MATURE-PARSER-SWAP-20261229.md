@@ -66,3 +66,17 @@ INDEX 崩,不硬换;creoleparser 0.7.5 MIT 仅老 sdist 不入锁。
 LICENSE-INVENTORY(353项未登记0)/SBOM再生再生 --check 绿。
 手写剩约29面逐批换。半成品标欠账:未推公开/CI未绿/真后端
 未切换,98+34 入口真后端点通欠线1 CI绿+线3切换,不销账。
+
+## wiring124 再换2面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| ged | 手写记录正则计数 | gedcom7 1.4.0 loads | MIT |
+| service | 手写 section/kv 正则 | stdlib configparser RawConfigParser 严格重复键 fail-closed | PSF |
+
+审计拒绝:systemdunitparser GPL-3.0;ipytv 0.0.4 老 sdist;
+iniparse MIT 丢重复键+键小写;configobj BSD-3 重复键报错但
+stdlib 同效不加依赖;regipy MIT 是 hive 二进制非 .reg 文本。
+配套同批 pyproject/NOTICE/oss-registry/uv.lock/requirements/
+LICENSE-INVENTORY/SBOM 再生 --check。手写剩约27面逐批换。
+半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。

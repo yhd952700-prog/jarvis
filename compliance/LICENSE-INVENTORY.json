@@ -1,5 +1,5 @@
 {
-  "count": 355,
+  "count": 356,
   "items": [
     {
       "license": "Apache-2.0",
@@ -532,6 +532,13 @@
       "registered": true,
       "risk": "low",
       "version": "6.3.1"
+    },
+    {
+      "license": "MIT",
+      "name": "gedcom7",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.0"
     },
     {
       "license": "MIT",

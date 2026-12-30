@@ -215,6 +215,16 @@ components:
       2026-12-30 线4 wiring123 直接依赖入锁 (wheel LICENSE 原文已读);
       src/documents/fountain_job.py 单出口 Fountain 解析唯一权威,
       手写正则已删; 同批配套再生。
+  - name: gedcom7
+    import_name: gedcom7
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring124 直接依赖入锁 (wheel LICENSE 原文已读,
+      无传递依赖); src/documents/ged_job.py 单出口 GEDCOM 解析唯一
+      权威, 手写正则已删; 同批配套再生。
   - name: python-barcode
     import_name: barcode
     license: MIT

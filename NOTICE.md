@@ -784,3 +784,7 @@ declared in pyproject.toml.
 fountain-parser (MIT, Copyright (c) 2026 Prevue Studios, Inc.):
 Fountain screenplay parsing for `src/documents/fountain_job.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+gedcom7 (MIT, Copyright (c) 2022 David Straub):
+GEDCOM genealogy parsing for `src/documents/ged_job.py`,
+used unmodified as a library; declared in pyproject.toml.

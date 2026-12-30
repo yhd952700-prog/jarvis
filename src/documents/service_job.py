@@ -1,7 +1,8 @@
 """Real job: export a folder of systemd .service units to a CSV inventory.
 
-Wiring, not a new unit parser engine: stdlib ``re`` (PSF licence)
-reads the INI-like unit text. No code copied, no new dependency.
+Wiring: stdlib ``configparser.RawConfigParser`` (PSF licence)
+reads the INI-like unit text; duplicate keys fail closed instead of
+silently dropping rows. No code copied, no new dependency.
 Only source/section/key/has_value are exported for every key, plus
 the value for a small safe whitelist (Description/After/Wants/Type/
 Restart/WantedBy). ExecStart/Environment and every other value are
@@ -14,15 +15,13 @@ import csv
 import hashlib
 import io
 import json
-import re
+import configparser
 from pathlib import Path
 from typing import Any, Dict, List
 
 MAX_FILES = 500
 FIELDS = ["source", "section", "key", "value", "has_value"]
 SAFE_VALUE_KEYS = {"Description", "After", "Wants", "Type", "Restart", "WantedBy"}
-_SECTION = re.compile(r"^\[([A-Za-z][A-Za-z0-9_-]*)\]$")
-_KV = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\s*=\s*(.*)$")
 
 
 def _sha256(data: bytes) -> str:
@@ -34,19 +33,13 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 def _rows(raw: bytes) -> List[Dict[str, str]]:
     text = raw.decode("utf-8-sig")
+    parser = configparser.RawConfigParser(strict=True)
+    parser.optionxform = str  # type: ignore[assignment]
+    parser.read_string(text)
     rows: List[Dict[str, str]] = []
-    section = ""
-    for raw_line in text.replace("\r\n", "\n").split("\n"):
-        line = raw_line.strip()
-        if not line or line.startswith(("#", ";")):
-            continue
-        match = _SECTION.match(line)
-        if match:
-            section = match.group(1)
-            continue
-        match = _KV.match(line)
-        if match and section:
-            key, value = match.group(1), match.group(2).strip()
+    for section in parser.sections():
+        for key, value in parser.items(section, raw=True):
+            value = (value or "").strip()
             rows.append({
                 "section": section, "key": key,
                 "value": value if key in SAFE_VALUE_KEYS else "",
@@ -55,7 +48,6 @@ def _rows(raw: bytes) -> List[Dict[str, str]]:
     if not rows:
         raise ValueError("no unit entries")
     return rows
-
 
 def export_service_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     src = Path(src_dir).resolve()
