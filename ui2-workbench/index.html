@@ -19319,4 +19319,8 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 #settingsWrap .jc-fontscale input[type=range]{height:var(--ctl)}
 @media (prefers-reduced-motion:reduce){#settingsWrap [class*='-seg'] button{transition:none}}
 </style>
+<style>/*beauty6-b348 jc-sideiconfit: side-head top icon buttons measured the only sub-40 wide tap targets left in the four-width deep probe - search/collapse/plus all 36x44 at 641-1280 while the same keys are 44x44 on mobile, desktop narrower than mobile; a later layer set width/min-width 36 overriding the earlier min-width var(--ctl) and only the height was restored to 44, so restore width/min-width var(--ctl) for the three side-head icon keys, shape/names/positions unchanged, no new manager*/
+.side-head .jc-search-btn,.side-head #rosterCollapseBtn,.side-head .create-plus{width:var(--ctl);min-width:var(--ctl)}
+@media (prefers-reduced-motion:reduce){.side-head .jc-search-btn,.side-head #rosterCollapseBtn,.side-head .create-plus{transition:none}}
+</style>
 </body></html>
