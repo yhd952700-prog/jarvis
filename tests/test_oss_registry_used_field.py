@@ -501,6 +501,22 @@ _ast_register(["ImpLoader", "pkgutil.ImpLoader", "_pkgutil.ImpLoader"],
               "module", 0, ("fullname",))
 _ast_register(["zipimporter", "zipimport.zipimporter"],
               "exe", 0, ("path",))
+# loader/finder 方法面（registry64）：FileFinder.find_spec、
+# zipimporter 与 importlib.abc Loader 一族的方法按模块名
+# 字面量加载/探活，是 finder 类/spec 构造同族，漏认假绿。
+_ast_register(["FileFinder.find_spec",
+               "importlib.machinery.FileFinder.find_spec"],
+              "module", 0, ("fullname",))
+for _fn in ("load_module", "find_spec", "get_code", "get_source",
+            "is_package"):
+    _ast_register([f"zipimporter.{_fn}", f"zipimport.zipimporter.{_fn}"],
+                  "module", 0, ("fullname",))
+for _loader in ("Loader", "InspectLoader", "SourceLoader",
+                "ExecutionLoader", "FileLoader"):
+    for _fn in ("load_module", "get_code", "get_source", "is_package"):
+        _ast_register([f"{_loader}.{_fn}",
+                       f"importlib.abc.{_loader}.{_fn}"],
+                      "module", 0, ("fullname", "name"))
 _ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fullname",))
 _ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
 _ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
@@ -2068,4 +2084,33 @@ def test_scanner_detects_finder_class_and_zipimporter_literals():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg", "seventhpkg",
+    }
+
+
+def test_scanner_detects_loader_method_literals():
+    # loader/finder 方法面按模块名字面量加载/探活同样是真引用：
+    # FileFinder.find_spec、zipimporter 的 load_module/get_code
+    # 等、importlib.abc Loader/InspectLoader/SourceLoader 的
+    # load_module/get_code/get_source/is_package，模块名只出现
+    # 在字面量里，是 finder 类/spec 构造同族，漏认会让只被这样
+    # 引用的 used: no 假绿；普通对象同名方法与变量参数不认。
+    # src 内各形零命中，不误伤存量。
+    text = (
+        "a = importlib.machinery.FileFinder.find_spec('probepkg', p)\n"
+        "b = FileFinder.find_spec(fullname='secondpkg')\n"
+        "c = zipimporter.load_module('thirdpkg')\n"
+        "d = zipimport.zipimporter.get_code(fullname='fourthpkg')\n"
+        "e = Loader.load_module('fifthpkg')\n"
+        "f = importlib.abc.InspectLoader.get_source('sixthpkg')\n"
+        "g = SourceLoader.is_package('seventhpkg')\n"
+        "h = importlib.abc.FileLoader.load_module(name='eighthpkg')\n"
+        "i = ExecutionLoader.get_code('ninthpkg')\n"
+        "j = cache.Loader.load_module('not_a_pkg')\n"
+        "k = zipimporter.get_code(name_var)\n"
+        "l = cache.zipimporter.get_source('not_a_pkg2')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
+        "ninthpkg",
     }
