@@ -465,6 +465,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of enw files to CSV + manifest")
     p_enwtocsv.add_argument("--src", required=True, help="source folder")
     p_enwtocsv.add_argument("--out", required=True, help="output csv file")
+    p_nbib = sub.add_parser("nbib", help="nbib pubmed files (real export)")
+    p_nbib_sub = p_nbib.add_subparsers(dest="nbib_command", required=True)
+    p_nbibtocsv = p_nbib_sub.add_parser(
+        "to-csv", help="export a folder of nbib files to CSV + manifest")
+    p_nbibtocsv.add_argument("--src", required=True, help="source folder")
+    p_nbibtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1341,6 +1347,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.ris_job import export_ris_csv
         try:
             manifest = export_ris_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "nbib" and getattr(args, "nbib_command", None) == "to-csv":
+        from src.documents.nbib_job import export_nbib_csv
+        try:
+            manifest = export_nbib_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
