@@ -622,3 +622,8 @@ used unmodified as a library; declared in pyproject.toml.
 sqids (MIT, Copyright (c) 2023-present Sqids maintainers):
 Short ID generation from numbers for `src/common/short_id.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+python-ulid (MIT, Copyright (c) 2017 Martin Domke):
+Time-sortable ULID generation/parsing for
+`src/common/sortable_id.py`, used unmodified as a library;
+declared in pyproject.toml.
