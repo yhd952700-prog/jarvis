@@ -171,13 +171,5 @@ AUTHORITY_REGISTRY = {
             "retain_reason": "类型化单 Agent 适配试点，非循环权威；与双引擎不重叠（适配层）",
             "clear_plan": "采用则接 Python 主引擎审批漏斗、否则下一治理批删包；期限=双引擎 agent.step 落地评审时一并裁",
         },
-        "pipelines_dag": {
-            "role": "execution",
-            "code": "src/pipelines/（ETL 组件库，零生产引用，orphan 登记）",
-            "write": "无生产写面",
-            "read": "仅自身测试",
-            "retain_reason": "数据管道库非 agent 执行循环；删除归 B-18 死代码批逐项十查，本批不越界",
-            "clear_plan": "B-18 批十查后删或登记为数据域组件，条件=B-18 排期",
-        },
     },
 }
