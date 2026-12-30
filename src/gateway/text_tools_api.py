@@ -270,10 +270,6 @@ _CATALOG = [
      "Chrome DevTools MCP 钉版与硬化开关，只查状态不启动浏览器"
      "不连 Chrome，网络头脱敏、用量统计关）",
      "chrome-devtools-mcp", "BSD-3-Clause"),
-    ("hyperframes-check", "视频合成校验（粘贴 HyperFrames 合成 "
-     "HTML，用上游校验器查 composition-id/时长/stage 齐不齐；"
-     "填 status 查钉版，只校验不渲染不启动浏览器）",
-     "@hyperframes/parsers", "Apache-2.0"),
     ("platform-dirs-check", "应用数据目录落点（粘贴应用名如 Jarvis，"
      "查这台机器上用户数据基目录与该应用数据目录落在哪，"
      "找数据/备份前先确认落点）",
@@ -305,6 +301,9 @@ _CATALOG = [
      "如 a,b,a,c，options capacity 填缓存能装几个，"
      "看命中/未命中/谁被淘汰；独立模拟不碰真实缓存）",
      "cachetools", "MIT"),
+    ("trash-check", "回收站状态（填 status，查 OS 回收站后端装没装、"
+     "版本多少，只查状态绝不移动或删除任何文件）",
+     "send2trash", "BSD-3-Clause"),
 ]
 
 
@@ -584,11 +583,6 @@ _EXAMPLES: Dict[str, Any] = {
                   "status", {}),
     "chrome-devtools-check": ("输入 status 查 Chrome 调试钉版与硬化开关",
                               "status", {}),
-    "hyperframes-check": (
-        "粘贴 HyperFrames 合成 HTML，或填 status 查钉版",
-        '<html data-composition-id="main" '
-        'data-composition-duration="5"><body>'
-        '<div id="stage"></div></body></html>', {}),
     "platform-dirs-check": ("粘贴应用名，如 Jarvis", "Jarvis", {}),
     "instance-lock-check": ("粘贴锁名，如 jarvis", "jarvis", {}),
     "json-codec-check": ("粘贴一段 JSON", '{"供应商": "甲", "数量": 100}', {}),
@@ -605,6 +599,7 @@ _EXAMPLES: Dict[str, Any] = {
     "lru-cache-check": ("粘贴逗号分隔键序列，如 a,b,a,c；"
                         "options capacity 填缓存容量",
                         "a,b,a,c", {"capacity": 2}),
+    "trash-check": ("填 status 查回收站状态", "status", {}),
 }
 
 
@@ -2742,25 +2737,6 @@ def _run_chrome_devtools_check(text: str,
     return chrome_devtools_status()
 
 
-def _run_hyperframes_check(text: str,
-                           options: Dict[str, Any]
-                           ) -> Dict[str, Any]:
-    from src.common.hyperframes_status import (
-        hyperframes_status, validate_composition)
-
-    if options:
-        raise _bad("hyperframes-check takes no options")
-    if not text.strip():
-        raise _bad("hyperframes-check text must not be empty")
-    if text.strip().lower() == "status":
-        return hyperframes_status()
-    result = validate_composition(text)
-    if not result["available"]:
-        raise HTTPException(status_code=503,
-                            detail=result["note"])
-    return result
-
-
 def _run_five_pages_check(text: str,
                           options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.five_pages_hot import five_pages_status
@@ -3133,6 +3109,18 @@ def _run_keyring_check(text: str,
     return os_keyring_status()
 
 
+def _run_trash_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    """OS trash backend status only (wiring76, send2trash)."""
+    from src.common.os_trash import os_trash_status
+
+    if options:
+        raise _bad("trash-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("trash-check only accepts: status")
+    return os_trash_status()
+
+
 def _run_circuit_breaker_check(text: str,
                                options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.circuit_breaking import BreakerCore, BreakerUnavailable
@@ -3307,7 +3295,6 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "cdp-method-check": _run_cdp_method_check,
     "cua-check": _run_cua_check,
     "chrome-devtools-check": _run_chrome_devtools_check,
-    "hyperframes-check": _run_hyperframes_check,
     "platform-dirs-check": _run_platform_dirs_check,
     "instance-lock-check": _run_instance_lock_check,
     "json-codec-check": _run_json_codec_check,
@@ -3316,6 +3303,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "keyring-check": _run_keyring_check,
     "circuit-breaker-check": _run_circuit_breaker_check,
     "lru-cache-check": _run_lru_cache_check,
+    "trash-check": _run_trash_check,
 }
 
 

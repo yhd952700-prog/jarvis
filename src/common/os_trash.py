@@ -14,8 +14,11 @@ fabricated success and never a hard delete fallback.
 """
 from __future__ import annotations
 
+import importlib.metadata
+import importlib.util
 import os
 from pathlib import Path
+from typing import Any, Dict
 
 
 def send_to_trash(path: object) -> bool:
@@ -41,3 +44,20 @@ def send_to_trash(path: object) -> bool:
     except Exception:
         return False
     return not target.exists()
+
+
+def os_trash_status() -> Dict[str, Any]:
+    """Trash backend status only; never moves/deletes any file.
+
+    Honest availability: library absent reads available=False with
+    version None, never a fabricated success (wiring76 entry).
+    """
+    if importlib.util.find_spec("send2trash") is None:
+        return {"engine": "send2trash", "available": False,
+                "version": None}
+    try:
+        version = importlib.metadata.version("send2trash")
+    except importlib.metadata.PackageNotFoundError:
+        version = None
+    return {"engine": "send2trash", "available": True,
+            "version": version}
