@@ -85,6 +85,21 @@
 | docker-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/docker-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 安审A片；整段剔 Hardened CLI Installer Harnesses（ECC 宿主 harness + 凭证 relay），删 docker system prune 行，描述去 installer harness，超8000预算移 references/overflow.md |
 | fastapi-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/fastapi-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 安审A片；只文档，超8000预算移 references/overflow.md |
 
+| to-tickets | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/engineering/to-tickets/SKILL.md | MIT © Matt Pocock | setup 命令改通用 tracker 表述 |
+| executing-plans | obra/superpowers | snapshot 2026-12-30 (no .git) | skills/executing-plans/SKILL.md | MIT © Jesse Vincent | 剔 bundled scripts 调用行；超8000预算移 references/overflow.md |
+| agent-sort | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/agent-sort/SKILL.md | MIT © Affaan Mustafa | 只文档；ECC hooks/scripts/telemetry 未随包 |
+| karpathy-guidelines | self-written | — | skills/karpathy-guidelines/SKILL.md | MIT（Jarvis 自写） | 上游仓无许可证：只学四原则、自写表述，原文零带入 |
+| ponytail-help | DietrichGebert/ponytail | snapshot 2026-12-30 (no .git) | skills/ponytail-help/SKILL.md | MIT © DietrichGebert | 剔宿主调用/Band/配置/更新段 |
+| careful | garrytan/gstack | snapshot 2026-12-30 (no .git) | careful/SKILL.md | MIT © Garry Tan | 剥 PreToolUse hook 与 bin/ 脚本、项目模式文件与宿主配置段，只留问询纪律 |
+| security-and-hardening | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/security-and-hardening/SKILL.md | MIT © Addy Osmani | 超8000预算移 references/overflow.md |
+| internal-comms | anthropics/skills | snapshot 2026-12-30 (no .git) | skills/internal-comms/SKILL.md (+examples/ → references/) | Apache-2.0 © Anthropic | examples 改 references/ |
+
+- 八家热门 skill 首批（2026-12-30，Hughes 拍板全装）：一家一件先落地，
+  其余按缺口倒数逐批补；触发分工防抢——`tdd`/`teach` 保留 Matt 唯一权威，
+  Superpowers/Addy 的 test-driven-development 不另建第二权威；
+  `executing-plans` 管自己照计划干，派单仍走 Jarvis 任务面；
+  `careful` 只取问询纪律，执行拦截仍 Jarvis 审批唯一权威。
+
 ## 去重与分工（唯一权威）
 
 - ECC 现栈安审 A 片（2026-12-25，钉版 88e768f5）：抽 6 件——`backend-patterns`
