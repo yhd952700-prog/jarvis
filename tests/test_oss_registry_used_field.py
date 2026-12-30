@@ -539,6 +539,17 @@ for _fn in ("get_filename", "get_resource_reader"):
 _ast_register(["ResourceLoader.load_module",
                "importlib.abc.ResourceLoader.load_module"],
               "module", 0, ("fullname",))
+# EntryPoint 构造面（registry66）：importlib.metadata.
+# EntryPoint(name, value, group) 的 value 与 pkg_resources.
+# EntryPoint(name, module_name) 的第二参按模块名字面量引用、
+# pkg_resources EntryPoint.parse("x = pkg:attr") 右侧是模块
+# 名，是 load_entry_point 同族，漏认假绿。签名 inspect 实查：
+# importlib.metadata EntryPoint(name, value, group)。
+_ast_register(["EntryPoint", "importlib.metadata.EntryPoint",
+               "metadata.EntryPoint", "_metadata.EntryPoint",
+               "importlib_metadata.EntryPoint",
+               "pkg_resources.EntryPoint", "_pkg_resources.EntryPoint"],
+              "module", 1, ("value", "module_name"))
 _ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fullname",))
 _ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
 _ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
@@ -668,6 +679,17 @@ def _roots_from_ast(text):
             if spec is None and chain and re.fullmatch(
                     r"_?os\.(exec[lvpe]*|spawn[lvpe]*)", chain):
                 spec = ("exe", 1 if ".spawn" in chain else 0, ("path",))
+            # EntryPoint.parse("x = pkg:attr") 的模块名在等号
+            # 右侧，表内 arg0 归一会误认入口名，单独提取。
+            if spec is None and chain in (
+                    "EntryPoint.parse", "pkg_resources.EntryPoint.parse",
+                    "_pkg_resources.EntryPoint.parse"):
+                if node.args and isinstance(node.args[0], ast.Constant) \
+                        and isinstance(node.args[0].value, str):
+                    m = re.search(r"=\s*([A-Za-z_]\w*)", node.args[0].value)
+                    if m:
+                        roots.add(m.group(1))
+                continue
             if spec is None:
                 continue
             kind, arg_index, kwargs = spec
@@ -2180,4 +2202,30 @@ def test_scanner_detects_resolve_name_and_loader_filename_literals():
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
         "ninthpkg", "tenthpkg",
+    }
+
+
+def test_scanner_detects_entry_point_module_literals():
+    # EntryPoint 构造/parse 的 value/module_name 按模块名字面量
+    # 引用同样是真引用：importlib.metadata.EntryPoint(name,
+    # value, group) 的 value 是 "pkg:attr"、pkg_resources.
+    # EntryPoint(name, module_name) 的第二参是模块名、parse 的
+    # "x = pkg:attr" 右侧是模块名，是 load_entry_point 同族，
+    # 漏认会让只被这样引用的 used: no 假绿；普通对象同名构造
+    # 与变量参数不认。src/scripts 内 EntryPoint 零命中。
+    text = (
+        "a = EntryPoint(name='x', value='probepkg:main', group='g')\n"
+        "b = importlib.metadata.EntryPoint('x', 'secondpkg:main', 'g')\n"
+        "c = pkg_resources.EntryPoint('x', 'thirdpkg')\n"
+        "d = pkg_resources.EntryPoint(name='x', module_name='fourthpkg')\n"
+        "e = EntryPoint.parse('x = fifthpkg:main')\n"
+        "f = pkg_resources.EntryPoint.parse('x = sixthpkg:main')\n"
+        "g = _pkg_resources.EntryPoint('x', 'seventhpkg.sub')\n"
+        "h = cache.EntryPoint(name='x', value='not_a_pkg:main', group='g')\n"
+        "i = EntryPoint(name='x', value=modname, group='g')\n"
+        "j = cache.EntryPoint.parse('x = not_a_pkg2:main')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg",
     }
