@@ -64,9 +64,13 @@ _SYS_MODULES_RE = re.compile(
 #: 查 ``_metadata.version("tantivy")``，都不写 import 行；used: no
 #: 若只被这样探活，零引用断言就会假绿。发行名连字符归一为下划线
 #: 再与 import 名比对；变量参数与普通对象 ``cache.version(...)``
-#: 不认（必须带 metadata 前缀）。
+#: 不认（必须带 metadata 前缀）。同族按发行名查的
+#: ``requires`` / ``files`` / ``metadata`` 同理：只认
+#: version/distribution 时，used: no 若只被这样查依赖/文件清单
+#: 同样假绿（entry_points 按 group 查、不认）。
 _METADATA_RE = re.compile(
-    r"""(?:importlib\.metadata|_?metadata)\s*\.\s*(?:version|distribution)"""
+    r"""(?:importlib\.metadata|_?metadata)\s*\.\s*"""
+    r"""(?:version|distribution|requires|files|metadata)"""
     r"""\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
@@ -333,6 +337,27 @@ def test_scanner_detects_metadata_version_probes():
         'y = cache.version("not_a_module")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_pkg"}
+
+
+def test_scanner_detects_metadata_dist_name_lookups():
+    """元护栏：metadata 同族按发行名查同样是真引用。
+
+    ``metadata.requires("dist")`` / ``metadata.files("dist")`` /
+    ``metadata.metadata("dist")`` 与 version/distribution 同族，
+    都按发行名探活；扫描器只认后两者时，某个 ``used: no`` 组件
+    若只被这样查依赖/文件清单，零引用断言就会假绿。合成文本钉死
+    扫描器必须认这三形（连字符归一为下划线），且不误认变量参数、
+    普通对象同名方法与按 group 查的 entry_points。
+    """
+    text = (
+        'a = metadata.requires("probepkg")\n'
+        "b = _metadata.files('bare-pkg')\n"
+        'c = importlib.metadata.metadata("thirdpkg")\n'
+        "d = metadata.requires(name)\n"
+        'e = cache.files("not_a_module")\n'
+        'f = metadata.entry_points(group="console_scripts")\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_pkg", "thirdpkg"}
 
 
 def test_scanner_detects_sys_modules_membership():
