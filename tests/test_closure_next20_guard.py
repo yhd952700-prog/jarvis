@@ -20,8 +20,8 @@ def _client():
 
 def test_text_tools_batch3_catalog_honest():
     body = _client().get("/v1/text-tools/catalog").json()
-    assert body["total"] == 13  # next22 batch4 grew catalog
-    assert body["api_connected"] == 13
+    assert body["total"] == 16  # next23 batch5 grew catalog
+    assert body["api_connected"] == 16
     assert body["api_pending"] == 0
     assert body["frontend_connected"] == 0
     ids = {t["id"] for t in body["tools"]}

@@ -14,8 +14,11 @@ pinyin conversion (pypinyin, MIT) and fuzzy matching (RapidFuzz, MIT)
 through their existing single exits. Batch 4 (closure next22) adds
 mojibake repair (ftfy, Apache-2.0), English inflection (inflect, MIT)
 and phonetic encoding (jellyfish, MIT) through their existing single
-exits. Remaining patrol libraries still have no daily entry: owed,
-stated in docs/CLOSURE-NEXT22-20261229.md, not hidden by this batch.
+exits. Batch 5 (closure next23) adds natural sorting (natsort, MIT),
+safe filename generation (pathvalidate, MIT) and human duration
+parsing (pytimeparse2, MIT) through their existing single exits.
+Remaining patrol libraries still have no daily entry: owed, stated in
+docs/CLOSURE-NEXT23-20261229.md, not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -50,6 +53,9 @@ _CATALOG = [
     ("text-repair", "乱码文字修复", "ftfy", "Apache-2.0"),
     ("english-inflect", "英文单复数与数字读法", "inflect", "MIT"),
     ("phonetic-code", "英文发音编码", "jellyfish", "MIT"),
+    ("natural-sort", "自然排序", "natsort", "MIT"),
+    ("safe-filename", "安全文件名", "pathvalidate", "MIT"),
+    ("duration-parse", "时长文字解析", "pytimeparse2", "MIT"),
 ]
 
 
@@ -253,6 +259,38 @@ def _run_phonetic_code(text: str,
     return {"code": code, "algorithm": algorithm}
 
 
+def _run_natural_sort(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.natural_sort import natural_sorted
+
+    items = options.get("items")
+    if items is None:
+        items = [line.strip() for line in text.splitlines() if line.strip()]
+    if not items:
+        raise _bad("natural-sort needs names to sort")
+    result = natural_sorted(items)
+    if result is None:
+        raise _bad("cannot natural-sort these names")
+    return {"items": result}
+
+
+def _run_safe_filename(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.filename_sanitize import safe_filename
+
+    result = safe_filename(text.strip())
+    if result is None:
+        raise _bad("cannot make a safe filename from this text")
+    return {"filename": result}
+
+
+def _run_duration_parse(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.duration_parse import parse_duration_seconds
+
+    result = parse_duration_seconds(text)
+    if result is None:
+        raise _bad("cannot parse this duration")
+    return {"seconds": result}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -267,6 +305,9 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "text-repair": _run_text_repair,
     "english-inflect": _run_english_inflect,
     "phonetic-code": _run_phonetic_code,
+    "natural-sort": _run_natural_sort,
+    "safe-filename": _run_safe_filename,
+    "duration-parse": _run_duration_parse,
 }
 
 
