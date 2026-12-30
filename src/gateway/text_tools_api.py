@@ -50,6 +50,8 @@ Batch 16 (audit-monetise wiring14) adds barcode SVG generation
 (python-barcode, MIT) through its existing single exit.
 Batch 17 (audit-monetise wiring15) adds order-preserving dedupe
 (ordered-set, MIT) through its existing single exit.
+Batch 18 (audit-monetise wiring16) adds JSON Lines parse/dump
+(jsonlines, BSD-3-Clause) through its existing single exit.
 Remaining patrol libraries still have no daily entry: owed, stated in
 docs/CLOSURE-NEXT29-20261229.md, not hidden by this batch.
 
@@ -113,6 +115,7 @@ _CATALOG = [
     ("display-width", "文字显示宽度", "wcwidth", "MIT"),
     ("barcode-generate", "条码生成（SVG）", "python-barcode", "MIT"),
     ("ordered-unique", "保序去重（每行一项）", "ordered-set", "MIT"),
+    ("jsonl-codec", "JSON Lines 解析与生成", "jsonlines", "BSD-3-Clause"),
 ]
 
 
@@ -174,6 +177,7 @@ _EXAMPLES: Dict[str, Any] = {
     "barcode-generate": ("输入条码内容", "Jarvis-123",
                          {"format": "code128"}),
     "ordered-unique": ("每行一项，重复行只留第一次出现", "b\na\nb\nc\na", {}),
+    "jsonl-codec": ("每行一条 JSON，如 {\"a\": 1}", '{"a": 1}\n{"b": 2}', {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -825,6 +829,26 @@ def _run_ordered_unique(text: str,
             "removed": len(source) - len(result)}
 
 
+def _run_jsonl_codec(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.jsonl_codec import dump_jsonl, parse_jsonl
+
+    mode = options.get("mode", "parse")
+    if mode == "parse":
+        rows = parse_jsonl(text)
+        if rows is None or not rows:
+            raise _bad("text must be non-empty JSON Lines, "
+                       "one JSON value per line, no blank lines")
+        return {"rows": rows, "count": len(rows)}
+    if mode == "dump":
+        result = dump_jsonl(options.get("rows"))
+        if result is None:
+            raise _bad("options.rows must be a list of JSON values "
+                       "without null items")
+        return {"jsonl": result, "count": len(options["rows"])}
+    raise _bad("mode must be parse or dump")
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -866,6 +890,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "display-width": _run_display_width,
     "barcode-generate": _run_barcode_generate,
     "ordered-unique": _run_ordered_unique,
+    "jsonl-codec": _run_jsonl_codec,
 }
 
 
