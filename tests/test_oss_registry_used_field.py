@@ -44,13 +44,23 @@ def _roots_from_text(text):
     """从一段源码里提取被导入的顶层模块名（含受保护与动态导入）。"""
     roots = set()
     for line in text.splitlines():
-        m = _IMPORT_RE.match(line)
-        if m:
+        # 分号与冒号后的一行式导入同样是真引用：
+        # ``import csv; import hashlib`` / ``try: import json`` /
+        # ``if True: from os import path`` 只认行首会漏掉后半截，
+        # used: no 若只被这样引用会假绿。
+        for segment in line.split(";"):
+            stripped = segment.strip()
+            if not stripped.startswith(("import ", "from ")) and ": " in stripped:
+                tail = stripped.rsplit(": ", 1)[-1]
+                if tail.startswith(("import ", "from ")):
+                    stripped = tail
+            m = _IMPORT_RE.match(stripped)
+            if not m:
+                continue
             roots.add(m.group(1).split(".")[0])
             # 逗号 import 的第二及以后模块同样是真引用：
             # ``import csv, hashlib`` 只抓第一个会让只被逗号引用的
             # used: no 组件假绿。
-            stripped = line.strip()
             if stripped.startswith("import "):
                 for part in stripped[len("import ") :].split(","):
                     name = part.strip().split()[0] if part.strip() else ""
@@ -169,4 +179,20 @@ def test_scanner_detects_comma_imports():
     import 的第二及以后项被引用，零引用断言就会假绿。
     """
     text = "import csv, hashlib as h, json.decoder\nfrom os import path\n"
+    assert _roots_from_text(text) == {"csv", "hashlib", "json", "os"}
+
+
+def test_scanner_detects_semicolon_and_colon_imports():
+    """元护栏：分号/冒号后的一行式导入同样是真引用。
+
+    ``import csv; import hashlib``、``try: import json``、
+    ``if True: from os import path`` 只认行首 import 时后半截
+    全漏，used: no 若只被这样引用，零引用断言就会假绿。
+    """
+    text = (
+        "import csv; import hashlib\n"
+        "try: import json\n"
+        "except ImportError: pass\n"
+        "if True: from os import path\n"
+    )
     assert _roots_from_text(text) == {"csv", "hashlib", "json", "os"}
