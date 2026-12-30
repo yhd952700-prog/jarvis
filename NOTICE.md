@@ -928,3 +928,6 @@ used unmodified as a library; declared in pyproject.toml.
 svgelements (MIT, Copyright (c) 2019 meerk40t): SVG parsing
 for `src/documents/svg_job.py`, used unmodified as a
 library; declared in pyproject.toml.
+python-dotenv (BSD-3-Clause, Copyright (c) 2014, Saurabh Kumar):
+.env parsing for `src/common/env_file.py`, used unmodified as a
+library; declared in pyproject.toml.

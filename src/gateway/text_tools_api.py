@@ -194,6 +194,9 @@ _CATALOG = [
     ("xml-check", "XML 校验与拆解（粘贴供应商/买家 XML，硬化解析"
      "拒 DOCTYPE/实体，拆根标签/子标签/元素数）",
      "lxml", "BSD-3-Clause"),
+    ("env-check", "配置文本校验（粘贴 .env 配置，只列键名与个数，"
+     "值不回显防密钥外泄，查配置齐不齐用）",
+     "python-dotenv", "BSD-3-Clause"),
 ]
 
 
@@ -379,6 +382,8 @@ _EXAMPLES: Dict[str, Any] = {
                   "带 DOCTYPE/实体的会被拒",
                   '<order id="A1"><item>Widget</item>'
                   "<qty>500</qty></order>", {}),
+    "env-check": ("粘贴 .env 配置文本；只列键名，值不回显",
+                  "API_KEY=xxxx\nHOST=example.com", {}),
 }
 
 
@@ -2226,6 +2231,22 @@ def _run_xml_check(text: str,
     }
 
 
+def _run_env_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.env_file import parse_env_text
+
+    if options:
+        raise _bad("env-check takes no options")
+    if not text.strip():
+        raise _bad("text must be non-empty env text")
+    import dotenv  # noqa: F401  (absent -> honest 503 upstream)
+    keys = sorted(parse_env_text(text))
+    if not keys:
+        raise _bad("no KEY=value entries found in env text")
+    # Keys only: values may be secrets and are never echoed.
+    return {"keys": keys[:200], "key_count": len(keys)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2311,6 +2332,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "url-check": _run_url_check,
     "template-render": _run_template_render,
     "xml-check": _run_xml_check,
+    "env-check": _run_env_check,
 }
 
 
