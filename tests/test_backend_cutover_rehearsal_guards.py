@@ -75,7 +75,8 @@ def test_preflight_fail_closed_on_missing_module_and_busy_port():
     ok = MOD.assess_preflight(
         modules=["json", "hashlib"], port=19053,
         env={"JARVIS_LAZY_ROUTES": "true", "HOST": "127.0.0.1",
-             "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0"},
+             "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0",
+             "JARVIS_REMOTE_MODE": "off"},
         min_free_mb=1)
     assert ok == []
     missing = MOD.assess_preflight(
@@ -148,7 +149,8 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3), modules=["json"], port=19053,
         env={"JARVIS_LAZY_ROUTES": "true", "HOST": "127.0.0.1",
-             "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0"},
+             "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0",
+             "JARVIS_REMOTE_MODE": "off"},
         min_free_mb=1,
         backup_archive=archive,
         expected_backup_sha256=backup_digest)
@@ -189,7 +191,8 @@ def test_gate_pre_requires_verified_backup(tmp_path):
                 port=19053,
                 env={"JARVIS_LAZY_ROUTES": "true",
                      "HOST": "127.0.0.1", "PORT": "19053",
-                     "JARVIS_PORT_AUTO_SWITCH": "0"},
+                     "JARVIS_PORT_AUTO_SWITCH": "0",
+             "JARVIS_REMOTE_MODE": "off"},
                 min_free_mb=1)
     assert MOD.assess_gate_pre(
         **base, backup_archive=archive,
@@ -223,7 +226,8 @@ def test_preflight_port_free_despite_time_wait():
     reasons = MOD.assess_preflight(
         modules=["json"], port=port,
         env={"JARVIS_LAZY_ROUTES": "true", "HOST": "127.0.0.1",
-             "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0"},
+             "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+             "JARVIS_REMOTE_MODE": "off"},
         min_free_mb=1)
     assert reasons == [], reasons
     # a truly listening socket still blocks
@@ -1359,7 +1363,8 @@ def test_cutover_env_must_match_start_recipe():
     port = sock.getsockname()[1]
     sock.close()
     recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
-              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0"}
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+             "JARVIS_REMOTE_MODE": "off"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for drop in ("PORT", "JARVIS_PORT_AUTO_SWITCH"):
@@ -1387,3 +1392,50 @@ def test_cutover_env_must_match_start_recipe():
         assert any("busy" in r for r in reasons), reasons
     finally:
         listener.close()
+
+
+def test_cutover_shadow_env_must_not_rebind_or_reject(tmp_path):
+    import socket
+    # Shadow env the recipe never named: JARVIS_REMOTE_MODE=
+    # tailscale rebinds a loopback HOST to 0.0.0.0 at startup
+    # (unset falls through to the persisted setting), a
+    # JARVIS_TRUSTED_HOSTS without a loopback entry makes the
+    # gateway 400 every loopback request, and a relative /
+    # non-directory JARVIS_DATA_DIR lands Hughes's data in a
+    # cwd-dependent or empty place. Gate-pre green must mean
+    # none of these ride the cutover.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for extra in ({"JARVIS_REMOTE_MODE": "tailscale"}, {}):
+        env = {**recipe, **extra}
+        if not extra:
+            env.pop("JARVIS_REMOTE_MODE")
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, env=env, min_free_mb=0)
+        assert any("REMOTE_MODE" in r for r in reasons), reasons
+    for trusted in ("!!!", "example.com", "*"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_TRUSTED_HOSTS": trusted})
+        assert any("TRUSTED_HOSTS" in r for r in reasons), reasons
+    assert MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe,
+             "JARVIS_TRUSTED_HOSTS": "127.0.0.1, localhost"}) == []
+    for data_dir in ("relative/data", str(tmp_path / "nope"),
+                     str(tmp_path / "file")):
+        (tmp_path / "file").write_text("x", encoding="utf-8")
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_DATA_DIR": data_dir})
+        assert any("DATA_DIR" in r for r in reasons), reasons
+    assert MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe, "JARVIS_DATA_DIR": str(tmp_path)}) == []

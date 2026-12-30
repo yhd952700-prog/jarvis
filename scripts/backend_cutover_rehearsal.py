@@ -769,6 +769,37 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
         reasons.append(
             "JARVIS_PORT_AUTO_SWITCH must be explicitly off "
             "for cutover (default steps to another port)")
+    # Shadow env the recipe never named: JARVIS_REMOTE_MODE=
+    # tailscale rebinds a loopback HOST to 0.0.0.0 at startup
+    # (remote_access.effective_bind_host), and unset falls
+    # through to the persisted setting, so only an explicit
+    # off keeps the cutover bind loopback. A set
+    # JARVIS_TRUSTED_HOSTS replaces the derived loopback list:
+    # without a loopback entry every loopback request 400s
+    # after the switch. A relative or non-directory
+    # JARVIS_DATA_DIR lands data cwd-dependently or nowhere.
+    # Never echo the values (paths/hosts may be sensitive).
+    if str(env.get("JARVIS_REMOTE_MODE") or "") \
+            .strip().lower() != "off":
+        reasons.append(
+            "JARVIS_REMOTE_MODE must be explicitly off for "
+            "cutover (tailscale rebinds loopback to 0.0.0.0, "
+            "unset falls through to the persisted setting)")
+    trusted_raw = str(env.get("JARVIS_TRUSTED_HOSTS") or "")
+    if trusted_raw.strip(" \t"):
+        trusted = {item.strip().strip("[]").lower()
+                   for item in trusted_raw.split(",")}
+        if not trusted & {"127.0.0.1", "localhost", "::1"}:
+            reasons.append(
+                "JARVIS_TRUSTED_HOSTS set without a loopback "
+                "entry (gateway would 400 loopback requests)")
+    data_dir_raw = str(env.get("JARVIS_DATA_DIR") or "").strip()
+    if data_dir_raw:
+        data_dir = Path(data_dir_raw)
+        if not data_dir.is_absolute() or not data_dir.is_dir():
+            reasons.append(
+                "JARVIS_DATA_DIR must be an absolute existing "
+                "directory for cutover")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

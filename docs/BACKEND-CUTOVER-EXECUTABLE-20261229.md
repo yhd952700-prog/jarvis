@@ -663,3 +663,31 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   pin venv须装齐、切换树须完整检出。
 - CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙（估计）。
+
+## 当前头隔离真演练+影子env真缺陷（2026-12-29 cutover-next35，integration 74296ffed）
+- 不再加门，先清库存。19053 lazy+隔离数据+tools-venv，
+  定式env（HOST=127.0.0.1 PORT=19053 AUTO_SWITCH=0
+  REMOTE_MODE=off DATA_DIR绝对隔离目录），health200
+  commit=74296ffed全sha，路由补齐loading=false/
+  failed=false，根200/2914355B/catalog401；status=
+  degraded，gate-post诚实rc1唯一理由degraded。停网关
+  backup sha256 a988d02b…6649、restore diff全对。
+  常驻19052探针200未碰，Hughes数据未碰。
+- 真缺陷一：JARVIS_REMOTE_MODE=tailscale preflight全绿，
+  网关把回环HOST改绑0.0.0.0对外暴露；未设落持久化设置。
+  现必须显式off。
+- 真缺陷二：JARVIS_TRUSTED_HOSTS设了无回环条目preflight
+  全绿，切换后回环请求全400。现设了必须含回环条目。
+- 真缺陷三：JARVIS_DATA_DIR相对/非目录preflight全绿，
+  数据落cwd相关或空处。现设了必须绝对已存在目录。
+- 守卫先红1后绿36 passed（--noconftest标注，basetemp
+  缩短避AF_UNIX路径过长），盲抽seed20261229 200组
+  影子env判定零不一致，ruff F,E9净。gate-pre诚实rc1：
+  dirty2（本批改动）+sparse11421+ignored .tmp/+
+  tools-venv缺tenacity/rouge_score/sacrebleu/tantivy/
+  requests_toolbelt五件+19052常驻占用（停前预期），
+  pin venv须装齐、切换树须完整检出。
+- 还账第2条真后端没接：判定/计划/演练不算还，真切换
+  才算。CI绿后pin→备份→真切换→工作台真同步，
+  localStorage586不再数据老家、Hughes点得到真数据，
+  估计2026-12-31至2027-01-02（估计）。半成品标欠账。
