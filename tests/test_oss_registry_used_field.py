@@ -558,6 +558,12 @@ _ast_register(["EntryPoint", "importlib.metadata.EntryPoint",
 _ast_register(["pydoc.locate", "pydoc.safeimport"],
               "module", 0, ("path",))
 _ast_register(["pydoc.resolve"], "module", 0, ("thing",))
+# doctest 按名导入面（registry73）：doctest.DocTestSuite
+# 的 module 参传字符串时内部 __import__ 该模块，是
+# unittest 按名加载/pydoc.locate 同族，漏认假绿。签名
+# inspect 实查 DocTestSuite(module=None, ...)。
+_ast_register(["DocTestSuite", "doctest.DocTestSuite"],
+              "module", 0, ("module",))
 # 具体 machinery loader 方法面（registry70）：Builtin/Frozen/
 # Namespace/SourceFile/ExtensionFile/SourcelessFile loader 的
 # get_code/get_source/is_package/load_module 与文件 loader 的
@@ -2491,4 +2497,26 @@ def test_scanner_detects_unittest_name_load_literals():
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
         "ninthpkg",
+    }
+
+
+def test_scanner_detects_doctest_suite_name_literals():
+    # doctest.DocTestSuite 按模块名字面量真导入模块
+    # （registry73）：module 参传字符串时内部 __import__
+    # 该模块，是 unittest 按名加载/pydoc.locate 同族，只
+    # 登记 import 行时 used:no 只被这样引用会假绿。签名
+    # inspect 实查 DocTestSuite(module=None, ...)；实跑
+    # DocTestSuite('json.decoder') 后 sys.modules 有该
+    # 模块。普通对象同名类与变量参数不认。src/scripts
+    # 内此形零命中（git grep 核）。
+    text = (
+        "a = doctest.DocTestSuite('probepkg.sub')\n"
+        "b = DocTestSuite(module='secondpkg')\n"
+        "c = doctest.DocTestSuite('thirdpkg', None)\n"
+        "d = cache.DocTestSuite('not_a_module')\n"
+        "e = doctest.DocTestSuite(modname)\n"
+        "f = doctest.DocTestSuite(module=modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg",
     }
