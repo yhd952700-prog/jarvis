@@ -1470,6 +1470,30 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_acct_env} must not be set "
                 "for cutover (ambient account-settings "
                 "file redirects account policy)")
+    # Identity/credential stores probed green armed:
+    # JARVIS_HUMAN_IDENTITIES_FILE (reader
+    # src/kernels/identity/_persistence.py) and
+    # JARVIS_AUTH_SECRETS_FILE (reader
+    # src/gateway/auth.py resolve_secret_store,
+    # explicit env wins over the data dir) let the
+    # ambient environment point the identity registry
+    # and the credential file outside the data dir.
+    # The launcher (_point_at_console_stores in
+    # src/desktop/service.py) only fills these when
+    # unset and the data-dir file exists, so an
+    # ambient value wins: cutover would silently
+    # authenticate against planted identities /
+    # credentials instead of the owner's stores.
+    # Non-empty stripped value must refuse;
+    # empty/whitespace/unset pass. No echo.
+    for _store_env in ("JARVIS_HUMAN_IDENTITIES_FILE",
+                       "JARVIS_AUTH_SECRETS_FILE"):
+        if str(env.get(_store_env) or "").strip():
+            reasons.append(
+                f"{_store_env} must not be set "
+                "for cutover (ambient identity/"
+                "credential store redirects "
+                "authentication)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py

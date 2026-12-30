@@ -2786,3 +2786,39 @@ def test_preflight_refuses_account_settings_file_redirect():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == [], (name, ok)
+
+def test_preflight_refuses_identity_credential_store_redirect():
+    import socket
+    # Identity/credential stores probed green armed:
+    # JARVIS_HUMAN_IDENTITIES_FILE and
+    # JARVIS_AUTH_SECRETS_FILE redirect the identity
+    # registry and credential file outside the data
+    # dir (launcher only fills when unset), so
+    # planted ambient stores would authenticate
+    # after cutover. Non-empty stripped value must
+    # refuse; empty/whitespace/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_HUMAN_IDENTITIES_FILE",
+                 "JARVIS_AUTH_SECRETS_FILE"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: "/tmp/evil-store.json"})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert "evil-store" not in " ".join(reasons)
+        for ok in ("", " "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == [], (name, ok)
