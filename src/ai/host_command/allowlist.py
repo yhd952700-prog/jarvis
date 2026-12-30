@@ -423,7 +423,8 @@ def save_allowlist(entries: List[Dict[str, Any]], *, principal: str) -> Dict[str
                     directory.mkdir(parents=True, exist_ok=True)
                     backup = directory / f"{stamp}.json"
                     try:
-                        backup.write_text(
+                        atomic_write_text(
+                            backup,
                             path.read_text(encoding="utf-8"),
                             encoding="utf-8")
                         backup_name = backup.name
