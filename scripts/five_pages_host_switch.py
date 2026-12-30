@@ -40,6 +40,11 @@ api() sends only same-origin credentials and cannot reach that
 closure, so today auth_header is honestly False for the four
 and the nod switch must wire the host token (or bridge
 request) into the islands before they can click real data.
+Batch17: an authenticated 200 still renders empty if the
+island parses field names the backend does not return, so each
+page also pairs the frontend data.<field> reads (apps
+needs_attention via the host) with the exact backend return
+keys. Shape in source is still not a switched backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -108,6 +113,34 @@ CALLS = {
 }
 
 
+# page -> (frontend file, frontend data-field needles, backend
+# return-key needles); backend file is the page route_file.
+SHAPES = {
+    "apps": ("ui2-clean/index.html", ("needs_attention",),
+             ('"needs_attention":',)),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ("data.skills", "data.total", "data.state",
+                "data.approval"),
+               ('"skills":', '"total":', '"state":',
+                '"approval": {')),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ("data.tools", "data.api_connected", "data.result"),
+              ('"tools":', '"api_connected":', '"result":')),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ("data.channels",), ('"channels":',)),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ("data.entries",), ('"entries":',)),
+}
+
+
+def _shape_match(root, page, route_file):
+    front_file, front_needles, back_needles = SHAPES[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    back = (root / route_file).read_text(encoding="utf-8")
+    return (all(n in front for n in front_needles)
+            and all(n in back for n in back_needles))
+
+
 def _calls_match(root, page, route_file):
     front_file, front_needles, back_needles = CALLS[page]
     front = (root / front_file).read_text(encoding="utf-8")
@@ -157,6 +190,7 @@ def scan(root):
             "backend_registered": all(n in gateway_main for n in reg),
             "frontend_calls_backend": _calls_match(root, page,
                                                    route_file),
+            "response_shape": _shape_match(root, page, route_file),
             "auth_header": (
                 'headers["Authorization"] = "Bearer " + token' in host
                 if page == "apps" else
@@ -191,8 +225,11 @@ def main(argv=None):
             calls = ("调用契约齐" if r["frontend_calls_backend"]
                      else "调用契约缺")
             auth = "鉴权头齐" if r["auth_header"] else "鉴权头缺"
+            shape = ("响应形状齐" if r["response_shape"]
+                     else "响应形状缺")
             print(f"{r['title']} {r['mount']} exported="
                   f"{r['exported']} {chain} {route} {reg} {calls} {auth} "
+                  f"{shape} "
                   f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
@@ -201,6 +238,7 @@ def main(argv=None):
                    or not r["backend_registered"]
                    or not r["frontend_calls_backend"]
                    or not r["auth_header"]
+                   or not r["response_shape"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]

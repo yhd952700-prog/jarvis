@@ -79,6 +79,13 @@ def test_scan_reports_real_host_call_sites():
     assert by["apps"]["auth_header"] is True
     for page in ("skills", "tools", "channels", "memory"):
         assert by[page]["auth_header"] is False, page
+    # batch17: authenticated call is not readable response -- each
+    # island parses named fields (data.skills/tools/channels/
+    # entries, apps needs_attention) and the backend must return
+    # those exact keys, or the nod switch renders an empty page
+    # on a 200.
+    for page in MOUNTS:
+        assert by[page]["response_shape"] is True, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -115,6 +122,8 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch14" in html
     assert "batch15" in html
     assert "batch16" in html
+    assert "batch17" in html
+    assert "响应形状齐" in html
     assert "鉴权头缺" in html
     assert "调用契约齐" in html
     assert "后端已注册" in html
@@ -132,4 +141,5 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch14" in doc
     assert "batch15" in doc
     assert "batch16" in doc
+    assert "batch17" in doc
     assert "five_pages_host_switch.py" in doc

@@ -31,3 +31,5 @@
 宿主切换对照深化（batch14）：scripts/five_pages_host_switch.py 加查后端注册——五岛路由在 src/gateway/main.py 全部 import + include_router 注册（connect_apps/skills/text_tools/channels build_router/account_memory），不是定义了没挂载；--require-all 同时要求后端已注册。注册在源码不等于真后端已切换，Hughes 点不到实机如实欠，定版不动。
 宿主切换对照深化（batch15）：scripts/five_pages_host_switch.py 加查调用契约——五岛前端实际调用路径/方法（连接应用走宿主 bridge request()、其余四岛 api() 直调）与后端 method+path 端点逐对实查全齐，不是路由挂载了但岛调错路径/方法；--require-all 同时要求调用契约齐。契约在源码不等于真后端已切换，Hughes 点不到实机如实欠，定版不动。
 宿主切换对照深化（batch16）：scripts/five_pages_host_switch.py 加查鉴权头——网关只认 Bearer 头（policy require_bearer_payload，X-Jarvis-Token/Authorization，不认 cookie），连接应用走宿主 bridge 带 Authorization 鉴权头齐，其余四岛 api() 只带 same-origin 凭证、宿主 token 在闭包里四岛拿不到，鉴权头缺，点头切换后四岛会点 401，须把宿主 token/bridge request 接进四岛；--require-all 同时要求鉴权头齐。鉴权头在源码不等于真后端已切换，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch17）：scripts/five_pages_host_switch.py 加查响应形状——五岛解析的字段（data.skills/total/state/approval、data.tools/api_connected/result、data.channels、data.entries、连接应用 needs_attention）与后端返回键逐对实查全齐，不是鉴权过了 200 却因字段名对不上空页；--require-all 同时要求响应形状齐。形状在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
