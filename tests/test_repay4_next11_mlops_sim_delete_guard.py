@@ -20,5 +20,7 @@ def test_simulated_mlops_face_deleted():
         assert not (ROOT / rel).exists(), rel
 
 
-def test_real_mlops_authority_stays():
-    assert (ROOT / "src/mlops/model_registry_mlops.py").exists()
+def test_mlops_package_fully_deleted():
+    # shard6: the "real authority" was also zero-caller self-built;
+    # MLflow (Apache-2.0) is the mature trigger, package gone whole.
+    assert not (ROOT / "src/mlops").exists()

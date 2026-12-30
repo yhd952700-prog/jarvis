@@ -15,12 +15,12 @@ def test_canonical_names_unique():
     assert defs("NotConfiguredError") == ["src/upgrade/errors.py"]
     assert defs("UnknownProviderError") == ["src/model_gateway/provider_normalization.py"]
     assert defs("KeyScope") == ["src/security/api_keys.py"]
-    assert defs("Severity") == ["src/audit/models.py"]
+    assert defs("Severity") == []  # src/audit deleted earlier, guard lag fixed shard6
     assert defs("GateDecision") == ["src/automation/gate.py"]
     assert defs("ApplyResult") == ["src/upgrade/models.py"]
 def test_domain_names_exist():
-    assert defs("MlopsApprovalStatus") == ["src/mlops/model_registry_mlops.py"]
-    assert defs("MlopsAlertLevel") == ["src/mlops/monitoring.py"]
+    assert defs("MlopsApprovalStatus") == []  # shard6: mlops package deleted
+    assert defs("MlopsAlertLevel") == []  # shard5: monitoring deleted, guard lag fixed shard6
     assert defs("CliCostCategory") == ["src/cli/cost_commands.py"]
     assert defs("EvidenceChainError") == ["src/ai/evidence_chain.py"]
     assert defs("GoogleWorkspaceNotConfiguredError") == ["src/integrations/google_workspace.py"]

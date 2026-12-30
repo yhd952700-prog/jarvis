@@ -34,4 +34,4 @@ def test_domain_names_exist():
     assert defs("DesktopActionRequest") == ["src/gateway/desktop_control.py"]
     assert defs("HostCommandApprovalRequest") == ["src/ai/host_command/approval.py"]
     assert defs("PolicyApprovalRequest") == ["src/gateway/policy.py"]
-    assert defs("MlopsApprovalRequest") == ["src/mlops/model_registry_mlops.py"]
+    assert defs("MlopsApprovalRequest") == []  # shard6: mlops package deleted
