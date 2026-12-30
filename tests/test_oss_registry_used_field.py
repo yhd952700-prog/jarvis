@@ -407,6 +407,23 @@ _SPEC_LOADER_KWARG_RE = re.compile(
 )
 
 
+#: ``pkgutil.find_loader(fullname="pkg")`` /
+#: ``pkgutil.get_loader(module_or_name="pkg")`` /
+#: ``pkgutil.resolve_name(name="pkg:attr")`` 关键字形按模块名
+#: 字面量探活/解析导入同样是真引用：与位置形同族，模块名只
+#: 出现在 fullname=/module_or_name=/name= 字面量里，不写
+#: import 行；扫描器只认位置形时，used: no 若只被这样探活/
+#: 解析导入会假绿。只认 pkgutil/_pkgutil 前缀的关键字字面量
+#: 模块名（取点/冒号前段），变量参数与普通对象同名方法不认。
+_PKGUTIL_KWARG_RE = re.compile(
+    r"""(?<![\w.])(?:pkgutil|_pkgutil)\s*\.\s*"""
+    r"""(?:find_loader\s*\(\s*fullname"""
+    r"""|get_loader\s*\(\s*module_or_name"""
+    r"""|resolve_name\s*\(\s*name)"""
+    r"""\s*=\s*["']([A-Za-z_][\w.]*)"""
+)
+
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -498,6 +515,8 @@ def _roots_from_text(text):
     for m in _RUNPY_KWARG_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     for m in _SPEC_LOADER_KWARG_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
+    for m in _PKGUTIL_KWARG_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     return roots
 
@@ -1468,6 +1487,34 @@ def test_scanner_detects_spec_loader_name_kwarg_literals():
         "d = machinery.ExtensionFileLoader(name='fourthpkg', path='x.so')\n"
         "e = spec_from_file_location(name=modname, location='x.py')\n"
         "f = cache.spec_from_file_location(name='not_a_module', location='x.py')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
+        "thirdpkg",
+        "fourthpkg",
+    }
+
+
+def test_scanner_detects_pkgutil_kwarg_literals():
+    """元护栏：pkgutil 关键字形按模块名字面量探活/解析同样是真引用。
+
+    ``pkgutil.find_loader(fullname="pkg")`` /
+    ``pkgutil.get_loader(module_or_name="pkg")`` /
+    ``pkgutil.resolve_name(name="pkg:attr")`` 与位置形同族，
+    模块名只出现在关键字字面量里，不写 import 行；扫描器只认
+    位置形时，used: no 若只被这样探活/解析导入，零引用断言
+    就会假绿。合成文本钉死扫描器必须认 pkgutil 前缀关键字
+    字面量模块名（取点/冒号前段），且不误认变量参数与普通
+    对象同名方法。
+    """
+    text = (
+        "a = pkgutil.find_loader(fullname='probepkg')\n"
+        'b = pkgutil.get_loader(module_or_name="barepkg.sub")\n'
+        "c = pkgutil.resolve_name(name='thirdpkg:attr')\n"
+        "d = _pkgutil.resolve_name(name='fourthpkg.attr')\n"
+        "e = pkgutil.find_loader(fullname=modname)\n"
+        "f = cache.find_loader(fullname='not_a_module')\n"
     )
     assert _roots_from_text(text) == {
         "probepkg",
