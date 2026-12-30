@@ -1761,6 +1761,32 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             reasons.append(
                 fence_name + " must be armed for cutover "
                 "(unset is fail-open)")
+    # Audit-retention shrink probed green armed
+    # (next85): retention is on by default
+    # (src/kernels/audit/__init__.py
+    # _retention_settings, env_flag default True)
+    # and every threshold is ambient-env tunable
+    # with minimum 0/1: DAYS=0/MAX_ROWS=0/
+    # MAX_BYTES=0/MIN_KEEP=1/MAX_DELETE=huge/
+    # INTERVAL_SEC=1 prunes the audit chain down
+    # to the newest single event right after
+    # cutover, destroying the evidence the chain
+    # exists to keep. Launcher/installer never
+    # pin these. Empty/whitespace/unset pass.
+    # No echo.
+    for retention_name in (
+            "JARVIS_AUDIT_RETENTION_DAYS",
+            "JARVIS_AUDIT_RETENTION_MAX_ROWS",
+            "JARVIS_AUDIT_RETENTION_MAX_BYTES",
+            "JARVIS_AUDIT_RETENTION_MIN_KEEP",
+            "JARVIS_AUDIT_RETENTION_MAX_DELETE",
+            "JARVIS_AUDIT_RETENTION_INTERVAL_SEC"):
+        if str(env.get(retention_name) or "").strip():
+            reasons.append(
+                retention_name + " must not be set "
+                "for cutover (ambient audit-retention "
+                "shrink can prune the audit chain to "
+                "one event)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

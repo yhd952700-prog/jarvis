@@ -3221,3 +3221,43 @@ def test_preflight_refuses_host_command_confirm_file_env():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_HOST_COMMAND_CONFIRM_FILE": ok}) == [], ok
+
+
+def test_preflight_refuses_audit_retention_shrink_env():
+    import socket
+    # Retention thresholds probed green armed (next85):
+    # retention on by default, thresholds ambient-env
+    # tunable to DAYS=0/MAX_ROWS=0/MAX_BYTES=0/
+    # MIN_KEEP=1/MAX_DELETE=huge/INTERVAL_SEC=1,
+    # pruning the audit chain to one event after
+    # cutover. Launcher/installer never pin these.
+    # Empty/whitespace pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    names = ("JARVIS_AUDIT_RETENTION_DAYS",
+             "JARVIS_AUDIT_RETENTION_MAX_ROWS",
+             "JARVIS_AUDIT_RETENTION_MAX_BYTES",
+             "JARVIS_AUDIT_RETENTION_MIN_KEEP",
+             "JARVIS_AUDIT_RETENTION_MAX_DELETE",
+             "JARVIS_AUDIT_RETENTION_INTERVAL_SEC")
+    for name in names:
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " 0 "})
+        assert any(name in r for r in reasons), (name, reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == [], (name, ok)
