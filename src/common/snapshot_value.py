@@ -79,7 +79,11 @@ def meta_sort_key(meta: Any) -> str:
     """排序只认快照编号里的时间戳；created_at 是可改坏的文本，
     垃圾未来时间绝不把旧快照顶成最新、把真新快照修剪掉。"""
     row = meta if isinstance(meta, dict) else {}
-    return judged_snapshot_id(row.get("snapshot_id")) or ""
+    snapshot_id = judged_snapshot_id(row.get("snapshot_id"))
+    # Stamp only (snap-YYYYMMDDTHHMMSSZ-xxxxxx): the random suffix
+    # must not order same-second snapshots, or retention prunes the
+    # newer one at random; caller mtime breaks the tie instead.
+    return snapshot_id[5:21] if snapshot_id else ""
 
 
 def meta_filename_matches(meta: Any, filename_id: Any) -> bool:
