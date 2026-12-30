@@ -297,6 +297,18 @@ _PKG_RESOURCES_DIST_RE = re.compile(
 )
 
 
+#: ``pkgutil.resolve_name("pkg.attr")`` / ``resolve_name("pkg:attr")``
+#: 按名字面量解析并导入模块同样是真引用：与 import_module 同族，
+#: 模块名只出现在字面量里，不写 import 行（``import pkgutil`` 只
+#: 留下 pkgutil 根）；扫描器只认 import_module 形时，used: no 若
+#: 只被这样解析导入会假绿。只认 pkgutil/_pkgutil 前缀的字面量
+#: 模块名（取点/冒号前段），变量参数与普通对象同名方法不认。
+_PKGUTIL_RESOLVE_RE = re.compile(
+    r"""(?<![\w.])(?:pkgutil|_pkgutil)\s*\.\s*resolve_name"""
+    r"""\s*\(\s*["']([A-Za-z_][\w.]*)"""
+)
+
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -373,6 +385,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0])
     for m in _PKG_RESOURCES_DIST_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
+    for m in _PKGUTIL_RESOLVE_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
     return roots
 
 
@@ -1126,5 +1140,29 @@ def test_scanner_detects_pkg_resources_distribution_literals():
     assert _roots_from_text(text) == {
         "probepkg",
         "bare_pkg",
+        "thirdpkg",
+    }
+
+
+def test_scanner_detects_pkgutil_resolve_name_literals():
+    """元护栏：pkgutil 按名字面量解析导入模块同样是真引用。
+
+    ``pkgutil.resolve_name("pkg.attr")`` / ``resolve_name("pkg:attr")``
+    与 import_module 同族，模块名只出现在字面量里，不写 import 行；
+    扫描器只认 import_module 形时，used: no 若只被这样解析导入，
+    零引用断言就会假绿。合成文本钉死扫描器必须认
+    pkgutil/_pkgutil 前缀字面量模块名（取点/冒号前段），且不误认
+    变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = pkgutil.resolve_name('probepkg.sub:attr')\n"
+        "b = pkgutil.resolve_name('barepkg.attr')\n"
+        "c = _pkgutil.resolve_name('thirdpkg')\n"
+        "d = pkgutil.resolve_name(modname)\n"
+        "e = cache.resolve_name('not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
         "thirdpkg",
     }
