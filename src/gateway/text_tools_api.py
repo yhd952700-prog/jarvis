@@ -174,6 +174,8 @@ _CATALOG = [
      "dateparser", "BSD-3-Clause"),
     ("sortable-id", "时间可排序 ID（ULID 生成与解时间）",
      "python-ulid", "MIT"),
+    ("fast-fingerprint", "内容快速指纹（去重/缓存键/变更检测，非安全哈希）",
+     "xxhash", "BSD-2-Clause"),
 ]
 
 
@@ -324,6 +326,10 @@ _EXAMPLES: Dict[str, Any] = {
     "sortable-id": ("输入 Unix 时间戳秒数生成 ULID，或填 now 生成当前；"
                     "options mode=decode 把 ULID 解回嵌入时间",
                     "1798651385", {}),
+    "fast-fingerprint": ("粘贴要算指纹的文字，生成 XXH3-64/128 内容指纹"
+                         "（去重/缓存键用，不是安全哈希）；"
+                         "options seed 可填整数种子（默认 0）",
+                         "hello Jarvis", {}),
 }
 
 
@@ -1917,6 +1923,26 @@ def _run_sortable_id(text: str,
                 timestamp, tz=timezone.utc).isoformat()}
 
 
+def _run_fast_fingerprint(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.fast_hash import fast_hash64, fast_hash128
+
+    if set(options) - {"seed"}:
+        raise _bad("fast-fingerprint options only accept seed")
+    seed = options.get("seed", 0)
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise _bad("fast-fingerprint seed must be an integer")
+    if not text:
+        raise _bad("text must be non-empty")
+    import xxhash  # noqa: F401  (absent -> honest 503 upstream)
+    hash64 = fast_hash64(text, seed=seed)
+    hash128 = fast_hash128(text, seed=seed)
+    if hash64 is None or hash128 is None:
+        raise _bad("seed out of range")
+    return {"hash64": hash64, "hash128": hash128, "seed": seed,
+            "bytes": len(text.encode("utf-8"))}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1993,6 +2019,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "price-extract": _run_price_extract,
     "natural-date": _run_natural_date,
     "sortable-id": _run_sortable_id,
+    "fast-fingerprint": _run_fast_fingerprint,
 }
 
 
