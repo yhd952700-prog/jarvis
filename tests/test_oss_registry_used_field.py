@@ -472,6 +472,13 @@ _ast_register(["spec_from_file_location", "importlib.util.spec_from_file_locatio
                "importlib.machinery.SourceFileLoader",
                "importlib.machinery.ExtensionFileLoader",
                "importlib.machinery.SourcelessFileLoader"], "module", 0, ("name",))
+# spec 构造面（registry61）：spec_from_loader/ModuleSpec 按
+# 模块名字面量造 spec，是 spec_from_file_location 的同族；
+# _ctypes.dlopen 是 CDLL 的 C 层等价面按库名字面量加载。
+_ast_register(["spec_from_loader", "importlib.util.spec_from_loader",
+               "ModuleSpec", "importlib.machinery.ModuleSpec"],
+              "module", 0, ("name",))
+_ast_register(["_ctypes.dlopen"], "exe", 0, ("name",))
 _ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fullname",))
 _ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
 _ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
@@ -1955,4 +1962,28 @@ def test_scanner_detects_pre_py3_legacy_literals():
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg", "fifthpkg",
         "sixthpkg", "seventhpkg", "eighthpkg", "ninth_tool",
         "tenthpkg", "eleventhpkg", "twelfthpkg",
+    }
+
+
+def test_scanner_detects_spec_construction_and_dlopen_literals():
+    # spec 构造面与 dlopen：spec_from_loader/ModuleSpec 按模块名
+    # 字面量造 spec（spec_from_file_location 已登记、这两形表外）、
+    # _ctypes.dlopen 是 CDLL 的 C 层等价面按库名字面量加载——
+    # 漏认会让只被这样引用的 used: no 假绿；普通对象同名方法
+    # 与变量参数不认。src 内 ModuleSpec 只有变量形，不误伤。
+    text = (
+        "a = importlib.util.spec_from_loader('probepkg', loader)\n"
+        "b = spec_from_loader(name='secondpkg', loader=loader)\n"
+        "c = importlib.machinery.ModuleSpec('thirdpkg', loader)\n"
+        "d = ModuleSpec(name='fourthpkg', loader=loader)\n"
+        "e = _ctypes.dlopen('libfifthpkg.so')\n"
+        "f = _ctypes.dlopen(name='libsixthpkg.so')\n"
+        "g = cache.spec_from_loader('not_a_pkg', loader)\n"
+        "h = cache.ModuleSpec('not_a_pkg2', loader)\n"
+        "i = cache.dlopen('libnot_a_lib.so')\n"
+        "j = importlib.util.spec_from_loader(modname, loader)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "libfifthpkg", "libsixthpkg",
     }
