@@ -545,6 +545,11 @@ via npx, pinned, with usage statistics and CrUX disabled, network
 headers redacted, JavaScript evaluation and file navigations off,
 isolated profile; not bundled or redistributed.
 
+HyperFrames parsers (@hyperframes/parsers 0.10.83, Apache-2.0,
+HeyGen): optional composition HTML validator invoked via node
+when installed, pinned; full CLI/render (puppeteer) not bundled
+or redistributed, validation only.
+
 Microsoft MarkItDown MCP (markitdown-mcp, MIT), Excel MCP Server
 (haris-musa/excel-mcp-server, MIT), DuckDuckGo MCP Server
 (nickclyde/duckduckgo-mcp-server, MIT): optional MCP presets
