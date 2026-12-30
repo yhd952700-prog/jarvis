@@ -30,9 +30,12 @@ Hijri/Gregorian date conversion (hijridate, MIT) through their
 existing single exits. Batch 9 (closure next27) adds CSS colour
 conversion (webcolors, BSD-3-Clause), WGS84 geodesic distance/bearing
 (geographiclib, MIT) and UTM/WGS84 conversion (utm, MIT) through
-their existing single exits.
+their existing single exits. Batch 10
+(closure next28) adds sun/moon times (astral, Apache-2.0), public
+holidays (holidays, MIT) and localized date/currency/decimal
+formatting (Babel, BSD-3-Clause) through their existing single exits.
 Remaining patrol libraries still have no daily entry: owed, stated in
-docs/CLOSURE-NEXT27-20261229.md, not hidden by this batch.
+docs/CLOSURE-NEXT28-20261229.md, not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -82,6 +85,9 @@ _CATALOG = [
     ("css-color", "CSS 颜色名/十六进制/RGB 互转", "webcolors", "BSD-3-Clause"),
     ("geo-distance", "两地大地线距离与方位角", "geographiclib", "MIT"),
     ("utm-convert", "UTM 与经纬度互转", "utm", "MIT"),
+    ("sun-times", "日出日落与月相", "astral", "Apache-2.0"),
+    ("holiday-calendar", "各国公共节假日", "holidays", "MIT"),
+    ("locale-format", "本地化日期/货币/数字格式", "Babel", "BSD-3-Clause"),
 ]
 
 
@@ -532,6 +538,85 @@ def _run_utm_convert(text: str,
     raise _bad("unknown utm-convert mode")
 
 
+def _run_sun_times(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.sun_times import moon_phase, sun_times
+
+    pair = _parse_pair(text)
+    date = options.get("date")
+    timezone = options.get("timezone")
+    if pair is None or not isinstance(date, str) \
+            or not isinstance(timezone, str):
+        raise _bad("sun-times needs text lat,lon and options.date/timezone")
+    result = sun_times(pair[0], pair[1], date, timezone)
+    phase = moon_phase(date)
+    if result is None or phase is None:
+        raise _bad("coordinates, date or timezone out of range")
+    return {**result, "moon_phase": phase}
+
+
+def _run_holiday_calendar(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.holiday_calendar import holiday_name, holidays_in_year
+
+    country = options.get("country")
+    mode = options.get("mode", "date")
+    if mode == "year":
+        try:
+            year = int(text.strip())
+        except (ValueError, AttributeError):
+            raise _bad("year mode needs a year text")
+        days = holidays_in_year(country, year)
+        if days is None:
+            raise _bad("unknown country or year out of range")
+        return {"holidays": [list(day) for day in days]}
+    if mode != "date":
+        raise _bad("unknown holiday-calendar mode")
+    # Unknown country must fail closed, not read as "not a holiday":
+    # probe the year listing first, then answer the date.
+    parts = text.strip().split("-")
+    if len(parts) != 3 or not parts[0].isdigit():
+        raise _bad("date must be YYYY-MM-DD")
+    if holidays_in_year(country, int(parts[0])) is None:
+        raise _bad("unknown country")
+    return {"holiday": holiday_name(country, text.strip())}
+
+
+def _run_locale_format(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    import datetime
+
+    from src.common.locale_format import (
+        format_currency_local,
+        format_date_local,
+        format_decimal_local,
+    )
+
+    mode = options.get("mode", "date")
+    locale = options.get("locale", "zh_CN")
+    if mode == "date":
+        try:
+            day = datetime.date.fromisoformat(text.strip())
+        except (ValueError, AttributeError):
+            raise _bad("date mode needs YYYY-MM-DD text")
+        result = format_date_local(day, locale)
+    elif mode in ("currency", "decimal"):
+        try:
+            number = float(text.strip())
+        except (ValueError, AttributeError):
+            raise _bad("locale-format needs a numeric text")
+        if mode == "currency":
+            result = format_currency_local(
+                number, options.get("currency"), locale)
+        else:
+            result = format_decimal_local(number, locale)
+    else:
+        raise _bad("unknown locale-format mode")
+    if result is None:
+        raise _bad("unknown locale, currency or unformattable value")
+    return {"text": result}
+
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -561,6 +646,9 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "css-color": _run_css_color,
     "geo-distance": _run_geo_distance,
     "utm-convert": _run_utm_convert,
+    "sun-times": _run_sun_times,
+    "holiday-calendar": _run_holiday_calendar,
+    "locale-format": _run_locale_format,
 }
 
 
