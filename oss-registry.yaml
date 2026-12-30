@@ -1242,6 +1242,141 @@ components:
       唯一权威, 日常入口 tz-lookup 同批接通, astral/holidays/
       Babel 各归其出口不双权威, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: markitdown
+    import_name: markitdown
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 Hughes order MarkItDown direct use
+      (microsoft/markitdown MIT PyPI License-Expression read,
+      205587 stars GitHub API checked; transitive licences read
+      PyPI metadata/classifiers); single exit
+      src/common/markdown_convert.py bytes+explicit format,
+      plugins off no URL/cloud, entry doc-to-markdown;
+      xlsx extra skipped pandas-heavy owed; same-batch
+      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+  - name: magika
+    import_name: magika
+    license: Apache-2.0
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 Hughes order MarkItDown direct use
+      (microsoft/markitdown MIT PyPI License-Expression read,
+      205587 stars GitHub API checked; transitive licences read
+      PyPI metadata/classifiers); single exit
+      src/common/markdown_convert.py bytes+explicit format,
+      plugins off no URL/cloud, entry doc-to-markdown;
+      xlsx extra skipped pandas-heavy owed; same-batch
+      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+  - name: markdownify
+    import_name: markdownify
+    license: MIT
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 Hughes order MarkItDown direct use
+      (microsoft/markitdown MIT PyPI License-Expression read,
+      205587 stars GitHub API checked; transitive licences read
+      PyPI metadata/classifiers); single exit
+      src/common/markdown_convert.py bytes+explicit format,
+      plugins off no URL/cloud, entry doc-to-markdown;
+      xlsx extra skipped pandas-heavy owed; same-batch
+      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+  - name: beautifulsoup4
+    import_name: bs4
+    license: MIT
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 Hughes order MarkItDown direct use
+      (microsoft/markitdown MIT PyPI License-Expression read,
+      205587 stars GitHub API checked; transitive licences read
+      PyPI metadata/classifiers); single exit
+      src/common/markdown_convert.py bytes+explicit format,
+      plugins off no URL/cloud, entry doc-to-markdown;
+      xlsx extra skipped pandas-heavy owed; same-batch
+      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+  - name: soupsieve
+    import_name: soupsieve
+    license: MIT
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 Hughes order MarkItDown direct use
+      (microsoft/markitdown MIT PyPI License-Expression read,
+      205587 stars GitHub API checked; transitive licences read
+      PyPI metadata/classifiers); single exit
+      src/common/markdown_convert.py bytes+explicit format,
+      plugins off no URL/cloud, entry doc-to-markdown;
+      xlsx extra skipped pandas-heavy owed; same-batch
+      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+  - name: mammoth
+    import_name: mammoth
+    license: BSD-2-Clause
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 Hughes order MarkItDown direct use
+      (microsoft/markitdown MIT PyPI License-Expression read,
+      205587 stars GitHub API checked; transitive licences read
+      PyPI metadata/classifiers); single exit
+      src/common/markdown_convert.py bytes+explicit format,
+      plugins off no URL/cloud, entry doc-to-markdown;
+      xlsx extra skipped pandas-heavy owed; same-batch
+      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+  - name: cobble
+    import_name: cobble
+    license: BSD
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 Hughes order MarkItDown direct use
+      (microsoft/markitdown MIT PyPI License-Expression read,
+      205587 stars GitHub API checked; transitive licences read
+      PyPI metadata/classifiers); single exit
+      src/common/markdown_convert.py bytes+explicit format,
+      plugins off no URL/cloud, entry doc-to-markdown;
+      xlsx extra skipped pandas-heavy owed; same-batch
+      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+  - name: pdfminer-six
+    import_name: pdfminer
+    license: MIT
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 Hughes order MarkItDown direct use
+      (microsoft/markitdown MIT PyPI License-Expression read,
+      205587 stars GitHub API checked; transitive licences read
+      PyPI metadata/classifiers); single exit
+      src/common/markdown_convert.py bytes+explicit format,
+      plugins off no URL/cloud, entry doc-to-markdown;
+      xlsx extra skipped pandas-heavy owed; same-batch
+      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+  - name: pdfplumber
+    import_name: pdfplumber
+    license: MIT
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 Hughes order MarkItDown direct use
+      (microsoft/markitdown MIT PyPI License-Expression read,
+      205587 stars GitHub API checked; transitive licences read
+      PyPI metadata/classifiers); single exit
+      src/common/markdown_convert.py bytes+explicit format,
+      plugins off no URL/cloud, entry doc-to-markdown;
+      xlsx extra skipped pandas-heavy owed; same-batch
+      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
   - name: dateparser
     import_name: dateparser
     license: BSD-3-Clause

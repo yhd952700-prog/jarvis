@@ -1,5 +1,5 @@
 {
-  "count": 414,
+  "count": 423,
   "items": [
     {
       "license": "Apache-2.0",
@@ -185,6 +185,13 @@
     },
     {
       "license": "MIT",
+      "name": "beautifulsoup4",
+      "registered": true,
+      "risk": "low",
+      "version": "4.15.0"
+    },
+    {
+      "license": "MIT",
       "name": "bibliography-io",
       "registered": true,
       "risk": "low",
@@ -329,6 +336,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.5.24"
+    },
+    {
+      "license": "BSD",
+      "name": "cobble",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.4"
     },
     {
       "license": "BSD License",
@@ -1122,6 +1136,20 @@
       "version": "4.4.5"
     },
     {
+      "license": "Apache-2.0",
+      "name": "magika",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.3"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "mammoth",
+      "registered": true,
+      "risk": "low",
+      "version": "1.13.1"
+    },
+    {
       "license": "MIT",
       "name": "mando",
       "registered": true,
@@ -1141,6 +1169,20 @@
       "registered": true,
       "risk": "low",
       "version": "4.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "markdownify",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.4"
+    },
+    {
+      "license": "MIT",
+      "name": "markitdown",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.10"
     },
     {
       "license": "BSD-3-Clause",
@@ -1526,6 +1568,20 @@
       "registered": true,
       "risk": "low",
       "version": "3.3.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pdfminer-six",
+      "registered": true,
+      "risk": "low",
+      "version": "20260107"
+    },
+    {
+      "license": "MIT",
+      "name": "pdfplumber",
+      "registered": true,
+      "risk": "low",
+      "version": "0.11.11"
     },
     {
       "license": "MIT",
@@ -2310,6 +2366,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "soupsieve",
+      "registered": true,
+      "risk": "low",
+      "version": "4.1.6"
     },
     {
       "license": "MIT",

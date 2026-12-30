@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 414 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 423 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -33,6 +33,7 @@
 | base58 | 2.2.0 | MIT | low |
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
+| beautifulsoup4 | 4.15.0 | MIT | low |
 | bibliography-io | 0.6.0 | MIT | low |
 | bibtexparser | 2.1.1 | MIT | low |
 | biopython | 1.89 | LicenseRef-Biopython-License-Agreement | low |
@@ -54,6 +55,7 @@
 | cloudpickle | 3.1.3 | BSD License | low |
 | clr-loader | 0.3.1 | MIT | low |
 | cn2an | 0.5.24 | MIT | low |
+| cobble | 0.1.4 | BSD | low |
 | colorama | 0.4.6 | BSD License | low |
 | comtypes | 1.5.0 | MIT | low |
 | connectrpc | 0.14.0 | Apache-2.0 | low |
@@ -167,9 +169,13 @@
 | limits | 5.8.0 | MIT | low |
 | lxml | 6.1.3 | BSD-3-Clause | low |
 | lz4 | 4.4.5 | BSD-3-Clause | low |
+| magika | 1.0.3 | Apache-2.0 | low |
+| mammoth | 1.13.1 | BSD-2-Clause | low |
 | mando | 0.7.1 | MIT | low |
 | markdown | 3.11.4 | BSD-3-Clause | low |
 | markdown-it-py | 4.3.0 | MIT License | low |
+| markdownify | 1.2.4 | MIT | low |
+| markitdown | 0.1.10 | MIT | low |
 | markupsafe | 3.0.4 | BSD-3-Clause | low |
 | marshmallow | 3.26.2 | MIT | low |
 | mcp | 2.3.0 | MIT | low |
@@ -225,6 +231,8 @@
 | parse | 1.22.4 | MIT | low |
 | pathable | 0.6.0 | Apache Software License | low |
 | pathvalidate | 3.3.1 | MIT | low |
+| pdfminer-six | 20260107 | MIT | low |
+| pdfplumber | 0.11.11 | MIT | low |
 | pefile | 2024.8.26 | MIT | low |
 | phonenumberslite | 9.0.46 | Apache-2.0 | low |
 | pillow | 13.0.0 | MIT-CMU | low |
@@ -337,6 +345,7 @@
 | sniffio | 1.3.1 | Apache Software License | low |
 | snowballstemmer | 3.2.1 | BSD-3-Clause | low |
 | sortedcontainers | 2.4.0 | Apache Software License | low |
+| soupsieve | 4.1.6 | MIT | low |
 | sqids | 0.5.2 | MIT | low |
 | sqlalchemy | 2.1.10 | MIT | low |
 | sqlglot | 30.41.0 | MIT | low |

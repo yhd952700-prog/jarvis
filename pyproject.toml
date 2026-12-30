@@ -817,6 +817,16 @@ dependencies = [
     # exits, no dual authority; same-batch lock/requirements/
     # NOTICE/registry/SBOM).
     "pefile>=2024.8.26",
+    # markitdown: document-to-Markdown sole authority (2026-12-30
+    # hot-2026 Hughes order; microsoft/markitdown MIT, PyPI
+    # License-Expression MIT read, 205587 stars GitHub API;
+    # judgement layer ingest_value + disabled MCP preset existed,
+    # real conversion did not); single exit
+    # src/common/markdown_convert.py bytes+explicit format only,
+    # plugins off, no URL/cloud route, magic checked pdf/docx/pptx;
+    # xlsx extra skipped (pandas-heavy, owed); same-batch
+    # lock/requirements/NOTICE/registry/SBOM).
+    "markitdown[pdf,docx,pptx]>=0.1.10",
     # hindsight-client: memory/knowledge page hot house (2026-12-30
     # five-pages install; MIT vectorize-io/hindsight, client only,
     # server not bundled/default-off until Hughes connects; single

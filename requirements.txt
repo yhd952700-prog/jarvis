@@ -415,6 +415,13 @@ beartype==0.23.1 \
     #   -c requirements.txt
     #   fastmcp-slim
     #   py-key-value-aio
+beautifulsoup4==4.15.0 \
+    --hash=sha256:288e3ca7d54b06f2ac191970bc275c1939cb46d450b255bf6718b04aa37ab4f7 \
+    --hash=sha256:d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9
+    # via
+    #   -c requirements.txt
+    #   markitdown
+    #   markdownify
 bibliography-io==0.6.0 \
     --hash=sha256:59565e54334ee7c2b9afca1bd33a398b0b5c3fdbb225e7ac6bd06d85a477b062 \
     --hash=sha256:5bf712d2fa9dc5c54ca832e028a0ab0a172ef54cb8c121c6d33b4978ec80328e
@@ -1121,6 +1128,12 @@ cn2an==0.5.24 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+cobble==0.1.4 \
+    --hash=sha256:36c91b1655e599fd428e2b95fdd5f0da1ca2e9f1abb0bc871dec21a0e78a2b44 \
+    --hash=sha256:de38be1539992c8a06e569630717c485a5f91be2192c461ea2b220607dfa78aa
+    # via
+    #   -c requirements.txt
+    #   mammoth
 colorama==0.4.6 \
     --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
     --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
@@ -2883,6 +2896,21 @@ lz4==4.4.5 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+magika==1.0.3 \
+    --hash=sha256:3e9b49134e8116ee40b431664dcbed9e199413efddcce1a173c734b4e0521529 \
+    --hash=sha256:8a817588c177e81efadf2efa3690bfd46000279fd32e5bfc814776b007ee5d89 \
+    --hash=sha256:938d8e033953f2ddeb8c35dc423aa289ca116bfa7a71a778f6e77460f9025803 \
+    --hash=sha256:ad3216012f6dd337be34c23ae3dfab36f0623bc62fbfb329f9a1852c9ad40304 \
+    --hash=sha256:de9af9c96892e610eefc920cca9e71179661d39d9d1d7acc1f28f357bcc8805e
+    # via
+    #   -c requirements.txt
+    #   markitdown
+mammoth==1.13.1 \
+    --hash=sha256:a3f3b8e91922f3ab29b231e56df7be4a42c5a3069c603200fa3f324e02e11e70 \
+    --hash=sha256:adfcdd5c9a47117f00738ad1bedeba4f6500c0088b02b06d41380a5c8c8b4a91
+    # via
+    #   -c requirements.txt
+    #   markitdown
 mando==0.7.1 \
     --hash=sha256:18baa999b4b613faefb00eac4efadcf14f510b59b924b66e08289aa1de8c3500 \
     --hash=sha256:26ef1d70928b6057ee3ca12583d73c63e05c49de8972d620c278a7b206581a8a
@@ -2902,6 +2930,18 @@ markdown-it-py==4.3.0 \
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   rich
+markdownify==1.2.4 \
+    --hash=sha256:3837f5eb4caa627473451f9ebb91e00d0f12120fc64d64246bea23934244bd01 \
+    --hash=sha256:e0375484fdd2bb007e86779fe34c59673d0011b14f8299953aaf0bf092269220
+    # via
+    #   -c requirements.txt
+    #   markitdown
+markitdown==0.1.10 \
+    --hash=sha256:06972598b8181beac613fb4187625516f88f9c541a62db667a53f0b7edba7a1d \
+    --hash=sha256:2af6250d8d3abc481523575902fb56e44cebf304c985c714e0775c85835a565f
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 markupsafe==3.0.4 \
     --hash=sha256:007e1ffd9bf65bb6ee96df7b258fc632a4868dd5566037986c64781f35a36e98 \
     --hash=sha256:02fa4acbc6a3fc5c693c34d4dd8c1130b7fe99cc915181b0ddd6f72aeb296002 \
@@ -3958,6 +3998,19 @@ pathvalidate==3.3.1 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+pdfminer-six==20260107 \
+    --hash=sha256:366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9 \
+    --hash=sha256:96bfd431e3577a55a0efd25676968ca4ce8fd5b53f14565f85716ff363889602
+    # via
+    #   -c requirements.txt
+    #   markitdown
+    #   pdfplumber
+pdfplumber==0.11.11 \
+    --hash=sha256:81fd7c493ac69a0645a68da49320e4e2cace05d99824439accc7b5b3d955f3bc \
+    --hash=sha256:e38eb7d3a4c822f93067cf6694dcec655f032619f4bd41ebd34f882fc22fbb87
+    # via
+    #   -c requirements.txt
+    #   markitdown
 pefile==2024.8.26 \
     --hash=sha256:3ff6c5d8b43e8c37bb6e6dd5085658d658a7a0bdcd20b6a07b1fcfc1c4e9d632 \
     --hash=sha256:76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f
@@ -5945,6 +5998,12 @@ sortedcontainers==2.4.0 \
     #   jarvis-ai-os (pyproject.toml)
     #   hypothesis
     #   intervaltree
+soupsieve==4.1.6 \
+    --hash=sha256:7bf8e1f92ffd3fffa5ed6e6bea5522ffebb7ea54e1d50e53552f3f5973bd6290 \
+    --hash=sha256:85558f511c7d71e6695637939f3ff5997d54100abeca44df0d02903fe9368808
+    # via
+    #   -c requirements.txt
+    #   beautifulsoup4
 sqids==0.5.2 \
     --hash=sha256:0089ba823e21fd44290c7225f02fb0b5140c36e41959c04d86d3f6f2513799be \
     --hash=sha256:5ac08f0c5c9b6814bc2e7c79ee5931e0849d25d95c50e415771b022a44f58af9

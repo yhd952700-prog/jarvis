@@ -223,6 +223,11 @@ _CATALOG = [
      "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
      "风险与默认开关，微信桥封号风险默认关）",
      "hindsight-client", "MIT"),
+    ("doc-to-markdown", "文档转 Markdown（粘贴 PDF/Word/PPT/HTML 文件的"
+     " base64，options format 填 pdf/docx/pptx/html/csv/json，"
+     "转成 Markdown 喂给贾维斯读，不抓网址不上云）",
+     "markitdown", "MIT"),
+
 ]
 
 
@@ -469,6 +474,11 @@ _EXAMPLES: Dict[str, Any] = {
                     "info@liuhaoglobal.com", {}),
     "five-pages-check": ("不用填，点运行看五页热门逐家装没装",
                          "status", {}),
+    "doc-to-markdown": ("粘贴文档文件的 base64；options format 填"
+                        " pdf/docx/pptx/html/csv/json/xml/txt",
+                        "PGgxPlF1b3RlPC9oMT48cD41MDAgcGNzPC9wPg==",
+                        {"format": "html"}),
+
 }
 
 
@@ -2519,6 +2529,35 @@ def _run_five_pages_check(text: str,
     return five_pages_status()
 
 
+
+def _run_doc_to_markdown(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+    import binascii
+
+    from src.common.markdown_convert import (
+        MARKDOWN_FORMATS, convert_to_markdown)
+
+    if set(options) != {"format"}:
+        raise _bad("doc-to-markdown takes options.format only")
+    fmt = options["format"]
+    if fmt not in MARKDOWN_FORMATS:
+        raise _bad("format must be one of " + "/".join(MARKDOWN_FORMATS))
+    compact = "".join(text.split())
+    if not compact:
+        raise _bad("text must be non-empty base64 of a document")
+    try:
+        raw = base64.b64decode(compact, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise _bad("text must be valid base64") from exc
+    import markitdown  # noqa: F401  (absent -> honest 503 upstream)
+    markdown = convert_to_markdown(raw, fmt)
+    if markdown is None:
+        raise _bad("not a parseable " + str(fmt) + " document")
+    return {"format": fmt, "markdown": markdown,
+            "chars": len(markdown)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2614,6 +2653,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "tz-lookup": _run_tz_lookup,
     "email-check": _run_email_check,
     "five-pages-check": _run_five_pages_check,
+    "doc-to-markdown": _run_doc_to_markdown,
 }
 
 
