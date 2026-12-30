@@ -1192,6 +1192,33 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_HOST_COMMAND_CONFIRM must not be "
             "off for cutover (irreversible-action "
             "confirmation force-closed)")
+    # Full-authority / sandbox-disarm shadows probed
+    # green before this check: JARVIS_AUTHORITY_MODE
+    # =full (reader parse_mode strip/lower, garbage
+    # reads standard, src/security/authority_mode.py)
+    # waives per-action approval for every executor;
+    # JARVIS_SANDBOX_ENFORCE explicit non-arming value
+    # (reader truthy on/1/true/yes only,
+    # src/plugins/sandbox/assurance.py) declares the
+    # HIGH/CRITICAL isolation fail-closed off. Neither
+    # explicit downgrade may ride the cutover; blank
+    # (reader default) and standard/armed neighbours
+    # pass. No echo.
+    if str(env.get("JARVIS_AUTHORITY_MODE")
+           or "").strip().lower() == "full":
+        reasons.append(
+            "JARVIS_AUTHORITY_MODE must not be full "
+            "for cutover (full authority waives "
+            "per-action approval for all executors)")
+    sandbox_enforce = str(
+        env.get("JARVIS_SANDBOX_ENFORCE")
+        or "").strip().lower()
+    if sandbox_enforce and sandbox_enforce not in (
+            "on", "1", "true", "yes"):
+        reasons.append(
+            "JARVIS_SANDBOX_ENFORCE must arm or stay "
+            "unset for cutover (explicit non-arming "
+            "value disarms isolation fail-closed)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

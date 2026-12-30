@@ -2082,3 +2082,46 @@ def test_preflight_refuses_disarmed_permission_and_confirm():
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: value}) == [], \
                 (name, value)
+
+
+def test_preflight_refuses_full_authority_and_sandbox_disarm():
+    # JARVIS_AUTHORITY_MODE=full and explicit
+    # JARVIS_SANDBOX_ENFORCE=off probed green: full
+    # authority / isolation fail-closed disarm would
+    # ride cutover. Standard/armed/blank neighbours
+    # pass; authority garbage reads standard in the
+    # reader. Values not echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("full", " Full ", "FULL"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_AUTHORITY_MODE": value})
+        assert any("JARVIS_AUTHORITY_MODE" in r
+                   for r in reasons), (value, reasons)
+    for value in ("standard", "garbage", ""):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_AUTHORITY_MODE": value}) == [], value
+    for value in ("off", "0", " False ", "no", "disabled",
+                  "garbage"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_SANDBOX_ENFORCE": value})
+        assert any("JARVIS_SANDBOX_ENFORCE" in r
+                   for r in reasons), (value, reasons)
+    for value in ("on", "1", "true", "yes", ""):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SANDBOX_ENFORCE": value}) == [], value
