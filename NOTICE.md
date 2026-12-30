@@ -578,3 +578,7 @@ used unmodified as a library; declared in pyproject.toml.
 msgpack (Apache-2.0, Copyright (C) 2008-2011 INADA Naoki):
 MessagePack binary serialization for `src/common/msgpack_codec.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+xxhash (BSD-2-Clause, Copyright (c) 2014-2026, Yue Du):
+fast non-cryptographic hashing for `src/common/fast_hash.py`,
+used unmodified as a library; declared in pyproject.toml.
