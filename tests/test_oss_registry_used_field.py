@@ -81,6 +81,14 @@ _METADATA_RE = re.compile(
 _INLINE_CODE_RE = re.compile(r"""["']-c["']\s*,\s*["']([^"']*)["']""")
 _INLINE_IMPORT_RE = re.compile(r"(?:^|;)\s*(?:import|from)\s+([A-Za-z_][\w.]*)")
 
+#: ``runpy.run_module("pkg")`` 同样是真引用：src/desktop/service.py
+#: 以它拉起桌面 runner，不写 import 行；used: no 若只被这样跑
+#: 会假绿。只认 runpy 前缀的字面量模块名，变量参数与普通对象
+#: ``runner.run_module(...)`` 不认；run_path 跑的是文件路径不认。
+_RUNPY_RE = re.compile(
+    r"""runpy\s*\.\s*run_module\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -121,6 +129,8 @@ def _roots_from_text(text):
     for m in _INLINE_CODE_RE.finditer(text):
         for im in _INLINE_IMPORT_RE.finditer(m.group(1)):
             roots.add(im.group(1).split(".")[0])
+    for m in _RUNPY_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
     return roots
 
 
@@ -394,5 +404,24 @@ def test_scanner_detects_inline_code_imports():
         'c = [python, "-c", code_var]\n'
         'd = [python, "-c", "print(1)"]\n'
         'e = "import not_a_module"\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "barepkg"}
+
+
+def test_scanner_detects_runpy_run_module():
+    """元护栏：``runpy.run_module("pkg")`` 同样是真引用。
+
+    src/desktop/service.py 以 ``runpy.run_module('src.desktop._runner')``
+    拉起桌面 runner，不写 import 行；扫描器只认 import 行时，某个
+    ``used: no`` 组件若只被这样跑，零引用断言就会假绿。合成文本
+    钉死扫描器必须认 runpy 字面量模块名，且不误认变量参数、
+    普通对象同名方法与 run_path 文件路径。
+    """
+    text = (
+        'a = runpy.run_module("probepkg.sub", run_name="__main__")\n'
+        "b = runpy.run_module('barepkg')\n"
+        "c = runpy.run_module(name)\n"
+        'd = runner.run_module("not_a_module")\n'
+        'e = runpy.run_path("scripts/not_a_module.py")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "barepkg"}
