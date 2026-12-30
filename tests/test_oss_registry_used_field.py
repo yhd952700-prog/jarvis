@@ -48,8 +48,10 @@ _MODULE_RUN_RE = re.compile(r"""["']-m["']\s*,\s*["']([A-Za-z_][\w.]*)["']""")
 #: ``sys.modules["sherpa_onnx"]``（src/voice/sherpa_probe.py）、
 #: ``sys.modules["faster_whisper"]``（src/voice/stt.py）不写 import 行，
 #: used: no 若只被这样查表会假绿。变量下标 ``sys.modules[name]`` 不认。
+#: ``sys.modules.get("pkg")`` 同理：src/kernels/plugin/__init__.py、
+#: src/kernels/audit/__init__.py 都这样查表，只认下标会漏 .get 形态。
 _SYS_MODULES_RE = re.compile(
-    r"""sys\.modules\s*\[\s*["']([A-Za-z_][\w.]*)["']\s*\]"""
+    r"""sys\.modules\s*(?:\[\s*|\.get\s*\(\s*)["']([A-Za-z_][\w.]*)["']"""
 )
 
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
@@ -264,5 +266,23 @@ def test_scanner_detects_sys_modules_lookups():
         "y = sys.modules['barepkg']\n"
         "z = sys.modules[name]\n"
         'w = cache["not_a_module"]\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "barepkg"}
+
+
+def test_scanner_detects_sys_modules_get_lookups():
+    """元护栏：``sys.modules.get("pkg")`` 查表同样是真引用。
+
+    ``sys.modules.get("plugins")``（src/kernels/plugin/__init__.py）
+    不写 import 行；扫描器只认下标形态时，某个 ``used: no`` 组件
+    若只被 .get 查表，零引用断言就会假绿。合成文本钉死扫描器
+    必须认 .get 字面量，且不误认变量参数 ``sys.modules.get(name)``
+    与普通 dict 的 ``cache.get("pkg")``。
+    """
+    text = (
+        'x = sys.modules.get("probepkg.sub")\n'
+        "y = sys.modules.get('barepkg', None)\n"
+        "z = sys.modules.get(name)\n"
+        'w = cache.get("not_a_module")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "barepkg"}
