@@ -238,6 +238,10 @@ _CATALOG = [
     ("path-glob-check", "受保护路径检查（粘贴 JSON 路径与保护模式，"
      "删文件/移动文件前查会不会碰到受保护文件）",
      "wcmatch", "MIT"),
+    ("oid-check", "OID 标识校验与 DER 编码（粘贴证书/算法 OID 如"
+     " 1.2.840.113549.1.1.11，查弧段合不合法并给出 DER 十六进制，"
+     "验供应商证书标识用）",
+     "pyasn1", "BSD-2-Clause"),
 ]
 
 
@@ -498,6 +502,8 @@ _EXAMPLES: Dict[str, Any] = {
         '"patterns": ["data/**", "*.pem"]}',
         '{"path": "data/state.db", "patterns": ["data/**", "*.pem"]}',
         {}),
+    "oid-check": ("粘贴 OID，如 1.2.840.113549.1.1.11",
+                  "1.2.840.113549.1.1.11", {}),
 }
 
 
@@ -2687,6 +2693,31 @@ def _run_path_glob_check(text: str,
             "protected": protected_path_match(path, patterns)}
 
 
+def _run_oid_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+
+    from src.common.asn1_der import DerError, encode_oid
+
+    if options:
+        raise _bad("oid-check takes no options")
+    oid = text.strip()
+    if not oid:
+        raise _bad("text must be a non-empty OID")
+    import pyasn1  # noqa: F401  (absent -> honest 503 upstream)
+    try:
+        der = encode_oid(oid)
+    except DerError as exc:
+        raise _bad(str(exc)) from exc
+    return {
+        "oid": oid,
+        "arcs": [int(part) for part in oid.split(".")],
+        "der_hex": der.hex(),
+        "der_base64": base64.b64encode(der).decode("ascii"),
+        "byte_length": len(der),
+    }
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2787,6 +2818,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "cosine-similarity": _run_cosine_similarity,
     "disk-cache-check": _run_disk_cache_check,
     "path-glob-check": _run_path_glob_check,
+    "oid-check": _run_oid_check,
 }
 
 

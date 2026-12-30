@@ -22,6 +22,10 @@ used:no、src 零 import）：
   尾随垃圾、截断、越界一律 ``DerError``，不猜不回落。
 * pyasn1 缺失或其内部异常一律 ``DerError``（fail-closed），
   绝不回落手写编解码。
+
+Daily entry landed patrol-entry-wiring4: text-tools ``oid-check``
+validates a pasted OID and returns its DER encoding (real-backend
+cutover still owed).
 """
 
 from __future__ import annotations

@@ -973,3 +973,7 @@ declared in pyproject.toml.
 multidict (Apache-2.0): case-insensitive multi-value HTTP headers
 for `src/common/http_headers.py`, used unmodified as a
 library; declared in pyproject.toml.
+
+pyasn1 (BSD-2-Clause, Copyright (c) 2005-2020 Ilya Etingof):
+ASN.1 DER encoding for `src/common/asn1_der.py`,
+used unmodified as a library; declared in pyproject.toml.
