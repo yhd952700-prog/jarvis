@@ -27,3 +27,4 @@ export { mountGlobalSearch } from "./command-palette-island";
 export { mountMemoryIsland } from "./memory-island";
 export { mountChannelsIsland } from "./channels-island";
 export { mountSkillRunIsland } from "./skill-run-island";
+export { mountToolsRunIsland } from "./tools-run-island";
