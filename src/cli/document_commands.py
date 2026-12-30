@@ -333,6 +333,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of kml map files to CSV + manifest")
     p_kmltocsv.add_argument("--src", required=True, help="source folder")
     p_kmltocsv.add_argument("--out", required=True, help="output csv file")
+    p_svg = sub.add_parser("svg", help="svg images (real export)")
+    p_svg_sub = p_svg.add_subparsers(dest="svg_command", required=True)
+    p_svgtocsv = p_svg_sub.add_parser(
+        "to-csv", help="export a folder of svg images to CSV + manifest")
+    p_svgtocsv.add_argument("--src", required=True, help="source folder")
+    p_svgtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1066,6 +1072,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.kml_job import export_kml_csv
         try:
             manifest = export_kml_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "svg" and getattr(args, "svg_command", None) == "to-csv":
+        from src.documents.svg_job import export_svg_csv
+        try:
+            manifest = export_svg_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
