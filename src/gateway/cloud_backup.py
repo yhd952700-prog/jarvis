@@ -403,9 +403,9 @@ def create_snapshot(
                         digest.update(chunk)
                         dest.write(chunk)
                 meta["bundle_sha256"] = digest.hexdigest()
-                _meta_path(snapshot_id).write_text(
-                    json.dumps(meta, ensure_ascii=False, indent=2),
-                    encoding="utf-8")
+                from src.common.atomic_write import atomic_write_json
+
+                atomic_write_json(_meta_path(snapshot_id), meta)
             except OSError:
                 # 半成品绝不留孤儿包/清单，原始路径细节不回吐。
                 for partial in (_bundle_path(snapshot_id),
