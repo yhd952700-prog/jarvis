@@ -934,6 +934,14 @@ def run_job(job_id: str, req: RealJobRunRequest) -> Dict[str, Any]:
         )
     try:
         manifest = runner(req.src, req.out, req.options or {})
+    except ImportError as exc:
+        # Declared library absent in this environment (pypdf/feedparser/
+        # pysubs2 trio): honest 503 the panel can show with the library
+        # name, never a bare 500. Same shape as text_tools_api.
+        raise HTTPException(
+            status_code=503,
+            detail="library not installed in this environment: "
+                   + str(exc.name or exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     summary = {
