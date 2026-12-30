@@ -378,6 +378,14 @@ dependencies = [
     # RapidFuzz fuzzy_match 不双权威；同批 uv.lock/requirements
     # 再生不漏锁，日常入口欠账标半成品）。
     "jellyfish>=1.0.0",
+    # tldextract：公共后缀拆分（subdomain/domain/suffix/注册域）唯一权威
+    # （2026-12-29 线6巡逻接管23 真装真跑 5.4.0，
+    # src/common/domain_suffix.py 单出口，离线快照不联网；
+    # BSD-3-Clause，LICENSE 原文已读，NOTICE 在册；此前零直接依赖
+    # src 零 import，URL 校验仍 url_parse、主机合法仍 idna_host
+    # 不双权威；同批 uv.lock/requirements 再生不漏锁，日常入口
+    # 欠账标半成品）。
+    "tldextract>=5.0.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

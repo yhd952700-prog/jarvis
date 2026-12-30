@@ -602,3 +602,7 @@ used unmodified as a library; declared in pyproject.toml.
 jellyfish (MIT, Copyright (c) 2015 James Turk):
 Phonetic encoding for `src/common/phonetic_code.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+tldextract (BSD-3-Clause, Copyright (c) 2013-2026 John Kurkowski):
+Public-suffix domain splitting for `src/common/domain_suffix.py`,
+used unmodified as a library; declared in pyproject.toml.
