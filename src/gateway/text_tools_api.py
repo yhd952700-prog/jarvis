@@ -133,6 +133,7 @@ _CATALOG = [
      "Apache-2.0"),
     ("sql-transpile", "SQL 方言互转（如 MySQL 转 PostgreSQL）", "sqlglot",
      "MIT"),
+    ("brace-expand", "花括号展开（一式生成多个文件名）", "bracex", "MIT"),
 ]
 
 
@@ -227,6 +228,8 @@ _EXAMPLES: Dict[str, Any] = {
     "sql-transpile": ("粘贴一条 SQL，options read/write 选方言（默认 mysql 转 postgres）",
                       "SELECT `id`, `name` FROM `users` LIMIT 10",
                       {"read": "mysql", "write": "postgres"}),
+    "brace-expand": ("粘贴一个花括号式，如 photos/{cat,dog}-{1..3}.jpg，展开成全部文件名",
+                     "photos/{cat,dog}-{1..3}.jpg", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1204,6 +1207,21 @@ def _run_sql_transpile(text: str,
     return {"read": read, "write": write, "transpiled": transpiled}
 
 
+def _run_brace_expand(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.brace_expand import BraceExpandError, expand_brace_word
+
+    word = text.strip()
+    try:
+        expanded = expand_brace_word(word)
+    except BraceExpandError as exc:
+        raise _bad("brace pattern rejected: " + exc.reason) from exc
+    if expanded is None:
+        raise _bad("text must be one brace pattern like "
+                   "photos/{cat,dog}-{1..3}.jpg (no spaces or quotes)")
+    return {"pattern": word, "count": len(expanded), "expanded": expanded}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1258,6 +1276,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "semver-compare": _run_semver_compare,
     "interval-overlap": _run_interval_overlap,
     "sql-transpile": _run_sql_transpile,
+    "brace-expand": _run_brace_expand,
 }
 
 
