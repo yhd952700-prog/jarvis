@@ -1018,3 +1018,7 @@ declared in pyproject.toml.
 limits (MIT): rate-limit counting strategies/storage for
 `src/common/rate_counting.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+jsonpointer (BSD-3-Clause): RFC 6901 JSON Pointer traversal for
+`src/common/dot_path.py`, used unmodified as a library;
+declared in pyproject.toml.

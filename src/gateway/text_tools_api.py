@@ -280,6 +280,10 @@ _CATALOG = [
      "options 填 limit/window_seconds/hits，在独立计数器上真模拟"
      "几次调用看放行/拦截，不碰真实限流）",
      "limits", "MIT"),
+    ("dot-path-check", "JSON 点号路径取值（粘贴供应商/买家 JSON，"
+     "options path 填 items.0.price 这类点号路径，查值在不在、"
+     "是多少；值是 null 与字段缺失分得清）",
+     "jsonpointer", "BSD-3-Clause"),
 ]
 
 
@@ -560,6 +564,10 @@ _EXAMPLES: Dict[str, Any] = {
     "json-codec-check": ("粘贴一段 JSON", '{"供应商": "甲", "数量": 100}', {}),
     "rate-limit-check": ("填限流名字，如 supplier-api", "supplier-api",
                          {"limit": 3, "window_seconds": 60, "hits": 5}),
+    "dot-path-check": ("粘贴 JSON；options path 填点号路径，"
+                       "如 items.0.price",
+                       '{"items": [{"price": 7.19, "qty": 500}]}',
+                       {"path": "items.0.price"}),
 }
 
 
@@ -3004,6 +3012,37 @@ def _run_rate_limit_check(text: str,
             "blocked": hits - allowed, "remaining": remaining}
 
 
+def _run_dot_path_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    """Supplier JSON + dot path -> found/value (wiring149).
+
+    jsonpointer single exit src.common.dot_path had no daily entry;
+    present null (found True) is distinguished from missing
+    (found False), literal '/'/'~' keys resolve literally.
+    """
+    import json
+
+    from src.common.dot_path import MISSING, resolve_dot_path
+
+    if set(options) - {"path"}:
+        raise _bad("dot-path-check options only accept path")
+    path = options.get("path")
+    if not isinstance(path, str) or not path.strip():
+        raise _bad("dot-path-check needs options.path, e.g. items.0.price")
+    if not text.strip():
+        raise _bad("text must be non-empty JSON")
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        raise _bad("text is not valid JSON") from None
+    import jsonpointer  # noqa: F401  (absent -> honest 503 upstream)
+    value = resolve_dot_path(document, path.strip(),
+                             allow_sequence=True)
+    if value is MISSING:
+        return {"path": path.strip(), "found": False, "value": None}
+    return {"path": path.strip(), "found": True, "value": value}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3116,6 +3155,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "instance-lock-check": _run_instance_lock_check,
     "json-codec-check": _run_json_codec_check,
     "rate-limit-check": _run_rate_limit_check,
+    "dot-path-check": _run_dot_path_check,
 }
 
 
