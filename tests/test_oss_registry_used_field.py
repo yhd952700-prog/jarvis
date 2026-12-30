@@ -120,7 +120,8 @@ _SPEC_FROM_FILE_RE = re.compile(
 #: 方法不认。
 _CTYPES_DLL_RE = re.compile(
     r"""(?<![\w.])(?:ctypes\s*\.\s*)?(?:CDLL|WinDLL|PyDLL|OleDLL)"""
-    r"""\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
+    r"""\s*\(\s*[rR]?["'](?:[A-Za-z]:)?[\\/]?(?:[\w.-]+[\\/])*"""
+    r"""([A-Za-z_][\w.-]*)["']"""
 )
 
 #: ``ctypes.windll.kernel32`` 属性式原生库加载同样是真引用：
@@ -926,3 +927,23 @@ def test_scanner_detects_os_exec_spawn_path_literals():
         "e = runner.execv('/usr/bin/not_a_module', ['x'])\n"
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
+
+
+def test_scanner_detects_ctypes_dll_path_literals():
+    """元护栏：ctypes 原生库加载写成路径同样是真引用。
+
+    ``ctypes.CDLL("/usr/lib/libtool.so")`` 与
+    ``ctypes.WinDLL(r"C:\\Tools\\tool.dll")`` 库名在路径末段里，
+    不写 import 行；扫描器只认裸库名时，non_python 的 used: no
+    若只被这样加载，零引用断言就会假绿。合成文本钉死扫描器必须
+    认 ctypes 前缀与裸名路径形（正反斜杠路径取末段、扩展名取
+    点前段、连字符归一），且不误认变量路径与普通对象同名方法。
+    """
+    text = (
+        "a = ctypes.CDLL('/usr/lib/libprobepkg.so')\n"
+        "b = ctypes.WinDLL(r'C:\\Tools\\bare-tool.dll')\n"
+        "c = CDLL('./libthird-pkg.so')\n"
+        "d = ctypes.CDLL(libpath)\n"
+        "e = loader.CDLL('/usr/lib/libnot_a_module.so')\n"
+    )
+    assert _roots_from_text(text) == {"libprobepkg", "bare_tool", "libthird_pkg"}
