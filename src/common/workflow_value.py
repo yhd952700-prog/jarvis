@@ -189,6 +189,12 @@ def _sensitive_key(key: str) -> bool:
     country_code keep."""
     if key == "token":
         return False  # g/h定版: {"token": "t"} keeps
+    if key == "value":
+        # Structural condition key ({"field","op","value"}):
+        # refusing it killed every conditional edge in
+        # normalise_definition (CI shard41).  The value itself
+        # is still secret-shape judged as a payload string.
+        return False
     from src.common.privacy_value import _is_plaintext_field
     return _is_plaintext_field(key) \
         or _namespace_identity(key) or _space_or_labelled(key)
