@@ -315,6 +315,10 @@ _CATALOG = [
      "知识库检索能不能用，不可用时如实标 FTS5 降级，"
      "只查状态不读任何文档）",
      "tantivy", "MIT"),
+    ("fake-data", "假测试数据生成（填种子数字，options 填 count/"
+     "locale，生成假姓名/公司/邮箱/电话测 Bot 与流程，"
+     "不碰真客户数据，同种子结果可复现）",
+     "Faker", "MIT"),
 ]
 
 
@@ -619,6 +623,9 @@ _EXAMPLES: Dict[str, Any] = {
                         "a,b,a,c", {"capacity": 2}),
     "trash-check": ("填 status 查回收站状态", "status", {}),
     "fulltext-check": ("填 status 查全文检索引擎状态", "status", {}),
+    "fake-data": ("填种子数字，如 42；options count 条数、"
+                  "locale 地区，如 zh_CN",
+                  "42", {"count": 3, "locale": "zh_CN"}),
 }
 
 
@@ -3158,6 +3165,27 @@ def _run_keyring_check(text: str,
     return os_keyring_status()
 
 
+def _run_fake_data(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.fake_data import fake_people
+
+    if set(options) - {"count", "locale"}:
+        raise _bad("fake-data options only accept count/locale")
+    raw = text.strip()
+    try:
+        seed = int(raw)
+    except ValueError:
+        raise _bad("text must be an integer seed, e.g. 42") from None
+    import faker  # noqa: F401  (absent -> honest 503 upstream)
+    out = fake_people(seed=seed, count=options.get("count", 3),
+                      locale=options.get("locale", "en_US"))
+    if out is None:
+        raise _bad("seed/count/locale invalid: count 1-20, locale "
+                   "one of en_US/en_GB/zh_CN/zh_TW/ja_JP/ko_KR/"
+                   "id_ID/vi_VN/th_TH/de_DE/fr_FR")
+    return out
+
+
 def _run_trash_check(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     """OS trash backend status only (wiring76, send2trash)."""
@@ -3368,6 +3396,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "lru-cache-check": _run_lru_cache_check,
     "trash-check": _run_trash_check,
     "fulltext-check": _run_fulltext_check,
+    "fake-data": _run_fake_data,
 }
 
 
