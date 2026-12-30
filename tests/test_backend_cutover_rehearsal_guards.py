@@ -1999,3 +1999,51 @@ def test_preflight_refuses_bot_terminal_and_shell():
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: value}) == [], \
                 (name, value)
+
+
+def test_preflight_refuses_automation_and_upgrade_auto():
+    # Shadow env probed green before this check:
+    # JARVIS_AUTOMATION_ENABLED=1 (desktop-automation
+    # assembly gate, default closed, truthy
+    # 1/true/yes/on, sidecar automation-gate.ts) and
+    # JARVIS_UPGRADE_AUTO=auto/garbage (update policy
+    # default notify, only off/notify/auto, sidecar
+    # update-policy.ts) passed preflight and would
+    # ride the cutover armed / break the reader.
+    # Off-shape neighbours pass. Values never echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("1", " True ", "yes", "ON"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_AUTOMATION_ENABLED": value})
+        assert any("AUTOMATION_ENABLED" in r
+                   for r in reasons), (value, reasons)
+    for value in ("0", "off", "enabled", "2", ""):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_AUTOMATION_ENABLED": value}) == [], value
+    for value in ("auto", " Auto ", "garbage", "1"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_UPGRADE_AUTO": value})
+        assert any("UPGRADE_AUTO" in r
+                   for r in reasons), (value, reasons)
+        if value.strip() == "garbage":
+            assert "garbage" not in " ".join(reasons)
+    for value in ("off", "notify", " Notify ", ""):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_UPGRADE_AUTO": value}) == [], value

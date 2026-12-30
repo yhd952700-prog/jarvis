@@ -1136,6 +1136,36 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "cutover (terminal/shell channel "
                 "default off, armed switch must not "
                 "ride the switch)")
+    # Shadow env probed green before this check:
+    # JARVIS_AUTOMATION_ENABLED=1 passed preflight --
+    # the desktop-automation assembly gate (default
+    # closed, truthy 1/true/yes/on, sidecar
+    # automation-gate.ts via src/automation/gate.py)
+    # would ride the cutover armed. JARVIS_UPGRADE_AUTO
+    # =auto likewise passed: the update policy (default
+    # notify, sidecar update-policy.ts normalizePolicy
+    # strip+lower, only off/notify/auto) would download
+    # and apply upgrades on the real backend unasked,
+    # and a garbage value makes the reader raise.
+    # Mirror both tables so off-shape neighbours
+    # ("enabled", "0", notify/off/blank) never
+    # false-refuse. Never echo values.
+    if str(env.get("JARVIS_AUTOMATION_ENABLED") or "") \
+            .strip().lower() in ("1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_AUTOMATION_ENABLED must be off for "
+            "cutover (desktop-automation assembly gate "
+            "default closed, armed switch must not "
+            "ride the switch)")
+    upgrade_auto = str(env.get("JARVIS_UPGRADE_AUTO")
+                       or "").strip().lower()
+    if upgrade_auto and upgrade_auto not in (
+            "off", "notify"):
+        reasons.append(
+            "JARVIS_UPGRADE_AUTO must be off or notify "
+            "for cutover (auto downloads/applies "
+            "upgrades unasked, invalid value breaks the "
+            "update-policy reader)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
