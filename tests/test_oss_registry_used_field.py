@@ -308,6 +308,18 @@ _PKGUTIL_RESOLVE_RE = re.compile(
     r"""\s*\(\s*["']([A-Za-z_][\w.]*)"""
 )
 
+#: ``importlib.metadata.Distribution.from_name("dist")`` 按发行名
+#: 字面量查已装发行版同样是真引用：与 metadata.version/distribution
+#: 同族，发行名只出现在字面量里，不写 import 行；扫描器只认
+#: version/distribution/requires/files/metadata 小写方法形时，
+#: used: no 若只被这样探活会假绿。只认 metadata 前缀的
+#: Distribution.from_name 字面量发行名（连字符归一、取点前段、
+#: 小写），变量参数与普通对象同名方法不认。
+_METADATA_DIST_FROM_NAME_RE = re.compile(
+    r"""(?<![\w.])(?:importlib\s*\.\s*metadata|_?metadata)\s*\.\s*"""
+    r"""Distribution\s*\.\s*from_name\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
+)
+
 
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
@@ -387,6 +399,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     for m in _PKGUTIL_RESOLVE_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
+    for m in _METADATA_DIST_FROM_NAME_RE.finditer(text):
+        roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     return roots
 
 
@@ -1164,5 +1178,29 @@ def test_scanner_detects_pkgutil_resolve_name_literals():
     assert _roots_from_text(text) == {
         "probepkg",
         "barepkg",
+        "thirdpkg",
+    }
+
+
+def test_scanner_detects_metadata_distribution_from_name_literals():
+    """元护栏：metadata 按发行名字面量查发行版同样是真引用。
+
+    ``importlib.metadata.Distribution.from_name("dist")`` 与
+    metadata.version/distribution 同族，发行名只出现在字面量里，
+    不写 import 行；扫描器只认小写方法形时，used: no 若只被
+    这样探活，零引用断言就会假绿。合成文本钉死扫描器必须认
+    metadata 前缀 Distribution.from_name 字面量发行名（连字符
+    归一、取点前段、小写），且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = importlib.metadata.Distribution.from_name('probepkg')\n"
+        "b = metadata.Distribution.from_name('bare-pkg')\n"
+        "c = _metadata.Distribution.from_name('thirdpkg')\n"
+        "d = metadata.Distribution.from_name(distname)\n"
+        "e = cache.Distribution.from_name('not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "bare_pkg",
         "thirdpkg",
     }
