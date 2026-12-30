@@ -198,9 +198,12 @@ def test_screen_frame_closed_error_neutral_and_status_flags():
         DesktopSessionService, SessionClosedError)
 
     svc = DesktopSessionService.__new__(DesktopSessionService)
-    sid = "dcs_" + SECRET
+    # Innocent minted shape: secret-shaped ids are refused at lookup
+    # (fail-closed, shard39 guard) and never reach the closed branch.
+    sid = "dcs_0123456789abcdef"
     svc._sessions = {sid: {"session_id": sid, "status": "closed",
                            "bot_key": "bot-1"}}
     with pytest.raises(SessionClosedError) as excinfo:
         svc.screen_frame(sid)
+    assert sid not in str(excinfo.value)
     assert SECRET not in str(excinfo.value)
