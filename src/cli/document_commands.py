@@ -441,6 +441,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of x3d files to CSV + manifest")
     p_x3dtocsv.add_argument("--src", required=True, help="source folder")
     p_x3dtocsv.add_argument("--out", required=True, help="output csv file")
+    p_wrl = sub.add_parser("wrl", help="wrl vrml 3d files (real export)")
+    p_wrl_sub = p_wrl.add_subparsers(dest="wrl_command", required=True)
+    p_wrltocsv = p_wrl_sub.add_parser(
+        "to-csv", help="export a folder of wrl files to CSV + manifest")
+    p_wrltocsv.add_argument("--src", required=True, help="source folder")
+    p_wrltocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1304,6 +1310,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.iges_job import export_iges_csv
         try:
             manifest = export_iges_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "wrl" and getattr(args, "wrl_command", None) == "to-csv":
+        from src.documents.wrl_job import export_wrl_csv
+        try:
+            manifest = export_wrl_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
