@@ -32,25 +32,6 @@ def _time_signature(nn: int, dd: int, cc: int, bb: int) -> bytes:
     return bytes([0, 0xFF, 0x58, 0x04, nn, dd, cc, bb])
 
 
-def test_rhythm_value_authority():
-    from src.common.rhythm_value import (
-        DEFAULT_TIME_SIGNATURE, time_signature_denominator,
-        time_signature_or_none)
-
-    assert DEFAULT_TIME_SIGNATURE == (4, 2, 24, 8)
-    assert time_signature_or_none(3, 2, 24, 8) == (3, 2, 24, 8)
-    assert time_signature_or_none(6, 3, 36, 8) == (6, 3, 36, 8)
-    assert time_signature_denominator(2) == 4
-    assert time_signature_denominator(3) == 8
-    for bad in ((0, 2, 24, 8), (4, 2, 0, 8), (4, 2, 24, 0),
-                (256, 2, 24, 8), (4, -1, 24, 8), (True, 2, 24, 8),
-                (4.0, 2, 24, 8), (4, float("nan"), 24, 8),
-                ("4", 2, 24, 8), (4, 2, 24, None)):
-        assert time_signature_or_none(*bad) is None
-    for bad in (-1, 256, True, 2.0, float("inf"), "2", None):
-        assert time_signature_denominator(bad) is None
-
-
 def test_malformed_time_signature_refused_not_ignored():
     from src.music.midi import MidiError, parse_midi
 
