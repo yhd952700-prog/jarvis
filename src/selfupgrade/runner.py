@@ -5,13 +5,13 @@
 
 from __future__ import annotations
 
-import json
 import os
 import secrets
 import time
 from datetime import datetime
 from pathlib import Path
 
+from ..common.atomic_write import atomic_write_json
 from . import paths, rescue
 from .gates import run_gates
 from .install import (
@@ -211,6 +211,6 @@ def save_request(store: StateStore, payload: dict) -> Path:
     payload.setdefault("requested_at", utc_now())
     payload["id"] = req_id
     path = requests_dir / f"{req_id}.json"
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_json(path, payload)
     store.journal({"event": "request", "id": req_id, "payload": payload})
     return path
