@@ -345,6 +345,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of tcx fitness files to CSV + manifest")
     p_tcxtocsv.add_argument("--src", required=True, help="source folder")
     p_tcxtocsv.add_argument("--out", required=True, help="output csv file")
+    p_musicxml = sub.add_parser("musicxml", help="musicxml score files (real export)")
+    p_musicxml_sub = p_musicxml.add_subparsers(dest="musicxml_command", required=True)
+    p_musicxmltocsv = p_musicxml_sub.add_parser(
+        "to-csv", help="export a folder of musicxml score files to CSV + manifest")
+    p_musicxmltocsv.add_argument("--src", required=True, help="source folder")
+    p_musicxmltocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1078,6 +1084,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.kml_job import export_kml_csv
         try:
             manifest = export_kml_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "musicxml" and getattr(args, "musicxml_command", None) == "to-csv":
+        from src.documents.musicxml_job import export_musicxml_csv
+        try:
+            manifest = export_musicxml_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
