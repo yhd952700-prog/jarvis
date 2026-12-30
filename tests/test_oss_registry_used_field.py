@@ -33,8 +33,10 @@ _IMPORT_RE = re.compile(r"^\s*(?:import|from)\s+([A-Za-z_][\w.]*)")
 
 #: 动态导入同样是真引用：importlib.import_module("win32api")（tray.py）
 #: 只扫 import/from 行看不见，used: no 若只被动态引用会假绿。
+#: find_spec("...") 探针同理：src 里 graphify/headroom/llama_cpp 等
+#: 可选依赖全靠它探活，只探不 import 也是真引用，漏扫同样假绿。
 _DYNAMIC_IMPORT_RE = re.compile(
-    r"""(?:import_module|__import__)\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
+    r"""(?:import_module|__import__|\bfind_spec)\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
 )
 
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
@@ -196,3 +198,19 @@ def test_scanner_detects_semicolon_and_colon_imports():
         "if True: from os import path\n"
     )
     assert _roots_from_text(text) == {"csv", "hashlib", "json", "os"}
+
+
+def test_scanner_detects_find_spec_probes():
+    """元护栏：find_spec("...") 探针同样是真引用。
+
+    可选依赖常用 ``importlib.util.find_spec("pkg")`` 探活后才导入；
+    某个 ``used: no`` 组件若只被这样探到，零引用断言就会假绿。
+    合成文本钉死扫描器必须认 find_spec 的字符串字面量，且不误认
+    方法定义 ``def find_spec(self, ...)``。
+    """
+    text = (
+        'importlib.util.find_spec("probepkg.sub")\n'
+        "find_spec('barepkg')\n"
+        "def find_spec(self, fullname): pass\n"
+    )
+    assert _roots_from_text(text) == {"probepkg", "barepkg"}
