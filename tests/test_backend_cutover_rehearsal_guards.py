@@ -2607,3 +2607,42 @@ def test_preflight_refuses_app_env_file_redirect():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, "JARVIS_APP_ENV_FILE": good}) == [], good
+
+
+def test_preflight_refuses_jwt_signing_key_env():
+    import socket
+    # JWT signing-key env probed green armed:
+    # JARVIS_JWT_SECRET (+ aliases) and the
+    # PRIVATE_KEY/PUBLIC_KEY/ALGORITHM trio let the
+    # ambient environment supply the token signing
+    # key, overriding data-dir app.env (launcher loads
+    # it override=False). Set must refuse;
+    # empty/whitespace/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_JWT_SECRET", "LIUHAO_JWT_SECRET",
+                 "JWT_SECRET_KEY", "JWT_SECRET",
+                 "JARVIS_JWT_PRIVATE_KEY",
+                 "JARVIS_JWT_PUBLIC_KEY",
+                 "JARVIS_JWT_ALGORITHM"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " evil-jwt-value "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert "evil-jwt" not in " ".join(reasons)
+        for good in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: good}) == [], (name, good)

@@ -1369,6 +1369,30 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_APP_ENV_FILE must not be set for "
             "cutover (ambient app-env file redirect "
             "outside the data dir)")
+    # JWT signing-key env probed green armed:
+    # JARVIS_JWT_SECRET (+ legacy aliases) and the
+    # JARVIS_JWT_PRIVATE_KEY/PUBLIC_KEY/ALGORITHM trio
+    # (reader src/security/jwt_handler.py
+    # _configured_secret/_handler_from_env: any
+    # non-empty stripped value wins) let the ambient
+    # environment supply the token signing key itself,
+    # overriding the data-dir app.env the launcher
+    # loads with override=False -- cutover would
+    # silently re-key every session to an ambient
+    # secret. The launcher never sets these in the
+    # recipe env. Set must refuse; empty/whitespace/
+    # unset pass. No echo.
+    for _jwt_env in (
+            "JARVIS_JWT_SECRET", "LIUHAO_JWT_SECRET",
+            "JWT_SECRET_KEY", "JWT_SECRET",
+            "JARVIS_JWT_PRIVATE_KEY",
+            "JARVIS_JWT_PUBLIC_KEY",
+            "JARVIS_JWT_ALGORITHM"):
+        if str(env.get(_jwt_env) or "").strip():
+            reasons.append(
+                f"{_jwt_env} must not be set for "
+                "cutover (ambient JWT signing key "
+                "overrides the data-dir app.env)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
