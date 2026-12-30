@@ -487,6 +487,20 @@ for _fn in ("walk_packages", "iter_modules"):
                   "module", 1, ("prefix",))
 _ast_register(["NamespaceLoader", "importlib.machinery.NamespaceLoader"],
               "module", 0, ("name",))
+# finder 类/旧加载器面（registry63）：BuiltinImporter 等
+# finder 类 find_spec/find_module 按模块名字面量探活、
+# pkgutil.ImpLoader 按名加载、zipimport.zipimporter 按归档名
+# 加载，是 find_spec/spec 构造同族，漏认假绿。
+for _finder in ("BuiltinImporter", "FrozenImporter", "PathFinder",
+                "WindowsRegistryFinder"):
+    for _fn in ("find_spec", "find_module"):
+        _ast_register([f"{_finder}.{_fn}",
+                       f"importlib.machinery.{_finder}.{_fn}"],
+                      "module", 0, ("fullname",))
+_ast_register(["ImpLoader", "pkgutil.ImpLoader", "_pkgutil.ImpLoader"],
+              "module", 0, ("fullname",))
+_ast_register(["zipimporter", "zipimport.zipimporter"],
+              "exe", 0, ("path",))
 _ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fullname",))
 _ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
 _ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
@@ -2030,4 +2044,28 @@ def test_scanner_detects_pkgutil_walk_and_namespace_loader_literals():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg",
+    }
+
+
+def test_scanner_detects_finder_class_and_zipimporter_literals():
+    # finder 类 find_spec/find_module 按模块名字面量探活、旧
+    # pkgutil.ImpLoader 按名加载、zipimport.zipimporter 按归档名
+    # 加载同样是真引用：模块/归档名只出现在字面量里，是
+    # find_spec/spec 构造同族，漏认会让只被这样引用的 used: no
+    # 假绿；普通对象同名方法与变量参数不认。src 内零命中。
+    text = (
+        "a = importlib.machinery.BuiltinImporter.find_spec('probepkg')\n"
+        "b = FrozenImporter.find_spec(fullname='secondpkg')\n"
+        "c = importlib.machinery.PathFinder.find_spec('thirdpkg', p)\n"
+        "d = WindowsRegistryFinder.find_module('fourthpkg')\n"
+        "e = pkgutil.ImpLoader('fifthpkg', f, fn, desc)\n"
+        "f = zipimport.zipimporter('sixthpkg.zip')\n"
+        "g = zipimporter(path='seventhpkg.egg')\n"
+        "h = cache.BuiltinImporter.find_module('not_a_pkg')\n"
+        "i = importlib.machinery.PathFinder.find_spec(name_var)\n"
+        "j = cache.zipimporter('not_a_pkg2.zip')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg",
     }
