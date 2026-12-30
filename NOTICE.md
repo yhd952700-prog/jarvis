@@ -598,3 +598,7 @@ used unmodified as a library; declared in pyproject.toml.
 jmespath (MIT, Copyright (c) 2013 Amazon.com, Inc. or its affiliates):
 JMESPath JSON querying for `src/common/json_query.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+jellyfish (MIT, Copyright (c) 2015 James Turk):
+Phonetic encoding for `src/common/phonetic_code.py`,
+used unmodified as a library; declared in pyproject.toml.
