@@ -858,6 +858,14 @@ dependencies = [
     # status-only, exporter needs Hughes host + keys; same-batch
     # lock/requirements/NOTICE/registry/SBOM).
     "langfuse>=5.4.0",
+    # docling-slim: Docling document validation/render sole authority
+    # (2026-12-30 Hughes voice/doc/obs/sandbox batch; slim base only,
+    # MIT LICENSE original Copyright The Docling Contributors read in
+    # wheel; no torch/OCR/model extras, MarkItDown stays sole
+    # conversion authority); single exit src/common/docling_doc.py,
+    # entry text-tools docling-doc; same-batch lock/requirements/
+    # NOTICE/registry/SBOM).
+    "docling-slim>=2.159.2",
     # tzfpy: offline lat/lon -> IANA timezone sole authority
     # (2026-12-30 patrol takeover110 direct use; MIT LICENSE
     # original read Copyright 2022 ringsaturn, 2.2.0 zero runtime

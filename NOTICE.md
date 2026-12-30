@@ -935,6 +935,10 @@ langfuse (MIT, Copyright (c) 2022 Finto Technologies, Python SDK
 5.4.0): LLM observability status for `src/common/langfuse_status.py`,
 used unmodified as a library; server and ee/ enterprise code not
 taken; declared in pyproject.toml.
+docling-slim (MIT, Copyright The Docling Contributors, 2.159.2):
+DoclingDocument validation/render for `src/common/docling_doc.py`,
+used unmodified as a library; slim base only, no torch/OCR/model
+extras taken; declared in pyproject.toml.
 hindsight-client (MIT, vectorize-io/hindsight): memory/knowledge
 client for `src/common/five_pages_hot.py`, used unmodified as a
 library; declared in pyproject.toml.

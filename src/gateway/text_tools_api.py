@@ -221,6 +221,9 @@ _CATALOG = [
      "不回显密钥）", "e2b", "MIT"),
     ("langfuse-check", "LLM 追踪状态（Langfuse SDK 是否已配置，只查状态"
      "不发数据、不回显密钥，企业版 ee 不拿）", "langfuse", "MIT"),
+    ("docling-doc", "Docling 文档校验（粘贴 DoclingDocument JSON，"
+     "验结构并渲染 Markdown，只装 slim 基础版不带 OCR 模型）",
+     "docling-slim", "MIT"),
     ("five-pages-check", "五页热门装没装（连接应用/技能/工具/"
      "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
      "风险与默认开关，微信桥封号风险默认关）",
@@ -465,6 +468,7 @@ _EXAMPLES: Dict[str, Any] = {
                  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", {}),
     "sandbox-check": ("输入 status 查云沙箱配置状态", "status", {}),
     "langfuse-check": ("输入 status 查 Langfuse 配置状态", "status", {}),
+    "docling-doc": ("粘贴 DoclingDocument JSON 全文", '{"schema_name": "DoclingDocument", "version": "1.13.0", "name": "t", "origin": null, "furniture": {"self_ref": "#/furniture", "parent": null, "children": [], "content_layer": "furniture", "name": "_root_", "label": "unspecified"}, "body": {"self_ref": "#/body", "parent": null, "children": [{"cref": "#/texts/0"}], "content_layer": "body", "name": "_root_", "label": "unspecified"}, "groups": [], "texts": [{"self_ref": "#/texts/0", "parent": {"cref": "#/body"}, "children": [], "content_layer": "body", "label": "text", "prov": [], "orig": "hello jarvis", "text": "hello jarvis"}], "pictures": [], "tables": [], "key_value_items": [], "form_items": [], "pages": {}}', {}),
     "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
                   '<html><head><meta property="article:published_time" '
                   'content="2026-12-01T10:00:00+08:00"></head>'
@@ -2577,6 +2581,21 @@ def _run_langfuse_check(text: str,
     return status
 
 
+def _run_docling_doc(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.docling_doc import docling_markdown
+
+    if options:
+        raise _bad("docling-doc takes no options")
+    if not text.strip():
+        raise _bad("docling-doc text must be DoclingDocument JSON")
+    import docling_core  # noqa: F401  (absent -> honest 503 upstream)
+    out = docling_markdown(text)
+    if out is None:
+        raise _bad("not a valid DoclingDocument JSON")
+    return out
+
+
 def _run_five_pages_check(text: str,
                           options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.five_pages_hot import five_pages_status
@@ -2897,6 +2916,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "html-date": _run_html_date,
     "sandbox-check": _run_sandbox_check,
     "langfuse-check": _run_langfuse_check,
+    "docling-doc": _run_docling_doc,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,

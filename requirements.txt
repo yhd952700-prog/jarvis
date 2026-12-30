@@ -1464,6 +1464,18 @@ dnspython==2.9.2 \
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   email-validator
+doclang==0.11.0 \
+    --hash=sha256:f360ef8433e789d393d0bcdd731c9bef0c74a80518cb6321aaf7bb7142a727a4 \
+    --hash=sha256:5ed135da821d9a238debd564135995f357c4f7be767dc0b71f36329ba272c5d5
+    # via docling-core
+docling-core==2.110.0 \
+    --hash=sha256:3b3f0862d40e1621c50e2294fcdc439f7cd1360798745ba2582a6b5176973f8d \
+    --hash=sha256:2f16100582f6abc4d8407acb8101471223288c6f3a2730f507ef529d2e4136b8
+    # via docling-slim
+docling-slim==2.159.2 \
+    --hash=sha256:564f3d988470e92da57a2b1e38856d5b03bea039190f8b5865caf83423481587 \
+    --hash=sha256:4b77c3dd2755c5c46ea0e9448de1d8c989ad67e46a50fbbd15475a9da31f213f
+    # via jarvis-ai-os (pyproject.toml)
 docstring-parser==0.18.0 \
     --hash=sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015 \
     --hash=sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b
@@ -2651,6 +2663,10 @@ lark==1.3.1 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+latex2mathml==3.81.1 \
+    --hash=sha256:c95add0c0fcdecad2d70567e0643050d5ea1149fb2e98a5d5792fb1c8eea2ed5 \
+    --hash=sha256:c337668441b71c819b6733905a8058ba9a9d767bae11a0c5fdacb3aff31361bd
+    # via docling-core
 limits==5.8.0 \
     --hash=sha256:ae1b008a43eb43073c3c579398bd4eb4c795de60952532dc24720ab45e1ac6b8 \
     --hash=sha256:c9e0d74aed837e8f6f50d1fcebcf5fd8130957287206bc3799adaee5092655da

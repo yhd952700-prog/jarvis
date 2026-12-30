@@ -771,6 +771,51 @@ components:
       需 Hughes 自有 host+密钥未接（欠账明说）；同批 uv.lock/
       requirements/NOTICE/许可证清单/SBOM 再生对齐。旧遗留包
       src/adapters/observability/ 已于 2026-12-17 整包删除不复活。
+  - name: docling-slim
+    import_name: docling
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      Docling slim 基础版 2.159.2 MIT LICENSE 原文 Copyright The
+      Docling Contributors 实读；只装 slim base，torch/OCR/模型
+      standard extras 一行不拿，MarkItDown 仍唯一文档转 Markdown
+      权威，不造第二转换权威。
+    action: >-
+      2026-12-30 Hughes 语音/文档/观测/沙箱堆拍板直接依赖；
+      单出口 src/common/docling_doc.py 验 DoclingDocument JSON 并
+      渲染 Markdown，入口 text-tools docling-doc；全量 PDF/OCR
+      管线需 standard extras 未接（欠账明说）；同批 uv.lock/
+      requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: docling-core
+    import_name: docling_core
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      docling-slim 2.159.2 传递依赖 2.110.0，MIT License-Expression
+      实读；单出口 src/common/docling_doc.py 经 docling_core 验
+      文档结构，同批配套对齐。
+  - name: doclang
+    import_name: doclang
+    license: Apache-2.0
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      docling-core 2.110.0 传递依赖 0.11.0，Apache-2.0
+      License-Expression 实读；src 零直 import，同批配套对齐。
+  - name: latex2mathml
+    import_name: latex2mathml
+    license: MIT
+    category: file
+    used: "no"
+    risk: low
+    action: >-
+      docling-core 2.110.0 传递依赖 3.81.1，MIT 实读；src 零直
+      import，同批配套对齐。
   - name: opik
     import_name: opik
     license: Apache-2.0

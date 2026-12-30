@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 425 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 429 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -78,6 +78,9 @@
 | diskcache | 5.6.4 | Apache-2.0 | low |
 | distro | 1.9.0 | Apache Software License | low |
 | dnspython | 2.9.2 | ISC | low |
+| doclang | 0.11.0 | Apache-2.0 | low |
+| docling-core | 2.110.0 | MIT | low |
+| docling-slim | 2.159.2 | MIT | low |
 | docstring-parser | 0.18.0 | MIT License | low |
 | docutils | 0.23.2 | BSD-0-Clause | low |
 | e2b | 2.68.1 | MIT | low |
@@ -168,6 +171,7 @@
 | langcodes | 3.5.2 | MIT | low |
 | langfuse | 5.4.0 | MIT | low |
 | lark | 1.3.1 | MIT | low |
+| latex2mathml | 3.81.1 | MIT | low |
 | limits | 5.8.0 | MIT | low |
 | lxml | 6.1.3 | BSD-3-Clause | low |
 | lz4 | 4.4.5 | BSD-3-Clause | low |

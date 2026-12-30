@@ -1082,6 +1082,7 @@ import markitdown  # noqa: F401
 import cdp_use  # noqa: F401
 import e2b  # noqa: F401
 import langfuse  # noqa: F401
+import docling_core  # noqa: F401
 import tzfpy  # noqa: F401
 import pptx  # noqa: F401
 import py_vapid  # noqa: F401
