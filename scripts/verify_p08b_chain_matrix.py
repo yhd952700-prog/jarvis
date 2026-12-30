@@ -358,7 +358,7 @@ def probe_hc11() -> None:
     print(f"\n== {hc} — src.kernels.identity._persistence MAC (A3, not a hash chain) ==")
 
     entry = {"principal": "ceo", "kind": "human", "v": 1}
-    key = "p08b-integrity-key"
+    key = "example-p08b-integrity-key"
 
     tag = compute_row_tag(entry, key)
     check(f"{hc}: algorithm name travels INSIDE the tag ('<alg>:<digest>')",
