@@ -47,6 +47,13 @@ def test_scan_reports_real_host_call_sites():
     # Only apps is in the host bundle + secondary chunk today; the
     # other four mounts exist only in entry.ts source, so the nod
     # switch must rebuild the islands bundle before host calls.
+    # batch12: full source chain island->chunk->loader->entry is
+    # already complete for all five; only the bundle is stale.
+    for page in MOUNTS:
+        assert by[page]["island_defined"] is True, page
+        assert by[page]["chunk_export"] is True, page
+        assert by[page]["loader_proxy"] is True, page
+        assert by[page]["source_chain_ready"] is True, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -78,10 +85,14 @@ def test_comparison_page_shows_host_switch_table():
     assert "宿主已调" in html
     assert "等点头未调" in html
     assert "batch11" in html
+    assert "batch12" in html
+    assert "源码链齐" in html
+    assert "build:secondary" in html
     assert "不在宿主 bundle" in html
     assert "点头后四步" in html
     assert "five_pages_host_switch.py" in html
     doc = DOC.read_text(encoding="utf-8")
     assert "batch10" in doc
     assert "batch11" in doc
+    assert "batch12" in doc
     assert "five_pages_host_switch.py" in doc

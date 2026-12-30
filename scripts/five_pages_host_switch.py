@@ -10,21 +10,30 @@ be present in the host bundle and the secondary-islands chunk, or
 the host has nothing to call. Today only apps is in both bundles;
 the other four exist only in entry.ts source, so the nod switch
 must rebuild the islands bundle before wiring host calls.
+Batch12: the full source chain (island definition -> secondary
+chunk re-export -> loader proxy -> entry export) is already
+complete for all five, so the bundle is merely stale, not missing
+source. Rebuild is npm --prefix frontend run build:secondary
+(secondary chunk) plus build:islands (host boot injection);
+--require-all also demands the source chain, so a bundle built
+from broken source cannot fake green.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 PAGES = (
-    ("apps", "连接应用", "mountAppsIsland"),
-    ("skills", "技能", "mountSkillRunIsland"),
-    ("tools", "工具", "mountToolsRunIsland"),
-    ("channels", "聊天渠道", "mountChannelsIsland"),
-    ("memory", "记忆·知识", "mountMemoryIsland"),
+    ("apps", "连接应用", "mountAppsIsland", "apps-island.tsx"),
+    ("skills", "技能", "mountSkillRunIsland", "skill-run-island.tsx"),
+    ("tools", "工具", "mountToolsRunIsland", "tools-run-island.tsx"),
+    ("channels", "聊天渠道", "mountChannelsIsland",
+     "channels-island.tsx"),
+    ("memory", "记忆·知识", "mountMemoryIsland", "memory-island.tsx"),
 )
 
 
@@ -36,15 +45,33 @@ def scan(root):
     secondary_path = root / "ui2-clean/assets/secondary-islands.js"
     secondary = (secondary_path.read_text(encoding="utf-8")
                  if secondary_path.exists() else "")
-    return [{
-        "page": page,
-        "title": title,
-        "mount": mount,
-        "exported": mount in entry,
-        "in_host_bundle": mount in host,
-        "in_secondary_bundle": mount in secondary,
-        "host_called": ("." + mount + "(") in host,
-    } for page, title, mount in PAGES]
+    wb = root / "frontend/src/workbench"
+    loader = (wb / "secondary-loader.ts").read_text(encoding="utf-8")
+    chunk = (wb / "secondary-chunk.tsx").read_text(encoding="utf-8")
+    rows = []
+    for page, title, mount, island in PAGES:
+        island_src = (wb / island).read_text(encoding="utf-8")
+        defined = (f"export function {mount}" in island_src
+                   or f"export const {mount}" in island_src)
+        proxy = f'proxyMount("{mount}")' in loader
+        word = re.compile(r"\b" + re.escape(mount) + r"\b")
+        chunk_export = bool(word.search(chunk))
+        exported = bool(word.search(entry))
+        rows.append({
+            "page": page,
+            "title": title,
+            "mount": mount,
+            "exported": exported,
+            "island_defined": defined,
+            "chunk_export": chunk_export,
+            "loader_proxy": proxy,
+            "source_chain_ready": bool(
+                defined and chunk_export and proxy and exported),
+            "in_host_bundle": bool(word.search(host)),
+            "in_secondary_bundle": bool(word.search(secondary)),
+            "host_called": ("." + mount + "(") in host,
+        })
+    return rows
 
 
 def main(argv=None):
@@ -66,11 +93,13 @@ def main(argv=None):
             bundle = ("在宿主 bundle" if r["in_host_bundle"]
                       and r["in_secondary_bundle"]
                       else "不在宿主 bundle")
+            chain = "源码链齐" if r["source_chain_ready"] else "源码链缺"
             print(f"{r['title']} {r['mount']} exported="
-                  f"{r['exported']} {bundle} {state}")
+                  f"{r['exported']} {chain} {bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
-                   if not r["host_called"]
+                   if not r["source_chain_ready"]
+                   or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]
         if missing:

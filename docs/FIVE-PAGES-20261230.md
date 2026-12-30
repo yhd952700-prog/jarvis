@@ -25,3 +25,5 @@
 宿主切换对照准备（batch10）：scripts/five_pages_host_switch.py 实查宿主调用点——五岛 mount 均已导出（entry.ts），宿主 ui2-clean 目前只调 mountAppsIsland，其余四岛等点头未调；对照页加逐页宿主调用表。点头后接四岛调用，--require-all 全绿才算切换落地；定版不动、真后端未切换 Hughes 点不到实机如实欠。
 
 宿主切换对照深化（batch11）：scripts/five_pages_host_switch.py 加查 bundle 层——四岛 mount 只在源码 entry.ts 导出，宿主 bundle 与 secondary-islands chunk 里四岛名字 0 次（只有连接应用两处都在）；对照页点头后三步改四步（先重建 islands bundle 再接调用）。--require-all 同时要求在 bundle 内且宿主已调，不假绿；定版不动、真后端未切换 Hughes 点不到实机如实欠。
+
+宿主切换对照深化（batch12）：scripts/five_pages_host_switch.py 加查源码链——五岛岛定义→secondary-chunk 转出→secondary-loader proxy→entry 导出全齐，bundle 只是过期不是缺源码；重建命令 npm --prefix frontend run build:secondary + build:islands。--require-all 同时要求源码链齐、在 bundle 内且宿主已调，不假绿；定版不动、真后端未切换 Hughes 点不到实机如实欠。
