@@ -62,3 +62,14 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   盲抽seed20261229 /v1/startup200。演练进程已杀19053下线。
 - 守卫3 passed(--noconftest标注) ruff F,E9净。半成品不算还账：
   欠CI全绿→pin→真切换19052→工作台真后端Hughes点得到。
+
+## 切换前预检 preflight（2026-12-29 cutover-next2）
+- `scripts/backend_cutover_rehearsal.py preflight [--port 19052]
+  [--module X]...`：必备模块 fastapi/uvicorn/tenacity/
+  rouge_score/sacrebleu/tantivy 可导入、JARVIS_LAZY_ROUTES 开、
+  端口空闲、磁盘余量，任一不满足 rc1 列理由 fail-closed，
+  停常驻前先跑，缺件不再启动后才 degraded 发现。
+- 实证：系统 python 预检真拦 5 缺件 rc1；无 lazy rc1；
+  守卫先红1后绿4 passed(--noconftest)；盲抽 seed20261229
+  200 组零不一致；ruff F,E9 净。常驻19052探针000未碰。
+  半成品不算还账：欠 CI 全绿→pin→preflight 绿→真切换。

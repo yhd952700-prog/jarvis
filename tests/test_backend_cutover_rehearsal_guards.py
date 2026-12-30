@@ -68,3 +68,24 @@ def test_restore_refuses_traversal_and_bad_digest(tmp_path):
         raise AssertionError("bad digest not refused")
     except ValueError:
         pass
+
+
+def test_preflight_fail_closed_on_missing_module_and_busy_port():
+    import socket
+    ok = MOD.assess_preflight(
+        modules=["json", "hashlib"], port=0,
+        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+    assert ok == []
+    missing = MOD.assess_preflight(
+        modules=["no_such_module_xyz"], port=0,
+        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+    assert any("no_such_module_xyz" in r for r in missing)
+    no_lazy = MOD.assess_preflight(
+        modules=["json"], port=0, env={}, min_free_mb=1)
+    assert any("JARVIS_LAZY_ROUTES" in r for r in no_lazy)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        busy = MOD.assess_preflight(
+            modules=["json"], port=sock.getsockname()[1],
+            env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+    assert any("port" in r for r in busy)

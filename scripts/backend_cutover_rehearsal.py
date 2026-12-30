@@ -11,6 +11,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
+import os
+import shutil
+import socket
 import json
 import sys
 import tarfile
@@ -76,6 +80,38 @@ def assess_health(status_code: int, payload: dict | None,
     return reasons
 
 
+REQUIRED_MODULES = ("fastapi", "uvicorn", "tenacity",
+                    "rouge_score", "sacrebleu", "tantivy")
+
+
+def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
+                     env: dict | None = None,
+                     min_free_mb: int = 1024) -> list[str]:
+    """Fail-closed pre-cutover checks; empty list means pass.
+
+    Catches missing venv pieces (rouge/sacre/tantivy degraded the
+    resident) and a busy port BEFORE stopping anything.
+    """
+    reasons: list[str] = []
+    for name in modules:
+        if importlib.util.find_spec(name) is None:
+            reasons.append(f"missing module {name}")
+    env = os.environ if env is None else env
+    if str(env.get("JARVIS_LAZY_ROUTES", "")).lower() not in (
+            "1", "true", "yes"):
+        reasons.append("JARVIS_LAZY_ROUTES not enabled")
+    if port:
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError:
+                reasons.append(f"port {port} busy")
+    free_mb = shutil.disk_usage(Path.home()).free // (1024 * 1024)
+    if free_mb < min_free_mb:
+        reasons.append(f"disk free {free_mb}MB < {min_free_mb}MB")
+    return reasons
+
+
 def fetch_health(base_url: str, timeout: float = 10.0):
     url = base_url.rstrip("/") + "/v1/health"
     try:
@@ -99,12 +135,22 @@ def main(argv: list[str] | None = None) -> int:
     restore.add_argument("--archive", required=True, type=Path)
     restore.add_argument("--destination", required=True, type=Path)
     restore.add_argument("--expected-sha256")
+    preflight = sub.add_parser("preflight")
+    preflight.add_argument("--port", type=int, default=19052)
+    preflight.add_argument("--module", action="append", dest="modules")
     args = parser.parse_args(argv)
     if args.command == "health":
         code, payload = fetch_health(args.base_url)
         reasons = assess_health(code, payload, args.expected_commit)
         print(json.dumps({"status": code, "payload": payload,
                           "rollback_reasons": reasons},
+                         ensure_ascii=False))
+        return 1 if reasons else 0
+    if args.command == "preflight":
+        reasons = assess_preflight(
+            modules=tuple(args.modules) if args.modules
+            else REQUIRED_MODULES, port=args.port)
+        print(json.dumps({"preflight_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0
     if args.command == "backup":
