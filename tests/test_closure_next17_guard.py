@@ -19,13 +19,14 @@ def _client():
 
 def test_catalog_batch1_honest_frontend_zero():
     body = _client().get("/v1/text-tools/catalog").json()
-    assert body["total"] == 4
-    assert body["api_connected"] == 4
+    assert body["total"] >= 7  # next19 batch2 grew catalog
+    assert body["api_connected"] == body["total"]
     assert body["api_pending"] == 0
     assert body["frontend_connected"] == 0
     ids = {t["id"] for t in body["tools"]}
-    assert ids == {
-        "language-detect", "emoji-list", "kana-convert", "cron-describe"}
+    assert {
+        "language-detect", "emoji-list", "kana-convert",
+        "cron-describe"} <= ids
     for tool in body["tools"]:
         assert tool["api_connected"] is True
         assert tool["frontend_connected"] is False

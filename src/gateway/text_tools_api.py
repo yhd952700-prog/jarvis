@@ -6,9 +6,11 @@ backend surface the frontend entry will call, batch 1: language detection
 (py3langid, BSD-3-Clause), emoji listing/conversion (emoji, BSD-3-Clause),
 Japanese kana conversion (jaconv, MIT) and cron description
 (cron-descriptor, MIT) -- all reused through their existing single exits,
-zero new dependencies, no hand-rolled tables. Remaining patrol libraries
-still have no daily entry: owed, stated in docs/CLOSURE-NEXT17-20261229.md,
-not hidden by this batch.
+zero new dependencies, no hand-rolled tables. Batch 2 (closure next19) adds grapheme splitting (uniseg, MIT), code
+highlight tokenising (pygments, BSD-2-Clause) and CSS parsing
+(tinycss2, BSD-3-Clause) through their existing single exits. Remaining
+patrol libraries still have no daily entry: owed, stated in
+docs/CLOSURE-NEXT19-20261229.md, not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -34,6 +36,9 @@ _CATALOG = [
     ("emoji-list", "Emoji 清单与转换", "emoji", "BSD-3-Clause"),
     ("kana-convert", "日文假名转换", "jaconv", "MIT"),
     ("cron-describe", "定时表达式说人话", "cron-descriptor", "MIT"),
+    ("grapheme-split", "用户感知字符切分", "uniseg", "MIT"),
+    ("code-highlight", "代码高亮分词", "pygments", "BSD-2-Clause"),
+    ("css-parse", "CSS 样式表解析", "tinycss2", "BSD-3-Clause"),
 ]
 
 
@@ -111,11 +116,43 @@ def _run_cron_describe(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     return {"description": description}
 
 
+def _run_grapheme_split(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.grapheme_text import grapheme_count, grapheme_split
+
+    clusters = grapheme_split(text)
+    count = grapheme_count(text)
+    if clusters is None or count is None:
+        raise _bad("cannot split this text into graphemes")
+    return {"clusters": clusters, "count": count}
+
+
+def _run_code_highlight(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.code_highlight import tokenize_code
+
+    tokens = tokenize_code(text, options.get("language", "python"))
+    if tokens is None:
+        raise _bad("unknown language or cannot tokenise this code")
+    return {"tokens": [
+        {"type": kind, "text": chunk} for kind, chunk in tokens]}
+
+
+def _run_css_parse(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.css_parse import parse_stylesheet
+
+    rules = parse_stylesheet(text)
+    if rules is None:
+        raise _bad("cannot parse this stylesheet")
+    return {"rules": rules}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
     "kana-convert": _run_kana_convert,
     "cron-describe": _run_cron_describe,
+    "grapheme-split": _run_grapheme_split,
+    "code-highlight": _run_code_highlight,
+    "css-parse": _run_css_parse,
 }
 
 
