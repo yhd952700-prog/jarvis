@@ -619,6 +619,14 @@ dependencies = [
     # 手写正则计数已删; pylrc 仅老 sdist 拒绝; 同批配套再生)。
     "orgparse>=0.5",
     "mwparserfromhell>=0.7",
+    # jieba: 中文词典分词唯一权威 (2026-12-30 线6巡逻接管71 真装
+    # 真跑 0.42.1, MIT 元数据已读、NOTICE 在册; 此前零直接依赖、
+    # 检索 bigram 归 search_tokens/已知集扫描归 keyword_extract
+    # 无词典分词面, 单出口 src/common/zh_segment.py fail-closed,
+    # 直接用上游成熟代码不自研分词词典; 上游孤代理项照过/无界
+    # 扫描坑实测后在出口拦; 同批 uv.lock/requirements 再生不漏锁,
+    # 日常入口欠账标半成品)。
+    "jieba>=0.42",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

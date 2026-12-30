@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 350 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 351 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -120,6 +120,7 @@
 | jaraco-functools | 4.6.0 | MIT | low |
 | jeepney | 0.9.0 | MIT | low |
 | jellyfish | 1.3.0 | MIT | low |
+| jieba | 0.42.1 | MIT | low |
 | jinja2 | 3.1.6 | BSD License | low |
 | jiter | 0.19.0 | MIT | low |
 | jmespath | 1.1.0 | MIT License | low |
