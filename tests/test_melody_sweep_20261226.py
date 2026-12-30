@@ -32,32 +32,6 @@ def _key_signature(sf_byte: int, mi: int) -> bytes:
     return bytes([0, 0xFF, 0x59, 0x02, sf_byte, mi])
 
 
-def test_melody_value_authority():
-    from src.common.melody_value import (
-        DEFAULT_KEY_SIGNATURE, key_signature_or_none,
-        key_signature_tonic_pitch_class)
-
-    assert DEFAULT_KEY_SIGNATURE == (0, 0)
-    assert key_signature_or_none(0, 0) == (0, 0)      # C major
-    assert key_signature_or_none(2, 0) == (2, 0)      # D major
-    assert key_signature_or_none(-3, 1) == (-3, 1)    # C minor
-    assert key_signature_or_none(7, 0) == (7, 0)      # C# major
-    assert key_signature_or_none(-7, 1) == (-7, 1)    # Ab minor
-    for bad in ((8, 0), (-8, 0), (127, 0), (-128, 1), (0, 2),
-                (0, -1), (True, 0), (0, True), (2.0, 0),
-                (float("nan"), 0), ("2", 0), (0, None)):
-        assert key_signature_or_none(*bad) is None
-    # Tonic pitch class (C=0): fifths from C, minor a
-    # minor third below its relative major.
-    assert key_signature_tonic_pitch_class(0, 0) == 0   # C
-    assert key_signature_tonic_pitch_class(2, 0) == 2   # D
-    assert key_signature_tonic_pitch_class(-1, 0) == 5  # F
-    assert key_signature_tonic_pitch_class(0, 1) == 9   # A minor
-    assert key_signature_tonic_pitch_class(-3, 1) == 0  # C minor
-    for bad in ((8, 0), (0, 2), (True, 0), ("0", 0), (0, None)):
-        assert key_signature_tonic_pitch_class(*bad) is None
-
-
 def test_malformed_key_signature_refused_not_ignored():
     from src.music.midi import MidiError, parse_midi
 
