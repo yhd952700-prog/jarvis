@@ -85,22 +85,6 @@ def test_numeric_facts_single_authority():
 
 
 # ---------------------------------------------------------- pipelines
-def test_pipeline_builder_stage_adders_single_authority():
-    src = _src("src/pipelines/builder.py")
-    assert src.count("def _add_stage") == 2  # 分支 + 主线各一判定
-    assert src.count("return self._add_stage(") == 9  # 分支4+主线5
-
-
-def test_pipeline_hooks_fluent_single_authority():
-    from src.pipelines.base import PipelineHooks
-
-    hooks = PipelineHooks()
-    seen = []
-    assert hooks.on_start(lambda ctx: seen.append("s")) is hooks
-    assert hooks.on_error(lambda e, c: seen.append("e")) is hooks
-    hooks.fire("on_start", None)
-    assert seen == ["s"]
-    assert _src("src/pipelines/base.py").count("self.register(") == 1
 
 
 # ---------------------------------------------------------- ollama / legacy / time / sqlite

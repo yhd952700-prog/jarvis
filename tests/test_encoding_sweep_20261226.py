@@ -43,29 +43,3 @@ def test_http_body_charset_and_gbk_fallback():
     assert _decode_http_body(b"abc", "text/html; charset=x-bogus-9") == "abc"
 
 
-def test_pipeline_source_bom_csv_header_and_bad_encoding(tmp_path):
-    from src.pipelines.sources import FileSource
-    from src.pipelines.base import PipelineError
-
-    path = tmp_path / "data.csv"
-    path.write_bytes(b"\xef\xbb\xbfname,value\r\n\xe4\xb8\xad,1\r\n")
-    src = FileSource(str(path))
-    src.open()
-    try:
-        rows = src.read()
-    finally:
-        src.close()
-    assert rows == [{"name": "中", "value": "1"}]
-
-    with pytest.raises(PipelineError):
-        FileSource(str(path), encoding="rot13")
-    with pytest.raises(PipelineError):
-        FileSource(str(path), encoding="x-no-such-codec")
-
-
-def test_pipeline_sink_bad_encoding_rejected(tmp_path):
-    from src.pipelines.sinks import FileSink
-    from src.pipelines.base import PipelineError
-
-    with pytest.raises(PipelineError):
-        FileSink(str(tmp_path / "out.txt"), encoding="base64_codec")

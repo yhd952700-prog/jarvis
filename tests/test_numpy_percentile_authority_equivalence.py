@@ -122,11 +122,8 @@ def test_default_method_is_linear_and_empty_is_zero():
 def test_caller_surfaces_equivalence_and_old_helpers_deleted():
     from src.evaluation.metrics import MetricAggregator
     from src.observability import metrics as obs
-    from src.pipelines.aggregation import PercentileAggregator
-    from src.pipelines.base import PipelineContext
 
     assert not hasattr(obs, "_percentile")
-    assert not hasattr(PercentileAggregator, "_compute_percentile")
 
     agg = MetricAggregator()
     for v in [1.0, 2.0, 3.0, 4.0, 5.0]:
@@ -135,12 +132,6 @@ def test_caller_surfaces_equivalence_and_old_helpers_deleted():
     assert agg.percentile("missing", 50) == 0.0
     with pytest.raises(PercentileError):
         agg.percentile("lat", 110)
-
-    pipe = PercentileAggregator(field="v", percentiles=[50, 90, 99])
-    result = pipe([{"v": i} for i in range(1, 101)], PipelineContext())
-    assert result[0]["p50"] == 50
-    assert result[0]["p90"] == 90
-    assert result[0]["p99"] == 99
 
     obs.reset_http_latency()
     for ms in (10, 20, 30, 40, 50, 60):

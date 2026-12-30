@@ -295,21 +295,6 @@ def test_data_dir_alias_identity():
 
 
 # ------------------------------------------------------------ pipeline stats
-def test_pipeline_stats_single_authority():
-    from src.pipelines.base import PipelineStage
-    from src.pipelines.sinks import BaseSink, MemorySink
-    from src.pipelines.sources import BaseSource, MemorySource
-    from src.pipelines.transforms import BaseTransform, FilterTransform
-
-    for cls in (BaseSink, BaseSource, BaseTransform):
-        assert "stats" not in cls.__dict__, cls
-    assert PipelineStage.stats.fget is not None
-    sink = MemorySink()
-    assert sink.stats is sink._stats
-    source = MemorySource(data=[{"a": 1}])
-    assert source.stats is source._stats
-    transform = FilterTransform(lambda r: True)
-    assert transform.stats is transform._stats
 
 
 # ------------------------------------------------------------------ as_dict
@@ -329,7 +314,6 @@ def test_as_dict_mixin_single_authority():
 
 
 # ------------------------------------------------------------ breach window
-
 
 
 # --------------------------------------------------------------- model dict

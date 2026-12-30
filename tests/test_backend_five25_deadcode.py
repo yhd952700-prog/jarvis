@@ -194,25 +194,6 @@ def test_router_record_single_authority():
 
 
 # ---------------------------------------------------------- builder hooks
-def test_builder_hooks_single_authority():
-    from src.pipelines.builder import PipelineBuilder
-
-    assert "_register_hook" in _src("src/pipelines/builder.py")
-    builder = PipelineBuilder.__new__(PipelineBuilder)
-    registered = []
-    builder._hooks = SimpleNamespace(
-        on_start=lambda cb: registered.append(("on_start", cb)),
-        on_stage_start=lambda cb: registered.append(("on_stage_start", cb)),
-        on_stage_end=lambda cb: registered.append(("on_stage_end", cb)),
-        on_end=lambda cb: registered.append(("on_end", cb)),
-        on_error=lambda cb: registered.append(("on_error", cb)),
-    )
-    cb = lambda *a: None  # noqa: E731
-    for name in ("on_start", "on_stage_start", "on_stage_end", "on_end", "on_error"):
-        assert getattr(builder, name)(cb) is builder
-    assert [name for name, _ in registered] == [
-        "on_start", "on_stage_start", "on_stage_end", "on_end", "on_error",
-    ]
 
 
 # ---------------------------------------------------------- pii detect
@@ -277,8 +258,6 @@ def test_signal_consume_and_framework_toggle_single_authority():
     cc.mark_action_failed("bad")
     assert cc._consume_failure() == "bad"
     assert cc._consume_failure() is None
-
-
 
 
 # ---------------------------------------------------------- principals store write side

@@ -189,27 +189,6 @@ def test_xlsx_extract_end_to_end(tmp_path):
     assert "42" in result.text
 
 
-def test_pipelines_xml_records_and_error_contract(tmp_path):
-    from src.pipelines import FileSource, PipelineContext, PipelineError
-
-    good = tmp_path / "data.xml"
-    good.write_text(
-        "<root><item id='1'><name>甲</name></item>"
-        "<item id='2'><name>乙</name><name>丙</name></item></root>",
-        encoding="utf-8",
-    )
-    records = FileSource(str(good)).process(None, PipelineContext())
-    assert records[0]["id"] == "1"
-    assert records[0]["name"]["_text"] == "甲"
-    assert [n["_text"] for n in records[1]["name"]] == ["乙", "丙"]
-
-    bad = tmp_path / "bad.xml"
-    bad.write_text("<!DOCTYPE r [<!ENTITY x 'y'>]><r><i>&x;</i></r>",
-                   encoding="utf-8")
-    with pytest.raises(PipelineError):
-        FileSource(str(bad)).process(None, PipelineContext())
-
-
 def test_web_research_arxiv_and_safe_error(monkeypatch):
     from src.ai import web_research as wr
 

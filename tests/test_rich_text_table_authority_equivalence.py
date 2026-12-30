@@ -15,7 +15,6 @@
 
 from __future__ import annotations
 
-import io
 
 import pytest
 
@@ -162,21 +161,8 @@ def test_callers_use_single_exit_and_old_handwritten_gone() -> None:
 
     root = pathlib.Path(__file__).resolve().parents[1]
     cli = (root / "src/artifacts/cli.py").read_text(encoding="utf-8")
-    sinks = (root / "src/pipelines/sinks.py").read_text(encoding="utf-8")
     assert "east_asian_width" not in cli
     assert "_display_width" not in cli and "_pad(" not in cli
     assert "render_text_table" in cli
-    assert "ljust" not in sinks
-    assert "render_record_table" in sinks
 
 
-def test_console_sink_table_end_to_end() -> None:
-    from src.pipelines.sinks import ConsoleSink
-
-    sink = ConsoleSink(output_format="table")
-    sink._stream = io.StringIO()
-    sink._is_open = True
-    sink._print_table([{"名称": "报告", "n": 1}, {"名称": "a", "n": 22, "extra": "丢"}])
-    out = sink._stream.getvalue()
-    assert "extra" in out and "丢" in out
-    assert "\x1b" not in out

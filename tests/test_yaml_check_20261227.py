@@ -64,23 +64,6 @@ def test_config_manager_reads_yaml_and_rejects_dup(tmp_path, monkeypatch):
     assert "bad" not in mgr._file_configs
 
 
-def test_pipeline_config_shapes(tmp_path):
-    from src.pipelines.builder import PipelineBuilder
-    for bad in ["x", None, [], {"stages": "abc"}, {"name": 123, "stages": []},
-                {"stages": [{"type": 123}]}, {"stages": ["x"]}]:
-        with pytest.raises((ValueError, TypeError)):
-            PipelineBuilder.from_config(bad)
-    p = tmp_path / "pipe.yaml"
-    p.write_text("name: t\nstages: []\n", encoding="utf-8")
-    assert PipelineBuilder.from_yaml_file(str(p)) is not None
-    p.write_text("- not\n- mapping\n", encoding="utf-8")
-    with pytest.raises((ValueError, TypeError)):
-        PipelineBuilder.from_yaml_file(str(p))
-    p.write_text("name: a\nname: b\nstages: []\n", encoding="utf-8")
-    with pytest.raises((ValueError, TypeError)):
-        PipelineBuilder.from_yaml_file(str(p))
-
-
 def test_dataguard_no_content_echo_and_bounded(tmp_path):
     from src.upgrade.dataguard import verify_data_paths
     f = tmp_path / "x.yaml"

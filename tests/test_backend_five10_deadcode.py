@@ -29,7 +29,11 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 )
 def test_dead_modules_stay_deleted(module, rel):
     assert not (REPO / rel).exists()
-    assert importlib.util.find_spec(module) is None
+    try:
+        spec = importlib.util.find_spec(module)
+    except ModuleNotFoundError:
+        spec = None  # parent package itself deleted: module cannot exist
+    assert spec is None
 
 
 # ---------------------------------------------------------------------------

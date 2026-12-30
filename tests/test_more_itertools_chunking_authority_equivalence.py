@@ -72,8 +72,6 @@ def test_single_exit_delegates_to_more_itertools_no_hand_fallback():
     [
         "src/kernels/audit/__init__.py",
         "src/knowledge/local_embedding.py",
-        "src/pipelines/sinks.py",
-        "src/pipelines/aggregation.py",
     ],
 )
 def test_old_hand_chunking_deleted_from_sites(rel):
@@ -85,50 +83,3 @@ def test_old_hand_chunking_deleted_from_sites(rel):
         assert "range(0, len" not in source
 
 
-def test_database_sink_negative_batch_size_no_silent_drop():
-    from src.pipelines.sinks import DatabaseSink
-
-    # Negative batch size is refused at construction with the
-    # pipeline error type (earlier/stricter than write-time
-    # ChunkingError); it can never silently drop records.
-    from src.pipelines.base import PipelineError
-    with pytest.raises(PipelineError):
-        DatabaseSink("t", connection_string=":memory:", batch_size=-5)
-
-
-def test_database_sink_batches_still_write_all():
-    from src.pipelines.sinks import DatabaseSink
-
-    import sqlite3
-
-    conn = sqlite3.connect(":memory:")
-    conn.execute("CREATE TABLE t (a INTEGER)")
-    sink = DatabaseSink("t", connection_factory=lambda: conn, batch_size=2)
-    sink.open()
-    try:
-        written = sink.write_batch([{"a": i} for i in range(5)])
-    finally:
-        sink.close()
-    assert written == 5
-
-
-def test_tumbling_window_equivalence_and_negative_fails_closed():
-    from src.pipelines.aggregation import WindowedAggregator
-    from src.pipelines.base import PipelineContext
-
-    records = [{"v": float(i)} for i in range(10)]
-    agg = WindowedAggregator("v", window_type="tumbling", window_size=3, agg_func="sum")
-    out = agg.aggregate(records, PipelineContext())
-    assert [(r["window_start"], r["window_end"], r["sum"], r["count"]) for r in out] == [
-        (0, 2, 3.0, 3),
-        (3, 5, 12.0, 3),
-        (6, 8, 21.0, 3),
-        (9, 9, 9.0, 1),
-    ]
-
-    # Invalid window config fails fast at construction
-    # (aggregation-check), never fabricates windows.
-    from src.pipelines.base import PipelineError
-
-    with pytest.raises(PipelineError):
-        WindowedAggregator("v", window_type="tumbling", window_size=-3, agg_func="sum")

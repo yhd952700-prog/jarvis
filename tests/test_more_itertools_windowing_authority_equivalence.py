@@ -99,42 +99,11 @@ def test_evidence_shingles_contract():
     assert evidence_shingles("not-a-list") == []
 
 
-def test_sliding_aggregation_contract_and_invalid():
-    from src.pipelines.aggregation import WindowedAggregator
-
-    records = [{"v": float(i)} for i in range(5)]
-    agg = WindowedAggregator(
-        "v", window_type="sliding", window_size=3, slide=2, agg_func="avg"
-    )
-    assert agg.aggregate(records, None) == [
-        {"window_start": 0, "window_end": 2, "avg": 1.0, "count": 3},
-        {"window_start": 2, "window_end": 4, "avg": 3.0, "count": 3},
-    ]
-    # Legacy defects: window_size=0/-2 fabricated empty/oversized
-    # windows, slide=0 silently became 1, slide=-1 silently empty.
-    for kwargs in (
-        {"window_size": 0},
-        {"window_size": -2},
-        {"window_size": True},
-        {"window_size": 3, "slide": 0},
-        {"window_size": 3, "slide": -1},
-        {"window_size": 3, "slide": True},
-    ):
-        # Invalid window config fails fast at construction
-        # (aggregation-check), never fabricates windows.
-        from src.pipelines.base import PipelineError
-
-        with pytest.raises(PipelineError):
-            WindowedAggregator("v", window_type="sliding", agg_func="avg", **kwargs)
-
-
 def test_call_sites_delegate_to_single_exit():
     from src.evaluation import metrics
     from src.gateway import skill_draft_auto
-    from src.pipelines import aggregation
 
-    for module in (skill_draft_auto, aggregation):
-        assert "sliding_windows" in inspect.getsource(module)
+    assert "sliding_windows" in inspect.getsource(skill_draft_auto)
     # metrics 的 n-gram 判定归 sacrebleu，不再手写滑窗。
     assert "sacrebleu" in inspect.getsource(metrics)
     assert not hasattr(metrics, "_ngrams")

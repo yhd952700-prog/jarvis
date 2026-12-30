@@ -52,9 +52,6 @@ def test_graphlib_is_sole_topo_authority() -> None:
     goal = _src("src/ai/goal_task_graph.py")
     assert "src.common.topo_sort" in goal
     assert "def dfs" not in goal and "in_degree" not in goal
-    pipe = _src("src/pipelines/base.py")
-    assert "src.common.topo_sort" in pipe
-    assert "in_degree" not in pipe
 
 
 def test_topo_order_respects_dependencies_random_dags() -> None:
@@ -111,7 +108,7 @@ def test_topo_shape_fail_closed() -> None:
     assert topological_order([], {}) == []
 
 
-def test_goal_and_pipeline_faces_delegate() -> None:
+def test_goal_face_delegates() -> None:
     from src.ai.goal_task_graph import GoalTaskGraph, TaskNode
 
     graph = GoalTaskGraph.__new__(GoalTaskGraph)
@@ -126,23 +123,6 @@ def test_goal_and_pipeline_faces_delegate() -> None:
     assert [t.id for t in graph.get_execution_order(tasks)] == [
         t.id for t in tasks
     ]
-
-    from src.pipelines.base import Pipeline, PipelineStage
-
-    class NoOp(PipelineStage):
-        def process(self, data, context):
-            return data
-
-    pipe = Pipeline(name="topo")
-    pipe.add_stage(NoOp(name="a"))
-    pipe.add_stage(NoOp(name="b"), after=["a"])
-    pipe.add_stage(NoOp(name="c"), after=["a"])
-    pipe.add_stage(NoOp(name="d"), after=["b", "c"])
-    order = pipe.topological_order()
-    assert order.index("a") < order.index("b") < order.index("d")
-    assert order.index("c") < order.index("d")
-    with pytest.raises(ValueError, match="Cycle"):
-        pipe.connect("d", "a")
 
 
 # ---------------------------------------------------------------- ② Link

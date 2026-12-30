@@ -78,17 +78,6 @@ def test_network_adapters_single_authority():
         assert adapter.receive() is None
 
 
-def test_field_aggregators_single_authority():
-    from src.pipelines.aggregation import AverageAggregator, SumAggregator
-
-    s = SumAggregator("amt", group_by="g")
-    a = AverageAggregator("amt")
-    assert (s.name, s.output_field, s.group_by) == ("SumAggregator", "amt_sum", "g")
-    assert (a.name, a.output_field, a.group_by) == ("AverageAggregator", "amt_avg", None)
-    assert SumAggregator.__init__ is AverageAggregator.__init__
-    assert SumAggregator("amt", output_field="o", name="n").output_field == "o"
-
-
 def test_provider_close_cached_client_single_authority():
     from src.ai.providers import AnthropicProvider, GoogleProvider, OpenAIProvider
 
@@ -613,18 +602,6 @@ def test_model_registry_filter_by_single_authority():
     # One cleaned-models authority feeds all four filters.
     assert _src("src/model_gateway/model_registry_extended.py").count(
         "self._cleaned_models()") >= 4
-
-
-def test_validation_add_issue_single_authority():
-    from src.pipelines.validation import ValidationReport
-
-    report = ValidationReport()
-    report.add_error("f", "bad", record_index=3, value=9, validator="v")
-    report.add_warning("g", "meh")
-    assert len(report.errors) == 1 and report.errors[0].severity == "error"
-    assert report.errors[0].record_index == 3 and report.errors[0].value == 9
-    assert len(report.warnings) == 1 and report.warnings[0].severity == "warning"
-    assert _src("src/pipelines/validation.py").count("ValidationIssue(") == 1
 
 
 def test_ai_management_idempotent_post_single_authority():

@@ -17,15 +17,12 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import httpx
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 MIGRATED = [
-    "src/pipelines/sources.py",
-    "src/pipelines/sinks.py",
     "src/observability/alerts/sinks.py",
     "src/distribution/coordination.py",
 ]
@@ -96,55 +93,6 @@ def test_http_request_error_status_and_transport_failure_propagate():
         http_request(
             "GET", "http://example.test/", transport=httpx.MockTransport(boom)
         )
-
-
-def test_api_source_and_sink_use_single_exit(monkeypatch):
-    import src.pipelines.sinks as sinks_mod
-    import src.pipelines.sources as sources_mod
-    from src.pipelines import APISink, APISource
-
-    calls = []
-
-    def fake_request(method, url, **kwargs):
-        calls.append((method, url, kwargs))
-        resp = MagicMock()
-        resp.json.return_value = [{"id": 1}]
-        resp.content = b"[{}]"
-        resp.status_code = 200
-        resp.raise_for_status.return_value = None
-        return resp
-
-    monkeypatch.setattr(sources_mod, "http_request", fake_request)
-    src = APISource(url="http://example.test/api", headers={"A": "b"})
-    src.open()
-    assert src.read() == [{"id": 1}]
-    assert calls[0][0] == "GET"
-    assert calls[0][2]["headers"] == {"A": "b"}
-    assert calls[0][2]["timeout"] == 30
-
-    monkeypatch.setattr(sinks_mod, "http_request", fake_request)
-    sink = APISink(url="http://example.test/collect", batch_mode=True)
-    sink.open()
-    assert sink.write_batch([{"a": 1}, {"a": 2}]) == 2
-    assert calls[-1][2]["json"] == [{"a": 1}, {"a": 2}]
-
-
-def test_api_sink_non_batch_ok_means_status_below_400(monkeypatch):
-    import src.pipelines.sinks as sinks_mod
-    from src.pipelines import APISink
-
-    statuses = iter([302, 404, 201])
-
-    def fake_request(method, url, **kwargs):
-        resp = MagicMock()
-        resp.status_code = next(statuses)
-        return resp
-
-    monkeypatch.setattr(sinks_mod, "http_request", fake_request)
-    sink = APISink(url="http://example.test/collect", batch_mode=False)
-    sink.open()
-    assert sink.write_batch([{"a": 1}, {"a": 2}, {"a": 3}]) == 2
-    assert sink._stats.records_failed == 1
 
 
 def test_alert_sink_is_apprise_single_authority_no_requests():
