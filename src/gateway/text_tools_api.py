@@ -352,6 +352,10 @@ _CATALOG = [
      "options keys 填键路径、value 填新值，注释和顺序保留，"
      "改错如实报错不猜）",
      "tomlkit", "MIT"),
+    ("mongo-uri-check", "MongoDB 连接串检查（粘贴 mongodb:// "
+     "连接串，查主机/数据库/选项名对不对，只解析不连接，"
+     "绝不回显账号密码）",
+     "pymongo", "Apache-2.0"),
 ]
 
 
@@ -663,6 +667,8 @@ _EXAMPLES: Dict[str, Any] = {
     "fake-data": ("填种子数字，如 42；options count 条数、"
                   "locale 地区，如 zh_CN",
                   "42", {"count": 3, "locale": "zh_CN"}),
+    "mongo-uri-check": ("粘贴 MongoDB 连接串",
+                        "mongodb://db.example.com:27017/shop", {}),
     "psutil-check": ("填 status 查主机指标采样状态", "status", {}),
     "latex-mathml": ("粘贴 LaTeX 公式，如 x^2 + \\frac{1}{2}",
                      r"x^2 + \frac{1}{2}", {}),
@@ -3468,6 +3474,19 @@ def _run_toml_edit(text: str,
     return {"toml": result}
 
 
+def _run_mongo_uri_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.mongo_uri import mongo_uri_check
+
+    if options:
+        raise _bad("mongo-uri-check takes no options")
+    import pymongo  # noqa: F401  (absent -> honest 503 upstream)
+    out = mongo_uri_check(text)
+    if out is None:
+        raise _bad("not a valid mongodb:// or mongodb+srv:// URI")
+    return out
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3593,6 +3612,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "trash-check": _run_trash_check,
     "fulltext-check": _run_fulltext_check,
     "fake-data": _run_fake_data,
+    "mongo-uri-check": _run_mongo_uri_check,
     "psutil-check": _run_psutil_check,
     "latex-mathml": _run_latex_mathml,
     "qr-generate": _run_qr_generate,

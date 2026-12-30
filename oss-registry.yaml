@@ -771,6 +771,20 @@ components:
       需 Hughes 自有 host+密钥未接（欠账明说）；同批 uv.lock/
       requirements/NOTICE/许可证清单/SBOM 再生对齐。旧遗留包
       src/adapters/observability/ 已于 2026-12-17 整包删除不复活。
+  - name: pymongo
+    import_name: pymongo
+    license: Apache-2.0
+    category: database
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      pymongo 4.20.3 Apache-2.0 wheel LICENSE 原文实读；全球巡逻
+      补给，MongoDB 器官此前缺失，dnspython 已在锁。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
+      src/common/mongo_uri.py 解析连接串绝不回显凭据，入口
+      text-tools mongo-uri-check；同批 uv.lock/requirements/
+      NOTICE/许可证清单/SBOM 再生对齐。
   - name: Faker
     import_name: faker
     license: MIT

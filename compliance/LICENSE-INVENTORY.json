@@ -1,5 +1,5 @@
 {
-  "count": 441,
+  "count": 442,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1953,6 +1953,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.12"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "pymongo",
+      "registered": true,
+      "risk": "low",
+      "version": "4.20.3"
     },
     {
       "license": "MIT",

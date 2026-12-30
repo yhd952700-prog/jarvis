@@ -992,6 +992,9 @@ livekit-api (Apache-2.0, 2.1.0) + livekit-protocol (Apache-2.0,
 SDK declared in the voice extra, status probe in
 `src/common/livekit_status.py`, used unmodified as libraries;
 LiveKit agents framework not bundled; declared in pyproject.toml.
+pymongo (Apache-2.0, 4.20.3): MongoDB connection-string parsing
+for `src/common/mongo_uri.py`, used unmodified as a library;
+declared in pyproject.toml.
 Faker (MIT, Copyright (c) 2012 Daniele Faraglia, 40.83.0): seeded
 fake test-data generation for `src/common/fake_data.py`, used
 unmodified as a library; declared in pyproject.toml.

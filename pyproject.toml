@@ -873,6 +873,13 @@ dependencies = [
     # src/common/fake_data.py, entry text-tools fake-data; same-batch
     # lock/requirements/NOTICE/registry/SBOM.
     "Faker>=40.83.0",
+    # pymongo: MongoDB client sole authority (2026-12-30 Hughes
+    # global hot patrol2; 4,362 stars Apache-2.0 wheel LICENSE
+    # read; no Mongo organ in repo, dnspython already locked);
+    # single exit src/common/mongo_uri.py, entry text-tools
+    # mongo-uri-check; same-batch lock/requirements/NOTICE/
+    # registry/SBOM.
+    "pymongo>=4.20.3",
     # latex2mathml: LaTeX math to MathML sole authority
     # (2026-12-30 patrol-entry-wiring11; MIT, locked 3.81.1,
     # formerly only a docling-core transitive dependency with

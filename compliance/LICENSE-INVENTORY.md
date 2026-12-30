@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 441 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 442 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -286,6 +286,7 @@
 | pygrok | 1.0.0 | MIT | low |
 | pyjwt | 2.15.1 | MIT | low |
 | pylatexenc | 2.12 | MIT | low |
+| pymongo | 4.20.3 | Apache-2.0 | low |
 | pyobjc-core | 13.0 | MIT | low |
 | pyobjc-framework-cocoa | 13.0 | MIT | low |
 | pyobjc-framework-quartz | 13.0 | MIT | low |
