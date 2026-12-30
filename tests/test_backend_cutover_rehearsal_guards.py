@@ -3809,3 +3809,41 @@ def test_preflight_refuses_memory_backend_dsn_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+def test_preflight_refuses_executor_fence_backend_env():
+    import socket
+    # Executor-fence backend/lease probed green armed
+    # (next102): JARVIS_DISTRIBUTED_LEASE_BACKEND +
+    # JARVIS_EXECUTOR_FENCE_LEASE_DIR/REDIS_URL/
+    # MAX_EXECUTORS (src/kernels/execution/fence.py) can
+    # move fencing to an attacker Redis/shared dir or
+    # lift the executor cap; factory default sqlite.
+    # Launcher/installer never pin these. Empty/
+    # whitespace pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_DISTRIBUTED_LEASE_BACKEND",
+                 "JARVIS_EXECUTOR_FENCE_LEASE_DIR",
+                 "JARVIS_EXECUTOR_FENCE_REDIS_URL",
+                 "JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " redis-attacker "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert all("attacker" not in r for r in reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []

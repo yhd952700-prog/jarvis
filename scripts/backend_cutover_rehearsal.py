@@ -2106,6 +2106,31 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 memory_name + " must not be set "
                 "for cutover (ambient memory backend/DSN "
                 "redirect rides the cutover unpinned)")
+    # Executor-fence backend/lease probed green armed
+    # (next102): JARVIS_DISTRIBUTED_LEASE_BACKEND selects
+    # the fence lease backend and JARVIS_EXECUTOR_FENCE_
+    # LEASE_DIR / JARVIS_EXECUTOR_FENCE_REDIS_URL point it
+    # at a file dir / Redis, JARVIS_EXECUTOR_FENCE_MAX_
+    # EXECUTORS raises the concurrent-executor cap
+    # (src/kernels/execution/fence.py
+    # attach_default_executor_fence); factory default is
+    # single-node sqlite on the audit connection, ambient
+    # values ride the cutover and can move fencing to an
+    # attacker Redis/shared dir or lift the cap.
+    # Launcher/installer never pin these. Empty/
+    # whitespace/unset pass. No echo (Redis URL may carry
+    # credentials).
+    for fence_name in (
+            "JARVIS_DISTRIBUTED_LEASE_BACKEND",
+            "JARVIS_EXECUTOR_FENCE_LEASE_DIR",
+            "JARVIS_EXECUTOR_FENCE_REDIS_URL",
+            "JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS"):
+        if str(env.get(fence_name) or "").strip():
+            reasons.append(
+                fence_name + " must not be set "
+                "for cutover (ambient executor-fence "
+                "backend/lease redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
