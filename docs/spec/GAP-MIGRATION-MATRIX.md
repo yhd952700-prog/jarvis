@@ -79,9 +79,9 @@ MASTER-SPEC-v3.0.md             →  To-Be      目标规格（221 节，零代�
 | 现有目录 | 目标 package | 处置 | 说明 |
 |---|---|---|---|
 | `src/kernels/` | `packages/kernel/` | **搬迁** | 14 个模块，系统的核心资产 |
-| `src/identity/` | `packages/identity/` | **搬迁** | 人类账号体系（RBAC/ABAC/主子账号） |
+| `src/identity/` truly deleted (tombstone) | — | **DELETED** | 已真删，活权威 `src/kernels/identity/` + `src/permission_center/`，无搬迁对象 |
 | `src/security/` | `packages/security/` | **合并** | 与 `kernels/security/` 存在职责重叠，需先界定边界 |
-| `src/audit/` | `packages/security/` 或新增 `audit/` | **合并** | 与 `kernels/audit/` 重叠，同上 |
+| `src/audit/` truly deleted (tombstone) | — | **DELETED** | 已真删，审计唯一权威 `src/kernels/audit/`，无合并对象 |
 | `src/ai/` | `packages/agent/` + `packages/reasoning/` | **拆分** | employee.py / goal_task_graph.py / langgraph_workflow.py |
 | `src/providers/` | `packages/model-gateway/`（建议新增） | **搬迁** | MS:§89-91 要求 Model Gateway/Registry/Router |
 | `src/knowledge/` | `packages/memory/` | **合并** | 与 `kernels/memory/` 重叠，**禁止维护两套** |
@@ -90,19 +90,19 @@ MASTER-SPEC-v3.0.md             →  To-Be      目标规格（221 节，零代�
 | `src/observability/` | `packages/observability/` | **搬迁** | MS:§92 要求 OTel 贯穿 12 层 |
 | `src/plugins/` | `packages/sandbox/` + `packages/tools/` | **拆分** | plugin kernel 与 sandbox 分离 |
 | `src/api/` `src/gateway/` | `apps/api/` | **搬迁** | 应用入口，非 package |
-| `src/integrations/` `src/storage/` | `packages/common/` + `packages/data/` | **搬迁** | ORM 与存储 |
-| `src/deployment/` `src/distribution/` | `apps/` 或 infrastructure | **待定** | |
+| `src/integrations/`（`src/storage/` truly deleted (tombstone)） | `packages/common/` + `packages/data/` | **搬迁**（仅 integrations） | storage 已真删无活等价不冒充；integrations 仍现行 |
+| `src/distribution/`（`src/deployment/` truly deleted (tombstone)） | `apps/` 或 infrastructure | **待定**（仅 distribution） | deployment 已真删 |
 | `src/infra/` | `infrastructure/` | **搬迁** | |
-| `src/core/` | `packages/common/` | **合并** | |
+| `src/core/` truly deleted (tombstone) | — | **DELETED** | 已真删，无合并对象 |
 | `src/cost/` | `packages/economy/` | **搬迁** | 对应 MS:§75-76 Budget/Economy |
-| `src/feedback/` | `packages/experience/` | **搬迁** | 对应 §79 Experience Engine |
-| `src/mlops/` `src/datasets/` | `packages/analysis/` | **合并** | 对应 ADA 计算智能 |
+| `src/feedback/` truly deleted (tombstone) | — | **DELETED** | 已真删，无活等价未接线，不冒充 Experience Engine |
+| `src/mlops/` truly deleted (tombstone) `src/datasets/` truly deleted (tombstone) | — | **DELETED** | 均已真删，无合并对象 |
 | `src/model_gateway/` | `packages/model-gateway/` | **合并** | 与 `providers/` 合并 |
-| `src/performance/` | `packages/verification/` | **搬迁** | |
-| `src/pipelines/` | `packages/analysis/` | **合并** | |
+| `src/performance/` truly deleted (tombstone) | — | **DELETED** | 已真删，缓存活权威 `src/common/disk_cache.py`/`ttl_cache.py`，多层缓存无活等价 |
+| `src/pipelines/` truly deleted (tombstone) | — | **DELETED** | 已真删整包，无合并对象 |
 | `src/adapters/` | `packages/network/` + `packages/world/` | **拆分** | 按协议适配 vs 世界接口 |
-| `src/sre/` | `infrastructure/` | **搬迁** | 对应 `MS:§198` Hardening |
-| `src/ui/` | `apps/web/` 或 `apps/lcore/` | **搬迁** | |
+| `src/sre/` truly deleted (tombstone) | — | **DELETED** | 已真删，无搬迁对象 |
+| `src/ui/` truly deleted (tombstone) | — | **DELETED** | 已真删，工作台唯一权威 ui2，无搬迁对象 |
 | `src/models/` | 各 domain 的 `models.py` | **拆分** | 按 MS:§10 Domain Contract |
 
 ### 待新建（当前完全不存在）
@@ -175,7 +175,7 @@ MASTER-SPEC-v3.0.md             →  To-Be      目标规格（221 节，零代�
 1. **禁止一上来拆微服务**。MS:§9 明确：采用 Modular Monolith + API + Worker + Runtime + Scheduler + Event Bus，后续按真实负载再拆。
 2. **先补测试再搬迁**。带着 0 测试做大规模重构 = 必然引入回归。
 3. **一个 package 一次 PR**，每步都要能跑通。
-4. **保留已正确实现的**。遇到已正确实现的模块（如 `src/identity/` 的权限系统，有 111 个测试用例），**不要重写**，只搬迁。
+4. **保留已正确实现的**。已真删模块（如 `src/identity/` truly deleted (tombstone)）不得当现行保留/搬迁；活权威见表 2 墓碑行。
 5. **禁止维护第二套**。凡是 `src/X/` 与 `src/kernels/X/` 职责重叠的（security / audit / memory），先界定边界再动手，不要并行存在两套。
 
 ---
