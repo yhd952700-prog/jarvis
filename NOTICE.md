@@ -606,3 +606,7 @@ used unmodified as a library; declared in pyproject.toml.
 tldextract (BSD-3-Clause, Copyright (c) 2013-2026 John Kurkowski):
 Public-suffix domain splitting for `src/common/domain_suffix.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+cbor2 (MIT, Copyright (c) 2016 Alex Grönholm):
+CBOR binary serialization for `src/common/cbor_codec.py`,
+used unmodified as a library; declared in pyproject.toml.
