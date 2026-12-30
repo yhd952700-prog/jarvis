@@ -685,3 +685,7 @@ python-snappy (BSD-3-Clause, Copyright (c) 2011-2017, Andres
 Moreira): Snappy raw-block compression for
 `src/common/snappy_compress.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+utm (MIT, Copyright (c) 2012-2017 Tobias Bieniek): UTM/WGS84
+coordinate conversion for `src/common/utm_convert.py`, used
+unmodified as a library; declared in pyproject.toml.
