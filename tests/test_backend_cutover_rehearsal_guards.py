@@ -3457,3 +3457,48 @@ def test_preflight_refuses_auth_session_lifetime_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == [], (name, ok)
+
+
+def test_preflight_refuses_idle_lock_and_proof_lifetime_env():
+    import socket
+    # Idle-lock / proof lifetimes probed green armed
+    # (next91): idle lock ships 900s but ambient
+    # JARVIS_IDLE_LOCK_TIMEOUT_SECONDS=0 disables it
+    # (28800 stretches to 8h, src/gateway/idle_lock.py);
+    # JARVIS_IDLE_LOCK_FILE redirects the explicit-lock
+    # store (empty file = explicit locks vanish after
+    # restart); JARVIS_LOCAL_PROOF_TTL_SECONDS=3600
+    # stretches recovery/reset proof tokens 900s->3600s
+    # (src/gateway/local_proof.py); activation TTL
+    # 2592000 stretches activation/recovery codes
+    # 24h->30d (src/kernels/identity/_accounts.py).
+    # Launcher/installer never pin these.
+    # Empty/whitespace pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    names = ("JARVIS_IDLE_LOCK_TIMEOUT_SECONDS",
+             "JARVIS_IDLE_LOCK_FILE",
+             "JARVIS_LOCAL_PROOF_TTL_SECONDS",
+             "JARVIS_ACCOUNT_ACTIVATION_TTL_SECONDS")
+    for name in names:
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " 2592000 "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert "2592000" not in " ".join(reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == [], (name, ok)

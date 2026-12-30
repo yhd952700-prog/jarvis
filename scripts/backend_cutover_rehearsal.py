@@ -1914,6 +1914,34 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient auth/session "
                 "lifetime rides the cutover "
                 "unpinned)")
+    # Idle-lock / proof lifetimes probed green armed
+    # (next91): idle lock ships 900s
+    # (src/gateway/idle_lock.py
+    # DEFAULT_IDLE_LOCK_TIMEOUT_SECONDS) but ambient
+    # JARVIS_IDLE_LOCK_TIMEOUT_SECONDS=0 disables it
+    # outright and 28800 stretches it to 8h;
+    # JARVIS_IDLE_LOCK_FILE redirects the explicit-lock
+    # store, so an empty file makes explicit locks
+    # vanish after the cutover restart;
+    # JARVIS_LOCAL_PROOF_TTL_SECONDS=3600 stretches
+    # recovery/reset proof tokens 900s->3600s
+    # (src/gateway/local_proof.py, cap 3600s);
+    # JARVIS_ACCOUNT_ACTIVATION_TTL_SECONDS=2592000
+    # stretches activation/recovery codes 24h->30d
+    # (src/kernels/identity/_accounts.py, cap 30d).
+    # Launcher/installer never pin these.
+    # Empty/whitespace/unset pass. No echo.
+    for lock_name in (
+            "JARVIS_IDLE_LOCK_TIMEOUT_SECONDS",
+            "JARVIS_IDLE_LOCK_FILE",
+            "JARVIS_LOCAL_PROOF_TTL_SECONDS",
+            "JARVIS_ACCOUNT_ACTIVATION_TTL_SECONDS"):
+        if str(env.get(lock_name) or "").strip():
+            reasons.append(
+                lock_name + " must not be set "
+                "for cutover (ambient idle-lock / "
+                "proof lifetime rides the cutover "
+                "unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
