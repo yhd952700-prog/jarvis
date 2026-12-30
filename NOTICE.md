@@ -698,6 +698,11 @@ Hardened XML parsing for `src/common/xml_parse.py` and HTML text
 extraction for `src/common/html_text.py`, used unmodified as a
 library; declared in pyproject.toml.
 
+croniter (MIT, Copyright (c) 2010-2025 the croniter authors):
+Cron validity/matching/next-fire computation for
+`src/tasks/routines.py` and `src/common/cron_next.py`, used
+unmodified as a library; declared in pyproject.toml.
+
 cron-descriptor (MIT, Copyright (c) 2016 Adam Schubert):
 Cron expression human-readable description for
 `src/common/cron_describe.py`, used unmodified as a library;
