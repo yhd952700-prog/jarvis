@@ -261,6 +261,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of web shortcuts to CSV + manifest")
     p_shortcuttocsv.add_argument("--src", required=True, help="source folder")
     p_shortcuttocsv.add_argument("--out", required=True, help="output csv file")
+    p_env = sub.add_parser("env", help="env jobs (real export)")
+    p_env_sub = p_env.add_subparsers(dest="env_command", required=True)
+    p_envtocsv = p_env_sub.add_parser(
+        "to-csv", help="export a folder of .env keys to CSV + manifest")
+    p_envtocsv.add_argument("--src", required=True, help="source folder")
+    p_envtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -844,6 +850,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "shortcuts", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "env" and getattr(args, "env_command", None) == "to-csv":
+        from src.documents.env_job import export_env_keys_csv
+        try:
+            manifest = export_env_keys_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "keys", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
