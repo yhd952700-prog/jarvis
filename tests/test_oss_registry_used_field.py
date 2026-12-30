@@ -100,6 +100,17 @@ _WHICH_RE = re.compile(
     r"""(?:shutil|_shutil)\s*\.\s*which\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
+#: ``importlib.util.spec_from_file_location("pkg", path)`` 按名加载
+#: 模块同样是真引用：src/gateway/lan_access.py 以它加载
+#: ``"jarvis_lan_relay"``、src/workers/process_supervisor.py 加载
+#: ``"jarvis_death_report"``，都不写 import 行；used: no 若只被
+#: 这样加载会假绿。只认字面量模块名（裸名或 importlib.util
+#: 前缀），变量参数与普通对象同名方法不认。
+_SPEC_FROM_FILE_RE = re.compile(
+    r"""(?<![\w.])(?:importlib\.util\s*\.\s*)?spec_from_file_location"""
+    r"""\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -144,6 +155,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0])
     for m in _WHICH_RE.finditer(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
+    for m in _SPEC_FROM_FILE_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
     return roots
 
 
@@ -457,3 +470,21 @@ def test_scanner_detects_shutil_which_probes():
         'd = cache.which("not_a_module")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool"}
+
+
+def test_scanner_detects_spec_from_file_location():
+    """元护栏：``spec_from_file_location("pkg", path)`` 同样是真引用。
+
+    src/gateway/lan_access.py 以 ``importlib.util.
+    spec_from_file_location("jarvis_lan_relay", path)`` 按名加载
+    模块，不写 import 行；扫描器只认 import 行时，某个 ``used: no``
+    组件若只被这样加载，零引用断言就会假绿。合成文本钉死扫描器
+    必须认字面量模块名，且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        'a = importlib.util.spec_from_file_location("probepkg.sub", p)\n'
+        "b = spec_from_file_location('barepkg', p)\n"
+        "c = importlib.util.spec_from_file_location(name, p)\n"
+        'd = loader.spec_from_file_location("not_a_module", p)\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "barepkg"}
