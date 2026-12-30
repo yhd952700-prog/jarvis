@@ -393,6 +393,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of gltf files to CSV + manifest")
     p_gltftocsv.add_argument("--src", required=True, help="source folder")
     p_gltftocsv.add_argument("--out", required=True, help="output csv file")
+    p_obj = sub.add_parser("obj", help="obj wavefront 3d files (real export)")
+    p_obj_sub = p_obj.add_subparsers(dest="obj_command", required=True)
+    p_objtocsv = p_obj_sub.add_parser(
+        "to-csv", help="export a folder of obj wavefront files to CSV + manifest")
+    p_objtocsv.add_argument("--src", required=True, help="source folder")
+    p_objtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1191,6 +1197,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.gltf_job import export_gltf_csv
         try:
             manifest = export_gltf_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "obj" and getattr(args, "obj_command", None) == "to-csv":
+        from src.documents.obj_job import export_obj_csv
+        try:
+            manifest = export_obj_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

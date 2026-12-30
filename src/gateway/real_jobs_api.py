@@ -89,6 +89,7 @@ _CATALOG = [
     ("tmx-to-csv", "tmx to-csv", "Tiled 地图清单导出 CSV", "folder", "file"),
     ("dae-to-csv", "dae to-csv", "COLLADA 3D 清单导出 CSV", "folder", "file"),
     ("gltf-to-csv", "gltf to-csv", "glTF 3D 清单导出 CSV", "folder", "file"),
+    ("obj-to-csv", "obj to-csv", "Wavefront OBJ 3D 清单导出 CSV", "folder", "file"),
 ]
 
 
