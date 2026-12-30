@@ -19345,4 +19345,8 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 body:not(.mobile) .side-head .space-sel{min-width:0;flex:1 1 0;width:0;padding-inline:4px}
 @media (prefers-reduced-motion:reduce){.side-head .space-sel{transition:none}}
 </style>
+<style>/*beauty6-b356 jc-phheadfit: mobile top row at 320px measured space selector 86x44 scrollWidth99>clientWidth84, label ellipsised to two chars and dropdown arrow gone (340px fits 106, 360 fits 126); root is ph-head gap8x3 + padding16x2 + connect-local80 + search44 + plus44 leaving only 86 for the selector, and normal probes never went below 390; under 360 tighten head gap/padding and selector inline padding so full label fits, shape/names/positions unchanged, no new manager*/
+@media(max-width:359px){.ph-head{gap:4px;padding-left:12px;padding-right:12px}.ph-head .space-sel{padding-inline:6px}.ph-head .jc-connect-local{padding-inline:2px}}
+@media (prefers-reduced-motion:reduce){.ph-head .space-sel{transition:none}}
+</style>
 </body></html>
