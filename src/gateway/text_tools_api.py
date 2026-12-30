@@ -176,6 +176,8 @@ _CATALOG = [
      "python-ulid", "MIT"),
     ("fast-fingerprint", "内容快速指纹（去重/缓存键/变更检测，非安全哈希）",
      "xxhash", "BSD-2-Clause"),
+    ("payment-check", "收款账号校验（IBAN/银行卡号，只回是否有效不回号码）",
+     "validators", "MIT"),
 ]
 
 
@@ -330,6 +332,10 @@ _EXAMPLES: Dict[str, Any] = {
                          "（去重/缓存键用，不是安全哈希）；"
                          "options seed 可填整数种子（默认 0）",
                          "hello Jarvis", {}),
+    "payment-check": ("粘贴 IBAN 或银行卡号校验是否有效"
+                      "（只回有效/无效，不回号码本身）；"
+                      "options mode 可填 iban 或 card（默认自动识别）",
+                      "DE89 3704 0044 0532 0130 00", {}),
 }
 
 
@@ -1943,6 +1949,27 @@ def _run_fast_fingerprint(text: str,
             "bytes": len(text.encode("utf-8"))}
 
 
+def _run_payment_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.payment_id import is_valid_card_number, is_valid_iban
+
+    if set(options) - {"mode"}:
+        raise _bad("payment-check options only accept mode")
+    mode = options.get("mode", "auto")
+    if mode not in ("auto", "iban", "card"):
+        raise _bad("payment-check mode must be auto, iban or card")
+    stripped = text.strip()
+    if not stripped:
+        raise _bad("text must be non-empty")
+    import validators  # noqa: F401  (absent -> honest 503 upstream)
+    if mode == "auto":
+        compact = stripped.replace(" ", "").replace("-", "")
+        mode = "iban" if compact[:2].isalpha() else "card"
+    if mode == "iban":
+        return {"kind": "iban", "valid": is_valid_iban(stripped)}
+    return {"kind": "card", "valid": is_valid_card_number(stripped)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2020,6 +2047,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "natural-date": _run_natural_date,
     "sortable-id": _run_sortable_id,
     "fast-fingerprint": _run_fast_fingerprint,
+    "payment-check": _run_payment_check,
 }
 
 
