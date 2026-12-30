@@ -4,26 +4,9 @@ import pytest
 from src.common.cache_value import (
     cache_key_or_none, cache_prefix_or_raise, cache_timestamp_or_none,
     redis_keys_or_empty, redis_url_or_none)
-from src.performance.cache import RedisCacheTier
 
 SECRET = "sk-" + "A" * 32
 SPLIT = "s.k-" + "A" * 32
-
-
-class Fake:
-    def __init__(self, keys=()):
-        self._keys = list(keys)
-        self.deleted = None
-
-    def ping(self):
-        return True
-
-    def keys(self, pattern):
-        return list(self._keys)
-
-    def delete(self, *keys):
-        self.deleted = keys
-        return len(keys)
 
 
 def test_empty_or_boundaryless_prefix_never_clears_everything():
@@ -32,16 +15,9 @@ def test_empty_or_boundaryless_prefix_never_clears_everything():
                 "app", "jarvis", "\t"):
         with pytest.raises(ValueError):
             cache_prefix_or_raise(bad)
-        with pytest.raises(ValueError):
-            RedisCacheTier(client=Fake(), prefix=bad)
     for good in ("jarvis:cache:", "p:", "test:", "jarvis:*",
                  "cache-", "cache/"):
         assert cache_prefix_or_raise(good) == good
-    fake = Fake(keys=[b"app:1", b"apple:1", b"app2:1", "app:1"])
-    tier = RedisCacheTier(client=fake, prefix="app:")
-    assert tier.stats_snapshot().current_size == 1
-    tier.clear()
-    assert fake.deleted == (b"app:1",)
 
 
 def test_shadow_split_encoded_key_and_prefix_refused():
@@ -78,8 +54,6 @@ def test_redis_url_db_query_fragment_host_shapes():
 
 
 def test_giant_timeout_and_timestamp_never_crash():
-    with pytest.raises(ValueError):
-        RedisCacheTier(client=Fake(), connect_timeout=10 ** 400)
     assert cache_timestamp_or_none(10 ** 400) is None
     assert cache_timestamp_or_none(-0.0) == 0.0
     assert str(cache_timestamp_or_none(-0.0)) == "0.0"
@@ -90,11 +64,3 @@ def test_redis_keys_bytes_judged_and_deduped():
         [b"a\x00b", SECRET.encode(), b"app:1", "app:1", b"app:1",
          "café", 123, b"\xff\xfe"])
     assert out == [b"app:1", "café"]
-
-
-def test_clear_stats_duplicate_spellings_count_once():
-    fake = Fake(keys=[b"app:1", "app:1", b"app:2", b"other:1"])
-    tier = RedisCacheTier(client=fake, prefix="app:")
-    assert tier.stats_snapshot().current_size == 2
-    tier.clear()
-    assert sorted(fake.deleted) == [b"app:1", b"app:2"]

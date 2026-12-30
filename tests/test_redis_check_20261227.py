@@ -5,7 +5,6 @@ import pytest
 
 from src.distribution.coordination import (
     CoordinationUnavailableError, FencingToken, RedisLease)
-from src.performance.cache import RedisCacheTier, _redact_url
 
 SECRET = "sk-1234567890abcdefghijklmnopqrstuv"
 
@@ -164,38 +163,3 @@ def test_count_live_pattern_is_literal_and_scan_bounded():
 
     with pytest.raises(CoordinationUnavailableError):
         lease(ScanFake()).count_live()
-
-
-def test_cache_tier_url_redact_put_and_glob_shapes():
-    assert SECRET not in _redact_url(
-        f"redis://{SECRET}:pass@host:6379/0?password={SECRET}")
-    assert SECRET not in _redact_url(SECRET)
-    assert _redact_url("redis://user:pass@host:6379/0") == \
-        "redis://***@host:6379/0"
-    for bad in (SECRET, "file:///etc/passwd", "redis://"):
-        with pytest.raises(ValueError):
-            RedisCacheTier(url=bad, client=Fake())
-    deep = {}
-    cursor = deep
-    for _ in range(10000):
-        cursor["a"] = {}
-        cursor = cursor["a"]
-    with pytest.raises(ValueError):
-        RedisCacheTier(client=Fake()).put("k", deep)
-
-    class EvilDict(dict):
-        def items(self):
-            return [("x", SECRET)]
-
-    fake = Fake()
-    with pytest.raises(ValueError):
-        RedisCacheTier(client=fake).put("k", EvilDict(a=1))
-    assert fake.calls == []
-    # Glob characters in the prefix are literal for clear/stats:
-    # stats counts only literal-prefix keys, clear deletes only those.
-    fake = Fake(keys=[b"other:1", b"jarvis:*literal", b"jarvis:other"])
-    tier = RedisCacheTier(client=fake, prefix="jarvis:*")
-    assert tier.stats_snapshot().current_size == 1
-    tier.clear()
-    assert fake.calls[-1] == ("delete", (b"jarvis:*literal",))
-    assert fake.calls[0][1] == "jarvis:\\**"

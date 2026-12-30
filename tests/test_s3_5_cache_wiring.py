@@ -29,7 +29,6 @@ from src.ai.providers import (
 )
 from src.ai.usage_meter import meter_scope, report_usage, snapshot
 from src.gateway import account_usage
-from src.performance.cache import LRUCache
 
 
 # ---------------------------------------------------------------- breakdown
@@ -314,24 +313,3 @@ def test_prompt_cache_key_not_sent_to_local_compat_endpoint():
 
 
 # ---------------------------------------------------------------- LRU fix
-
-
-def test_lru_repeated_update_does_not_duplicate_order():
-    cache = LRUCache(max_size=3)
-    for i in range(10):
-        cache.put("k", f"v{i}")
-    assert cache.order == ["k"]
-    assert len(cache.cache) == 1
-    assert cache.get("k") == "v9"
-
-
-def test_lru_eviction_after_updates_keeps_order_consistent():
-    cache = LRUCache(max_size=2)
-    cache.put("a", 1)
-    cache.put("b", 2)
-    cache.put("a", 3)  # 更新已有键：a 变最新，order 不得出现两个 a
-    assert cache.order == ["b", "a"]
-    cache.put("c", 4)  # 淘汰 LRU = b
-    assert cache.get("b") is None
-    assert cache.get("a") == 3
-    assert sorted(cache.order) == ["a", "c"]

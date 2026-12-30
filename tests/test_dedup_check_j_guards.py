@@ -10,18 +10,18 @@ def defs(name):
 def test_canonical_names_unique():
     assert defs("AgentStatus") == ["src/ai/employee.py"]
     assert defs("BackupRecord") == []  # repay4-next2 src/sre truly deleted
-    assert defs("CacheEntry") == ["src/performance/cache_models.py"]
-    assert defs("CacheStats") == ["src/performance/cache_models.py"]
+    assert defs("CacheEntry") == []  # repay4-next27 src.performance truly deleted
+    assert defs("CacheStats") == []
     assert defs("CaseStatus") == []
-    assert defs("ComplianceReport") == ["src/compliance/registry.py"]
-    assert defs("PipelineStatus") == ["src/pipelines/base.py"]
+    assert defs("ComplianceReport") == []  # src.compliance truly deleted
+    assert defs("PipelineStatus") == []  # src.pipelines truly deleted
     assert defs("TransportError") == ["src/sync/transport.py"]
-    assert defs("ValidationReport") == ["src/pipelines/validation.py"]
+    assert defs("ValidationReport") == []
 def test_domain_names_exist():
     assert defs("CliAgentStatus") == ["src/cli/agent_commands.py"]
     assert defs("CliBackupRecord") == ["src/cli/backup_commands.py"]
-    assert defs("PromptCacheEntry") == ["src/model_gateway/prompt_cache.py"]
-    assert defs("PromptCacheStats") == ["src/model_gateway/prompt_cache.py"]
+    assert defs("PromptCacheEntry") == []  # prompt_cache truly deleted
+    assert defs("PromptCacheStats") == []
     assert defs("JiraCaseStatus") == ["src/integrations/jira_adapter.py"]
     assert defs("SalesforceCaseStatus") == ["src/integrations/salesforce_adapter.py"]
     assert defs("AuditTrailComplianceReport") == ["src/security/audit_trail.py"]
