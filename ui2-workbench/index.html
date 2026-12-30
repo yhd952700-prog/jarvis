@@ -19370,6 +19370,7 @@ body:not(.mobile) .side-head .space-sel{min-width:0;flex:1 1 0;width:0;padding-i
 var state={jobs:null,err:"",busy:"",msg:"",q:"",src:"",out:"",focusRun:"",focusReload:false};
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function mounts(){return [document.getElementById("realJobsWrap"),document.getElementById("phRealJobsWrap")].filter(Boolean)}
+function syncMounts(key,val){mounts().forEach(function(host){var n=host.querySelector('[data-rj="'+key+'"]');if(n&&n.value!==val)n.value=val})}/*beauty6-b360 trim validation, options object, dual-mount sync, busy focus*/
 function render(){
   mounts().forEach(function(host){
     var q=state.q.toLowerCase();
@@ -19377,21 +19378,21 @@ function render(){
     var h='<section class="jc-realjobs" aria-label="真活工具"><h2 class="jc-sec-h">真活工具</h2>';
     h+='<p>日常文件活逐件点运行。后端未连接时如实显示，不假装完成。</p>';
     h+='<div class="rj-row"><input type="search" data-rj="q" placeholder="搜真活工具" aria-label="搜真活工具" value="'+esc(state.q)+'">';
-    h+='<button type="button" data-rj="reload">刷新清单</button></div>';
+    h+='<button type="button" data-rj="reload"'+(state.busy?" disabled":"")+'>刷新清单</button></div>';
     h+='<div class="rj-row"><input type="text" data-rj="src" placeholder="来源文件或文件夹路径" aria-label="来源路径" value="'+esc(state.src)+'">';
     h+='<input type="text" data-rj="out" placeholder="输出文件或文件夹路径" aria-label="输出路径" value="'+esc(state.out)+'"></div>';
     if(state.err)h+='<p class="rj-status" role="status">'+esc(state.err)+'</p>';
     if(state.msg)h+='<p class="rj-status" role="status">'+esc(state.msg)+'</p>';
     if(state.jobs&&!jobs.length)h+='<p role="status">共 '+state.jobs.length+' 件，显示 0 件。没找到符合的真活工具，换个词搜。</p>';
     if(state.jobs&&jobs.length)h+='<p role="status">共 '+state.jobs.length+' 件，显示 '+jobs.length+' 件</p><div class="rj-list">'+jobs.map(function(j){
-      return '<div class="card rj-card"><b>'+esc(j.title)+'</b><span>'+esc(j.id)+' · 来源'+(j.src_kind==="folder"?"文件夹":"文件")+' · 输出'+(j.out_kind==="folder"?"文件夹":"文件")+'</span><button type="button" data-rj-run="'+esc(j.id)+'"'+(state.busy?" disabled":"")+'>'+(state.busy===j.id?"运行中…":"运行")+'</button></div>';
+      return '<div class="card rj-card"><b>'+esc(j.title)+'</b><span>'+esc(j.id)+' · 来源'+(j.src_kind==="folder"?"文件夹":"文件")+' · 输出'+(j.out_kind==="folder"?"文件夹":"文件")+'</span><button type="button" data-rj-run="'+esc(j.id)+'"'+(state.busy&&state.busy!==j.id?" disabled":state.busy===j.id?' aria-disabled="true"':"")+'>'+(state.busy===j.id?"运行中…":"运行")+'</button></div>';
     }).join("")+'</div>';
     h+='</section>';
     host.innerHTML=h;
     host.querySelectorAll("[data-rj]").forEach(function(el){
       el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(){
         if(el.dataset.rj==="reload"){state.focusReload=true;load();return}
-        state[el.dataset.rj]=el.value;
+        state[el.dataset.rj]=el.value;syncMounts(el.dataset.rj,el.value);
         if(el.dataset.rj==="q"){var pos=el.selectionStart;render();var n=host.querySelector('[data-rj="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
       });
     });
@@ -19415,9 +19416,10 @@ function load(){
   });
 }
 function run(id){
-  if(!state.src||!state.out){state.msg="先填来源路径和输出路径，再点运行。";state.focusRun=id;render();return}
-  state.busy=id;state.msg="";render();
-  JarvisAdapter.runRealJob(id,state.src,state.out).then(function(d){
+  if(state.busy)return;
+  if(!state.src.trim()||!state.out.trim()){state.msg="先填来源路径和输出路径，再点运行。";state.focusRun=id;render();return}
+  state.busy=id;state.msg="";state.focusRun=id;render();
+  JarvisAdapter.runRealJob(id,state.src.trim(),state.out.trim()).then(function(d){
     state.busy="";state.msg="已完成："+id+" "+JSON.stringify((d&&d.manifest)||{});state.focusRun=id;render();
   }).catch(function(e){
     state.busy="";state.msg="没跑成："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):"请重试");state.focusRun=id;render();
@@ -19446,6 +19448,7 @@ else{render();load()}
 var state={tools:null,err:"",busy:"",msg:"",q:"",text:"",options:"",focusRun:"",focusReload:false};
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function mounts(){return [document.getElementById("textToolsWrap"),document.getElementById("phTextToolsWrap")].filter(Boolean)}
+function syncMounts(key,val){mounts().forEach(function(host){var n=host.querySelector('[data-tt="'+key+'"]');if(n&&n.value!==val)n.value=val})}
 function render(){
   mounts().forEach(function(host){
     var q=state.q.toLowerCase();
@@ -19453,21 +19456,21 @@ function render(){
     var h='<section class="jc-texttools" aria-label="文字工具"><h2 class="jc-sec-h">文字工具</h2>';
     h+='<p>填一段文字，逐件点运行。后端未连接时如实显示，不假装完成。</p>';
     h+='<div class="tt-row"><input type="search" data-tt="q" placeholder="搜文字工具" aria-label="搜文字工具" value="'+esc(state.q)+'">';
-    h+='<button type="button" data-tt="reload">刷新清单</button></div>';
+    h+='<button type="button" data-tt="reload"'+(state.busy?" disabled":"")+'>刷新清单</button></div>';
     h+='<div class="tt-row"><textarea data-tt="text" placeholder="要处理的文字" aria-label="要处理的文字">'+esc(state.text)+'</textarea></div>';
     h+='<div class="tt-row"><input type="text" data-tt="options" placeholder="高级选项 JSON，可留空" aria-label="高级选项" value="'+esc(state.options)+'"></div>';
     if(state.err)h+='<p class="tt-status" role="status">'+esc(state.err)+'</p>';
     if(state.msg)h+='<p class="tt-status" role="status">'+esc(state.msg)+'</p>';
     if(state.tools&&!tools.length)h+='<p role="status">共 '+state.tools.length+' 件，显示 0 件。没找到符合的文字工具，换个词搜。</p>';
     if(state.tools&&tools.length)h+='<p role="status">共 '+state.tools.length+' 件，显示 '+tools.length+' 件</p><div class="tt-list">'+tools.map(function(t){
-      return '<div class="card tt-card"><b>'+esc(t.title)+'</b><span>'+esc(t.id)+' · '+esc(t.library)+'</span><button type="button" data-tt-run="'+esc(t.id)+'"'+(state.busy?" disabled":"")+'>'+(state.busy===t.id?"运行中…":"运行")+'</button></div>';
+      return '<div class="card tt-card"><b>'+esc(t.title)+'</b><span>'+esc(t.id)+' · '+esc(t.library)+'</span><button type="button" data-tt-run="'+esc(t.id)+'"'+(state.busy&&state.busy!==t.id?" disabled":state.busy===t.id?' aria-disabled="true"':"")+'>'+(state.busy===t.id?"运行中…":"运行")+'</button></div>';
     }).join("")+'</div>';
     h+='</section>';
     host.innerHTML=h;
     host.querySelectorAll("[data-tt]").forEach(function(el){
       el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(){
         if(el.dataset.tt==="reload"){state.focusReload=true;load();return}
-        state[el.dataset.tt]=el.value;
+        state[el.dataset.tt]=el.value;syncMounts(el.dataset.tt,el.value);
         if(el.dataset.tt==="q"){var pos=el.selectionStart;render();var n=host.querySelector('[data-tt="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
       });
     });
@@ -19491,10 +19494,12 @@ function load(){
   });
 }
 function run(id){
-  if(!state.text){state.msg="先填要处理的文字，再点运行。";state.focusRun=id;render();return}
+  if(state.busy)return;
+  if(!state.text.trim()){state.msg="先填要处理的文字，再点运行。";state.focusRun=id;render();return}
   var opts={};
-  if(state.options){try{opts=JSON.parse(state.options)}catch(e){state.msg="高级选项不是有效 JSON，先改好再运行。";state.focusRun=id;render();return}}
-  state.busy=id;state.msg="";render();
+  if(state.options.trim()){try{opts=JSON.parse(state.options)}catch(e){state.msg="高级选项不是有效 JSON，先改好再运行。";state.focusRun=id;render();return}
+    if(!opts||typeof opts!=="object"||Array.isArray(opts)){state.msg="高级选项必须是 JSON 对象，例如 {\"key\":\"value\"}，先改好再运行。";state.focusRun=id;render();return}}
+  state.busy=id;state.msg="";state.focusRun=id;render();
   JarvisAdapter.runTextTool(id,state.text,opts).then(function(d){
     state.busy="";state.msg="已完成："+id+" "+JSON.stringify((d&&d.result)!=null?d.result:{});state.focusRun=id;render();
   }).catch(function(e){
