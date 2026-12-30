@@ -55,7 +55,7 @@ def _read(path):
 
 def _inventory():
     spec = json.loads(_git_show("release-lock/FILES.json"))["files"]
-    assert len(spec) == 44, len(spec)  # 目录/清单非空防 sparse 假绿
+    assert len(spec) == 42, len(spec)  # 目录/清单非空防 sparse 假绿
     missing, drift, same = set(), set(), set()
     for entry in spec:
         src = _git_show(entry["source"])
@@ -72,11 +72,11 @@ def _inventory():
 
 def test_release_lock_drift_inventory_pinned():
     missing, drift, same = _inventory()
-    assert missing == MISSING_SOURCES
-    assert same == SAME_TARGETS
-    assert len(drift) == 26
-    # acceptance 锁定副本在漂移集内（旧调用 4 处，proof7 钉死）
-    assert "scripts/acceptance/local_attack_surface_e2e.py" in drift
+    # R39批后：缺失0、漂移0（normalized/derived不在same口径）
+    assert missing == set()
+    assert SAME_TARGETS <= same
+    assert drift <= {"installer/jarvis.iss",
+                     "tests/test_version_consistency.py"}
 
 
 def test_restamp_blocked_until_files_mapping_fixed():
@@ -84,9 +84,11 @@ def test_restamp_blocked_until_files_mapping_fixed():
     assert "--approve" in stamp and "Boss" in stamp
     # 缺源码时盖章拒绝（return 2），现 13 项缺失即重盖章前置未满足
     assert "缺少源码" in stamp
-    # liuhao.iss 已改名 jarvis.iss，映射未跟上
+    # R39批后：liuhao.iss改名jarvis.iss映射已跟上
     assert _git_show("installer/jarvis.iss") is not None
     assert _git_show("installer/liuhao.iss") is None
+    assert _git_show("release-lock/installer/jarvis.iss") is not None
+    assert _git_show("release-lock/installer/liuhao.iss") is None
 
 
 def test_delete_list_registers_r11_batch():

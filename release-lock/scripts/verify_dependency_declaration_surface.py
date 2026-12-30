@@ -3,7 +3,7 @@
 
 Why this exists
 ===============
-LIUHAO has **three** places that can install Python packages, and until this
+JARVIS has **three** places that can install Python packages, and until this
 gate existed nothing checked that they agree:
 
   1. ``pyproject.toml``            -- the real declaration surface
@@ -40,7 +40,8 @@ trigger branch is one people push to.
 **C. Every pytest job installs the test surface.** ``[tests]`` exists in
 ``pyproject.toml`` precisely so that "the tests which need fakeredis/lupa
 really execute" is a property of the *environment*, not of luck. A job may
-satisfy this either by asking for the extra (``pip install -e .[tests]``) or
+satisfy this either by asking for the extra (``pip install -e .[tests]`` /
+``uv sync --extra tests``) or
 by installing a requirements file that actually *contains* the extra's
 packages -- and this gate checks the second one against the real file rather
 than trusting the file name, because ``requirements.txt`` is a
@@ -114,8 +115,8 @@ HUGE_DIRS = frozenset({
 #: ``scripts/`` is scanned too, not just ``src/``. The gate's whole claim is
 #: "every third-party import this project needs is declared", and the shipped
 #: verify scripts are part of that need: ``verify_deployed_product_closure.py``
-#: imports ``playwright.sync_api``, and scanning only ``src/`` left that (and
-#: selenium) completely invisible -- a gate that looks like it holds the line
+#: imports ``playwright.sync_api``, and scanning only ``src/`` left that
+#: completely invisible -- a gate that looks like it holds the line
 #: while a real undeclared dependency walks straight through it.
 SCAN_ROOTS: Tuple[Tuple[str, Path], ...] = (
     ("src", SRC),
@@ -168,7 +169,7 @@ def first_party_modules() -> Set[str]:
         """Does this directory hold a ``.py`` file, within a bounded depth?
 
         Bounded and pruned on purpose. An unbounded ``rglob`` walks straight
-        into ``apps/console/console/node_modules`` and turns a file-existence
+        into ``console-src/node_modules`` and turns a file-existence
         question into a multi-minute scan of a vendored dependency tree; this
         gate has to run on every push. Three levels is enough for every
         first-party namespace directory in this tree (``config/production/
@@ -344,12 +345,26 @@ def _third_party_split(
 
 
 def declared_packages() -> Set[str]:
-    """Every package named anywhere in ``pyproject.toml`` (deps + all extras)."""
+    """Every package named anywhere in ``pyproject.toml`` (deps + all extras).
+
+    Also reads ``packaging/headroom-minimal-requirements.txt``: headroom-ai
+    is deliberately NOT declared in pyproject (its metadata hard-requires
+    litellm, 69 packages, which the compress pipeline provably does not
+    need); it is installed ``--no-deps`` from that explicit minimal
+    manifest instead, which is therefore part of the declaration surface.
+    """
     text = PYPROJECT.read_text(encoding="utf-8")
     found: Set[str] = set()
     # Covers "name>=1.0", "name[extra]>=1.0", "name ; python_version<.."
     for match in re.finditer(r'^\s*"([A-Za-z0-9][A-Za-z0-9._-]*)', text, re.MULTILINE):
         found.add(normalize(match.group(1)))
+    manifest = REPO / "packaging" / "headroom-minimal-requirements.txt"
+    if manifest.is_file():
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                found.add(normalize(
+                    re.split(r"[<>=!~;\[\s]", line, maxsplit=1)[0]))
     return found
 
 
@@ -384,6 +399,13 @@ IMPORT_ROOT_ALIASES: Dict[str, str] = {
     # （import 根名与 PyPI 分发名不同）。未装包时 packages_distributions 给不出
     # 映射，没有这条别名会把**正确的** argon2-cffi 声明误判为未声明。
     "argon2": "argon2-cffi",
+    # `import headroom` 由 headroom-ai 提供（PyPI 上名为 headroom 的是
+    # 另一项目）；本体 --no-deps 最小清单安装，不进 pyproject 声明。
+    "headroom": "headroom-ai",
+    # zxing-cpp 的 import 根名是 `zxingcpp`，PyPI 分发名是 `zxing-cpp`
+    # （be-add2 分片 B 条码解码单出口）；未装包的门禁环境给不出映射，
+    # 没有这条别名会把正确的声明误判为未声明。
+    "zxingcpp": "zxing-cpp",
     # pywin32 的 Win32 子模块都由 PyPI 分发 `pywin32` 提供，但 import 根名
     # 与分发名不同；且 `packages_distributions()` 在未安装 pywin32 的 Linux
     # 门禁环境里给不出映射（`win32con` 甚至不会登记为顶层包）。没有这些别名
@@ -395,6 +417,15 @@ IMPORT_ROOT_ALIASES: Dict[str, str] = {
     "win32gui": "pywin32",
     "win32process": "pywin32",
     "pywintypes": "pywin32",
+    "win32crypt": "pywin32",
+    "win32file": "pywin32",
+    "win32pipe": "pywin32",
+    "win32security": "pywin32",
+    # ci-av 2026-12-23: optional-extra distributions whose import root
+    # differs from the PyPI name (declared in pyproject extras).
+    "kokoro": "kokoro-onnx",
+    "llama_cpp": "llama-cpp-python",
+    "pydantic_ai": "pydantic-ai-slim",
 }
 
 
@@ -531,7 +562,14 @@ def parse_jobs(path: Path) -> Dict[str, Dict[str, object]]:
         assert isinstance(bucket, dict)
         if "uses: actions/setup-python" in stripped:
             bucket["setup_python"] = True
-        if re.search(r"\bpip\s+install\b", stripped) or "pip install" in stripped:
+        if (
+            re.search(r"\bpip\s+install\b", stripped)
+            or "pip install" in stripped
+            # 锁版安装面：uv sync --frozen（项目+extras）、uv pip install、
+            # uv tool run（钉版工具）都是真实装版命令，必须同样被看见，
+            # 否则换成锁版后本门会误报「runs pytest but installs nothing」。
+            or re.search(r"\buv\s+(sync|pip\s+install|tool\s+run)\b", stripped)
+        ):
             bucket["installs"].append(stripped)  # type: ignore[union-attr]
         if "pytest" in stripped and not stripped.startswith("#"):
             bucket["pytests"].append(stripped)  # type: ignore[union-attr]
@@ -608,7 +646,9 @@ def job_installs_test_surface(installs: List[str]) -> Tuple[bool, str]:
     saw_requirements = False
     requirements_reason = ""
     for cmd in installs:
-        if re.search(r"\[.*\btests\b", cmd):
+        if re.search(r"\[.*\btests\b", cmd) or re.search(
+            r"--extra[= ]tests\b|--all-extras\b", cmd
+        ):
             return True, f"asks for the extra directly: {cmd}"
         if "requirements.txt" in cmd and not saw_requirements:
             saw_requirements = True
@@ -724,7 +764,7 @@ def check_b_c() -> Tuple[List[str], List[str]]:
             # A job whose only pip call is `pip install bandit` has no project
             # dependencies at all, and collection aborts on the first src/
             # import -- a louder and more accurate diagnosis than "tests skip".
-            if not any(re.search(r"requirements\.txt|-e\s+\.|liuhao-ai-os|-e\s+\[\.", c) for c in installs):
+            if not any(re.search(r"requirements\.txt|-e\s+\.|jarvis-ai-os|-e\s+\[\.|\buv\s+sync\b", c) for c in installs):
                 msg = (f"{label} runs pytest but never installs the project (only: "
                        f"{'; '.join(installs)[:70]!r}) -- collection aborts on the first "
                        f"src/ import, so the job cannot pass")

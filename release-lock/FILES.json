@@ -1,5 +1,5 @@
 {
-  "schema": "liuhao.release-lock.files/1",
+  "schema": "jarvis.release-lock.files/1",
   "description": "release-lock 盖章副本清单。mode=exact 逐字节；normalized 版本行规范化；derived 由源码派生（测试断言）；tool 可执行工具。",
   "files": [
     {
@@ -117,12 +117,6 @@
       "note": "打包总装"
     },
     {
-      "target": "packaging/build_console.py",
-      "source": "packaging/build_console.py",
-      "mode": "exact",
-      "note": "前端构建"
-    },
-    {
       "target": "packaging/stage_payload.py",
       "source": "packaging/stage_payload.py",
       "mode": "exact",
@@ -159,12 +153,6 @@
       "note": "Authenticode 签名"
     },
     {
-      "target": "packaging/console_provenance.py",
-      "source": "packaging/console_provenance.py",
-      "mode": "exact",
-      "note": "前端来源指纹"
-    },
-    {
       "target": "packaging/third_party_notices.py",
       "source": "packaging/third_party_notices.py",
       "mode": "exact",
@@ -183,10 +171,10 @@
       "note": "发布 venv"
     },
     {
-      "target": "installer/liuhao.iss",
-      "source": "installer/liuhao.iss",
+      "target": "installer/jarvis.iss",
+      "source": "installer/jarvis.iss",
       "mode": "normalized",
-      "note": "安装器定义；版本行规范化"
+      "note": "安装器定义（原liuhao.iss改名跟随，Hughes批2）"
     },
     {
       "target": "installer/ChineseSimplified.isl",
@@ -202,57 +190,57 @@
     },
     {
       "target": "release-gate/verify_package_compliance.py",
-      "source": "dist/release-gate/verify_package_compliance.py",
+      "source": "release-lock/release-gate/verify_package_compliance.py",
       "mode": "exact",
-      "note": "成品包合规"
+      "note": "成品包合规；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     },
     {
       "target": "release-gate/sbom_audit.py",
-      "source": "dist/release-gate/sbom_audit.py",
+      "source": "release-lock/release-gate/sbom_audit.py",
       "mode": "exact",
-      "note": "SBOM 审计"
+      "note": "SBOM 审计；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     },
     {
       "target": "release-gate/pe_imports.py",
-      "source": "dist/release-gate/pe_imports.py",
+      "source": "release-lock/release-gate/pe_imports.py",
       "mode": "exact",
-      "note": "PE 导入表"
+      "note": "PE 导入表；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     },
     {
       "target": "release-gate/verify_installed_compliance.py",
-      "source": "dist/release-gate/verify_installed_compliance.py",
+      "source": "release-lock/release-gate/verify_installed_compliance.py",
       "mode": "exact",
-      "note": "安装后合规"
+      "note": "安装后合规；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     },
     {
       "target": "release-gate/tools/innounp-2/innounp.exe",
-      "source": "dist/release-gate/tools/innounp-2/innounp.exe",
+      "source": "release-lock/release-gate/tools/innounp-2/innounp.exe",
       "mode": "tool",
-      "note": "安装包解包器"
+      "note": "安装包解包器；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     },
     {
       "target": "release-gate/tools/innounp-2/innounp-cl.txt",
-      "source": "dist/release-gate/tools/innounp-2/innounp-cl.txt",
+      "source": "release-lock/release-gate/tools/innounp-2/innounp-cl.txt",
       "mode": "exact",
-      "note": "解包器说明"
+      "note": "解包器说明；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     },
     {
       "target": "release-gate/tools/innounp-2/innounp.htm",
-      "source": "dist/release-gate/tools/innounp-2/innounp.htm",
+      "source": "release-lock/release-gate/tools/innounp-2/innounp.htm",
       "mode": "exact",
-      "note": "解包器文档"
+      "note": "解包器文档；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     },
     {
       "target": "release-gate/tools/innounp-2/innounp.css",
-      "source": "dist/release-gate/tools/innounp-2/innounp.css",
+      "source": "release-lock/release-gate/tools/innounp-2/innounp.css",
       "mode": "exact",
-      "note": "解包器文档样式"
+      "note": "解包器文档样式；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     },
     {
       "target": "release-gate/tools/innounp-2/innounp.ico",
-      "source": "dist/release-gate/tools/innounp-2/innounp.ico",
+      "source": "release-lock/release-gate/tools/innounp-2/innounp.ico",
       "mode": "exact",
-      "note": "解包器图标"
+      "note": "解包器图标；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     },
     {
       "target": "tests/test_version_consistency.py",
@@ -262,9 +250,9 @@
     },
     {
       "target": "release-gate/lgpl_materials.py",
-      "source": "dist/release-gate/lgpl_materials.py",
+      "source": "release-lock/release-gate/lgpl_materials.py",
       "mode": "exact",
-      "note": "LGPL 材料清单审计（sbom_audit/verify_package_compliance 共用）"
+      "note": "LGPL 材料清单审计（sbom_audit/verify_package_compliance 共用）；无源归档留底不删，source自引用锁定副本（Hughes批2）"
     }
   ]
 }

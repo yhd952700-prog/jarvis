@@ -1,25 +1,27 @@
-﻿# LiuHao AI OS · 鎏灏智能中枢 —— Windows 安装包一键构建
+﻿# Jarvis · 贾维斯 —— Windows 安装包一键构建
 #
-# 一条命令完成：前端构建 → 后端 payload 组装（含离线 Python 运行时）
+# 一条命令完成：正典控制台校验 → 后端 payload 组装（含离线 Python 运行时）
 #              → 冒烟验证 → 升级发布包 ZIP+清单 → Inno Setup 编译
 #              → 产物 SHA256/体积
 #
 # 用法（在仓库根执行）：
 #   powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1
-#   powershell ... -Version 0.1.1 -SkipSmoke
+#   powershell ... -Version 0.5.1 -SkipSmoke
 #
 # 前置条件：
-#   * Node.js + npm（构建 apps/console/console）
 #   * .venv（Python 3.12，已装项目依赖）
 #   * Inno Setup 6 的 ISCC.exe（可选；缺失时只出 payload 与安装脚本，不伪造 exe）
+#
+# 前端口径：ui2-workbench 唯一前端原样入包，不构建（旧 console 树
+# 已于 2026-12-24 删除，无源码重建开关）。
 #
 # 产物（全部在 dist\，已被 .gitignore 忽略，不提交）：
 #   dist\payload\app\              安装内容
 #   dist\payload\manifest.json     内容清单
 #   dist\smoke-report.json         冒烟结果
-#   dist\release\liuhao-<版本>.zip 升级用发布包
-#   dist\release\LIUHAO_RELEASE.json  升级发布清单（规范见 docs/self-upgrade.md §2.2）
-#   dist\installer\LiuHao-Setup-*.exe   安装包（仅在 ISCC 可用时）
+#   dist\release\jarvis-<版本>-upgrade.zip 升级用发布包
+#   dist\release\JARVIS_RELEASE.json  升级发布清单（规范见 docs/self-upgrade.md §2.2）
+#   dist\installer\Jarvis-Setup-*.exe   安装包（仅在 ISCC 可用时）
 #   dist\installer\SHA256SUMS.txt  校验和
 
 [CmdletBinding()]
@@ -30,13 +32,13 @@ param(
     # requirements.txt 装好的独立 venv，避免随包版本与受审锁漂移。
     [string]$PythonExe = "",
     # 升级信任配置（开箱自动升级用）：客户端只需「公钥 + 清单地址」两项即可自举，
-    # 不再要求每次发布下发 LIUHAO_UPGRADE_MANIFEST_SHA256。取值由发布线给定时
+    # 不再要求每次发布下发 JARVIS_UPGRADE_MANIFEST_SHA256。取值由发布线给定时
     # 通过这两个参数注入安装器，写入 HKCU\Environment；不传则整段预处理剔除，
     # 安装后 source_configured=false、检查更新如实返回 409（绝不写占位地址）。
     [string]$UpgradeManifestUrl = "",
     [string]$UpgradePublicKey = "",
-    # 备份根：由安装器显式下发（写 LIUHAO_UPGRADE_BACKUP_ROOT）。不传时安装器
-    # 按「数据目录所在盘 + \LiuHaoBackups」推导（本项目即 D:\LiuHaoBackups）；
+    # 备份根：由安装器显式下发（写 JARVIS_UPGRADE_BACKUP_ROOT）。不传时安装器
+    # 按「数据目录所在盘 + \JarvisBackups」推导（本项目即 D:\JarvisBackups）；
     # 推导结果落系统盘时安装器直接拒绝，不会静默装到 C 盘、也不退回数据目录。
     [string]$UpgradeBackupRoot = "",
     [switch]$SkipFrontend,
@@ -76,7 +78,9 @@ function Resolve-Python {
 }
 
 function Resolve-Version {
-    if ($Version) { return $Version }
+    # -Version 只允许与真源相同（显式确认用）：覆盖成别的版本会让安装器/
+    # 升级包版本与随包 src/version.py 的 APP_VERSION 脱节。升版先改
+    # src/version.py + pyproject.toml 镜像，再构建。
     # 版本号唯一可编辑真源是 src/version.py 的 APP_VERSION；pyproject.toml
     # 只是构建元数据的镜像。此前这里与 stage_payload.py 各兜底一个 "0.1.1"
     # 字面量，改版本时会悄悄漂移，已全部删除：读不到真源就明确失败。
@@ -84,12 +88,16 @@ function Resolve-Version {
     if (-not (Test-Path $versionPy)) {
         throw "找不到版本号唯一真源：$versionPy"
     }
-    $match = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' |
+    $match = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' |
         Select-Object -First 1
     if (-not $match) {
         throw "无法从 $versionPy 解析 APP_VERSION（版本号唯一真源缺失）"
     }
-    return $match.Matches[0].Groups[1].Value
+    $sourceVersion = $match.Matches[0].Groups[1].Value
+    if ($Version -and $Version -ne $sourceVersion) {
+        throw "-Version $Version 与版本号唯一真源 src/version.py 的 APP_VERSION $sourceVersion 不一致；升版请先改真源与 pyproject.toml 镜像，拒绝出版本脱节的包。"
+    }
+    return $sourceVersion
 }
 
 $Python = Resolve-Python
@@ -119,65 +127,75 @@ if ($UpgradeBackupRoot) {
     }
 }
 
-Write-Host "LiuHao AI OS · 鎏灏智能中枢 安装包构建  version=$Version"
+Write-Host "Jarvis · 贾维斯 安装包构建  version=$Version"
 Write-Host "  仓库  $Root"
 Write-Host "  输出  $OutRoot"
 Write-Host "  Python $Python"
 if ($UpgradeManifestUrl) { Write-Host "  更新源  $UpgradeManifestUrl（公钥随装写入 HKCU\Environment）" }
 else { Write-Host "  更新源  未注入（安装后 source_configured=false，检查更新如实返回 409）" }
-if ($UpgradeBackupRoot) { Write-Host "  备份根  $UpgradeBackupRoot（随装写入 LIUHAO_UPGRADE_BACKUP_ROOT）" }
-else { Write-Host "  备份根  未指定（安装器按数据目录所在盘推导，本项目为 D:\LiuHaoBackups）" }
+if ($UpgradeBackupRoot) { Write-Host "  备份根  $UpgradeBackupRoot（随装写入 JARVIS_UPGRADE_BACKUP_ROOT）" }
+else { Write-Host "  备份根  未指定（安装器按数据目录所在盘推导，本项目为 D:\JarvisBackups）" }
 
 # ---------------------------------------------------------------- 0. 环境闸
-# 构建机与开发机同机时，残留的 LIUHAO_* / AUDIT_DB_* 会让注册写进仓库、启动
+# 构建机与开发机同机时，残留的 JARVIS_* / AUDIT_DB_* 会让注册写进仓库、启动
 # 读数据目录，冒烟表现为莫名的 403。开跑前发现即中止，别靠人记得。
-Write-Step "前置环境检查（LIUHAO_* / AUDIT_DB_*）"
+Write-Step "前置环境检查（JARVIS_* / AUDIT_DB_*）"
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
 $guardText = (& $Python (Join-Path $PSScriptRoot "env_guard.py") --repo $Root 2>&1 | Out-String)
+$guardExit = $LASTEXITCODE; $ErrorActionPreference = $prevEap
 Write-Host $guardText.TrimEnd()
-if ($LASTEXITCODE -ne 0) {
+if ($guardExit -ne 0) {
     throw "构建中止：环境里残留指向源码仓库/开发临时目录的配置变量（见上）。清除后重试。"
 }
 
-# ---------------------------------------------------------------- 1. 前端
-if ($SkipFrontend) {
-    Write-Step "跳过前端构建（-SkipFrontend）"
-    if (-not (Test-Path (Join-Path $Root "apps\console\console\dist\index.html"))) {
-        throw "跳过前端构建，但 apps\console\console\dist\index.html 不存在。"
-    }
-} else {
-    Write-Step "构建驾驶舱（npm run build）"
-    $consoleDir = Join-Path $Root "apps\console\console"
-    # npm/vite 会把体积告警写到 stderr；本脚本 EAP=Stop 时会被当成终止错误。
-    # 临时放行 stderr，是否成功仍以 $LASTEXITCODE 为准。
-    $previousEap = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        if (-not (Test-Path (Join-Path $consoleDir "node_modules"))) {
-            Write-Host "  首次构建：npm install（可能需要几分钟）"
-            Push-Location $consoleDir
-            try { & npm.cmd install } finally { Pop-Location }
-            if ($LASTEXITCODE -ne 0) { throw "npm install 失败（exit $LASTEXITCODE）" }
-        }
-        Push-Location $consoleDir
-        try { & npm.cmd run build } finally { Pop-Location }
-        if ($LASTEXITCODE -ne 0) { throw "npm run build 失败（exit $LASTEXITCODE）" }
-    } finally {
-        $ErrorActionPreference = $previousEap
-    }
-    Write-Step "写入控制台构建来源记录（源码指纹 + 产物指纹）"
-    & $Python (Join-Path $Root "packaging\build_console.py") `
-        --source $consoleDir --dest (Join-Path $consoleDir "dist") `
-        --version $Version --skip-build
-    if ($LASTEXITCODE -ne 0) { throw "控制台构建来源记录写入失败（exit $LASTEXITCODE）" }
+# ------------------------------------------------------- 0.1 工具链自检
+# 钉死版本见 packaging/toolchain.py（Python / uv / ISCC 6 / git）。
+# 不满足即显性失败，不静默用错版。
+Write-Step "工具链自检（packaging/toolchain.py --platform windows）"
+& $Python (Join-Path $PSScriptRoot "toolchain.py") --platform windows
+if ($LASTEXITCODE -ne 0) {
+    throw "构建中止：工具链自检未通过（见上）。按提示补齐/重装后重试。"
 }
 
+# ------------------------------------------------------- 0.2 构建一致性闸
+# 防旧产物混入：HEAD/工作区干净度/ui2 资产/单文件 md5 任一不过即停。
+# 开发构建确需脏树时显式 JARVIS_BUILD_ALLOW_DIRTY=1（dirty 如实入包）。
+Write-Step "构建一致性闸（packaging/build_info.py preflight）"
+# 期望分支：显式 env 优先；CI（公开仓 main/tag）用 GITHUB_REF_NAME；
+# 本地默认 integration/jarvis-2.0（防过期 worktree 冒充）。同步给
+# stage_payload 的 stamp 闸（读同一 env）。
+$expectBranch = $env:JARVIS_BUILD_EXPECT_BRANCH
+if (-not $expectBranch -and $env:GITHUB_REF_NAME) { $expectBranch = $env:GITHUB_REF_NAME }
+if (-not $expectBranch) { $expectBranch = "integration/jarvis-2.0" }
+$env:JARVIS_BUILD_EXPECT_BRANCH = $expectBranch
+$preflightArgs = @((Join-Path $PSScriptRoot "build_info.py"), "preflight", "--repo", $Root, "--expect-branch", $expectBranch)
+if ($env:JARVIS_BUILD_ALLOW_DIRTY -eq "1") { $preflightArgs += "--allow-dirty" }
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+$preflightText = (& $Python @preflightArgs 2>&1 | Out-String)
+$preflightExit = $LASTEXITCODE; $ErrorActionPreference = $prevEap
+if ($preflightExit -ne 0) {
+    Write-Host $preflightText.TrimEnd()
+    throw "构建中止：一致性闸未通过（见上）。修复后重试，拒绝带病出包。"
+}
+$BuildPreflight = $preflightText | ConvertFrom-Json
+Write-Host ("  Build Version={0} Commit={1} Branch={2} Dirty={3}" -f $BuildPreflight.version, $BuildPreflight.commit, $BuildPreflight.branch, $BuildPreflight.dirty)
+Write-Host ("  单文件现算 md5={0}" -f $BuildPreflight.single_file_md5)
+
+# ---------------------------------------------------------------- 1. 前端
+# ui2-workbench 唯一前端原样入包，只验在位，不构建。
+Write-Step "前端：使用仓库根 ui2-workbench（唯一前端，不构建）"
+if (-not (Test-Path (Join-Path $Root "ui2-workbench\index.html"))) {
+    throw "工作台缺失：ui2-workbench\index.html 不存在（应随仓库一起检出）。"
+}
+Write-Host "  ui2-workbench 在位"
+
 # ------------------------------------------------------- 2. payload 组装
-Write-Step "组装 payload（源码 + 配置 + 驾驶舱 + 离线运行时）"
+Write-Step "组装 payload（源码 + 配置 + 工作台 + 离线运行时）"
 & $Python (Join-Path $Root "packaging\stage_payload.py") --out $PayloadRoot --version $Version
 if ($LASTEXITCODE -ne 0) { throw "payload 组装失败（exit $LASTEXITCODE）" }
 
 Write-Step "安装树入口完整性（升级会删掉新版缺失的旧文件）"
-$requiredEntries = @("LiuHao.bat", "START-HERE.txt", "assets\liuhao.ico")
+$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico", "ui2-workbench\index.html", "build-info.json", "build-manifest.json", "ui2-workbench\sw.js", "ui2-workbench\manifest.webmanifest", "ui2-workbench\icons\icon-192.png", "ui2-workbench\rig\rig-engine.js", "ui2-workbench\rig\assets\rig-00\base.png", "ui2-workbench\rig\assets\rig-01\base.png", "ui2-workbench\rig\assets\rig-02\base.png", "ui2-workbench\rig\assets\rig-03\base.png", "ui2-workbench\rig\assets\rig-04\base.png", "ui2-workbench\rig\assets\rig-05\base.png", "ui2-workbench\rig\assets\rig-06\base.png", "ui2-workbench\rig\assets\rig-07\base.png", "ui2-workbench\rig\assets\rig-08\base.png", "ui2-workbench\rig\assets\rig-09\base.png", "ui2-workbench\rig\assets\rig-10\base.png", "ui2-workbench\rig\assets\rig-11\base.png", "ui2-workbench\rig\assets\rig-12\base.png", "ui2-workbench\rig\assets\rig-13\base.png", "ui2-workbench\rig\assets\rig-14\base.png", "sidecar\src\server.ts", "go-engine\bin\jarvis-go-engine.exe", "runtime-node\node.exe", "runtime-node\LICENSE", "packaging\dual-engine-manifest.json", "compliance\DUAL-ENGINE-SBOM.json")
 $missingEntries = @()
 foreach ($rel in $requiredEntries) {
     if (-not (Test-Path (Join-Path $PayloadApp $rel) -PathType Leaf)) { $missingEntries += $rel }
@@ -187,6 +205,40 @@ if ($missingEntries.Count -gt 0) {
     throw "payload 缺少必需入口文件：$($missingEntries -join '、')；升级会删除旧版对应文件，拒绝出包。"
 }
 Write-Host ("  入口文件齐全：{0}" -f ($requiredEntries -join "、"))
+
+# ------------------------------------------------- 2.1 LGPL 材料 + 单文件工作台
+# LGPL 首选方式是材料随发行交付物一并提供（见 licenses/LGPL-SOURCE-OFFER.txt）：
+# 此前只有 package-frozen.ps1 复制，单跑本脚本的交付物缺 lgpl-sources/。
+# 单文件工作台与随包 ui2-workbench 同源同构建生成，避免交付单文件与安装版漂移。
+Write-Step "LGPL 材料归档 + 单文件工作台生成"
+$lgplSrc = Join-Path $Root "packaging\lgpl-sources"
+$lgplDst = Join-Path $OutRoot "release-gate\lgpl-sources"
+if (-not (Test-Path (Join-Path $lgplSrc "MANIFEST.json"))) {
+    throw "LGPL 材料缺失：$lgplSrc\MANIFEST.json 不存在，拒绝出包（书面要约承诺随交付提供）。"
+}
+if (Test-Path $lgplDst) { Remove-Item $lgplDst -Recurse -Force }
+New-Item -ItemType Directory -Path (Split-Path -Parent $lgplDst) -Force | Out-Null
+Copy-Item $lgplSrc $lgplDst -Recurse -Force
+$lgplCount = (Get-ChildItem $lgplDst -Recurse -File).Count
+Write-Host "  lgpl-sources -> $lgplDst（$lgplCount 个文件，随发布交付物归档）"
+New-Item -ItemType Directory -Path $InstallerOut -Force | Out-Null
+$singleFile = Join-Path $InstallerOut "JARVIS-2.0-workbench-single-file.html"
+$env:JARVIS_BUILD_VERSION = $BuildPreflight.version
+$env:JARVIS_BUILD_COMMIT = $BuildPreflight.commit
+$env:JARVIS_BUILD_BRANCH = $BuildPreflight.branch
+try {
+    & $Python (Join-Path $Root "ui2-workbench\build-single-file.py") $singleFile
+    if ($LASTEXITCODE -ne 0) { throw "单文件工作台生成失败（exit $LASTEXITCODE）" }
+} finally {
+    Remove-Item Env:JARVIS_BUILD_VERSION -ErrorAction SilentlyContinue
+    Remove-Item Env:JARVIS_BUILD_COMMIT -ErrorAction SilentlyContinue
+    Remove-Item Env:JARVIS_BUILD_BRANCH -ErrorAction SilentlyContinue
+}
+$singleMd5 = (Get-FileHash -Algorithm MD5 -LiteralPath $singleFile).Hash.ToLowerInvariant()
+if ($singleMd5 -ne $BuildPreflight.single_file_md5) {
+    throw "单文件工作台 md5 与一致性闸现算不一致：产物 $singleMd5，期望 $($BuildPreflight.single_file_md5)；疑似旧产物混入，拒绝出包。"
+}
+Write-Host "  单文件工作台 -> $singleFile（md5 $singleMd5 已核）"
 
 Write-Step "凭据泄漏检查"
 # 注意：不能一刀切拦 *.pem —— certifi 等运行依赖会带 CA 证书包。
@@ -256,7 +308,7 @@ if (-not $SkipSigning) {
 if ($SkipSigning) {
     $signingNote = "本次构建跳过签名（-SkipSigning），安装器未做代码签名。"
 } elseif ($signAvailable) {
-    $signingNote = "安装器使用项目自签名证书（非公开权威 CA）；未安装信任脚本前 Windows 仍可能提示未知发布者。"
+    $signingNote = "安装器使用项目自签名证书（非公开权威 CA，内部验证版）；安装不自动导入信任存储，测试证书须由用户主动运行独立工具确认后导入当前用户存储，首次运行 Windows 仍可能提示未知发布者。"
 } else {
     $signingNote = "安装器未做代码签名（未找到签名证书）。"
 }
@@ -267,20 +319,20 @@ if ($SkipRelease) {
     Write-Step "生成升级发布包与清单（规范：docs/self-upgrade.md §2.2）"
     $releaseTreeNote = "安装树整包（含根级模块与 config/，不含 runtime/ 与数据目录）"
     if (-not $SkipSmoke -and $smokeCode -eq 0) {
-        $releaseNotes = "LiuHao AI OS · 鎏灏智能中枢 $Version：$releaseTreeNote；不含模型权重、不含任何密钥。$signingNote 本次构建 payload 冒烟通过。"
+        $releaseNotes = "Jarvis · 贾维斯 $Version：$releaseTreeNote；不含模型权重、不含任何密钥。$signingNote 本次构建 payload 冒烟通过。"
     } elseif ($SkipSmoke) {
-        $releaseNotes = "LiuHao AI OS · 鎏灏智能中枢 $Version：$releaseTreeNote；不含模型权重、不含任何密钥。$signingNote 本次构建跳过冒烟（未验证运行）。"
+        $releaseNotes = "Jarvis · 贾维斯 $Version：$releaseTreeNote；不含模型权重、不含任何密钥。$signingNote 本次构建跳过冒烟（未验证运行）。"
     } else {
-        $releaseNotes = "LiuHao AI OS · 鎏灏智能中枢 $Version：$releaseTreeNote；不含模型权重、不含任何密钥。$signingNote 本次构建冒烟未通过，产物未验证。"
+        $releaseNotes = "Jarvis · 贾维斯 $Version：$releaseTreeNote；不含模型权重、不含任何密钥。$signingNote 本次构建冒烟未通过，产物未验证。"
     }
     $releaseArgs = @((Join-Path $Root "packaging\make_release.py"), "--app-root", $PayloadApp, "--out", $releaseDir, "--notes", $releaseNotes)
     if ($StrictReleaseDevPaths) { $releaseArgs += "--strict-dev-paths" }
     if ($Version) { $releaseArgs += @("--version", $Version) }
     & $Python @releaseArgs
     if ($LASTEXITCODE -ne 0) { throw "发布包生成失败（exit $LASTEXITCODE）" }
-    $releaseZip = Get-ChildItem (Join-Path $releaseDir "liuhao-*.zip") |
+    $releaseZip = Get-ChildItem (Join-Path $releaseDir "jarvis-*-upgrade.zip") |
         Sort-Object LastWriteTime | Select-Object -Last 1
-    $releaseManifest = Join-Path $releaseDir "LIUHAO_RELEASE.json"
+    $releaseManifest = Join-Path $releaseDir "JARVIS_RELEASE.json"
 }
 
 # --------------------------------------------------------- 6. 安装器编译
@@ -317,37 +369,55 @@ $buildDir = Join-Path $InstallerOut "build"
 if (Test-Path $buildDir) { Remove-Item $buildDir -Recurse -Force }
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 Copy-Item (Join-Path $Root "installer\*") $buildDir -Recurse -Force
+# jarvis.iss 以相对路径 signing\ 引用证书：编译副本在 dist\installer\build 下，
+# 须把仓内 signing\ 的 cer 与 trust 脚本 stage 到 buildDir\signing，否则 ISCC 找不到文件。
+New-Item -ItemType Directory -Path (Join-Path $buildDir "signing") -Force | Out-Null
+Copy-Item (Join-Path $Root "signing\Jarvis-CodeSigning.cer") (Join-Path $buildDir "signing\Jarvis-CodeSigning.cer") -Force
+Copy-Item (Join-Path $Root "signing\trust-jarvis-signing.ps1") (Join-Path $buildDir "signing\trust-jarvis-signing.ps1") -Force
+Copy-Item (Join-Path $Root "signing\信任签名证书.cmd") (Join-Path $buildDir "signing\信任签名证书.cmd") -Force
+Copy-Item (Join-Path $Root "signing\移除测试证书.cmd") (Join-Path $buildDir "signing\移除测试证书.cmd") -Force
 
-$iconSource = Join-Path $PayloadApp "assets\liuhao.ico"
+$iconSource = Join-Path $PayloadApp "assets\jarvis.ico"
 if (Test-Path $iconSource) {
     New-Item -ItemType Directory -Path (Join-Path $buildDir "assets") -Force | Out-Null
-    Copy-Item $iconSource (Join-Path $buildDir "assets\liuhao.ico") -Force
+    Copy-Item $iconSource (Join-Path $buildDir "assets\jarvis.ico") -Force
 }
 
 # 生成编译用的副本：只替换版本号与 payload 绝对路径，其余原样。
-$iss = Join-Path $buildDir "liuhao.iss"
+$iss = Join-Path $buildDir "jarvis.iss"
 $content = Get-Content -Raw -Encoding UTF8 -LiteralPath $iss
 # 用正则替换，而不是匹配固定版本字面量：.iss 的默认版本一旦升版，
 # 按旧字面量替换会静默不命中，编出旧版本号的包。
 $content = [regex]::Replace($content, '#define AppVersion "[^"]*"', '#define AppVersion "' + $Version + '"')
 if ($content -notmatch [regex]::Escape('#define AppVersion "' + $Version + '"')) {
-    throw "安装脚本版本号替换失败：liuhao.iss 里没有 #define AppVersion 声明。"
+    throw "安装脚本版本号替换失败：jarvis.iss 里没有 #define AppVersion 声明。"
 }
 $content = $content.Replace('#define PayloadDir "..\dist\payload\app"', '#define PayloadDir "' + $PayloadApp + '"')
 # 注入本次 payload 的实测深度；连同默认值一起替换，避免手工编译和构建产物用两套数。
 $content = $content.Replace('#define MaxPayloadPathLen "160"', '#define MaxPayloadPathLen "' + $maxRel + '"')
 if ($content -notmatch [regex]::Escape('#define MaxPayloadPathLen "' + $maxRel + '"')) {
-    throw "安装脚本 MAX_PATH 预检参数注入失败：liuhao.iss 里没有 #define MaxPayloadPathLen 声明。"
+    throw "安装脚本 MAX_PATH 预检参数注入失败：jarvis.iss 里没有 #define MaxPayloadPathLen 声明。"
 }
 # 编译副本在 dist\installer\build 下，相对的 OutputDir 会解析错位，改成绝对路径。
-# liuhao.iss 的 OutputDir 走 #define SetupOutputDir（默认 ..\dist\installer），
+# jarvis.iss 的 OutputDir 走 #define SetupOutputDir（默认 ..\dist\installer），
 # 既保证这里注入绝对路径，也允许沙箱验证用 /DSetupOutputDir=<临时目录> 编译，
 # 不会在 dist\installer 里留下任何验证产物。
 $content = $content.Replace('#define SetupOutputDir "..\dist\installer"', '#define SetupOutputDir "' + $InstallerOut + '"')
 if ($content -notmatch [regex]::Escape('#define SetupOutputDir "' + $InstallerOut + '"')) {
-    throw "安装脚本输出目录注入失败：liuhao.iss 里没有 #define SetupOutputDir 声明。"
+    throw "安装脚本输出目录注入失败：jarvis.iss 里没有 #define SetupOutputDir 声明。"
 }
 # Inno Setup 6 是 Unicode 版；显式写 UTF-8 BOM，保证中文界面文案不乱码。
+# NSI 安装器同样只留顶端一个 !define VERSION 注入点：按真源重写，未命中即失败
+# （与 jarvis.iss 的 #define AppVersion 替换同款口径；makensis 编译本身不在本
+# 脚本内，手工编译另有 packaging/inject_installer_version.py 覆盖同一注入点）。
+$nsi = Join-Path $buildDir "jarvis-setup.nsi"
+$nsiContent = Get-Content -Raw -Encoding UTF8 -LiteralPath $nsi
+$nsiContent = [regex]::Replace($nsiContent, '!define VERSION "[^"]*"', '!define VERSION "' + $Version + '"')
+if ($nsiContent -notmatch [regex]::Escape('!define VERSION "' + $Version + '"')) {
+    throw "安装脚本版本号替换失败：jarvis-setup.nsi 里没有 !define VERSION 声明。"
+}
+# NSI 源文件无 BOM，写回同样无 BOM，避免 makensis 对 BOM 的处理差异。
+[System.IO.File]::WriteAllText($nsi, $nsiContent, (New-Object System.Text.UTF8Encoding($false)))
 $utf8Bom = New-Object System.Text.UTF8Encoding($true)
 [System.IO.File]::WriteAllText($iss, $content, $utf8Bom)
 $before = Join-Path $buildDir "assets\BEFORE-INSTALL.txt"
@@ -363,9 +433,10 @@ $iscc = $null
 $candidates = @(
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
     "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
-    "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe",
-    "${env:ProgramFiles(x86)}\Inno Setup 5\ISCC.exe"
+    "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe"
 )
+# 工具链钉死 Inno Setup ==6（packaging/toolchain.py）：不回退 ISCC 5，
+# 旧版编译出的安装器与受审口径不一致，缺 6 即按未编译显性退出。
 foreach ($candidate in $candidates) {
     if ($candidate -and (Test-Path $candidate)) { $iscc = $candidate; break }
 }
@@ -386,7 +457,7 @@ if (-not $iscc) {
   发布清单     $(if ($releaseManifest -and (Test-Path $releaseManifest)) { $releaseManifest } else { '（-SkipRelease 未生成）' })
 
 未完成：
-  LiuHao-Setup-*.exe（未生成，也未伪造）
+  Jarvis-Setup-*.exe（未生成，也未伪造）
 
 补齐方式（二选一）：
   1) 安装 Inno Setup 6：https://jrsoftware.org/isdl.php
@@ -414,13 +485,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup 编译失败（exit $LASTEXITCODE），详见 $iscc 输出。"
 }
 
-# ------------------------------------------------------------ 5. 产物信息
+# ------------------------------------------------------------ 7. 产物信息
 Write-Step "产物信息"
-$setup = Get-ChildItem (Join-Path $InstallerOut "LiuHao-Setup-*.exe") |
+$setup = Get-ChildItem (Join-Path $InstallerOut "Jarvis-Setup-*.exe") |
     Sort-Object LastWriteTime | Select-Object -Last 1
-if (-not $setup) { throw "编译成功但找不到 LiuHao-Setup-*.exe" }
+if (-not $setup) { throw "编译成功但找不到 Jarvis-Setup-*.exe" }
 
-# ------------------------------------------------------- 5.1 代码签名（自签名）
+# ------------------------------------------------------- 7.1 代码签名（自签名）
 # 必须在计算 SHA256 之前签名：签名会改写 PE 校验和与附加数据，先算哈希再签名
 # 会让清单里的哈希与实际文件对不上。没有证书时不静默跳过，明确打印后继续。
 $signCode = 3
@@ -440,8 +511,9 @@ if ($SkipSigning) {
     }
 }
 
-# 把信任脚本与公钥证书随安装包一起放到产物目录，方便交付后一步信任。
-foreach ($name in @("LiuHao-CodeSigning.cer", "trust-liuhao-signing.ps1", "信任签名证书.cmd")) {
+# 把信任脚本与公钥证书随安装包一起放到产物目录，方便交付后由用户主动
+# 运行独立工具、核对指纹并明确确认后导入（安装本身绝不自动导入）。
+foreach ($name in @("Jarvis-CodeSigning.cer", "trust-jarvis-signing.ps1", "信任签名证书.cmd", "移除测试证书.cmd")) {
     $source = Join-Path $Root "signing\$name"
     if (Test-Path $source) {
         Copy-Item -LiteralPath $source -Destination $InstallerOut -Force
@@ -461,6 +533,15 @@ if ($releaseZip) {
     Copy-Item -LiteralPath $releaseZip.FullName -Destination $installedZip -Force
     $releaseHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installedZip).Hash
     $sumsLines += "$releaseHash  $($releaseZip.Name)"
+}
+if (Test-Path $singleFile) {
+    $singleHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $singleFile).Hash
+    $sumsLines += "$singleHash  $(Split-Path -Leaf $singleFile)"
+}
+$lgplManifest = Join-Path $lgplDst "MANIFEST.json"
+if (Test-Path $lgplManifest) {
+    $lgplHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $lgplManifest).Hash
+    $sumsLines += "$lgplHash  release-gate/lgpl-sources/MANIFEST.json"
 }
 $sumsLines | Set-Content -Path $sums -Encoding ASCII
 
@@ -490,7 +571,7 @@ if ($signCode -eq 0 -or $signCode -eq 2) {
     Write-Host "签名状态：$signState" -ForegroundColor Yellow
     Write-Host "提醒：生成证书后重跑本脚本即可自动签名：powershell -ExecutionPolicy Bypass -File packaging\new_signing_cert.ps1" -ForegroundColor Yellow
 }
-Write-Host "提醒：前端产物已参与本次同源构建，指纹见 payload\console\console-contract.json。" -ForegroundColor Yellow
+Write-Host "提醒：前端产物已参与本次同源构建，指纹见 payload\frontend-contract.json。" -ForegroundColor Yellow
 
 if ($smokeCode -ne 0) {
     Write-Host "冒烟未通过：产物已生成，但运行链路**未验证通过**。" -ForegroundColor Yellow

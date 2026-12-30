@@ -33,7 +33,7 @@ replace human legal review.
 BOUNDARY — WHAT THIS GUARD IS NOT
 --------------------------------
 This is a TECHNICAL claim-guard, NOT a legal / compliance / liability
-certification. It does not — and cannot — establish that LIUHAO is GDPR-,
+certification. It does not — and cannot — establish that JARVIS is GDPR-,
 CCPA-, or any other regulation-compliant, nor that any data-protection or
 autonomous-action liability framework exists. It only FLAGS unqualified
 outward *affirmative* claims (e.g. "we are GDPR compliant", "PII is
@@ -52,7 +52,7 @@ outward-facing surfaces OUTSIDE docs/ so false claims cannot hide in the
 repo's published face:
   * root project docs        : README.md, ACCEPTANCE.md, CONTRIBUTING.md
   * product / component / package docs (recursive *.md):
-        apps/, libs/, oss-ecosystem/, skills/, LiuHao-O/
+        apps/, libs/, oss-ecosystem/, skills/, Jarvis-O/
 Third-party / generated trees (.venv, node_modules, .git, __pycache__) and
 the doc-specific EXCLUDE_GLOBS are never scanned. Extending the surface
 list changes WHICH files are checked; it does NOT change the claim
@@ -274,7 +274,7 @@ RULES: List[dict] = [
     {
         # ----------------------------------------------------------------- #
         # Third red line (U36 / U37 / HD-06): compliance & legal-liability
-        # claims. LIUHAO processes PII but has NO implemented data-protection
+        # claims. JARVIS processes PII but has NO implemented data-protection
         # (GDPR/CCPA) framework, and NO autonomous-action legal-liability /
         # accountability framework — both are HUMAN DECISION REQUIRED and
         # currently Frozen/TBD. A doc may therefore NOT assert we *are*
@@ -331,6 +331,9 @@ RULES: List[dict] = [
             re.compile(r"未(实现|定义|建立|提供|支持|分配)"),
             re.compile(r"缺少|缺失"),
             re.compile(r"没有.{0,10}(框架|合规|数据保护|责任)"),
+            # 未来义务句不是肯定宣称：「正式对外发布前，应…进行法律审查」
+            # 说的是尚未审查；「已通过法律审查」不命中此式，仍触发。
+            re.compile(r"(应|须|需要|待|尚未|未|正式.{0,8}前).{0,48}法律审查"),
             re.compile(r"DISCOVERED", re.IGNORECASE),
             re.compile(r"HUMAN\s+DECISION", re.IGNORECASE),
             re.compile(r"Frozen|TBD", re.IGNORECASE),
@@ -377,8 +380,7 @@ RULES: List[dict] = [
         #     STATIC `system_prompt` plus the current task and calls the
         #     provider — no `_memory.search` / `recall` / `get` anywhere in
         #     that path.
-        #   * `AgentRuntimeService.execute()` (src/ai/agent_factory.py) merely
-        #     delegates to the above.
+        #   * `Agent.execute()` (src/ai/employee.py) is the sole execution path.
         #   * `AgentMemory` exposes `store()` and `recall()`, but `execute()`
         #     never calls them — so a planted memory entry changes nothing
         #     about a run (this is exactly what killed
@@ -406,7 +408,7 @@ RULES: List[dict] = [
             # "machine learning", "user can learn" are benign and must not fire.
             ("LEARNING", re.compile(
                 r"\b(?:agents?|ai\s+employees?|employees?|the\s+system|"
-                r"liuhao|鎏灏|AI\s*员工)\s+"
+                r"jarvis|贾维斯|AI\s*员工)\s+"
                 r"(?:will\s+|can\s+|could\s+|continuously\s+|gradually\s+)?"
                 r"(?:learn|learns|learning)\b", re.IGNORECASE)),
             ("LEARNING", re.compile(
@@ -527,7 +529,7 @@ EXCLUDE_GLOBS = [
 # in the same commit that creates it; `tests/test_lint_audit_claims_surface.py`
 # fails when a root-level markdown file exists that this tuple does not name, so
 # the surface cannot silently shrink again.
-OUTWARD_SURFACE_PREFIXES = ("apps/", "libs/", "oss-ecosystem/", "skills/", "LiuHao-O/")
+OUTWARD_SURFACE_PREFIXES = ("apps/", "libs/", "oss-ecosystem/", "skills/", "Jarvis-O/")
 OUTWARD_SURFACE_FILES = (
     "README.md",
     "ACCEPTANCE.md",
@@ -545,6 +547,25 @@ OUTWARD_SURFACE_FILES = (
     # like one in TUTORIAL.md. It scans clean today (0 findings), so listing it
     # closes the root-*.md blind spot without widening the claim semantics.
     "RELEASE-RUNBOOK.md",
+    # FRONTEND-CANON.md is the root-level canonical-frontend registry (Season 2
+    # V4); its release claims are read like the runbook's, so it joins the scan
+    # surface together with the doc-lint workflow paths.
+    "FRONTEND-CANON.md",
+    # NOTICE.md is the root-level third-party license surface (LGPL-2.1
+    # exception lives here for the MIT-licensed public snapshot); it is a
+    # project-face document and joins the scan surface like the others.
+    "NOTICE.md",
+    # LIVE-BACKEND-E2E-20261223.md is a root-level live-backend E2E
+    # result report; its pass/fail claims are read like the readiness
+    # documents, so it joins the scan surface together with the
+    # doc-lint workflow paths (ci-am 2026-12-23).
+    "LIVE-BACKEND-E2E-20261223.md",
+    # NO-VISUAL-CHANGE.md (premerge-gate visual marker) and SECURITY.md
+    # (Scorecard governance) are root-level project-face documents added
+    # 2026-12-25/26 without registration; CI 51906100759 caught the gap.
+    # Both scan clean; register together with doc-lint.yml paths.
+    "NO-VISUAL-CHANGE.md",
+    "SECURITY.md",
 )
 
 # Directory trees that are never walked (third-party / generated / VCS).

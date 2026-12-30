@@ -26,7 +26,7 @@
   任一项自检失败则退出码 1。
 
 .PARAMETER CheckPublished
-  额外抓取公网发布清单（默认 updates/LIUHAO_RELEASE.json），与本地 zip 对账。
+  额外抓取公网发布清单（默认 updates/JARVIS_RELEASE.json），与本地 zip 对账。
   只读 HTTP GET，不写线上。
 
 .EXAMPLE
@@ -45,7 +45,7 @@ param(
     [string]$IsccPath = "",
     [switch]$DryRun,
     [switch]$CheckPublished,
-    [string]$PublishedManifestUrl = "https://yhd952700-prog.github.io/liuhao-release/updates/LIUHAO_RELEASE.json"
+    [string]$PublishedManifestUrl = "https://yhd952700-prog.github.io/jarvis-release/updates/JARVIS_RELEASE.json"
 )
 
 $ErrorActionPreference = "Stop"
@@ -84,13 +84,13 @@ if (-not $PythonExe) {
 if (-not $Version) {
     $versionPy = Join-Path $RepoRoot "src\version.py"
     if (-not (Test-Path $versionPy)) { throw "找不到版本号真源：$versionPy" }
-    $m = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+    $m = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' | Select-Object -First 1
     if (-not $m) { throw "无法从 $versionPy 解析 APP_VERSION" }
     $Version = $m.Matches[0].Groups[1].Value
 }
 
 $mode = if ($script:DryRun) { "DRY-RUN（只读自检，不产出、不覆盖、不发布）" } else { "FULL（构建 + 签名 + 自检）" }
-Write-Host "LiuHao 发布流水线  mode=$mode"
+Write-Host "Jarvis 发布流水线  mode=$mode"
 Write-Host "  仓库    $RepoRoot"
 Write-Host "  输出    $OutRoot"
 Write-Host "  版本    $Version"
@@ -179,13 +179,13 @@ if (-not (Test-Path $payloadApp)) {
 # ------------------------------------------------- 3. 自检：定位 exe 与 zip
 Write-Step "自检 4/6：安装包签名"
 $installerDir = Join-Path $OutRoot "installer"
-$exePath = Join-Path $installerDir ("LiuHao-Setup-$Version.exe")
+$exePath = Join-Path $installerDir ("Jarvis-Setup-$Version.exe")
 if (-not (Test-Path $exePath)) {
-    $candidates = @(Get-ChildItem -LiteralPath $installerDir -Filter "LiuHao-Setup-*.exe" -ErrorAction SilentlyContinue)
+    $candidates = @(Get-ChildItem -LiteralPath $installerDir -Filter "Jarvis-Setup-*.exe" -ErrorAction SilentlyContinue)
     if ($candidates.Count -eq 1) { $exePath = $candidates[0].FullName }
 }
 if (-not (Test-Path $exePath)) {
-    Add-Check "安装包存在" "FAIL" "在 $installerDir 下找不到 LiuHao-Setup-*.exe"
+    Add-Check "安装包存在" "FAIL" "在 $installerDir 下找不到 Jarvis-Setup-*.exe"
 } else {
     $sig = Get-AuthenticodeSignature -LiteralPath $exePath
     $subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { "（无签名者证书）" }
@@ -196,10 +196,10 @@ if (-not (Test-Path $exePath)) {
 
 Write-Step "自检 5/6：exe / zip 的三方哈希一致"
 $zipCandidates = @(
-    (Join-Path $installerDir ("liuhao-$Version-upgrade.zip")),
-    (Join-Path $OutRoot ("release\liuhao-$Version-upgrade.zip")),
-    (Join-Path $OutRoot ("release\liuhao-$Version.zip")),
-    (Join-Path $installerDir ("liuhao-$Version.zip"))
+    (Join-Path $installerDir ("jarvis-$Version-upgrade.zip")),
+    (Join-Path $OutRoot ("release\jarvis-$Version-upgrade.zip")),
+    (Join-Path $OutRoot ("release\jarvis-$Version.zip")),
+    (Join-Path $installerDir ("jarvis-$Version.zip"))
 ) | Where-Object { Test-Path $_ }
 $zipPath = $zipCandidates | Select-Object -First 1
 
@@ -212,7 +212,7 @@ if (Test-Path $sumsPath) {
     }
 }
 
-$manifestPath = Join-Path $OutRoot "release\LIUHAO_RELEASE.json"
+$manifestPath = Join-Path $OutRoot "release\JARVIS_RELEASE.json"
 $manifest = $null
 if (Test-Path $manifestPath) {
     try { $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch {
@@ -244,7 +244,7 @@ if (Test-Path $exePath) {
 }
 
 if (-not $zipPath) {
-    Add-Check "升级包存在" "FAIL" ("在 installer/release 下找不到 liuhao-$Version-upgrade.zip")
+    Add-Check "升级包存在" "FAIL" ("在 installer/release 下找不到 jarvis-$Version-upgrade.zip")
 } else {
     $zipHash = Get-Hash $zipPath
     $zipSize = Get-Size $zipPath
@@ -263,7 +263,7 @@ if (-not $zipPath) {
     }
 
     if ($CheckPublished) {
-        $tmp = Join-Path $env:TEMP ("liuhao-published-" + [guid]::NewGuid().ToString("N") + ".json")
+        $tmp = Join-Path $env:TEMP ("jarvis-published-" + [guid]::NewGuid().ToString("N") + ".json")
         $curlCode = 0
         try {
             curl.exe -sS --max-time 60 -o $tmp $PublishedManifestUrl
@@ -292,7 +292,7 @@ if (-not $zipPath) {
 }
 
 Write-Step "自检 6/6：安装器快捷方式参数"
-$issPath = Join-Path $RepoRoot "installer\liuhao.iss"
+$issPath = Join-Path $RepoRoot "installer\jarvis.iss"
 if (-not (Test-Path $issPath)) {
     Add-Check "安装器脚本存在" "FAIL" "缺少 $issPath"
 } else {

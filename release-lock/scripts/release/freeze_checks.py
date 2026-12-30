@@ -4,7 +4,7 @@
 六个子命令，全部「通过退出 0、不通过退出 2」：
 
 ``deps``            运行时依赖链完整性（``_MEASURE_CODE`` 传递依赖遗漏）
-``env``             机器级/用户级 ``LIUHAO_*`` 环境变量污染 + 冒烟隔离回归
+``env``             机器级/用户级 ``JARVIS_*`` 环境变量污染 + 冒烟隔离回归
 ``frontend-source`` 前端源码指纹与模块数基线（旧工作树 → 模块数不一致）
 ``frontend-payload`` payload 内控制台与当前构建产物是否同源
 ``log-leak``        日志 / 诊断包 / 审计库里的明文凭据（泄露即失败）
@@ -17,7 +17,7 @@
     python scripts/release/freeze_checks.py frontend-source --repo . --module-count 80
     python scripts/release/freeze_checks.py frontend-payload --repo . --payload dist\\freeze\\payload\\app --version 0.1.1
     python scripts/release/freeze_checks.py log-leak --repo .
-    python scripts/release/freeze_checks.py log-leak --repo . --data-dir D:\\LiuHaoData
+    python scripts/release/freeze_checks.py log-leak --repo . --data-dir D:\\JarvisData
     python scripts/release/freeze_checks.py runbook --repo .
     python scripts/release/freeze_checks.py runbook --repo . --sync
 
@@ -42,7 +42,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 STAGE_PAYLOAD = Path("packaging/stage_payload.py")
 SMOKE_PAYLOAD = Path("packaging/smoke_payload.py")
-BASELINE_ENV = "LIUHAO_FREEZE_BASELINE"
+BASELINE_ENV = "JARVIS_FREEZE_BASELINE"
 
 #: ``_MEASURE_CODE`` 必须显式导入的模块。少一行，离线运行时就会漏掉它和它的
 #: 传递依赖，实机表现是「对话一按就 ModuleNotFoundError」。这里的清单与
@@ -59,7 +59,6 @@ REQUIRED_MODULE_IMPORTS: Tuple[str, ...] = (
     "docx",
     "pypdf",
     "sqlalchemy",
-    "taskiq",
     "uvicorn",
     "dotenv",
     "aiosqlite",
@@ -88,7 +87,6 @@ REQUIRED_MEASURED_DISTS: Tuple[str, ...] = (
     "pypdf",
     "sqlalchemy",
     "greenlet",
-    "taskiq",
     "uvicorn",
     "python-dotenv",
     "aiosqlite",
@@ -155,19 +153,6 @@ REQUIRED_SMOKE_EXACT: Tuple[str, ...] = (
     "WORKSPACE_ROOT",
 )
 
-#: 前端产物指纹覆盖的文件（相对 ``apps/console/console``）。
-#: 只有会改变 ``dist`` 字节或 tsc 结果的输入才计入；测试文件计入是为了让
-#: 「旧工作树缺文件」也能撞上基线。
-FRONTEND_INCLUDE_DIRS: Tuple[str, ...] = ("src", "public")
-FRONTEND_INCLUDE_FILES: Tuple[str, ...] = (
-    "index.html",
-    "package.json",
-    "package-lock.json",
-    "vite.config.ts",
-    "tsconfig.json",
-    "tsconfig.app.json",
-    "tsconfig.node.json",
-)
 FRONTEND_SKIP_SUFFIXES: Tuple[str, ...] = (".tsbuildinfo",)
 
 
@@ -208,6 +193,40 @@ def _normalise_dist(name: str) -> str:
     return name.strip().lower().replace("_", "-")
 
 
+def _valid_count(value: Any) -> Optional[int]:
+    """Counts are real positive ints; True/"80"/0 are garbage, not 1/80."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def _measure_imports(code: str) -> set:
+    """Real imports in measure code (AST), never comments/strings/lookalikes.
+
+    ``# import openai``, ``x = 'import httpx'`` and ``import openaix``
+    must not satisfy a required-import gate.
+    """
+    found = set()
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return found
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                found.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            found.add(node.module)
+            for alias in node.names:
+                found.add(f"{node.module}.{alias.name}")
+    return found
+
+
+def _import_satisfied(required: str, found: set) -> bool:
+    return any(name == required or name.startswith(required + ".")
+               for name in found)
+
+
 # --------------------------------------------------------------------------- deps
 def _load_measure_code(repo: Path, stage: Path) -> str:
     source = (repo / stage).read_text(encoding="utf-8-sig")
@@ -225,15 +244,19 @@ def _load_measure_code(repo: Path, stage: Path) -> str:
             target, value = node.target, node.value
         if not isinstance(target, ast.Name):
             continue
-        if target.id == "_MEASURE_CODE" and isinstance(value, ast.Constant):
-            measure = str(value.value)
+        if target.id == "_MEASURE_CODE" and isinstance(value, ast.Constant) \
+                and isinstance(value.value, str):
+            measure = value.value
         if target.id == "PSEUDO_MODULES" and isinstance(value, (ast.Set, ast.Tuple, ast.List)):
             for item in value.elts:
                 if isinstance(item, ast.Constant) and isinstance(item.value, str):
                     pseudo.append(item.value)
     if measure is None:
         raise SystemExit("[gate-deps] FAIL: packaging/stage_payload.py 里找不到 _MEASURE_CODE 字符串")
-    return measure % {"pseudo": sorted(pseudo)}
+    try:
+        return measure % {"pseudo": sorted(pseudo)}
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SystemExit(f"[gate-deps] FAIL: _MEASURE_CODE 模板无法展开：{exc}")
 
 
 def _run_measure(repo: Path, python: str, code: str) -> Dict[str, Any]:
@@ -255,7 +278,13 @@ def _run_measure(repo: Path, python: str, code: str) -> Dict[str, Any]:
         )
     for line in proc.stdout.splitlines():
         if line.startswith("RESULT:"):
-            return json.loads(line[len("RESULT:"):])
+            try:
+                payload = json.loads(line[len("RESULT:"):])
+            except json.JSONDecodeError as exc:
+                raise SystemExit(f"[gate-deps] FAIL: 依赖测量 RESULT 不是合法 JSON：{exc}")
+            if not isinstance(payload, dict):
+                raise SystemExit("[gate-deps] FAIL: 依赖测量 RESULT 不是对象")
+            return payload
     raise SystemExit(f"[gate-deps] FAIL: 依赖测量没有输出 RESULT 行\n{proc.stdout}\n{proc.stderr}")
 
 
@@ -272,7 +301,8 @@ def _load_stage_tuple(repo: Path, name: str, stage: Path) -> List[str]:
         if isinstance(target, ast.Name) and target.id == name and isinstance(
             value, (ast.Tuple, ast.List, ast.Set)
         ):
-            return [item.value for item in value.elts if isinstance(item, ast.Constant)]
+            return [item.value for item in value.elts
+                    if isinstance(item, ast.Constant) and isinstance(item.value, str)]
     return []
 
 
@@ -281,9 +311,10 @@ def check_deps(repo: Path, python: str, stage: Optional[Path] = None) -> int:
     stage_file = stage or STAGE_PAYLOAD
     code = _load_measure_code(repo, stage_file)
 
+    found_imports = _measure_imports(code)
     missing_imports = [
         module for module in REQUIRED_MODULE_IMPORTS
-        if f"import {module}" not in code
+        if not _import_satisfied(module, found_imports)
     ]
     if missing_imports:
         return _fail(
@@ -294,8 +325,17 @@ def check_deps(repo: Path, python: str, stage: Optional[Path] = None) -> int:
         )
 
     payload = _run_measure(repo, python, code)
-    dists = {_normalise_dist(name): version for name, version in (payload.get("dists") or {}).items()}
-    unmapped = payload.get("unmapped") or []
+    raw_dists = payload.get("dists")
+    raw_unmapped = payload.get("unmapped")
+    if not isinstance(raw_dists, dict) or not all(
+            isinstance(k, str) and isinstance(v, (str, int, float))
+            and not isinstance(v, bool) for k, v in raw_dists.items()):
+        return _fail(tag, "依赖测量 dists 形状非法（须为名称→版本对象）")
+    if not isinstance(raw_unmapped, list) or not all(
+            isinstance(name, str) for name in raw_unmapped):
+        return _fail(tag, "依赖测量 unmapped 形状非法（须为字符串列表）")
+    dists = {_normalise_dist(name): version for name, version in raw_dists.items()}
+    unmapped = raw_unmapped
 
     print(f"[{tag}] 测量环境：{python}")
     print(f"[{tag}] import 图解析发行包：{len(dists)} 个")
@@ -383,7 +423,7 @@ def _load_module_by_path(path: Path, name: str):
 
 def check_env(repo: Path) -> int:
     tag = "gate-env"
-    guard = _load_module_by_path(repo / "packaging/env_guard.py", "liuhao_env_guard")
+    guard = _load_module_by_path(repo / "packaging/env_guard.py", "jarvis_env_guard")
 
     findings = guard.collect(repo, guard.default_temp_roots(repo))
     if findings:
@@ -391,7 +431,7 @@ def check_env(repo: Path) -> int:
         return _fail(tag, "环境里存在指向源码仓库/开发临时目录的变量，构建与冒烟都会错位。按上面的提示清除后重试。")
 
     # env_guard 只看「值是否指向仓库/临时目录」；这里再加一条更硬的：
-    # 用户级/机器级**存在**任何 LIUHAO_*/AUDIT_DB_* 就停，因为它们会被
+    # 用户级/机器级**存在**任何 JARVIS_*/AUDIT_DB_* 就停，因为它们会被
     # 子进程（npm、uvicorn、安装版冒烟）继承，表现为只在别人机器上复现的 403。
     watched_scopes: List[str] = []
     for scope in ("user", "machine"):
@@ -415,56 +455,30 @@ def check_env(repo: Path) -> int:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             name = node.targets[0].id
             if name == "_ISOLATED_PREFIXES" and isinstance(node.value, (ast.Tuple, ast.List)):
-                prefixes = [e.value for e in node.value.elts if isinstance(e, ast.Constant)]
+                prefixes = [e.value for e in node.value.elts
+                                if isinstance(e, ast.Constant) and isinstance(e.value, str)]
             if name == "_ISOLATED_EXACT" and isinstance(node.value, (ast.Call, ast.Set, ast.Tuple, ast.List)):
                 target = node.value.args[0] if isinstance(node.value, ast.Call) else node.value
                 if isinstance(target, (ast.Set, ast.Tuple, ast.List)):
-                    exact = [e.value for e in target.elts if isinstance(e, ast.Constant)]
-    if "LIUHAO_" not in prefixes:
-        return _fail(tag, "smoke_payload._ISOLATED_PREFIXES 不再包含 'LIUHAO_'：冒烟会被机器级变量污染（历史故障：登录 403）。")
+                    exact = [e.value for e in target.elts
+                             if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+    if "JARVIS_" not in prefixes:
+        return _fail(tag, "smoke_payload._ISOLATED_PREFIXES 不再包含 'JARVIS_'：冒烟会被机器级变量污染（历史故障：登录 403）。")
     missing_exact = [name for name in REQUIRED_SMOKE_EXACT if name not in exact]
     if missing_exact:
         return _fail(tag, "smoke_payload._ISOLATED_EXACT 缺少：" + "、".join(missing_exact))
 
-    return _ok(tag, "进程/用户/机器三级环境干净；冒烟隔离仍按 LIUHAO_* 前缀整体剥离")
+    return _ok(tag, "进程/用户/机器三级环境干净；冒烟隔离仍按 JARVIS_* 前缀整体剥离")
 
 
 # ----------------------------------------------------------------------- frontend
-def _frontend_files(console: Path) -> List[Path]:
-    picked: List[Path] = []
-    for rel in FRONTEND_INCLUDE_FILES:
-        path = console / rel
-        if path.is_file():
-            picked.append(path)
-    for rel_dir in FRONTEND_INCLUDE_DIRS:
-        root = console / rel_dir
-        if not root.is_dir():
-            continue
-        for path in root.rglob("*"):
-            if path.is_file() and not path.name.endswith(FRONTEND_SKIP_SUFFIXES):
-                picked.append(path)
-    return sorted(set(picked))
-
-
-def frontend_source_state(console: Path) -> Dict[str, Any]:
-    files = _frontend_files(console)
-    pairs = [(path.relative_to(console).as_posix(), _sha256_file(path)) for path in files]
-    return {
-        "console_dir": str(console),
-        "file_count": len(pairs),
-        "fingerprint": _set_fingerprint(pairs),
-        "newest_mtime": max((path.stat().st_mtime for path in files), default=0),
-        "files": [rel for rel, _ in pairs],
-    }
-
-
 def _baseline_path() -> Path:
     """前端基线是**构建机状态**，不写进仓库：写仓库会让冻结树在构建后变脏。"""
     override = os.environ.get(BASELINE_ENV)
     if override:
         return Path(override)
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "LiuHaoBuild" / "frontend-baseline.json"
+    return Path(base) / "JarvisBuild" / "frontend-baseline.json"
 
 
 def _load_baseline() -> Dict[str, Any]:
@@ -472,47 +486,76 @@ def _load_baseline() -> Dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+#: ui2 作者源（唯一前端权威）：ui2-clean 作者源 + frontend islands
+#: 组件层。冻结基线必查此面；旧 console 两树已于 2026-12-24 原子
+#: 删除（335fdc389），其 present-only 源码分支随之退役
+#: （2026-12-25 补丁重叠复核 A 片）。payload 内旧 console 的
+#: 兼容核查在 check_frontend_payload，不在此处。
+UI2_SOURCE_DIRS: Tuple[str, ...] = ("ui2-clean", "frontend/src")
+
+
+def ui2_source_state(repo: Path) -> Dict[str, Any]:
+    pairs: List[Tuple[str, str]] = []
+    for rel_dir in UI2_SOURCE_DIRS:
+        root = repo / rel_dir
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*")):
+            if path.is_file() and not path.name.endswith(FRONTEND_SKIP_SUFFIXES):
+                pairs.append(
+                    (path.relative_to(repo).as_posix(), _sha256_file(path))
+                )
+    pairs.sort()
+    return {
+        "file_count": len(pairs),
+        "fingerprint": _set_fingerprint(pairs),
+        "files": [rel for rel, _ in pairs],
+    }
 
 
 def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool) -> int:
     tag = "gate-frontend"
-    console = repo / "apps/console/console"
-    if not console.is_dir():
-        return _fail(tag, f"找不到驾驶舱目录 {console}（工作树不完整？）")
-    state = frontend_source_state(console)
-    if state["file_count"] == 0:
-        return _fail(tag, "驾驶舱源码为空：apps/console/console/src 下没有文件（旧工作树/浅检出？）")
-
+    # ui2 作者源为必查主面：入口缺失即工作树不完整，硬失败。
+    if not (repo / "ui2-clean" / "index.html").is_file():
+        return _fail(tag, f"找不到 ui2 作者源入口 {repo / 'ui2-clean' / 'index.html'}"
+                          "（唯一前端权威未同步？）")
+    ui2_state = ui2_source_state(repo)
+    if ui2_state["file_count"] == 0:
+        return _fail(tag, "ui2 作者源为空：ui2-clean 与 frontend/src 下没有文件"
+                          "（旧工作树/浅检出？）")
+    if module_count is not None and _valid_count(module_count) is None:
+        return _fail(tag, f"模块数非法：{module_count!r}（须为正整数）")
     baseline = _load_baseline()
-    print(f"[{tag}] 前端源码：{state['file_count']} 个文件，指纹 {state['fingerprint'][:16]}…")
-    print(f"[{tag}] 基线：{baseline.get('source_fingerprint', '（未采集）')[:16]}…，"
+    print(f"[{tag}] ui2 作者源：{ui2_state['file_count']} 个文件，"
+          f"指纹 {ui2_state['fingerprint'][:16]}…")
+    print(f"[{tag}] 基线：{str(baseline.get('ui2_source_fingerprint') or '（未采集）')[:16]}…，"
           f"模块数 {baseline.get('module_count', '（未记录）')}"
           f"（来源 {baseline.get('captured_from', '—')}）")
 
-    captured_fp = str(baseline.get("source_fingerprint") or "")
-    if captured_fp and captured_fp != state["fingerprint"]:
+    _fp = baseline.get("ui2_source_fingerprint")
+    captured_ui2_fp = _fp if isinstance(_fp, str) else ""
+    if captured_ui2_fp and captured_ui2_fp != ui2_state["fingerprint"]:
         if not capture:
             return _fail(
                 tag,
-                "前端源码与冻结基线不一致（典型原因：在旧工作树/旧提交上打包，前端模块数会少）。\n"
-                f"  基线 {captured_fp[:16]}… ≠ 当前 {state['fingerprint'][:16]}…\n"
+                "ui2 作者源与冻结基线不一致（典型原因：在旧工作树/旧提交上打包）。\n"
+                f"  基线 {captured_ui2_fp[:16]}… ≠ 当前 {ui2_state['fingerprint'][:16]}…\n"
                 "确认当前工作树就是本次要发布的代码后，用 -AcceptFrontendBaseline 重新采集基线；"
                 "否则请切到冻结提交再打包。",
             )
-        _warn(tag, "基线与当前源码不一致，按 -AcceptFrontendBaseline 重新采集。")
-    if not captured_fp:
-        _warn(tag, "尚未采集前端源码基线：首次冻结构建会写入（之后每次构建都会比对）。")
+        _warn(tag, "ui2 基线与当前作者源不一致，按 -AcceptFrontendBaseline 重新采集。")
+    if not captured_ui2_fp:
+        _warn(tag, "尚未采集 ui2 作者源基线：首次冻结构建会写入（之后每次构建都会比对）。")
 
-    baseline_count = baseline.get("module_count")
+    baseline_count = _valid_count(baseline.get("module_count"))
     if module_count is not None:
-        if (
-            isinstance(baseline_count, int)
-            and baseline_count > 0
-            and module_count != baseline_count
-        ):
+        if baseline_count is not None and module_count != baseline_count:
             if not capture:
                 return _fail(
                     tag,
@@ -521,16 +564,16 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
                     "确认后用 -AcceptFrontendBaseline 更新基线。",
                 )
             _warn(tag, f"模块数 {baseline_count} → {module_count}，按 -AcceptFrontendBaseline 更新基线。")
-        if not isinstance(baseline_count, int) or baseline_count <= 0:
+        if baseline_count is None:
             _warn(tag, f"基线未记录模块数，本次构建实测 {module_count}（将写入基线）。")
         print(f"[{tag}] 本次构建模块数：{module_count}（基线 {baseline_count}）")
 
     if capture:
         payload = {
-            "note": "冻结打包前端基线：source_fingerprint 与 module_count 由真实构建采集，不要手改。",
+            "note": "冻结打包前端基线：ui2_source_fingerprint 与 module_count 由真实构建采集，不要手改。",
             "module_count": module_count if module_count is not None else baseline_count,
-            "source_fingerprint": state["fingerprint"],
-            "file_count": state["file_count"],
+            "ui2_source_fingerprint": ui2_state["fingerprint"],
+            "ui2_file_count": ui2_state["file_count"],
             "captured_from": baseline.get("captured_from") or "scripts/release/package-frozen.ps1",
             "captured_at": __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
@@ -539,10 +582,10 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
         target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"[{tag}] 基线已写入 {target}")
 
-    if isinstance(baseline_count, int) and baseline_count > 0 and module_count is None:
+    if baseline_count is not None and module_count is None:
         print(f"[{tag}] 待本次构建确认模块数是否仍为 {baseline_count}")
         return 0
-    if not captured_fp and not capture:
+    if not captured_ui2_fp and not capture:
         return _ok(tag, "基线尚未采集（首次真实构建写入；本轮不比对指纹，只记录现状）")
     return _ok(tag, "前端源码与基线一致")
 
@@ -568,34 +611,105 @@ def _dir_console_files(app_dir: Path) -> Dict[str, Tuple[str, int]]:
 
 
 def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
+    """前端 payload 同源门（console 退役步3/4 present-only）。
+
+    ui2-workbench 为硬门：payload 与当前工作树逐文件同源、签章
+    ui2 指纹一致。旧 console 在位才查（签章指纹 + 清单逐文件，
+    清单外只允许打包期注入的 console-contract.json）；缺席只
+    标注不挡。签章主址 frontend-contract.json、旧址镜像，两处
+    在位必须逐字节一致。
+    """
     tag = "gate-frontend"
-    contract_path = app_dir / "console" / "console-contract.json"
-    if not (app_dir / "console" / "index.html").is_file():
-        return _fail(tag, f"payload 缺少 console/index.html：{app_dir}")
+    primary = app_dir / "frontend-contract.json"
+    legacy = app_dir / CONSOLE_CONTRACT_REL
+    if primary.is_file() and legacy.is_file() \
+            and primary.read_bytes() != legacy.read_bytes():
+        return _fail(tag, "payload 两处契约签章不一致（过渡镜像漂移）。")
+    contract_path = primary if primary.is_file() else legacy
+    if not (app_dir / "ui2-workbench" / "index.html").is_file():
+        return _fail(tag, f"payload 缺少 ui2-workbench/index.html：{app_dir}")
     if not contract_path.is_file():
         return _fail(tag, f"payload 缺少契约签章 {contract_path}：无法确认前端与后端同源。")
     try:
         stamp = json.loads(contract_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         return _fail(tag, f"契约签章无法解析：{exc}")
+    if not isinstance(stamp, dict):
+        return _fail(tag, "契约签章不是对象，无法确认前端与后端同源。")
 
-    if str(stamp.get("frontend_version") or "") != str(version):
+    if not isinstance(stamp.get("frontend_version"), str) \
+            or stamp.get("frontend_version") != version:
         return _fail(
             tag,
             f"payload 前端版本 {stamp.get('frontend_version')!r} ≠ 本次版本 {version!r}："
             "装完界面还是旧版（历史故障：包内容全新却同号 0.1.0）。",
         )
 
-    build_dist = repo / "apps/console/console/dist"
+    # ui2 硬门：与当前工作树逐文件同源 + 签章指纹。
+    ui2_dist = repo / "ui2-workbench"
+    if not (ui2_dist / "index.html").is_file():
+        return _fail(tag, f"当前工作树没有 ui2 构建产物 {ui2_dist}/index.html（未构建就被打包。）")
+    ui2_pairs = [
+        ("ui2-workbench/" + path.relative_to(ui2_dist).as_posix(),
+         _sha256_file(path))
+        for path in ui2_dist.rglob("*")
+        if path.is_file()
+    ]
+    ui2_payload = {
+        path.relative_to(app_dir).as_posix(): _sha256_file(path)
+        for path in (app_dir / "ui2-workbench").rglob("*")
+        if path.is_file()
+    }
+    ui2_expected = {rel: digest for rel, digest in ui2_pairs}
+    if ui2_payload != ui2_expected:
+        extra = sorted(set(ui2_payload) - set(ui2_expected))
+        missing = sorted(set(ui2_expected) - set(ui2_payload))
+        changed = sorted(
+            rel for rel in set(ui2_payload) & set(ui2_expected)
+            if ui2_payload[rel] != ui2_expected[rel])
+        detail = []
+        if extra:
+            detail.append("多出 " + "、".join(extra))
+        if missing:
+            detail.append("缺少 " + "、".join(missing))
+        if changed:
+            detail.append("内容不同 " + "、".join(changed))
+        return _fail(
+            tag,
+            "payload ui2 文件与当前工作树不一致：" + "；".join(detail)
+            + "。典型原因：payload 是旧工作树/上一次构建留下的。"
+            "删掉旧 OutRoot 后重新打包，不要复用 payload。",
+        )
+    # 签章 ui2 指纹与 console_contract 同算法（_set_fingerprint 同构）。
+    if "ui2_files" in stamp and _valid_count(stamp.get("ui2_files")) is None:
+        return _fail(tag, "契约签章 ui2_files 非法（须为正整数）。")
+    if stamp.get("ui2_fingerprint"):
+        if not isinstance(stamp.get("ui2_fingerprint"), str):
+            return _fail(tag, "契约签章 ui2_fingerprint 非法（须为字符串）。")
+        ui2_fp = _set_fingerprint(sorted(ui2_payload.items()))
+        if ui2_fp != stamp.get("ui2_fingerprint"):
+            return _fail(tag, "payload ui2 指纹与契约签章不一致。")
+        if stamp.get("ui2_files") != len(ui2_payload):
+            return _fail(tag, "payload ui2 文件数量与契约签章不一致。")
+
+    # 旧 console 在位才查（present-only）。
+    if not (app_dir / "console" / "index.html").is_file():
+        if (app_dir / "console").is_dir() and any(
+                (app_dir / "console").rglob("*")):
+            return _fail(tag, f"payload 旧 console 在位却缺 index.html：{app_dir}")
+        return _ok(
+            tag,
+            f"payload ui2 与当前工作树同源（{len(ui2_pairs)} 个文件）；"
+            "旧 console 缺席（present-only，不挡）",
+        )
+    build_dist = repo / "console"
     if not (build_dist / "index.html").is_file():
         return _fail(tag, f"当前工作树没有驾驶舱构建产物 {build_dist}/index.html（未构建就被打包。）")
 
     dist_pairs = [
-        # 键必须与签章里的键同构：console_contract.console_files_under() 用的是
-        # 「console/…」这种 app 相对路径。少了这个前缀，指纹永远对不上，
-        # 门禁会把每一份正常 payload 都判成「不同源」。
         ("console/" + path.relative_to(build_dist).as_posix(), _sha256_file(path))
-        for path in build_dist.rglob("*") if path.is_file()
+        for path in build_dist.rglob("*")
+        if path.is_file() and path.name != "console-contract.json"
     ]
     dist_fp = _set_fingerprint(dist_pairs)
     stamp_fp = str(stamp.get("console_fingerprint") or "")
@@ -603,14 +717,12 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
         return _fail(
             tag,
             "payload 里的控制台与当前工作树的构建产物不同源："
-            f"签章 {stamp_fp[:16]}… ≠ apps/console/console/dist {dist_fp[:16]}…。"
+            f"签章 {stamp_fp[:16]}… ≠ console/ {dist_fp[:16]}…。"
             "典型原因：payload 是旧工作树/上一次构建留下的（历史故障：前端模块数不一致）。"
             "删掉旧 OutRoot 后重新打包，不要复用 payload。",
         )
 
     payload_files = _dir_console_files(app_dir)
-    # 逐文件比对清单，不做「数量相等就算过」——数量相同但换了一个文件（多一个、少一个）
-    # 同样会让界面跑到旧代码上，而计数发现不了。
     expected = {rel for rel, _ in dist_pairs}
     extra = sorted(set(payload_files) - expected)
     missing = sorted(expected - set(payload_files))
@@ -625,7 +737,11 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
             "payload 控制台文件与构建产物清单不一致：" + "；".join(detail)
             + f"（清单外只允许打包期注入的 {CONSOLE_CONTRACT_REL}）。",
         )
-    return _ok(tag, f"payload 控制台与当前构建产物同源（{len(dist_pairs)} 个文件，指纹 {dist_fp[:16]}…）")
+    return _ok(
+        tag,
+        f"payload ui2（{len(ui2_pairs)} 个文件）与旧 console"
+        f"（{len(dist_pairs)} 个文件，指纹 {dist_fp[:16]}…）均与当前构建产物同源",
+    )
 
 
 # ------------------------------------------------------------------- log-leak
@@ -680,19 +796,32 @@ def check_log_leak(
         )
 
     try:
-        payload: Dict[str, Any] = json.loads(completed.stdout or "{}")
+        payload = json.loads(completed.stdout or "{}")
     except json.JSONDecodeError:
         return _fail("日志明文凭据", "扫描器输出不是合法 JSON，无法判定")
+    if not isinstance(payload, dict) \
+            or not isinstance(payload.get("files"), list) \
+            or not all(isinstance(item, dict) for item in payload["files"]):
+        return _fail("日志明文凭据", "扫描器输出形状非法，无法判定")
+    total_hits = payload.get("total_plaintext_hits")
+    if total_hits is not None and (
+            isinstance(total_hits, bool) or not isinstance(total_hits, int)
+            or total_hits < 0):
+        return _fail("日志明文凭据", "扫描器命中计数非法，无法判定")
+    leaked = [item for item in payload["files"] if item.get("hits")]
 
     if completed.returncode == 0:
+        if leaked or (total_hits or 0) > 0:
+            return _fail(
+                "日志明文凭据",
+                f"扫描器退出 0 却报告命中 {total_hits} 处，按命中处理")
         return _ok(
             "日志明文凭据",
-            f"{len(payload.get('files', []))} 个对象未发现明文凭据",
+            f"{len(payload['files'])} 个对象未发现明文凭据",
         )
-
-    leaked = [item for item in payload.get("files", []) if item.get("hits")]
     detail = "；".join(
-        f"{Path(str(item.get('path'))).name}={item.get('hits')}" for item in leaked
+        f"{Path(item['path']).name if isinstance(item.get('path'), str) else '?'}"
+        f"={item.get('hits')}" for item in leaked
     )
     return _fail(
         "日志明文凭据",

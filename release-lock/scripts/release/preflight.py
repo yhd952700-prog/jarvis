@@ -34,7 +34,6 @@ import argparse
 import base64
 import hashlib
 import json
-import locale
 import os
 import re
 import subprocess
@@ -195,12 +194,12 @@ def gate_head_pushed(repo: Path) -> Result:
 
 
 def gate_import_gateway(repo: Path, python: str) -> Result:
-    with tempfile.TemporaryDirectory(prefix="liuhao-preflight-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="jarvis-preflight-") as tmp:
         env = {
             "AUDIT_DB_PATH": str(Path(tmp) / "audit_store.db"),
-            "LIUHAO_DATA_DIR": tmp,
-            "LIUHAO_LOG_DIR": str(Path(tmp) / "logs"),
-            "LIUHAO_ENV": "preflight",
+            "JARVIS_DATA_DIR": tmp,
+            "JARVIS_LOG_DIR": str(Path(tmp) / "logs"),
+            "JARVIS_ENV": "preflight",
         }
         started = time.time()
         code, out = _run([python, "-c", "import src.gateway.main"], repo, timeout=300, env=env)
@@ -348,7 +347,7 @@ def gate_sbom(repo: Path, python: str) -> List[Result]:
         results.append(Result("SBOM（本次 payload）", "SKIP",
                               "payload 未组装；stage_payload 会在组装时强制生成"))
     else:
-        with tempfile.TemporaryDirectory(prefix="liuhao-sbom-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="jarvis-sbom-") as tmp:
             code, out = _run(
                 [python, "-u", str(audit), "--app", str(payload),
                  "--out", tmp, "--report", str(Path(tmp) / "report.md")],
@@ -382,7 +381,7 @@ SBOM_CANDIDATES: Tuple[str, ...] = (
 )
 
 #: SBOM 里不允许出现的构建机路径特征。SBOM 会随安装包/升级包分发，
-#: ``liuhao:audit-source-tree`` 之类的字段一旦带上盘符，就把打包机目录结构泄露出去了。
+#: ``jarvis:audit-source-tree`` 之类的字段一旦带上盘符，就把打包机目录结构泄露出去了。
 #: 只看**解析后的字符串值**，不在原始 JSON 文本上匹配 —— 否则 ``https://`` 里的
 #: ``s:/`` 和转义反斜杠 ``\\`` 会造成大量误报。
 SBOM_ABS_PATH_PATTERNS: Tuple[Tuple[str, str], ...] = (
@@ -404,9 +403,9 @@ def _iter_json_strings(node) -> Iterable[str]:
 
 
 def _audit_source_tree_values(node) -> Iterable[str]:
-    """取所有 ``liuhao:audit-source-tree`` 属性的值（应为 ``.``）。"""
+    """取所有 ``jarvis:audit-source-tree`` 属性的值（应为 ``.``）。"""
     if isinstance(node, dict):
-        if node.get("name") == "liuhao:audit-source-tree" and isinstance(node.get("value"), str):
+        if node.get("name") == "jarvis:audit-source-tree" and isinstance(node.get("value"), str):
             yield node["value"]
         for value in node.values():
             yield from _audit_source_tree_values(value)
@@ -437,7 +436,7 @@ def gate_sbom_paths(repo: Path) -> Result:
             continue
         for value in _audit_source_tree_values(payload):
             if value.strip() not in (".", ""):
-                hits.append(f"[{rel}] liuhao:audit-source-tree 未脱敏：{value[:80]}")
+                hits.append(f"[{rel}] jarvis:audit-source-tree 未脱敏：{value[:80]}")
         for value in _iter_json_strings(payload):
             for label, pattern in SBOM_ABS_PATH_PATTERNS:
                 match = re.search(pattern, value)
@@ -469,18 +468,22 @@ def gate_log_leak(repo: Path, python: str) -> Result:
 
 
 def gate_frontend(repo: Path) -> Result:
-    dist = repo / "apps" / "console" / "console" / "dist"
-    index = dist / "index.html"
-    if not index.is_file():
-        return Result("前端构建产物", "FAIL", "缺少 apps/console/console/dist/index.html（未构建）")
-    js_chunks = sorted((dist / "assets").glob("*.js")) if (dist / "assets").is_dir() else []
-    if not js_chunks:
-        return Result("前端构建产物", "FAIL", "dist/assets 下没有 .js 分块")
-    count, fingerprint = _fingerprint_tree(dist)
-    hashed = [p.name for p in js_chunks if re.search(r"-[0-9a-zA-Z_]{8,}\.js$", p.name)]
+    # ui2 为唯一前端权威（FRONTEND-CANON §0）：本门只硬要求
+    # ui2-workbench 在位，旧 console 只作回滚面如实标注在位与否，
+    # 不再是打包前置——console 退役步1 删除落定后，ui2 齐全的树
+    # 不得被本门挡下。旧包来源/签章门在 make_release 等串行面，
+    # 不在本门重复。
+    ui2 = repo / "ui2-workbench"
+    if not (ui2 / "index.html").is_file():
+        return Result(
+            "前端构建产物", "FAIL",
+            "缺少 ui2-workbench/index.html（唯一前端权威未同步）",
+        )
+    count, fingerprint = _fingerprint_tree(ui2)
+    legacy = "旧 console 在位（回滚面）" if (repo / "console" / "index.html").is_file() \
+        else "旧 console 缺席"
     evidence = (
-        f"模块 {len(js_chunks)} 个（带哈希 {len(hashed)} 个）/ dist 文件 {count} 个 / "
-        f"指纹 {fingerprint[:16]}…"
+        f"ui2-workbench 文件 {count} 个 / 指纹 {fingerprint[:16]}… / {legacy}"
     )
     return Result("前端构建产物", "PASS", evidence)
 
@@ -511,15 +514,15 @@ ChecklistRow = Tuple[str, str, str, Optional[object], str]
 CHECKLIST: Tuple[ChecklistRow, ...] = (
     ("桌面壳", "DPI 自适应", "src/desktop/dpi.py", None, "高 DPI 下界面不糊"),
     ("桌面壳", "首启图形向导", "scripts/first_run_gui.py", None, "非黑窗口的首启向导"),
-    ("桌面壳", "托盘入口（iss 三处图标）", "installer/liuhao.iss", ("pythonw.exe", 3),
+    ("桌面壳", "托盘入口（iss 三处图标）", "installer/jarvis.iss", ("pythonw.exe", 3),
      "开始菜单/桌面/运行三处都指向 pythonw 托盘壳"),
     ("桌面壳", "端口被占二选一", "scripts/first_run_gui.py", ("换一个端口",),
      "首启向导给「重试 / 换一个端口」；日常启动仍只报 last_error（无二选一）"),
-    ("网关", "回环同端口放行", "src/gateway/main.py", ("LIUHAO_LISTEN_PORT",),
+    ("网关", "回环同端口放行", "src/gateway/main.py", ("JARVIS_LISTEN_PORT",),
      "启动器写入端口，网关按该端口监听"),
     ("网关", "回环地址一律放行", "src/gateway/models.py", ("allow_loopback",),
      "本地模型服务在回环任意端口可用"),
-    ("网关", "serialized_turn 串行回合", "src/ai/liuhao.py", ("serialized_turn",),
+    ("网关", "serialized_turn 串行回合", "src/ai/jarvis.py", ("serialized_turn",),
      "同一助手并发回合串行化"),
     ("网关", "限流分桶", "src/gateway/rate_limiter.py", ("生成类路径单独成桶",),
      "控制面与聊天不共用 principal 桶"),
@@ -535,16 +538,15 @@ CHECKLIST: Tuple[ChecklistRow, ...] = (
      "天数 + 总量双上限，可界面调整"),
     ("数据", "日志单出口脱敏", "src/logging_config.py", ("RedactingFormatter",),
      "所有 formatter 统一脱敏"),
-    ("前端", "错误码顶层兼容", "apps/console/console/src/lib/errorMessage.ts", ("detail",),
-     "顶层 code + 422 字段提示"),
-    ("前端", "422 字段提示", "apps/console/console/src/lib/errorMessage.ts", ("422",),
-     "校验失败指出具体字段"),
-    ("前端", "注册字段 password", "apps/console/console/src/lib/auth.ts", ("password",),
-     "与后端 SelfRegisterRequest 一致"),
+    # 注：errorMessage.ts 两行已随 FULLMARKS P2 consoleos 线删除——console-src
+    # 无 errorMessage.ts（detail/422 均无对应物）；错误提示改走 lib/api.ts 的
+    # 通用「请求未成功（状态码）」文案，顶层 code 兼容由后端契约守卫。
+    ("前端", "注册字段 password", "ui2-clean/index.html", ("password",),
+     "ui2 作者源含 password 字段（旧 console-src 已删 2026-12-24）"),
     ("前端", "静态缓存分档", "src/gateway/console_static.py", ("immutable",),
      "哈希资源 immutable / index no-cache"),
-    ("前端", "登录首屏可达", "apps/console/console/src/components/Login.tsx", None,
-     "首屏渲染登录表单"),
+    ("前端", "ui2 首屏可达", "ui2-workbench/index.html", None,
+     "唯一前端入口在位（旧 console 已删 2026-12-24）"),
     ("合规", "docs/compliance 落位", "docs/compliance", None,
      "合规文档目录（许可证全文 / NOTICES / SBOM，升级包按 docs/compliance/ 原样打包）"),
     ("合规", "安装目录 licenses", "packaging/licenses", None,
@@ -588,7 +590,7 @@ def checklist_rows(repo: Path) -> List[Tuple[str, str, str, str, str]]:
 def render_checklist(repo: Path) -> int:
     rows = checklist_rows(repo)
     missing = [row for row in rows if row[3] == "缺"]
-    print(f"LiuHao 本轮修复核对表 · {repo}")
+    print(f"贾维斯本轮修复核对表 · {repo}")
     print("-" * 100)
     print(f"{'类别':<6} {'条目':<22} {'证据文件':<46} {'状态':<4} 说明")
     for category, item, rel, state, note in rows:
@@ -654,7 +656,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 1 if failed else 0
 
-    print(f"LiuHao 冻结前置清单 · {repo}")
+    print(f"贾维斯冻结前置清单 · {repo}")
     print(f"解释器 {python}")
     print(f"结论：{'还差 %d 条，拒绝出包' % len(failed) if failed else '全部通过，可以出包'}"
           f"（{elapsed:.1f}s）")

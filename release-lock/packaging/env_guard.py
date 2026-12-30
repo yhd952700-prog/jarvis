@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """构建/冒烟前置环境闸。
 
-构建机与开发机共用一台机器时，残留的 ``LIUHAO_*`` / ``AUDIT_DB_*`` 环境变量会
+构建机与开发机共用一台机器时，残留的 ``JARVIS_*`` / ``AUDIT_DB_*`` 环境变量会
 把安装版/probe 指向源码仓库或开发临时目录，导致"注册写到 A 库、启动读 B 库"
 这类静默错位。产物本身没问题，问题在测量环境，所以必须在开跑前中止。
 
@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 #: 名字匹配这些前缀/精确名的变量都参与检查（大小写不敏感）。
-WATCHED_PREFIXES: Tuple[str, ...] = ("LIUHAO_",)
+WATCHED_PREFIXES: Tuple[str, ...] = ("JARVIS_",)
 WATCHED_EXACT: Tuple[str, ...] = (
     "AUDIT_DB_PATH",
     "AUDIT_DB_BACKUP_PATH",
@@ -34,11 +34,11 @@ WATCHED_EXACT: Tuple[str, ...] = (
 
 #: 明确点名的关键变量：报告时排在最前，方便一眼看到。
 PRIORITY_NAMES: Tuple[str, ...] = (
-    "LIUHAO_HUMAN_IDENTITIES_DB",
-    "LIUHAO_AUTH_SECRETS_FILE",
-    "LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY",
+    "JARVIS_HUMAN_IDENTITIES_DB",
+    "JARVIS_AUTH_SECRETS_FILE",
+    "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY",
     "AUDIT_DB_PATH",
-    "LIUHAO_DATA_DIR",
+    "JARVIS_DATA_DIR",
 )
 
 _CLEAR_HINT = (
@@ -58,12 +58,13 @@ def _normalise(value: str) -> Optional[Path]:
     text = (value or "").strip().strip('"').strip("'")
     if not text:
         return None
-    # URL（如 LIUHAO_UPGRADE_MANIFEST_URL）不是文件系统路径：按路径解析会把
+    # URL（如 JARVIS_UPGRADE_MANIFEST_URL）不是文件系统路径：按路径解析会把
     # https://host/a/b 变成相对当前目录的怪路径，再被判成「指向源码仓库」。
     if "://" in text:
         return None
-    # 非路径值（例如完整性密钥）没有盘符/分隔符，不参与目录判断。
-    if not (len(text) > 2 and text[1] == ":" or text.startswith("\\\\") or "/" in text or "\\" in text):
+    # 只判绝对路径：相对值（如时区 America/Tijuana）不是文件系统指向，
+    # 按相对路径 resolve 会误报成「指向源码仓库」。
+    if not (len(text) > 2 and text[1] == ":" and text[2] in "\\/" or text.startswith("\\\\") or text.startswith("/")):
         return None
     try:
         return Path(text)
@@ -170,13 +171,19 @@ def format_findings(findings: List[Dict[str, str]]) -> str:
             f"  - {item['name']} [{item['scope']}] = {item['value']}  ({item['reason']})"
         )
     names = sorted({item["name"] for item in findings})
-    lines.append(_CLEAR_HINT.replace("<变量名>", names[0] if names else "LIUHAO_xxx"))
+    lines.append(_CLEAR_HINT.replace("<变量名>", names[0] if names else "JARVIS_xxx"))
     if len(names) > 1:
         lines.append("  其余变量：" + "、".join(names[1:]))
     return "\n".join(lines)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # Windows 管道下 stdout 默认 cp1252，中文 print 会 UnicodeEncodeError。
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(description="构建/冒烟前置环境闸")
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parent.parent))
     parser.add_argument("--json", action="store_true")
@@ -189,7 +196,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     elif findings:
         print(format_findings(findings))
     else:
-        print("[env-guard] OK：未发现指向源码仓库/开发临时目录的 LIUHAO_*/AUDIT_DB_* 变量")
+        print("[env-guard] OK：未发现指向源码仓库/开发临时目录的 JARVIS_*/AUDIT_DB_* 变量")
     return 2 if findings else 0
 
 

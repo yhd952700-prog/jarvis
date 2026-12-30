@@ -11,6 +11,8 @@
   * 安装根下的 ``data`` / ``logs`` 运行目录；
   * ``*.pyc``、``*.pyo``、``*.db``（含 WAL/SHM）、``*.sqlite3``、``*.log``；
   * 凭据文件名（``auth_secrets.json`` 等）与 ``*.key``／``*.pem``；
+  * JS/TS 测试文件（``*.test.*``／``*.spec.*``）：vendor 上游测试
+    本不该进安装包，混入即报专类，不等其假密钥串被密钥正则误报；
   * 形如 ``sk-<20 位以上字母数字>`` 的真实密钥文本。
 
 用法：
@@ -26,6 +28,11 @@ import re
 import sys
 from pathlib import Path
 from typing import List, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.common import installer_value  # noqa: E402
 
 #: 只应在运行期出现的目录名（任何层级命中都算脏）。
 RUNTIME_DIR_NAMES = {"__pycache__", "upgrade-state", "upgrade-backups"}
@@ -44,10 +51,12 @@ RUNTIME_SUFFIXES = {
 #: 凭据类文件名（精确匹配）。
 CREDENTIAL_NAMES = {
     "auth_secrets.json", "human_identities.json", "docker.env", ".env",
+    "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json",
+    ".credentials.json", "secrets.json",
 }
 
 #: 凭据类后缀。注意不能一刀切拦 ``.pem``：certifi 等依赖自带 CA 证书包。
-CREDENTIAL_SUFFIXES = {".key"}
+CREDENTIAL_SUFFIXES = {".key", ".pfx", ".p12", ".keystore"}
 
 #: 真实密钥的形态。测试占位符（如 ``sk-e2e-test-key``）不足 20 位，不会误伤。
 #: 前置词边界是必需的：SPDX 许可证 ID ``…sk-linking-protocols-exception`` 这类
@@ -57,11 +66,23 @@ SECRET_PATTERN = re.compile(rb"(?<![A-Za-z0-9_\-])sk-[A-Za-z0-9_\-]{20,}")
 #: 密钥扫描的排除前缀。``runtime/`` 是 CPython 标准库与第三方发行包的原样副本，
 #: 其中的字面串来自上游（如 SPDX 标识、psutil 的示例），不是本项目产物，
 #: 也不可能被本项目写入密钥；对它们做密钥扫描只会制造误报。
-SECRET_SCAN_SKIP_PREFIXES = ("runtime/",)
+#: ``runtime-node/`` 同理是官方 Node 发行本体（第九批 C）：此前
+#: node.exe 二进制被整文件读入做密钥正则扫描——上游二进制字面串
+#: 可误报、且每次卫生门白读近百 MB；其完整性由下方双引擎哈希门
+#: 认版，不靠密钥扫描。
+SECRET_SCAN_SKIP_PREFIXES = ("runtime/", "runtime-node/", "go-engine/",
+                             "runtime-restic/", "runtime-agent-desktop/")
+
+#: JS/TS 测试文件名（vendor 上游测试 / sidecar 测试泄漏）。与
+#: ``stage_payload.SOURCE_TEST_EXCLUDES`` 同口径：组装时排除、本门
+#: 复核，任一路径漏排都在此报专类命中。``runtime/`` 等上游发行
+#: 本体前缀仍按 SECRET_SCAN_SKIP_PREFIXES 豁免（其测试文件另有
+#: site-packages 专查）。
+TEST_SPEC_PATTERN = re.compile(r"\.(?:test|spec)\.[cm]?[tj]sx?$", re.I)
 
 #: 可选的外部精确针（把本轮用过、已作废的真实 Key 直接钉死），避免把它
-#: 写进仓库本身。设置 ``LIUHAO_KEY_NEEDLE`` 后额外按字面匹配。
-NEEDLE_ENV = "LIUHAO_KEY_NEEDLE"
+#: 写进仓库本身。设置 ``JARVIS_KEY_NEEDLE`` 后额外按字面匹配。
+NEEDLE_ENV = "JARVIS_KEY_NEEDLE"
 
 #: 开发/部署侧的配置模板：安装版一律不用。上一版交付把它们随包带了出去，
 #: 用户照着 ``development.yaml`` 改配置只会改错文件。出现即构建失败。
@@ -87,15 +108,31 @@ REQUIRED_INSTALL_FILES = (
     "scripts/first_run_gui.py",            # 图形化首启（默认入口）
     "scripts/purge_installed_config.py",   # 覆盖升级后清理旧配置
     "scripts/purge_pruned_payload.py",     # 覆盖升级后清理已剪枝旧文件
+    "scripts/purge_upgrade_residue.py",  # 合并清理入口
     "scripts/collect_diagnostics.bat",     # 离线诊断入口
     "THIRD-PARTY-NOTICES.txt",             # 第三方许可证索引
+    "sidecar/src/server.ts",               # 双引擎 sidecar 入口
+    "go-engine/bin/jarvis-go-engine.exe",  # Go 引擎 win-amd64 二进制
+    "runtime-node/node.exe",               # 钉版 Node 24.24.0 运行时
+    "runtime-node/LICENSE",                # Node 官方 LICENSE 全文
+    "packaging/dual-engine-manifest.json", # 双引擎钉版清单
+    "compliance/DUAL-ENGINE-SBOM.json",    # 双引擎 SBOM 登记（bundled）
+    "runtime-restic/restic.exe",           # 钉版 restic 0.20.0 增量引擎
+    "runtime-restic/LICENSE",              # restic BSD-2-Clause 全文
+    "packaging/restic-manifest.json",      # restic 钉版清单（sha256）
+    "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json",  # B15 钉版 piece 本体
+    "src/integrations/activepieces/runtime/runner.cjs",  # B15 piece runner
+    "packaging/activepieces-manifest.json",  # B15 activepieces 钉版清单
+    "runtime-agent-desktop/agent-desktop.exe",  # 钉版 agent-desktop 1.4.1
+    "runtime-agent-desktop/LICENSE",        # agent-desktop Apache-2.0 全文
+    "packaging/agent-desktop-manifest.json",  # agent-desktop 钉版清单
 )
 
 #: 剪枝清单与运行期守卫（``stage_payload._prune_payload`` 产出）。
 PRUNE_MANIFEST_NAME = "prune-manifest.json"
 PRUNE_GUARD_FILES = (
-    "runtime/Lib/site-packages/_liuhao_prune_guard.py",
-    "runtime/Lib/site-packages/liuhao_prune_guard.pth",
+    "runtime/Lib/site-packages/_jarvis_prune_guard.py",
+    "runtime/Lib/site-packages/jarvis_prune_guard.pth",
 )
 
 
@@ -108,9 +145,12 @@ def _relative(path: Path, root: Path) -> str:
 
 def _scan_secret(path: Path, needle: bytes | None) -> bool:
     try:
-        data = path.read_bytes()
+        with path.open("rb") as fh:
+            data = fh.read(installer_value.MAX_SCAN_BYTES + 1)
     except OSError:
-        return False
+        return True  # unreadable: fail closed, never clean
+    if len(data) > installer_value.MAX_SCAN_BYTES:
+        return True  # oversized unscanned: fail closed
     if SECRET_PATTERN.search(data):
         return True
     return bool(needle and needle in data)
@@ -127,16 +167,23 @@ def check(app_root: Path) -> List[Tuple[str, str]]:
 
     for entry in app_root.rglob("*"):
         rel = _relative(entry, app_root)
+        if entry.is_symlink():
+            problems.append(("符号链接", rel))
+            continue
         if entry.is_dir():
-            if entry.name in RUNTIME_DIR_NAMES:
+            if entry.name.lower() in RUNTIME_DIR_NAMES:
                 problems.append(("运行目录", rel))
             continue
         if not entry.is_file():
+            problems.append(("特殊文件", rel))
             continue
-        if rel.split("/", 1)[0] in RUNTIME_ROOT_DIRS:
+        if rel.split("/", 1)[0].lower() in RUNTIME_ROOT_DIRS:
             problems.append(("运行根目录内的文件", rel))
             continue
-        if entry.name in CREDENTIAL_NAMES or entry.suffix.lower() in CREDENTIAL_SUFFIXES:
+        lower_name = entry.name.lower()
+        if lower_name in CREDENTIAL_NAMES \
+                or lower_name.startswith(".env.") \
+                or entry.suffix.lower() in CREDENTIAL_SUFFIXES:
             problems.append(("凭据文件", rel))
             continue
         if entry.suffix.lower() in RUNTIME_SUFFIXES:
@@ -144,17 +191,20 @@ def check(app_root: Path) -> List[Tuple[str, str]]:
             continue
         if rel.startswith(SECRET_SCAN_SKIP_PREFIXES):
             continue
+        if TEST_SPEC_PATTERN.search(entry.name):
+            problems.append(("测试文件误入交付树", rel))
+            continue
         if _scan_secret(entry, needle):
             problems.append(("疑似明文密钥", rel))
 
     # ---- 以下三类是「上一版交付被审计出来的真实缺陷」，不是可选建议 ----
 
     # 1) 开发/部署配置模板混进 config/
-    config_dir = app_root / "config"
-    if config_dir.is_dir():
-        for entry in config_dir.iterdir():
-            if entry.is_file() and entry.name in FORBIDDEN_CONFIG_NAMES:
-                problems.append(("禁忌配置模板", _relative(entry, app_root)))
+    for entry in app_root.rglob("*"):
+        if entry.is_file() and not entry.is_symlink() \
+                and entry.name.lower() in FORBIDDEN_CONFIG_NAMES \
+                and _relative(entry, app_root).split("/", 1)[0].lower() == "config":
+            problems.append(("禁忌配置模板", _relative(entry, app_root)))
 
     # 2) 第三方发行包的上游测试文件/目录（只查 site-packages，标准库已按目录跳过）
     site_packages = app_root / "runtime" / "Lib" / "site-packages"
@@ -174,34 +224,81 @@ def check(app_root: Path) -> List[Tuple[str, str]]:
 
     # 3) 必须随包的入口与许可证文本
     for rel in REQUIRED_INSTALL_FILES:
-        if not (app_root / rel).is_file():
+        target = app_root / rel
+        if target.is_symlink() or not target.is_file() \
+                or target.stat().st_size == 0:
             problems.append(("缺少交付内容", rel))
+
+    # 3b) 双引擎随包完整性（第九批 C）：此前本门对双引擎只验五件
+    # 存在——冒烟/清理之后 node.exe 被损坏或顶替、manifest 改哈希
+    # 配对、sidecar 测试文件泄漏、runtime-node 多余二进制随包，
+    # 卫生门全放行。组装后完整性走 dual_engine_payload 单一校验
+    # （官方哈希 + manifest/SBOM 同源 + LICENSE 形态 + 随包集形态）。
+    packaging_dir = Path(__file__).resolve().parent
+    if str(packaging_dir) not in sys.path:
+        sys.path.insert(0, str(packaging_dir))
+    from dual_engine_payload import check_dual_engine_payload
+
+    for detail in check_dual_engine_payload(app_root):
+        problems.append(("双引擎随包不完整", detail))
 
     # 4) 剪枝清单与实际树必须自洽：清单说删掉的文件不许再出现，守卫必须随包。
     #    老版本安装树没有清单，只在其存在时校验，避免把历史安装判成脏。
     manifest_path = app_root / PRUNE_MANIFEST_NAME
-    if manifest_path.is_file():
+    if manifest_path.is_symlink():
+        problems.append(("剪枝清单损坏", PRUNE_MANIFEST_NAME))
+    elif manifest_path.is_file():
         import json
 
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            problems.append(("剪枝清单损坏", f"{PRUNE_MANIFEST_NAME}: {exc}"))
-            manifest = {}
-        if isinstance(manifest, dict) and manifest.get("enabled"):
-            for rel in manifest.get("paths") or []:
-                if (app_root / str(rel)).exists():
-                    problems.append(("剪枝清单里的文件仍在树中", str(rel)))
-            for rel in PRUNE_GUARD_FILES:
-                if not (app_root / rel).is_file():
-                    problems.append(("缺少剪枝守卫", rel))
-            if not (manifest.get("modules") or {}):
-                problems.append(("剪枝清单为空", PRUNE_MANIFEST_NAME))
+        def _no_dup(pairs):
+            obj = {}
+            for k, v in pairs:
+                if k in obj:
+                    raise ValueError("duplicate key")
+                obj[k] = v
+            return obj
 
-    licenses_src = Path(__file__).resolve().parents[1] / "licenses"
+        try:
+            raw = manifest_path.read_bytes()
+            if len(raw) > installer_value.MAX_MANIFEST_BYTES:
+                raise ValueError("oversized")
+            manifest = json.loads(raw.decode("utf-8"),
+                                  object_pairs_hook=_no_dup)
+        except (OSError, ValueError, UnicodeDecodeError):
+            problems.append(("剪枝清单损坏", PRUNE_MANIFEST_NAME))
+            manifest = None
+        if manifest is not None and type(manifest) is not dict:
+            problems.append(("剪枝清单损坏", PRUNE_MANIFEST_NAME))
+            manifest = None
+        if type(manifest) is dict:
+            enabled = manifest.get("enabled")
+            paths = manifest.get("paths")
+            modules = manifest.get("modules")
+            if type(enabled) is not bool \
+                    or (enabled and (type(paths) is not list
+                                     or type(modules) is not dict
+                                     or not modules
+                                     or any(type(r) is not str or not r
+                                            or r.startswith(("/", "\\"))
+                                            or ".." in r.split("/")
+                                            for r in paths))):
+                problems.append(("剪枝清单损坏", PRUNE_MANIFEST_NAME))
+            elif enabled:
+                for rel in paths:
+                    if (app_root / rel).exists() \
+                            or (app_root / rel).is_symlink():
+                        problems.append(("剪枝清单里的文件仍在树中", rel))
+                for rel in PRUNE_GUARD_FILES:
+                    if not (app_root / rel).is_file():
+                        problems.append(("缺少剪枝守卫", rel))
+
+    licenses_src = Path(__file__).resolve().parent / "licenses"
     if licenses_src.is_dir():
         for source in sorted(licenses_src.iterdir()):
-            if source.is_file() and not (app_root / "licenses" / source.name).is_file():
+            target = app_root / "licenses" / source.name
+            if source.is_file() and (target.is_symlink()
+                                     or not target.is_file()
+                                     or target.stat().st_size == 0):
                 problems.append(("缺少许可证文本", f"licenses/{source.name}"))
     return problems
 
@@ -233,6 +330,11 @@ def main(argv: List[str] | None = None) -> int:
     if "禁忌配置模板" in categories:
         print("    · 禁忌配置模板 → 在 packaging/stage_payload.py 的 CONFIG_EXCLUDES 里"
               "补上对应文件名，再重跑 stage_payload（本门禁与它必须一致）。", file=sys.stderr)
+    if "测试文件误入交付树" in categories:
+        print("    · 测试文件误入交付树 → 检查 packaging/stage_payload.py 的 "
+              "SOURCE_TEST_EXCLUDES 是否覆盖该形态（vendor 上游 test/spec "
+              "一律不进包），补齐后重跑 stage_payload，不要手删 payload。",
+              file=sys.stderr)
     if {"第三方测试目录", "第三方测试文件"} & categories:
         print("    · 第三方测试文件 → 检查 packaging/stage_payload.py 的 _copy_distributions"
               " 是否走了 RECORD 分支；_is_test_artifact 过滤被绕过时先修它，不要手删 payload。",

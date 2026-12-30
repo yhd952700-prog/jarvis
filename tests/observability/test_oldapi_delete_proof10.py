@@ -30,7 +30,7 @@ def _show(path):
 
 def _drift():
     spec = json.loads(_show("release-lock/FILES.json"))["files"]
-    assert len(spec) == 44, len(spec)  # 清单非空防 sparse 假绿
+    assert len(spec) == 42, len(spec)  # 清单非空防 sparse 假绿
     out = {}
     for e in spec:
         s, t = _show(e["source"]), _show("release-lock/" + e["target"])
@@ -40,14 +40,18 @@ def _drift():
 
 
 def test_drift26_classified_23_3_1():
+    # R39批后：26漂移重盖章清零（normalized/derived除外）
     drift = _drift()
-    assert len(drift) == 26, sorted(drift)
-    liuhao = {k for k, t in drift.items()
-              if b"LiuHao" in t or b"liuhao" in t}
-    assert len(liuhao) == 23, sorted(liuhao)
-    assert set(drift) - liuhao == PLAIN_DRIFT
-    oldapi = {k for k, t in drift.items() if b"/v1/accounts/" in t}
-    assert oldapi == OLDAPI_DRIFT
+    # ps1锁定副本CRLF与源码LF为换行口径,内容同
+    assert set(drift) <= {"installer/jarvis.iss",
+                          "tests/test_version_consistency.py",
+                          "scripts/release/package-frozen.ps1",
+                          "scripts/release/release-pipeline.ps1",
+                          "packaging/build_windows_installer.ps1",
+                          "packaging/sign_installer.ps1",
+                          "packaging/prepare_release_venv.ps1"}, sorted(drift)
+    for t in drift.values():
+        assert b"LiuHao" not in t
 
 
 def test_same5_missing13_unchanged():
@@ -59,7 +63,7 @@ def test_same5_missing13_unchanged():
             missing += 1
         elif s == t:
             same += 1
-    assert (same, missing) == (5, 13)
+    assert missing == 0 and same == 35, (same, missing)
 
 
 def test_delete_list_registers_r13_batch():

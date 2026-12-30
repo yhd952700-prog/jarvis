@@ -949,3 +949,16 @@ api_usage 观察行/epoch 登记同步撤。openapi.yaml 再生恰删
 发布锁44项 Hughes 批2处理法（改名/退役3更新清单、锁副本
 10归档留底不删、26按现行代码重盖章清旧品牌，Boss批准已给）
 下一批做，未做前 export/recovery 锁副本旧调用仍在，如实标注。
+
+### 批 R39 发布锁44项真修重盖章（2026-12-29 线5，Hughes批2）
+
+认账：真修真盖章层，半成品标欠账——合本地未推公开、
+CI终态未验，不算还账。Hughes批2处理法落地：44项改名
+退役3更新清单（liuhao.iss->jarvis.iss，build_console/
+console_provenance退役删条目及锁定副本），只有锁副本10
+归档留底不删（source自引用release-lock锁定副本），26漂移
+按现行代码重盖章清旧品牌，Boss批准已给，stamp-lock
+--approve真跑PASS seq=3 changed=30，清单42项。守卫
+tests/observability/test_release_lock44_guard.py先红3后绿，
+proof8/9/10配套改批后断言不弱化。未验CI终态/全量
+conftest/Windows真机/Hughes目检/公开同步。

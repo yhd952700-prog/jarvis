@@ -2,19 +2,19 @@
 
 产物（同一目录，默认 ``dist\\release``）：
 
-    liuhao-<version>-upgrade.zip  升级包（安装树 ZIP；不能单独运行）
-    LIUHAO_RELEASE.json       发布清单（schema = liuhao.release-manifest/1）
+    jarvis-<version>-upgrade.zip  升级包（安装树 ZIP；不能单独运行）
+    JARVIS_RELEASE.json       发布清单（schema = jarvis.release-manifest/1）
     dev-path-report.txt       开发目录路径扫描结果（排障用，不参与升级）
 
 规范要点：
   * ZIP 只允许 ``src/``、``docs/``、``pyproject.toml``、``requirements.txt``、
-    ``oss-registry.yaml`` 与根目录包内清单 ``LIUHAO_RELEASE.json``；
+    ``oss-registry.yaml`` 与根目录包内清单 ``JARVIS_RELEASE.json``；
   * 禁止 ``data/``、``.git/``、``.venv/``、``.env``、``secrets/``、``*.pem``/``*.key``/``*.crt``；
   * ``sha256`` 对**整包字节**计算，``size`` 为字节数；
   * 清单内嵌 ``files`` 文件级清单（相对路径 + SHA256 + 字节数）与
     ``data_schema_version``：整包哈希证明不了包内文件齐全，安装端按文件级
     清单逐项校验后才允许落盘；
-  * 包内版本（包根 LIUHAO_RELEASE.json + pyproject.toml）必须与清单 ``version`` 完全相等；
+  * 包内版本（包根 JARVIS_RELEASE.json + pyproject.toml）必须与清单 ``version`` 完全相等；
   * 有签名私钥才写 ``signature`` / ``signature_algorithm``，没有就**不写**空值或假签名；
   * 自己产生清单、自己回读校验；任何不一致直接失败，不产出坏清单。
 
@@ -22,13 +22,15 @@
 
     .venv\\Scripts\\python.exe packaging\\make_release.py --app-root dist\\payload\\app
     .venv\\Scripts\\python.exe packaging\\make_release.py --app-root dist\\payload\\app --strict-dev-paths
-    $env:LIUHAO_UPGRADE_SIGNING_KEY = "D:\\keys\\liuhao-release-ed25519.pem"
-    .venv\\Scripts\\python.exe packaging\\make_release.py --app-root dist\\payload\\app --signing-key $env:LIUHAO_UPGRADE_SIGNING_KEY
+    $env:JARVIS_UPGRADE_SIGNING_KEY = "D:\\keys\\jarvis-release-ed25519.pem"
+    .venv\\Scripts\\python.exe packaging\\make_release.py --app-root dist\\payload\\app --signing-key $env:JARVIS_UPGRADE_SIGNING_KEY
 
 仓库根模式（不带 --app-root）已停用：它不会把根级 ``error_types.py`` /
 ``capability-registry.yaml`` 打进包，安装后自检会失败并回滚。安装树由
-``packaging/stage_payload.py`` 生成；控制台必须先由
-``packaging/build_console.py`` 按当前源码构建并写入来源记录。
+``packaging/stage_payload.py`` 生成；控制台来源二选一：现行发布口径为仓库根
+``console/`` 正典 dist 原样入包（stage_payload 写 canonical-dist 来源记录），
+（旧 console 构建/来源记录面已随旧树删除）
+（source-build 口径）。两种口径都在本工具里验锚，不一致拒绝出包。
 """
 
 from __future__ import annotations
@@ -53,10 +55,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-MANIFEST_NAME = "LIUHAO_RELEASE.json"
-PACKAGE_SCHEMA = "liuhao.release-package/1"
-MANIFEST_SCHEMA = "liuhao.release-manifest/1"
-PRODUCT = "liuhao-ai-os"
+MANIFEST_NAME = "JARVIS_RELEASE.json"
+PACKAGE_SCHEMA = "jarvis.release-package/1"
+MANIFEST_SCHEMA = "jarvis.release-manifest/1"
+PRODUCT = "jarvis-ai-os"
 
 #: 旧「仓库根」模式的打包输入（仅在显式 ``--root <仓库>`` 时使用）。
 #: ``docs`` 不再整目录进包：用户文档由 ``DOC_ALLOWLIST`` 逐文件挑选。
@@ -66,24 +68,29 @@ PACKAGE_ROOTS = ("src", "pyproject.toml", "requirements.txt", "oss-registry.yaml
 #: ``packaging/stage_payload.py`` 组装出的 ``payload/app`` 一致：
 #: 根级模块（``error_types.py``）、``config/``、启动脚本都在里面，
 #: 否则干净机器 apply 后自检会以 ModuleNotFoundError 失败。
-APP_TREE_DIRS = ("src", "config", "scripts", "console", "assets")
+APP_TREE_DIRS = ("src", "config", "scripts", "ui2-workbench",
+                 "sidecar", "go-engine", "runtime-node", "runtime-restic", "runtime-agent-desktop", "packaging", "compliance", "assets")
 APP_TREE_ROOT_FILES = (
     "capability-registry.yaml",
     "pyproject.toml",
     "requirements.txt",
     "oss-registry.yaml",
-    "LiuHao.bat",
+    "Jarvis.bat",
     "START-HERE.txt",
     # 合规材料：安装树里位于包根，出升级包时由 _relocate_for_upgrade 挪到
     # docs/compliance/ —— 0.1.1 的升级校验只认它自己的 INSTALL_ROOTS。
     "THIRD-PARTY-NOTICES.txt",
     "sbom-cyclonedx.json",
+    # 产品自身许可证（安装树根 LICENSE）：同样 relocate 到
+    # docs/compliance/LICENSE，旧版升级器 INSTALL_ROOTS 不含根 LICENSE，
+    # 直接放包根会被整包拒绝（license-whitelist 评估改法 A）。
+    "LICENSE",
 )
 APP_TREE_ROOT_GLOBS = ("*.py",)
 APP_TREE_SKIP_SUFFIXES = {
     ".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".sqlite3", ".sqlite3-wal", ".sqlite3-shm",
 }
-APP_TREE_SKIP_PREFIXES = ("unins", "upgrade-backups", "upgrade-state", ".liuhao")
+APP_TREE_SKIP_PREFIXES = ("unins", "upgrade-backups", "upgrade-state", ".jarvis")
 
 #: 升级包随包的用户文档白名单：**逐文件列出，不用通配**。
 #: 只允许普通用户真的会打开的文档；内部审计、spec、known-gaps、evidence 截图
@@ -132,7 +139,23 @@ REQUIRED_RELEASE_FILES = (
     "src/gateway/main.py",
     "src/gateway/chat.py",
     "src/upgrade/manager.py",
-    "assets/liuhao.ico",
+    "assets/jarvis.ico",
+    "ui2-workbench/index.html",
+    "sidecar/src/server.ts",
+    "go-engine/bin/jarvis-go-engine.exe",
+    "runtime-node/node.exe",
+    "runtime-node/LICENSE",
+    "packaging/dual-engine-manifest.json",
+    "compliance/DUAL-ENGINE-SBOM.json",
+    "runtime-restic/restic.exe",
+    "runtime-restic/LICENSE",
+    "packaging/restic-manifest.json",
+    "runtime-agent-desktop/agent-desktop.exe",
+    "runtime-agent-desktop/LICENSE",
+    "packaging/agent-desktop-manifest.json",
+    "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json",
+    "src/integrations/activepieces/runtime/runner.cjs",
+    "packaging/activepieces-manifest.json",
 )
 
 # 与 src/upgrade/manager.py 的默认 install_roots / protected_paths 保持一致。
@@ -145,17 +168,19 @@ from src.upgrade.filemanifest import (  # noqa: E402
 )
 from src.upgrade.console_contract import (  # noqa: E402
     CONTRACT_RELPATH,
+    FRONTEND_CONTRACT_RELPATH,
     FrontendContractError,
     build_stamp,
     console_files_under,
     read_backend_contract_from_source,
+    ui2_files_under,
     verify_package as verify_console_contract,
 )
 
 _PACKAGING_DIR = Path(__file__).resolve().parent
 if str(_PACKAGING_DIR) not in sys.path:
     sys.path.insert(0, str(_PACKAGING_DIR))
-import console_provenance  # noqa: E402
+import toolchain  # noqa: E402  工具链钉死表（packaging/toolchain.py）
 
 PROTECTED_PATHS = (
     "data",
@@ -177,7 +202,7 @@ TEXT_SUFFIXES = {
 }
 # 开发机绝对路径 / 开发虚拟环境路径（含转义写法 D:\\... 与 .venv\\Scripts）。
 DEV_PATH_RE = re.compile(
-    r"(?i)(?:D:(?:\\\\|\\|/)LiuHao-AI-OS|\.venv(?:\\\\|\\|/)(?:Scripts|bin))"
+    r"(?i)(?:D:(?:\\\\|\\|/)Jarvis-AI-OS|\.venv(?:\\\\|\\|/)(?:Scripts|bin))"
 )
 FIXED_ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 MAX_ENTRIES = 100_000
@@ -308,7 +333,7 @@ def _relocate_for_upgrade(rel: str) -> str:
     或 ``THIRD-PARTY-NOTICES.txt`` 会被整包拒绝。安装包本体仍保留根目录副本
     （安装器直接铺到 ``{app}``），这里只改升级 zip 内的相对路径。
     """
-    if rel in ("THIRD-PARTY-NOTICES.txt", "sbom-cyclonedx.json") or rel.startswith("licenses/"):
+    if rel in ("THIRD-PARTY-NOTICES.txt", "sbom-cyclonedx.json", "LICENSE") or rel.startswith("licenses/"):
         return f"{UPGRADE_COMPLIANCE_DIR}/{rel}"
     return rel
 
@@ -354,13 +379,19 @@ def _scan_dev_paths(entries: List[Tuple[str, Path]]) -> List[Tuple[str, int, str
     return hits
 
 
-def _write_report(out_dir: Path, hits: List[Tuple[str, int, str]]) -> Path:
+def _write_report(
+    out_dir: Path,
+    hits: List[Tuple[str, int, str]],
+    generated_at: str | None = None,
+) -> Path:
     report = out_dir / "dev-path-report.txt"
     runtime = [item for item in hits if not item[0].startswith("docs/")]
     docs = [item for item in hits if item[0].startswith("docs/")]
     lines = [
         "开发目录路径扫描（packaging/make_release.py）",
-        f"生成时间：{_now_iso()}",
+        # 可重现构建：调用方传入 released_at 时报告时间与之钉死，
+        # 否则两次构建的报告字节必然不同；不传时仍为当前时间。
+        f"生成时间：{generated_at or _now_iso()}",
         f"运行文件命中：{len(runtime)}（src/ 等参与运行的文件，属于缺陷）",
         f"文档引用命中：{len(docs)}（docs/ 里的历史链接，不影响安装与升级）",
         "",
@@ -406,7 +437,7 @@ def _verify_with_updater(zf: zipfile.ZipFile) -> None:
         raise BuildError("发布包内缺少 pyproject.toml")
 
 
-def _verify_package(zip_path: Path, expected_version: str, *, require_console: bool = False) -> Tuple[str, int]:
+def _verify_package(zip_path: Path, expected_version: str, *, require_frontend: bool = False) -> Tuple[str, int]:
     """回读 ZIP，校验版本标记与 pyproject 版本；返回 (sha256, size)。"""
     sha = hashlib.sha256()
     with open(zip_path, "rb") as handle:
@@ -416,7 +447,7 @@ def _verify_package(zip_path: Path, expected_version: str, *, require_console: b
 
     with zipfile.ZipFile(zip_path) as zf:
         _verify_with_updater(zf)
-        if require_console:
+        if require_frontend:
             # 同一个校验函数升级器落盘前也会跑：打包端与安装端共用一套规则。
             try:
                 verify_console_contract(zf, expected_version)
@@ -433,7 +464,7 @@ def _verify_package(zip_path: Path, expected_version: str, *, require_console: b
         marker_version = str(marker.get("version") or "").strip()
         if marker_version != expected_version:
             raise BuildError(
-                f"包内 LIUHAO_RELEASE.json 版本 {marker_version!r} 与清单版本 {expected_version!r} 不一致"
+                f"包内 JARVIS_RELEASE.json 版本 {marker_version!r} 与清单版本 {expected_version!r} 不一致"
             )
         try:
             pyproject_version = _read_pyproject_version_from_bytes(zf.read("pyproject.toml"))
@@ -524,7 +555,7 @@ def _run_cli_check(root: Path, out_dir: Path) -> Tuple[int, str]:
     生成 ``.pyc``。否则构建流水线会把 ``upgrade-state/``、``__pycache__``
     直接打进安装包。
     """
-    state_dir = Path(tempfile.mkdtemp(prefix="liuhao-release-check-"))
+    state_dir = Path(tempfile.mkdtemp(prefix="jarvis-release-check-"))
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.pop("PYTHONPATH", None)
@@ -557,66 +588,6 @@ def _run_cli_check(root: Path, out_dir: Path) -> Tuple[int, str]:
     return completed.returncode, (completed.stdout or "") + (completed.stderr or "")
 
 
-def _verify_console_provenance(entries, version: str) -> None:
-    """校验包内控制台确实由当前前端源码构建，且产物未被替换。"""
-    console_bytes = {
-        rel: path.read_bytes() for rel, path in entries if rel.startswith("console/")
-    }
-    meta_rel = console_provenance.BUILD_META_RELPATH
-    if meta_rel not in console_bytes:
-        raise BuildError(
-            "升级包里的控制台缺少 console/console-build.json 构建来源记录："
-            "无法证明界面来自当前源码，升级后可能仍是旧界面。请先执行 "
-            "packaging/build_console.py --dest <安装树>/console "
-            f"--version {version} 再重新打包。"
-        )
-    try:
-        meta = json.loads(console_bytes[meta_rel].decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BuildError(f"控制台构建来源记录无法解析：{exc}") from exc
-
-    source_dir = REPO_ROOT / "apps" / "console" / "console"
-    if not source_dir.is_dir():
-        raise BuildError(
-            f"无法校验控制台来源：前端源码目录不存在（{source_dir}）。"
-            "请在完整仓库内打包，或先恢复 apps/console/console。"
-        )
-    expected_source = console_provenance.frontend_source_fingerprint(source_dir)
-    recorded_source = str(meta.get("source_sha256") or "")
-    if recorded_source != expected_source:
-        raise BuildError(
-            "包内控制台不是由当前前端源码构建的："
-            f"源码指纹 {expected_source[:12]}…，构建记录 {recorded_source[:12] or '<缺失>'}…。"
-            "升级后界面仍是旧版，拒绝出包。请重新执行 packaging/build_console.py "
-            f"--version {version}。"
-        )
-
-    recorded_version = str(meta.get("version") or "")
-    if recorded_version != version:
-        raise BuildError(
-            f"控制台构建记录版本 {recorded_version!r} 与发布版本 {version!r} 不一致："
-            "请按当前版本重新构建控制台后再打包。"
-        )
-
-    actual_files = {
-        rel: data
-        for rel, data in console_bytes.items()
-        if rel not in (meta_rel, CONTRACT_RELPATH)
-    }
-    actual_fp = console_provenance.console_files_fingerprint(actual_files)
-    recorded_files = str(meta.get("files_sha256") or "")
-    if recorded_files != actual_fp:
-        raise BuildError(
-            "包内控制台文件在构建后被改动："
-            f"文件指纹 {actual_fp[:12]}…，构建记录 {recorded_files[:12] or '<缺失>'}…。"
-            "拒绝出包；请重新构建控制台。"
-        )
-    _log(
-        f"  控制台  来源指纹 {expected_source[:12]}… 与当前源码一致，"
-        f"产物 {len(actual_files)} 个文件（{actual_fp[:12]}…）"
-    )
-
-
 def build(args: argparse.Namespace) -> int:
     app_tree = bool(getattr(args, "app_root", None))
     if not app_tree:
@@ -646,11 +617,11 @@ def build(args: argparse.Namespace) -> int:
             )
 
     released_at = args.released_at or _now_iso()
-    zip_name = f"liuhao-{version}-upgrade.zip"
+    zip_name = f"jarvis-{version}-upgrade.zip"
     zip_path = out_dir / zip_name
     manifest_path = out_dir / MANIFEST_NAME
 
-    _log(f"鎏灏发布包构建  version={version}")
+    _log(f"贾维斯发布包构建  version={version}")
     _log(f"  来源    {'安装树 ' if app_tree else '仓库 '}{root}")
     _log(f"  输出    {out_dir}")
 
@@ -665,13 +636,20 @@ def build(args: argparse.Namespace) -> int:
     entries.extend(doc_entries)
     entries.sort(key=lambda item: item[0])
     _log(f"  文档    用户文档白名单 {len(doc_entries)} 个文件（内部文档不进包）")
-    if app_tree and not any(rel == "console/index.html" for rel, _path in entries):
+    # 前端面 ui2-only（旧 console 树 2026-12-24 已删）：ui2 为硬门
+    # （亦在 REQUIRED_RELEASE_FILES）；包内出现 console/ 旧面即拒，
+    # 防旧安装树残留被重新打包分发。
+    if app_tree and not any(
+            rel == "ui2-workbench/index.html" for rel, _path in entries):
         raise BuildError(
-            "安装树缺少驾驶舱构建产物 console/index.html："
+            "安装树缺少 ui2 构建产物 ui2-workbench/index.html："
             "此包升级后界面不会更新，且可能与新后端接口错配，拒绝产出。"
-            "请先在 apps/console/console 执行 npm install && npm run build，再重建安装树。"
+            "请先用 packaging/stage_payload.py 组装安装树，再重新打包。"
         )
-    _verify_console_provenance(entries, version)
+    if any(rel.startswith("console/") for rel, _path in entries):
+        raise BuildError(
+            "打包输入含已删除的旧 console/ 前端面，拒绝产出："
+            "请用现行 stage_payload.py 重新组装 ui2-only 安装树。")
     total_bytes = sum(path.stat().st_size for _rel, path in entries)
     _log(f"  输入    {len(entries)} 个文件 / {total_bytes / 1024 / 1024:.1f} MB（未压缩）")
 
@@ -684,9 +662,24 @@ def build(args: argparse.Namespace) -> int:
             + "。整包哈希无法证明包内文件齐全，装上去会新旧代码混跑，拒绝产出。"
         )
 
+    # 双引擎随包完整性（第九批 C）：此前升级包对双引擎只验五件
+    # 存在——node.exe 被顶替、manifest 改哈希配对、sidecar 测试
+    # 文件泄漏、runtime-node 多余二进制都会随升级包整根带走，
+    # 整包哈希只证明「装的是这个包」不证明包内运行时是官方钉版。
+    # 组装后完整性走 dual_engine_payload 单一校验。
+    if app_tree:
+        import dual_engine_payload  # packaging/ 已在 sys.path
+
+        dual_problems = dual_engine_payload.check_dual_engine_payload(root)
+        if dual_problems:
+            raise BuildError(
+                "双引擎随包面不完整，拒绝产出升级包："
+                + "; ".join(dual_problems))
+
     hits = _scan_dev_paths(entries)
     runtime_hits = [item for item in hits if not item[0].startswith("docs/")]
-    report = _write_report(out_dir, hits)
+    # 可重现构建：报告时间钉到 released_at（见 --released-at 说明）。
+    report = _write_report(out_dir, hits, generated_at=released_at)
     for scope in ("src", "docs"):
         count = sum(1 for rel, _ln, _text in hits if rel.startswith(scope + "/"))
         if count:
@@ -709,10 +702,10 @@ def build(args: argparse.Namespace) -> int:
 
     # 重新签章：安装树里的旧签章带着旧版本号/旧指纹，不能原样带进新包。
     console_stamp_bytes = b""
+    legacy_stamp = False
     if app_tree:
-        console_files = console_files_under(
-            {rel: path.read_bytes() for rel, path in entries if rel.startswith("console/")}
-        )
+        entry_bytes = {rel: path.read_bytes() for rel, path in entries}
+        console_files = console_files_under(entry_bytes)
         backend_contract = read_backend_contract_from_source(
             (root / "src" / "gateway" / "contract.py").read_text(encoding="utf-8")
         )
@@ -721,13 +714,16 @@ def build(args: argparse.Namespace) -> int:
             backend_contract=backend_contract,
             version=version,
             built_at=released_at,
+            ui2_files=ui2_files_under(entry_bytes),
         )
         console_stamp_bytes = (
             json.dumps(stamp, ensure_ascii=False, indent=2) + "\n"
         ).encode("utf-8")
+        legacy_stamp = False
         _log(
-            f"  前端    console {stamp['console_files']} 个文件，"
-            f"api_contract={stamp['api_contract']}，指纹 {stamp['console_fingerprint'][:12]}…"
+            f"  前端    console {stamp.get('console_files', 0)} 个文件，"
+            f"ui2 {stamp.get('ui2_files', 0)} 个文件，"
+            f"api_contract={stamp['api_contract']}"
         )
 
     tmp_zip = out_dir / f".{zip_name}.tmp"
@@ -735,14 +731,16 @@ def build(args: argparse.Namespace) -> int:
     with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         _zip_write(zf, MANIFEST_NAME, marker_bytes)
         for rel, path in entries:
-            if rel == CONTRACT_RELPATH:
+            if rel in (CONTRACT_RELPATH, FRONTEND_CONTRACT_RELPATH):
                 continue
             _zip_write(zf, rel, path.read_bytes())
         if console_stamp_bytes:
-            _zip_write(zf, CONTRACT_RELPATH, console_stamp_bytes)
+            _zip_write(zf, FRONTEND_CONTRACT_RELPATH, console_stamp_bytes)
+            if legacy_stamp:
+                _zip_write(zf, CONTRACT_RELPATH, console_stamp_bytes)
     os.replace(tmp_zip, zip_path)
 
-    sha256, size = _verify_package(zip_path, version, require_console=app_tree)
+    sha256, size = _verify_package(zip_path, version, require_frontend=app_tree)
     _log(f"  产物    {zip_name}  {size} 字节（{size / 1024 / 1024:.1f} MB）")
     _log(f"  SHA256  {sha256}")
 
@@ -750,7 +748,7 @@ def build(args: argparse.Namespace) -> int:
     _log(f"  清单    {len(file_entries)} 个文件（逐文件 SHA256 已写入发布清单）")
 
     signature: str | None = None
-    key_path = args.signing_key or os.environ.get("LIUHAO_UPGRADE_SIGNING_KEY") or ""
+    key_path = args.signing_key or os.environ.get("JARVIS_UPGRADE_SIGNING_KEY") or ""
     if key_path:
         key_file = Path(key_path).expanduser()
         if not key_file.is_file():
@@ -769,7 +767,7 @@ def build(args: argparse.Namespace) -> int:
         "sha256": sha256,
         "size": size,
         "notes": args.notes or (
-            f"LiuHao AI OS · 鎏灏智能中枢 {version}：源码与文档整包；不含模型权重、不含任何密钥。"
+            f"Jarvis · 贾维斯 {version}：源码与文档整包；不含模型权重、不含任何密钥。"
             "安装器未做代码签名，Windows 首次运行需选择“仍要运行”。"
         ),
         "released_at": released_at,
@@ -789,7 +787,10 @@ def build(args: argparse.Namespace) -> int:
     manifest = {
         "schema": MANIFEST_SCHEMA,
         "channel": args.channel,
-        "generated_at": _now_iso(),
+        # 可重现构建：--released-at 给定时，外层清单的 generated_at 与之钉死，
+        # 否则两次构建的清单字节必然不同（其余时间源已由 released_at 覆盖：
+        # 包内 marker.released_at、console 签章 built_at、dev-path-report 生成时间）。
+        "generated_at": released_at,
         "releases": releases,
     }
     tmp_manifest = out_dir / f".{MANIFEST_NAME}.tmp"
@@ -821,7 +822,7 @@ def build(args: argparse.Namespace) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python packaging/make_release.py",
-        description="生成升级发布包 ZIP 与 LIUHAO_RELEASE.json（规范见 docs/self-upgrade.md §2.2）",
+        description="生成升级发布包 ZIP 与 JARVIS_RELEASE.json（规范见 docs/self-upgrade.md §2.2）",
     )
     parser.add_argument("--root", default=str(REPO_ROOT), help="（保留参数；仓库根模式已停用，必须用 --app-root）")
     parser.add_argument(
@@ -831,10 +832,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out", default=None, help="输出目录（默认仓库根 dist/release）")
     parser.add_argument("--version", default=None, help="发布版本号（默认读 pyproject.toml，必须一致）")
-    parser.add_argument("--signing-key", default=None, help="Ed25519 私钥 PEM；也可用环境变量 LIUHAO_UPGRADE_SIGNING_KEY")
+    parser.add_argument("--signing-key", default=None, help="Ed25519 私钥 PEM；也可用环境变量 JARVIS_UPGRADE_SIGNING_KEY")
     parser.add_argument("--notes", default=None, help="清单 notes（默认自动生成）")
     parser.add_argument("--channel", default="stable", help="清单 channel 字段（升级器忽略）")
-    parser.add_argument("--released-at", default=None, help="released_at（默认当前 UTC 时间）")
+    parser.add_argument("--released-at", default=None, help="released_at（默认当前 UTC 时间）。"
+                        "给定后同时钉死外层清单 generated_at、包内 marker、console 签章 built_at、"
+                        "dev-path-report 生成时间：同输入两次构建字节一致（可重现构建）")
     parser.add_argument(
         "--strict-dev-paths",
         action="store_true",
@@ -852,6 +855,9 @@ def main(argv: List[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = _build_parser().parse_args(argv)
+    # 工具链自检（只核解释器：make_release 的唯一外部工具依赖就是它；
+    # 全量链由一键入口 packaging/build_release.py 核）。
+    toolchain.require_python()
     try:
         return build(args)
     except BuildError as exc:

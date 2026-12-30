@@ -6,7 +6,7 @@
 用法::
 
     python packaging/brand_guard.py --payload dist/payload/app \
-        --iss dist/installer/build/liuhao.iss
+        --iss dist/installer/build/jarvis.iss
 
 退出码 0 表示通过；1 表示有违规项（逐条打印）。
 """
@@ -28,7 +28,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: 仓库内参与品牌门禁的文本（历史文档/证据不参与，避免把真实历史改成假历史）。
 REPO_SURFACES = (
     "LICENSE",
-    "installer/liuhao.iss",
+    "installer/jarvis.iss",
+    "installer/jarvis-setup.nsi",
+    "Install-Jarvis.ps1",
     "installer/assets/BEFORE-INSTALL.txt",
     "packaging/third-party-notices.template.txt",
     "pyproject.toml",
@@ -41,13 +43,18 @@ REPO_SURFACES = (
 #: payload 内逐字核对的固定产物（相对 app 根目录）。
 #: BEFORE-INSTALL.txt 不在 payload 里，由安装器从 installer/assets 直接复制，
 #: 因此只在 REPO_SURFACES 校验。
+#: 前端固定面以 ui2-workbench 为唯一必备（console 退役步3，第十六批片B）：
+#: 此前只硬要求旧 console 三件，步1 删除落定后 ui2 齐全的 payload 也被
+#: 品牌门挡下，且 ui2 三件不在固定核对面。ui2 文件无主名 lockup 字面
+#: （实测），只查禁词/版本，不硬造 lockup 要求。
 PAYLOAD_SURFACES = (
     "START-HERE.txt",
     "THIRD-PARTY-NOTICES.txt",
-    "console/index.html",
-    "console/manifest.webmanifest",
-    "console/sw.js",
+    "ui2-workbench/index.html",
+    "ui2-workbench/manifest.webmanifest",
+    "ui2-workbench/sw.js",
 )
+
 
 #: payload 全量扫描时跳过的子树：第三方运行时、二进制资源，不含自家品牌字面。
 PAYLOAD_SKIP_DIRS = ("runtime", "assets", "node_modules")
@@ -60,6 +67,9 @@ PAYLOAD_TEXT_SUFFIXES = (
 )
 
 #: 旧主名、错字、死域名。出现在任何受检文本里都直接失败。
+#: 注意：这里必须列旧名（LIUHAO X / 鎏灏 X / api.liuhao-ai-os.com），
+#: 门禁的职责是拦旧名；新品牌本无 X，绝不能把新名列进来——机械改名
+#: 曾把这张表改反（禁新名、放旧名），已按主线裁定恢复原值。
 FORBIDDEN = (
     "LIUHAO X",
     "鎏灏 X",
@@ -68,7 +78,16 @@ FORBIDDEN = (
 )
 
 #: 仓库全量品牌扫描的目录：安装器、文档、前端、后端、打包脚本。
-REPO_SCAN_DIRS = ("installer", "docs", "apps/console", "src", "packaging")
+#: ui2-clean/frontend 为现行前端作者源（第十六批片B 补扫，此前只扫
+#: console-src 旧源码，ui2 禁词无人扫）；旧树已于 2026-12-24 删除。
+REPO_SCAN_DIRS = (
+    "installer",
+    "docs",
+    "ui2-clean",
+    "frontend",
+    "src",
+    "packaging",
+)
 
 #: 仓库扫描跳过：构建产物、依赖、缓存。
 REPO_SKIP_PARTS = ("node_modules", "dist", "__pycache__", ".venv", ".git", "dist-mid")
@@ -104,7 +123,7 @@ def brand_lockup() -> str:
 
 def app_version() -> str:
     text = _read(REPO_ROOT / "src" / "version.py")
-    match = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', text)
+    match = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', text, re.M)
     if not match:
         raise SystemExit("无法从 src/version.py 读取 APP_VERSION")
     return match.group(1)
@@ -120,15 +139,90 @@ def _forbidden_hits(rel: str, text: str) -> list[str]:
     return hits
 
 
-def _check_forbidden(rel: str, text: str) -> list[str]:
+#: 三个版本字段的适用文件（fail-closed 范围，依据 scan() 调用点实查）：
+#: openapi.yaml 的 /docs version、installer/jarvis.iss 的 AppVersion、
+#: src/gateway/main.py 的 FastAPI version=。适用文件内字段缺失/重复/错值
+#: 一律拦截；普通文件不要求字段存在，但出现错值仍拦截，避免误伤。
+_VERSION_FIELD_FILES = {
+    "docs": ("openapi.yaml",),
+    "iss": ("installer/jarvis.iss", "jarvis.iss"),
+    "fastapi": ("src/gateway/main.py",),
+}
+
+
+def _field_required(rel: str, kind: str) -> bool:
+    rel_posix = rel.replace("\\", "/")
+    return any(
+        rel_posix == name or rel_posix.endswith("/" + name)
+        for name in _VERSION_FIELD_FILES[kind]
+    )
+
+
+def _check_version_field(
+    rel: str,
+    values: list[str],
+    label: str,
+    current: str,
+    *,
+    required: bool,
+) -> list[str]:
+    """版本字段 fail-closed：适用文件缺失/重复/任一错值都拦截。"""
+    hits: list[str] = []
+    if required and not values:
+        hits.append(f"{rel}: {label} 版本字段缺失（fail-closed）")
+    if required and len(values) > 1:
+        hits.append(f"{rel}: {label} 版本字段重复 {len(values)} 处（fail-closed）")
+    for value in values:
+        if value != current:
+            hits.append(f"{rel}: {label} 版本 {value} != {current}")
+    return hits
+
+
+def _check_forbidden(rel: str, text: str, version: str | None = None) -> list[str]:
     hits = _forbidden_hits(rel, text)
-    # 1.0.0 只按“版本字段”查，避免把依赖下限误判成版本号。
-    if re.search(r'(?m)^\s*version:\s*1\.0\.0\s*$', text):
-        hits.append(f"{rel}: /docs 版本仍为 1.0.0")
-    if re.search(r'#define AppVersion "1\.0\.0"', text):
-        hits.append(f"{rel}: 安装器版本仍为 1.0.0")
-    if re.search(r'version="1\.0\.0"', text):
-        hits.append(f"{rel}: FastAPI 版本仍为 1.0.0")
+    # 版本字段只认当前 APP_VERSION：合法当前版本通过，写死旧/错版本拦截。
+    # 只按“版本字段”查，避免把依赖下限误判成版本号。
+    # 三字段 fail-closed：适用文件内缺失/重复/错值均拦截（见 _VERSION_FIELD_FILES）。
+    current = version if version is not None else app_version()
+    hits += _check_version_field(
+        rel,
+        re.findall(r"(?m)^  version:\s*(\S+)\s*$", text),
+        "/docs",
+        current,
+        required=_field_required(rel, "docs"),
+    )
+    hits += _check_version_field(
+        rel,
+        re.findall(r'#define AppVersion "([^"]+)"', text),
+        "安装器",
+        current,
+        required=_field_required(rel, "iss"),
+    )
+    # FastAPI version= 可为字面量或 APP_VERSION 引用（现行 main.py 为后者）；
+    # 引用视为当前版本，字面量须等于当前版本，其余表达式按错值拦截。
+    # Only Python sources carry a FastAPI version= field; bundled JS
+    # (React version="18.3.1" in ui2 index.html) is not a brand
+    # version and must not false-positive the payload gate.
+    fastapi_values = [
+        current if value == "APP_VERSION" else value
+        for value in re.findall(r'(?<![\w-])version="([^"]+)"|(?<![\w-])version\s*=\s*(APP_VERSION)\b', text)
+        for value in [value[0] or value[1]]
+    ] if rel.replace("\\", "/").endswith(".py") else []
+    # version= 后跟其他表达式（变量/调用）：仅适用文件内计入字段数并按
+    # 错值拦截；普通文件此类写法常见（如 about.py），不误伤。
+    if _field_required(rel, "fastapi"):
+        fastapi_values += [
+            expr
+            for expr in re.findall(r"(?<![\w-])version\s*=\s*([A-Za-z_][\w.]*)", text)
+            if expr != "APP_VERSION"
+        ]
+    hits += _check_version_field(
+        rel,
+        fastapi_values,
+        "FastAPI",
+        current,
+        required=_field_required(rel, "fastapi"),
+    )
     return hits
 
 
@@ -158,7 +252,7 @@ def _repo_allowed(rel: str) -> bool:
 
 
 def _scan_repo_tree(root: Path) -> list[str]:
-    """扫描 installer/、docs/、apps/console/、src/、packaging/ 的全部文本。"""
+    """扫描 REPO_SCAN_DIRS 各目录的全部文本（含 ui2 作者源）。"""
     violations: list[str] = []
     for dirname in REPO_SCAN_DIRS:
         base = root / dirname
@@ -192,9 +286,22 @@ def _check_version(rel: str, text: str, version: str) -> list[str]:
         found = str((data.get("info") or {}).get("version", ""))
         if found != version:
             hits.append(f"{rel}: /docs 版本 {found!r} != {version}")
-    match = re.search(r'#define AppVersion "([^"]+)"', text)
+    hits += _check_version_field(
+        rel,
+        re.findall(r'#define AppVersion "([^"]+)"', text),
+        "安装器",
+        version,
+        required=_field_required(rel, "iss"),
+    )
+    match = re.search(r'!define VERSION "([^"]+)"', text)
     if match and match.group(1) != version:
-        hits.append(f"{rel}: 安装器 AppVersion {match.group(1)} != {version}")
+        hits.append(f"{rel}: NSI VERSION {match.group(1)} != {version}")
+    if rel.endswith(".ps1"):
+        # PS1 的版本号在安装时读随包 src/version.py，绝不能再写死字面量。
+        if re.search(r'\$Version\s*=\s*"[^"]+"', text):
+            hits.append(f"{rel}: PS1 仍有 $Version = \"x.y.z\" 写死版本号")
+        if "src\\version.py" not in text or "APP_VERSION" not in text:
+            hits.append(f"{rel}: PS1 未从随包 src/version.py 读 APP_VERSION")
     return hits
 
 
@@ -218,27 +325,36 @@ def scan(
             violations.append(f"{rel}: 文件缺失，品牌门禁无法核对")
             continue
         text = _read(path)
-        violations += _check_forbidden(rel, text)
+        violations += _check_forbidden(rel, text, version)
+        if rel == "LICENSE":
+            # 开源快照为 MIT（Copyright King Ye），内部树为专有声明（含主名）；
+            # 两者任一成立即过，防 LICENSE 被换成无关文本。
+            if lockup not in text and not ("MIT License" in text and "King Ye" in text):
+                violations.append(f"{rel}: 既无主名 {lockup!r}，也不是 MIT/King Ye 开源许可证")
         if rel in (
-            "LICENSE",
-            "installer/liuhao.iss",
+            "installer/jarvis.iss",
             "installer/assets/BEFORE-INSTALL.txt",
             "packaging/third-party-notices.template.txt",
             "openapi.yaml",
         ):
             violations += _check_lockup(rel, text, lockup)
-        if rel in ("installer/liuhao.iss", "openapi.yaml"):
+        if rel in (
+            "installer/jarvis.iss",
+            "installer/jarvis-setup.nsi",
+            "Install-Jarvis.ps1",
+            "openapi.yaml",
+        ):
             violations += _check_version(rel, text, version)
 
     if not skip_repo:
         # 全仓逐行扫描：任何旧主名/错字/死域名都不能留在 installer/docs/前端/后端/打包脚本里。
         violations += _scan_repo_tree(repo_root)
 
-    iss_path = iss or (repo_root / "installer" / "liuhao.iss")
+    iss_path = iss or (repo_root / "installer" / "jarvis.iss")
     if iss_path.is_file():
         rel = str(iss_path)
         text = _read(iss_path)
-        violations += _check_forbidden(rel, text)
+        violations += _check_forbidden(rel, text, version)
         violations += _check_lockup(rel, text, lockup)
         violations += _check_version(rel, text, version)
         if f'#define AppName "{lockup}"' not in text:
@@ -253,16 +369,14 @@ def scan(
                 continue
             text = _read(path)
             checked.add(rel)
-            violations += _check_forbidden(rel, text)
+            violations += _check_forbidden(rel, text, version)
             if rel in (
                 "START-HERE.txt",
                 "THIRD-PARTY-NOTICES.txt",
-                "console/index.html",
-                "console/manifest.webmanifest",
             ):
                 violations += _check_lockup(rel, text, lockup)
         # 全量逐字扫描：旧主名/错字/死域名不允许藏在任何自有文本里。
-        # 版本号 1.0.0 只对固定产物按字段核对，避免把工具 schema 版本误判成产品版本。
+        # 版本号只对固定产物按字段核对当前 APP_VERSION，避免把工具 schema 版本误判成产品版本。
         for rel, path in _iter_payload_text(payload):
             if rel in checked:
                 continue
@@ -282,7 +396,7 @@ def scan(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="品牌字面构建期硬门禁")
     parser.add_argument("--payload", default="", help="payload 的 app 根目录")
-    parser.add_argument("--iss", default="", help="本次实际编译的 liuhao.iss 副本")
+    parser.add_argument("--iss", default="", help="本次实际编译的 jarvis.iss 副本")
     parser.add_argument("--skip-repo", action="store_true", help="只查 payload（自测用）")
     args = parser.parse_args(argv)
 

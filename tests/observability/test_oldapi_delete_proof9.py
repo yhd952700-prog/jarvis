@@ -41,13 +41,13 @@ def _git_show(path):
 
 def _missing_sources():
     spec = json.loads(_git_show("release-lock/FILES.json"))["files"]
-    assert len(spec) == 44, len(spec)  # 清单非空防 sparse 假绿
+    assert len(spec) == 42, len(spec)  # 清单非空防 sparse 假绿
     return {e["source"] for e in spec if _git_show(e["source"]) is None}
 
 
 def test_missing_sources_classified_1_2_10():
-    missing = _missing_sources()
-    assert missing == set(RENAME_FIX) | RETIRED_ENTRIES | NO_SOURCE_LOCKED_ONLY
+    # R39批后：1改名+2退役+10归档全处置，缺失0
+    assert _missing_sources() == set()
     assert (len(RENAME_FIX), len(RETIRED_ENTRIES),
             len(NO_SOURCE_LOCKED_ONLY)) == (1, 2, 10)
 
@@ -58,9 +58,12 @@ def test_rename_target_exists_and_locked_copies_present():
         assert _git_show(new) is not None
     # 无源 10 项锁定副本都在（删条目=放弃保护，须 Boss 裁定）
     spec = json.loads(_git_show("release-lock/FILES.json"))["files"]
-    targets = {e["source"]: e["target"] for e in spec}
-    for src in NO_SOURCE_LOCKED_ONLY:
-        assert _git_show("release-lock/" + targets[src]) is not None, src
+    # R39批后：10归档source自引用锁定副本，副本都在不删
+    archived = {e["target"] for e in spec
+                if e["source"] == "release-lock/" + e["target"]}
+    assert len(archived) == 10
+    for target in archived:
+        assert _git_show("release-lock/" + target) is not None, target
 
 
 def test_delete_list_registers_r12_batch():

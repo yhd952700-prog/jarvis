@@ -4,7 +4,7 @@
 验证链路（全部走 staged payload 自带的离线运行时，不依赖构建机 venv）：
 
     启动 → /v1/health → 首页（驾驶舱）→ 注册人类身份 → 重启
-         → /v1/auth/login → 携带令牌访问 /v1/dashboard/summary
+         → /v1/auth/local-session → 携带令牌访问 /v1/dashboard/summary
          → POST /v1/chat（未配置 provider 时如实记录结果）
 
 结果写入 ``<out>/smoke-report.json``；核心链路失败时返回非零。
@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import socket
@@ -35,10 +36,10 @@ SMOKE_PRINCIPAL = "smoke"
 SMOKE_PASSWORD = "Smoke-Only-Passw0rd!"
 
 #: 冒烟环境严禁把构建机的仓库配置带进来，否则测的就不是 payload 自己了。
-#: 不逐个枚举：任何 ``LIUHAO_*`` 与常见的直接路径变量一律先从子进程环境里剥掉，
+#: 不逐个枚举：任何 ``JARVIS_*`` 与常见的直接路径变量一律先从子进程环境里剥掉，
 #: 再由冒烟显式设置它需要的少数几个（数据目录、完整性密钥）。逐个枚举曾经漏掉
-#: ``LIUHAO_HUMAN_IDENTITIES_DB``，导致"注册写进仓库、启动读数据目录"→ 登录 403。
-_ISOLATED_PREFIXES = ("LIUHAO_",)
+#: ``JARVIS_HUMAN_IDENTITIES_DB``，导致"注册写进仓库、启动读数据目录"→ 登录 403。
+_ISOLATED_PREFIXES = ("JARVIS_",)
 _ISOLATED_EXACT = frozenset({
     "AUDIT_DB_PATH", "AUDIT_DB_BACKUP_PATH",
     "CONVERSATION_DB_PATH", "MEMORY_DB_PATH", "PERSONAL_CONTEXT_DB_PATH",
@@ -55,7 +56,7 @@ def _isolated_env(data_dir: Path) -> Dict[str, str]:
     """构造子进程环境：剥掉所有可疑变量，只由冒烟显式注入需要的值。"""
     env = {key: value for key, value in os.environ.items() if not _is_isolated(key)}
     env.update({
-        "LIUHAO_DATA_DIR": str(data_dir),
+        "JARVIS_DATA_DIR": str(data_dir),
         "NO_PROXY": "localhost,127.0.0.1",
         "no_proxy": "localhost,127.0.0.1",
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -146,8 +147,8 @@ def _register(payload: Path, data_dir: Path, log_path: Path) -> int:
         raise SystemExit(
             f"首次启动没有生成 {integrity_path} —— 启动器的数据目录初始化有缺陷"
         )
-    # integrity.key 落盘形态是机器绑定密文（LIUHAO-DPAPI-1:...），**不是**明文密钥。
-    # 直接把文件内容塞进 LIUHAO_HUMAN_IDENTITIES_INTEGRITY_KEY 会让注册脚本拿密文
+    # integrity.key 落盘形态是机器绑定密文（JARVIS-DPAPI-1:...），**不是**明文密钥。
+    # 直接把文件内容塞进 JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY 会让注册脚本拿密文
     # 当签名密钥写行，而网关启动时 ensure_integrity_key 解封出明文密钥来校验 →
     # 行上的 integrity 标签对不上 → 登录 403。这里按产品同一条路径解封：
     # read_machine_bound_text 与 ensure_integrity_key 用的是同一个 DPAPI 熵。
@@ -287,13 +288,142 @@ def _tail(path: Path, lines: int = 25) -> str:
     return "\n".join(content[-lines:])
 
 
+def _dual_engine_check(payload: Path) -> Tuple[str, str]:
+    """双引擎随包面冒烟门（第九批 C）：此前冒烟核心门完全不看
+    sidecar / 钉版 Node——payload 缺件、node.exe 被顶替、manifest
+    改哈希配对都能冒烟 PASS，装完才在预算/租约等 fail-closed
+    路径上爆。组装后完整性走 packaging/dual_engine_payload 单一
+    校验；Windows 上再真跑 node.exe --version 恰为钉版，跨平台
+    冒烟以官方哈希认版并如实登记未执行。"""
+    packaging_dir = Path(__file__).resolve().parent
+    if str(packaging_dir) not in sys.path:
+        sys.path.insert(0, str(packaging_dir))
+    from dual_engine_payload import check_dual_engine_payload
+
+    problems = check_dual_engine_payload(payload)
+    if problems:
+        return "FAIL", "; ".join(problems)
+    manifest = json.loads(
+        (payload / "packaging" / "dual-engine-manifest.json")
+        .read_text(encoding="utf-8"))
+    pin = manifest["node"]["version"]
+    if sys.platform != "win32":
+        return "PASS", (f"official sha256 + go-engine PE verified; "
+                        f"node/go not executed on {sys.platform}")
+    # Go engine hello (nineteenth C): PE form alone cannot prove
+    # the staged binary speaks the protocol; run engine.hello
+    # with the Space envelope and require protocol 1 + the
+    # file.sha256 method before the payload can smoke PASS.
+    go_proc = subprocess.run(
+        [str(payload / "go-engine" / "bin" / "jarvis-go-engine.exe")],
+        input=json.dumps({
+            "id": 1, "method": "engine.hello",
+            "space_id": "system", "params": {}}) + "\n",
+        capture_output=True, text=True, timeout=30)
+    try:
+        hello = json.loads(
+            (go_proc.stdout or "").strip().splitlines()[0])
+        result = hello.get("result") or {}
+    except (ValueError, IndexError, AttributeError):
+        return "FAIL", f"go-engine hello unparseable: {go_proc.stdout!r}"
+    if result.get("protocol") != 1 or \
+            "file.sha256" not in (result.get("methods") or []):
+        return "FAIL", f"go-engine hello mismatch: {result!r}"
+    proc = subprocess.run(
+        [str(payload / "runtime-node" / "node.exe"), "--version"],
+        capture_output=True, text=True, timeout=30)
+    found = (proc.stdout or "").strip()
+    if found != f"v{pin}":
+        return "FAIL", f"bundled node --version {found!r} != pinned v{pin}"
+    return "PASS", (f"official sha256 + node --version v{pin} + "
+                    "go-engine hello verified")
+
+
+def _restic_check(payload: Path) -> Tuple[str, str]:
+    """B09 restic 随包面冒烟门（B5 分片C）：此前冒烟完全不看
+    runtime-restic——payload 缺 restic.exe/LICENSE、manifest 钉版
+    漂移都能冒烟 PASS，装完增量备份才发现未安装。Windows 上真跑
+    ``restic.exe version`` 认钉版；跨平台以 manifest 钉版 + 文件
+    在位核查并如实登记未执行（与双引擎门同口径）。"""
+    manifest_path = payload / "packaging" / "restic-manifest.json"
+    exe = payload / "runtime-restic" / "restic.exe"
+    license_path = payload / "runtime-restic" / "LICENSE"
+    missing = [str(p.relative_to(payload)) for p in
+               (manifest_path, exe, license_path) if not p.is_file()]
+    if missing:
+        return "FAIL", f"runtime-restic missing: {', '.join(missing)}"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except ValueError:
+        return "FAIL", "restic-manifest.json unparseable"
+    pin = str(manifest.get("version") or "")
+    if pin != "0.20.0" or manifest.get("license") != "BSD-2-Clause":
+        return "FAIL", f"restic manifest pin drift: {pin!r}"
+    if sys.platform != "win32":
+        return "PASS", (f"restic {pin} manifest + runtime-restic "
+                        f"present; exe not executed on {sys.platform}")
+    proc = subprocess.run(
+        [str(exe), "version"], capture_output=True, text=True,
+        timeout=30)
+    found = (proc.stdout or "").strip()
+    if pin not in found:
+        return "FAIL", f"bundled restic version {found!r} != pinned {pin}"
+    return "PASS", f"restic version {found!r} verified"
+
+
+def _agent_desktop_check(payload: Path) -> Tuple[str, str]:
+    """agent-desktop 随包面冒烟门（ci-am 2026-12-23）：与 restic
+    同口径——此前冒烟完全不看 runtime-agent-desktop，payload 缺
+    exe/LICENSE、manifest 钉版漂移都能冒烟 PASS。跨平台核
+    manifest 钉版/许可证 + exe sha256 与清单 exe_sha256 一致
+    （完整性认版，不执行上游 exe）。"""
+    manifest_path = (payload / "packaging"
+                     / "agent-desktop-manifest.json")
+    exe = payload / "runtime-agent-desktop" / "agent-desktop.exe"
+    license_path = payload / "runtime-agent-desktop" / "LICENSE"
+    missing = [str(p.relative_to(payload)) for p in
+               (manifest_path, exe, license_path) if not p.is_file()]
+    if missing:
+        return "FAIL", f"runtime-agent-desktop missing: {', '.join(missing)}"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except ValueError:
+        return "FAIL", "agent-desktop-manifest.json unparseable"
+    pin = str(manifest.get("version") or "")
+    if pin != "1.4.1" or manifest.get("license") != "Apache-2.0":
+        return "FAIL", f"agent-desktop manifest pin drift: {pin!r}"
+    want = str(((manifest.get("archives") or {}).get("windows_amd64")
+                or {}).get("exe_sha256") or "")
+    if not want:
+        return "FAIL", "agent-desktop manifest exe_sha256 missing"
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    if digest != want:
+        return "FAIL", "bundled agent-desktop.exe sha256 != manifest pin"
+    return "PASS", f"agent-desktop {pin} manifest + exe sha256 verified"
+
+
 def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
     report: Dict[str, Any] = {"payload": str(payload), "steps": {}}
     if not (payload / "runtime" / "python.exe").is_file():
         report["steps"]["runtime_present"] = False
         return report, 1
+    dual_status, dual_detail = _dual_engine_check(payload)
+    report["steps"]["dual_engine_payload"] = dual_status
+    report["steps"]["dual_engine_detail"] = dual_detail
+    if dual_status != "PASS":
+        return report, 1
+    restic_status, restic_detail = _restic_check(payload)
+    report["steps"]["restic_payload"] = restic_status
+    report["steps"]["restic_detail"] = restic_detail
+    if restic_status != "PASS":
+        return report, 1
+    ad_status, ad_detail = _agent_desktop_check(payload)
+    report["steps"]["agent_desktop_payload"] = ad_status
+    report["steps"]["agent_desktop_detail"] = ad_detail
+    if ad_status != "PASS":
+        return report, 1
 
-    data_dir = Path(tempfile.mkdtemp(prefix="liuhao-smoke-"))
+    data_dir = Path(tempfile.mkdtemp(prefix="jarvis-smoke-"))
     log_path = data_dir / "smoke.log"
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
@@ -313,9 +443,33 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
             _kill_tree(child)
             return report, 1
 
+        # 根入口定版为 ui2 工作台：只验 200/< 会让旧 console 静默冒充
+        # 2.0 产品面（安装版体验落差形态），须认 ui2 外壳标记。
         status, body = _http(base + "/", timeout=10)
-        console_ok = status == 200 and b"<" in body and b"root" in body
+        # 2.0.2 入口=清理版基线：认 JarvisClean 地基标记 + adapter
+        # 内嵌段标记（F-02 外置 adapter 已删），旧 index 冒充即 FAIL。
+        console_ok = (status == 200 and b"JarvisClean" in body
+                      and b"window.JarvisAdapter" in body
+                      and "adapter.js 内嵌".encode() in body)
         report["steps"]["console_index"] = "PASS" if console_ok else f"FAIL(http {status})"
+
+        # ui2 工作台是 2.0 产品面：文件在位不等于路由挂载，须真请求 /ui2/
+        # 及外壳/Living 素材，缺任一即装完白屏或吉祥物缺失，核心门拦截。
+        status, body = _http(base + "/ui2/", timeout=10)
+        ui2_ok = (status == 200 and b"JarvisClean" in body
+                  and b"window.JarvisAdapter" in body
+                  and "adapter.js 内嵌".encode() in body)
+        report["steps"]["ui2_index"] = "PASS" if ui2_ok else f"FAIL(http {status})"
+        for step, path in (
+            ("ui2_sw", "/ui2/sw.js"),
+            ("ui2_rig_engine", "/ui2/rig/rig-engine.js"),
+            ("ui2_rig_asset", "/ui2/rig/assets/rig-00/base.png"),
+            ("ui2_rig_asset_14", "/ui2/rig/assets/rig-14/base.png"),
+        ):
+            status, body = _http(base + path, timeout=10)
+            report["steps"][step] = (
+                "PASS" if status == 200 and body else f"FAIL(http {status})"
+            )
 
         _kill_tree(child)
         time.sleep(2.0)
@@ -375,8 +529,8 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
             return report, 1
 
         status, body = _http(
-            base + "/v1/auth/login", "POST",
-            {"principal": SMOKE_PRINCIPAL, "secret": SMOKE_PASSWORD},
+            base + "/v1/auth/local-session", "POST",
+            {"client": "web"},
         )
         token = ""
         if status == 200:
@@ -416,7 +570,10 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         time.sleep(1.0)
 
         core = [report["steps"].get(k) for k in
-                ("health", "console_index",
+                ("dual_engine_payload",
+                 "health", "console_index", "ui2_index",
+                 "ui2_sw", "ui2_rig_engine", "ui2_rig_asset",
+                 "ui2_rig_asset_14",
                  "local_proof_pipe", "local_proof_dacl",
                  "local_proof_token", "local_proof_single_use",
                  "register_identity",
