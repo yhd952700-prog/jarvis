@@ -68,6 +68,7 @@ _CATALOG = [
     ("cert-to-csv", "cert to-csv", "证书清单导出 CSV", "folder", "file"),
     ("shortcut-to-csv", "shortcut to-csv", "网址快捷方式导出 CSV", "folder", "file"),
     ("env-to-csv", "env to-csv", "环境变量键清单导出 CSV", "folder", "file"),
+    ("desktop-to-csv", "desktop to-csv", "桌面启动器清单导出 CSV", "folder", "file"),
 ]
 
 

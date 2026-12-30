@@ -267,6 +267,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of .env keys to CSV + manifest")
     p_envtocsv.add_argument("--src", required=True, help="source folder")
     p_envtocsv.add_argument("--out", required=True, help="output csv file")
+    p_desktop = sub.add_parser("desktop", help="desktop jobs (real export)")
+    p_desktop_sub = p_desktop.add_subparsers(dest="desktop_command", required=True)
+    p_desktoptocsv = p_desktop_sub.add_parser(
+        "to-csv", help="export a folder of .desktop launchers to CSV + manifest")
+    p_desktoptocsv.add_argument("--src", required=True, help="source folder")
+    p_desktoptocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -863,6 +869,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "keys", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "desktop" and getattr(args, "desktop_command", None) == "to-csv":
+        from src.documents.desktop_job import export_desktop_csv
+        try:
+            manifest = export_desktop_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
