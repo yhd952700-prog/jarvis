@@ -19261,4 +19261,8 @@ body.mobile #jcAppsPop{left:12px!important;width:calc(100vw - 24px)}
 #experimentsWrap .cards>*:last-child{grid-column:auto}
 @media (prefers-reduced-motion:reduce){#experimentsWrap .cards>*:last-child{transition:none}}
 </style>
+<style>/*beauty6-b334 jc-tplcard: skills template library four cards, first three 320 wide in 3 columns, last card permission template x272 y404 w652 span2 alone with one empty column at 1280x900, mobile span2 forces 240+104 columns squeezing office template into 104 wide 178 tall narrow card; root is generic .cards>*:nth-child(3n+1):last-child{grid-column:span 2}, b333 fixed experiments same root and missed templates; restore grid-column:auto for templatesWrap/phTemplatesWrap so desktop last card matches siblings 320 and mobile returns single column 356, shape/names/positions unchanged, no new manager*/
+#templatesWrap .cards>*:last-child,#phTemplatesWrap .cards>*:last-child{grid-column:auto}
+@media (prefers-reduced-motion:reduce){#templatesWrap .cards>*:last-child,#phTemplatesWrap .cards>*:last-child{transition:none}}
+</style>
 </body></html>
