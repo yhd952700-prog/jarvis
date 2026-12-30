@@ -219,6 +219,17 @@ _OS_POSIX_SPAWN_RE = re.compile(
     r"""([A-Za-z_][\w.-]*)["']"""
 )
 
+#: ``ctypes.util.find_library("ssl")`` 原生库探活同样是真引用：
+#: 库名写在字面量里，不写 import 行（``from ctypes.util import
+#: find_library`` 只留下 ctypes 根）也不经 CDLL 加载；扫描器只认
+#: CDLL/windll 加载形时，non_python 的 used: no 若只被这样探活
+#: 会假绿。只认 ctypes.util 前缀或裸名的字面量库名（取点前段、
+#: 连字符归一、小写），变量参数与普通对象同名方法不认。
+_FIND_LIBRARY_RE = re.compile(
+    r"""(?<![\w.])(?:ctypes\s*\.\s*util\s*\.\s*)?find_library"""
+    r"""\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -284,6 +295,8 @@ def _roots_from_text(text):
     for m in _OS_STARTFILE_RE.finditer(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     for m in _OS_POSIX_SPAWN_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
+    for m in _FIND_LIBRARY_RE.finditer(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     return roots
 
@@ -780,5 +793,24 @@ def test_scanner_detects_os_posix_spawn_calls():
         'c = _os.posix_spawn("third-pkg", ["third-pkg"], {})\n'
         "d = os.posix_spawn(path, argv, os.environ)\n"
         'e = runner.posix_spawn("not_a_module", ["x"], {})\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
+
+
+def test_scanner_detects_find_library_probes():
+    """元护栏：``ctypes.util.find_library("ssl")`` 探活同样是真引用。
+
+    库名写在字面量里，不写 import 行也不经 CDLL 加载；扫描器只认
+    CDLL/windll 加载形时，non_python 的 used: no 若只被这样探活，
+    零引用断言就会假绿。合成文本钉死扫描器必须认 ctypes.util
+    前缀与裸名（from-import 形）字面量（取点前段、连字符归一），
+    且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        'a = ctypes.util.find_library("probepkg")\n'
+        "b = find_library('bare-tool')\n"
+        'c = ctypes.util.find_library("third-pkg.so.6")\n'
+        "d = ctypes.util.find_library(libname)\n"
+        'e = runner.find_library("not_a_module")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
