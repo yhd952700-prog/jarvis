@@ -19304,4 +19304,8 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 .jc-npanel .hd button{min-width:var(--ctl);width:var(--ctl);height:var(--ctl);min-height:var(--ctl)}
 @media (prefers-reduced-motion:reduce){.jc-npanel .hd button{transition:none}}
 </style>
+<style>/*beauty6-b344 jc-calinputfit: phone calendar form inputs (title/start/end/place/CalDAV address/user/password) measured 36 tall at 390 while the same inputs are 44 at 700/1280 and every other phone tap target is at least 40; the inputs carry jc-ctl-h (min-height var(--ctl)=44) but a later phone layer presses them to var(--ctl-sm)=36, computed min-height 36px; restore height/min-height var(--ctl) in the phone segment only, shape/names/positions unchanged, no new manager*/
+@media(max-width:640px){#phone input.set-sel.jc-ctl-h,.ph-page input.set-sel.jc-ctl-h,input.set-sel.jc-ctl-h{height:var(--ctl);min-height:var(--ctl)}}
+@media (prefers-reduced-motion:reduce){input.set-sel.jc-ctl-h{transition:none}}
+</style>
 </body></html>
