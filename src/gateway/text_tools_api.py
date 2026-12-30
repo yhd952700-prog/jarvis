@@ -149,6 +149,8 @@ _CATALOG = [
      "openlocationcode", "Apache-2.0"),
     ("lunar-calendar", "农历公历互转（含闰月、生肖、干支）",
      "borax", "MIT"),
+    ("lz4-codec", "LZ4 压缩（文字与 base64 互转）", "lz4",
+     "BSD-3-Clause"),
 ]
 
 
@@ -262,6 +264,8 @@ _EXAMPLES: Dict[str, Any] = {
     "lunar-calendar": ("输入公历日期，如 1996-06-11 转农历；"
                        "options mode=lunar 农历转公历、leap=true 闰月",
                        "1996-06-11", {}),
+    "lz4-codec": ("粘贴文字压缩成 LZ4 base64；options mode=decode 反转",
+                  "贾维斯 lz4 入口 " * 5, {}),
 }
 
 
@@ -1509,6 +1513,43 @@ def _run_lunar_calendar(text: str,
     return lunar
 
 
+def _run_lz4_codec(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+    import binascii
+
+    from src.common.lz4_compress import lz4_compress, lz4_decompress
+
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    mode = options.get("mode", "encode")
+    if mode not in ("encode", "decode"):
+        raise _bad("options.mode must be encode or decode")
+    if mode == "decode":
+        try:
+            raw = base64.b64decode(text.strip(), validate=True)
+        except (binascii.Error, ValueError):
+            raise _bad("text must be valid base64 LZ4")
+        out = lz4_decompress(raw, max_output_size=1_000_000)
+        if out is None:
+            raise _bad("cannot decompress LZ4 payload")
+        try:
+            return {"text": out.decode("utf-8"), "bytes_in": len(raw),
+                    "bytes_out": len(out)}
+        except UnicodeDecodeError:
+            raise _bad("decompressed payload is not UTF-8 text")
+    level = options.get("level", 0)
+    if isinstance(level, bool) or not isinstance(level, int) \
+            or not 0 <= level <= 12:
+        raise _bad("options.level must be an integer 0-12")
+    data = text.encode("utf-8")
+    packed = lz4_compress(data, level=level)
+    if packed is None:
+        raise _bad("cannot compress text with LZ4")
+    return {"base64": base64.b64encode(packed).decode("ascii"),
+            "bytes_in": len(data), "bytes_out": len(packed)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1572,6 +1613,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "zstd-codec": _run_zstd_codec,
     "plus-code": _run_plus_code,
     "lunar-calendar": _run_lunar_calendar,
+    "lz4-codec": _run_lz4_codec,
 }
 
 
