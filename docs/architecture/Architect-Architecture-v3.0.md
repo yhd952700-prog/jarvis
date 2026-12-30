@@ -392,20 +392,10 @@ Jarvis AI OS · 贾维斯智能中枢 的权限系统采用 **RBAC + ABAC 混合
 
 #### 使用方式
 
-```python
-from src.identity.visibility import DataScopeFilter
-
-# 1. 应用到 SQL 查询（推荐）
-filter_ = DataScopeFilter(current_user)
-query = select(Supplier).select_from(Supplier)
-query = filter_.apply_to_query(query, Supplier, owner_field="created_by")
-
-# 2. 单条记录可见性检查
-filter_.can_access_record(record_user_id=owner_id)
-
-# 3. 获取可见用户 ID 集合（兼容旧接口）
-user_ids = filter_.visible_user_ids()
-```
+> 旧 `src.identity` 已真删，`DataScopeFilter` 无活等价实现，勿照抄旧示例
+> （照抄必 `ModuleNotFoundError`）。现行身份权威为 `src.kernels.identity`，
+> 权限权威为 `src.permission_center`；数据范围过滤如需恢复须按现行权威新接，
+> 不复活已删面。以下过滤逻辑仅作历史设计记录。
 
 #### 过滤逻辑
 
@@ -468,23 +458,11 @@ user_ids = filter_.visible_user_ids()
 
 ### 六、API 路由集成示例
 
-```python
-from src.identity.visibility import DataScopeFilter
-from src.identity.rbac import require_permission, Permission
-
-@router.get("/suppliers")
-async def list_suppliers(
-    current_user: User = Depends(get_current_user),
-    _: None = Depends(require_permission(Permission.SUPPLIER_READ)),
-):
-    # 1. 权限检查（由 Depends 自动完成）
-    # 2. 数据范围过滤
-    filter_ = DataScopeFilter(current_user)
-    query = select(Supplier)
-    query = filter_.apply_to_query(query, Supplier, owner_field="created_by")
-    result = await session.execute(query)
-    return result.scalars().all()
-```
+> 旧示例依赖已真删的 `src.identity`（`DataScopeFilter` /
+> `require_permission` / `Permission` 均无活等价实现），已撤下，勿照抄。
+> 现行身份权威为 `src.kernels.identity`，权限权威为
+> `src.permission_center`；路由权限检查须按现行权威接线后另行补示例，
+> 不复活已删面。
 
 ---
 
