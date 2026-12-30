@@ -1,4 +1,4 @@
-"""MCP 预置服务目录（常用服务 15 卡）：后端唯一真源。
+"""MCP 预置服务目录（常用服务 16 卡）：后端唯一真源。
 
 此前 6 卡只活在侧聊固定名 HTML 的前端硬编码里，integration 无此
 目录——前端硬编码与后端注册面两套真相。本模块把目录收回后端：
@@ -242,6 +242,23 @@ PRESETS: List[Dict[str, Any]] = [
         "transport": "stdio",
         "command": "uvx",
         "args": ["mcp-server-calculator"],
+        "env": None,
+        "requires_credential": False,
+        "credential_env": "",
+        "credential_ref": "",
+    },
+    {
+        # cc-switch (farion1231/cc-switch, MIT) mcpPresets.ts
+        # 五预设中 Jarvis 原缺的唯一一卡，形态照上游适配。
+        "id": "context7",
+        "name": "context7",
+        "title": "Context7 文档检索",
+        "description": "查开源库最新官方文档与代码示例"
+        "（@upstash/context7-mcp，MIT）；添加后默认停用，"
+        "启用后联网查文档。",
+        "transport": "stdio",
+        "command": "npx",
+        "args": ["-y", "@upstash/context7-mcp"],
         "env": None,
         "requires_credential": False,
         "credential_env": "",

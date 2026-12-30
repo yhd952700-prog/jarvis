@@ -556,6 +556,14 @@ HeyGen): optional composition HTML validator invoked via node
 when installed, pinned; full CLI/render (puppeteer) not bundled
 or redistributed, validation only.
 
+CC Switch (farion1231/cc-switch, MIT, Copyright (c) 2025 Jason
+Young): one MCP preset entry (context7) adapted from its
+src/config/mcpPresets.ts into src/mcp_client/presets.py; the
+desktop app itself is not bundled or redistributed. Context7
+MCP (@upstash/context7-mcp, MIT): optional MCP preset invoked
+via npx on the user's own machine when the owner adds and
+enables it; not bundled or redistributed.
+
 Microsoft MarkItDown MCP (markitdown-mcp, MIT), Excel MCP Server
 (haris-musa/excel-mcp-server, MIT), DuckDuckGo MCP Server
 (nickclyde/duckduckgo-mcp-server, MIT): optional MCP presets

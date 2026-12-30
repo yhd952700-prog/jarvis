@@ -5683,3 +5683,17 @@ non_python_components:
     shipped: false
     source: https://github.com/heygen-com/hyperframes
     evidence: npm @hyperframes/parsers 0.10.83 unpacked 1167224 bytes, LICENSE Apache-2.0 read from tarball, isolated install validateCompositionHtml real run valid/invalid; single exit src/common/hyperframes_status.py, full CLI 29261956 bytes puppeteer not bundled.
+  - name: cc-switch
+    version: v4.0.65
+    license: MIT
+    category: provider-switching
+    shipped: false
+    source: https://github.com/farion1231/cc-switch
+    evidence: 165288 stars, LICENSE MIT Copyright (c) 2025 Jason Young read; desktop Tauri app Linux AppImage 104458744 bytes no library, provider preset endpoints untested so not imported per vendor preset rule; only mcpPresets.ts context7 entry adapted into src/mcp_client/presets.py, other four presets already present.
+  - name: context7-mcp
+    version: 4.9.21
+    license: MIT
+    category: mcp-preset
+    shipped: false
+    source: https://github.com/upstash/context7
+    evidence: npm @upstash/context7-mcp 4.9.21 MIT unpacked 464695 bytes; optional MCP preset context7 in src/mcp_client/presets.py invoked via npx when owner adds/enables, not bundled.
