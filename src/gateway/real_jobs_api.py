@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3 connects a second batch (24 total). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3/next4 connect second/third batches (36 total). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -238,6 +238,78 @@ def _run_json_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_json_csv(src, out)
 
 
+def _run_yaml_to_json(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.yaml_job import convert_yaml_folder
+
+    return convert_yaml_folder(src, out)
+
+
+def _run_toml_to_json(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.toml_job import convert_toml_folder
+
+    return convert_toml_folder(src, out)
+
+
+def _run_xml_to_json(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.xml_job import convert_xml_folder
+
+    return convert_xml_folder(src, out)
+
+
+def _run_ini_to_json(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.ini_job import convert_ini_folder
+
+    return convert_ini_folder(src, out)
+
+
+def _run_csv_to_json(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.csv_job import convert_csv_folder
+
+    return convert_csv_folder(src, out)
+
+
+def _run_sqlite_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.sqlite_job import export_sqlite_csv
+
+    return export_sqlite_csv(src, out)
+
+
+def _run_bookmarks_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.bookmarks_job import export_bookmarks_csv
+
+    return export_bookmarks_csv(src, out)
+
+
+def _run_feeds_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.feeds_job import export_feeds_csv
+
+    return export_feeds_csv(src, out)
+
+
+def _run_subtitles_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.subtitles_job import export_subtitles_csv
+
+    return export_subtitles_csv(src, out)
+
+
+def _run_gpx_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.gpx_job import export_gpx_csv
+
+    return export_gpx_csv(src, out)
+
+
+def _run_geojson_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.geojson_job import export_geojson_csv
+
+    return export_geojson_csv(src, out)
+
+
+def _run_har_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.har_job import export_har_csv
+
+    return export_har_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -263,6 +335,18 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "mail-to-csv": _run_mail_to_csv,
     "plist-to-json": _run_plist_to_json,
     "json-to-csv": _run_json_to_csv,
+    "yaml-to-json": _run_yaml_to_json,
+    "toml-to-json": _run_toml_to_json,
+    "xml-to-json": _run_xml_to_json,
+    "ini-to-json": _run_ini_to_json,
+    "csv-to-json": _run_csv_to_json,
+    "sqlite-to-csv": _run_sqlite_to_csv,
+    "bookmarks-to-csv": _run_bookmarks_to_csv,
+    "feeds-to-csv": _run_feeds_to_csv,
+    "subtitles-to-csv": _run_subtitles_to_csv,
+    "gpx-to-csv": _run_gpx_to_csv,
+    "geojson-to-csv": _run_geojson_to_csv,
+    "har-to-csv": _run_har_to_csv,
 }
 
 
