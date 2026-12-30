@@ -2900,3 +2900,41 @@ def test_preflight_refuses_identity_integrity_key_env():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, name: ok}) == [], ok
+
+
+def test_preflight_refuses_audit_rot_key_env():
+    import socket
+    # Audit root-of-trust key paths probed green
+    # armed: JARVIS_AUDIT_ROT_KEY /
+    # JARVIS_AUDIT_ROT_KEY_PUB arm attestation
+    # signing/verification with ambient PEM paths
+    # (reader root_of_trust._load_rot_key, unset =
+    # opt-in off). Any non-empty value must refuse
+    # (reader does not strip); empty/unset pass,
+    # no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_AUDIT_ROT_KEY",
+                 "JARVIS_AUDIT_ROT_KEY_PUB"):
+        for bad in ("/tmp/evil-rot.pem", " "):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: bad})
+            assert any(name in r for r in reasons), (
+                name, bad, reasons)
+            assert "evil-rot" not in " ".join(reasons)
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: ""}) == [], name

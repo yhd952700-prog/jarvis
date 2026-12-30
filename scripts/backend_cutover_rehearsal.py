@@ -1542,6 +1542,31 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "must not be set for cutover (ambient "
             "identity signing key overrides the "
             "data-dir integrity key)")
+    # Audit root-of-trust key paths probed green
+    # armed: JARVIS_AUDIT_ROT_KEY /
+    # JARVIS_AUDIT_ROT_KEY_PUB (reader
+    # src/kernels/audit/root_of_trust.py
+    # _load_rot_key: env value is the PEM path,
+    # unset means opt-in off) -- ambient values
+    # silently arm the audit Root of Trust with an
+    # environment-supplied signing key and point
+    # attestation verification at an
+    # environment-supplied public key, so planted
+    # attestations would verify after cutover. The
+    # launcher never pins either; RoT stays off
+    # unless deliberately configured post-cutover.
+    # Any non-empty value must refuse (reader does
+    # not strip: whitespace is a truthy path that
+    # fail-closes at load); empty/unset pass.
+    # No echo.
+    for _rot_env in ("JARVIS_AUDIT_ROT_KEY",
+                     "JARVIS_AUDIT_ROT_KEY_PUB"):
+        if str(env.get(_rot_env) or ""):
+            reasons.append(
+                f"{_rot_env} must not be set for "
+                "cutover (ambient audit root-of-trust "
+                "key path arms environment-supplied "
+                "attestation signing/verification)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
