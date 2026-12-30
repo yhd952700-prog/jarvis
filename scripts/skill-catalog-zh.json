@@ -6366,5 +6366,221 @@
   "bmod-toolsmith": [
     "BMAD工具包",
     "BMAD 工具匠模块。"
+  ],
+  "mem-2026": [
+    "记忆·2026",
+    "claude-mem 2026 技能文档"
+  ],
+  "mem-babysit": [
+    "记忆·看护",
+    "看护长任务与记忆状态"
+  ],
+  "mem-backup-setup": [
+    "记忆·备份设置",
+    "记忆备份设置指南"
+  ],
+  "mem-build-and-release": [
+    "记忆·构建发布",
+    "构建与发布流程"
+  ],
+  "mem-build": [
+    "记忆·构建",
+    "构建流程指南"
+  ],
+  "mem-ccs-align": [
+    "记忆·对齐",
+    "CCS 对齐检查"
+  ],
+  "mem-childhood": [
+    "记忆·童年",
+    "童年记忆整理"
+  ],
+  "mem-cloud-sync": [
+    "记忆·云同步",
+    "记忆云同步说明"
+  ],
+  "mem-codex-setup": [
+    "记忆·Codex设置",
+    "Codex 记忆接入设置"
+  ],
+  "mem-design-is": [
+    "记忆·设计观",
+    "设计理念说明"
+  ],
+  "mem-do": [
+    "记忆·执行",
+    "按记忆执行任务"
+  ],
+  "mem-gbrain": [
+    "记忆·GBrain",
+    "GBrain 记忆技能"
+  ],
+  "mem-how-it-works": [
+    "记忆·原理",
+    "claude-mem 工作原理"
+  ],
+  "mem-make-plan": [
+    "记忆·做计划",
+    "基于记忆做计划"
+  ],
+  "mem-me": [
+    "记忆·我",
+    "个人记忆画像"
+  ],
+  "mem-mode-creator": [
+    "记忆·模式创建",
+    "创建记忆模式"
+  ],
+  "mem-oh-my-issues": [
+    "记忆·问题",
+    "问题追踪与记忆"
+  ],
+  "mem-owner-goals": [
+    "记忆·主人目标",
+    "主人目标记忆"
+  ],
+  "mem-pathfinder": [
+    "记忆·探路",
+    "探路式记忆检索"
+  ],
+  "mem-release": [
+    "记忆·发布",
+    "发布流程指南"
+  ],
+  "mem-repo-index-trace": [
+    "记忆·仓库索引",
+    "仓库索引追踪"
+  ],
+  "mem-request-progress": [
+    "记忆·进度",
+    "请求进度汇报"
+  ],
+  "mem-screenpipe": [
+    "记忆·屏幕管线",
+    "屏幕记录管线说明"
+  ],
+  "mem-set-mode": [
+    "记忆·设模式",
+    "设置记忆模式"
+  ],
+  "mem-top-of-mind": [
+    "记忆·心头事",
+    "当前最重要事项"
+  ],
+  "mem-version-bump": [
+    "记忆·升版本",
+    "版本号提升流程"
+  ],
+  "mem-what-the": [
+    "记忆·这是啥",
+    "解释当前状态"
+  ],
+  "mem-wowerpoint": [
+    "记忆·演示",
+    "演示文稿技能"
+  ],
+  "hindsight-code-review": [
+    "后见·代码评审",
+    "代码评审清单"
+  ],
+  "hindsight-figure": [
+    "后见·想清楚",
+    "把问题想清楚"
+  ],
+  "hindsight-hs-release": [
+    "后见·发布",
+    "Hindsight 发布流程"
+  ],
+  "hindsight-ship-it": [
+    "后见·交付",
+    "交付检查清单"
+  ],
+  "hindsight-triage": [
+    "后见·分诊",
+    "问题分诊流程"
+  ],
+  "hindsight-coding-agent-setup": [
+    "后见·编码代理设置",
+    "编码代理记忆接入设置"
+  ],
+  "hindsight-coding-agent": [
+    "后见·编码代理",
+    "编码代理记忆用法"
+  ],
+  "hindsight-recall": [
+    "后见·召回",
+    "召回相关记忆"
+  ],
+  "hindsight-bot-handoff": [
+    "后见·交接",
+    "Bot 交接记忆"
+  ],
+  "hindsight-memory-setup": [
+    "后见·记忆设置",
+    "记忆设置指南"
+  ],
+  "hindsight-routine-memory": [
+    "后见·日常记忆",
+    "日常记忆整理"
+  ],
+  "uiux-brand": [
+    "UIUX·品牌",
+    "品牌设计指南"
+  ],
+  "uiux-design-system": [
+    "UIUX·设计系统",
+    "设计系统指南"
+  ],
+  "uiux-design": [
+    "UIUX·设计",
+    "综合设计指南"
+  ],
+  "uiux-slides": [
+    "UIUX·幻灯片",
+    "幻灯片设计指南"
+  ],
+  "uiux-ui-styling": [
+    "UIUX·界面样式",
+    "界面样式指南"
+  ],
+  "ui-ux-pro-max": [
+    "UIUX·专业版",
+    "UI/UX 专业设计库"
+  ],
+  "understand-chat": [
+    "理解·对话",
+    "与代码库对话理解"
+  ],
+  "understand-dashboard": [
+    "理解·看板",
+    "代码理解看板"
+  ],
+  "understand-diff": [
+    "理解·差异",
+    "理解代码差异"
+  ],
+  "understand-domain": [
+    "理解·领域",
+    "领域模型理解"
+  ],
+  "understand-figma": [
+    "理解·Figma",
+    "Figma 设计理解"
+  ],
+  "understand-knowledge": [
+    "理解·知识",
+    "知识图谱理解"
+  ],
+  "understand-onboard": [
+    "理解·上手",
+    "新项目上手理解"
+  ],
+  "understand-publish": [
+    "理解·发布",
+    "发布理解成果"
+  ],
+  "understand": [
+    "理解·全库",
+    "全库理解分析"
   ]
 }
