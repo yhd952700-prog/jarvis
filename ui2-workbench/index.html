@@ -19323,4 +19323,8 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 .side-head .jc-search-btn,.side-head #rosterCollapseBtn,.side-head .create-plus{width:var(--ctl);min-width:var(--ctl)}
 @media (prefers-reduced-motion:reduce){.side-head .jc-search-btn,.side-head #rosterCollapseBtn,.side-head .create-plus{transition:none}}
 </style>
+<style>/*beauty6-b349 jc-miniexitfit: mini-window exit button measured 82x36 at 641/900/1280 in real jc-mini state (localStorage jc-miniwin=on, visibility visible, opacity 1) while every other desktop tap target has been restored to the 44 var(--ctl) height and the same button is already 44 tall on mobile where it stays hidden; root is the b178 layer padding var(--sp-2) var(--sp-4) with 12px font and no min-height, and normal-state probes missed it because b323 hides it with visibility until mini mode; restore min-height var(--ctl), bottom-anchored pill grows upward, shape/names/positions unchanged, no new manager*/
+#jcMiniExit{min-height:var(--ctl)}
+@media (prefers-reduced-motion:reduce){#jcMiniExit{transition:none}}
+</style>
 </body></html>
