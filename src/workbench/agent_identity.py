@@ -199,11 +199,13 @@ def rollback_file(path: str, backup_path: str) -> None:
     """把备份整文件恢复回原路径（回填回滚）。备份保留不删。"""
     if not backup_path or not os.path.exists(backup_path):
         raise FileNotFoundError(f"回滚备份不存在：{backup_path}")
-    directory = os.path.dirname(os.path.abspath(path))
-    os.makedirs(directory, exist_ok=True)
-    tmp = f"{path}.rollback-tmp"
-    shutil.copy2(backup_path, tmp)
-    os.replace(tmp, path)
+    # 唯一权威原子写：随机临时名+fsync+目录fsync+Windows共享冲突
+    # 重试+孤儿清理；旧手写固定名临时文件会被预埋符号链接跟随
+    # 写穿目标，且无 fsync。备份保留不删，既有文件权限保留。
+    from src.common.atomic_write import atomic_write_bytes
+
+    with open(backup_path, "rb") as fh:
+        atomic_write_bytes(path, fh.read())
 
 
 #: 回填备份保留策略（n-retention）：整文件备份是回填回滚凭据，
