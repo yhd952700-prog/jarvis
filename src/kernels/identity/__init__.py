@@ -66,7 +66,7 @@ logger = logging.getLogger("jarvis.kernel.identity")
 AUTHORITATIVE_IDENTITY_MODULE = "src.kernels.identity"
 
 #: Copies that exist for historical reasons and may never be imported.
-NON_AUTHORITATIVE_IDENTITY_MODULES = ("src.identity",)
+NON_AUTHORITATIVE_IDENTITY_MODULES = ()  # src.identity truly deleted repay4-next10
 
 
 def identity_implementation_fingerprint(path: Optional[str] = None) -> str:
@@ -100,7 +100,7 @@ def identity_implementation_manifest() -> Dict[str, Any]:
         "fingerprints": {},
     }
     for module_name in (AUTHORITATIVE_IDENTITY_MODULE,) + NON_AUTHORITATIVE_IDENTITY_MODULES:
-        candidate = root.joinpath(*module_name.split(".")[1:], "__init__.py")
+        candidate = root.joinpath(*module_name.split("."), "__init__.py")
         entry = {"present": candidate.is_file(), "path": str(candidate)}
         if candidate.is_file():
             entry["fingerprint"] = identity_implementation_fingerprint(str(candidate))

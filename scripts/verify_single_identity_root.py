@@ -209,30 +209,22 @@ def main() -> int:
             f"the authoritative module is declared as "
             f"{declaration['authoritative']!r}, expected {AUTHORITATIVE_MODULE!r}"
         )
-    for archived in ARCHIVED_MODULES:
-        if archived not in (declaration["archived"] or ()):
-            problems.append(
-                f"{archived!r} is not declared non-authoritative; an undeclared "
-                f"second identity implementation is exactly the ambiguity T-M closes"
-            )
+    if declaration["archived"]:
+        problems.append(
+            f"non-authoritative copies still declared {declaration['archived']!r}; "
+            f"the archived copy was deleted and none may be declared"
+        )
 
-    print(f"\n[2] archive marker in {ARCHIVED_MODULES[0]}/__init__.py")
+    print("\n[2] deleted archive must stay absent")
     for archived in ARCHIVED_MODULES:
         path = REPO_ROOT.joinpath(*archived.split("."), "__init__.py")
-        if not path.is_file():
-            problems.append(f"{archived} is declared archived but {path} does not exist")
-            print(f"    FAIL: {path} missing")
-            continue
-        head = path.read_text(encoding="utf-8", errors="replace").splitlines()[:12]
-        banner = "NON-AUTHORITATIVE" in "\n".join(head)
-        print(f"    {archived}: file present, non-authoritative banner = {banner}")
-        if not banner:
-            problems.append(
-                f"{archived} exists but carries no NON-AUTHORITATIVE banner in its "
-                f"first 12 lines, so a reader cannot tell it is archived"
-            )
+        if path.parent.exists():
+            problems.append(f"{archived} reappeared at {path.parent}; deleted copy must stay deleted")
+            print(f"    FAIL: {path.parent} present")
+        else:
+            print(f"    {archived}: absent (truly deleted)")
 
-    print(f"\n[3] AST scan for imports of the archived copy")
+    print("\n[3] AST scan for imports of the archived copy")
     print(f"    .py files scanned = {report.scanned}  (AST-parsed, comments ignored)")
     for mention in sorted(KNOWN_PROSE_MENTION_FILES):
         if mention.is_file():
@@ -265,8 +257,8 @@ def main() -> int:
               "silently. An undeclared second identity root is a trust-root "
               "ambiguity, not redundancy.")
         return 1
-    print("OK: one declared identity root; the archived copy has no "
-          "statically-resolvable import and is marked.")
+    print("OK: one declared identity root; the archived copy is deleted "
+          "and has no statically-resolvable import.")
     return 0
 
 
