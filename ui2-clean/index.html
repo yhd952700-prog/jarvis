@@ -19340,4 +19340,9 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 #jcImgView .jc-iv-bar button{width:var(--ctl);height:var(--ctl);min-width:var(--ctl);min-height:var(--ctl)}
 @media (prefers-reduced-motion:reduce){#jcImgView .jc-iv-bar button{transition:none}}
 </style>
+<style>/*beauty6-b355 jc-sideheadfit: left-column top row (space selector/search/collapse/plus) measured at 1280/700/641 with the plus button at x215 width44 right edge 259 while the side column is 248 wide and the head row 247, so the plus button sticks 12px past the column and elementFromPoint at 90% of it hits the centre stream, not the button (work-page screenshot shows its right half covered); root is b348 restoring the three icon buttons to 44 wide without rechecking the row total (space selector min-width97 + 44x3 + gaps 6x3 + padding 12x2 = 271 > 248) and the min-width:97px layer refusing to shrink, dumping all overflow onto the last button; tighten head gap/padding and let the space selector shrink (full text still fits, measured scrollWidth 88 <= clientWidth 88, plus right edge 239 inside the 247 row), shape/names/positions unchanged, no new manager*/
+.side-head{gap:3px;padding-left:8px;padding-right:8px}
+body:not(.mobile) .side-head .space-sel{min-width:0;flex:1 1 0;width:0;padding-inline:4px}
+@media (prefers-reduced-motion:reduce){.side-head .space-sel{transition:none}}
+</style>
 </body></html>
