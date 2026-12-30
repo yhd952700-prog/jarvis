@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from src.common.chrome_devtools_mcp import PRESET_ARGS as _CDT_ARGS
 from src.common.preset_value import (
     discovered_tool_name_or_none,
     mcp_preset_or_none,
@@ -155,13 +156,14 @@ PRESETS: List[Dict[str, Any]] = [
         "id": "chrome-devtools",
         "name": "chrome-devtools",
         "title": "Chrome 调试",
-        "description": "Google 官方 Chrome DevTools MCP（BSD-3），"
-                       "查页面控制台/网络/性能；添加后默认停用。",
+        "description": "Google 官方 Chrome DevTools MCP（BSD-3，"
+                       "钉版 1.17.0），查页面控制台/网络/性能；"
+                       "默认关用量统计/CrUX/JS 求值/file 导航，"
+                       "网络头脱敏、隔离 profile；添加后默认停用。",
         "transport": "stdio",
         "command": "npx",
-        # 关使用统计：不向 Google 回传用量。
-        "args": ["-y", "chrome-devtools-mcp@latest",
-                 "--no-usage-statistics"],
+        # 钉版+硬化参数唯一权威 src.common.chrome_devtools_mcp。
+        "args": list(_CDT_ARGS),
         "env": None,
         "requires_credential": False,
         "credential_env": "",

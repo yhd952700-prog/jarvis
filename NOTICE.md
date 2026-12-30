@@ -533,9 +533,11 @@ optional MCP preset run via the official Docker image
 ghcr.io/github/github-mcp-server on the user's own machine;
 not bundled or redistributed.
 
-Chrome DevTools MCP (chrome-devtools-mcp, BSD-3-Clause):
-optional MCP preset invoked via npx with usage statistics
-disabled; not bundled or redistributed.
+Chrome DevTools MCP (chrome-devtools-mcp 1.17.0, BSD-3-Clause,
+Copyright 2026 The Chromium Authors): optional MCP preset invoked
+via npx, pinned, with usage statistics and CrUX disabled, network
+headers redacted, JavaScript evaluation and file navigations off,
+isolated profile; not bundled or redistributed.
 
 Microsoft MarkItDown MCP (markitdown-mcp, MIT), Excel MCP Server
 (haris-musa/excel-mcp-server, MIT), DuckDuckGo MCP Server

@@ -48,6 +48,8 @@ def test_chrome_devtools_preset_no_usage_statistics():
     preset = get_preset("chrome-devtools")
     assert preset is not None
     assert preset["command"] == "npx"
-    assert "chrome-devtools-mcp@latest" in preset["args"]
+    assert "chrome-devtools-mcp@1.17.0" in preset["args"]  # pinned, not @latest
+    assert "--redactNetworkHeaders" in preset["args"]
+    assert "--no-performance-crux" in preset["args"]
     assert "--no-usage-statistics" in preset["args"]
     assert len(PRESETS) == 15

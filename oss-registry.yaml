@@ -5572,3 +5572,10 @@ non_python_components:
     used: "external-process"
     risk: low
     action: 保持；桌面通知 notify-send 外部进程不打包，未装如实 unavailable，默认关。
+  - name: chrome-devtools-mcp
+    version: 1.17.0
+    license: BSD-3-Clause
+    category: browser-automation
+    shipped: false
+    source: https://github.com/ChromeDevTools/chrome-devtools-mcp
+    evidence: npm 1.17.0 unpacked 9905436 bytes zero deps, LICENSE BSD-3 Copyright 2026 The Chromium Authors read from package, --help/--version real run; npx preset pinned+hardened single exit src/common/chrome_devtools_mcp.py, default disabled, not bundled.
