@@ -1677,3 +1677,52 @@ def test_preflight_refuses_fault_injection_and_armed_switches():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, **extra}) == [], extra
+
+
+def test_preflight_refuses_simulated_downgrade_remote_recovery():
+    # Armed shadow env probed green before this check:
+    # JARVIS_ALLOW_SIMULATED_EXECUTION truthy (truthy_in
+    # 1/true/yes/on, src/kernels/execution) lets an unwired
+    # kernel report simulated success as completed;
+    # JARVIS_ALLOW_DATA_DOWNGRADE truthy (same table,
+    # src/upgrade/startup_guard, LIUHAO_ legacy fallback
+    # via env_compat.get_env) lets the new backend boot
+    # on newer-schema data accepting capability loss;
+    # JARVIS_ALLOW_REMOTE_RECOVERY truthy (same table,
+    # src/gateway/recovery_handoff) arms non-local
+    # recovery. Mirror each reader's parsing so off-shape
+    # neighbours never false-refuse. Values never echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name, value in (
+            ("JARVIS_ALLOW_SIMULATED_EXECUTION", "on"),
+            ("JARVIS_ALLOW_SIMULATED_EXECUTION", " True "),
+            ("JARVIS_ALLOW_DATA_DOWNGRADE", "1"),
+            ("LIUHAO_ALLOW_DATA_DOWNGRADE", "yes"),
+            ("JARVIS_ALLOW_REMOTE_RECOVERY", "TRUE")):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: value})
+        assert any("ALLOW" in r for r in reasons), (
+            name, value, reasons)
+        assert value.strip() not in " ".join(reasons)
+    for extra in ({"JARVIS_ALLOW_SIMULATED_EXECUTION": "0"},
+                  {"JARVIS_ALLOW_SIMULATED_EXECUTION": "enabled"},
+                  {"JARVIS_ALLOW_DATA_DOWNGRADE": "off"},
+                  {"LIUHAO_ALLOW_DATA_DOWNGRADE": "2"},
+                  {"JARVIS_ALLOW_REMOTE_RECOVERY": "no"},
+                  # New name set (even off) shadows legacy:
+                  # get_env reads legacy only when new unset.
+                  {"JARVIS_ALLOW_DATA_DOWNGRADE": "0",
+                   "LIUHAO_ALLOW_DATA_DOWNGRADE": "1"}):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, **extra}) == [], extra

@@ -925,6 +925,44 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_RESTORE_ALLOW_NEW_KEY must be off for "
             "cutover (restore must not mint a new master "
             "key)")
+    # Armed shadow env, all probed green before this
+    # check: JARVIS_ALLOW_SIMULATED_EXECUTION truthy
+    # (truthy_in 1/true/yes/on, src/kernels/execution)
+    # lets an unwired kernel report simulated success
+    # as completed; JARVIS_ALLOW_DATA_DOWNGRADE truthy
+    # (same table, src/upgrade/startup_guard, LIUHAO_
+    # legacy fallback via env_compat.get_env: legacy
+    # read only when new name unset or empty) lets the
+    # new backend boot on newer-schema data accepting
+    # capability loss; JARVIS_ALLOW_REMOTE_RECOVERY
+    # truthy (same table, src/gateway/recovery_handoff)
+    # arms non-local recovery. Mirror each reader's
+    # parsing so off-shape neighbours never
+    # false-refuse. Never echo values.
+    if str(env.get("JARVIS_ALLOW_SIMULATED_EXECUTION")
+           or "").strip().lower() in (
+            "1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_ALLOW_SIMULATED_EXECUTION must be "
+            "off for cutover (simulated success must "
+            "not pass as completed work)")
+    downgrade_raw = str(
+        env.get("JARVIS_ALLOW_DATA_DOWNGRADE") or "")
+    if not downgrade_raw.strip():
+        downgrade_raw = str(
+            env.get("LIUHAO_ALLOW_DATA_DOWNGRADE") or "")
+    if downgrade_raw.strip().lower() in (
+            "1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_ALLOW_DATA_DOWNGRADE must be off "
+            "for cutover (new backend must not boot "
+            "accepting data-schema capability loss)")
+    if str(env.get("JARVIS_ALLOW_REMOTE_RECOVERY")
+           or "").strip().lower() in (
+            "1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_ALLOW_REMOTE_RECOVERY must be off "
+            "for cutover (non-local recovery disarmed)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

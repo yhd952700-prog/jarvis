@@ -789,3 +789,21 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   常驻19052未碰，Hughes数据未碰。
 - 还账第2条未还：CI绿才切换，pin→备份→真切换→
   工作台真同步，估计2026-12-31至2027-01-02（估计）。
+
+## next41 武装影子env（2026-12-29）
+- 真缺陷：JARVIS_ALLOW_SIMULATED_EXECUTION真值
+  （truthy_in 1/true/yes/on，src/kernels/execution）
+  preflight全绿，未接线内核可把模拟成功报完成；
+  JARVIS_ALLOW_DATA_DOWNGRADE真值（同表，
+  src/upgrade/startup_guard，LIUHAO_旧名回退）
+  新后端可在新schema数据上降级启动接受能力损失；
+  JARVIS_ALLOW_REMOTE_RECOVERY真值（同表，
+  src/gateway/recovery_handoff）武装非本机恢复。
+- 现三者全拒（含旧名回退、新名遮蔽旧名），照各
+  读者解析镜像，off-shape邻居（"enabled"/"2"/
+  "off"/"no"）不误拒。值永不回显。
+- 守卫先红1后绿42 passed（--noconftest标注），
+  盲抽seed41 200组零不一致，ruff新增0（存量19）。
+  常驻19052未碰，Hughes数据未碰。
+- 还账第2条未还：CI绿才切换，pin→备份→真切换→
+  工作台真同步，估计2026-12-31至2027-01-02（估计）。
