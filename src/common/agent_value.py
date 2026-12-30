@@ -578,6 +578,27 @@ def _record_value_clean(value: Any, depth: int = 0) -> Any:
     return value
 
 
+def _prune_judged_none(original: Any, cleaned: Any) -> Any:
+    """Drop dict fields the log authority judged to None
+    (ci-cluster-shard20): ``{"note": "my pin is 1234"}``
+    cleaned to ``{"note": None}`` because judged_jsonable
+    nulls the labelled value before _record_value_clean
+    can drop the key, and an original None is
+    indistinguishable downstream.  Original None fields
+    and list slots (count preserved) keep."""
+    if type(cleaned) is dict and type(original) is dict:
+        return {
+            key: _prune_judged_none(original.get(key), item)
+            for key, item in cleaned.items()
+            if not (item is None and key in original
+                    and original[key] is not None)}
+    if type(cleaned) is list and type(original) is list:
+        return [_prune_judged_none(
+            original[i] if i < len(original) else None, item)
+            for i, item in enumerate(cleaned)]
+    return cleaned
+
+
 def clean_record(value: Any) -> Optional[dict]:
     """Plain-dict record copy, secret-named keys dropped at any
     depth (log_value authority); garbage reads None.  No live
@@ -593,7 +614,8 @@ def clean_record(value: Any) -> Optional[dict]:
         # Separator/entity-split secret rode the cleaned copy
         # live (agent-check-b); the whole record refuses.
         return None
-    return _record_value_clean(cleaned)
+    return _prune_judged_none(
+        value, _record_value_clean(cleaned))
 
 
 def result_row_clean(value: Any, agent_id: Any, task: Any) -> dict:

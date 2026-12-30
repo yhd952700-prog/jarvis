@@ -441,11 +441,19 @@ def critique_text_or_none(value: Any, allow_empty: bool = True):
         label_forms = {
             first, first.translate(_LEET_WORD),
             first.translate(_LEET_WORD).replace("l", "i", 1)}
+        # ci-cluster-shard20: the hyphen copy judges via
+        # profile, which does not read single-word
+        # secret/token labels; the mascot labelled-text
+        # authority judges the spaced pair itself.
+        from src.common.mascot_value import (
+            _labelled_bad_text as _mascot_labelled)
+
         if any(ch.isdigit() for ch in second) \
                 and any(_is_plaintext_field(form)
                         or _is_pii_key(form)
                         for form in label_forms) \
-                and _token_labelled(f"{first}-{second}"):
+                and (_token_labelled(f"{first}-{second}")
+                     or _mascot_labelled(f"{first} {second}")):
             return None
     for first, second, third in zip(tokens, tokens[1:],
                                     tokens[2:]):

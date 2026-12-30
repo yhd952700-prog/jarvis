@@ -430,6 +430,17 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
         r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
         r"\1", text)
     tokens = [t for t in re.split(r"[-_ ]+", _lic_tail) if t]
+    # ci-cluster-shard20: single-word credential labels
+    # (``secret abc123def456`` / ``token abc123def456``)
+    # rode beside the joined/spaced PII labels already
+    # refused; the prefix loop below requires ``_`` in the
+    # prefix.  A digit-bearing value token right after the
+    # label refuses; prose (``secret recipe`` / ``token
+    # count 5`` / ``token authentication``) keeps.
+    for i, token in enumerate(tokens[:-1]):
+        if token.casefold().strip(":=") in ("secret", "token") \
+                and any(ch.isdigit() for ch in tokens[i + 1]):
+            return True
     for token in tokens:
         if _is_plaintext_field(token) and (
                 "_" in token or "-" in token or "@" in token
