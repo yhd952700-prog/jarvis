@@ -999,3 +999,7 @@ used unmodified as a library; declared in pyproject.toml.
 platformdirs (MIT): platform user data base directory for
 `src/common/platform_dirs.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+portalocker (BSD-3-Clause): OS file-lock primitive for
+`src/common/instance_lock.py`, used unmodified as a library;
+declared in pyproject.toml.

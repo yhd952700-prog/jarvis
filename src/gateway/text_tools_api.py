@@ -258,6 +258,10 @@ _CATALOG = [
      "查这台机器上用户数据基目录与该应用数据目录落在哪，"
      "找数据/备份前先确认落点）",
      "platformdirs", "MIT"),
+    ("instance-lock-check", "单实例锁自检（粘贴锁名如 jarvis，"
+     "在临时目录真拿锁、验第二个实例被挡、再释放，"
+     "防两个网关同时写坏同一份数据）",
+     "portalocker", "BSD-3-Clause"),
 ]
 
 
@@ -529,6 +533,7 @@ _EXAMPLES: Dict[str, Any] = {
     "cdp-method-check": ("填 CDP 方法名，如 Page.navigate",
                          "Page.navigate", {}),
     "platform-dirs-check": ("粘贴应用名，如 Jarvis", "Jarvis", {}),
+    "instance-lock-check": ("粘贴锁名，如 jarvis", "jarvis", {}),
 }
 
 
@@ -2840,6 +2845,42 @@ def _run_platform_dirs_check(text: str,
     }
 
 
+
+def _run_instance_lock_check(text: str,
+                             options: Dict[str, Any]) -> Dict[str, Any]:
+    import tempfile
+    from pathlib import Path
+
+    from src.common.instance_lock import InstanceLock, InstanceLockBusy
+
+    if options:
+        raise _bad("instance-lock-check takes no options")
+    name = text.strip()
+    if (not name or len(name) > 64 or name in (".", "..")
+            or "/" in name or "\\" in name or "\x00" in name):
+        raise _bad("text must be a single lock name, e.g. jarvis")
+    import portalocker  # noqa: F401  (absent -> honest 503 upstream)
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            first = InstanceLock(Path(tmp), name=name)
+        except ValueError:
+            raise _bad("text must be a single lock name, e.g. jarvis")
+        first.acquire()
+        try:
+            second = InstanceLock(Path(tmp), name=name)
+            try:
+                second.acquire()
+            except InstanceLockBusy:
+                blocked = True
+            else:
+                second.release()
+                blocked = False
+        finally:
+            first.release()
+        released = first.probe() is None
+    return {"name": name, "acquired": True,
+            "second_blocked": blocked, "released": released}
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2946,6 +2987,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "http-response-check": _run_http_response_check,
     "cdp-method-check": _run_cdp_method_check,
     "platform-dirs-check": _run_platform_dirs_check,
+    "instance-lock-check": _run_instance_lock_check,
 }
 
 

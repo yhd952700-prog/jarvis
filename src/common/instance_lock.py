@@ -18,6 +18,10 @@
   让第二个实例能告诉用户「它已经在 http://127.0.0.1:8080 跑着」。
 
 元信息只用于**提示**，任何判定都必须以锁本身为准：文件可以被伪造，锁不能。
+
+Daily entry landed patrol-entry-wiring6: text-tools
+``instance-lock-check`` acquires a temp-dir lock, verifies a second
+instance is blocked, then releases (real-backend cutover still owed).
 """
 
 from __future__ import annotations
