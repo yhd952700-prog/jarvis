@@ -390,6 +390,22 @@ _RUNPY_KWARG_RE = re.compile(
     r"""\s*\(\s*mod_name\s*=\s*["']([A-Za-z_][\w.]*)["']"""
 )
 
+#: ``spec_from_file_location(name="pkg", location=path)`` /
+#: ``SourceFileLoader(name="pkg", path=path)`` 关键字形按名加载
+#: 模块同样是真引用：与位置形 spec_from_file_location("pkg", ...)
+#: / SourceFileLoader("pkg", ...) 同族，模块名只出现在 name=
+#: 字面量里，不写 import 行；扫描器只认位置形时，used: no 若只被
+#: 这样加载会假绿。只认裸名或 importlib.util/machinery 前缀的
+#: name= 字面量模块名（取点前段），变量参数与普通对象同名方法
+#: 不认。ExtensionFileLoader / SourcelessFileLoader 同族。
+_SPEC_LOADER_KWARG_RE = re.compile(
+    r"""(?<![\w.])(?:(?:importlib\s*\.\s*(?:util|machinery)\s*\.\s*)"""
+    r"""|(?:util|machinery)\s*\.\s*)?"""
+    r"""(?:spec_from_file_location|SourceFileLoader"""
+    r"""|ExtensionFileLoader|SourcelessFileLoader)"""
+    r"""\s*\(\s*name\s*=\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
 
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
@@ -480,6 +496,8 @@ def _roots_from_text(text):
     for m in _DYNAMIC_IMPORT_KWARG_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     for m in _RUNPY_KWARG_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
+    for m in _SPEC_LOADER_KWARG_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     return roots
 
@@ -1429,4 +1447,31 @@ def test_scanner_detects_runpy_mod_name_kwarg_literals():
     assert _roots_from_text(text) == {
         "probepkg",
         "barepkg",
+    }
+
+
+def test_scanner_detects_spec_loader_name_kwarg_literals():
+    """元护栏：按名加载关键字形按模块名字面量加载同样是真引用。
+
+    ``spec_from_file_location(name="pkg", location=path)`` /
+    ``SourceFileLoader(name="pkg", path=path)`` 与位置形同族，
+    模块名只出现在 name= 字面量里，不写 import 行；扫描器只认
+    位置形时，used: no 若只被这样加载，零引用断言就会假绿。
+    合成文本钉死扫描器必须认裸名或 importlib.util/machinery
+    前缀 name= 字面量模块名（取点前段），且不误认变量参数与
+    普通对象同名方法。
+    """
+    text = (
+        "a = spec_from_file_location(name='probepkg', location='x.py')\n"
+        'b = importlib.util.spec_from_file_location(name="barepkg.sub", location="x.py")\n'
+        "c = SourceFileLoader(name='thirdpkg', path='x.py')\n"
+        "d = machinery.ExtensionFileLoader(name='fourthpkg', path='x.so')\n"
+        "e = spec_from_file_location(name=modname, location='x.py')\n"
+        "f = cache.spec_from_file_location(name='not_a_module', location='x.py')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
+        "thirdpkg",
+        "fourthpkg",
     }
