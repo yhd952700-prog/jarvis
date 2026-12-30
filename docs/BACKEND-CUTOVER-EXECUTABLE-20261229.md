@@ -735,3 +735,21 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
 - 还账第2条未还：CI绿才切换，估计2026-12-31至
   2027-01-02（估计）。另JARVIS_ENV/ENVIRONMENT/
   LIUHAO_ENV=development亦全绿，留下一批。
+
+## next38 姿态别名影子env（2026-12-29）
+- 真缺陷：JARVIS_ENV/LIUHAO_ENV/ENVIRONMENT=
+  development（posture.py POSTURE_ENV_VARS）preflight
+  全绿，解析为确定非生产姿态，secret-store/JWT/vault
+  安全分支在真后端走dev路径。APP_ENV此前只拒
+  development/testing，staging/dev拼写同降级。
+- 现四别名任一显式声明非生产（非空且非
+  production/prod）全拒，高优先级production不赦免
+  低优先级非生产（其他读者独立 consult 别名）；
+  空白/未设保持配方形状不加新门，production/prod/
+  大小写空格不误拒。值永不回显。
+- 守卫先红1后绿39 passed（--noconftest标注，短
+  TMPDIR避AF_UNIX路径过长），盲抽seed20261229 200组
+  影子env零不一致，ruff新增0（存量19旧行）。
+  常驻19052探针200未碰，Hughes数据未碰。
+- 还账第2条未还：CI绿才切换，pin→备份→真切换→
+  工作台真同步，估计2026-12-31至2027-01-02（估计）。

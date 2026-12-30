@@ -1534,3 +1534,55 @@ def test_cutover_shadow_env_must_not_downgrade_secrets_or_signing():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, **extra}) == [], extra
+
+
+def test_cutover_shadow_env_must_not_declare_nonproduction():
+    import socket
+    # Posture aliases the recipe never named, all probed
+    # green before this check: JARVIS_ENV / LIUHAO_ENV /
+    # ENVIRONMENT=development (src/security/posture.py
+    # POSTURE_ENV_VARS) resolve a determined
+    # non-production posture, so secret-store / JWT /
+    # vault safety branches silently take the dev path
+    # on the real backend Hughes clicks. APP_ENV was
+    # already refused for development/testing only;
+    # staging/dev spellings of any alias downgrade the
+    # same branches. Gate-pre green must mean no alias
+    # explicitly declares non-production. Values are
+    # never echoed.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_ENV", "LIUHAO_ENV", "ENVIRONMENT",
+                 "APP_ENV"):
+        for value in ("development", " Testing ", "staging",
+                      "dev"):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), (
+                name, value, reasons)
+    # A higher-priority production alias does not excuse
+    # a lower one declaring non-production: other
+    # readers (knowledge embedding) consult the aliases
+    # independently of posture priority.
+    reasons = MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe, "JARVIS_ENV": "production",
+             "ENVIRONMENT": "development"})
+    assert any("ENVIRONMENT" in r for r in reasons), reasons
+    # Production spellings and blanks are the real-backend
+    # shape and must not false-refuse the recipe.
+    for name in ("JARVIS_ENV", "LIUHAO_ENV", "ENVIRONMENT",
+                 "APP_ENV"):
+        for value in ("production", "prod", " Production ",
+                      "", "  "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value}) == [], (name, value)

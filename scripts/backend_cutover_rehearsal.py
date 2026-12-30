@@ -814,11 +814,31 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
         reasons.append(
             "JARVIS_DEMO_SEED=1 would seed demo data into "
             "the real backend for cutover")
-    if str(env.get("APP_ENV") or "").strip().lower() in (
-            "development", "testing"):
-        reasons.append(
-            "APP_ENV development/testing must not ride "
-            "cutover (dev config overlay + HTTP docs open)")
+    # Posture aliases (src/security/posture.py
+    # POSTURE_ENV_VARS): JARVIS_ENV / LIUHAO_ENV /
+    # ENVIRONMENT=development all probed green before
+    # this check, resolving a determined non-production
+    # posture so secret-store / JWT / vault safety
+    # branches take the dev path on the real backend.
+    # APP_ENV development/testing additionally loads the
+    # dev config overlay and opens HTTP docs. Any alias
+    # explicitly declaring non-production (staging/dev
+    # spellings downgrade the same branches) is refused
+    # even when a higher-priority alias says production:
+    # other readers consult the aliases independently.
+    # Blank/unset stays the recipe shape (no new gate);
+    # production/prod never false-refuse. Never echo
+    # the values.
+    for posture_name in ("JARVIS_ENV", "LIUHAO_ENV",
+                         "ENVIRONMENT", "APP_ENV"):
+        posture_value = str(
+            env.get(posture_name) or "").strip().lower()
+        if posture_value and posture_value not in (
+                "production", "prod"):
+            reasons.append(
+                f"{posture_name} declares non-production "
+                "posture and must not ride cutover "
+                "(safety branches downgrade)")
     if str(env.get("JARVIS_HTTP_DOCS") or "") \
             .strip().lower() in ("1", "true", "yes", "on"):
         reasons.append(
