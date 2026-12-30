@@ -892,6 +892,17 @@ dependencies = [
     # registry (requirements/SBOM/LICENSE-INVENTORY
     # already carry 1.2.4).
     "markdownify>=1.2.4",
+    # tomlkit: TOML config edit (comments preserved) sole
+    # authority (2026-12-30 patrol-entry-wiring13; MIT LICENSE
+    # original Copyright (c) 2018 Sebastien Eustace read in
+    # wheel, locked 0.15.3, formerly only a context-compression
+    # extra dependency with zero src import and no daily
+    # entry); single exit src/common/toml_edit.py, entry
+    # text-tools toml-edit; YAML editing stays yaml-edit
+    # (ruamel.yaml); same-batch lock/NOTICE/registry
+    # (requirements/SBOM/LICENSE-INVENTORY already carry
+    # 0.15.3).
+    "tomlkit>=0.15.2,<1.0",
     # tzfpy: offline lat/lon -> IANA timezone sole authority
     # (2026-12-30 patrol takeover110 direct use; MIT LICENSE
     # original read Copyright 2022 ringsaturn, 2.2.0 zero runtime

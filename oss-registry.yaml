@@ -5425,10 +5425,10 @@ non_python_components:
   - name: tomlkit
     import_name: tomlkit
     license: MIT
-    category: context-compression
-    used: "no"
+    category: config
+    used: "yes"
     risk: low
-    action: "headroom 最小依赖之一（>=0.15.2,<1.0，实装 0.15.3）；src 无直接 import，随 context-compression extra/最小清单声明。"
+    action: "TOML 配置保注释改值唯一权威（2026-12-30 patrol-entry-wiring13；MIT LICENSE 原文 Copyright (c) 2018 Sebastien Eustace wheel 实读，锁 0.15.3，此前仅 context-compression extra 依赖、src 零 import、无日常入口）；单出口 src/common/toml_edit.py，入口 text-tools toml-edit；YAML 改值仍 yaml-edit（ruamel.yaml）不双权威；pyproject 基础声明+uv.lock/NOTICE 同批，requirements/SBOM/LICENSE-INVENTORY 已载 0.15.3。"
   - name: garak
     version: 0.18.0
     license: Apache-2.0

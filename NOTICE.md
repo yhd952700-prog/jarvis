@@ -698,11 +698,6 @@ Hardened XML parsing for `src/common/xml_parse.py` and HTML text
 extraction for `src/common/html_text.py`, used unmodified as a
 library; declared in pyproject.toml.
 
-croniter (MIT, Copyright (c) 2010-2025 the croniter authors):
-Cron validity/matching/next-fire computation for
-`src/tasks/routines.py` and `src/common/cron_next.py`, used
-unmodified as a library; declared in pyproject.toml.
-
 cron-descriptor (MIT, Copyright (c) 2016 Adam Schubert):
 Cron expression human-readable description for
 `src/common/cron_describe.py`, used unmodified as a library;
@@ -1001,6 +996,10 @@ declared in pyproject.toml.
 markdownify (MIT, Copyright 2012-2018 Matthew Tretter, 1.2.4):
 pasted-HTML to Markdown conversion for
 `src/common/html_markdown.py`, used unmodified as a library;
+declared in pyproject.toml.
+tomlkit (MIT, Copyright (c) 2018 Sebastien Eustace, 0.15.3):
+TOML config editing with comments preserved for
+`src/common/toml_edit.py`, used unmodified as a library;
 declared in pyproject.toml.
 docling-slim (MIT, Copyright The Docling Contributors, 2.159.2):
 DoclingDocument validation/render for `src/common/docling_doc.py`,
