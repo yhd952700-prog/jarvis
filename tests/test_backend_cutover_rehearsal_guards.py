@@ -1483,3 +1483,54 @@ def test_cutover_shadow_env_must_not_seed_demo_or_open_docs():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, **extra}) == [], extra
+
+
+def test_cutover_shadow_env_must_not_downgrade_secrets_or_signing():
+    import socket
+    # Shadow env the recipe never named, all probed green
+    # before this check: JARVIS_SECRET_DEV_EPHEMERAL truthy
+    # (secret_env_flag table 1/true/yes/on) downgrades
+    # secret storage to the dev-only in-memory plaintext
+    # backend, so keys Hughes saved vanish on restart;
+    # JARVIS_UPGRADE_ALLOW_UNSIGNED truthy (update-policy
+    # TS core, same table) lets unsigned upgrade packages
+    # apply; a non-empty JARVIS_API_DEBUG_ALLOWLIST arms
+    # the tech-ops api-debug execute surface. Gate-pre
+    # green must mean none of these ride the cutover.
+    # Values are never echoed.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for extra, marker in (
+            ({"JARVIS_SECRET_DEV_EPHEMERAL": "1"},
+             "SECRET_DEV_EPHEMERAL"),
+            ({"JARVIS_SECRET_DEV_EPHEMERAL": " true "},
+             "SECRET_DEV_EPHEMERAL"),
+            ({"JARVIS_UPGRADE_ALLOW_UNSIGNED": "1"},
+             "UPGRADE_ALLOW_UNSIGNED"),
+            ({"JARVIS_UPGRADE_ALLOW_UNSIGNED": "yes"},
+             "UPGRADE_ALLOW_UNSIGNED"),
+            ({"JARVIS_API_DEBUG_ALLOWLIST": "example.com"},
+             "API_DEBUG_ALLOWLIST")):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, **extra})
+        assert any(marker in r for r in reasons), (extra, reasons)
+    # Exact-shape neighbours the gateway itself reads as
+    # off must not false-refuse the recipe: "enabled" is
+    # outside both truthy tables, off-words stay off, and
+    # an allowlist with no entries arms nothing.
+    for extra in ({"JARVIS_SECRET_DEV_EPHEMERAL": "0"},
+                  {"JARVIS_SECRET_DEV_EPHEMERAL": "enabled"},
+                  {"JARVIS_UPGRADE_ALLOW_UNSIGNED": "off"},
+                  {"JARVIS_UPGRADE_ALLOW_UNSIGNED": "enabled"},
+                  {"JARVIS_API_DEBUG_ALLOWLIST": " , ,"}):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, **extra}) == [], extra

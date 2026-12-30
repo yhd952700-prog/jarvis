@@ -824,6 +824,34 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
         reasons.append(
             "JARVIS_HTTP_DOCS must be off for cutover "
             "(/docs route-recon surface)")
+    # Security-downgrade shadow env, all probed green
+    # before this check: JARVIS_SECRET_DEV_EPHEMERAL
+    # truthy (secret_env_flag table 1/true/yes/on)
+    # downgrades secret storage to the dev-only
+    # in-memory plaintext backend, so keys Hughes saved
+    # vanish on restart; JARVIS_UPGRADE_ALLOW_UNSIGNED
+    # truthy (update-policy TS core, same table) lets
+    # unsigned upgrade packages apply; a non-empty
+    # JARVIS_API_DEBUG_ALLOWLIST arms the tech-ops
+    # api-debug execute surface. Mirror both truthy
+    # tables so off-shape neighbours ("enabled", "0")
+    # never false-refuse. Never echo the values.
+    if str(env.get("JARVIS_SECRET_DEV_EPHEMERAL") or "") \
+            .strip().lower() in ("1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_SECRET_DEV_EPHEMERAL must be off for "
+            "cutover (dev in-memory plaintext secrets)")
+    if str(env.get("JARVIS_UPGRADE_ALLOW_UNSIGNED") or "") \
+            .strip().lower() in ("1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_UPGRADE_ALLOW_UNSIGNED must be off "
+            "for cutover (unsigned upgrades refused)")
+    if any(item.strip() for item in str(
+            env.get("JARVIS_API_DEBUG_ALLOWLIST") or ""
+    ).split(",")):
+        reasons.append(
+            "JARVIS_API_DEBUG_ALLOWLIST must be empty "
+            "for cutover (api-debug surface disarmed)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

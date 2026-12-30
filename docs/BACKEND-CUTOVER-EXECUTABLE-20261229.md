@@ -717,3 +717,21 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   才算。CI绿后pin→备份→真切换→工作台真同步，
   localStorage586不再数据老家、Hughes点得到真数据，
   估计2026-12-31至2027-01-02（估计）。半成品标欠账。
+
+## next37 安全降级影子env（2026-12-29）
+- 真缺陷一：JARVIS_SECRET_DEV_EPHEMERAL真值preflight
+  全绿，密钥存储降级为dev内存明文后端，重启即丢。
+  现按secret_env_flag真值表1/true/yes/on拒绝，
+  enabled/0不误拒。
+- 真缺陷二：JARVIS_UPGRADE_ALLOW_UNSIGNED真值全绿，
+  未签名升级包可应用。现按update-policy同一真值表
+  拒绝，enabled/off不误拒。
+- 真缺陷三：JARVIS_API_DEBUG_ALLOWLIST非空全绿，
+  武装tech-ops api-debug执行面。现非空条目拒绝，
+  纯逗号/空格不误拒。值永不回显。
+- 守卫先红1后绿38 passed（--noconftest标注），盲抽
+  seed20261229 200组影子env零不一致，ruff新增0
+  （存量19在旧行）。常驻19052探针200未碰。
+- 还账第2条未还：CI绿才切换，估计2026-12-31至
+  2027-01-02（估计）。另JARVIS_ENV/ENVIRONMENT/
+  LIUHAO_ENV=development亦全绿，留下一批。
