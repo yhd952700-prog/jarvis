@@ -392,6 +392,13 @@ dependencies = [
     # MessagePack 仍 msgpack_codec、JSON 仍 json_codec 不双权威；
     # 同批 uv.lock/requirements 再生不漏锁，日常入口欠账标半成品）。
     "cbor2>=6.0.0",
+    # dnspython：DNS 名字/记录类型唯一权威（2026-12-29 线6巡逻接管25
+    # 真装真跑 2.9.2，ISC LICENSE 原文已读、NOTICE 在册；此前仅传递
+    # 依赖在锁、src 零 dns import，单出口 src/common/dns_name.py
+    # 离线解析不查询网络；IDN 仍 idna_host、公共后缀仍
+    # domain_suffix 不双权威；同批 uv.lock/requirements 再生不漏锁，
+    # 日常入口欠账标半成品）。
+    "dnspython>=2.0.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

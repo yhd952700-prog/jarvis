@@ -610,3 +610,7 @@ used unmodified as a library; declared in pyproject.toml.
 cbor2 (MIT, Copyright (c) 2016 Alex Grönholm):
 CBOR binary serialization for `src/common/cbor_codec.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+dnspython (ISC, Copyright (C) Dnspython Contributors):
+DNS name and record-type parsing for `src/common/dns_name.py`,
+used unmodified as a library; declared in pyproject.toml.
