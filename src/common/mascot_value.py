@@ -454,7 +454,18 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
         rest = "".join(tokens[cut:])
         if not (_is_pii_key(prefix) and "_" in prefix):
             continue
-        if any(ch.isdigit() for ch in rest):
+        # ci-cluster-shard19: a digit anywhere later in prose
+        # fabricated a labelled value (``Bank account
+        # explained, pin count is 3.``); the value must be
+        # the token right after the label, allowing only an
+        # ``is``/``was`` connector (``credit score is 750``
+        # still refuses, prose words break the label).
+        value_tokens = tokens[cut:]
+        while value_tokens and value_tokens[0].casefold().strip(
+                ":=") in ("is", "was"):
+            value_tokens = value_tokens[1:]
+        if value_tokens and any(
+                ch.isdigit() for ch in value_tokens[0]):
             return True
         joined = cut >= 2 and len(spans) == len(tokens) and all(
             " " not in text[spans[i][2]:spans[i + 1][1]]
@@ -495,7 +506,18 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
                 # (``credit score explained in detail``),
                 # not a labelled value; digit rest and a
                 # single/glued value token still refuse.
-                if rest and (any(ch.isdigit() for ch in rest)
+                # ci-cluster-shard19: the digit must sit in
+                # the value token right after the label
+                # (``is`` connector allowed), not anywhere
+                # later in prose (``bank account explained,
+                # pin count is 3`` keeps).
+                value_tokens = tokens[label.count("_") + 1:]
+                while value_tokens and value_tokens[0].casefold(
+                ).strip(":=") in ("is", "was"):
+                    value_tokens = value_tokens[1:]
+                digit_value = bool(value_tokens) and any(
+                    ch.isdigit() for ch in value_tokens[0])
+                if rest and (digit_value
                              or (len(rest) >= 12 and len(tokens)
                                  <= label.count("_") + 2)):
                     return True
@@ -557,10 +579,16 @@ def _labelled_bad_text_scan(text: str) -> bool:
             table = str.maketrans(
                 {"0": "o", "1": one, "3": "e", "4": "a",
                  "5": "s", "7": "t"})
+            # ci-cluster-shard19: leet folds only a digit
+            # embedded before a letter (``magic_1ink`` /
+            # ``sc0re``); a trailing numeric suffix is an
+            # id number, and folding it fabricated a label
+            # (``junk-7312`` -> ``junk-tel2``).
             copies.add(" ".join(
                 token.translate(table)
-                if any(ch.isalpha() for ch in token)
-                and any(ch.isdigit() for ch in token)
+                if any(ch.isdigit() and any(
+                    later.isalpha() for later in token[i + 1:])
+                    for i, ch in enumerate(token))
                 else token
                 for token in base.split(" ")))
     return any(copy != text
