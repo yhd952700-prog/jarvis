@@ -273,6 +273,18 @@ _LOADER_CLASS_RE = re.compile(
     r"""\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
 )
 
+#: ``pkgutil.find_loader("pkg")`` / ``pkgutil.get_loader("pkg")``
+#: 按名字面量探活模块同样是真引用：与 find_spec 同族，模块名只
+#: 出现在字面量里，不写 import 行（``import pkgutil`` 只留下
+#: pkgutil 根）；扫描器只认 find_spec 形时，used: no 若只被
+#: 这样探活会假绿。只认 pkgutil/_pkgutil 前缀的字面量模块名
+#: （取点前段），变量参数与普通对象同名方法不认。
+_PKGUTIL_LOADER_RE = re.compile(
+    r"""(?<![\w.])(?:pkgutil|_pkgutil)\s*\.\s*(?:find_loader|get_loader)"""
+    r"""\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -344,6 +356,8 @@ def _roots_from_text(text):
     for m in _PACKAGE_DATA_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     for m in _LOADER_CLASS_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
+    for m in _PKGUTIL_LOADER_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     return roots
 
@@ -1052,4 +1066,28 @@ def test_scanner_detects_loader_class_literals():
         "barepkg",
         "thirdpkg",
         "fourthpkg",
+    }
+
+
+def test_scanner_detects_pkgutil_loader_literals():
+    """元护栏：pkgutil 按名字面量探活模块同样是真引用。
+
+    ``pkgutil.find_loader("pkg")`` / ``get_loader("pkg")`` 与
+    find_spec 同族，模块名只出现在字面量里，不写 import 行；
+    扫描器只认 find_spec 形时，used: no 若只被这样探活，
+    零引用断言就会假绿。合成文本钉死扫描器必须认
+    pkgutil/_pkgutil 前缀字面量模块名（取点前段），且不误认
+    变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = pkgutil.find_loader('probepkg')\n"
+        "b = pkgutil.get_loader('barepkg.sub')\n"
+        "c = _pkgutil.find_loader('thirdpkg')\n"
+        "d = pkgutil.find_loader(modname)\n"
+        "e = cache.find_loader('not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
+        "thirdpkg",
     }
