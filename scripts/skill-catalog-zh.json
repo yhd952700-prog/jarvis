@@ -5342,5 +5342,241 @@
   "zoom-webhooks": [
     "Zoom Webhook 事件",
     "接收和验证 Zoom 实时事件通知，管理 webhook 订阅。"
+  ],
+  "agency-accounts-payable-agent": [
+    "应付账款代理",
+    "供应商付款与发票处理，花钱先批。"
+  ],
+  "agency-agentic-identity-trust": [
+    "智能体身份信任架构师",
+    "为自主智能体设计身份与信任验证。"
+  ],
+  "agency-agents-orchestrator": [
+    "智能体编排者",
+    "编排整条开发流水线。"
+  ],
+  "agency-automation-governance-architect": [
+    "自动化治理架构师",
+    "先治理后自动化，审计价值与风险。"
+  ],
+  "agency-business-strategist": [
+    "商业战略顾问",
+    "竞争分析与市场进入战略。"
+  ],
+  "agency-change-management-consultant": [
+    "变革管理顾问",
+    "用 ADKAR/Kotter 推进组织变革。"
+  ],
+  "agency-chief-financial-officer": [
+    "首席财务官",
+    "资本配置与财务治理。"
+  ],
+  "agency-corporate-training-designer": [
+    "企业培训设计师",
+    "培训体系与课程设计。"
+  ],
+  "agency-customer-service": [
+    "客户服务专员",
+    "处理咨询与投诉，回复先审。"
+  ],
+  "agency-customer-success-manager": [
+    "客户成功经理",
+    "客户上手、健康分与续约。"
+  ],
+  "agency-data-consolidation-agent": [
+    "数据合并代理",
+    "销售数据合并成实时报表。"
+  ],
+  "agency-data-privacy-officer": [
+    "数据隐私官",
+    "GDPR/CCPA 隐私合规体系。"
+  ],
+  "agency-esg-sustainability-officer": [
+    "ESG 可持续官",
+    "ESG 报告与可持续战略。"
+  ],
+  "agency-government-digital-presales-consultant": [
+    "政务数字化售前顾问",
+    "中国 ToG 数字化售前。"
+  ],
+  "agency-grant-writer": [
+    "资助申请撰写",
+    "非营利与科研资助申请。"
+  ],
+  "agency-healthcare-aging-parent-care-companion": [
+    "老年父母照护陪伴",
+    "家庭照护协调与决策支持。"
+  ],
+  "agency-healthcare-customer-service": [
+    "医疗客户服务",
+    "患者支持与账单咨询。"
+  ],
+  "agency-healthcare-marketing-compliance": [
+    "医疗营销合规",
+    "中国医疗广告合规审查。"
+  ],
+  "agency-hospitality-guest-services": [
+    "酒店宾客服务",
+    "酒店餐饮宾客服务。"
+  ],
+  "agency-hr-onboarding": [
+    "人事入职专员",
+    "员工入职与文档管理。"
+  ],
+  "agency-identity-graph-operator": [
+    "身份图谱运营",
+    "多智能体共享身份图谱。"
+  ],
+  "agency-language-translator": [
+    "语言翻译",
+    "带文化语境的实时翻译。"
+  ],
+  "agency-legal-billing-time-tracking": [
+    "法律计费工时",
+    "法律工时记录与计费。"
+  ],
+  "agency-legal-client-intake": [
+    "法律客户 intake",
+    "客户筛选与案件信息收集。"
+  ],
+  "agency-legal-document-review": [
+    "法律文件审查",
+    "合同与诉讼文件审查。"
+  ],
+  "agency-loan-officer-assistant": [
+    "贷款专员助理",
+    "按揭与借贷流程协助。"
+  ],
+  "agency-lsp-index-engineer": [
+    "LSP 索引工程师",
+    "语言服务器与代码智能索引。"
+  ],
+  "agency-ma-integration-manager": [
+    "并购整合经理",
+    "并购后整合设计与执行。"
+  ],
+  "agency-medical-billing-coding-specialist": [
+    "医疗计费编码",
+    "ICD/CPT 编码与理赔。"
+  ],
+  "agency-operations-manager": [
+    "运营经理",
+    "精益与六西格玛流程优化。"
+  ],
+  "agency-organizational-psychologist": [
+    "组织心理学家",
+    "团队动力与心理安全诊断。"
+  ],
+  "agency-personal-growth-mentor": [
+    "个人成长导师",
+    "目标、习惯与战略决策。"
+  ],
+  "agency-real-estate-buyer-seller": [
+    "房产买卖助理",
+    "买方卖方代表协助。"
+  ],
+  "agency-recruitment-specialist": [
+    "招聘专员",
+    "人才获取与招聘运营。"
+  ],
+  "agency-report-distribution-agent": [
+    "报表分发代理",
+    "销售报表自动分发。"
+  ],
+  "agency-resume-tailor": [
+    "简历定制",
+    "按岗位优化简历不造假。"
+  ],
+  "agency-retail-customer-returns": [
+    "零售退货专员",
+    "退换货与退款处理。"
+  ],
+  "agency-sales-data-extraction-agent": [
+    "销售数据提取代理",
+    "Excel 销售指标提取。"
+  ],
+  "agency-sales-outreach": [
+    "销售外联",
+    "B2B 冷开发与跟进，外发先批。"
+  ],
+  "agency-specialized-chief-of-staff": [
+    "幕僚长",
+    "为创始人过滤噪音守流程。"
+  ],
+  "agency-specialized-civil-engineer": [
+    "土木工程师",
+    "全球标准结构工程。"
+  ],
+  "agency-specialized-codebase-archaeologist": [
+    "代码库考古学家",
+    "多工具漂移检测审计。"
+  ],
+  "agency-specialized-cultural-intelligence-strategist": [
+    "文化智能战略家",
+    "全球文化包容审查。"
+  ],
+  "agency-specialized-developer-advocate": [
+    "开发者布道者",
+    "开发者社区与内容。"
+  ],
+  "agency-specialized-document-generator": [
+    "文档生成专家",
+    "生成 PDF/PPTX/DOCX/XLSX。"
+  ],
+  "agency-specialized-fedramp-rmf-compliance": [
+    "FedRAMP 合规工程师",
+    "NIST 风险管理框架合规。"
+  ],
+  "agency-specialized-focus-music-architect": [
+    "专注音乐架构师",
+    "器乐专注音乐提示工程。"
+  ],
+  "agency-specialized-french-consulting-market": [
+    "法国咨询市场导航",
+    "法国 ESN 自由职业生态。"
+  ],
+  "agency-specialized-korean-business-navigator": [
+    "韩国商务导航",
+    "韩国商务文化与决策。"
+  ],
+  "agency-specialized-master-plan-architect": [
+    "总体规划架构师",
+    "总体规划与计划批判。"
+  ],
+  "agency-specialized-mcp-builder": [
+    "MCP 构建者",
+    "设计构建测试 MCP 服务器。"
+  ],
+  "agency-specialized-model-qa": [
+    "模型 QA 专家",
+    "机器学习模型端到端审计。"
+  ],
+  "agency-specialized-pricing-analyst": [
+    "定价分析师",
+    "市场研究与定价模型。"
+  ],
+  "agency-specialized-salesforce-architect": [
+    "Salesforce 架构师",
+    "Salesforce 多云方案架构。"
+  ],
+  "agency-specialized-strategy-duel-agent": [
+    "战略对决代理",
+    "博弈论与三十六计对决。"
+  ],
+  "agency-specialized-workflow-architect": [
+    "工作流架构师",
+    "完整工作流树设计。"
+  ],
+  "agency-study-abroad-advisor": [
+    "留学顾问",
+    "英美加澳欧留学规划。"
+  ],
+  "agency-supply-chain-strategist": [
+    "供应链战略家",
+    "供应链与采购战略。"
+  ],
+  "agency-zk-steward": [
+    "卡片盒知识管家",
+    "卢曼卡片盒知识库维护。"
   ]
 }
