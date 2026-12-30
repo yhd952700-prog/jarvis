@@ -645,7 +645,7 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
         except Exception as exc:  # noqa: BLE001 - 迁移失败即回滚
             log.append(f"migration FAILED: {exc!r}")
             ok = _rollback(data_dir, backup_dir, man_before, log)
-            log_path.write_text("\n".join(log), encoding="utf-8")
+            atomic_write_text(log_path, "\n".join(log))
             raise StartupMigrationBlocked(
                 "数据升级失败，已自动回滚到升级前的状态，你的数据没有被改动，"
                 "本次启动已中止。请重新启动试一次；若仍失败，请联系支持并提供"
@@ -666,10 +666,10 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
                 for k, v in man_before.items() if not k.endswith(".db")),
         }
         log.append(f"post-migration checks: {checks}")
-        log_path.write_text("\n".join(log), encoding="utf-8")
+        atomic_write_text(log_path, "\n".join(log))
         if not all(checks.values()):
             _rollback(data_dir, backup_dir, man_before, log)
-            log_path.write_text("\n".join(log), encoding="utf-8")
+            atomic_write_text(log_path, "\n".join(log))
             raise StartupMigrationBlocked(
                 "数据升级后的检查没有通过，已自动回滚到升级前的状态，"
                 "你的数据没有被改动，本次启动已中止。"
