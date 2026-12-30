@@ -10,9 +10,8 @@ never produces a fake success. Symlinks are not followed.
 """
 from __future__ import annotations
 
+import io
 import json
-import os
-import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any, Dict
@@ -39,31 +38,28 @@ def zip_folder(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     )[:MAX_FILES]
     entries = []
     archived = failed = 0
-    # Unpredictable temp name (mkstemp): a planted symlink at a
-    # predictable <out>.tmp must never redirect the write.
-    fd, tmp_name = tempfile.mkstemp(
-        dir=str(out.parent), prefix=out.name + ".", suffix=".part")
-    os.close(fd)
-    tmp = Path(tmp_name)
-    try:
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
-            for path in paths:
-                rel = path.relative_to(src).as_posix()
-                try:
-                    body = path.read_bytes()
-                    zf.writestr(rel, body)
-                except Exception as exc:  # unreadable: record, never abort
-                    failed += 1
-                    entries.append({"source": rel, "status": "failed",
-                                    "error": f"{type(exc).__name__}: {exc}"})
-                    continue
-                archived += 1
-                entries.append({"source": rel, "status": "archived",
-                                "sha256": _sha256(body), "bytes": len(body)})
-        tmp.replace(out)
-    finally:
-        if tmp.exists():
-            tmp.unlink()
+    # Build in memory, then land through the sole atomic authority
+    # (convert_job._atomic_write): fsync + directory fsync, Windows
+    # sharing-conflict replace retry, existing permissions preserved.
+    # The hand-rolled temp+replace copy skipped fsync and silently
+    # tightened an existing 0644 output to 0600. The manifest read
+    # below already loads the whole ZIP, so this adds no new peak.
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in paths:
+            rel = path.relative_to(src).as_posix()
+            try:
+                body = path.read_bytes()
+                zf.writestr(rel, body)
+            except Exception as exc:  # unreadable: record, never abort
+                failed += 1
+                entries.append({"source": rel, "status": "failed",
+                                "error": f"{type(exc).__name__}: {exc}"})
+                continue
+            archived += 1
+            entries.append({"source": rel, "status": "archived",
+                            "sha256": _sha256(body), "bytes": len(body)})
+    _atomic_write(out, buffer.getvalue())
 
     body = out.read_bytes()
     manifest: Dict[str, Any] = {
