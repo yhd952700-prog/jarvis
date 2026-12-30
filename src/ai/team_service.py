@@ -44,6 +44,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from src.common.atomic_write import atomic_write_text
 from src.common.data_paths import repo_root, resolve_store_path
 
 from .employee import Agent, AgentStatus
@@ -1169,7 +1170,7 @@ class TeamService:
             f"- 任务 id：{task_id}\n- 队员：{agent_id}\n"
             f"- 生成时间（UTC）：{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n\n---\n\n"
         )
-        path.write_text(header + (result_text or ""), encoding="utf-8")
+        atomic_write_text(path, header + (result_text or ""))
         return {
             "kind": "file",
             "name": filename,
