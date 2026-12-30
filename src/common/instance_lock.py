@@ -25,12 +25,12 @@ from __future__ import annotations
 import json
 import math
 import os
-import secrets
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 import portalocker
 
+from .atomic_write import atomic_write_json
 from .env_compat import get_env
 from .lock_value import (
     holder_or_empty,
@@ -200,37 +200,16 @@ class InstanceLock:
         payload = holder_or_empty(
             {k: v for k, v in info.items() if v is not None}
         )
-        tmp = None
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
             if self._dir.is_symlink():
                 return
-            data = json.dumps(
-                payload, ensure_ascii=False, indent=2, allow_nan=False
-            ).encode("utf-8")
-            # Random O_EXCL tmp: a predictable name lets a planted
-            # symlink redirect the write onto a victim file.
-            for _ in range(8):
-                tmp = self._dir / f".{self._meta_path.name}.{secrets.token_hex(8)}.tmp"
-                try:
-                    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                    break
-                except FileExistsError:
-                    continue
-            else:
-                return
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(data)
-            os.replace(tmp, self._meta_path)
-            tmp = None
+            # 唯一权威 atomic_write_json：建目录、mkstemp 不可预测临时文件
+            # （预埋符号链接不跟随）、fsync、目录 fsync、Windows replace
+            # 重试、孤儿临时文件清理；格式 indent2 不变。
+            atomic_write_json(self._meta_path, payload)
         except (OSError, ValueError):
             pass
-        finally:
-            if tmp is not None:
-                try:
-                    tmp.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
     def clear_metadata(self) -> None:
         try:
