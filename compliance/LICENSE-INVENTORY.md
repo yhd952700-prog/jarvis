@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 440 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 441 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -93,6 +93,7 @@
 | exceptiongroup | 1.3.2 | MIT License | low |
 | ezdxf | 1.4.5 | MIT | low |
 | face | 26.0.1 | BSD-3-Clause | low |
+| faker | 40.83.0 | MIT | low |
 | fastapi | 0.162.5 | MIT | low |
 | fastjsonschema | 2.22.3 | BSD-3-Clause | low |
 | fastmcp-slim | 4.1.2 | Apache-2.0 | low |

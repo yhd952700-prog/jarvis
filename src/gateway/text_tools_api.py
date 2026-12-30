@@ -304,6 +304,10 @@ _CATALOG = [
     ("trash-check", "回收站状态（填 status，查 OS 回收站后端装没装、"
      "版本多少，只查状态绝不移动或删除任何文件）",
      "send2trash", "BSD-3-Clause"),
+    ("fake-data", "假测试数据生成（填种子数字，options 填 count/"
+     "locale，生成假姓名/公司/邮箱/电话测 Bot 与流程，"
+     "不碰真客户数据，同种子结果可复现）",
+     "Faker", "MIT"),
 ]
 
 
@@ -600,6 +604,9 @@ _EXAMPLES: Dict[str, Any] = {
                         "options capacity 填缓存容量",
                         "a,b,a,c", {"capacity": 2}),
     "trash-check": ("填 status 查回收站状态", "status", {}),
+    "fake-data": ("填种子数字，如 42；options count 条数、"
+                  "locale 地区，如 zh_CN",
+                  "42", {"count": 3, "locale": "zh_CN"}),
 }
 
 
@@ -3185,6 +3192,27 @@ def _run_lru_cache_check(text: str,
     return result
 
 
+def _run_fake_data(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.fake_data import fake_people
+
+    if set(options) - {"count", "locale"}:
+        raise _bad("fake-data options only accept count/locale")
+    raw = text.strip()
+    try:
+        seed = int(raw)
+    except ValueError:
+        raise _bad("text must be an integer seed, e.g. 42") from None
+    import faker  # noqa: F401  (absent -> honest 503 upstream)
+    out = fake_people(seed=seed, count=options.get("count", 3),
+                      locale=options.get("locale", "en_US"))
+    if out is None:
+        raise _bad("seed/count/locale invalid: count 1-20, locale "
+                   "one of en_US/en_GB/zh_CN/zh_TW/ja_JP/ko_KR/"
+                   "id_ID/vi_VN/th_TH/de_DE/fr_FR")
+    return out
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3300,6 +3328,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "json-codec-check": _run_json_codec_check,
     "rate-limit-check": _run_rate_limit_check,
     "dot-path-check": _run_dot_path_check,
+    "fake-data": _run_fake_data,
     "keyring-check": _run_keyring_check,
     "circuit-breaker-check": _run_circuit_breaker_check,
     "lru-cache-check": _run_lru_cache_check,

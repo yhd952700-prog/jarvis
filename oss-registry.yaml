@@ -771,6 +771,21 @@ components:
       需 Hughes 自有 host+密钥未接（欠账明说）；同批 uv.lock/
       requirements/NOTICE/许可证清单/SBOM 再生对齐。旧遗留包
       src/adapters/observability/ 已于 2026-12-17 整包删除不复活。
+  - name: Faker
+    import_name: faker
+    license: MIT
+    category: testing
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      Faker 40.83.0 MIT LICENSE 原文 Copyright (c) 2012 Daniele
+      Faraglia 实读；全球巡逻漏万星补给，零运行依赖（tzdata 仅
+      Windows 已在锁）。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
+      src/common/fake_data.py 种子化假姓名/公司/邮箱/电话，入口
+      text-tools fake-data，测 Bot/流程不碰真客户数据；同批
+      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: docling-slim
     import_name: docling
     license: MIT

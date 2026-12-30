@@ -866,6 +866,13 @@ dependencies = [
     # entry text-tools docling-doc; same-batch lock/requirements/
     # NOTICE/registry/SBOM).
     "docling-slim>=2.159.2",
+    # Faker: seeded fake test-data sole authority (2026-12-30 Hughes
+    # global hot patrol1; 19,568 stars MIT LICENSE original Copyright
+    # (c) 2012 Daniele Faraglia read in wheel; missed ten-thousand-star
+    # house, only fakeredis was in repo); single exit
+    # src/common/fake_data.py, entry text-tools fake-data; same-batch
+    # lock/requirements/NOTICE/registry/SBOM.
+    "Faker>=40.83.0",
     # tzfpy: offline lat/lon -> IANA timezone sole authority
     # (2026-12-30 patrol takeover110 direct use; MIT LICENSE
     # original read Copyright 2022 ringsaturn, 2.2.0 zero runtime

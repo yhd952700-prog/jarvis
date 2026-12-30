@@ -1,5 +1,5 @@
 {
-  "count": 440,
+  "count": 441,
   "items": [
     {
       "license": "Apache-2.0",
@@ -602,6 +602,13 @@
       "registered": true,
       "risk": "low",
       "version": "26.0.1"
+    },
+    {
+      "license": "MIT",
+      "name": "faker",
+      "registered": true,
+      "risk": "low",
+      "version": "40.83.0"
     },
     {
       "license": "MIT",

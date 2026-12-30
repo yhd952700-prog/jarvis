@@ -1784,6 +1784,18 @@ wheels = [
 ]
 
 [[package]]
+name = "faker"
+version = "40.83.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ec/2d/f340b04ecfbaa0e3e74669eb5b1e5a3a99f2827aabda3fd22115bcb4b998/faker-40.83.0.tar.gz", hash = "sha256:f3eccb1df45a24323b374a7a4c9a3bf2ed3cac6d22b82651a6e0f312cf662c73", size = 2052136, upload-time = "2026-12-17T18:08:06.333598Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ed/5f/9400d7011cb65f18de9fd74fe47596bf03a2b2a91e5df25f64d649b6960a/faker-40.83.0-py3-none-any.whl", hash = "sha256:0e801b48607cb527c5b8758fb69f07fd5e627ac022e86882fbfb97e7db4273dc", size = 2081735, upload-time = "2026-12-17T18:08:04.742672Z" },
+]
+
+[[package]]
 name = "fakeredis"
 version = "2.40.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3164,6 +3176,7 @@ dependencies = [
     { name = "pathvalidate" },
     { name = "langfuse" },
     { name = "docling-slim" },
+    { name = "faker" },
     { name = "cdp-use" },
     { name = "pefile" },
     { name = "phonenumberslite" },
@@ -3523,6 +3536,7 @@ requires-dist = [
     { name = "e2b", specifier = ">=2.68.1" },
     { name = "langfuse", specifier = ">=5.4.0" },
     { name = "docling-slim", specifier = ">=2.159.2" },
+    { name = "faker", specifier = ">=40.83.0" },
     { name = "hindsight-client", specifier = ">=1.4.1" },
     { name = "cdp-use", specifier = ">=1.4.5" },
     { name = "pefile", specifier = ">=2024.8.26" },
