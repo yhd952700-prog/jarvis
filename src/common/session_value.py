@@ -261,6 +261,18 @@ def _split_secret(text: str) -> bool:
                "private", "apikey", "api_key", "api-key"}
     prefixes = ("sk-", "ghp_", "gho_", "github_pat_", "AKIA",
                 "AIza", "eyJ", "xox", "Bearer", "bearer")
+    # ci-cluster-shard28: separator-split single token
+    # (sk:-<30> / ghp:-<30> / sk_:<30>) rode label while
+    # sk-.<30> already refused -- the exact-prefix gate
+    # below never saw a split stem.  A known secret stem
+    # plus 1-3 separator chars plus a 16+ alnum value is
+    # the same credential; short prose (sk: intro) keeps.
+    if re.search(
+            r"(?i)(?:^|[\s\"'(\[])"
+            r"(?:sk|ghp|gho|github[_-]?pat|xox[baprs]?"
+            r"|akia|aiza)[^A-Za-z0-9\s]{1,3}[A-Za-z0-9]{16,}",
+            text):
+        return True
     # Cheap gate: no prefix/marker/fragment anywhere means no
     # split shape; tokenising 400k benign words cost ~14s (i).
     if not any(p in text for p in prefixes) \

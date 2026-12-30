@@ -320,6 +320,15 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
             r"(?:\+\d{7,15}|[A-Za-z0-9._%+@-]{1,128})"
             r":[A-Za-z0-9._-]{1,128}", text)
     if _channel_id:
+        # ci-cluster-shard28: a secret stem is not a channel
+        # composite -- sk:-<30> / sk_:<30> matched the generic
+        # composite shape and rode the exemption whole while
+        # sk-.<30> already refused.  Channel stems above and
+        # ordinary composites (alice:1001) keep.
+        if text.split(":", 1)[0].strip("_-").casefold() in (
+                "sk", "ghp", "gho", "github_pat", "akia",
+                "aiza", "xox"):
+            _channel_id = None
         from src.common.distill_value import secret_shaped as _ss
         _segs = text.split(":")
         if _segs[0] in ("telegram", "whatsapp", "gmail",
