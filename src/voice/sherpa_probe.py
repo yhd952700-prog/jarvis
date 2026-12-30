@@ -38,4 +38,31 @@ def sherpa_available() -> bool:
     return _sherpa_spec_present()
 
 
-__all__ = ["sherpa_available"]
+def sherpa_status() -> dict:
+    """Status for the text-tools entry (Hughes 2026-12-30 batch 4).
+
+    Never imports the native extension (see module docstring: DLL
+    cold-load can freeze the gateway); version comes from package
+    metadata only. sherpa-onnx (Apache-2.0, k2-fsa) is already a
+    runtime dependency powering wake word and voiceprint; this only
+    gives Hughes a clickable status entry, no second authority.
+    """
+    installed = sherpa_available()
+    ver = None
+    if installed:
+        try:
+            from importlib.metadata import version
+
+            ver = version("sherpa-onnx")
+        except Exception:
+            ver = None
+    return {
+        "provider": "sherpa-onnx",
+        "installed": installed,
+        "sdk_version": ver,
+        "note": "wake word + voiceprint engine; status only, "
+                "native library not loaded by this check",
+    }
+
+
+__all__ = ["sherpa_available", "sherpa_status"]

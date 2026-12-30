@@ -224,6 +224,9 @@ _CATALOG = [
     ("docling-doc", "Docling 文档校验（粘贴 DoclingDocument JSON，"
      "验结构并渲染 Markdown，只装 slim 基础版不带 OCR 模型）",
      "docling-slim", "MIT"),
+    ("sherpa-check", "语音引擎状态（sherpa-onnx 唤醒词/声纹引擎"
+     "装没装、版本多少，只查状态不加载原生库不录音）",
+     "sherpa-onnx", "Apache-2.0"),
     ("five-pages-check", "五页热门装没装（连接应用/技能/工具/"
      "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
      "风险与默认开关，微信桥封号风险默认关）",
@@ -468,6 +471,7 @@ _EXAMPLES: Dict[str, Any] = {
                  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", {}),
     "sandbox-check": ("输入 status 查云沙箱配置状态", "status", {}),
     "langfuse-check": ("输入 status 查 Langfuse 配置状态", "status", {}),
+    "sherpa-check": ("输入 status 查语音引擎状态", "status", {}),
     "docling-doc": ("粘贴 DoclingDocument JSON 全文", '{"schema_name": "DoclingDocument", "version": "1.13.0", "name": "t", "origin": null, "furniture": {"self_ref": "#/furniture", "parent": null, "children": [], "content_layer": "furniture", "name": "_root_", "label": "unspecified"}, "body": {"self_ref": "#/body", "parent": null, "children": [{"cref": "#/texts/0"}], "content_layer": "body", "name": "_root_", "label": "unspecified"}, "groups": [], "texts": [{"self_ref": "#/texts/0", "parent": {"cref": "#/body"}, "children": [], "content_layer": "body", "label": "text", "prov": [], "orig": "hello jarvis", "text": "hello jarvis"}], "pictures": [], "tables": [], "key_value_items": [], "form_items": [], "pages": {}}', {}),
     "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
                   '<html><head><meta property="article:published_time" '
@@ -2581,6 +2585,17 @@ def _run_langfuse_check(text: str,
     return status
 
 
+def _run_sherpa_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.voice.sherpa_probe import sherpa_status
+
+    if options:
+        raise _bad("sherpa-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("sherpa-check text must be: status")
+    return sherpa_status()
+
+
 def _run_docling_doc(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.docling_doc import docling_markdown
@@ -2917,6 +2932,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "sandbox-check": _run_sandbox_check,
     "langfuse-check": _run_langfuse_check,
     "docling-doc": _run_docling_doc,
+    "sherpa-check": _run_sherpa_check,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,
