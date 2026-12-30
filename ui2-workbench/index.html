@@ -19245,4 +19245,8 @@ body.mobile .jc-npanel,body:not(.mobile) .jc-npanel{bottom:80px}
 body:not(.mobile) .app.roster-off{grid-template-columns:0 minmax(0,1fr)}
 @media (prefers-reduced-motion:reduce){body:not(.mobile) .app.roster-off{transition:none}}
 </style>
+<style>/*beauty6-b330 jc-orgbottom: desktop org page 3D office button bottom edge flush with viewport, gap0 at 1280x900/1440x768/1920x1080 both themes, bottom corners clipped by viewport; root is #orgWrap{min-height:calc(100dvh - 122px)} filling the page then the 44px button plus 16px top margin exactly overflowing to the viewport edge, page bottom padding only visible after scroll; shrink desktop org canvas min-height by 24px so the button sits 24px above viewport bottom, mobile untouched, shape/names/positions unchanged, no new manager*/
+body:not(.mobile) #orgWrap{min-height:calc(100dvh - 146px)}
+@media (prefers-reduced-motion:reduce){body:not(.mobile) #orgWrap{transition:none}}
+</style>
 </body></html>
