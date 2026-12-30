@@ -19249,4 +19249,8 @@ body:not(.mobile) .app.roster-off{grid-template-columns:0 minmax(0,1fr)}
 body:not(.mobile) #orgWrap{min-height:calc(100dvh - 146px)}
 @media (prefers-reduced-motion:reduce){body:not(.mobile) #orgWrap{transition:none}}
 </style>
+<style>/*beauty6-b331 jc-mobilemenu: mobile menu panel left16 width320 right gap54 at 390x844 both themes, while mobile notification panel sits left12 width366 gaps12/12; same bottom popover family with mismatched edges, desktop menu already aligned left12 in b319 and mobile rule kept left:16px plus width:min(320px,calc(100vw - 28px)); align mobile menu to left12 full width calc(100vw - 24px) matching notification panel, desktop untouched, shape/names/positions unchanged, no new manager*/
+body.mobile #menuPop{left:12px;width:calc(100vw - 24px)}
+@media (prefers-reduced-motion:reduce){body.mobile #menuPop{transition:none}}
+</style>
 </body></html>
