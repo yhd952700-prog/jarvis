@@ -823,6 +823,31 @@ def _bounded(options: Dict[str, Any], key: str, default: int, lo: int, hi: int) 
     return value
 
 
+# Frontend-entry contract for the beauty-line generic panel: one panel
+# renders every job from catalog alone (group/labels/placeholders/
+# options schema). Options mirror _bounded defaults/ranges in runners.
+_ENTRY_OPTIONS: Dict[str, Any] = {
+    "images-webp": [{"key": "quality", "label": "质量", "default": 85,
+                     "min": 1, "max": 100}],
+    "images-resize": [{"key": "max_width", "label": "最大宽度",
+                       "default": 1600, "min": 16, "max": 20000}],
+    "images-contact-sheet": [{"key": "cols", "label": "列数",
+                              "default": 4, "min": 1, "max": 12}],
+}
+_GROUP_PREFIXES = (
+    ("docs-", "文档"), ("images-", "图片"), ("pdf-", "PDF"),
+    ("sheets-", "表格"), ("archive-", "压缩包"), ("contacts-", "通讯录"),
+    ("calendar-", "日历"), ("mail-", "邮件"), ("mbox-", "邮件"),
+)
+
+
+def _entry_group(job_id: str) -> str:
+    for prefix, group in _GROUP_PREFIXES:
+        if job_id.startswith(prefix):
+            return group
+    return "文件清单"
+
+
 def catalog() -> Dict[str, Any]:
     jobs = [
         {
@@ -839,6 +864,12 @@ def catalog() -> Dict[str, Any]:
                 "fields": ["src", "out", "options"],
                 "src_kind": src_kind,
                 "out_kind": out_kind,
+                "group": _entry_group(job_id),
+                "src_label": "源文件夹" if src_kind == "folder" else "源文件",
+                "out_label": "输出文件夹" if out_kind == "folder" else "输出文件",
+                "src_placeholder": "粘贴源路径",
+                "out_placeholder": "粘贴输出路径（不能在源里面）",
+                "options": _ENTRY_OPTIONS.get(job_id, []),
             },
         }
         for job_id, cli, title, src_kind, out_kind in _CATALOG
