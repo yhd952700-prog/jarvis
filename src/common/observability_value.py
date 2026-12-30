@@ -135,14 +135,59 @@ def point_value_or_none(value: Any) -> Optional[float]:
     return number if math.isfinite(number) else None
 
 
+_PLACEHOLDER = None  # compiled lazily in endpoint_label
+
+
 def endpoint_label(value: Any, unmatched: str) -> str:
     """Route-template label: real single-line bounded path text
     only; container/CRLF/surrogate/overlong folds to unmatched so
-    a forged template cannot inject into exposition or logs."""
-    judged = _label(value, "", MAX_ENDPOINT)
-    if not judged or not judged.startswith("/"):
+    a forged template cannot inject into exposition or logs.
+
+    ci-cluster shard32: the generic label judge refuses text
+    ending in ``}`` (wrapped-identity spelling), so every route
+    template ending in a placeholder (``/v1/goals/{id}``) folded
+    to unmatched -- the exact templates this label exists for,
+    and CI test_http_latency_garbage_never_crashes_or_poisons
+    red.  Validate the template grammar here instead: literal
+    segments still pass the generic judge (secret-shaped literal
+    folds), placeholders are ``{name}`` / ``{name:converter}``
+    only, and malformed braces/query/fragment/backslash fold.
+    """
+    global _PLACEHOLDER
+    if type(value) is not str or not value \
+            or len(value) > MAX_ENDPOINT \
+            or value != value.strip() \
+            or not value.startswith("/") \
+            or "//" in value \
+            or any(ch in value for ch in "\\?# \t\r\n"):
         return unmatched
-    return judged
+    if value == "/":
+        return value
+    if _PLACEHOLDER is None:
+        import re
+        _PLACEHOLDER = re.compile(
+            r"\{[A-Za-z_][A-Za-z0-9_]*(?::[a-z]+)?\}")
+    literal_parts = []
+    body = value[1:-1] if value.endswith("/") else value[1:]
+    for segment in body.split("/"):
+        if not segment:
+            return unmatched
+        rest = _PLACEHOLDER.sub("", segment)
+        if "{" in rest or "}" in rest:
+            return unmatched
+        if rest and not all(
+                ch.isascii() and (ch.isalnum() or ch in "._~!$&'()*+,;=:@%-")
+                for ch in rest):
+            return unmatched
+        literal_parts.append(rest)
+    # Literal text (placeholders removed) must still pass the
+    # generic judge: a secret-shaped literal segment folds even
+    # beside a well-formed placeholder.  Pure-placeholder
+    # templates have no literal text to judge.
+    literal = "/".join(part for part in literal_parts if part)
+    if literal and not _label("/" + literal, "", MAX_ENDPOINT):
+        return unmatched
+    return value
 
 
 def status_class(value: Any) -> str:
