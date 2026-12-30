@@ -1632,3 +1632,48 @@ def test_cutover_shadow_env_must_not_enable_mock_surfaces():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, **extra}) == [], extra
+
+
+def test_preflight_refuses_fault_injection_and_armed_switches():
+    # Armed shadow env probed green before this check:
+    # JARVIS_TEST_FAULT_FILE set (src/tasks/reminder_notify.py
+    # maybe_test_crash) hangs reminder delivery 120s then
+    # os._exit(98) kills the real backend mid-notify;
+    # JARVIS_OPENCLAW_TOOL_EXECUTE truthy (truthy_in
+    # 1/true/on/yes, src/dual_engine/host_tool_execute.py)
+    # arms host tool execution; JARVIS_RESTORE_ALLOW_NEW_KEY
+    # truthy (same table, src/upgrade/backups.py) lets a
+    # restore mint a new master key so saved secrets stop
+    # decrypting. Mirror each reader's parsing so off-shape
+    # neighbours never false-refuse. Values never echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name, value in (
+            ("JARVIS_TEST_FAULT_FILE", "/tmp/fault.txt"),
+            ("JARVIS_OPENCLAW_TOOL_EXECUTE", "1"),
+            ("JARVIS_OPENCLAW_TOOL_EXECUTE", " On "),
+            ("JARVIS_RESTORE_ALLOW_NEW_KEY", "yes"),
+            ("JARVIS_RESTORE_ALLOW_NEW_KEY", "TRUE")):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: value})
+        assert any(name in r for r in reasons), (
+            name, value, reasons)
+        assert value.strip() not in " ".join(reasons)
+    for extra in ({"JARVIS_TEST_FAULT_FILE": ""},
+                  {"JARVIS_TEST_FAULT_FILE": "   "},
+                  {"JARVIS_OPENCLAW_TOOL_EXECUTE": "0"},
+                  {"JARVIS_OPENCLAW_TOOL_EXECUTE": "enabled"},
+                  {"JARVIS_RESTORE_ALLOW_NEW_KEY": "off"},
+                  {"JARVIS_RESTORE_ALLOW_NEW_KEY": "2"}):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, **extra}) == [], extra

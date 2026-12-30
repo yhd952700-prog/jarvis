@@ -896,6 +896,35 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
         reasons.append(
             "JARVIS_KNOWLEDGE_ALLOW_MOCK must be off for "
             "cutover (mock embedding second key)")
+    # Armed shadow env, all probed green before this
+    # check: JARVIS_TEST_FAULT_FILE set
+    # (src/tasks/reminder_notify.py maybe_test_crash)
+    # hangs reminder delivery 120s then os._exit(98)
+    # kills the real backend mid-notify;
+    # JARVIS_OPENCLAW_TOOL_EXECUTE truthy (truthy_in
+    # 1/true/on/yes, src/dual_engine/host_tool_execute.py)
+    # arms host tool execution;
+    # JARVIS_RESTORE_ALLOW_NEW_KEY truthy (same table,
+    # src/upgrade/backups.py) lets a restore mint a new
+    # master key so saved secrets stop decrypting.
+    # Mirror each reader's parsing so off-shape
+    # neighbours never false-refuse. Never echo values.
+    if str(env.get("JARVIS_TEST_FAULT_FILE") or "").strip():
+        reasons.append(
+            "JARVIS_TEST_FAULT_FILE must be unset for "
+            "cutover (test fault injection kills the "
+            "backend mid-notify)")
+    if str(env.get("JARVIS_OPENCLAW_TOOL_EXECUTE") or "") \
+            .strip().lower() in ("1", "true", "on", "yes"):
+        reasons.append(
+            "JARVIS_OPENCLAW_TOOL_EXECUTE must be off for "
+            "cutover (host tool execution disarmed)")
+    if str(env.get("JARVIS_RESTORE_ALLOW_NEW_KEY") or "") \
+            .strip().lower() in ("1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_RESTORE_ALLOW_NEW_KEY must be off for "
+            "cutover (restore must not mint a new master "
+            "key)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

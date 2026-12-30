@@ -769,3 +769,23 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   （存量19旧行）。常驻19052未碰，Hughes数据未碰。
 - 还账第2条未还：CI绿才切换，pin→备份→真切换→
   工作台真同步，估计2026-12-31至2027-01-02（估计）。
+
+## next40 武装影子env（2026-12-29）
+- 真缺陷：JARVIS_TEST_FAULT_FILE设值
+  （src/tasks/reminder_notify.py maybe_test_crash）
+  preflight全绿，提醒投递卡120秒后os._exit(98)
+  杀真后端；JARVIS_OPENCLAW_TOOL_EXECUTE真值
+  （truthy_in 1/true/on/yes，
+  src/dual_engine/host_tool_execute.py）武装宿主
+  工具执行；JARVIS_RESTORE_ALLOW_NEW_KEY真值
+  （同表，src/upgrade/backups.py）恢复可铸新
+  主密钥，存的秘密解不开。
+- 现三者全拒，照各读者解析镜像，off-shape邻居
+  （空白故障文件、"enabled"/"2"/"off"）不误拒。
+  值永不回显。
+- 守卫先红1后绿41 passed（--noconftest标注，短
+  TMPDIR避AF_UNIX路径过长），盲抽seed40 200组
+  零不一致，ruff新增0（存量19旧行）。
+  常驻19052未碰，Hughes数据未碰。
+- 还账第2条未还：CI绿才切换，pin→备份→真切换→
+  工作台真同步，估计2026-12-31至2027-01-02（估计）。
