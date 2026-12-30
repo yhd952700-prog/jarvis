@@ -50,8 +50,12 @@ _MODULE_RUN_RE = re.compile(r"""["']-m["']\s*,\s*["']([A-Za-z_][\w.]*)["']""")
 #: used: no 若只被这样查表会假绿。变量下标 ``sys.modules[name]`` 不认。
 #: ``sys.modules.get("pkg")`` 同理：src/kernels/plugin/__init__.py、
 #: src/kernels/audit/__init__.py 都这样查表，只认下标会漏 .get 形态。
+#: ``"pkg" in sys.modules`` 成员查表同理：src/voice/sherpa_probe.py
+#: 查 ``"sherpa_onnx" in sys.modules``、src/voice/stt.py 查
+#: ``"faster_whisper" in sys.modules``，只认下标/.get 会漏成员形态。
 _SYS_MODULES_RE = re.compile(
     r"""sys\.modules\s*(?:\[\s*|\.get\s*\(\s*)["']([A-Za-z_][\w.]*)["']"""
+    r"""|["']([A-Za-z_][\w.]*)["']\s+(?:not\s+)?in\s+sys\.modules\b"""
 )
 
 #: ``metadata.version("dist")`` / ``metadata.distribution("dist")``
@@ -100,7 +104,7 @@ def _roots_from_text(text):
     for m in _MODULE_RUN_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     for m in _SYS_MODULES_RE.finditer(text):
-        roots.add(m.group(1).split(".")[0])
+        roots.add((m.group(1) or m.group(2)).split(".")[0])
     for m in _METADATA_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     return roots
@@ -319,3 +323,22 @@ def test_scanner_detects_metadata_version_probes():
         'y = cache.version("not_a_module")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_pkg"}
+
+
+def test_scanner_detects_sys_modules_membership():
+    """元护栏：``"pkg" in sys.modules`` 成员查表同样是真引用。
+
+    ``"sherpa_onnx" in sys.modules``（src/voice/sherpa_probe.py）、
+    ``"faster_whisper" in sys.modules``（src/voice/stt.py）不写
+    import 行；扫描器只认下标/.get 形态时，某个 ``used: no`` 组件
+    若只被成员查表，零引用断言就会假绿。合成文本钉死扫描器必须认
+    in / not in 字面量，且不误认变量成员 ``name in sys.modules``
+    与普通容器成员 ``"pkg" in cache``。
+    """
+    text = (
+        'a = "probepkg.sub" in sys.modules\n'
+        "b = 'barepkg' not in sys.modules\n"
+        "c = name in sys.modules\n"
+        'd = "not_a_module" in cache\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "barepkg"}
