@@ -248,6 +248,10 @@ _CATALOG = [
     ("cdp-method-check", "浏览器协议方法查（填 Page.navigate 这类"
      " Chrome DevTools 方法名，查它要哪些参数；只查协议不连浏览器"
      "不控真 Chrome）", "cdp-use", "MIT"),
+    ("platform-dirs-check", "应用数据目录落点（粘贴应用名如 Jarvis，"
+     "查这台机器上用户数据基目录与该应用数据目录落在哪，"
+     "找数据/备份前先确认落点）",
+     "platformdirs", "MIT"),
 ]
 
 
@@ -516,6 +520,7 @@ _EXAMPLES: Dict[str, Any] = {
         "Content-Length: 5\n\nhello", {}),
     "cdp-method-check": ("填 CDP 方法名，如 Page.navigate",
                          "Page.navigate", {}),
+    "platform-dirs-check": ("粘贴应用名，如 Jarvis", "Jarvis", {}),
 }
 
 
@@ -2776,6 +2781,31 @@ def _run_cdp_method_check(text: str,
     return result
 
 
+def _run_platform_dirs_check(text: str,
+                             options: Dict[str, Any]) -> Dict[str, Any]:
+    import sys
+
+    from src.common.platform_dirs import (
+        legacy_user_data_bases, user_data_base)
+
+    if options:
+        raise _bad("platform-dirs-check takes no options")
+    app = text.strip()
+    if (not app or len(app) > 128 or app in (".", "..")
+            or "/" in app or "\\" in app or "\x00" in app):
+        raise _bad("text must be a single app name, e.g. Jarvis")
+    import platformdirs  # noqa: F401  (absent -> honest 503 upstream)
+    base = user_data_base()
+    return {
+        "app": app,
+        "platform": sys.platform,
+        "user_data_base": str(base),
+        "app_data_dir": str(base / app),
+        "legacy_user_data_bases": [
+            str(path) for path in legacy_user_data_bases()],
+    }
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2879,6 +2909,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "oid-check": _run_oid_check,
     "http-response-check": _run_http_response_check,
     "cdp-method-check": _run_cdp_method_check,
+    "platform-dirs-check": _run_platform_dirs_check,
 }
 
 

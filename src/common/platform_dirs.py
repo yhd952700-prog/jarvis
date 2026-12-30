@@ -17,6 +17,10 @@ oss-registry 原 used:no、src 零 import）：
 ``jarvis`` / ``LiuHao/data`` / ``liuhao``）与旧目录回退裁定仍归
 ``src.common.env_compat.platform_data_dir`` 唯一出口。platformdirs
 只许本文件 import（等价测试 AST 守卫）。
+
+Daily entry landed patrol-entry-wiring5: text-tools
+``platform-dirs-check`` shows the user data base and the app data
+dir for a pasted app name (real-backend cutover still owed).
 """
 
 from __future__ import annotations

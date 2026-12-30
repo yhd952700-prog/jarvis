@@ -985,3 +985,7 @@ library; declared in pyproject.toml.
 pyasn1 (BSD-2-Clause, Copyright (c) 2005-2020 Ilya Etingof):
 ASN.1 DER encoding for `src/common/asn1_der.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+platformdirs (MIT): platform user data base directory for
+`src/common/platform_dirs.py`, used unmodified as a library;
+declared in pyproject.toml.
