@@ -129,6 +129,8 @@ _CATALOG = [
     ("brotli-codec", "Brotli 压缩（文字与 base64 互转）", "brotli", "MIT"),
     ("semver-compare", "语义化版本解析与比较（SemVer）", "semver",
      "BSD-3-Clause"),
+    ("interval-overlap", "时间段重叠查询（每行 起 止 名称）", "intervaltree",
+     "Apache-2.0"),
 ]
 
 
@@ -218,6 +220,8 @@ _EXAMPLES: Dict[str, Any] = {
                      "贾维斯 brotli 入口 " * 5, {}),
     "semver-compare": ("输入严格 SemVer，如 2.0.0；options other 填另一个版本比新旧",
                        "2.0.0", {"other": "1.9.9"}),
+    "interval-overlap": ("每行一段：起 止 名称，如 9 11 会议；options point 查某时刻撞了哪几段",
+                         "9 11 会议\n10 12 专注\n13 14 午饭", {"point": 10.5}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1136,6 +1140,47 @@ def _run_semver_compare(text: str,
             "comparison": comparison, "newer": newer}
 
 
+def _run_interval_overlap(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.interval_overlap import overlapping, point_hits
+
+    rows = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split(None, 2)
+        if len(parts) != 3:
+            raise _bad("each line must be: begin end label")
+        try:
+            begin, end = float(parts[0]), float(parts[1])
+        except ValueError:
+            raise _bad("begin/end must be numbers")
+        rows.append([begin, end, parts[2]])
+    if not rows:
+        raise _bad("text must list at least one interval")
+    if "point" in options:
+        point = options["point"]
+        if isinstance(point, bool) or not isinstance(point, (int, float)):
+            raise _bad("options.point must be a number")
+        found = point_hits(rows, point)
+        query = {"point": point}
+    elif "begin" in options or "end" in options:
+        begin, end = options.get("begin"), options.get("end")
+        if (isinstance(begin, bool) or isinstance(end, bool)
+                or not isinstance(begin, (int, float))
+                or not isinstance(end, (int, float))):
+            raise _bad("options.begin and options.end must be numbers")
+        found = overlapping(rows, begin, end)
+        query = {"begin": begin, "end": end}
+    else:
+        raise _bad("options.point or options.begin/end required")
+    if found is None:
+        raise _bad("invalid interval or query (begin must be < end)")
+    return {"query": query, "hits": [
+        {"begin": b, "end": e, "label": label} for b, e, label in found]}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1188,6 +1233,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "grammar-parse": _run_grammar_parse,
     "brotli-codec": _run_brotli_codec,
     "semver-compare": _run_semver_compare,
+    "interval-overlap": _run_interval_overlap,
 }
 
 
