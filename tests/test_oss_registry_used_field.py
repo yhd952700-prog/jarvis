@@ -177,7 +177,8 @@ _SUBPROCESS_STR_RE = re.compile(
 #: 方法不认。
 _OS_SYSTEM_RE = re.compile(
     r"""(?<![\w.])(?:os|_os)\s*\.\s*(?:system|popen)"""
-    r"""\s*\(\s*["']\s*([A-Za-z_][\w.-]*)(?:\s|["'])"""
+    r"""\s*\(\s*[rR]?["']\s*(?:[A-Za-z]:)?[\\/]?"""
+    r"""(?:[\w.-]+[\\/])*([A-Za-z_][\w.-]*)(?:\s|["'])"""
 )
 _OS_EXEC_RE = re.compile(
     r"""(?<![\w.])(?:os|_os)\s*\.\s*exec[lvpe]*"""
@@ -857,5 +858,24 @@ def test_scanner_detects_subprocess_string_command_paths():
         'c = _subprocess.call("./third-pkg -x", shell=True)\n'
         "d = subprocess.run(cmd, shell=True)\n"
         'e = runner.run("/usr/bin/not_a_module -x", shell=True)\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
+
+def test_scanner_detects_os_system_string_command_paths():
+    """元护栏：os.system 字符串命令首词写成路径同样是真引用。
+
+    ``os.system("/usr/bin/tool -x")`` 可执行名在路径末段里，
+    不写 import 行；扫描器只认裸名首词时，non_python 的
+    used: no 若只被这样直跑，零引用断言就会假绿。合成文本
+    钉死扫描器必须认 os 前缀路径形字符串命令（正反斜杠路径
+    取末段、.exe 取点前段、连字符归一），且不误认变量命令与
+    普通对象同名方法。
+    """
+    text = (
+        'a = os.system("/usr/bin/probepkg -x")\n'
+        "b = os.popen(r'C:\\Tools\\bare-tool.exe /c dir')\n"
+        'c = _os.system("./third-pkg -x")\n'
+        "d = os.system(cmd)\n"
+        'e = runner.system("/usr/bin/not_a_module -x")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
