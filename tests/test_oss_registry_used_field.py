@@ -517,6 +517,28 @@ for _loader in ("Loader", "InspectLoader", "SourceLoader",
         _ast_register([f"{_loader}.{_fn}",
                        f"importlib.abc.{_loader}.{_fn}"],
                       "module", 0, ("fullname", "name"))
+# resolve_name/loader 文件名面（registry65）：importlib.util.
+# resolve_name 的 package 锚点定相对名根、Execution/Source/
+# FileLoader 与 zipimporter 的 get_filename/get_resource_reader
+# 按 fullname 查、ResourceLoader.load_module 按名加载，是
+# find_spec/loader 方法同族，漏认假绿。签名 inspect 实查：
+# resolve_name(name, package)、get_filename(fullname)（FileLoader
+# name=None）、get_resource_reader(fullname/name=None)。
+_ast_register(["resolve_name", "importlib.util.resolve_name"],
+              "module", 0, ("name",))
+for _loader in ("ExecutionLoader", "SourceLoader", "FileLoader"):
+    _ast_register([f"{_loader}.get_filename",
+                   f"importlib.abc.{_loader}.get_filename"],
+                  "module", 0, ("fullname", "name"))
+_ast_register(["FileLoader.get_resource_reader",
+               "importlib.abc.FileLoader.get_resource_reader"],
+              "module", 0, ("fullname", "name"))
+for _fn in ("get_filename", "get_resource_reader"):
+    _ast_register([f"zipimporter.{_fn}", f"zipimport.zipimporter.{_fn}"],
+                  "module", 0, ("fullname",))
+_ast_register(["ResourceLoader.load_module",
+               "importlib.abc.ResourceLoader.load_module"],
+              "module", 0, ("fullname",))
 _ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fullname",))
 _ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
 _ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
@@ -680,6 +702,20 @@ def _roots_from_ast(text):
                         root = _ast_root(kw.value.value, "module")
                         if root:
                             roots.add(root)
+            # resolve_name 的 package 是相对名锚点包名字面量
+            # （位置第二参或 package=），与 name 同批提取。
+            if chain in ("resolve_name", "importlib.util.resolve_name"):
+                pkg_arg = node.args[1] if len(node.args) > 1 else None
+                if pkg_arg is None:
+                    for kw in node.keywords:
+                        if kw.arg == "package":
+                            pkg_arg = kw.value
+                            break
+                if isinstance(pkg_arg, ast.Constant) and isinstance(
+                        pkg_arg.value, str):
+                    root = _ast_root(pkg_arg.value, "module")
+                    if root:
+                        roots.add(root)
             if arg is None:
                 continue
             if kind == "argv" and isinstance(arg, (ast.List, ast.Tuple)):
@@ -2113,4 +2149,35 @@ def test_scanner_detects_loader_method_literals():
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
         "ninthpkg",
+    }
+
+
+def test_scanner_detects_resolve_name_and_loader_filename_literals():
+    # importlib.util.resolve_name 的 package 锚点、loader 的
+    # get_filename/get_resource_reader 与 ResourceLoader.load_module
+    # 按模块名字面量引用同样是真引用：相对名只靠 package 锚点
+    # 定根、文件名/资源读取器按 fullname 查，是 find_spec/
+    # loader 方法同族，漏认会让只被这样引用的 used: no 假绿；
+    # 普通对象同名方法（email part.get_filename）与变量参数不认。
+    # src 内各确切形零命中，不误伤存量。
+    text = (
+        "a = importlib.util.resolve_name('.sub', 'probepkg')\n"
+        "b = importlib.util.resolve_name(name='.sub', package='secondpkg')\n"
+        "c = resolve_name('thirdpkg.sub', None)\n"
+        "d = ExecutionLoader.get_filename('fourthpkg')\n"
+        "e = importlib.abc.FileLoader.get_resource_reader(name='fifthpkg')\n"
+        "f = zipimporter.get_filename('sixthpkg')\n"
+        "g = zipimport.zipimporter.get_resource_reader(fullname='seventhpkg')\n"
+        "h = ResourceLoader.load_module('eighthpkg')\n"
+        "i = importlib.abc.ResourceLoader.load_module(fullname='ninthpkg')\n"
+        "j = SourceLoader.get_filename(fullname='tenthpkg')\n"
+        "k = cache.Loader.get_filename('not_a_pkg')\n"
+        "l = part.get_filename()\n"
+        "m = importlib.util.resolve_name('.sub', pkgname)\n"
+        "n = cache.zipimporter.get_resource_reader('not_a_pkg2')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
+        "ninthpkg", "tenthpkg",
     }
