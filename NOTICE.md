@@ -647,6 +647,11 @@ jaconv (MIT, Copyright (c) 2014 Yukino Ikegami):
 Japanese kana conversion for `src/common/kana_text.py`,
 used unmodified as a library; declared in pyproject.toml.
 
+lxml (BSD-3-Clause, Copyright (c) 2004 Infrae):
+Hardened XML parsing for `src/common/xml_parse.py` and HTML text
+extraction for `src/common/html_text.py`, used unmodified as a
+library; declared in pyproject.toml.
+
 cron-descriptor (MIT, Copyright (c) 2016 Adam Schubert):
 Cron expression human-readable description for
 `src/common/cron_describe.py`, used unmodified as a library;

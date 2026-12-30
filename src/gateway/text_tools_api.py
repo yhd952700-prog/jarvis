@@ -191,6 +191,9 @@ _CATALOG = [
     ("template-render", "模板文字渲染（粘贴报价信/消息模板，"
      "options context 填 {{ name }} 占位的值，沙箱渲染防乱执行）",
      "jinja2", "BSD-3-Clause"),
+    ("xml-check", "XML 校验与拆解（粘贴供应商/买家 XML，硬化解析"
+     "拒 DOCTYPE/实体，拆根标签/子标签/元素数）",
+     "lxml", "BSD-3-Clause"),
 ]
 
 
@@ -372,6 +375,10 @@ _EXAMPLES: Dict[str, Any] = {
                         "Dear {{ name }}, your order of {{ qty }} pcs "
                         "is ready.",
                         {"context": {"name": "King", "qty": 500}}),
+    "xml-check": ("粘贴完整 XML，如订单/发票报文；硬化解析，"
+                  "带 DOCTYPE/实体的会被拒",
+                  '<order id="A1"><item>Widget</item>'
+                  "<qty>500</qty></order>", {}),
 }
 
 
@@ -2189,6 +2196,36 @@ def _run_template_render(text: str,
     return {"text": rendered}
 
 
+def _run_xml_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.xml_parse import XmlParseError, parse_xml
+
+    if options:
+        raise _bad("xml-check takes no options")
+    if not text.strip():
+        raise _bad("text must be a non-empty XML document")
+    import lxml.etree  # noqa: F401  (absent -> honest 503 upstream)
+    try:
+        root = parse_xml(text)
+    except XmlParseError:
+        raise _bad("cannot parse XML: malformed, or DOCTYPE/entity "
+                   "rejected by the hardened parser")
+    child_tags = [child.tag.rsplit("}", 1)[-1] for child in root
+                  if isinstance(child.tag, str)]
+    preview = " ".join("".join(root.itertext()).split())[:200]
+    return {
+        "root_tag": root.tag.rsplit("}", 1)[-1],
+        "namespace": (root.tag[1:].split("}", 1)[0]
+                      if root.tag.startswith("{") else None),
+        "child_tags": child_tags[:50],
+        "child_count": len(root),
+        "element_count": sum(1 for _ in root.iter()),
+        "root_attribute_names": sorted(
+            name.rsplit("}", 1)[-1] for name in root.attrib)[:50],
+        "text_preview": preview,
+    }
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2273,6 +2310,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "nested-extract": _run_nested_extract,
     "url-check": _run_url_check,
     "template-render": _run_template_render,
+    "xml-check": _run_xml_check,
 }
 
 
