@@ -166,6 +166,8 @@ _CATALOG = [
      "striprtf", "BSD-3-Clause"),
     ("json5-parse", "JSON5 配置解析转标准 JSON（带注释/尾逗号的配置）",
      "json5", "Apache-2.0"),
+    ("html-sanitize", "HTML 安全清洗（去掉脚本/点击事件/危险链接）",
+     "nh3", "MIT"),
 ]
 
 
@@ -304,6 +306,10 @@ _EXAMPLES: Dict[str, Any] = {
                     "如 VSCode/tsconfig 配置），转成标准 JSON",
                     "{name: 'Jarvis', // comment\n"
                     " ports: [8080, 9090,], debug: true}", {}),
+    "html-sanitize": ("粘贴 HTML，去掉脚本、点击事件等危险内容；"
+                      "options mode=text 转纯文本、mode=escape 转义",
+                      '<p onclick="evil()">你好 <b>Jarvis</b></p>'
+                      "<script>alert(1)</script>", {}),
 }
 
 
@@ -1786,6 +1792,31 @@ def _run_json5_parse(text: str,
     }
 
 
+
+def _run_html_sanitize(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.html_sanitize import (
+        HtmlSanitizeError, clean_html_fragment, escape_html_text,
+        strip_html_to_text)
+
+    if set(options) - {"mode"}:
+        raise _bad("html-sanitize options only accept mode")
+    mode = options.get("mode", "fragment")
+    if mode not in ("fragment", "text", "escape"):
+        raise _bad("mode must be fragment, text or escape")
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    import nh3  # noqa: F401  (absent -> honest 503 upstream)
+    fn = {"fragment": clean_html_fragment,
+          "text": strip_html_to_text,
+          "escape": escape_html_text}[mode]
+    try:
+        result = fn(text)
+    except HtmlSanitizeError:
+        raise _bad("text could not be sanitized as HTML")
+    return {"mode": mode, "result": result, "changed": result != text}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1858,6 +1889,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "idna-host": _run_idna_host,
     "rtf-to-text": _run_rtf_to_text,
     "json5-parse": _run_json5_parse,
+    "html-sanitize": _run_html_sanitize,
 }
 
 
