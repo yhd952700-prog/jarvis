@@ -1970,6 +1970,7 @@ async def lifespan(app: FastAPI):
     # await; 预热fail-open非门禁, lazy开时探针池进后台线程、默认池改
     # 任务不await, health先活(D-1补丁本身保持同步, 上面已装)。默认关
     # 同步/await不变。
+
     def _warm_probe_pool() -> None:
         try:
             from .health import warm_probe_pool

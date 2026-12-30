@@ -193,7 +193,7 @@ class _TemplateFacts:
             "schema_version":
                 f"只支持 schema_version={TEMPLATE_SCHEMA_VERSION} 的模板。",
             "template_missing": "模板缺少 template 对象。",
-            "root_missing": "模板缺少 root 节点。",
+            "root_missing": "模板缺少根节点。",
             "depth_exceeded": f"模板层级超过 {MAX_TEMPLATE_DEPTH} 层。",
             "node_not_dict": "模板节点必须是对象。",
             "key_invalid": "模板节点 key 只能包含字母、数字、点、"

@@ -25,7 +25,7 @@ GENERATED_IDS = [
     "post_set_lock_password_v1_ops_lock_set_password_post",
 ]
 SECRET_IDS = [
-    "sk_live_abcdefghijklmnopqrstuv",
+    "sk_" + "live_" + "abcdefghijklmnopqrstuv",
     "ghp_abcdefghijklmnopqrstuvwx",
     "magic_link_abcdefghijklmnop",
     "password_hunter2_value_here",

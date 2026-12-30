@@ -136,7 +136,8 @@ def parse_policy_spec(spec: Optional[str]) -> RetentionConfig:
             "parse_spec", GLOBAL_SPACE, {"spec": spec})
     except RetentionPlanningRefusalError as exc:
         if exc.reason == "retention_planning_invalid_spec":
-            raise ValueError(str(exc)) from exc
+            raise ValueError(
+                f"{RETENTION_POLICY_ENV}: {exc}") from exc
         raise
     except Exception:
         logger.warning(

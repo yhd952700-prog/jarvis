@@ -167,9 +167,9 @@ def _truthy(value: Any) -> Optional[bool]:
 # detail 文本优先，与删除前 Python 判定逐字一致）。
 _REASON_TEXT = {
     "bool_passed": "黄金回归门通过",
-    "bool_blocked": "黄金回归门阻断（check_gate=False）",
+    "bool_blocked": "黄金回归门阻断，检查未通过",
     "unknown_shape": "黄金回归状态无法识别（空/未知形状），fail-closed 阻断，待接口对齐",
-    "no_baseline": "黄金回归基线未设：未验放行（如实登记，不假装已通过）",
+    "no_baseline": "黄金回归基线未设，未验放行，如实登记，不假装已通过",
     "blocked": "黄金回归分数回落/最近运行 blocked，阻断",
     "not_allowed": "黄金回归门判定不放行，阻断",
     "last_blocked": "黄金回归最近运行 blocked/回落，阻断",
@@ -232,7 +232,7 @@ def normalize_status(raw: Any, context: str = "") -> GoldenGateDecision:
                        context or "-", exc)
         return GoldenGateDecision(
             False, "unknown",
-            "黄金回归判定核心不可用，fail-closed 阻断（不编 passed/no_baseline）",
+            "黄金回归判定核心不可用，fail-closed 阻断，不编造判定结果",
             context=context)
     if not isinstance(verdict, dict):
         return GoldenGateDecision(
@@ -275,8 +275,8 @@ def check_golden_gate(
     except _GoldenModuleMissing:
         decision = GoldenGateDecision(
             True, "no_baseline",
-            "黄金回归模块/基线未就绪（golden_regression 未合并）："
-            "未验放行，如实登记，不假装已通过",
+            "黄金回归模块或基线未就绪，未验放行，如实登记，"
+            "不假装已通过",
             baseline_set=False, context=context)
         decision = _apply_enforce(decision)
         logger.warning("golden gate [%s]: %s", context or "-", decision.reason)

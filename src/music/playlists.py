@@ -34,7 +34,6 @@ from src.common.audio_value import (
     audio_duration_read_clean,
     audio_id_or_raise,
     audio_id_read_clean,
-    audio_path_or_raise,
     audio_position_or_raise,
     audio_text_or_raise,
     audio_text_read_clean,
@@ -178,11 +177,40 @@ def _id_match(column: str) -> str:
     return f"typeof({column}) = 'text' AND TRIM({column}) = ?"
 
 
+def _store_path_or_raise(path: Union[str, Path]) -> Path:
+    """Operator-chosen local store file, not audio content.
+
+    ci54: ``audio_path_or_raise`` judges a path as audio
+    title/identity text, so a legitimate directory segment like
+    ``test_space_and_name_gates0`` (labelled-name shape) refused
+    the store. The store path only needs shape judgement: exact
+    str/Path, bounded, no control/bidi, no secret-shaped value.
+    The regular-file/symlink gate in ``PlaylistStore`` stays.
+    """
+    import pathlib
+
+    if type(path) is str:
+        raw = path
+    elif type(path) in (pathlib.PosixPath, pathlib.WindowsPath):
+        raw = os.fspath(path)
+    else:
+        raise ValueError("playlist store path must be a file")
+    from src.common.redaction import contains_secret
+
+    if not raw or len(raw) > MAX_AUDIO_PATH_CHARS or any(
+            ord(c) < 0x20 or ord(c) == 0x7F
+            or c in "\u202a\u202b\u202c\u202d\u202e"
+            "\u2066\u2067\u2068\u2069"
+            for c in raw) or contains_secret(raw):
+        raise ValueError("playlist store path must be a file")
+    return Path(raw)
+
+
 class PlaylistStore:
     """一个 SQLite 文件存全部 Space 的歌单，靠 space_id 列隔离。"""
 
     def __init__(self, path: Union[str, Path]) -> None:
-        self.path = audio_path_or_raise(path)
+        self.path = _store_path_or_raise(path)
         # playlist-check: a symlinked/FIFO store path followed
         # to a victim file / leaked raw sqlite errors; only a
         # regular file (or a fresh path) is a store.

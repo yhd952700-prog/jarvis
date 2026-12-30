@@ -61,7 +61,7 @@ def test_payload_rejections():
         ({"kind": "jarvis.org.template", "schema_version": 1},
          "模板缺少 template 对象"),
         (_payload(name="  "), "模板名称不合法"),
-        (_payload(root="x"), "模板缺少 root 节点"),
+        (_payload(root="x"), "模板缺少根节点"),
     ]
     for payload, frag in cases:
         with pytest.raises(HTTPException) as ei:

@@ -200,7 +200,7 @@ def validate_backend_execute(execution_id, backend_name, environment,
     def _shape_rejected(reason):
         return ExecutionResult(
             execution_id=text_or_empty(execution_id), success=False,
-            error=f"sandbox policy rejected: {reason}",
+            error=f"sandbox rejected: {reason}",
             status=ExecutionStatus.REJECTED,
             backend_info={"backend": text_or_empty(backend_name),
                           "policy_reason": reason},
@@ -229,7 +229,7 @@ def validate_backend_execute(execution_id, backend_name, environment,
     except SandboxPolicyError as exc:
         return ExecutionResult(
             execution_id=execution_id, success=False,
-            error=f"sandbox policy rejected: {exc.reason}: {exc}",
+            error=f"sandbox rejected: {exc.reason}: {exc}",
             status=ExecutionStatus.REJECTED,
             backend_info={"backend": backend_name,
                           "policy_reason": exc.reason},

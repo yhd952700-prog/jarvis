@@ -623,6 +623,16 @@ def judged_retention_params(value: Any) -> Optional[dict]:
 
 def retention_error_parts(error: Any, fallback: str) -> dict:
     from src.common.failure_value import failure_error_parts
+    # ci54: the TS core prefixes spec errors with the env-var name
+    # (``JARVIS_RETENTION_POLICY: unknown mode ...``); the labelled
+    # judgement reads that as a labelled value and swallows the
+    # whole diagnostic. Strip the exact known prefix before
+    # judging -- the config adapter re-adds it for the operator.
+    if type(error) is dict:
+        message = error.get("message")
+        prefix = "JARVIS_RETENTION_POLICY: "
+        if type(message) is str and message.startswith(prefix):
+            error = {**error, "message": message[len(prefix):]}
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
         parts["message"] = fallback

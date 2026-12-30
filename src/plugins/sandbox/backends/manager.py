@@ -396,7 +396,7 @@ class SandboxBackendManager:
                 execution_id=execution_id if isinstance(execution_id, str)
                 else "",
                 success=False,
-                error="sandbox policy rejected: invalid_shape",
+                error="sandbox rejected: invalid_shape",
                 status=ExecutionStatus.REJECTED,
                 backend_info={"policy_reason": "invalid_shape"},
             )
@@ -428,7 +428,7 @@ class SandboxBackendManager:
         except SandboxPolicyError as exc:
             return ExecutionResult(
                 execution_id=execution_id, success=False,
-                error=f"sandbox policy rejected: {exc.reason}: {exc}",
+                error=f"sandbox rejected: {exc.reason}: {exc}",
                 status=ExecutionStatus.REJECTED,
                 backend_info={"policy_reason": exc.reason},
             )
