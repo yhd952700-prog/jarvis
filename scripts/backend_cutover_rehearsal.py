@@ -1811,6 +1811,27 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient audit-backup "
                 "shrink stops generation of the "
                 "corruption-recovery restore source)")
+    # Audit group-commit hang probed green armed
+    # (next87): group commit is on by default
+    # (src/kernels/audit/__init__.py AuditStore,
+    # env_flag default True) and the leader waits
+    # up to WINDOW_MS for MAX_BATCH callers before
+    # committing; WINDOW_MS=999999999 with
+    # MAX_BATCH=999999999 ambient values make every
+    # audit append block for ~11 days right after
+    # cutover, hanging the gateway on its first
+    # audited action. Launcher/installer never pin
+    # these. Empty/whitespace/unset pass. No echo.
+    for group_name in (
+            "JARVIS_AUDIT_GROUP_COMMIT",
+            "JARVIS_AUDIT_GROUP_COMMIT_WINDOW_MS",
+            "JARVIS_AUDIT_GROUP_COMMIT_MAX_BATCH"):
+        if str(env.get(group_name) or "").strip():
+            reasons.append(
+                group_name + " must not be set "
+                "for cutover (ambient audit "
+                "group-commit window can hang every "
+                "audit append after cutover)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
