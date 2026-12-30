@@ -26,6 +26,11 @@ Batch14: a defined router that gateway main.py never
 include_router-registers still serves 404, so each page also
 checks its import + include_router registration in main.py.
 Registered in source is still not a switched backend.
+Batch15: a mounted router still 404/405s if the island calls the
+wrong path or method, so each page also pairs its actual frontend
+call sites (apps via the host bridge request(), the other four via
+island api()) with real backend method+path endpoint decorators.
+Call contract in source is still not a switched backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -60,6 +65,46 @@ PAGES = (
      ("from .account_memory import router as memory_router",
       "app.include_router(memory_router)")),
 )
+
+
+# page -> (frontend file, frontend call needles, backend needles);
+# backend file is the page's route_file from PAGES.
+CALLS = {
+    "apps": ("ui2-clean/index.html",
+             ('request("/v1/connect-apps/summary"',
+              'request("/v1/connect-apps/activepieces/status"'),
+             ('@router.get("/summary")',
+              '@router.get("/activepieces/status")')),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ('api("/v1/skills")', '"/run"',
+                '+ "/approve"', '+ "/reject"'),
+               ('@router.post("/{skill_id}/run")',
+                '@router.post("/approvals/{approval_id}/approve")',
+                '@router.post("/approvals/{approval_id}/reject")')),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ('api("/v1/text-tools/catalog")', '"/v1/text-tools/run/"'),
+              ('@router.get("/catalog")',
+               '@router.post("/run/{tool_id}")')),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ('api("/v1/channels")', '"/whitelist/remove"',
+                  '"/disable"'),
+                 ('@router.post("/{name}/whitelist/remove")',
+                  '@router.post("/{name}/disable")')),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ('api("/v1/memory/entries?limit=100&q="',
+                'method: "PATCH"', 'method: "DELETE"'),
+               ('@router.get("/entries")',
+                '@router.patch("/entries/{entry_id}")',
+                '@router.delete("/entries/{entry_id}")')),
+}
+
+
+def _calls_match(root, page, route_file):
+    front_file, front_needles, back_needles = CALLS[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    back = (root / route_file).read_text(encoding="utf-8")
+    return (all(n in front for n in front_needles)
+            and all(n in back for n in back_needles))
 
 
 def scan(root):
@@ -101,6 +146,8 @@ def scan(root):
                 n in (root / route_file).read_text(encoding="utf-8")
                 for n in needles),
             "backend_registered": all(n in gateway_main for n in reg),
+            "frontend_calls_backend": _calls_match(root, page,
+                                                   route_file),
         })
     return rows
 
@@ -127,13 +174,17 @@ def main(argv=None):
             chain = "源码链齐" if r["source_chain_ready"] else "源码链缺"
             route = "后端路由齐" if r["backend_route"] else "后端路由缺"
             reg = "后端已注册" if r["backend_registered"] else "后端未注册"
+            calls = ("调用契约齐" if r["frontend_calls_backend"]
+                     else "调用契约缺")
             print(f"{r['title']} {r['mount']} exported="
-                  f"{r['exported']} {chain} {route} {reg} {bundle} {state}")
+                  f"{r['exported']} {chain} {route} {reg} {calls} "
+                  f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
                    if not r["source_chain_ready"]
                    or not r["backend_route"]
                    or not r["backend_registered"]
+                   or not r["frontend_calls_backend"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]
