@@ -100,3 +100,14 @@ def test_wiring126_faces_use_mature_parser():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     for dep in ('"docutils>=', '"biopython>='):
         assert dep in text, dep
+
+
+def test_wiring127_faces_use_mature_parser():
+    torrent = (ROOT / "src/documents/torrent_job.py").read_text(encoding="utf-8")
+    bookmarks = (ROOT / "src/documents/bookmarks_job.py").read_text(encoding="utf-8")
+    assert "from torrent_parser import" in torrent and "TorrentFileParser" in torrent
+    assert "def _decode" not in torrent
+    assert "lxml" in bookmarks and "fromstring" in bookmarks
+    assert "HTMLParser" not in bookmarks
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"torrent-parser>=' in text

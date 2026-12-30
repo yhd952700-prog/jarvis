@@ -821,3 +821,7 @@ used unmodified as a library; declared in pyproject.toml.
 radon (MIT, Copyright (c) 2012-2017 Michele Lacchia):
 cyclomatic complexity for `src/common/code_complexity.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+torrent-parser (MIT, Copyright (c) 2017 - 2018 7sDream): torrent
+bencode parsing for `src/documents/torrent_job.py`, used unmodified
+as a library; declared in pyproject.toml.

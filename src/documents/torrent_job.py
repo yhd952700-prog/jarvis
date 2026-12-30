@@ -1,6 +1,7 @@
 """Real job: export a folder of .torrent files to a CSV inventory.
 
-Wiring: stdlib only (PSF licence) minimal bencode reader counts name,
+Wiring: torrent-parser (MIT, declared dependency) is the single
+bencode parsing authority; hand bencode reader deleted. Counts name,
 infohash (sha1 of raw info dict), total bytes, file count, piece length
 and private flag. Tracker/announce URLs are never exported. A bad file
 is recorded failed (exception class only); never aborts. Local only.
@@ -11,7 +12,9 @@ import hashlib
 import io
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
+
+from torrent_parser import BEncoder, TorrentFileParser
 
 MAX_FILES = 500
 MAX_BYTES = 10 * 1024 * 1024
@@ -26,67 +29,42 @@ def _sha256(data: bytes) -> str:
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
-def _decode(data: bytes, i: int) -> Tuple[Any, int]:
-    if i >= len(data):
-        raise ValueError("truncated")
-    c = data[i:i + 1]
-    if c == b"i":
-        j = data.index(b"e", i)
-        return int(data[i + 1:j]), j + 1
-    if c == b"l":
-        out, i = [], i + 1
-        while data[i:i + 1] != b"e":
-            v, i = _decode(data, i)
-            out.append(v)
-        return out, i + 1
-    if c == b"d":
-        out, i = {}, i + 1
-        while data[i:i + 1] != b"e":
-            k, i = _decode(data, i)
-            v, i = _decode(data, i)
-            out[k] = v
-        return out, i + 1
-    if c.isdigit():
-        j = data.index(b":", i)
-        n = int(data[i:j])
-        start = j + 1
-        if start + n > len(data):
-            raise ValueError("truncated")
-        return data[start:start + n], start + n
-    raise ValueError("bad bencode")
+_HASH_FIELDS = ["pieces", "ed2k", "filehash", "pieces root"]
+
+
+def _sorted(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _sorted(value[k]) for k in sorted(value)}
+    if isinstance(value, list):
+        return [_sorted(item) for item in value]
+    return value
 
 
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
-    top, end = _decode(raw, 0)
-    if end != len(raw) or not isinstance(top, dict) or b"info" not in top:
+    top = TorrentFileParser(raw).parse()
+    if not isinstance(top, dict) or not isinstance(top.get("info"), dict):
         raise ValueError("not a torrent")
-    info = top[b"info"]
-    if not isinstance(info, dict):
-        raise ValueError("not a torrent")
-    # infohash over raw info bytes: locate via re-decode span
-    i = 1
-    infohash = ""
-    while i < len(raw) and raw[i:i + 1] != b"e":
-        k, i = _decode(raw, i)
-        start = i
-        _v, i = _decode(raw, i)
-        if k == b"info":
-            infohash = hashlib.sha1(raw[start:i], usedforsecurity=False).hexdigest()
-    name = info.get(b"name", b"")
-    name = name.decode("utf-8", errors="replace") if isinstance(name, bytes) else ""
-    files = info.get(b"files")
+    info = top["info"]
+    # infohash is sha1 of the canonical bencode of the info dict;
+    # re-encode the parsed info with sorted keys via the same library.
+    infohash = hashlib.sha1(
+        BEncoder(_sorted(info), hash_fields=_HASH_FIELDS).encode(),
+        usedforsecurity=False).hexdigest()
+    name = info.get("name", "")
+    name = name.decode("utf-8", errors="replace") if isinstance(name, bytes) else str(name)
+    files = info.get("files")
     if isinstance(files, list):
-        total = sum(int(f.get(b"length", 0)) for f in files if isinstance(f, dict))
+        total = sum(int(f.get("length", 0)) for f in files if isinstance(f, dict))
         count = len(files)
     else:
-        total = int(info.get(b"length", 0))
+        total = int(info.get("length", 0))
         count = 1
     return {"name": name, "infohash": infohash, "total_bytes": str(total),
             "file_count": str(count),
-            "piece_length": str(int(info.get(b"piece length", 0))),
-            "private": str(int(info.get(b"private", 0)))}
+            "piece_length": str(int(info.get("piece length", 0))),
+            "private": str(int(info.get("private", 0)))}
 
 
 def export_torrent_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:

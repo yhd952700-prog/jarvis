@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 370 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 371 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -318,6 +318,7 @@
 | tinycss2 | 1.5.1 | BSD-3-Clause | low |
 | tldextract | 5.4.0 | BSD-3-Clause | low |
 | tomlkit | 0.15.3 | MIT | low |
+| torrent-parser | 0.4.1 | MIT | low |
 | tqdm | 4.70.2 | MPL-2.0 AND MIT | low |
 | trafilatura | 2.4.0 | Apache-2.0 | low |
 | traitlets | 5.16.1 | BSD-3-Clause | low |

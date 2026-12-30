@@ -113,3 +113,19 @@ asciidoc3 GPL/AGPL、vrmlxpy GPL 不入锁; steputils 0.1a 老 alpha
 oss-registry/uv.lock/requirements/LICENSE-INVENTORY(367项未登记0)/
 SBOM(1130组件)再生 --check 绿。手写剩约23面逐批换。半成品标
 欠账:未推公开/CI未绿/真后端未切换,不销账。
+
+## wiring127 再换2面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| torrent | 手写 bencode reader | torrent-parser 0.4.1 TorrentFileParser/BEncoder | MIT |
+| bookmarks | 手写 HTMLParser 状态机 | lxml.html fromstring (已声明) | BSD-3-Clause |
+
+infohash 为 info dict 规范 bencode 的 sha1, 经同一库排序重编码;
+pieces 等 hash 字段按库 hash_fields 编码, 盲抽与原始字节一致。
+审计拒绝: pywavefront BSD 读外部 .mtl 文件崩溃且有外部读风险;
+plyfile GPL; m3u-parser ISC 传递 pycountry LGPL; bookmarks-parser
+无许可证登记。配套同批 pyproject/NOTICE/oss-registry/uv.lock/
+requirements/LICENSE-INVENTORY(371项未登记0)/SBOM(1134组件)
+再生 --check。手写剩约21面逐批换。半成品标欠账:未推公开/
+CI未绿/真后端未切换,不销账。

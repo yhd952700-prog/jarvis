@@ -1,9 +1,9 @@
 """Real job: export a folder of browser bookmark files to one CSV.
 
 Wiring, not a new parser: Netscape bookmark HTML (the Chrome /
-Firefox / Edge export format) is parsed directly with the Python
-standard library ``html.parser`` (PSF License, ships with CPython;
-no code copied, no new dependency). Each bookmark becomes one CSV
+Firefox / Edge export format) is parsed with lxml.html (BSD-3-Clause,
+already declared dependency, single HTML authority); the hand
+hand state machine is deleted. Each bookmark becomes one CSV
 row (title, url, folder path from nested ``<H3>``/``<DL>``,
 add_date, source file); duplicate URLs keep the first copy and are
 counted, never silently dropped. ``manifest.json`` beside the
@@ -17,9 +17,9 @@ import csv
 import hashlib
 import io
 import json
-from html.parser import HTMLParser
+from lxml import html as lxml_html
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 MAX_FILES = 500
 MAX_BOOKMARKS = 10000
@@ -33,46 +33,34 @@ def _sha256(data: bytes) -> str:
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
-class _BookmarkParser(HTMLParser):
-    """Collect (title, url, folder, add_date) from Netscape exports."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.rows: List[Tuple[str, str, str, str]] = []
-        self._stack: List[str] = []
-        self._pending_folder: Optional[str] = None
-        self._capture: Optional[str] = None  # "h3" or "a"
-        self._text: List[str] = []
-        self._href = ""
-        self._add_date = ""
-
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
-        attr = {k.lower(): (v or "") for k, v in attrs}
-        if tag == "dl":
-            self._stack.append(self._pending_folder or "")
-            self._pending_folder = None
-        elif tag == "h3":
-            self._capture, self._text = "h3", []
-        elif tag == "a" and attr.get("href", "").strip():
-            self._capture, self._text = "a", []
-            self._href = attr["href"].strip()
-            self._add_date = attr.get("add_date", "").strip()
-
-    def handle_data(self, data: str) -> None:
-        if self._capture:
-            self._text.append(data)
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "dl" and self._stack:
-            self._stack.pop()
-        elif tag == "h3" and self._capture == "h3":
-            self._pending_folder = "".join(self._text).strip()
-            self._capture = None
-        elif tag == "a" and self._capture == "a":
-            folder = "/".join(part for part in self._stack if part)
-            self.rows.append(("".join(self._text).strip(), self._href,
-                              folder, self._add_date))
-            self._capture = None
+def _bookmark_rows(raw: bytes) -> List[Tuple[str, str, str, str]]:
+    root = lxml_html.fromstring(raw.decode("utf-8-sig", errors="strict"))
+    rows: List[Tuple[str, str, str, str]] = []
+    for link in root.iter("a"):
+        href = (link.get("href") or "").strip()
+        if not href:
+            continue
+        folders = []
+        for dl in link.iterancestors("dl"):
+            # folder name is the <h3> in the <dt> that owns this <dl>
+            name = ""
+            # lxml.html keeps <dl> as sibling of the <dt> holding its
+            # <h3> folder title (or nested inside that <dt> in some
+            # exports); check both shapes.
+            for holder in (dl.getprevious(), dl.getparent()):
+                if holder is None or holder.tag != "dt":
+                    continue
+                for child in holder.iter("h3"):
+                    name = child.text_content().strip()
+                    break
+                if name:
+                    break
+            if name:
+                folders.append(name)
+        folder = "/".join(reversed(folders))
+        rows.append((link.text_content().strip(), href, folder,
+                     (link.get("add_date") or "").strip()))
+    return rows
 
 
 def export_bookmarks_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
@@ -100,10 +88,8 @@ def export_bookmarks_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             continue
         raw = path.read_bytes()
         try:
-            parser = _BookmarkParser()
-            parser.feed(raw.decode("utf-8-sig", errors="strict"))
-            parser.close()
-            if not parser.rows:
+            bookmark_rows = _bookmark_rows(raw)
+            if not bookmark_rows:
                 raise ValueError("no bookmark links")
         except Exception as exc:
             failed += 1
@@ -112,7 +98,7 @@ def export_bookmarks_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             continue
         converted += 1
         file_kept = file_dup = 0
-        for title, url, folder, add_date in parser.rows:
+        for title, url, folder, add_date in bookmark_rows:
             if len(rows) >= MAX_BOOKMARKS:
                 break
             if url in seen:

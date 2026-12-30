@@ -5849,6 +5849,10 @@ tomlkit==0.15.3 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+torrent-parser==0.4.1 \
+    --hash=sha256:5ed270e925b955681ef29e5addb8554f91b61206c374cf910fd3273d73304fe3 \
+    --hash=sha256:c6dc285fa51101f82ee319dbf8bae1f40d3285efb44ed931c9117f8b5c4a0cee
+    # via jarvis-ai-os (pyproject.toml)
 tqdm==4.70.2 \
     --hash=sha256:5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e \
     --hash=sha256:ade66c02b42aad5b97ae4ac56d6a3811e1bba404be081ae325e95d510f39079c

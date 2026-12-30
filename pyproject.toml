@@ -704,6 +704,12 @@ dependencies = [
     # 0.1a 老 alpha 暂缓; 同批配套再生)。
     "docutils>=0.21",
     "biopython>=1.83",
+    # torrent-parser: real-job torrent 面解析唯一权威 (2026-12-30 线4
+    # wiring127; MIT LICENSE 原文已读, 无传递依赖; 手写 bencode 已删;
+    # bookmarks 面换已声明 lxml.html 删手写状态机; pywavefront BSD
+    # 读外部 .mtl 崩溃拒绝, plyfile GPL 拒绝, m3u-parser ISC 传递
+    # pycountry LGPL 拒绝; 同批配套再生)。
+    "torrent-parser>=0.4",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

@@ -1,5 +1,5 @@
 {
-  "count": 370,
+  "count": 371,
   "items": [
     {
       "license": "Apache-2.0",
@@ -2177,6 +2177,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.15.3"
+    },
+    {
+      "license": "MIT",
+      "name": "torrent-parser",
+      "registered": true,
+      "risk": "low",
+      "version": "0.4.1"
     },
     {
       "license": "MPL-2.0 AND MIT",
