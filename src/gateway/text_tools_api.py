@@ -152,6 +152,8 @@ _CATALOG = [
     ("lz4-codec", "LZ4 压缩（文字与 base64 互转）", "lz4",
      "BSD-3-Clause"),
     ("cjk-spacing", "中英混排加空格", "pangu", "MIT"),
+    ("snappy-codec", "Snappy 压缩（文字与 base64 互转）", "python-snappy",
+     "BSD-3-Clause"),
 ]
 
 
@@ -269,6 +271,8 @@ _EXAMPLES: Dict[str, Any] = {
                   "贾维斯 lz4 入口 " * 5, {}),
     "cjk-spacing": ("粘贴中英混排文字，自动在中文与英文/数字之间加空格",
                     "贾维斯Jarvis2026年真好用", {}),
+    "snappy-codec": ("粘贴文字压缩成 Snappy base64；options mode=decode 反转",
+                     "贾维斯 snappy 入口 " * 5, {}),
 }
 
 
@@ -1569,6 +1573,40 @@ def _run_cjk_spacing(text: str,
             "proper_spacing": has_proper_spacing(out) is True}
 
 
+
+def _run_snappy_codec(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+    import binascii
+
+    from src.common.snappy_compress import snappy_compress, snappy_decompress
+
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    mode = options.get("mode", "encode")
+    if mode not in ("encode", "decode"):
+        raise _bad("options.mode must be encode or decode")
+    if mode == "decode":
+        try:
+            raw = base64.b64decode(text.strip(), validate=True)
+        except (binascii.Error, ValueError):
+            raise _bad("text must be valid base64 Snappy")
+        out = snappy_decompress(raw, max_output_size=1_000_000)
+        if out is None:
+            raise _bad("cannot decompress Snappy payload")
+        try:
+            return {"text": out.decode("utf-8"), "bytes_in": len(raw),
+                    "bytes_out": len(out)}
+        except UnicodeDecodeError:
+            raise _bad("decompressed payload is not UTF-8 text")
+    data = text.encode("utf-8")
+    packed = snappy_compress(data)
+    if packed is None:
+        raise _bad("cannot compress text with Snappy")
+    return {"base64": base64.b64encode(packed).decode("ascii"),
+            "bytes_in": len(data), "bytes_out": len(packed)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1634,6 +1672,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "lunar-calendar": _run_lunar_calendar,
     "lz4-codec": _run_lz4_codec,
     "cjk-spacing": _run_cjk_spacing,
+    "snappy-codec": _run_snappy_codec,
 }
 
 
