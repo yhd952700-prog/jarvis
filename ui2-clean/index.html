@@ -19290,4 +19290,10 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 @media(min-width:641px) and (max-width:700px){.avgrid{grid-template-columns:repeat(7,1fr)}.avgrid>.avopt:nth-child(13):nth-last-child(2){grid-column:auto}}
 @media (prefers-reduced-motion:reduce){.avgrid{transition:none}}
 </style>
+<style>/*beauty6-b341 jc-chanfit: channel card connect button is pulled up beside the status row by a negative top margin, so when the card is narrower than status(51px)+button(88px)+padding the button covers the status text (641 card165 overlap, 832-1079 four-column cards122-184 overlap up to 44px, only a dot and half a character visible at 900); 641-672 drop the button to its own row like phones, 832-899 keep the b338 two columns, 900-1099 use three columns (cards194-261) so status and button share the row, 1100+ four columns already fit, shape/names/positions unchanged, no new manager*/
+@media(min-width:641px) and (max-width:672px){#channelsWrap .app-card button{margin-top:var(--sp-2)}}
+@media(min-width:832px) and (max-width:899px){#channelsWrap .cards{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:900px) and (max-width:1099px){#channelsWrap .cards{grid-template-columns:repeat(3,1fr)}}
+@media (prefers-reduced-motion:reduce){#channelsWrap .cards{transition:none}}
+</style>
 </body></html>
