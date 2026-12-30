@@ -32,7 +32,7 @@ def test_catalog_fourth_batch_connected():
         assert by_id[job_id]["frontend_connected"] is False, job_id
     assert body["api_connected"] >= 48
     assert body["frontend_connected"] == 0
-    assert by_id["xspf-to-csv"]["api_connected"] is False
+    assert by_id["xspf-to-csv"]["api_connected"] is True  # next7 final batch
 
 
 def test_run_opml_and_tsv_real(tmp_path):

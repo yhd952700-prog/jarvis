@@ -74,10 +74,10 @@ def test_run_pending_job_is_honest_501_and_unknown_404(tmp_path):
     c = _client()
     cat = c.get("/v1/real-jobs/catalog").json()
     pending = [j["id"] for j in cat["jobs"] if not j["api_connected"]]
-    assert pending, "first batch must leave pending honestly marked"
-    r = c.post(f"/v1/real-jobs/run/{pending[0]}",
-               json={"src": str(tmp_path), "out": str(tmp_path / "x")})
-    assert r.status_code == 501
+    if pending:  # closure next7 connected the final batch; pending may be 0
+        r = c.post(f"/v1/real-jobs/run/{pending[0]}",
+                   json={"src": str(tmp_path), "out": str(tmp_path / "x")})
+        assert r.status_code == 501
     r = c.post("/v1/real-jobs/run/no-such-job",
                json={"src": str(tmp_path), "out": str(tmp_path / "x")})
     assert r.status_code == 404

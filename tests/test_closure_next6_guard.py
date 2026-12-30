@@ -30,7 +30,7 @@ def test_catalog_fifth_batch_connected():
         assert by_id[job_id]["frontend_connected"] is False, job_id
     assert body["api_connected"] >= 60
     assert body["frontend_connected"] == 0
-    assert by_id["xspf-to-csv"]["api_connected"] is False
+    assert by_id["xspf-to-csv"]["api_connected"] is True  # next7 final batch
 
 
 def test_run_service_and_hosts_real_no_secret_leak(tmp_path):

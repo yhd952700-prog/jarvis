@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next6 connect second-fifth batches (60 total). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next7 connect second-final batches (70 total). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -456,6 +456,66 @@ def _run_musicxml_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, An
     return export_musicxml_csv(src, out)
 
 
+def _run_xspf_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.xspf_job import export_xspf_csv
+
+    return export_xspf_csv(src, out)
+
+
+def _run_xmp_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.xmp_job import export_xmp_csv
+
+    return export_xmp_csv(src, out)
+
+
+def _run_fb2_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.fb2_job import export_fb2_csv
+
+    return export_fb2_csv(src, out)
+
+
+def _run_osm_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.osm_job import export_osm_csv
+
+    return export_osm_csv(src, out)
+
+
+def _run_tmx_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.tmx_job import export_tmx_csv
+
+    return export_tmx_csv(src, out)
+
+
+def _run_dae_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.dae_job import export_dae_csv
+
+    return export_dae_csv(src, out)
+
+
+def _run_gltf_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.gltf_job import export_gltf_csv
+
+    return export_gltf_csv(src, out)
+
+
+def _run_obj_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.obj_job import export_obj_csv
+
+    return export_obj_csv(src, out)
+
+
+def _run_stl_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.stl_job import export_stl_csv
+
+    return export_stl_csv(src, out)
+
+
+def _run_ply_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.ply_job import export_ply_csv
+
+    return export_ply_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -517,6 +577,16 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "svg-to-csv": _run_svg_to_csv,
     "tcx-to-csv": _run_tcx_to_csv,
     "musicxml-to-csv": _run_musicxml_to_csv,
+    "xspf-to-csv": _run_xspf_to_csv,
+    "xmp-to-csv": _run_xmp_to_csv,
+    "fb2-to-csv": _run_fb2_to_csv,
+    "osm-to-csv": _run_osm_to_csv,
+    "tmx-to-csv": _run_tmx_to_csv,
+    "dae-to-csv": _run_dae_to_csv,
+    "gltf-to-csv": _run_gltf_to_csv,
+    "obj-to-csv": _run_obj_to_csv,
+    "stl-to-csv": _run_stl_to_csv,
+    "ply-to-csv": _run_ply_to_csv,
 }
 
 
