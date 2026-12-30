@@ -150,6 +150,18 @@ _SUBPROCESS_ARGV0_RE = re.compile(
     r"""\s*\(\s*[\[(]\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
+#: ``subprocess.run("ffmpeg -version", shell=True)`` 字符串命令同样
+#: 是真引用：命令首词就是可执行名，不写 import 行也不写 argv 列表；
+#: 扫描器只认列表/元组 argv[0] 时，non_python 的 used: no 若只被
+#: 这样直跑会假绿。``getoutput`` / ``getstatusoutput`` 只收字符串
+#: 命令，同理。只认 subprocess/_subprocess 前缀字符串字面量的首词
+#: （取点前段、连字符归一、小写），变量命令与普通对象同名方法不认。
+_SUBPROCESS_STR_RE = re.compile(
+    r"""(?:subprocess|_subprocess)\s*\.\s*"""
+    r"""(?:run|Popen|call|check_output|check_call|getoutput|getstatusoutput)"""
+    r"""\s*\(\s*["']\s*([A-Za-z_][\w.-]*)(?:\s|["'])"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -202,6 +214,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).replace("-", "_").lower())
     for m in _SUBPROCESS_ARGV0_RE.finditer(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
+    for m in _SUBPROCESS_STR_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     return roots
 
 
@@ -226,7 +240,7 @@ def _components():
 def _used_no_entries():
     """used=no 全集：components + non_python_components 两截都要算。
 
-    总数口径（209 + 13 = 222）含 non_python 那一截；零引用断言若只扫
+    总数口径（210 + 13 = 223）含 non_python 那一截；零引用断言若只扫
     components，pyobjc/qtpy/tomlkit 等 13 项被真引用也假绿。
     """
     data = _registry()
@@ -591,5 +605,23 @@ def test_scanner_detects_subprocess_argv0_literals():
         "c = subprocess.run(argv)\n"
         'd = subprocess.run([exe, "-x"])\n'
         'e = runner.run(["not_a_module", "-x"])\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool"}
+
+
+def test_scanner_detects_subprocess_string_commands():
+    """元护栏：``subprocess.run("tool -x", shell=True)`` 同样是真引用。
+
+    字符串命令首词就是可执行名，不写 import 行也不写 argv 列表；
+    扫描器只认列表/元组 argv[0] 时，non_python 的 used: no 若只被
+    这样直跑，零引用断言就会假绿。合成文本钉死扫描器必须认
+    subprocess 前缀字符串命令首词（.exe 取点前段、连字符归一），
+    且不误认变量命令与普通对象同名方法。
+    """
+    text = (
+        'a = subprocess.run("probepkg -x", shell=True)\n'
+        "b = subprocess.getoutput('bare-tool.exe /c dir')\n"
+        "c = subprocess.run(cmd, shell=True)\n"
+        'd = runner.run("not_a_module -x", shell=True)\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool"}
