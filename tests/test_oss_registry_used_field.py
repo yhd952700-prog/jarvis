@@ -182,9 +182,11 @@ _OS_SYSTEM_RE = re.compile(
 )
 _OS_EXEC_RE = re.compile(
     r"""(?<![\w.])(?:os|_os)\s*\.\s*exec[lvpe]*"""
-    r"""\s*\(\s*["']/?(?:[\w.-]+/)*([A-Za-z_][\w.-]*)["']"""
+    r"""\s*\(\s*[rR]?["'](?:[A-Za-z]:)?[\\/]?(?:[\w.-]+[\\/])*"""
+    r"""([A-Za-z_][\w.-]*)["']"""
     r"""|(?<![\w.])(?:os|_os)\s*\.\s*spawn[lvpe]*"""
-    r"""\s*\(\s*[^,]+,\s*["']/?(?:[\w.-]+/)*([A-Za-z_][\w.-]*)["']"""
+    r"""\s*\(\s*[^,]+,\s*[rR]?["'](?:[A-Za-z]:)?[\\/]?"""
+    r"""(?:[\w.-]+[\\/])*([A-Za-z_][\w.-]*)["']"""
 )
 
 #: ``asyncio.create_subprocess_exec("tool", ...)`` /
@@ -901,5 +903,26 @@ def test_scanner_detects_asyncio_subprocess_path_literals():
         "c = await _asyncio.create_subprocess_shell(r'C:\\Tools\\third-pkg.exe /c dir')\n"
         "d = await asyncio.create_subprocess_exec(cmd, '-x')\n"
         'e = await runner.create_subprocess_shell("/usr/bin/not_a_module -x")\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
+
+
+def test_scanner_detects_os_exec_spawn_path_literals():
+    """元护栏：os.exec*/spawn* 首参写成路径同样是真引用。
+
+    ``os.execv(r"C:\\Tools\\tool.exe", [...])`` 与
+    ``os.spawnl(os.P_WAIT, "/usr/bin/tool", ...)`` 可执行名在
+    路径末段里，不写 import 行；扫描器只认裸名/正斜杠形时，
+    non_python 的 used: no 若只被这样直跑，零引用断言就会假绿。
+    合成文本钉死扫描器必须认 os 前缀路径形两式（正反斜杠路径
+    取末段、.exe 取点前段、连字符归一），且不误认变量路径与
+    普通对象同名方法。
+    """
+    text = (
+        "a = os.execv(r'C:\\Tools\\probepkg.exe', ['probepkg'])\n"
+        "b = os.spawnl(os.P_WAIT, '/usr/bin/bare-tool', 'bare-tool')\n"
+        "c = _os.execve('./third-pkg', ['third-pkg'], env)\n"
+        "d = os.execv(cmd, [cmd])\n"
+        "e = runner.execv('/usr/bin/not_a_module', ['x'])\n"
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
