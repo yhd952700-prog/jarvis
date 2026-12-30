@@ -293,6 +293,10 @@ _CATALOG = [
     ("keyring-check", "系统钥匙串状态（填 status，查 OS 钥匙串后端"
      "能不能用，只查状态不读不回显任何密钥）",
      "keyring", "MIT"),
+    ("circuit-breaker-check", "熔断模拟自检（填一个名字如 supplier-api，"
+     "options 填 fail_max/failures，在独立熔断器上真模拟连续失败"
+     "看何时跳闸拒绝，不碰真实熔断）",
+     "pybreaker", "BSD-3-Clause"),
 ]
 
 
@@ -582,6 +586,9 @@ _EXAMPLES: Dict[str, Any] = {
                        '{"items": [{"price": 7.19, "qty": 500}]}',
                        {"path": "items.0.price"}),
     "keyring-check": ("填 status 查系统钥匙串状态", "status", {}),
+    "circuit-breaker-check": ("填熔断名字，如 supplier-api",
+                              "supplier-api",
+                              {"fail_max": 3, "failures": 5}),
 }
 
 
@@ -3091,6 +3098,47 @@ def _run_keyring_check(text: str,
     return os_keyring_status()
 
 
+def _run_circuit_breaker_check(text: str,
+                               options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.circuit_breaking import BreakerCore, BreakerUnavailable
+
+    if set(options) - {"fail_max", "failures"}:
+        raise _bad("circuit-breaker-check options only accept "
+                   "fail_max/failures")
+    name = text.strip()
+    fail_max = options.get("fail_max", 3)
+    failures = options.get("failures", 5)
+    if (isinstance(fail_max, bool) or not isinstance(fail_max, int)
+            or not 1 <= fail_max <= 1000):
+        raise _bad("fail_max must be an int between 1 and 1000")
+    if (isinstance(failures, bool) or not isinstance(failures, int)
+            or not 1 <= failures <= 10000):
+        raise _bad("failures must be an int between 1 and 10000")
+    import pybreaker  # noqa: F401  (absent -> honest 503 upstream)
+    try:
+        breaker = BreakerCore(fail_max=fail_max, reset_timeout=30.0,
+                              name=name)
+    except ValueError:
+        raise _bad("text must be a bounded single-line breaker name")
+    executed = rejected = 0
+
+    def _fail() -> None:
+        raise ValueError("simulated failure")
+
+    for _ in range(failures):
+        try:
+            breaker.call(_fail)
+        except BreakerUnavailable:
+            rejected += 1
+        except ValueError:
+            executed += 1
+    return {"name": name, "fail_max": fail_max, "failures": failures,
+            "executed": executed, "rejected": rejected,
+            "state": breaker.state,
+            "fail_counter": breaker.fail_counter,
+            "can_execute": breaker.can_execute()}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3207,6 +3255,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "rate-limit-check": _run_rate_limit_check,
     "dot-path-check": _run_dot_path_check,
     "keyring-check": _run_keyring_check,
+    "circuit-breaker-check": _run_circuit_breaker_check,
 }
 
 

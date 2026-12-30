@@ -12,6 +12,10 @@ ProviderHealthRegistry（指数冷却+全冷却仍全试）语义不同，未并
 
 fail-closed：参数非法抛 ValueError；pybreaker 缺失抛 RuntimeError，
 不回落手写状态机。
+
+Daily entry landed patrol-entry-wiring9: text-tools
+``circuit-breaker-check`` simulates consecutive failures on a fresh
+breaker via this exit (real-backend cutover still owed).
 """
 
 from __future__ import annotations

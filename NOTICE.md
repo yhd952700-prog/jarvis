@@ -1033,3 +1033,7 @@ declared in pyproject.toml.
 jsonpointer (BSD-3-Clause): RFC 6901 JSON Pointer traversal for
 `src/common/dot_path.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+pybreaker (BSD-3-Clause): circuit-breaker state machine for
+`src/common/circuit_breaking.py`, used unmodified as a library;
+declared in pyproject.toml.
