@@ -962,3 +962,11 @@ console_provenance退役删条目及锁定副本），只有锁副本10
 tests/observability/test_release_lock44_guard.py先红3后绿，
 proof8/9/10配套改批后断言不弱化。未验CI终态/全量
 conftest/Windows真机/Hughes目检/公开同步。
+
+## proof37 (2026-12-29): formal auth ops un-deprecated
+Router-level deprecated on auth/device_sessions falsely marked formal
+local-session/me/logout/device as deletion candidates. Removed;
+only retain refresh/lock/unlock/idle-lock stay deprecated.
+Deprecated ops 26 -> 22. openapi regen exactly -4 lines;
+client regen also picks up real-jobs catalog/run (1130 -> 1132).
+Half-finished: local merge only, not pushed, CI unverified.

@@ -18923,7 +18923,6 @@ paths:
       - audit
   /v1/auth/device:
     post:
-      deprecated: true
       description: '用设备身份换一张令牌：只接受局域网中继的回环请求。
 
 
@@ -19063,7 +19062,6 @@ paths:
       - auth
   /v1/auth/local-session:
     post:
-      deprecated: true
       description: '回环本机静默换主人令牌：打开直达控制台，无账号/注册/登录屏。
 
 
@@ -19152,7 +19150,6 @@ paths:
       - auth
   /v1/auth/logout:
     post:
-      deprecated: true
       description: 'Revoke the presented token. Idempotent: no token is still ``logged_out``.
 
 
@@ -19221,7 +19218,6 @@ paths:
       - auth
   /v1/auth/me:
     get:
-      deprecated: true
       description: Describe the identity a valid token belongs to.
       operationId: auth_me_v1_auth_me_get
       parameters:

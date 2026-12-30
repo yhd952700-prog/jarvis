@@ -787,6 +787,8 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   scanv1radarscanpost: { method: "POST", path: "/v1/radar/scan" },
   ingestv1radarsignalspost: { method: "POST", path: "/v1/radar/signals" },
   radarstatusv1radarstatusget: { method: "GET", path: "/v1/radar/status" },
+  getcatalogv1realjobscatalogget: { method: "GET", path: "/v1/real-jobs/catalog" },
+  runjobv1realjobsrunjobidpost: { method: "POST", path: "/v1/real-jobs/run/{job_id}" },
   listremindersv1remindersget: { method: "GET", path: "/v1/reminders" },
   createreminderv1reminderspost: { method: "POST", path: "/v1/reminders" },
   listdeliveriesv1remindersdeliveriesget: { method: "GET", path: "/v1/reminders/deliveries" },
@@ -1132,4 +1134,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1130;
+export const API_OPERATION_COUNT = 1132;

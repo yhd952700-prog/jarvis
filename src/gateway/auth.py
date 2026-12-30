@@ -82,7 +82,9 @@ from src.common.atomic_write import (
 from .account_context import AccountContext, require_account_principal
 from .policy import extract_bearer_token, require_bearer_payload
 
-router = APIRouter(prefix="/v1", tags=["auth"], deprecated=True)
+# proof37: formal auth ops (local-session/me/logout) not deprecated;
+# only retain refresh marked per-route below.
+router = APIRouter(prefix="/v1", tags=["auth"])
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -1884,7 +1886,7 @@ class RefreshRequest(BaseModel):
     refresh_token: str = Field(..., min_length=10, description="7 天有效的刷新令牌")
 
 
-@router.post("/auth/refresh", response_model=Dict[str, Any])
+@router.post("/auth/refresh", response_model=Dict[str, Any], deprecated=True)
 def auth_refresh(req: RefreshRequest) -> Dict[str, Any]:
     """用 refresh 令牌换一对新令牌（旧 refresh 轮换作废）。
 
