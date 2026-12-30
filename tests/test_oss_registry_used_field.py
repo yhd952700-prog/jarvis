@@ -284,6 +284,18 @@ _PKGUTIL_LOADER_RE = re.compile(
     r"""\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
 )
 
+#: ``pkg_resources.get_distribution("dist")`` / ``require("dist>=1")``
+#: 按发行名字面量查已装发行版同样是真引用：与
+#: importlib.metadata.version/distribution 同族，发行名只出现在
+#: 字面量里，不写 import 行；扫描器只认 metadata 前缀形时，
+#: used: no 若只被这样探活会假绿。只认 pkg_resources/_pkg_resources
+#: 前缀的字面量发行名（连字符归一、取点前段、小写），变量参数与
+#: 普通对象同名方法不认。
+_PKG_RESOURCES_DIST_RE = re.compile(
+    r"""(?<![\w.])(?:pkg_resources|_pkg_resources)\s*\.\s*"""
+    r"""(?:get_distribution|require)\s*\(\s*["']([A-Za-z_][\w.-]*)"""
+)
+
 
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
@@ -359,6 +371,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0])
     for m in _PKGUTIL_LOADER_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
+    for m in _PKG_RESOURCES_DIST_RE.finditer(text):
+        roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     return roots
 
 
@@ -1089,5 +1103,28 @@ def test_scanner_detects_pkgutil_loader_literals():
     assert _roots_from_text(text) == {
         "probepkg",
         "barepkg",
+        "thirdpkg",
+    }
+
+def test_scanner_detects_pkg_resources_distribution_literals():
+    """元护栏：pkg_resources 按发行名字面量探活同样是真引用。
+
+    ``pkg_resources.get_distribution("dist")`` / ``require("dist>=1")``
+    与 importlib.metadata.version 同族，发行名只出现在字面量里，
+    不写 import 行；扫描器只认 metadata 前缀形时，used: no 若只被
+    这样探活，零引用断言就会假绿。合成文本钉死扫描器必须认
+    pkg_resources/_pkg_resources 前缀字面量发行名（连字符归一、
+    取点前段、小写），且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = pkg_resources.get_distribution('probepkg')\n"
+        "b = pkg_resources.require('bare-pkg>=1')\n"
+        "c = _pkg_resources.get_distribution('thirdpkg')\n"
+        "d = pkg_resources.get_distribution(distname)\n"
+        "e = cache.get_distribution('not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "bare_pkg",
         "thirdpkg",
     }
