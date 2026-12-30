@@ -1332,6 +1332,27 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_audit_key_env} must not be set for "
                 "cutover (ambient audit-chain key "
                 "redirect outside the data dir)")
+    # Audit-chain key MODE probed green armed:
+    # JARVIS_AUDIT_CHAIN_KEY_MODE=off (reader
+    # src/kernels/audit/chain_key.py key_mode:
+    # 0/off/false/no/disabled strip-lower wins
+    # over the production default) silently
+    # disables the audit hash-chain HMAC key at
+    # cutover, so the whole chain can be
+    # recomputed and still verify -- exactly
+    # what the key exists to prevent. The key
+    # and key-file redirects above are refused
+    # but the mode switch was not. The launcher
+    # never pins it; production default is on.
+    # Any non-empty stripped value must refuse
+    # (ambient must not decide either way);
+    # empty/whitespace/unset pass. No echo.
+    if str(env.get("JARVIS_AUDIT_CHAIN_KEY_MODE")
+           or "").strip():
+        reasons.append(
+            "JARVIS_AUDIT_CHAIN_KEY_MODE must not "
+            "be set for cutover (ambient audit-chain "
+            "key mode can disable chain signing)")
     # Master/secret key file redirect probed green
     # armed: JARVIS_MASTER_KEY_FILE (reader
     # src/security/encryption.py resolve_master_key_file:

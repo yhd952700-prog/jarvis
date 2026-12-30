@@ -2991,3 +2991,42 @@ def test_preflight_refuses_licence_gate_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == [], (name, ok)
+
+
+def test_preflight_refuses_audit_chain_key_mode_env():
+    import socket
+    # Audit-chain key MODE probed green armed:
+    # JARVIS_AUDIT_CHAIN_KEY_MODE=off disables
+    # the audit hash-chain HMAC key (reader
+    # chain_key.key_mode), so a recomputed
+    # chain would still verify after cutover.
+    # Any non-empty stripped value must refuse;
+    # empty/whitespace/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for bad in ("off", "0", "disabled", "on", "auto",
+                "evil-mode-marker"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_AUDIT_CHAIN_KEY_MODE": bad})
+        assert any("JARVIS_AUDIT_CHAIN_KEY_MODE" in r
+                   for r in reasons), (bad, reasons)
+        assert "evil-" not in " ".join(reasons)
+    for ok in ("", " "):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_AUDIT_CHAIN_KEY_MODE": ok}) == [], ok
