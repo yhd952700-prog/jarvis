@@ -1449,6 +1449,27 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_API_KEY_STORE must not be set "
             "for cutover (ambient API-key registry "
             "store redirects key validation)")
+    # Account-settings file probed green armed:
+    # JARVIS_ACCOUNT_SETTINGS_FILE (+ LIUHAO_ legacy
+    # fallback via env_compat get_env; reader
+    # src/gateway/account_settings.py _settings_path
+    # via data_store_path, explicit env wins over the
+    # data root) lets the ambient environment point
+    # the account policy file outside the data dir --
+    # cutover would silently take allow_self_
+    # registration / idle-lock timeout from an
+    # ambient file instead of the data-dir policy
+    # (a planted file re-opens self-registration the
+    # owner closed). The launcher never pins it.
+    # Non-empty stripped value must refuse;
+    # empty/whitespace/unset pass. No echo.
+    for _acct_env in ("JARVIS_ACCOUNT_SETTINGS_FILE",
+                      "LIUHAO_ACCOUNT_SETTINGS_FILE"):
+        if str(env.get(_acct_env) or "").strip():
+            reasons.append(
+                f"{_acct_env} must not be set "
+                "for cutover (ambient account-settings "
+                "file redirects account policy)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
