@@ -387,6 +387,23 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
 # say what the unset branch does, not just "it is fine".
 # --------------------------------------------------------------------------- #
 ALLOWLIST: Dict[str, str] = {
+    "JARVIS_LAZY_ROUTES": (
+        "cold-start route-registration deferral opt-in "
+        "(src/gateway/main.py _lazy_routes_enabled). Unset/junk "
+        "reads False = synchronous registration before health "
+        "(the shipped default); only explicit 1/true/yes/on "
+        "defers, so absence selects no permissive branch "
+        "(ci54-misc Guardrails Extended)."
+    ),
+    "JARVIS_PORT_AUTO_SWITCH": (
+        "occupied-port auto-step switch "
+        "(src/gateway/__main__.py port_auto_switch_enabled). "
+        "Unset is the documented desktop default (step to the "
+        "next free port, final port written to gateway.port); "
+        "explicit 0/false/no/off/disabled pins the injected "
+        "port. Bind host is unchanged either way, so absence "
+        "widens no exposure (ci54-misc Guardrails Extended)."
+    ),
     "JARVIS_WORKFLOW_PARALLEL_TIMEOUT_SECONDS": (
         "optional parallel-branch timeout tuning "
         "(src/workflow/engine.py _parallel_timeout_seconds). "
