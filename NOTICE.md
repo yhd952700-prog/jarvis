@@ -667,3 +667,8 @@ networkx (BSD-3-Clause, Copyright (c) 2004-2026, NetworkX
 Developers): Graph shortest path / topological order /
 connected components for `src/common/graph_algo.py`, used
 unmodified as a library; declared in pyproject.toml.
+
+tinycss2 (BSD-3-Clause, Copyright (c) 2013-2020, Simon Sapin
+and contributors): CSS stylesheet / declaration parsing for
+`src/common/css_parse.py`, used unmodified as a library;
+declared in pyproject.toml.
