@@ -9,7 +9,7 @@ library is absent in this environment are skipped by name; in CI
 with full deps every job must run.
 
 Repayment honesty: endpoint-runnable != Hughes can click. Frontend
-panel + real backend cutover still owed, frontend_connected False.
+panel landed (b357); real backend cutover still owed.
 """
 import importlib.util
 import zipfile
@@ -41,7 +41,7 @@ def test_every_job_runs_via_entry_contract(tmp_path):
     body = _client().get("/v1/real-jobs/catalog").json()
     assert body["total"] == len(body["jobs"]) >= 98
     assert body["api_pending"] == 0
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]  # b357 panel landed
     ran, refused, skipped = [], [], []
     for job in body["jobs"]:
         entry = job["frontend_entry"]
