@@ -35,42 +35,42 @@
 | 5 | `src/identity/audit.py` | truly deleted (tombstone); live audit = src/kernels/audit | Audit Kernel | **REMOVE** | None | High | Audit tables | Event Kernel | Existing tests | N/A | Phase 2 | DELETED (tombstone) |
 | 6 | `src/identity/models.py` | truly deleted (tombstone); live identity = src/kernels/identity | Identity Kernel | **REMOVE** | 1,2 | Medium | Schema changes | None | Migration test | Schema rollback | Phase 3 | DELETED (tombstone) |
 | **AI AGENT / ORCHESTRATION** |
-| 7 | `src/ai/employee.py` (+ `src/ai/agent_factory.py`) | Agent registration, routing, basic lifecycle | Agent Runtime / Agent Factory | **EXTEND** | 6 | Medium | Agent tables | Runtime Kernel | Existing tests | N/A | Phase 3 | PLANNED |
-| 8 | `src/ai/orchestrator.py` | Sequential/parallel/hybrid orchestration | Execution Kernel | **EXTEND** | 7 | Medium | Execution tables | Runtime Kernel | Existing tests | N/A | Phase 8 | PLANNED |
+| 7 | `src/ai/employee.py` (+ `src/ai/agent_factory.py`) | Agent registration (src/ai/agent_factory.py truly deleted (tombstone); 仅活部 src/ai/employee.py 处置) | Agent Runtime / Agent Factory | **EXTEND** | 6 | Medium | Agent tables | Runtime Kernel | Existing tests | N/A | Phase 3 | PLANNED |
+| 8 | `src/ai/orchestrator.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Execution Kernel | **REMOVE** | 7 | Medium | Execution tables | Runtime Kernel | Existing tests | N/A | Phase 8 | DELETED (tombstone) |
 | 9 | `src/ai/providers.py` | Model gateway (Ollama/OpenAI/Mock, 4-level fallback) | Model Gateway | **EXTEND** | 7 | Medium | Provider config | Model Gateway | Existing tests | N/A | Phase 5 | PLANNED |
-| 10 | `src/ai/tools.py` | Tool registry, basic permissions | Tool Registry | **EXTEND** | 7 | Medium | Tool tables | Tool Registry | Existing tests | N/A | Phase 8 | PLANNED |
-| 11 | `src/ai/planner.py` | Goal→Task Graph (keyword matching) | Execution Kernel / Capability Kernel | **REFACTOR** | 7 | Medium | Task tables | Planner | Existing tests | N/A | Phase 8 | PLANNED |
-| 12 | `src/ai/workflow_bridge.py` | Plan→Workflow bridge | Execution Kernel | **EXTEND** | 8,11 | Medium | Bridge tables | Runtime | Existing tests | N/A | Phase 8 | PLANNED |
-| 13 | `src/ai/cost_tracker.py` | Token usage tracking, budget | Economy Kernel | **EXTEND** | 7,9 | Medium | Cost tables | Billing | Existing tests | N/A | Phase 18 | PLANNED |
-| 14 | `src/ai/command_processor.py` | Goal parsing (keyword matching) | L-Core / Context Engine | **REPLACE** | 7 | Low | None | L-Core | New tests | N/A | Phase 9 | PLANNED |
-| 15 | `src/ai/workforce/employee.py` | AI Employee model | Agent Factory / Organization | **EXTEND** | 7 | Medium | Employee tables | Agent Runtime | Existing tests | N/A | Phase 12 | PLANNED |
+| 10 | `src/ai/tools.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Tool Registry | **REMOVE** | 7 | Medium | Tool tables | Tool Registry | Existing tests | N/A | Phase 8 | DELETED (tombstone) |
+| 11 | `src/ai/planner.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Execution Kernel / Capability Kernel | **REMOVE** | 7 | Medium | Task tables | Planner | Existing tests | N/A | Phase 8 | DELETED (tombstone) |
+| 12 | `src/ai/workflow_bridge.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Execution Kernel | **REMOVE** | 8,11 | Medium | Bridge tables | Runtime | Existing tests | N/A | Phase 8 | DELETED (tombstone) |
+| 13 | `src/ai/cost_tracker.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Economy Kernel | **REMOVE** | 7,9 | Medium | Cost tables | Billing | Existing tests | N/A | Phase 18 | DELETED (tombstone) |
+| 14 | `src/ai/command_processor.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | L-Core / Context Engine | **REMOVE** | 7 | Low | None | L-Core | New tests | N/A | Phase 9 | DELETED (tombstone) |
+| 15 | `src/ai/workforce/employee.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Agent Factory / Organization | **REMOVE** | 7 | Medium | Employee tables | Agent Runtime | Existing tests | N/A | Phase 12 | DELETED (tombstone) |
 | **WORKFLOW / TASKS** |
-| 16 | `src/workflow/executor.py` | Workflow executor (state machine, events) | Execution Kernel | **EXTEND** | 8 | Medium | Workflow tables | Runtime Kernel | Existing tests | N/A | Phase 8 | PLANNED |
-| 17 | `src/workflow/trade_templates.py` | Trade workflow templates (3 templates, 12 actions) | Organization / Agent Factory | **KEEP** | 16 | Low | Template data | None | Existing tests | N/A | Phase 12 | PLANNED |
+| 16 | `src/workflow/executor.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Execution Kernel | **REMOVE** | 8 | Medium | Workflow tables | Runtime Kernel | Existing tests | N/A | Phase 8 | DELETED (tombstone) |
+| 17 | `src/workflow/trade_templates.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Organization / Agent Factory | **REMOVE** | 16 | Low | Template data | None | Existing tests | N/A | Phase 12 | DELETED (tombstone) |
 | 18 | `src/tasks/` | Task CRUD, lifecycle, executor | Execution Kernel | **EXTEND** | 7 | Medium | Task tables | Runtime Kernel | Existing tests | N/A | Phase 8 | PLANNED |
 | **KNOWLEDGE / MEMORY** |
 | 19 | `src/knowledge/memory.py` | 10-layer memory, 10 scopes, permissions | Memory Kernel | **EXTEND** | 6 | High | Memory tables | Memory Kernel | Existing tests | N/A | Phase 6 | PLANNED |
-| 20 | `src/knowledge/rag_pipeline.py` | RAG pipeline (ingest/chunk/embed/retrieve) | Memory Kernel / Perception | **EXTEND** | 19 | High | Vector data | Memory Kernel | Existing tests | N/A | Phase 6/11 | PLANNED |
-| 21 | `src/knowledge/company_brain.py` | Enterprise knowledge graph | Memory Kernel / World Model | **EXTEND** | 19,20 | High | Graph data | World Model | Existing tests | N/A | Phase 11 | PLANNED |
+| 20 | `src/knowledge/rag_pipeline.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Memory Kernel / Perception | **REMOVE** | 19 | High | Vector data | Memory Kernel | Existing tests | N/A | Phase 6/11 | DELETED (tombstone) |
+| 21 | `src/knowledge/company_brain.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Memory Kernel / World Model | **REMOVE** | 19,20 | High | Graph data | World Model | Existing tests | N/A | Phase 11 | DELETED (tombstone) |
 | 22 | `src/knowledge/` (full) | Document upload/parse/chunk/embed/retrieve | Memory Kernel / VISION | **EXTEND** | 19,20 | High | Doc + vector | Memory Kernel | Existing tests | N/A | Phase 6/11 | PLANNED |
 | **SECURITY / VAULT / SANDBOX** |
-| 23 | `src/security/secrets.py` | Vault (PBKDF2 + AES-256 + Merkle) | Security Kernel / Trust Kernel | **EXTEND** | 6 | Critical | Secret data | Vault | Existing tests | N/A | Phase 2 | PLANNED |
-| 24 | `src/security/policy.py` | Policy engine雏形 (allow/deny/approval) | Policy Kernel | **EXTEND** | 3 | Critical | Policy tables | Policy Engine | Existing tests | N/A | Phase 7 | PLANNED |
+| 23 | `src/security/secrets.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Security Kernel / Trust Kernel | **REMOVE** | 6 | Critical | Secret data | Vault | Existing tests | N/A | Phase 2 | DELETED (tombstone) |
+| 24 | `src/security/policy.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Policy Kernel | **REMOVE** | 3 | Critical | Policy tables | Policy Engine | Existing tests | N/A | Phase 7 | DELETED (tombstone) |
 | 25 | `src/security/audit_policy.py` | truly deleted (tombstone); no live equivalent, live audit = src/kernels/audit | Audit Kernel | **REMOVE** | 5 | Critical | Audit tables | Audit Kernel | Existing tests | N/A | Phase 2 | DELETED (tombstone) |
-| 26 | `src/security/sandbox/` | Sandbox execution (code/shell/browser) | Sandbox Kernel | **EXTEND** | 6 | Critical | Isolated FS | Sandbox Runtime | Existing tests | N/A | Phase 7/16 | PLANNED |
+| 26 | `src/security/sandbox/` | truly deleted (tombstone); does not exist, no live equivalent claimed | Sandbox Kernel | **REMOVE** | 6 | Critical | Isolated FS | Sandbox Runtime | Existing tests | N/A | Phase 7/16 | DELETED (tombstone) |
 | **INTEGRATIONS / WORLD INTERFACE** |
-| 27 | `src/integrations/providers.py` | WhatsApp/Facebook/LinkedIn/WeChat providers | World Interface (EDITH) | **EXTEND** | 6 | Medium | Credential tables | Network Kernel | Existing tests | N/A | Phase 16 | PLANNED |
-| 28 | `src/integrations/translation.py` | Multi-language translation | World Interface | **KEEP** | 27 | Low | None | Network | Existing tests | N/A | Phase 16 | PLANNED |
+| 27 | `src/integrations/providers.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | World Interface (EDITH) | **REMOVE** | 6 | Medium | Credential tables | Network Kernel | Existing tests | N/A | Phase 16 | DELETED (tombstone) |
+| 28 | `src/integrations/translation.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | World Interface | **REMOVE** | 27 | Low | None | Network | Existing tests | N/A | Phase 16 | DELETED (tombstone) |
 | 29 | `src/integrations/orm_models.py` | 31 ORM models (old location) | Data Architecture | **DEPRECATE** | 6 | Medium | Schema migration | N/A | Migration test | Schema rollback | Phase 2 | PLANNED |
-| 30 | `src/integrations/vault.py` | Vault client (HVAC) | Security Kernel | **KEEP** | 23 | Critical | Secret data | Vault | Existing tests | N/A | Phase 2 | PLANNED |
+| 30 | `src/integrations/vault.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Security Kernel | **REMOVE** | 23 | Critical | Secret data | Vault | Existing tests | N/A | Phase 2 | DELETED (tombstone) |
 | **OBSERVABILITY / EVENTS** |
-| 31 | `src/adapters/observability/` | OpenTelemetry adapter (traces/metrics/logs) | Event Kernel / Observability | **EXTEND** | 6 | Medium | Trace data | Event Kernel | Existing tests | N/A | Phase 2/14 | PLANNED |
+| 31 | `src/adapters/observability/` | truly deleted (tombstone); does not exist, no live equivalent claimed | Event Kernel / Observability | **REMOVE** | 6 | Medium | Trace data | Event Kernel | Existing tests | N/A | Phase 2/14 | DELETED (tombstone) |
 | 32 | `src/audit/` | truly deleted (tombstone); sole live audit = src/kernels/audit | Audit Kernel | **REMOVE** | 5 | High | Audit tables | Event Kernel | Existing tests | N/A | Phase 2 | DELETED (tombstone) |
 | **MLOps / ANALYSIS** |
 | 33 | `src/mlops/` | truly deleted (tombstone); no live equivalent | ADA Kernel / Evaluation Kernel | **REMOVE** | 6 | Medium | MLOps tables | ADA Runtime | Existing tests | N/A | Phase 11/19 | DELETED (tombstone) |
 | **BUSINESS / CRM** |
-| 34 | `src/business/` | Lead, supplier, quote, import/export | Organization / ZOON | **KEEP** | 6 | Low | Business tables | None | Existing tests | N/A | Phase 12 | PLANNED |
-| 35 | `src/crm/` | CRM engines (auto-prospecting) | Organization / ZOON | **KEEP** | 34 | Low | CRM tables | None | Existing tests | N/A | Phase 12 | PLANNED |
+| 34 | `src/business/` | truly deleted (tombstone); does not exist, no live equivalent claimed | Organization / ZOON | **REMOVE** | 6 | Low | Business tables | None | Existing tests | N/A | Phase 12 | DELETED (tombstone) |
+| 35 | `src/crm/` | truly deleted (tombstone); does not exist, no live equivalent claimed | Organization / ZOON | **REMOVE** | 34 | Low | CRM tables | None | Existing tests | N/A | Phase 12 | DELETED (tombstone) |
 | **FRONTEND / API / GATEWAY** |
 | 36 | `src/api/app.py` | FastAPI factory | API Gateway / L-Core | **REFACTOR** | 7 | Medium | None | API Gateway | Existing tests | N/A | Phase 2 | PLANNED |
 | 37 | `src/api/routes/` | Scattered routes (dashboard, quotes, etc.) | API Gateway | **REFACTOR** | 36 | Medium | None | API Gateway | Existing tests | N/A | Phase 2 | PLANNED |
@@ -84,10 +84,10 @@
 | 44 | `infra/` | Per-service infra configs | Infrastructure | **KEEP** | 43 | Medium | Config data | All runtimes | N/A | N/A | Phase 0 | PLANNED |
 | 45 | `configs/` | Grafana, AlertManager, observability configs | Observability | **KEEP** | 31 | Low | Config data | Observability | N/A | N/A | Phase 14 | PLANNED |
 | **EVOLUTION / EXPERIENCE** |
-| 46 | `src/evolve/growth.py` | Meta-learning | Evolution Kernel | **EXTEND** | 6 | Low | Evolution data | Evolution Runtime | Existing tests | N/A | Phase 20 | PLANNED |
+| 46 | `src/evolve/growth.py` | truly deleted (tombstone); does not exist, no live equivalent claimed | Evolution Kernel | **REMOVE** | 6 | Low | Evolution data | Evolution Runtime | Existing tests | N/A | Phase 20 | DELETED (tombstone) |
 | 47 | `src/feedback/` | truly deleted (tombstone); no live equivalent | Experience Kernel | **REMOVE** | 46 | Low | Feedback data | Experience | Existing tests | N/A | Phase 19 | DELETED (tombstone) |
 | 48 | `src/datasets/` | truly deleted (tombstone); no live equivalent | ADA / Memory | **REMOVE** | 19 | Low | Dataset tables | None | Existing tests | N/A | Phase 11 | DELETED (tombstone) |
-| 49 | `src/deployment/` | Deployment configs | Infrastructure | **KEEP** | 43 | Low | Config data | N/A | N/A | N/A | Phase 0 | PLANNED |
+| 49 | `src/deployment/` | truly deleted (tombstone); does not exist, no live equivalent claimed | Infrastructure | **REMOVE** | 43 | Low | Config data | N/A | N/A | N/A | Phase 0 | DELETED (tombstone) |
 | 50 | `src/distribution/` | Distribution configs | Network Kernel | **KEEP** | 43 | Low | Config data | Network | N/A | N/A | Phase 15 | PLANNED |
 | **CORE / KERNEL PRIMITIVES (NEW - ADD)** |
 | 51 | — | Context Engine (12 inputs → compression) | Context Kernel | **ADD** | 6,19,31 | Medium | Context data | Context Engine | New tests | N/A | Phase 1 | PLANNED |
