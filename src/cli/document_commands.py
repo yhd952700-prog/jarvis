@@ -489,6 +489,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of lrc files to CSV + manifest")
     p_lrctocsv.add_argument("--src", required=True, help="source folder")
     p_lrctocsv.add_argument("--out", required=True, help="output csv file")
+    p_tex = sub.add_parser("tex", help="tex latex files (real export)")
+    p_tex_sub = p_tex.add_subparsers(dest="tex_command", required=True)
+    p_textocsv = p_tex_sub.add_parser(
+        "to-csv", help="export a folder of tex files to CSV + manifest")
+    p_textocsv.add_argument("--src", required=True, help="source folder")
+    p_textocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1404,6 +1410,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.lrc_job import export_lrc_csv
         try:
             manifest = export_lrc_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "tex" and getattr(args, "tex_command", None) == "to-csv":
+        from src.documents.tex_job import export_tex_csv
+        try:
+            manifest = export_tex_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
