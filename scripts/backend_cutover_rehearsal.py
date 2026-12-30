@@ -2520,6 +2520,42 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient channel/"
                 "utf16 switch disarmed rides "
                 "the cutover unpinned)")
+    # Email/domain shadow env probed armed []
+    # (next122): JARVIS_RAKAZO_EMAIL_TYPO_ENABLED=0
+    # (integrations/rakazo/email_typo.py, default
+    # on via env_flag) kills the member-email typo
+    # suggestion so a mistyped domain passes
+    # unchecked, and
+    # JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED=0
+    # (integrations/rakazo/organization_domains.py,
+    # default on) kills allowed-domain validation
+    # so a wrong-domain member email passes;
+    # ambient off rides the cutover unpinned.
+    # Launcher/installer pin neither at runtime.
+    # Garbage neighbours read the reader defaults
+    # (both on), never false-refuse. No echo.
+    for email_name in (
+            "JARVIS_RAKAZO_EMAIL_TYPO_ENABLED",
+            "JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED"):
+        email_raw = str(env.get(
+            email_name) or "").strip().lower()
+        email_off = email_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not email_off and email_raw:
+            try:
+                email_off = float(
+                    email_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in email_raw)
+            except ValueError:
+                email_off = False
+        if email_off:
+            reasons.append(
+                email_name + " must not be off "
+                "for cutover (ambient email/"
+                "domain switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
