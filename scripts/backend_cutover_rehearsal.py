@@ -2064,6 +2064,29 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient email auto-rules "
                 "switch/store redirect rides the "
                 "cutover unpinned)")
+    # TLS proxy identity/exposure probed green armed
+    # (next100): JARVIS_TLS_CERT / JARVIS_TLS_KEY /
+    # JARVIS_TLS_CERT_DIR pick the certificate pair the
+    # HTTPS proxy serves (scripts/start_jarvis.py,
+    # scripts/ops/https_proxy.py) and JARVIS_TLS_HOST /
+    # JARVIS_TLS_PORT pick its listen socket (gateway
+    # main also reads JARVIS_TLS_PORT); ambient values
+    # ride the cutover and can serve an attacker-known
+    # key pair on 0.0.0.0, a LAN entry Hughes never
+    # chose. Installer never pins these. Empty/
+    # whitespace/unset pass. No echo.
+    for tls_name in (
+            "JARVIS_TLS_CERT",
+            "JARVIS_TLS_KEY",
+            "JARVIS_TLS_CERT_DIR",
+            "JARVIS_TLS_HOST",
+            "JARVIS_TLS_PORT"):
+        if str(env.get(tls_name) or "").strip():
+            reasons.append(
+                tls_name + " must not be set "
+                "for cutover (ambient TLS proxy "
+                "identity/exposure rides the cutover "
+                "unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

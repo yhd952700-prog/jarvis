@@ -3736,3 +3736,41 @@ def test_preflight_refuses_email_auto_rules_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_tls_proxy_identity_env():
+    import socket
+    # TLS proxy identity/exposure probed green armed
+    # (next100): JARVIS_TLS_CERT/KEY/CERT_DIR pick the
+    # served certificate pair and JARVIS_TLS_HOST/PORT
+    # its listen socket (scripts/start_jarvis.py,
+    # scripts/ops/https_proxy.py); ambient values can
+    # serve an attacker-known key pair on 0.0.0.0.
+    # Installer never pins these. Empty/whitespace
+    # pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_TLS_CERT", "JARVIS_TLS_KEY",
+                 "JARVIS_TLS_CERT_DIR", "JARVIS_TLS_HOST",
+                 "JARVIS_TLS_PORT"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " /tmp/attacker.pem "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert all("attacker" not in r for r in reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []
