@@ -17,19 +17,21 @@ FORMAL6 = ["/v1/owner/backup/export", "/v1/owner/backup/import",
            "/v1/owner/export/all", "/v1/knowledge/search"]
 
 
-def test_old6_still_present_not_deleted_pre_approval():
+def test_old6_deleted_after_hughes_approval():  # 2026-12-29批真删配套
     spec = (ROOT / "openapi.yaml").read_text()
     assert len(spec) > 1000
-    for path in OLD6 + FORMAL6:
-        assert f"{path}:" in spec, path
+    for path in OLD6:
+        assert f"  {path}:" not in spec, path
+    for path in FORMAL6:
+        assert f"  {path}:" in spec, path
 
 
-def test_generated_client_still_carries_old6_pre_approval():
+def test_generated_client_old6_removed_after_approval():
     client = (ROOT / "frontend/src/generated/api-client.ts").read_text(
         encoding="utf-8", errors="ignore")
     assert "API_OPERATION_COUNT" in client
     for path in OLD6:
-        assert path in client, path
+        assert path not in client, path
 
 
 def test_delete_list_registers_r26_rehearsal_act3():

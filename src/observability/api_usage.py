@@ -88,11 +88,7 @@ from ..common.dual_engine_registry import (  # noqa: E402
 CANDIDATE_PREFIXES: Tuple[str, ...] = (
     "/v1/a2a", "/v1/a3m", "/v1/accounts",
     "/v1/auth",
-    # 非 196 deprecated 单列面（2026-12-29 线5删旧）：精确路由，
-    # _under 只命中 query 本身，正式面 /v1/knowledge/search 不计数。
-    # 调用方已全迁 search（界面 R17/测试 R20），本面与旧 5 面
-    # 同批走加速门报 Hughes 一次批删除，批删后观察行同步撤。
-    "/v1/knowledge/query",
+    # /v1/knowledge/query 已于 2026-12-29 Hughes 批真删，观察行同步撤。
 )
 
 #: legacy 面登记：前缀 -> (治理 ID, 唯一权威, 清除条件)。
@@ -136,14 +132,7 @@ SURFACE_EPOCHS: Dict[str, float] = {}
 #: legacy SURFACE_EPOCHS 同口径：zero_call 只计 epoch 后调用
 #: （last_seen >= epoch），epoch 前调用单列 pre_epoch 不隐藏；
 #: epoch 后仍有调用照常使零调用不成立。retain 面不登记 epoch。
-CANDIDATE_OP_EPOCHS: Dict[Tuple[str, str], float] = {
-    ("POST", "/v1/accounts/backup/export"): 1798578660.0,
-    ("POST", "/v1/accounts/backup/import"): 1798578660.0,
-    ("POST", "/v1/accounts/delete-my-data"): 1798578660.0,
-    ("POST", "/v1/accounts/export/all"): 1798578660.0,
-    ("POST", "/v1/accounts/recovery/local"): 1798578660.0,
-    ("POST", "/v1/knowledge/query"): 1798578660.0,
-}
+CANDIDATE_OP_EPOCHS: Dict[Tuple[str, str], float] = {}  # 旧6面2026-12-29真删，epoch登记同步撤
 
 #: legacy 协作空间读面观察种类（任务统一第五期删面前证据）：
 #: HTTP 计数（/v1/spaces）分不清权威视图与 legacy 视图，故在

@@ -95,11 +95,6 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   httpmyexportv1a3mmeexportget: { method: "GET", path: "/v1/a3m/me/export" },
   httpmyusagepolicyv1a3mmeusagepolicyget: { method: "GET", path: "/v1/a3m/me/usage-policy" },
   aboutv1aboutget: { method: "GET", path: "/v1/about" },
-  backupexportv1accountsbackupexportpost: { method: "POST", path: "/v1/accounts/backup/export" },
-  backupimportv1accountsbackupimportpost: { method: "POST", path: "/v1/accounts/backup/import" },
-  deletemydatav1accountsdeletemydatapost: { method: "POST", path: "/v1/accounts/delete-my-data" },
-  exportallv1accountsexportallpost: { method: "POST", path: "/v1/accounts/export/all" },
-  recoverylocalhandoffv1accountsrecoverylocalpost: { method: "POST", path: "/v1/accounts/recovery/local" },
   getaccountv1accountsprincipalget: { method: "GET", path: "/v1/accounts/{principal}" },
   accountusagev1accountsprincipalusageget: { method: "GET", path: "/v1/accounts/{principal}/usage" },
   listalertsv1alertsget: { method: "GET", path: "/v1/alerts" },
@@ -537,7 +532,6 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   knowledgemigratedocumentidsv1knowledgemaintenancemigratedocumentidspost: { method: "POST", path: "/v1/knowledge/maintenance/migrate-document-ids" },
   knowledgereindexv1knowledgemaintenancereindexpost: { method: "POST", path: "/v1/knowledge/maintenance/reindex" },
   knowledgeunassigneddocumentsv1knowledgemaintenanceunassignedget: { method: "GET", path: "/v1/knowledge/maintenance/unassigned" },
-  knowledgequeryv1knowledgequerypost: { method: "POST", path: "/v1/knowledge/query" },
   knowledgesearchv1knowledgesearchpost: { method: "POST", path: "/v1/knowledge/search" },
   knowledgestatusv1knowledgestatusget: { method: "GET", path: "/v1/knowledge/status" },
   lanaccessdevicesv1lanaccessdevicesget: { method: "GET", path: "/v1/lan-access/devices" },
@@ -1138,4 +1132,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1136;
+export const API_OPERATION_COUNT = 1130;

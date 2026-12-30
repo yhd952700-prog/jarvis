@@ -341,7 +341,6 @@ class DeleteMyDataRequest(BaseModel):
 
 
 @owner_router.post("/delete-my-data")
-@router.post("/delete-my-data")
 def delete_my_data(
     payload: DeleteMyDataRequest,
     context: AccountContext = Depends(require_write_account_principal),

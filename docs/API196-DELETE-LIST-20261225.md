@@ -935,3 +935,17 @@ tests/observability/test_oldapi_delete_proof34.py 先红 3
 运行时计数未积累（常驻旧树）如实标注；重启首连 WAL 迁移
 checkpoint 与 -journal 崩溃恢复面不在本批，commit 与捕获
 之间外部并发改写仍可能被捕获，如实标注。
+
+### 批 R38 旧6面真删（2026-12-29 线5第三十六批，Hughes批）
+
+认账：真删层，半成品标欠账——未推公开、CI终态未验，
+不算还账。Hughes 2026-12-29 批「1删了」：backup/export、
+backup/import、delete-my-data、recovery/local、export/all
+旧 accounts 装饰器真删（owner 正式面保留），knowledge/query
+handler 真删（knowledge/search 保留），load_shed 旧前缀与
+api_usage 观察行/epoch 登记同步撤。openapi.yaml 再生恰删
+6 路径（965 paths），api-client 再生 COUNT 1136->1130 恰减6。
+守卫 tests/observability/test_oldapi_delete_proof36.py 先红3。
+发布锁44项 Hughes 批2处理法（改名/退役3更新清单、锁副本
+10归档留底不删、26按现行代码重盖章清旧品牌，Boss批准已给）
+下一批做，未做前 export/recovery 锁副本旧调用仍在，如实标注。

@@ -39,11 +39,11 @@ def test_ui_migrated5_zero_callsites():
             assert _grep(re.escape(path) + r"(?![-\w])", d) == [], (path, d)
 
 
-def test_old6_still_present_not_deleted_pre_approval():
+def test_old6_deleted_after_hughes_approval():  # 2026-12-29批真删配套
     spec = (ROOT / "openapi.yaml").read_text()
     assert len(spec) > 1000
     for path in MIGRATED5 + ["/v1/accounts/backup/import"]:
-        assert f"{path}:" in spec, path
+        assert f"  {path}:" not in spec, path
     for path in ("/v1/owner/backup/export", "/v1/owner/backup/import",
                  "/v1/owner/delete-my-data", "/v1/owner/export/all",
                  "/v1/owner/recovery/local", "/v1/knowledge/search"):

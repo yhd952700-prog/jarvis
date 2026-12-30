@@ -15,9 +15,20 @@ FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
 import sqlite3
 import time
 
-from src.observability.api_usage import CANDIDATE_OP_EPOCHS, ApiUsageStore
+import pytest
 
-EPOCH6 = sorted(CANDIDATE_OP_EPOCHS)
+import src.observability.api_usage as _api_usage
+from src.observability.api_usage import ApiUsageStore
+
+# 旧6面2026-12-29 Hughes批真删、epoch登记已撤；本守卫以历史6面
+# 合成epoch登记续验删除门机制，monkeypatch还原不污染他测。
+EPOCH6 = [("POST", "/v1/accounts/synthetic-epoch-%d" % i) for i in range(6)]
+
+
+@pytest.fixture(autouse=True)
+def _epoch6_registry(monkeypatch):
+    monkeypatch.setattr(_api_usage, "CANDIDATE_OP_EPOCHS",
+                        {op: 1798578660.0 for op in EPOCH6})
 LEGACY = [("GET", "/v1/spaces")]
 
 
@@ -42,7 +53,7 @@ def _started_store(db):
 
 
 class _Route:
-    path = "/v1/knowledge/query"
+    path = "/v1/accounts/synthetic-epoch-0"
 
 
 def test_external_row_delete_same_inode_gate_invalid(tmp_path):

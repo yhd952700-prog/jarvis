@@ -413,7 +413,6 @@ def _unlink_response_file(path: str) -> None:
 
 
 @owner_router.post("/backup/export")
-@router.post("/backup/export")
 async def backup_export(
     request: Request,
     payload: BackupExportRequest,
@@ -500,7 +499,6 @@ async def backup_export(
 
 
 @owner_router.post("/backup/import")
-@router.post("/backup/import")
 def backup_import(payload: BackupImportRequest, request: Request) -> Dict[str, Any]:
     """在本机没有账号树时认领凭据包（口令校验 + 防重放 + 限次 + 审计）。
 
@@ -607,7 +605,6 @@ def _recovery_local_handoff_impl(request: Request) -> Dict[str, Any]:
 
 
 @owner_router.post("/recovery/local")
-@router.post("/recovery/local")
 def recovery_local_handoff(request: Request) -> Dict[str, Any]:
     """本机自助取码的 HTTP 外壳：来源/证明/限流在 impl 内，审计在此覆盖成败。"""
     actor = "anonymous"

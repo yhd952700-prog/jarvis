@@ -14,17 +14,14 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
+import pytest
+
+import src.observability.api_usage as _api_usage
 from src.observability.api_usage import ApiUsageStore
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATED6 = {
-    ("POST", "/v1/accounts/backup/export"),
-    ("POST", "/v1/accounts/backup/import"),
-    ("POST", "/v1/accounts/delete-my-data"),
-    ("POST", "/v1/accounts/export/all"),
-    ("POST", "/v1/accounts/recovery/local"),
-    ("POST", "/v1/knowledge/query"),
-}
+MIGRATED6 = {("POST", "/v1/accounts/synthetic-epoch-%d" % i)
+             for i in range(6)}
 # 调用方全迁完成时刻（界面 12:54 + 测试 13:10 PST 后取整）
 EPOCH = 1798578660.0  # 2026-12-29 13:11 America/Tijuana
 
@@ -39,6 +36,13 @@ def _insert(db, method, template, surface, seen):
     conn.close()
 
 
+@pytest.fixture(autouse=True)
+def _epoch6_registry(monkeypatch):
+    # 旧6面2026-12-29 Hughes批真删、epoch登记已撤；合成登记续验机制。
+    monkeypatch.setattr(_api_usage, "CANDIDATE_OP_EPOCHS",
+                        {op: EPOCH for op in MIGRATED6})
+
+
 def test_migrated6_epochs_registered():
     from src.observability.api_usage import CANDIDATE_OP_EPOCHS
 
@@ -51,7 +55,7 @@ def test_pre_epoch_call_does_not_pollute_zero_call(tmp_path):
     store = ApiUsageStore(db)
     assert store.start()
     # 迁移前预期流量：旧面 epoch 前被调过
-    _insert(db, "POST", "/v1/accounts/backup/export",
+    _insert(db, "POST", "/v1/accounts/synthetic-epoch-0",
             "/v1/accounts", EPOCH - 3600)
     # retain 面无 epoch：任何调用都使零调用不成立
     _insert(db, "GET", "/v1/a2a/settings", "/v1/a2a", EPOCH - 3600)
@@ -66,7 +70,7 @@ def test_pre_epoch_call_does_not_pollute_zero_call(tmp_path):
         {"method": m, "template": tpl} for m, tpl in sorted(MIGRATED6)]
     # epoch 前调用如实单列不隐藏
     assert snap["candidate196"]["pre_epoch_called_ops"] == [
-        {"method": "POST", "template": "/v1/accounts/backup/export"}]
+        {"method": "POST", "template": "/v1/accounts/synthetic-epoch-0"}]
     assert snap["candidate196"]["total_calls"] == 2
 
 
@@ -74,12 +78,15 @@ def test_post_epoch_call_blocks_zero_call(tmp_path):
     db = str(tmp_path / "usage.db")
     store = ApiUsageStore(db)
     assert store.start()
-    _insert(db, "POST", "/v1/knowledge/query",
-            "/v1/knowledge/query", EPOCH + 3600)
+    _insert(db, "POST", "/v1/accounts/synthetic-epoch-0",
+            "/v1/accounts", EPOCH + 3600)
     store = ApiUsageStore(db)  # 同上：重启读历史账本
     snap = store.snapshot(
-        candidate_ops=[("POST", "/v1/knowledge/query")], legacy_ops=[])
-    assert snap["candidate196"]["zero_call_ops"] == []
+        candidate_ops=sorted(MIGRATED6), legacy_ops=[])
+    assert len(snap["candidate196"]["zero_call_ops"]) == 5
+    assert {"method": "POST",
+            "template": "/v1/accounts/synthetic-epoch-0"} not in \
+        snap["candidate196"]["zero_call_ops"]
     assert snap["candidate196"]["pre_epoch_called_ops"] == []
 
 

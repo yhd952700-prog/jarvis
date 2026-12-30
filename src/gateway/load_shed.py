@@ -89,10 +89,8 @@ CRITICAL_WRITE_EXACT = frozenset(
 #: 任务台账运维面。审计"写"是内部 checkpointer 写库，不走 HTTP，
 #: 不在此表里，也不受 shedding 影响。
 SHEDDABLE_PREFIXES = (
-    "/v1/accounts/backup/export",
-    "/v1/accounts/backup/import",
-    # owner 新面与旧 accounts 面同一 handler 双挂（api196 B片复核
-    # 2026-12-25）：降载分类须等价，迁新面的调用方不丢 shedding。
+    # owner 正式面（旧 accounts 面 2026-12-29 Hughes 批真删）：
+    # 降载分类保留，迁新面的调用方不丢 shedding。
     "/v1/owner/backup/export",
     "/v1/owner/backup/import",
     "/v1/audit/",

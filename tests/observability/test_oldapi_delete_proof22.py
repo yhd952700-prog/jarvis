@@ -50,11 +50,11 @@ def test_secret_shaped_operation_ids_still_refused():
         assert _paths(operation_id) is None, operation_id
 
 
-def test_old6_still_present_not_deleted_pre_approval():
+def test_old6_deleted_after_hughes_approval():  # 2026-12-29批真删配套
     spec = (ROOT / "openapi.yaml").read_text()
     assert len(spec) > 1000
     for path in OLD6:
-        assert f"{path}:" in spec, path
+        assert f"  {path}:" not in spec, path
 
 
 def test_delete_list_registers_r25_gen_client_fix():

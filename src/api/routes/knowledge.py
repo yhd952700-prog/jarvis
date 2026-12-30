@@ -340,56 +340,6 @@ def knowledge_search(
         raise HTTPException(status_code=503, detail=f"向量库不可用：{exc}")
 
 
-@core.post("/query", deprecated=True)
-def knowledge_query(
-    payload: SearchRequest,
-    scope: KnowledgeScope = Depends(_knowledge_scope),
-) -> Dict[str, Any]:
-    """Retrieval-only RAG contract. Generation stays on ``/v1/chat``.
-
-    The old handler answered with a mock-written ``answer``; returning that from
-    a production endpoint is exactly the "pretend it works" failure this pass
-    removes. ``answer`` is therefore empty and the hits are real.
-    """
-    try:
-        result = get_knowledge_service().search(
-            payload.query,
-            top_k=payload.top_k,
-            threshold=payload.threshold,
-            scope=scope,
-        )
-    except EmbeddingUnavailableError as exc:
-        raise _unavailable(exc)
-    except (OSError, sqlite3.Error) as exc:
-        raise HTTPException(status_code=503, detail=f"向量库不可用：{exc}")
-
-    hits = result["hits"]
-    return {
-        "query": payload.query,
-        "enabled": result.get("enabled", True),
-        "reason": result.get("reason"),
-        "message": result.get("message"),
-        "retrieval": result.get("retrieval"),
-        "sources": [
-            {
-                "doc_id": hit["doc_id"],
-                "score": hit["score"],
-                "content": hit["text"],
-                "metadata": hit["metadata"],
-            }
-            for hit in hits
-        ],
-        "context": "\n\n".join(hit["text"] for hit in hits if hit["text"]),
-        "answer": "",
-        "metadata": {
-            "provider": None,
-            "retrieval": "vector_similarity",
-            "hits": len(hits),
-            "note": "仅检索；生成回答请调用 /v1/chat",
-        },
-    }
-
-
 router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
 router.include_router(core)
 

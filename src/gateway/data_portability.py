@@ -1449,7 +1449,6 @@ def _filename(principal: str) -> str:
 # --------------------------------------------------------------------------- #
 
 @owner_router.post("/export/all")
-@accounts_router.post("/export/all")
 def export_all(
     payload: Optional[ExportAllRequest] = None,
     context: AccountContext = Depends(require_account_principal),
