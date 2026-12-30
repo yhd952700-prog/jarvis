@@ -24,7 +24,7 @@ def test_method_and_template_garbage_never_stored(tmp_path):
     assert store.record("GET", _scope("/v1/a2a/x\nSECRET"), 200) is False
     assert store.record("GET", ["not-a-scope"], 200) is False
     assert store._dropped == 0  # garbage is not a dropped write
-    assert store.record(" get ", _scope("/v1/a2a/{notice_id}"), 200) is True
+    assert store.record(" get ", _scope("/v1/spaces/{space_id}"), 200) is True
     snap = store.snapshot()
     assert snap["total_calls"] == 1
     assert snap["ops"][0]["method"] == "GET"
@@ -59,21 +59,29 @@ def test_snapshot_registered_ops_garbage_no_crash(tmp_path):
                     ("GET", "/v1/spaces"), "junk", None],
     )
     assert snap["candidate196"]["registered_ops"] == 0
-    assert snap["legacy_zero_call_ops"] == [
+    # 登记表混入垃圾条目 = 证据污染（第二十八批）：零调用清单
+    # fail-closed 清空，绝不把坏枚举读成零调用成立。
+    assert snap["legacy_zero_call_ops"] == []
+    clean = store.snapshot(legacy_ops=[("GET", "/v1/spaces")])
+    assert clean["legacy_zero_call_ops"] == [
         {"method": "GET", "template": "/v1/spaces"}]
 
 
 def test_registered_ops_bare_methods_and_cycle():
+    # candidate196 前缀已全撤（proof43 deprecated 归零）：a2a
+    # 不再是观察面，登记枚举两组都不收。
     route = SimpleNamespace(path="/v1/a2a/x", methods="GET")
+    assert registered_ops([route]) == ([], [])
+    route = SimpleNamespace(path="/v1/spaces", methods="GET")
     candidate, legacy = registered_ops([route])
-    assert candidate == [("GET", "/v1/a2a/x")] and legacy == []
+    assert candidate == [] and legacy == [("GET", "/v1/spaces")]
     route2 = SimpleNamespace(path="/v1/spaces", methods=[123, "get", "HEAD", None])
     candidate, legacy = registered_ops([route2, route2])
     assert legacy == [("GET", "/v1/spaces")]
     wrapper = SimpleNamespace(path=None, methods=None)
     wrapper.original_router = SimpleNamespace(routes=[wrapper, route])
-    candidate, _ = registered_ops([wrapper])
-    assert candidate == [("GET", "/v1/a2a/x")]
+    candidate, legacy = registered_ops([wrapper])
+    assert candidate == [] and legacy == [("GET", "/v1/spaces")]
     assert registered_ops("junk") == ([], [])
     assert registered_ops(None) == ([], [])
 
@@ -81,7 +89,7 @@ def test_registered_ops_bare_methods_and_cycle():
 def test_stored_garbage_rows_fail_closed(tmp_path):
     db = str(tmp_path / "u.db")
     store = ApiUsageStore(db)
-    assert store.record("GET", _scope("/v1/a2a/x"), 200) is True
+    assert store.record("GET", _scope("/v1/spaces/x"), 200) is True
     conn = sqlite3.connect(db)
     conn.execute(
         "INSERT INTO api_usage_counts VALUES (?,?,?,?,?,?,?,?,?)",
@@ -101,7 +109,8 @@ def test_stored_garbage_rows_fail_closed(tmp_path):
 def test_classify_template_and_legacy_kind_shapes():
     assert classify_template("/v1/a2a/x?token=SECRET") is None
     assert classify_template("/v1/a2a/" + "A" * 5000) is None
-    assert classify_template("/v1/a2a/{id}")["group"] == "candidate196"
+    assert classify_template("/v1/a2a/{id}") is None  # 前缀已撤 proof43
+    assert classify_template("/v1/spaces/{id}")["group"] == "legacy"
 
 
 def test_legacy_kind_garbage_no_crash(tmp_path):
