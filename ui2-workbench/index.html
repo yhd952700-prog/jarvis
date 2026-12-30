@@ -19367,13 +19367,26 @@ body:not(.mobile) .side-head .space-sel{min-width:0;flex:1 1 0;width:0;padding-i
 <script>/*beauty6-b357 jc-realjobs entry: catalog-driven, honest offline state, no fake run*/
 (function(){
 "use strict";
-var state={jobs:null,err:"",busy:"",loading:false,msg:"",q:"",src:"",out:"",focusRun:"",focusReload:false};
+var state={jobs:null,err:"",busy:"",loading:false,msg:"",q:"",src:"",out:"",focusRun:"",focusReload:false,composing:false};
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function normPath(p){/*beauty6-b362 same-path spelling variants, search trim, IME composing guard*/
+  p=String(p||"").trim().replace(/\\/g,"/");
+  var drive=/^[a-zA-Z]:/.test(p)?p.slice(0,2).toLowerCase():"";
+  var unc=!drive&&p.indexOf("//")===0;
+  var abs=!!drive||p.charAt(0)==="/";
+  var body=drive?p.slice(2):p,parts=[];
+  body.split("/").forEach(function(s){
+    if(!s||s===".")return;
+    if(s===".."){if(parts.length&&parts[parts.length-1]!=="..")parts.pop();else if(!abs)parts.push(s);return}
+    parts.push(s)});
+  var r=(unc?"//":abs?"/":"")+parts.join("/");
+  if(drive)r=drive+(r==="/"?"":r);
+  return (drive||unc)?r.toLowerCase():r}
 function mounts(){return [document.getElementById("realJobsWrap"),document.getElementById("phRealJobsWrap")].filter(Boolean)}
 function syncMounts(key,val){mounts().forEach(function(host){var n=host.querySelector('[data-rj="'+key+'"]');if(n&&n.value!==val)n.value=val})}/*beauty6-b360 trim validation, options object, dual-mount sync, busy focus*/
 function render(){
   mounts().forEach(function(host){
-    var q=state.q.toLowerCase();
+    var q=state.q.trim().toLowerCase();
     var jobs=(state.jobs||[]).filter(function(j){return !q||(j.title+" "+j.id).toLowerCase().indexOf(q)>=0});
     var h='<section class="jc-realjobs" aria-label="真活工具"><h2 class="jc-sec-h">真活工具</h2>';
     h+='<p>日常文件活逐件点运行。后端未连接时如实显示，不假装完成。</p>';
@@ -19390,10 +19403,14 @@ function render(){
     h+='</section>';
     host.innerHTML=h;
     host.querySelectorAll("[data-rj]").forEach(function(el){
-      el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(){
+      if(el.dataset.rj==="q"){
+        el.addEventListener("compositionstart",function(){state.composing=true});
+        el.addEventListener("compositionend",function(){state.composing=false;state.q=el.value;syncMounts("q",el.value);var pos=el.selectionStart;render();var n=host.querySelector('[data-rj="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}});
+      }
+      el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(ev){
         if(el.dataset.rj==="reload"){if(state.busy||state.loading)return;state.focusReload=true;load();return}
         state[el.dataset.rj]=el.value;syncMounts(el.dataset.rj,el.value);
-        if(el.dataset.rj==="q"){var pos=el.selectionStart;render();var n=host.querySelector('[data-rj="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
+        if(el.dataset.rj==="q"){if(state.composing||(ev&&ev.isComposing))return;var pos=el.selectionStart;render();var n=host.querySelector('[data-rj="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
       });
     });
     host.querySelectorAll("[data-rj-run]").forEach(function(btn){
@@ -19420,7 +19437,7 @@ function load(){/*beauty6-b361 same-path block, reload guard, keep list on fail*
 function run(id){
   if(state.busy)return;
   if(!state.src.trim()||!state.out.trim()){state.msg="先填来源路径和输出路径，再点运行。";state.focusRun=id;render();return}
-  if(state.src.trim()===state.out.trim()){state.msg="来源和输出不能是同一个路径，换个输出路径再运行，免得覆盖源文件。";state.focusRun=id;render();return}
+  if(normPath(state.src)===normPath(state.out)){state.msg="来源和输出不能是同一个路径，换个输出路径再运行，免得覆盖源文件。";state.focusRun=id;render();return}
   state.busy=id;state.msg="";state.focusRun=id;render();
   JarvisAdapter.runRealJob(id,state.src.trim(),state.out.trim()).then(function(d){
     state.busy="";state.msg="已完成："+id+" "+JSON.stringify((d&&d.manifest)||{});state.focusRun=id;render();
@@ -19448,13 +19465,13 @@ else{render();load()}
 <script>/*beauty6-b358 jc-texttools entry: catalog-driven, honest offline state, no fake run*/
 (function(){
 "use strict";
-var state={tools:null,err:"",busy:"",loading:false,msg:"",q:"",text:"",options:"",focusRun:"",focusReload:false};
+var state={tools:null,err:"",busy:"",loading:false,msg:"",q:"",text:"",options:"",focusRun:"",focusReload:false,composing:false};
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function mounts(){return [document.getElementById("textToolsWrap"),document.getElementById("phTextToolsWrap")].filter(Boolean)}
 function syncMounts(key,val){mounts().forEach(function(host){var n=host.querySelector('[data-tt="'+key+'"]');if(n&&n.value!==val)n.value=val})}
 function render(){
   mounts().forEach(function(host){
-    var q=state.q.toLowerCase();
+    var q=state.q.trim().toLowerCase();
     var tools=(state.tools||[]).filter(function(t){return !q||(t.title+" "+t.id).toLowerCase().indexOf(q)>=0});
     var h='<section class="jc-texttools" aria-label="文字工具"><h2 class="jc-sec-h">文字工具</h2>';
     h+='<p>填一段文字，逐件点运行。后端未连接时如实显示，不假装完成。</p>';
@@ -19471,10 +19488,14 @@ function render(){
     h+='</section>';
     host.innerHTML=h;
     host.querySelectorAll("[data-tt]").forEach(function(el){
-      el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(){
+      if(el.dataset.tt==="q"){
+        el.addEventListener("compositionstart",function(){state.composing=true});
+        el.addEventListener("compositionend",function(){state.composing=false;state.q=el.value;syncMounts("q",el.value);var pos=el.selectionStart;render();var n=host.querySelector('[data-tt="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}});
+      }
+      el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(ev){
         if(el.dataset.tt==="reload"){if(state.busy||state.loading)return;state.focusReload=true;load();return}
         state[el.dataset.tt]=el.value;syncMounts(el.dataset.tt,el.value);
-        if(el.dataset.tt==="q"){var pos=el.selectionStart;render();var n=host.querySelector('[data-tt="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
+        if(el.dataset.tt==="q"){if(state.composing||(ev&&ev.isComposing))return;var pos=el.selectionStart;render();var n=host.querySelector('[data-tt="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
       });
     });
     host.querySelectorAll("[data-tt-run]").forEach(function(btn){
