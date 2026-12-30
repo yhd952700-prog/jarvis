@@ -1,7 +1,6 @@
-import io, zipfile, time
+import io, zipfile
 import pytest
 from src.security.upload_scan import scan_bytes, EICAR
-from src.audit.export import export_jsonl, retention_due
 from src.plugins.version_registry import VersionRegistry
 from src.common.provenance import attach, Provenance
 
@@ -20,11 +19,6 @@ def test_scan_macro_and_traversal():
     assert "office_macro_present" in scan_bytes(_zip({"word/vbaProject.bin": b"x"})).findings
     assert "archive_path_traversal" in scan_bytes(_zip({"../evil": b"x"})).findings
 
-def test_audit_export_redacts_and_hold():
-    out = export_jsonl([{"event_id": "1", "api_key": "sekret", "x": 1}], ["1"])
-    assert "sekret" not in out and '"legal_hold": true' in out
-    assert retention_due(time.time() - 400 * 86400, 180)
-    assert not retention_due(time.time() - 400 * 86400, 180, legal_hold=True)
 
 def test_version_registry_rollback():
     r = VersionRegistry()

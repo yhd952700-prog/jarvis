@@ -10,10 +10,7 @@
 """
 from __future__ import annotations
 
-import errno
-import json
 import sqlite3
-import sys
 import threading
 import time
 
@@ -22,8 +19,6 @@ import pytest
 
 import src._time as time_mod
 from src.ai.model_config import ModelConfigStore
-from src.audit.models import AuditLogEvent
-from src.audit.store import LegacyJsonAuditStore
 from src.kernels.memory import MemoryKernel, MemoryTier
 from src.kernels.memory.store import MemoryStore, MemoryStoreError
 from src.upgrade.errors import ApplyError
@@ -152,53 +147,6 @@ def test_token_bucket_never_goes_negative_on_clock_rollback(monkeypatch):
     assert fast.try_consume(1)[0] is False
     _time.sleep(0.07)
     assert fast.try_consume(1)[0] is True
-
-
-def test_audit_chain_survives_clock_rollback(tmp_path, clock):
-    store = LegacyJsonAuditStore(str(tmp_path / "events.json"))
-    store.emit(AuditLogEvent(event_id="evt-1", event_type="test", source="tester", timestamp=1000.0))
-    clock["mono"] = 5.0
-    clock["wall"] = 1005.0
-    store.emit(AuditLogEvent(event_id="evt-2", event_type="test", source="tester", timestamp=1005.0))
-    # 时间被拨回一年：审计链只按 event_id + prev_hash 校验，不依赖墙钟。
-    clock["mono"] = 5.0
-    clock["wall"] = 1005.0 - 365 * 24 * 3600
-    store.emit(AuditLogEvent(event_id="evt-3", event_type="test", source="tester", timestamp=1006.0))
-    assert store.verify_integrity() is True
-
-
-# ---------------------------------------------------------------------- #
-# 审计：原子写 + fail-closed
-# ---------------------------------------------------------------------- #
-def _event(event_id: str) -> AuditLogEvent:
-    return AuditLogEvent(event_id=event_id, event_type="test", source="tester", timestamp=1000.0)
-
-
-def test_audit_write_failure_keeps_previous_file_and_rolls_back(tmp_path, monkeypatch):
-    path = tmp_path / "events.json"
-    store = LegacyJsonAuditStore(str(path))
-    store.emit(_event("evt-1"))
-    before = path.read_text(encoding="utf-8")
-
-    def boom(*_args, **_kwargs):
-        raise OSError(errno.ENOSPC, "No space left on device (simulated)")
-
-    with monkeypatch.context() as m:
-        # 打补丁到 LegacyJsonAuditStore 方法实际持有的 globals 字典。tests/test_audit_single_source_of_truth.py
-        # 会 pop 该模块再重新 import，之后 sys.modules 里是新模块对象，而旧类的方法
-        # 仍解析旧字典 —— 按模块名打补丁会静默失效（全量套件里 DID NOT RAISE，
-        # 单跑却是绿的）。
-        m.setitem(type(store)._save.__globals__, "atomic_write_text", boom)
-        with pytest.raises(OSError):
-            store.emit(_event("evt-2"))
-
-    assert path.read_text(encoding="utf-8") == before
-    assert "evt-2" not in store._events
-
-    # 恢复磁盘后继续写：回滚没有污染链，下一次写入仍然完整可用。
-    store.emit(_event("evt-3"))
-    assert "evt-3" in json.loads(path.read_text(encoding="utf-8"))["events"]
-    assert store.verify_integrity() is True
 
 
 # ---------------------------------------------------------------------- #

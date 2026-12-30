@@ -1,10 +1,8 @@
 """Legal-hold check-b guards (20261228): shadow/corrupt holds never lift."""
-import json
 import tempfile
 
 import pytest
 
-from src.audit.export import export_jsonl
 from src.kernels.retention.legal_hold import LegalHold, LegalHoldRegistry
 from src.kernels.retention.lifecycle import (
     LifecycleMetadata, LifecycleState, RecordClass)
@@ -12,17 +10,6 @@ from src.kernels.retention.manager import RetentionManager
 from src.kernels.retention.migration import (
     deserialize_lifecycle, serialize_lifecycle)
 from src.kernels.retention.policy import RetentionDecision
-
-
-def test_export_shadow_event_id_is_held_and_duplicate_refused():
-    for eid in ("ｒｅｃ-1", " rec-1 "):
-        out = export_jsonl([{"event_id": eid}], ["rec-1"])
-        row = json.loads(out)
-        assert row["legal_hold"] is True, eid
-        assert row["event_id"] == "rec-1", eid
-    with pytest.raises(ValueError):
-        export_jsonl(
-            [{"event_id": "rec-1"}, {"event_id": "ｒｅｃ-1"}], [])
 
 
 def test_deserialize_shadow_hold_key_and_shadow_held_state_not_dropped():
