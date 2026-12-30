@@ -396,3 +396,25 @@ def process_memory_percent(pid: int | None = None) -> float:
             raise _unexpected("rss_total", verdict)
         return verdict["value"]
     raise _unexpected("rss_total", verdict)
+
+
+def system_metrics_status() -> dict[str, Any]:
+    """Sampler status only; never samples CPU/memory/processes.
+
+    Honest availability: library absent reads available=False with
+    version None, never a fabricated success (wiring77 entry).
+    find_spec/metadata only -- psutil itself is not imported, so no
+    host or process data is read.
+    """
+    import importlib.metadata
+    import importlib.util
+
+    if importlib.util.find_spec("psutil") is None:
+        return {"engine": "psutil", "available": False,
+                "version": None}
+    try:
+        version = importlib.metadata.version("psutil")
+    except importlib.metadata.PackageNotFoundError:
+        version = None
+    return {"engine": "psutil", "available": True,
+            "version": version}

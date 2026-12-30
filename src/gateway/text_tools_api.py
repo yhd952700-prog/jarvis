@@ -319,6 +319,10 @@ _CATALOG = [
      "locale，生成假姓名/公司/邮箱/电话测 Bot 与流程，"
      "不碰真客户数据，同种子结果可复现）",
      "Faker", "MIT"),
+    ("psutil-check", "主机指标采样状态（填 status，查 psutil "
+     "主机/进程指标采样器装没装、版本多少，只查状态不采样"
+     "CPU/内存、不读任何进程）",
+     "psutil", "BSD-3-Clause"),
 ]
 
 
@@ -626,6 +630,7 @@ _EXAMPLES: Dict[str, Any] = {
     "fake-data": ("填种子数字，如 42；options count 条数、"
                   "locale 地区，如 zh_CN",
                   "42", {"count": 3, "locale": "zh_CN"}),
+    "psutil-check": ("填 status 查主机指标采样状态", "status", {}),
 }
 
 
@@ -3274,6 +3279,18 @@ def _run_fulltext_check(text: str,
     return tantivy_status()
 
 
+def _run_psutil_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    """Host metrics sampler status only (wiring77, psutil)."""
+    from src.common.system_metrics import system_metrics_status
+
+    if options:
+        raise _bad("psutil-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("psutil-check only accepts: status")
+    return system_metrics_status()
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3397,6 +3414,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "trash-check": _run_trash_check,
     "fulltext-check": _run_fulltext_check,
     "fake-data": _run_fake_data,
+    "psutil-check": _run_psutil_check,
 }
 
 

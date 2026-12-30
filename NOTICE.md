@@ -56,6 +56,10 @@ send2trash (BSD-3-Clause, Copyright (c) 2017 Virgil Dupras): OS
 trash/recycle-bin moves run through the unmodified upstream wheel
 (src/common/os_trash.py).
 
+psutil (BSD-3-Clause, Giampaolo Rodola): host/process metrics
+sampling runs through the unmodified upstream wheel
+(src/common/system_metrics.py).
+
 flashtext (MIT, Copyright (c) 2017 Vikash Singh): keyword
 extraction/replacement runs through the unmodified upstream wheel
 (src/common/keyword_extract.py).
