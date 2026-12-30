@@ -13,6 +13,10 @@ limits 原生粒度 1 秒，经其 Granularity 扩展点登记 centisecond
 
 fail-closed：参数非法抛 RateCountingError；limits 缺失同抛，
 不回落手写计数。http_limits 请求体大小面非计数语义，不经此出口。
+
+Daily entry landed patrol-entry-wiring8: text-tools
+``rate-limit-check`` simulates hits on a fresh counter via this
+exit (real-backend cutover still owed).
 """
 
 from __future__ import annotations

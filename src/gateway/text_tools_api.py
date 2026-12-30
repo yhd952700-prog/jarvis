@@ -273,6 +273,10 @@ _CATALOG = [
      "用 Jarvis 唯一编解码出口解析再紧凑写回，验往返一致、"
      "看类型与字节数，落盘/发供应商前先验格式）",
      "orjson", "MPL-2.0 AND (Apache-2.0 OR MIT)"),
+    ("rate-limit-check", "限流模拟自检（填一个名字如 supplier-api，"
+     "options 填 limit/window_seconds/hits，在独立计数器上真模拟"
+     "几次调用看放行/拦截，不碰真实限流）",
+     "limits", "MIT"),
 ]
 
 
@@ -549,6 +553,8 @@ _EXAMPLES: Dict[str, Any] = {
     "platform-dirs-check": ("粘贴应用名，如 Jarvis", "Jarvis", {}),
     "instance-lock-check": ("粘贴锁名，如 jarvis", "jarvis", {}),
     "json-codec-check": ("粘贴一段 JSON", '{"供应商": "甲", "数量": 100}', {}),
+    "rate-limit-check": ("填限流名字，如 supplier-api", "supplier-api",
+                         {"limit": 3, "window_seconds": 60, "hits": 5}),
 }
 
 
@@ -2944,6 +2950,44 @@ def _run_json_codec_check(text: str,
             "serialize_engine": info["serialize_engine"],
             "parse_engine": info["parse_engine"]}
 
+def _run_rate_limit_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.rate_counting import RateCounter, RateCountingError
+
+    if set(options) - {"limit", "window_seconds", "hits"}:
+        raise _bad("rate-limit-check options only accept "
+                   "limit/window_seconds/hits")
+    key = text.strip()
+    limit = options.get("limit", 3)
+    window = options.get("window_seconds", 60)
+    hits = options.get("hits", 5)
+    if (isinstance(limit, bool) or not isinstance(limit, int)
+            or not 1 <= limit <= 1000000):
+        raise _bad("limit must be an int between 1 and 1000000")
+    if (isinstance(hits, bool) or not isinstance(hits, int)
+            or not 1 <= hits <= 10000):
+        raise _bad("hits must be an int between 1 and 10000")
+    if (isinstance(window, bool)
+            or not isinstance(window, (int, float))
+            or not 0 < window <= 86400):
+        raise _bad("window_seconds must be a number in (0, 86400]")
+    import limits  # noqa: F401  (absent -> honest 503 upstream)
+    counter = RateCounter(namespace="text-tools-check")
+    allowed = 0
+    remaining = float(limit)
+    try:
+        for _ in range(hits):
+            hit = counter.hit_moving(key, limit=limit,
+                                     window_seconds=float(window))
+            allowed += 1 if hit.allowed else 0
+            remaining = hit.remaining
+    except RateCountingError:
+        raise _bad("text must be a bounded single-line rate-limit name")
+    return {"key": key, "limit": limit, "window_seconds": window,
+            "hits": hits, "allowed": allowed,
+            "blocked": hits - allowed, "remaining": remaining}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3054,6 +3098,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "platform-dirs-check": _run_platform_dirs_check,
     "instance-lock-check": _run_instance_lock_check,
     "json-codec-check": _run_json_codec_check,
+    "rate-limit-check": _run_rate_limit_check,
 }
 
 
