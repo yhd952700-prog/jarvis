@@ -1166,6 +1166,32 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "for cutover (auto downloads/applies "
             "upgrades unasked, invalid value breaks the "
             "update-policy reader)")
+    # Disarming shadow env probed green before this
+    # check: JARVIS_PERMISSION_RUNTIME_GATE=off
+    # (reader table off/0/false/disabled/disable,
+    # src/permission_center/runtime_gate.py) turns
+    # the permission gate fully off, reserved
+    # boundaries included; JARVIS_HOST_COMMAND_
+    # CONFIRM=off (off/0/false/no/disabled,
+    # src/ai/host_command/confirm.py) force-closes
+    # irreversible-action confirmation at highest
+    # priority. Both must not ride the cutover.
+    # Garbage neighbours read compat/default-on in
+    # the readers, never false-refuse. No echo.
+    if str(env.get("JARVIS_PERMISSION_RUNTIME_GATE")
+           or "").strip().lower() in (
+            "off", "0", "false", "disabled", "disable"):
+        reasons.append(
+            "JARVIS_PERMISSION_RUNTIME_GATE must not "
+            "be off for cutover (permission gate "
+            "disarmed, reserved boundaries included)")
+    if str(env.get("JARVIS_HOST_COMMAND_CONFIRM")
+           or "").strip().lower() in (
+            "off", "0", "false", "no", "disabled"):
+        reasons.append(
+            "JARVIS_HOST_COMMAND_CONFIRM must not be "
+            "off for cutover (irreversible-action "
+            "confirmation force-closed)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

@@ -2047,3 +2047,38 @@ def test_preflight_refuses_automation_and_upgrade_auto():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_UPGRADE_AUTO": value}) == [], value
+
+
+def test_preflight_refuses_disarmed_permission_and_confirm():
+    # JARVIS_PERMISSION_RUNTIME_GATE=off and
+    # JARVIS_HOST_COMMAND_CONFIRM=off probed green:
+    # permission gate / irreversible-action
+    # confirmation disarmed would ride cutover.
+    # Garbage/on neighbours pass. Values not echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name, bad in (
+            ("JARVIS_PERMISSION_RUNTIME_GATE",
+             ("off", "0", " False ", "disabled", "disable")),
+            ("JARVIS_HOST_COMMAND_CONFIRM",
+             ("off", "0", " False ", "no", "disabled"))):
+        for value in bad:
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), \
+                (name, value, reasons)
+        for value in ("on", "1", "garbage", "compat", ""):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value}) == [], \
+                (name, value)
