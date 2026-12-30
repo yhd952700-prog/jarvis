@@ -327,6 +327,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of m3u playlists to CSV + manifest")
     p_m3utocsv.add_argument("--src", required=True, help="source folder")
     p_m3utocsv.add_argument("--out", required=True, help="output csv file")
+    p_kml = sub.add_parser("kml", help="kml map files (real export)")
+    p_kml_sub = p_kml.add_subparsers(dest="kml_command", required=True)
+    p_kmltocsv = p_kml_sub.add_parser(
+        "to-csv", help="export a folder of kml map files to CSV + manifest")
+    p_kmltocsv.add_argument("--src", required=True, help="source folder")
+    p_kmltocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1047,6 +1053,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.m3u_job import export_m3u_csv
         try:
             manifest = export_m3u_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "kml" and getattr(args, "kml_command", None) == "to-csv":
+        from src.documents.kml_job import export_kml_csv
+        try:
+            manifest = export_kml_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
