@@ -143,6 +143,8 @@ _CATALOG = [
      "cn2an", "MIT"),
     ("chinese-script", "简繁中文互转（含台湾/香港用词）",
      "opencc-python-reimplemented", "Apache-2.0"),
+    ("zstd-codec", "Zstandard 压缩（文字与 base64 互转）", "zstandard",
+     "BSD-3-Clause"),
 ]
 
 
@@ -249,6 +251,8 @@ _EXAMPLES: Dict[str, Any] = {
                          "mode=parse 中文转数字", "1234567", {}),
     "chinese-script": ("粘贴简体转繁体；options direction=t2s 繁转简、"
                        "direction=s2twp 台湾用词", "简体中文软件", {}),
+    "zstd-codec": ("粘贴文字压缩成 Zstandard base64；options mode=decode 反转",
+                   "贾维斯 zstd 入口 " * 5, {}),
 }
 
 
@@ -1401,6 +1405,43 @@ def _run_chinese_script(text: str,
     return {"converted": converted, "direction": direction}
 
 
+def _run_zstd_codec(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+    import binascii
+
+    from src.common.zstd_compress import zstd_compress, zstd_decompress
+
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    mode = options.get("mode", "encode")
+    if mode not in ("encode", "decode"):
+        raise _bad("options.mode must be encode or decode")
+    if mode == "decode":
+        try:
+            raw = base64.b64decode(text.strip(), validate=True)
+        except (binascii.Error, ValueError):
+            raise _bad("text must be valid base64 Zstandard")
+        out = zstd_decompress(raw, max_output_size=1_000_000)
+        if out is None:
+            raise _bad("cannot decompress Zstandard payload")
+        try:
+            return {"text": out.decode("utf-8"), "bytes_in": len(raw),
+                    "bytes_out": len(out)}
+        except UnicodeDecodeError:
+            raise _bad("decompressed payload is not UTF-8 text")
+    level = options.get("level", 3)
+    if isinstance(level, bool) or not isinstance(level, int) \
+            or not 1 <= level <= 22:
+        raise _bad("options.level must be an integer 1-22")
+    data = text.encode("utf-8")
+    packed = zstd_compress(data, level=level)
+    if packed is None:
+        raise _bad("cannot compress text with Zstandard")
+    return {"base64": base64.b64encode(packed).decode("ascii"),
+            "bytes_in": len(data), "bytes_out": len(packed)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1461,6 +1502,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "msgpack-codec": _run_msgpack_codec,
     "chinese-numerals": _run_chinese_numerals,
     "chinese-script": _run_chinese_script,
+    "zstd-codec": _run_zstd_codec,
 }
 
 
