@@ -1129,6 +1129,7 @@ import fontTools  # noqa: F401
 import fountain_parser  # noqa: F401
 import gedcom7  # noqa: F401
 import geographiclib  # noqa: F401
+import geojson  # noqa: F401
 import glom  # noqa: F401
 import hijridate  # noqa: F401
 import icalendar  # noqa: F401

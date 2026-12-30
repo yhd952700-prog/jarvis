@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 399 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 400 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -98,6 +98,7 @@
 | gemtext | 1.1.0 | MIT | low |
 | genshi | 0.7.12 | BSD-3-Clause | low |
 | geographiclib | 2.2 | MIT | low |
+| geojson | 3.3.0 | BSD-3-Clause | low |
 | glom | 25.12.0 | BSD-3-Clause | low |
 | google-api-core | 2.46.2 | Apache Software License | low |
 | google-auth | 2.62.1 | Apache Software License | low |

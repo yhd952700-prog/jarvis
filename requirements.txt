@@ -1380,8 +1380,8 @@ dateparser==1.5.1 \
     --hash=sha256:1d312d2dbc3cddd61fe96d336af733b54bd01d7beb5657a432c7d1c2a144a5c8
     # via
     #   -c requirements.txt
-    #   htmldate
     #   jarvis-ai-os (pyproject.toml)
+    #   htmldate
 ddgs==9.16.1 \
     --hash=sha256:0cde5682e5801b838915bcb1d12ade8f2e1ec11763b88d0035a1faa0662b517a \
     --hash=sha256:9ac0b3c19d865a9bfbf7bc7cc8090bd43d1e7adfb083a017bbece360a22e21b6
@@ -1823,6 +1823,10 @@ geographiclib==2.2 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+geojson==3.3.0 \
+    --hash=sha256:92e83b9cb378a450b42f1207bb9b2a031f9fc89185f335153c44369b8b8b71fd \
+    --hash=sha256:a2d885187eeaa8b357600b3fcc9d963cb4300d1694196636dbd7eddc82fd0825
+    # via jarvis-ai-os (pyproject.toml)
 glom==25.12.0 \
     --hash=sha256:1ae7da88be3693df40ad27bdf57a765a55c075c86c971bcddd67927403eb0069 \
     --hash=sha256:b9f21e77f71a6576a43864e85066b8cc3f0f778d0d50961563f8981377a6dcb1
@@ -6345,7 +6349,9 @@ tree-sitter-pod==1.1.0 \
     --hash=sha256:a228956b4658908f64df5143ab4802b6943bc15316b5454944b4a95546d45263 \
     --hash=sha256:d2bce8bafb8ae3c3a5ad32c30cccd7b2e6e2875f2557530b54ce179ec74c652c \
     --hash=sha256:e877d24ecc42280e5e1b734ae2992b294e05423160ca3f6376cdd43bd1afb81b
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 tree-sitter-powershell==0.26.4 \
     --hash=sha256:0bf8beac7ed4501d1c52456f8ae9728ab2a5a079325548b06b1bc9746655524e \
     --hash=sha256:1170665958ed29abe015ad294408f15b1f76e5d52e0b96e7718ffbf340b9670c \

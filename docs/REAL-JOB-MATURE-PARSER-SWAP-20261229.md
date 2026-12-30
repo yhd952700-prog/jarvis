@@ -283,3 +283,19 @@ pyproject/NOTICE/oss-registry/uv.lock/requirements/
 LICENSE-INVENTORY(398项未登记0)/SBOM再生 --check 绿。
 手写剩约10面逐批换。半成品标欠账:未推公开/CI未绿/真后端
 未切换,不销账。
+
+## wiring142 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| geojson | 手写 Feature/FeatureCollection 校验 | geojson 3.3.0 loads Feature/FeatureCollection 对象 | BSD-3-Clause |
+
+LICENSE 原文已读, 零传递依赖。审计拒绝: meshio 5.3.5 MIT
+ply 丢 format/property_count、off quad 崩/COFF 拒;
+m3u-parser 0.4.2 传递 aiohttp/requests 重;
+iptv-stream-validator 0.1.0 Beta 非成熟; tree-sitter
+cue/vrml/m3u/lrc/ply/off/iges/log 无包。配套同批
+pyproject/NOTICE/oss-registry/uv.lock/requirements/
+LICENSE-INVENTORY/SBOM再生 --check 绿。手写剩约9面
+(估计)逐批换。半成品标欠账:未推公开/CI未绿/真后端
+未切换,不销账。

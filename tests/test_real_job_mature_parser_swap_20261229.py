@@ -194,3 +194,11 @@ def test_wiring141_faces_use_mature_parser():
     assert "import re" not in pod and "re.findall" not in pod
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"tree-sitter-pod>=' in text
+
+
+def test_wiring142_faces_use_mature_parser():
+    geo = (ROOT / "src/documents/geojson_job.py").read_text(encoding="utf-8")
+    assert "from geojson import" in geo and "loads(" in geo
+    assert "loads_json" not in geo
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"geojson>=' in text

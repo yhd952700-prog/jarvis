@@ -1,9 +1,10 @@
 """Real job: export a folder of GeoJSON files to one CSV.
 
 Wiring, not a new parser: GeoJSON files on disk are parsed directly
-via the existing single exit ``src.common.json_codec`` (pydantic-core
-MIT parsing / orjson serialization, already declared). No code
-copied, no new dependency. Every Feature in a FeatureCollection
+with geojson 3.3.0 (BSD-3-Clause, LICENSE read; wiring142), the
+single GeoJSON parsing authority for this face; the hand-rolled
+Feature/FeatureCollection validation is deleted. Properties are
+serialized via ``src.common.json_codec``. Every Feature in a FeatureCollection
 (or a bare Feature) becomes one CSV row (id, geometry_type, lon,
 lat, name, properties as compact JSON, source file) in document
 order; lon/lat are filled only for Point geometry, other geometry
@@ -22,7 +23,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from src.common.json_codec import dumps_json, loads_json
+from src.common.json_codec import dumps_json
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
@@ -36,17 +37,18 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _features(doc: Any) -> List[Dict[str, Any]]:
-    if not isinstance(doc, dict):
-        raise ValueError("root is not a GeoJSON object")
-    kind = doc.get("type")
-    if kind == "FeatureCollection":
-        feats = doc.get("features")
-        if not isinstance(feats, list) or not feats:
+def _features(raw: bytes) -> List[Dict[str, Any]]:
+    from geojson import Feature, FeatureCollection, loads
+
+    doc = loads(raw.decode("utf-8", errors="strict"))
+    if isinstance(doc, FeatureCollection):
+        feats = doc.features
+        if not feats:
             raise ValueError("FeatureCollection has no features")
         return feats
-    if kind == "Feature":
+    if isinstance(doc, Feature):
         return [doc]
+    kind = doc.get("type") if isinstance(doc, dict) else None
     raise ValueError(f"not GeoJSON Feature/FeatureCollection: {kind!r}")
 
 
@@ -113,7 +115,7 @@ def export_geojson_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             continue
         raw = path.read_bytes()
         try:
-            file_rows = [_row(f, rel) for f in _features(loads_json(raw))]
+            file_rows = [_row(f, rel) for f in _features(raw)]
         except Exception as exc:
             failed += 1
             entries.append({"source": rel, "status": "failed",

@@ -908,3 +908,6 @@ tree-sitter-pod (Artistic-2.0, Copyright (c) 2000-2006, The Perl
 Foundation; PyPI metadata says MIT, LICENSE file is Artistic-2.0):
 POD grammar parsing for `src/documents/pod_job.py`, used unmodified
 as a library; declared in pyproject.toml.
+geojson (BSD-3-Clause, Copyright (c) 2007-2026, contributors of
+geojson): GeoJSON parsing for `src/documents/geojson_job.py`,
+used unmodified as a library; declared in pyproject.toml.
