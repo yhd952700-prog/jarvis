@@ -1353,6 +1353,22 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_master_key_env} must not be set for "
                 "cutover (ambient master/secret key file "
                 "redirect outside the data dir)")
+    # App-env file redirect probed green armed:
+    # JARVIS_APP_ENV_FILE (reader
+    # src/security/jwt_handler.py _app_env_candidates:
+    # any non-empty stripped value is the sole app.env
+    # candidate) points the JWT signing-secret source
+    # at an ambient file outside the data dir, so
+    # cutover would silently take its signing key
+    # from wherever the environment says. The launcher
+    # resolves data_dir/config/app.env itself and never
+    # sets this variable. Set must refuse;
+    # empty/whitespace/unset pass. No echo.
+    if str(env.get("JARVIS_APP_ENV_FILE") or "").strip():
+        reasons.append(
+            "JARVIS_APP_ENV_FILE must not be set for "
+            "cutover (ambient app-env file redirect "
+            "outside the data dir)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py

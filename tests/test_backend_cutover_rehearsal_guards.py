@@ -2573,3 +2573,37 @@ def test_preflight_refuses_master_key_file_redirect():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: good}) == [], (name, good)
+
+
+def test_preflight_refuses_app_env_file_redirect():
+    import socket
+    # App-env file env probed green armed:
+    # JARVIS_APP_ENV_FILE redirects the JWT
+    # signing-secret source (src/security/jwt_handler.py
+    # _app_env_candidates: explicit value is the sole
+    # candidate) outside the data dir. Set must refuse;
+    # empty/whitespace/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for bad in ("/tmp/evil-app.env", " relative.env "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_APP_ENV_FILE": bad})
+        assert any("JARVIS_APP_ENV_FILE" in r for r in reasons), reasons
+        assert "evil-app" not in " ".join(reasons)
+    for good in ("", "   "):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_APP_ENV_FILE": good}) == [], good
