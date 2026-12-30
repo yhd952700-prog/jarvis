@@ -2220,6 +2220,28 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient runtime "
                 "binary redirect rides the "
                 "cutover unpinned)")
+    # Cloud voice redirect probed green armed (next109):
+    # JARVIS_VOICE_STT_PROVIDER / JARVIS_VOICE_TTS_PROVIDER
+    # are read first by src/voice/providers.py
+    # _provider_kind (env wins over settings file, shipped
+    # default local) and JARVIS_VOICE_OPENAI_BASE_URL /
+    # JARVIS_VOICE_OPENAI_KEY by _cloud_config, posted to
+    # with the key as bearer (_cloud_post). Ambient values
+    # ride the cutover and Hughes voice audio/text goes to
+    # an attacker endpoint instead of staying local.
+    # Launcher/installer pin none at runtime.
+    # Empty/whitespace/unset pass. No echo.
+    for voice_name in (
+            "JARVIS_VOICE_STT_PROVIDER",
+            "JARVIS_VOICE_TTS_PROVIDER",
+            "JARVIS_VOICE_OPENAI_BASE_URL",
+            "JARVIS_VOICE_OPENAI_KEY"):
+        if str(env.get(voice_name) or "").strip():
+            reasons.append(
+                voice_name + " must not be set "
+                "for cutover (ambient cloud "
+                "voice redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
