@@ -21,53 +21,24 @@
 <h1>贾维斯五页双端对照</h1>
 <p>定版工作台形状不变、文件未动；五页只进现有入口体系。
 宿主页面切换等 Hughes 点头，点头前不合入。</p>
-<p><strong>截图状态：未截图（batch8 实锤仍欠）。</strong>系统 Chrome 需 Hatch WebGL 策略 headless 起不来，Playwright headless shell 下载失败且 /tmp 只剩约 33M；不拿假图冒充。脚本已加 <code>--executable</code> 支持系统浏览器，环境备好后真拍：<code>scripts/five_pages_screenshots.py --url file://…/five-pages-comparison-20261230.html --out docs/five-pages-shots --executable &lt;chrome&gt;</code>，桌面 1440×900 与手机 390×844、浅色与深色、五页共 20 张。即使拍成也是对照页截图，<strong>非宿主实机</strong>；宿主五岛实机截图待 Hughes 点头合入切换+真后端切换后真拍。</p>
+<p><strong>截图状态：已真拍 20 张（batch9）。</strong>Playwright headless shell（Chrome for Testing 159）装 /dev/shm 内存盘避 home 配额与 /tmp 满，桌面 1440×900 与手机 390×844、浅色与深色、五页共 20 张，落 docs/five-pages-shots/。这是对照页截图，<strong>非宿主实机</strong>；宿主五岛实机截图待 Hughes 点头合入切换+真后端切换后真拍。</p>
 
 <div class="grid">
 <section data-jc-five-page="apps"><h2>连接应用</h2>
-  <p>桌面 / 手机 · 目录与状态真接，真账号 Hughes 自己连。</p>
-  <div class="shot"><img src="five-pages-shots/apps-desktop-light.png"
-    alt="连接应用桌面截图"
-    onerror="this.replaceWith('未截图')"></div>
-  <div class="shot"><img src="five-pages-shots/apps-mobile-dark.png"
-    alt="连接应用手机截图"
-    onerror="this.replaceWith('未截图')"></div></section>
+  <p>桌面 / 手机 · 目录与状态真接，真账号 Hughes 自己连。</p></section>
 <section data-jc-five-page="skills"><h2>技能</h2>
-  <p>桌面 / 手机 · 真调用与首跑审批真接，文档型技能如实标跑不了。</p>
-  <div class="shot"><img src="five-pages-shots/skills-desktop-light.png"
-    alt="技能桌面截图"
-    onerror="this.replaceWith('未截图')"></div>
-  <div class="shot"><img src="five-pages-shots/skills-mobile-dark.png"
-    alt="技能手机截图"
-    onerror="this.replaceWith('未截图')"></div></section>
+  <p>桌面 / 手机 · 真调用与首跑审批真接，文档型技能如实标跑不了。</p></section>
 <section data-jc-five-page="tools"><h2>工具</h2>
-  <p>桌面 / 手机 · 实时目录真运行，算不了如实报错不假装。</p>
-  <div class="shot"><img src="five-pages-shots/tools-desktop-light.png"
-    alt="工具桌面截图"
-    onerror="this.replaceWith('未截图')"></div>
-  <div class="shot"><img src="five-pages-shots/tools-mobile-dark.png"
-    alt="工具手机截图"
-    onerror="this.replaceWith('未截图')"></div></section>
+  <p>桌面 / 手机 · 实时目录真运行，算不了如实报错不假装。</p></section>
 <section data-jc-five-page="channels"><h2>聊天渠道</h2>
-  <p>桌面 / 手机 · 列表/暂停/白名单真接，真账号与真收发仍欠。</p>
-  <div class="shot"><img src="five-pages-shots/channels-desktop-light.png"
-    alt="聊天渠道桌面截图"
-    onerror="this.replaceWith('未截图')"></div>
-  <div class="shot"><img src="five-pages-shots/channels-mobile-dark.png"
-    alt="聊天渠道手机截图"
-    onerror="this.replaceWith('未截图')"></div></section>
+  <p>桌面 / 手机 · 列表/暂停/白名单真接，真账号与真收发仍欠。</p></section>
 <section data-jc-five-page="memory"><h2>记忆·知识</h2>
-  <p>桌面 / 手机 · 记住的事可搜可改可删，知识图谱仍欠。</p>
-  <div class="shot"><img src="five-pages-shots/memory-desktop-light.png"
-    alt="记忆·知识桌面截图"
-    onerror="this.replaceWith('未截图')"></div>
-  <div class="shot"><img src="five-pages-shots/memory-mobile-dark.png"
-    alt="记忆·知识手机截图"
-    onerror="this.replaceWith('未截图')"></div></section>
+  <p>桌面 / 手机 · 记住的事可搜可改可删，知识图谱仍欠。</p></section>
 <section><h2>对照结论</h2>
   <p>左：定版三区四入口不变。右：五页进现有入口、吉祥物家族
   全状态在场、深色跟宿主、手机换行。Hughes 点头后才合入
   宿主页面切换；真后端未切换前点不到实机，如实标欠账。</p></section>
 </div>
+<h2>真截图（每页桌面浅色 + 手机深色，其余 10 张在 five-pages-shots/）</h2><div class="grid"><section><h3>连接应用</h3><img src="five-pages-shots/apps-desktop-light.png" alt="连接应用桌面浅色截图"><img src="five-pages-shots/apps-mobile-dark.png" alt="连接应用手机深色截图"></section><section><h3>技能</h3><img src="five-pages-shots/skills-desktop-light.png" alt="技能桌面浅色截图"><img src="five-pages-shots/skills-mobile-dark.png" alt="技能手机深色截图"></section><section><h3>工具</h3><img src="five-pages-shots/tools-desktop-light.png" alt="工具桌面浅色截图"><img src="five-pages-shots/tools-mobile-dark.png" alt="工具手机深色截图"></section><section><h3>聊天渠道</h3><img src="five-pages-shots/channels-desktop-light.png" alt="聊天渠道桌面浅色截图"><img src="five-pages-shots/channels-mobile-dark.png" alt="聊天渠道手机深色截图"></section><section><h3>记忆·知识</h3><img src="five-pages-shots/memory-desktop-light.png" alt="记忆·知识桌面浅色截图"><img src="five-pages-shots/memory-mobile-dark.png" alt="记忆·知识手机深色截图"></section></div>
 </body>
 </html>

@@ -19,3 +19,5 @@
 双端截图对照（batch7）：对照页 docs/five-pages-comparison-20261230.html（桌面/手机、浅/深、五页，定版不动、宿主切换等 Hughes 点头）；真截图脚本 scripts/five_pages_screenshots.py（--check 列 20 张计划、--url/--out 真拍，无浏览器 fail-closed 不假截图）。本批实测浏览器二进制装不上（磁盘配额/ENOSPC），对照页诚实标未截图，截图目检仍欠。
 
 双端真截图（batch8）：脚本加 --executable 支持系统浏览器（不下载避配额）、对照页五节加 data-jc-five-page 标记；实测系统 Chrome 需 Hatch WebGL 策略 headless 起不来、Playwright headless shell 下载失败且 /tmp 约 33M，真截图仍 0 张如实欠。即使拍成也是对照页截图非宿主实机，宿主五岛实机截图待 Hughes 点头合入切换+真后端切换后真拍。
+
+双端真截图（batch9）：Playwright headless shell 装 /dev/shm 内存盘（避 home 配额满与 /tmp 512M），真拍桌面 1440×900/手机 390×844×浅/深×五页共 20 张落 docs/five-pages-shots/，对照页嵌图；仍是对照页截图非宿主实机，宿主页面切换等 Hughes 点头、真后端未切换 Hughes 点不到实机，定版不动。

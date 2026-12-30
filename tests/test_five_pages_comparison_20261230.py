@@ -52,9 +52,25 @@ def test_batch8_system_chrome_and_real_shots_honest():
     assert "--executable" in src
     assert "executable_path" in src
     html = PAGE.read_text(encoding="utf-8")
-    # honest: still no real shots, comparison-page is not host
-    assert "未截图" in html
+    # batch8 was no-shot; batch9 landed real shots (see below)
+    assert "five-pages-shots/" in html
     assert "非宿主实机" in html
     assert "data-jc-five-page" in html
     doc = DOC.read_text(encoding="utf-8")
     assert "batch8" in doc
+
+
+def test_batch9_real_shots_landed():
+    shots = ROOT / "docs/five-pages-shots"
+    names = [f"{p}-{e}-{t}.png" for p in PAGES
+             for e in ("desktop", "mobile") for t in ("light", "dark")]
+    assert len(names) == 20
+    for name in names:
+        data = (shots / name).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n", name
+        assert len(data) > 2000, name
+    html = PAGE.read_text(encoding="utf-8")
+    assert "batch9" in html and "20 张" in html
+    assert "非宿主实机" in html
+    doc = DOC.read_text(encoding="utf-8")
+    assert "batch9" in doc
