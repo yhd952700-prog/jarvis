@@ -82,6 +82,7 @@ _CATALOG = [
     ("svg-to-csv", "svg to-csv", "SVG 图片清单导出 CSV", "folder", "file"),
     ("tcx-to-csv", "tcx to-csv", "运动记录清单导出 CSV", "folder", "file"),
     ("musicxml-to-csv", "musicxml to-csv", "乐谱清单导出 CSV", "folder", "file"),
+    ("xspf-to-csv", "xspf to-csv", "播放列表清单导出 CSV", "folder", "file"),
 ]
 
 

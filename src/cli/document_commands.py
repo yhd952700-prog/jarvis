@@ -351,6 +351,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of musicxml score files to CSV + manifest")
     p_musicxmltocsv.add_argument("--src", required=True, help="source folder")
     p_musicxmltocsv.add_argument("--out", required=True, help="output csv file")
+    p_xspf = sub.add_parser("xspf", help="xspf playlist files (real export)")
+    p_xspf_sub = p_xspf.add_subparsers(dest="xspf_command", required=True)
+    p_xspftocsv = p_xspf_sub.add_parser(
+        "to-csv", help="export a folder of xspf playlist files to CSV + manifest")
+    p_xspftocsv.add_argument("--src", required=True, help="source folder")
+    p_xspftocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1084,6 +1090,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.kml_job import export_kml_csv
         try:
             manifest = export_kml_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "xspf" and getattr(args, "xspf_command", None) == "to-csv":
+        from src.documents.xspf_job import export_xspf_csv
+        try:
+            manifest = export_xspf_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
