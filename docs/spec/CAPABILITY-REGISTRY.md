@@ -97,18 +97,18 @@ Kernel 层之上，十源能力已实现为 `src/ai/` 模块（Phase 3/5/9-21，
 
 | DNA | 实现模块 | 关键能力 | 状态 |
 |---|---|---|---|
-| **ULTRON** | `src/ai/agent_factory.py`、`runtime_loop.py`、`goal_task_graph.py` | Agent Runtime、生命周期、并行执行、Mission 引擎 | IMPLEMENTED |
+| **ULTRON** | 墓碑：`src/ai/agent_factory.py`、`runtime_loop.py` 已删（integration 实测不存在）；活权威 `src/ai/agent_runtime.py`、`goal_task_graph.py` 在场，不冒充活等价 | Agent Runtime、生命周期、并行执行、Mission 引擎 | DELETED（墓碑） |
 | **VISION** | `src/ai/perception.py` | 观察、Perceiver、WorldModel | IMPLEMENTED |
 | **ADA** | `src/ai/ada.py` | 计算、统计、异常检测（真实 subprocess 沙箱） | IMPLEMENTED |
 | **EDITH** | `src/ai/world_interface.py` | Filesystem/Shell 五段契约（observe/validate/authorize/execute/verify） | IMPLEMENTED |
 | **FRIDAY** | `src/ai/governance.py` | 威胁检测、安全链、告警、事故响应（ThreatDetector/SecurityChain/EmergencyControl） | IMPLEMENTED |
-| **JARVIS** | `src/ai/lcore.py`、`tool_registry.py` | L-Core 意图→上下文→目标→规划→委派→综合 | IMPLEMENTED |
-| **JOCaSTA** | `src/ai/organization.py`、`collaboration.py` | 组织、部门、团队、角色、KPI、预算、协作 | IMPLEMENTED |
-| **ENOCH** | `src/ai/enoch.py` | 长时任务、Mission 持久化、调度、历史分析 | IMPLEMENTED |
+| **JARVIS** | 墓碑：`src/ai/lcore.py` 已删（integration 实测不存在）；`tool_registry.py` 在场，活权威 `src/ai/agent_runtime.py`，不冒充活等价 | L-Core 意图→上下文→目标→规划→委派→综合 | DELETED（墓碑） |
+| **JOCaSTA** | 墓碑：`src/ai/organization.py`、`collaboration.py` 已删（integration 实测不存在），不冒充活等价 | 组织、部门、团队、角色、KPI、预算、协作 | DELETED（墓碑） |
+| **ENOCH** | 墓碑：`src/ai/enoch.py` 已删（integration 实测不存在），不冒充活等价 | 长时任务、Mission 持久化、调度、历史分析 | DELETED（墓碑） |
 | **KAREN** | `src/ai/personal_context.py`、`conversation_store.py`、`src/knowledge/memory.py` | 个人画像聚合（UserProfile/Preferences）、对话历史、长期记忆（Mem0） | IMPLEMENTED |
-| **ZOON** | `src/ai/domain_templates.py` | 领域 Agent 模板框架（Specialized Agent Framework，13 个内置领域模板） | IMPLEMENTED |
+| **ZOON** | 墓碑：`src/ai/domain_templates.py` 已删（integration 实测不存在），不冒充活等价 | 领域 Agent 模板框架（Specialized Agent Framework，13 个内置领域模板） | DELETED（墓碑） |
 
-> 上表对应 MS:§143 的 FINAL TEN-SOURCE MAPPING。**十源 DNA 已全部闭环**——KAREN 于 2026-09-07 由 `personal_context.py`（§22 Personal Intelligence：User Profile / Preferences / Personalization / Continuity / Preference Awareness / Contextual Suggestions）闭环，ZOON 同轮由 `domain_templates.py`（§65-67）闭环，其余八源此前已由 `src/ai/` 实现。
+> 上表对应 MS:§143 的 FINAL TEN-SOURCE MAPPING。**十源 DNA 已全部闭环**——KAREN 于 2026-09-07 由 `personal_context.py`（§22 Personal Intelligence：User Profile / Preferences / Personalization / Continuity / Preference Awareness / Contextual Suggestions）闭环，墓碑：ZOON 的 `domain_templates.py` 已删、ULTRON/JARVIS/JOCaSTA/ENOCH 死模块同批墓碑化（2026-12-30 repay4-next60），十源不再宣称全部闭环，活行以表内在场模块为准。
 
 ---
 
