@@ -38,6 +38,11 @@ orjson 3.13.0（MPL-2.0 AND (Apache-2.0 OR MIT)，未修改轮子，
 - NaN/Infinity 写出为 ``null``（orjson 严格 JSON 语义，
   NaN 字面量本非合法 JSON）；读入仍兼容旧 NaN/Infinity
   字面量（pydantic-core 解析面）。非法 JSON 抛 ValueError。
+
+Daily entry landed patrol-entry-wiring7: text-tools
+``json-codec-check`` parses pasted JSON via this exit and
+re-dumps compactly to verify roundtrip (real-backend cutover
+still owed).
 """
 from __future__ import annotations
 

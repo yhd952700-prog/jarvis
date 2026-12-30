@@ -265,6 +265,10 @@ _CATALOG = [
      "在临时目录真拿锁、验第二个实例被挡、再释放，"
      "防两个网关同时写坏同一份数据）",
      "portalocker", "BSD-3-Clause"),
+    ("json-codec-check", "JSON 编解码自检（粘贴一段 JSON，"
+     "用 Jarvis 唯一编解码出口解析再紧凑写回，验往返一致、"
+     "看类型与字节数，落盘/发供应商前先验格式）",
+     "orjson", "MPL-2.0 AND (Apache-2.0 OR MIT)"),
 ]
 
 
@@ -538,6 +542,7 @@ _EXAMPLES: Dict[str, Any] = {
                          "Page.navigate", {}),
     "platform-dirs-check": ("粘贴应用名，如 Jarvis", "Jarvis", {}),
     "instance-lock-check": ("粘贴锁名，如 jarvis", "jarvis", {}),
+    "json-codec-check": ("粘贴一段 JSON", '{"供应商": "甲", "数量": 100}', {}),
 }
 
 
@@ -2896,6 +2901,32 @@ def _run_instance_lock_check(text: str,
     return {"name": name, "acquired": True,
             "second_blocked": blocked, "released": released}
 
+def _run_json_codec_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.json_codec import dumps_json, engine_info, loads_json
+
+    if options:
+        raise _bad("json-codec-check takes no options")
+    raw = text.strip()
+    if not raw or len(raw) > 100000:
+        raise _bad("text must be one JSON value up to 100000 chars")
+    import orjson  # noqa: F401  (absent -> honest 503 upstream)
+    try:
+        value = loads_json(raw)
+    except Exception:
+        raise _bad("text is not valid JSON")
+    compact = dumps_json(value)
+    types = {dict: "object", list: "array", str: "string",
+             bool: "boolean", int: "number", float: "number",
+             type(None): "null"}
+    info = engine_info()
+    return {"value_type": types.get(type(value), "unknown"),
+            "input_bytes": len(raw.encode("utf-8")),
+            "compact_bytes": len(compact.encode("utf-8")),
+            "roundtrip_ok": loads_json(compact) == value,
+            "serialize_engine": info["serialize_engine"],
+            "parse_engine": info["parse_engine"]}
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3004,6 +3035,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "cdp-method-check": _run_cdp_method_check,
     "platform-dirs-check": _run_platform_dirs_check,
     "instance-lock-check": _run_instance_lock_check,
+    "json-codec-check": _run_json_codec_check,
 }
 
 
