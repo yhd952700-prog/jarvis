@@ -19286,4 +19286,8 @@ body.mobile #jcAppsPop{left:12px!important;width:calc(100vw - 24px)}
 @media(max-width:760px){#appsExtra .grid2{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){#appsExtra .grid2,#phAppsExtra .grid2{transition:none}}
 </style>
+<style>/*beauty6-b340 jc-avsize: create-dialog avatar grid switches to 4 columns at max-width:700 meant for phones, but at 641-700 the modal is still desktop width (grid 526px) so each of the 14 mascots balloons to 126x162, nearly double the 68px desktop and 75px phone size, pushing the dialog past the viewport; restore desktop 7 columns in the 641-700 segment and undo the b335 last-row centring offset there, phone 4-column layout untouched, shape/names/positions unchanged, no new manager*/
+@media(min-width:641px) and (max-width:700px){.avgrid{grid-template-columns:repeat(7,1fr)}.avgrid>.avopt:nth-child(13):nth-last-child(2){grid-column:auto}}
+@media (prefers-reduced-motion:reduce){.avgrid{transition:none}}
+</style>
 </body></html>
