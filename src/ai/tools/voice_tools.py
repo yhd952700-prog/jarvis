@@ -28,6 +28,7 @@ from __future__ import annotations
 import time
 from typing import Any, Dict
 
+from src.common.atomic_write import atomic_write_bytes
 from src.common.engines import data_dir
 from src.voice.providers import TtsBudgetExceededError, get_tts_provider
 from src.common.voice_shape_value import (
@@ -179,7 +180,7 @@ def voice_speak(
             or not 0 < len(wav_bytes) <= MAX_SYNTH_WAV_BYTES:
         return _fail("failed", "语音合成结果不对，请重试。")
     try:
-        target.write_bytes(bytes(wav_bytes))
+        atomic_write_bytes(target, bytes(wav_bytes))
     except OSError as exc:
         return _fail("failed", f"写 wav 文件失败（{type(exc).__name__}）。")
     return _ok(
