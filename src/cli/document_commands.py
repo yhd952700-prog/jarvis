@@ -315,6 +315,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of torrent files to CSV + manifest")
     p_torrenttocsv.add_argument("--src", required=True, help="source folder")
     p_torrenttocsv.add_argument("--out", required=True, help="output csv file")
+    p_cue = sub.add_parser("cue", help="cue sheets (real export)")
+    p_cue_sub = p_cue.add_subparsers(dest="cue_command", required=True)
+    p_cuetocsv = p_cue_sub.add_parser(
+        "to-csv", help="export a folder of cue sheets to CSV + manifest")
+    p_cuetocsv.add_argument("--src", required=True, help="source folder")
+    p_cuetocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1009,6 +1015,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.torrent_job import export_torrent_csv
         try:
             manifest = export_torrent_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "cue" and getattr(args, "cue_command", None) == "to-csv":
+        from src.documents.cue_job import export_cue_csv
+        try:
+            manifest = export_cue_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
