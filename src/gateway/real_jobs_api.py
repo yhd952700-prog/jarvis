@@ -98,6 +98,7 @@ _CATALOG = [
     ("off-to-csv", "off to-csv", "OFF 3D 网格清单导出 CSV", "folder", "file"),
     ("x3d-to-csv", "x3d to-csv", "X3D 3D 场景清单导出 CSV", "folder", "file"),
     ("wrl-to-csv", "wrl to-csv", "VRML 3D 场景清单导出 CSV", "folder", "file"),
+    ("bib-to-csv", "bib to-csv", "BibTeX 文献清单导出 CSV", "folder", "file"),
 ]
 
 
