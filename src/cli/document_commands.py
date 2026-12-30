@@ -321,6 +321,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of cue sheets to CSV + manifest")
     p_cuetocsv.add_argument("--src", required=True, help="source folder")
     p_cuetocsv.add_argument("--out", required=True, help="output csv file")
+    p_m3u = sub.add_parser("m3u", help="m3u playlists (real export)")
+    p_m3u_sub = p_m3u.add_subparsers(dest="m3u_command", required=True)
+    p_m3utocsv = p_m3u_sub.add_parser(
+        "to-csv", help="export a folder of m3u playlists to CSV + manifest")
+    p_m3utocsv.add_argument("--src", required=True, help="source folder")
+    p_m3utocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1028,6 +1034,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.cue_job import export_cue_csv
         try:
             manifest = export_cue_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "m3u" and getattr(args, "m3u_command", None) == "to-csv":
+        from src.documents.m3u_job import export_m3u_csv
+        try:
+            manifest = export_m3u_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

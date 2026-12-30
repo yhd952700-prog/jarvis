@@ -77,6 +77,7 @@ _CATALOG = [
     ("log-to-csv", "log to-csv", "日志清单导出 CSV", "folder", "file"),
     ("torrent-to-csv", "torrent to-csv", "种子清单导出 CSV", "folder", "file"),
     ("cue-to-csv", "cue to-csv", "cue 清单导出 CSV", "folder", "file"),
+    ("m3u-to-csv", "m3u to-csv", "播放清单导出 CSV", "folder", "file"),
 ]
 
 
