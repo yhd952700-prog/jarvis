@@ -135,6 +135,8 @@ _CATALOG = [
      "MIT"),
     ("brace-expand", "花括号展开（一式生成多个文件名）", "bracex", "MIT"),
     ("short-id", "数字生成短 ID（可还原，非加密）", "sqids", "MIT"),
+    ("poly-solve", "多项式精确求根与因式分解（输入系数）", "sympy",
+     "BSD-3-Clause"),
 ]
 
 
@@ -233,6 +235,8 @@ _EXAMPLES: Dict[str, Any] = {
                      "photos/{cat,dog}-{1..3}.jpg", {}),
     "short-id": ("输入非负整数（逗号或空格分隔）生成短 ID；options mode=decode 把短 ID 还原成数字",
                  "1, 2, 3", {}),
+    "poly-solve": ("输入多项式系数（最高次在前，逗号或空格分隔，如 1, 0, -4 表示 x²-4）",
+                   "1, 0, -4", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1261,6 +1265,35 @@ def _run_short_id(text: str,
             "note": "reversible obscuring, not encryption"}
 
 
+def _run_poly_solve(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    import re
+
+    from src.common.symbolic_math import factor_polynomial, solve_polynomial
+
+    stripped = text.strip()
+    if stripped.startswith(",") or stripped.endswith(",") \
+            or ",," in stripped.replace(" ", ""):
+        raise _bad("text must list polynomial coefficients only")
+    parts = [p for p in text.replace(",", " ").split()]
+    if not 2 <= len(parts) <= 5:
+        raise _bad("text must list 2-5 coefficients (degree 1-4), "
+                   "highest degree first, e.g. 1, 0, -4")
+    token_re = re.compile(r"^[+-]?\d+(?:/\d+)?$")
+    for part in parts:
+        if not token_re.match(part):
+            raise _bad("coefficients must be integers or p/q fractions; "
+                       "expression strings are never parsed")
+    if int(parts[0].split("/")[0]) == 0:
+        raise _bad("leading coefficient must not be zero")
+    roots = solve_polynomial(parts)
+    factored = factor_polynomial(parts)
+    if roots is None or factored is None:
+        raise _bad("coefficients out of range for exact solving")
+    return {"coeffs": parts, "degree": len(parts) - 1,
+            "roots": roots, "factored": factored}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1317,6 +1350,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "sql-transpile": _run_sql_transpile,
     "brace-expand": _run_brace_expand,
     "short-id": _run_short_id,
+    "poly-solve": _run_poly_solve,
 }
 
 
