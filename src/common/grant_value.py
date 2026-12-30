@@ -122,6 +122,21 @@ def _split_secret_scan(text: str) -> bool:
     """
     from .redaction import contains_secret
 
+    # A redaction marker carries no credential (ci-cluster
+    # shard38): diagnostics redacts a leaked key to
+    # ``sk-***REDACTED***`` and the punctuation-deleting variants
+    # below reassembled ``sk-REDACTED`` as a fresh secret, so the
+    # whole redacted log was dropped and model_health reported
+    # unknown for an invalid_key line.  Strip the marker and
+    # judge the rest; a real secret beside it still refuses.
+    import re as _re_marker
+
+    _unmarked = _re_marker.sub(
+        r"\*{2,}[A-Za-z-]*REDACTED\*{2,}", "", text,
+        flags=_re_marker.IGNORECASE)
+    if _unmarked != text:
+        return _split_secret(_unmarked)
+
     # Homoglyph / unicode-dash secret is the same secret
     # (grant-check-m 20261228: Cyrillic ``s\u043a-`` and
     # U+2010/U+2011/U+2212 dash spellings rode reason/evidence
