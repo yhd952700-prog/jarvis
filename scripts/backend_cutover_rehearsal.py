@@ -1992,6 +1992,25 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 retention_name + " must not be set "
                 "for cutover (ambient data-retention "
                 "shrink rides the cutover unpinned)")
+    # Alert exfil channels probed green armed
+    # (next95): JARVIS_NOTIFY_URLS (Apprise URL
+    # list) and legacy JARVIS_ALERT_WEBHOOK are
+    # read only from ambient env
+    # (src/observability/alerts/notify_channels.py);
+    # unconfigured ships console-only, but an
+    # ambient attacker URL rides the cutover and
+    # every system alert (execution failure /
+    # health) is POSTed off-box. Launcher/installer
+    # never pin these. Empty/whitespace/unset
+    # pass. No echo (URLs carry credentials).
+    for notify_name in (
+            "JARVIS_NOTIFY_URLS",
+            "JARVIS_ALERT_WEBHOOK"):
+        if str(env.get(notify_name) or "").strip():
+            reasons.append(
+                notify_name + " must not be set "
+                "for cutover (ambient alert exfil "
+                "channel rides the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

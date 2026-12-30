@@ -3590,3 +3590,40 @@ def test_preflight_refuses_data_retention_shrink_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == [], (name, ok)
+
+
+def test_preflight_refuses_alert_exfil_channel_env():
+    import socket
+    # Alert exfil channels probed green armed
+    # (next95): JARVIS_NOTIFY_URLS / legacy
+    # JARVIS_ALERT_WEBHOOK are ambient-only
+    # (src/observability/alerts/notify_channels.py);
+    # unconfigured ships console-only, but an
+    # ambient attacker URL rides the cutover and
+    # system alerts are POSTed off-box.
+    # Launcher/installer never pin these.
+    # Empty/whitespace pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_NOTIFY_URLS", "JARVIS_ALERT_WEBHOOK"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " jsons://attacker.example/x "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert all("attacker.example" not in r for r in reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []
