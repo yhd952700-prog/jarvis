@@ -134,6 +134,7 @@ _CATALOG = [
     ("sql-transpile", "SQL 方言互转（如 MySQL 转 PostgreSQL）", "sqlglot",
      "MIT"),
     ("brace-expand", "花括号展开（一式生成多个文件名）", "bracex", "MIT"),
+    ("short-id", "数字生成短 ID（可还原，非加密）", "sqids", "MIT"),
 ]
 
 
@@ -230,6 +231,8 @@ _EXAMPLES: Dict[str, Any] = {
                       {"read": "mysql", "write": "postgres"}),
     "brace-expand": ("粘贴一个花括号式，如 photos/{cat,dog}-{1..3}.jpg，展开成全部文件名",
                      "photos/{cat,dog}-{1..3}.jpg", {}),
+    "short-id": ("输入非负整数（逗号或空格分隔）生成短 ID；options mode=decode 把短 ID 还原成数字",
+                 "1, 2, 3", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1222,6 +1225,42 @@ def _run_brace_expand(text: str,
     return {"pattern": word, "count": len(expanded), "expanded": expanded}
 
 
+def _run_short_id(text: str,
+                  options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.short_id import short_id_decode, short_id_encode
+
+    mode = options.get("mode", "encode")
+    if mode not in ("encode", "decode"):
+        raise _bad("options.mode must be encode or decode")
+    if mode == "decode":
+        numbers = short_id_decode(text.strip())
+        if numbers is None:
+            raise _bad("text must be one valid short ID")
+        return {"mode": mode, "short_id": text.strip(),
+                "numbers": numbers}
+    min_length = options.get("min_length", 0)
+    if isinstance(min_length, bool) or not isinstance(min_length, int) \
+            or not 0 <= min_length <= 64:
+        raise _bad("options.min_length must be an integer 0-64")
+    stripped = text.strip()
+    if stripped.startswith(",") or stripped.endswith(",") \
+            or ",," in stripped.replace(" ", ""):
+        raise _bad("text must list non-negative integers only")
+    parts = [p for p in text.replace(",", " ").split()]
+    if not parts or len(parts) > 64:
+        raise _bad("text must list 1-64 non-negative integers")
+    numbers = []
+    for part in parts:
+        if not part.isdigit():
+            raise _bad("text must list non-negative integers only")
+        numbers.append(int(part))
+    short_id = short_id_encode(numbers, min_length)
+    if short_id is None:
+        raise _bad("numbers out of range for a short ID")
+    return {"mode": mode, "numbers": numbers, "short_id": short_id,
+            "note": "reversible obscuring, not encryption"}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1277,6 +1316,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "interval-overlap": _run_interval_overlap,
     "sql-transpile": _run_sql_transpile,
     "brace-expand": _run_brace_expand,
+    "short-id": _run_short_id,
 }
 
 
