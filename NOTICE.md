@@ -672,3 +672,7 @@ tinycss2 (BSD-3-Clause, Copyright (c) 2013-2020, Simon Sapin
 and contributors): CSS stylesheet / declaration parsing for
 `src/common/css_parse.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+lz4 (BSD-3-Clause, Copyright (c) 2012-2013, Steeve Morin):
+LZ4 frame compression for `src/common/lz4_compress.py`, used
+unmodified as a library; declared in pyproject.toml.

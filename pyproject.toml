@@ -497,6 +497,14 @@ dependencies = [
     # docutils 延后（RST 类别更窄）；同批 uv.lock/requirements
     # 再生不漏锁，日常入口欠账标半成品）。
     "tinycss2>=1.5.0",
+    # lz4：LZ4 帧压缩唯一权威（2026-12-29 线6巡逻接管40 真装真跑
+    # 4.4.5，BSD-3-Clause LICENSE 原文已读、NOTICE 在册；此前零
+    # 直接依赖、src 零 lz4，单出口 src/common/lz4_compress.py
+    # fail-closed，解压封顶读不无界膨胀；zstd 帧仍 zstd_compress
+    # 不双权威，docutils 弃选（COPYING 混排 GPL 文本易误报）、
+    # pathspec 弃选（与 path_glob glob 权威重叠）；同批
+    # uv.lock/requirements 再生不漏锁，日常入口欠账标半成品）。
+    "lz4>=4.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
