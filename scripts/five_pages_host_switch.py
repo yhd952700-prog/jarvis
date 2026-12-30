@@ -31,6 +31,15 @@ wrong path or method, so each page also pairs its actual frontend
 call sites (apps via the host bridge request(), the other four via
 island api()) with real backend method+path endpoint decorators.
 Call contract in source is still not a switched backend.
+Batch16: a right path/method still 401s without auth -- the
+gateway only accepts a Bearer header (policy
+require_bearer_payload, X-Jarvis-Token/Authorization, no
+cookie). Apps rides the host bridge, which attaches
+Authorization from its closure token; the other four islands'
+api() sends only same-origin credentials and cannot reach that
+closure, so today auth_header is honestly False for the four
+and the nod switch must wire the host token (or bridge
+request) into the islands before they can click real data.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -148,6 +157,11 @@ def scan(root):
             "backend_registered": all(n in gateway_main for n in reg),
             "frontend_calls_backend": _calls_match(root, page,
                                                    route_file),
+            "auth_header": (
+                'headers["Authorization"] = "Bearer " + token' in host
+                if page == "apps" else
+                ("Authorization" in island_src
+                 or "X-Jarvis-Token" in island_src)),
         })
     return rows
 
@@ -176,8 +190,9 @@ def main(argv=None):
             reg = "后端已注册" if r["backend_registered"] else "后端未注册"
             calls = ("调用契约齐" if r["frontend_calls_backend"]
                      else "调用契约缺")
+            auth = "鉴权头齐" if r["auth_header"] else "鉴权头缺"
             print(f"{r['title']} {r['mount']} exported="
-                  f"{r['exported']} {chain} {route} {reg} {calls} "
+                  f"{r['exported']} {chain} {route} {reg} {calls} {auth} "
                   f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
@@ -185,6 +200,7 @@ def main(argv=None):
                    or not r["backend_route"]
                    or not r["backend_registered"]
                    or not r["frontend_calls_backend"]
+                   or not r["auth_header"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]

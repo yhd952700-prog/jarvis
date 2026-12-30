@@ -69,6 +69,16 @@ def test_scan_reports_real_host_call_sites():
     # nod switch still clicks 404/405 on a mounted router.
     for page in MOUNTS:
         assert by[page]["frontend_calls_backend"] is True, page
+    # batch16: call contract right is not call authenticated --
+    # gateway only accepts a Bearer header (policy
+    # require_bearer_payload, no cookie), apps rides the host
+    # bridge which attaches Authorization, but the other four
+    # islands' api() sends only same-origin credentials and the
+    # host token lives in a closure they cannot reach, so today
+    # the four would click 401 after the nod switch.
+    assert by["apps"]["auth_header"] is True
+    for page in ("skills", "tools", "channels", "memory"):
+        assert by[page]["auth_header"] is False, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -104,6 +114,8 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch13" in html
     assert "batch14" in html
     assert "batch15" in html
+    assert "batch16" in html
+    assert "鉴权头缺" in html
     assert "调用契约齐" in html
     assert "后端已注册" in html
     assert "后端路由齐" in html
@@ -119,4 +131,5 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch13" in doc
     assert "batch14" in doc
     assert "batch15" in doc
+    assert "batch16" in doc
     assert "five_pages_host_switch.py" in doc
