@@ -116,8 +116,9 @@ def test_split_print_wiring_single_authority():
     # fold toggle.  Autogrow/search-clear ride JarvisClean.on.
     # Any new direct listener fails.
     assert author.count("addEventListener") == 392
-    for listener in ('document.addEventListener("DOMContentLoaded"',
-                     "target.addEventListener(type,",
+    # ci55: DOMContentLoaded author count exact-locked at 3
+    assert author.count('document.addEventListener("DOMContentLoaded"') == 3
+    for listener in ("target.addEventListener(type,",
                      'fold.addEventListener("toggle"',
                      "beauty6-b140 autogrow",
                      "beauty6-b141 search-clear"):

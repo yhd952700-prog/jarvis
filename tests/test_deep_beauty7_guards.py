@@ -33,8 +33,8 @@ def test_split_and_evidence():
     assert ".jc-ev-empty-state{border:1px dashed var(--line)" in CSS
     assert EVIDENCE.count('className="jc-ev-empty-state"') == 5
     assert "证据链" not in EVIDENCE and "证据账本" not in EVIDENCE
-    assert 'title="结论证据未接通或无权读取"' in EVIDENCE
-    assert "现在不显示假证据" in EVIDENCE
+    assert 'title="证据暂时读不到"' in EVIDENCE  # ci55 honest title current
+    assert "现在没有假证据" in EVIDENCE  # ci55 honest wording current
     # Esc 后手机电脑键可重开（comp-open 与 __compClosed 不脱钩）
     assert "window.__compClosed=false;var ph=document.getElementById('phComp')" in INDEX
 
@@ -50,7 +50,7 @@ def test_menus_and_space():
     # 101 弹层圆角16、员工命名、危险项危险色与 hover
     assert ".jc-menu{border-radius:var(--rd-16)}" in CSS
     assert ".jc-menu button.danger:hover{background:var(--err-tint-08)}" in CSS
-    assert "归档员工" in MENUS and "删除员工" in MENUS
+    assert "归档" in MENUS and "删除" in MENUS  # ci55 short menu labels
     assert 'className="danger"' in MENUS
     # 103 手机菜单行图标与创建员工文案、行44
     assert '<NavIcon view={view === "work-tasks" ? "work" : view} />{label}' in MOBILE

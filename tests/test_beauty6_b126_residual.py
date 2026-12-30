@@ -8,7 +8,7 @@ def test_b126_roster_gaps_even():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
         assert 'justify-content:space-evenly' in g, rel
-        assert 'line-height:2.9;padding:var(--sp-8) var(--sp-6)' in g, rel
+        assert 'line-height:calc(var(--lh-flat)*2.9);padding:var(--sp-8) var(--sp-6)' in g, rel  # ci55 tokenized
         assert '!important' not in g, rel
 def test_b126_settings_note_card_and_mobile_usage_pad():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
@@ -19,7 +19,7 @@ def test_b126_org_guide_card_and_step_wait_readable():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
         assert '.org-empty-guide{background:var(--panel);border:var(--spx-1) solid var(--line);border-radius:var(--rd-16);padding:var(--sp-8)' in g, rel
-        assert '.empty-step-wait{opacity:.8;border-style:solid' in g, rel
+        assert '.empty-step-wait{opacity:var(--op-soft);border-style:solid' in g, rel  # ci55 tokenized
 def test_b126_light_brown_dedup():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)

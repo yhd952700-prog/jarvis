@@ -24,7 +24,7 @@ CSS = INDEX[INDEX.find("<style"):INDEX.find("</style>")]
 def test_chip_and_controls_44():
     # 31-35/73/77 共用 chip 桌面35 -> ctl44
     assert ".chip{display:inline-flex;align-items:center;justify-content:center" in CSS
-    assert "min-height:var(--ctl);border:1px solid var(--line);background:var(--panel);border-radius:var(--rd-pill)" in CSS
+    assert "min-height:var(--ctl);border:1px solid var(--border-strong);background:var(--panel)" in CSS  # ci55 b22 contrast
     # 73 工具开关命中区44（视觉轨 ::before 26）
     assert ".jc-switch{flex:none;width:46px;height:44px;min-height:var(--ctl)" in CSS
     assert ".jc-switch::before{" in CSS

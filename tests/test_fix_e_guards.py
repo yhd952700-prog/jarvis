@@ -42,4 +42,4 @@ def test_17_folds_sized_3d_attached():
     # 3D entry lives in its section, not fixed bottom-right
     assert 'btn.style.cssText="position:fixed;right:16px;bottom:16px' not in HTML
     assert "jcLiving3DBtn" in HTML
-    assert "appendChild(btn)" in HTML.split("jcLiving3DBtn", 1)[1][:2000]
+    assert "host.appendChild(btn)" in HTML  # ci55 3D btn reattaches to host

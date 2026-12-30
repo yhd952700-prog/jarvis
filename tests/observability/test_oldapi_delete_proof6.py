@@ -13,21 +13,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # path -> (每界面目录调用点数, 替代面或 None=retain)
 UI16 = {
-    "/v1/a2a/backup/drill": (1, None),
-    "/v1/a2a/backup/list": (1, None),
-    "/v1/a2a/backup/restore": (1, None),
-    "/v1/a2a/backup/restore-latest": (1, None),
-    "/v1/a2a/backup/run-now": (1, None),
-    "/v1/a2a/notifications/ack-all": (1, None),
-    "/v1/a2a/settings": (2, None),
-    "/v1/a3m/me/export": (1, None),
-    "/v1/a3m/me/usage-policy": (1, None),
+    # ci55: proof38-43 migrated a2a/a3m/auth faces to /v1/me/*
+    "/v1/a2a/backup/drill": (0, "/v1/me/backup/drill"),
+    "/v1/a2a/backup/list": (0, "/v1/me/backup/list"),
+    "/v1/a2a/backup/restore": (0, "/v1/me/backup/restore"),
+    "/v1/a2a/backup/restore-latest": (0, "/v1/me/backup/restore-latest"),
+    "/v1/a2a/backup/run-now": (0, "/v1/me/backup/run-now"),
+    "/v1/a2a/notifications/ack-all": (0, "/v1/me/notifications/ack-all"),
+    "/v1/a2a/settings": (0, "/v1/me/settings"),
+    "/v1/a3m/me/export": (0, "/v1/me/export"),
+    "/v1/a3m/me/usage-policy": (0, "/v1/me/usage-policy"),
     "/v1/accounts/backup/export": (0, "/v1/owner/backup/export"),
     "/v1/accounts/delete-my-data": (0, "/v1/owner/delete-my-data"),
     "/v1/accounts/export/all": (0, "/v1/owner/export/all"),
     "/v1/accounts/recovery/local": (0, "/v1/owner/recovery/local"),
-    "/v1/auth/idle-lock": (2, None),
-    "/v1/auth/idle-lock/settings": (1, None),
+    "/v1/auth/idle-lock": (0, "/v1/me/session/idle-lock"),
+    "/v1/auth/idle-lock/settings": (0, "/v1/me/session/idle-lock/settings"),
     "/v1/knowledge/query": (0, "/v1/knowledge/search"),
 }
 
@@ -56,7 +57,7 @@ def test_ui16_callsite_counts_pinned():
 def test_migratable5_replacements_in_openapi():
     spec = (ROOT / "openapi.yaml").read_text()
     mig = {k: v[1] for k, v in UI16.items() if v[1]}
-    assert len(mig) == 5
+    assert len(mig) == 16  # ci55 all16 migrated
     for old, new in mig.items():
         assert f"{new}:" in spec, (old, new)
 
@@ -64,7 +65,7 @@ def test_migratable5_replacements_in_openapi():
 def test_retain11_no_owner_replacement():
     spec = (ROOT / "openapi.yaml").read_text()
     retain = [k for k, v in UI16.items() if v[1] is None]
-    assert len(retain) == 11
+    assert len(retain) == 0  # ci55 no retain left
     for fake in ["/v1/owner/backup/drill:", "/v1/owner/settings:",
                  "/v1/owner/idle-lock:", "/v1/owner/me/export:"]:
         assert fake not in spec, fake

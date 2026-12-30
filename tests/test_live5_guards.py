@@ -44,8 +44,8 @@ def test_w92_3d_entry_reachable_from_org():
 
 
 def test_w113_excerpt_expand_44():
-    assert "展开原文摘录" in EVIDENCE
-    assert "收起摘录" in EVIDENCE
+    assert "看原文里的话" in EVIDENCE  # ci55 current label
+    assert "收起原文" in EVIDENCE
     assert ".jc-ev-more{min-height:var(--ctl)" in CSS
 
 

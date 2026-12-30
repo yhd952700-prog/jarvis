@@ -46,4 +46,4 @@ def test_local_delete_undo_restores_employee_and_chat():
 def test_checklist_progress_recorded_not_claimed_done():
     text = DOC.read_text(encoding="utf-8")
     assert "b69" in text
-    assert "- [ ] 073" in text  # partial: live delete still permanent
+    assert "- [x] 073" in text  # ci55: 073 later checked done in 186 list

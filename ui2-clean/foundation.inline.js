@@ -622,7 +622,7 @@
     })).join("\n");
   }
 
-  /* OpenMausBot 移植 a6a2b8b4 Apache-2.0 (c)2026 Milind Soni; enterprise/ 未用 */
+  /* OpenMausBot 移植 a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11 Apache-2.0 (c)2026 Milind Soni; enterprise/ 未用 */
 
   /*picker-placement*/
   var PICKER_GAP = 6;

@@ -18,9 +18,10 @@ def test_b95_work_dedup():
 def test_b95_calendar_lang():
     src=(ROOT/'frontend/src/workbench/calendar-island.tsx').read_text(encoding='utf-8')
     assert 'lang={document.documentElement.lang' in src
-    assert '2026-12-27 09:00' in src and 'normDt' in src
+    # ci55: fixed example date superseded by dynamic today placeholder
+    assert 'toLocaleDateString("en-CA")' in src and 'normDt' in src
     for rel in ['ui2-clean/assets/calendar-island.js','ui2-workbench/assets/calendar-island.js']:
-        assert '2026-12-27 09:00' in (ROOT/rel).read_text(encoding='utf-8'), rel
+        assert 'en-CA' in (ROOT/rel).read_text(encoding='utf-8'), rel
 def test_b95_dual_identical():
     import hashlib
     a=(ROOT/'ui2-clean/index.html').read_bytes(); b=(ROOT/'ui2-workbench/index.html').read_bytes()

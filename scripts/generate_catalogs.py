@@ -219,8 +219,12 @@ def render_channels(host, root=ROOT):
         "[\"channelsWrap\",\"phChannelsWrap\"].forEach(function(id)"
         "{var e=document.getElementById(id);if(e)e.innerHTML=h})})();"
         "</script>")
+    # ci55: gzip trim stripped the marker comment from the host
+    # block; accept the bare generated script (var g=[["官方渠道")
+    # too, regeneration restores the marker.
     pattern = re.compile(
-        r"<script>/\*聊天渠道目录(?:单源|生成)渲染.*?</script>", re.S)
+        r"<script>(?:/\*聊天渠道目录(?:单源|生成)渲染.*?|"
+        r"\(function\(\)\{var g=\[\[\"官方渠道\".*?)</script>", re.S)
     if not pattern.search(host):
         raise SystemExit("chat channels generated block not found")
     return pattern.sub(lambda _m: script, host, count=1)

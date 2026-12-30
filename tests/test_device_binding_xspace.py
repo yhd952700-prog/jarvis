@@ -50,8 +50,10 @@ def test_pair_logic_via_node(tmp_path):
     # 声明行单独抽 + pairErr/pair* 逻辑段锚定，不改断言。
     decl = next(line for line in INDEX.splitlines()
                 if line.startswith("let pairState="))
+    # ci55: marker comments stripped by gzip trim; anchor on the
+    # next function instead, assertions unchanged.
     pair_err = INDEX[INDEX.index("function pairErr"):
-                     INDEX.index("/* 系统推送订阅登记")]
+                     INDEX.index("function fileErrZh")]
     start = INDEX.index("async function pairLoad")
     # pairSnapshot/pairSyncText 在 cross-device-final 段之后（结构化
     # 快照段），旧抽段止于该标记会漏掉它们，harness 里 pairSnapshot
@@ -60,7 +62,7 @@ def test_pair_logic_via_node(tmp_path):
     snapshot = INDEX[INDEX.index("function pairSyncText"):
                      INDEX.index("function pairAction")]
     segment = decl + "\n" + pair_err + INDEX[
-        start:INDEX.index("/* cross-device-final", start)] + snapshot
+        start:INDEX.index("function pairSyncStart", start)] + snapshot
     harness = tmp_path / "harness.mjs"
     harness.write_text(
         """

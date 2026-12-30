@@ -159,7 +159,7 @@ def test_frontend_material_supplied_wiring():
     # 只有缺材料语义（waiting_on=Hughes）才出补材料按钮。
     assert 't.waiting_on==="Hughes"&&t.task_id' in html
     assert "onSupplyMaterial(t.taskId)" in comp
-    assert "材料已补齐，继续" in comp
+    assert "onSupplyMaterial(t.taskId)}>继续</button>" in comp  # ci55 short label, wiring same
     assert "不是等补材料，补齐入口不适用" in comp
     # 成功/not_waiting/报错三路明示，不冒充成功、不本地清受阻态。
     assert 'r.status==="material_supplied"' in html

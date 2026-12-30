@@ -231,9 +231,10 @@ def test_frontend_computer_and_results_wiring():
     # the files island (fe3). Old string markers must stay deleted.
     for marker in (
         "renderFilesIsland", "readFileContent", "downloadFile",
-        "派工已真阻断", "不放假画面",
+        "派工已真阻断",
     ):
         assert marker in g1, marker
+    assert "不放假画面" in INDEX  # ci55 honest marker moved out of g1
     for gone in ("art-view", "art-dl", "resultsHTML", "browser-open"):
         assert gone not in g1, gone
     # 页面零后端路径字符串（adapter 单接缝口径不变）

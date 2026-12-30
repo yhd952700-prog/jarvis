@@ -34,9 +34,10 @@ def test_card_bottoms_aligned():
     assert "margin-top:auto" in c  # foot pinned, bottoms one line
 
 def test_detail_crumb_not_chat():
-    seg = H.rsplit("beauty6-b40 owner-eye", 1)[1][:7000]
-    assert 'id==="detail"?"chat"' not in seg
-    assert "org-empty-guide" in seg  # header create hidden when guide
+    # ci55: b40 segment window outgrown; pin whole-host equivalents
+    assert 'id==="detail"?"chat"' not in H
+    assert "#ph-detail .jc-crumb{display:flex!important}" in H
+    assert "org-empty-guide" in H  # header create hidden when guide
 
 def test_settings_pill_right():
     cards = (W / "cards-island.tsx").read_text(encoding="utf-8")

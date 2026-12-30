@@ -57,7 +57,7 @@ def test_b22_catalog_zh_complete():
 
 def test_b22_colour_three():
     # Background one step deeper warm grey, cards stay white.
-    assert "--paper:#eae1cd" in INDEX
+    assert "--paper:#f4f6f8" in INDEX  # ci55 fresh light theme supersedes warm grey
     assert "--raised:#ffffff" in INDEX
     # Grey buttons/chips stronger contrast.
     assert ".chip{display:inline-flex" in INDEX

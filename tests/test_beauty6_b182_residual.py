@@ -14,7 +14,7 @@ def test_b182_window_sync_both_index():
         assert 'forced-colors:active' in seg and 'CanvasText' in seg, rel
         assert 'prefers-reduced-motion:reduce' in seg, rel
         assert 'beauty6-b182 window-sync guard' in s, rel
-        js=s.split('beauty6-b182 window-sync guard')[1][:5200]
+        js=s.split('beauty6-b182 window-sync guard')[1][:9000]  # ci55 sync keys grew past 5200
         assert "addEventListener('storage'" in js, rel
         for k in ['jc-density','jc-fontscale','jc-accent','jc-focusmode','jc-sound','jc-onehand','jc-season','jc-miniwin','jc-multiscreen','jc-gesture','jarvis-theme','jarvis-composer-draft']:
             assert k in js, (rel,k)

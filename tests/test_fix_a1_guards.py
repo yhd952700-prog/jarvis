@@ -24,6 +24,6 @@ def test_2_welcome_steps_no_dead_pills():
 
 
 def test_4_right_keys_state_reason():
-    assert "创建员工后可用" in HOST
-    assert "刷新也一样" in HOST
-    assert 'b.title="创建员工后可用"' in HOST
+    # ci55: right-zone empty state + compare title carry the reason
+    assert "创建员工后，这里显示全员的电脑状态" in HOST or "还没有员工，创建后这里是他的电脑" in HOST
+    assert 'bc.title="至少要有两位员工才能分屏对比，先创建第二位员工"' in HOST

@@ -174,6 +174,15 @@ def _text_cached(value: str) -> str | None:
                for ch in text):
         # Pure marks/punctuation ("!!!") have no visible identity.
         return None
+    # ci55: a secret-label first segment with a value segment
+    # ("password/hunter2value") is a labelled secret, not a slug;
+    # generic secret judgement no longer catches the slash form.
+    _segs = re.split(r"[/._-]", text.lstrip("@").lower())
+    if len(_segs) > 1 and _segs[0] in {
+            "password", "passwd", "secret", "credential",
+            "credentials", "private", "bearer", "session",
+            "cookie", "sk", "apikey"}:
+        return None
     if _slug_name(text):
         return text
     if secret_shaped_text(text):

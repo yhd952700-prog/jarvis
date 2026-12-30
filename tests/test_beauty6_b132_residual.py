@@ -8,7 +8,7 @@ def test_b132_left_fill_more():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
         assert '.roster-empty-brand.roster-empty-brand.roster-empty-brand{width:calc(var(--sp-10)*4 + var(--sp-6));height:calc(var(--sp-10)*4 + var(--sp-6))}' in g, rel
-        assert '::after{padding:calc(var(--sp-10) + var(--sp-5)) var(--sp-6)}' in g, rel
+        assert '::after{padding:calc(var(--sp-10) + var(--sp-4)) var(--sp-6)}' in g, rel  # ci55 current b132 rule
         assert '!important' not in g, rel
 def test_b132_mobile_fill_more():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:

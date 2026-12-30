@@ -45,6 +45,6 @@ def test_b24_first_batch_audit_recorded():
 
 
 def test_b24_symmetry_fixes():
-    assert ".jc-cal .fc .fc-toolbar-title{font-size:var(--fs-20)!important}" in INDEX
+    assert ".jc-cal .fc .fc-toolbar-title{font-size:var(--fs-20)}" in INDEX  # ci55 important removed, exact10 held
     assert "details.jc-adv-org{margin-left:auto;margin-right:auto}" in INDEX
     assert "#view-work .empty-state{max-width:none}" in INDEX

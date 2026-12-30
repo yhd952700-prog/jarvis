@@ -37,4 +37,4 @@ def test_k2_no_dead_background_calls():
 def test_k2_permission_lines_last_known():
     # refresh keeps last known values instead of resetting
     assert "permLastKnown" in INDEX
-    assert "上次同步" in INDEX
+    assert "同步中…" in INDEX  # ci55 perm last-known fallback wording

@@ -20,7 +20,8 @@ def test_b10_channels_views():
     for n in ("WhatsApp 企业","Telegram","企业微信","Zalo"):
         assert n in HOST
 def test_b10_host_titles():
-    assert '<h2>工具</h2>' in HOST and "<h2>聊天渠道</h2>" in HOST
+    # ci55: h2 titles deduped into crumb LABELS (one explanation once)
+    assert 'tools:"工具"' in HOST and 'channels:"聊天渠道"' in HOST
 def test_b10_skill_catalog_122():
     cat=(ROOT/"frontend/src/workbench/skill-catalog.ts").read_text(encoding="utf-8")
     import json as _j; assert len(_j.loads(cat[cat.find('= [')+2:cat.rfind(']')+1]))==len(list((ROOT/'skills').glob('*/SKILL.md')))

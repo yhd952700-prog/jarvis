@@ -67,7 +67,7 @@ def test_banner_and_comp_toggle():
     assert "16 + pwa.offsetHeight + 8" in STATE
     assert "演示模式：语音未连接后端" not in INDEX
     # 116 右区折叠键44与左栏对称、焦点环
-    assert ".comp-toggle{width:var(--ctl);height:var(--ctl)}" in CSS
+    assert ".comp-toggle{position:static;width:auto;height:var(--ctl);min-height:var(--ctl)" in CSS  # ci55 pill toggle, 44 held
     assert ".comp-toggle:focus-visible" in CSS
     assert 'id="compToggleBtn"' in INDEX
     assert 'aria-expanded' in INDEX

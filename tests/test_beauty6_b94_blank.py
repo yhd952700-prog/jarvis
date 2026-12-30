@@ -12,7 +12,7 @@ def test_b94_home_panel():
 def test_b94_org_guide_fill():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.org-empty-guide{gap:var(--sp-5);justify-content:space-evenly}' in g, rel
+        assert '#orgWrap .org-empty-guide,#phOrgWrap .org-empty-guide{gap:var(--sp-5);justify-content:space-evenly' in g, rel  # ci55 scoped
         assert '.org-empty-chain span{padding:var(--sp-2) var(--sp-5)' in g, rel
         assert 'justify-content:space-evenly' in g, rel
 def test_b94_dual_identical():
