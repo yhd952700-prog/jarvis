@@ -47,6 +47,12 @@ def create_backup(source: Path, archive: Path) -> str:
         # assess_backup rejects an empty archive; creating one
         # here only defers the failure to gate-pre / rollback.
         raise ValueError(f"backup source empty refused: {source}")
+    if not any(item.is_file() and not item.is_symlink()
+               for item in items):
+        # Directories-only source: same deferral one step later,
+        # archive has no file members and assess_backup rejects it.
+        raise ValueError(
+            f"backup source has no file members refused: {source}")
     for item in items:
         # Restore refuses link members; packing one silently makes
         # an unrestorable backup found only at rollback. Refuse
@@ -79,7 +85,14 @@ def restore_backup(archive: Path, destination: Path,
     destination.mkdir(parents=True, exist_ok=True)
     root = destination.resolve()
     with tarfile.open(archive, "r:gz") as tar:
+        seen: set[str] = set()
         for member in tar.getmembers():
+            # Last copy wins on extract: a duplicate member can
+            # overwrite real data with an empty file at rollback.
+            if member.name in seen:
+                raise ValueError(
+                    f"duplicate member in backup: {member.name}")
+            seen.add(member.name)
             target = (root / member.name).resolve()
             if root != target and root not in target.parents:
                 raise ValueError(f"unsafe path in backup: {member.name}")
@@ -187,7 +200,9 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
     if str(env.get("JARVIS_LAZY_ROUTES", "")).lower() not in (
             "1", "true", "yes"):
         reasons.append("JARVIS_LAZY_ROUTES not enabled")
-    if port:
+    if port and not 1 <= port <= 65535:
+        reasons.append(f"port {port} out of range")
+    elif port:
         with socket.socket() as sock:
             # Match uvicorn bind semantics: a just-stopped resident
             # leaves TIME_WAIT sockets; without SO_REUSEADDR the
@@ -291,7 +306,12 @@ def assess_backup(archive: Path | None,
                 # but rollback restores an empty data dir.
                 reasons.append(
                     "backup archive has no file members (no data)")
+            seen_names: set[str] = set()
             for member in members:
+                if member.name in seen_names:
+                    reasons.append(
+                        f"backup duplicate member: {member.name}")
+                seen_names.add(member.name)
                 # Gate-pre green must mean restorable: restore
                 # refuses link/unsafe members, so an archive
                 # carrying them is not a rollback archive.
@@ -391,6 +411,15 @@ def fetch_health(base_url: str, timeout: float = 10.0):
         with urllib.request.urlopen(url, timeout=timeout) as response:
             return response.status, json.loads(
                 response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # A 503 degraded gateway is not "status 0": rollback
+        # reasons must name the real code (and payload if JSON).
+        try:
+            payload = json.loads(exc.read().decode("utf-8"))
+        except Exception:
+            payload = {"error": "HTTPError"}
+        return exc.code, payload if isinstance(payload, dict) \
+            else {"error": "HTTPError"}
     except Exception as exc:  # fail-closed: unreachable = rollback
         return 0, {"error": type(exc).__name__}
 

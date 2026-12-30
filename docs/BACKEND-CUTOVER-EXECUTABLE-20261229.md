@@ -256,3 +256,24 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+目录备份/重复成员真缺陷（2026-12-29 cutover-next17，integration 8fb7dc89c）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=8fb7dc89c全sha，路由补齐loading=false/failed=false，
+  根200/2904843B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 752a72f6…7faf、restore diff全对。常驻19052
+  探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：create_backup拒空源，但只有目录的源仍造出
+  assess_backup拒的无文件档案，失败延到gate-pre。现写前拒。
+- 真缺陷二：重复成员过assess_backup，restore后写覆盖先写，
+  真state.db可被空第二成员覆盖，gate-pre绿、回滚恢复空。
+  现assess与restore双拒重复成员。
+- 真缺陷三：fetch_health吞HTTPError，503 degraded报成
+  status 0（next15修fetch_verify漏health侧）。现报真实码+payload。
+  非法端口99999曾OverflowError崩preflight，现fail-closed理由。
+- 守卫先红1后绿18 passed（--noconftest标注），盲抽
+  seed20261229 200组health判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

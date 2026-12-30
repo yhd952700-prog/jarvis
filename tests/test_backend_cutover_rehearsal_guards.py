@@ -466,3 +466,54 @@ def test_verify_reports_real_root_status(monkeypatch):
     assert catalog_status == 404
     assert any("404" in r for r in MOD.assess_verify(
         root_status, root_bytes, catalog_status))
+
+
+def test_dir_only_source_duplicate_members_health_status(tmp_path,
+                                                         monkeypatch):
+    # Fail-open found next17: create_backup refused an empty
+    # source but a directories-only source still produced an
+    # archive assess_backup rejects -- the failure deferred to
+    # gate-pre/rollback again. Refuse before writing.
+    import pytest
+    src = tmp_path / "data"
+    (src / "sub").mkdir(parents=True)
+    archive = tmp_path / "backup.tar.gz"
+    with pytest.raises(ValueError, match="no file|empty"):
+        MOD.create_backup(src, archive)
+    assert not archive.exists()
+    # Duplicate members passed assess_backup and restore let the
+    # last copy win: real state.db overwritten by an empty second
+    # member, gate-pre green, rollback restores nothing.
+    import io
+    dup = tmp_path / "dup.tar.gz"
+    with tarfile.open(dup, "w:gz") as tar:
+        for payload in (b"real-data", b""):
+            info = tarfile.TarInfo("state.db")
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
+    digest = MOD.sha256_file(dup)
+    assert any("duplicate" in r
+               for r in MOD.assess_backup(dup, digest))
+    with pytest.raises(ValueError, match="duplicate"):
+        MOD.restore_backup(dup, tmp_path / "out", digest)
+    # fetch_health swallowed HTTPError: a 503 degraded gateway
+    # was reported as status 0, same dishonest rollback reason
+    # fetch_verify was fixed for in next15.
+    import urllib.error
+    import urllib.request
+
+    def fake_urlopen(url, timeout=None):
+        raise urllib.error.HTTPError(
+            url, 503, "Unavailable", None,
+            io.BytesIO(b'{"status": "degraded"}'))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    code, payload = MOD.fetch_health("http://127.0.0.1:19053")
+    assert code == 503
+    assert payload.get("status") == "degraded"
+    # An out-of-range port crashed preflight with OverflowError
+    # instead of a fail-closed reason.
+    reasons = MOD.assess_preflight(
+        modules=["json"], port=99999,
+        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+    assert any("port" in r for r in reasons)
