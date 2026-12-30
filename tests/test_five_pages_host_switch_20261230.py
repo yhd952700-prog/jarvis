@@ -103,6 +103,14 @@ def test_scan_reports_real_host_call_sites():
         assert by[page]["path_encoding"] is True, page
     for page in ("channels", "memory"):
         assert by[page]["path_encoding"] is False, page
+    # batch20: encoded route is not a readable failure -- backend
+    # errors carry detail (string or {code,message}), apps host
+    # parseError and skills/tools/channels api() surface it, but
+    # memory api() throws only "HTTP <status>", so Hughes would
+    # see a bare code with no reason after the nod switch.
+    for page in ("apps", "skills", "tools", "channels"):
+        assert by[page]["error_detail"] is True, page
+    assert by["memory"]["error_detail"] is False
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -142,6 +150,9 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch17" in html
     assert "batch18" in html
     assert "batch19" in html
+    assert "batch20" in html
+    assert "错误原因齐" in html
+    assert "错误原因缺" in html
     assert "路径编码齐" in html
     assert "路径编码缺" in html
     assert "请求形状齐" in html
@@ -166,4 +177,5 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch17" in doc
     assert "batch18" in doc
     assert "batch19" in doc
+    assert "batch20" in doc
     assert "five_pages_host_switch.py" in doc

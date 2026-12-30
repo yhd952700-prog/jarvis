@@ -37,3 +37,5 @@
 宿主切换对照深化（batch18）：scripts/five_pages_host_switch.py 加查请求形状——五岛 POST/PATCH 请求体字段（技能 entrypoint/params/mode、工具 text/options、聊天渠道 sender_id、记忆 text/source、连接应用 api_key/redirect_uri/disabled）与后端请求模型字段逐对实查全齐，不是路由挂载了、鉴权过了却因字段名对不上 422；--require-all 同时要求请求形状齐。形状在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
 
 宿主切换对照深化（batch19）：scripts/five_pages_host_switch.py 加查路径编码——连接应用/技能/工具的动态路径段都过 encodeURIComponent（路径编码齐），聊天渠道把 ch.name、记忆把 en.id 裸拼进路径（路径编码缺），名字/id 带斜杠、空格或 # 就会点错路由，点头接线时须一并编码；--require-all 同时要求路径编码齐。编码在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch20）：scripts/five_pages_host_switch.py 加查错误原因——后端错误都带 detail（字符串或 {code,message}，HTTPException/deny），连接应用宿主 parseError 与技能/工具/聊天渠道 api() 都解析 body.detail 显示原因（错误原因齐），记忆 api() 只抛 HTTP 状态码不读 body（错误原因缺），失败时 Hughes 只看到裸码看不到原因，点头接线时须一并解析 detail；--require-all 同时要求错误原因齐。解析在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。

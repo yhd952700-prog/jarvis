@@ -61,6 +61,15 @@ space or # 404s (or hits the wrong route) after the nod switch;
 path_encoding is honestly False for those two until the nod
 wiring encodes them. Encoding in source is still not a switched
 backend.
+Batch20: an encoded, authenticated call can still fail, and a
+failure Hughes cannot read is a dead end -- backend errors carry
+detail (a string, or {code, message} via HTTPException/deny), the
+apps host parseError and the skills/tools/channels api() surface
+body.detail, but memory api() throws only "HTTP <status>" and
+never reads the body, so memory failures would show a bare code
+with no reason after the nod switch; error_detail is honestly
+False for memory until the nod wiring parses detail there too.
+Detail parsing in source is still not a switched backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -202,6 +211,33 @@ ENCODING = {
 }
 
 
+# page -> (frontend file, frontend detail-parse needles, backend
+# detail-emit needles); backend file is the page route_file. A page
+# surfaces the failure reason only if its api()/bridge reads
+# body.detail instead of throwing a bare HTTP status.
+ERRORS = {
+    "apps": ("ui2-clean/index.html",
+             ("function parseError", "body.detail"),
+             ("detail={",)),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ("body?.detail?.message",), ("detail=",)),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ("body?.detail?.message",), ("detail=",)),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ("body?.detail?.message",), ("detail={",)),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ("body?.detail?.message",), ("raise deny(",)),
+}
+
+
+def _error_match(root, page, route_file):
+    front_file, front_needles, back_needles = ERRORS[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    back = (root / route_file).read_text(encoding="utf-8")
+    return (all(n in front for n in front_needles)
+            and all(n in back for n in back_needles))
+
+
 def _encoding_match(root, page):
     front_file, encoded, raw = ENCODING[page]
     front = (root / front_file).read_text(encoding="utf-8")
@@ -277,6 +313,7 @@ def scan(root):
             "response_shape": _shape_match(root, page, route_file),
             "request_shape": _request_match(root, page, route_file),
             "path_encoding": _encoding_match(root, page),
+            "error_detail": _error_match(root, page, route_file),
             "auth_header": (
                 'headers["Authorization"] = "Bearer " + token' in host
                 if page == "apps" else
@@ -317,9 +354,11 @@ def main(argv=None):
                    else "请求形状缺")
             enc = ("路径编码齐" if r["path_encoding"]
                    else "路径编码缺")
+            err = ("错误原因齐" if r["error_detail"]
+                   else "错误原因缺")
             print(f"{r['title']} {r['mount']} exported="
                   f"{r['exported']} {chain} {route} {reg} {calls} {auth} "
-                  f"{shape} {req} {enc} "
+                  f"{shape} {req} {enc} {err} "
                   f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
@@ -331,6 +370,7 @@ def main(argv=None):
                    or not r["response_shape"]
                    or not r["request_shape"]
                    or not r["path_encoding"]
+                   or not r["error_detail"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]
