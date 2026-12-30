@@ -296,7 +296,8 @@ def test_gate_backup_must_be_restorable_and_commit_pin_not_trivial(tmp_path):
     # trivial prefix is not a pin
     assert MOD.assess_health(200, {"commit": "f"}, "fad6158a2")
     assert MOD.assess_health(
-        200, {"commit": "fad6158a29aed"}, "fad6158a2") == []
+        200, {"commit": "fad6158a29aed", "routes_loading": False,
+              "routes_failed": False}, "fad6158a2") == []
     req = tmp_path / "requirements.txt"
     req.write_text("fastapi\n", encoding="utf-8")
     assert MOD.assess_pin("f", "fad6158a2", req,
@@ -305,3 +306,37 @@ def test_gate_backup_must_be_restorable_and_commit_pin_not_trivial(tmp_path):
     import pytest
     with pytest.raises(SystemExit):
         MOD.main(["gate-post", "--base-url", "http://127.0.0.1:1"])
+
+
+def test_health_missing_route_fields_and_backup_special_refused(tmp_path):
+    # Fail-open found next11: a health payload with NO routes_*
+    # fields passed gate-post (only True was checked), so an old /
+    # half-registered gateway could pass without proving routes
+    # complete. Unknown is not complete: require explicit False.
+    assert MOD.assess_health(200, {"commit": "abc1234"}, "abc1234")
+    assert MOD.assess_health(
+        200, {"commit": "abc1234", "routes_loading": False},
+        "abc1234")
+    assert MOD.assess_health(
+        200, {"commit": "abc1234", "routes_loading": False,
+              "routes_failed": False}, "abc1234") == []
+    # create_backup packed special files: tar.add on a FIFO blocks
+    # forever (cutover backup hangs), and restore/assess refuse
+    # special members anyway. Empty source made an archive that
+    # assess_backup then rejects. Refuse both before writing.
+    import os
+
+    import pytest
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "a.txt").write_text("x", encoding="utf-8")
+    os.mkfifo(src / "pipe")
+    archive = tmp_path / "backup.tar.gz"
+    with pytest.raises(ValueError, match="special"):
+        MOD.create_backup(src, archive)
+    assert not archive.exists()
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(ValueError, match="empty"):
+        MOD.create_backup(empty, archive)
+    assert not archive.exists()

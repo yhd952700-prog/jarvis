@@ -43,14 +43,25 @@ def create_backup(source: Path, archive: Path) -> str:
         raise ValueError(
             f"backup archive inside source refused: {archive}")
     items = sorted(source.rglob("*"))
+    if not items:
+        # assess_backup rejects an empty archive; creating one
+        # here only defers the failure to gate-pre / rollback.
+        raise ValueError(f"backup source empty refused: {source}")
     for item in items:
         # Restore refuses link members; packing one silently makes
         # an unrestorable backup found only at rollback. Refuse
         # before writing anything (dereferencing could pull files
-        # outside the data dir into the archive).
+        # outside the data dir into the archive). Special files
+        # (FIFO/device/socket) are refused by restore too, and
+        # tar.add on a FIFO blocks forever -- the cutover backup
+        # would hang instead of failing closed.
         if item.is_symlink():
             raise ValueError(
                 f"link in backup source refused: "
+                f"{item.relative_to(source)}")
+        if not (item.is_file() or item.is_dir()):
+            raise ValueError(
+                f"special file in backup source refused: "
                 f"{item.relative_to(source)}")
     archive.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "w:gz") as tar:
@@ -95,10 +106,13 @@ def assess_health(status_code: int, payload: dict | None,
     if not isinstance(payload, dict):
         reasons.append("health payload not an object")
         return reasons
-    if payload.get("routes_loading") is True:
-        reasons.append("routes still loading")
-    if payload.get("routes_failed") is True:
-        reasons.append("routes_failed=true")
+    # Unknown is not complete: a payload without routes_* fields
+    # (old / half-registered gateway) once passed gate-post
+    # because only True was checked. Require explicit False.
+    if payload.get("routes_loading") is not False:
+        reasons.append("routes still loading or unreported")
+    if payload.get("routes_failed") is not False:
+        reasons.append("routes_failed=true or unreported")
     if expected_commit:
         commit = str(payload.get("commit") or "")
         if not _commit_matches(commit, expected_commit):

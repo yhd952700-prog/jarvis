@@ -180,3 +180,20 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
 - gate-pre诚实rc1：系统python缺fastapi/uvicorn/rouge_score/
   sacrebleu/tantivy/requests_toolbelt六件（pin/backup/端口/
   lazy/磁盘全过），pin venv须装齐。CI绿才切换，半成品标欠账。
+
+## 当前头隔离真演练+health/备份真缺陷（2026-12-29 cutover-next11，integration b451097ee）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200于约25s
+  commit=b451097ee全sha，路由补齐后loading=false/failed=false，
+  gate-post rc0（根200/2901351B/catalog401）；停网关backup
+  sha256 c55a0ce6…e4f、restore diff全对。常驻19052探针000未碰。
+- 真缺陷一：health判定只查routes_*为True，缺字段的旧/半注册网关
+  payload可过gate-post，未知冒充补齐。现须显式False，缺字段即
+  回滚理由；旧夹具配套补字段。
+- 真缺陷二：create_backup打包特殊文件，FIFO会让tar.add永久阻塞
+  （切换备份挂死），restore/assess本就拒特殊成员；空源造出的
+  空档案assess_backup又拒。现写前fail-closed拒特殊文件与空源，
+  不留半成品档案。守卫先红1后绿13 passed（--noconftest标注），
+  盲抽seed20261229 200组health判定零不一致，ruff F,E9净。
+- gate-pre诚实rc1：tools-venv缺tenacity/rouge_score/sacrebleu/
+  tantivy/requests_toolbelt五件（pin/backup/端口/lazy/磁盘全过），
+  pin venv须装齐。CI绿才切换，半成品标欠账不算还账。
