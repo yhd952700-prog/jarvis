@@ -2197,6 +2197,29 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient engine "
                 "binary redirect rides the "
                 "cutover unpinned)")
+    # Node/restic binary redirect probed green armed
+    # (next107): JARVIS_NODE_BIN is read first by the
+    # src/dual_engine/*_judgement.py resident sidecars
+    # (os.environ.get("JARVIS_NODE_BIN") or "node",
+    # spawned with the judgement driver on stdin) and
+    # JARVIS_RESTIC_BIN first by
+    # src/backup/restic_engine.py restic_binary (env
+    # file wins over the bundled sha256-pinned
+    # runtime-restic 0.20.0, run with the derived
+    # repository password in its env). Ambient values
+    # ride the cutover and Hughes clicks run an
+    # attacker binary instead of the pinned bundled
+    # one. Launcher/installer pin neither at runtime.
+    # Empty/whitespace/unset pass. No echo.
+    for runtime_name in (
+            "JARVIS_NODE_BIN",
+            "JARVIS_RESTIC_BIN"):
+        if str(env.get(runtime_name) or "").strip():
+            reasons.append(
+                runtime_name + " must not be set "
+                "for cutover (ambient runtime "
+                "binary redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
