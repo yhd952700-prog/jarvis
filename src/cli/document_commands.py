@@ -453,6 +453,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of bib files to CSV + manifest")
     p_bibtocsv.add_argument("--src", required=True, help="source folder")
     p_bibtocsv.add_argument("--out", required=True, help="output csv file")
+    p_ris = sub.add_parser("ris", help="ris citation files (real export)")
+    p_ris_sub = p_ris.add_subparsers(dest="ris_command", required=True)
+    p_ristocsv = p_ris_sub.add_parser(
+        "to-csv", help="export a folder of ris files to CSV + manifest")
+    p_ristocsv.add_argument("--src", required=True, help="source folder")
+    p_ristocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1316,6 +1322,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.iges_job import export_iges_csv
         try:
             manifest = export_iges_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "ris" and getattr(args, "ris_command", None) == "to-csv":
+        from src.documents.ris_job import export_ris_csv
+        try:
+            manifest = export_ris_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
