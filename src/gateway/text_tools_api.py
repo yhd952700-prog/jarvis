@@ -327,6 +327,10 @@ _CATALOG = [
      "x^2 + \\frac{1}{2}，转成网页可渲染的 MathML，"
      "公式写错如实报错不猜）",
      "latex2mathml", "MIT"),
+    ("qr-generate", "二维码生成（粘贴文字或链接如 WhatsApp 链接，"
+     "options error 填 l/m/q/h 选纠错等级，生成 SVG 二维码，"
+     "发买家/贴报价单用）",
+     "segno", "BSD-3-Clause"),
 ]
 
 
@@ -637,6 +641,9 @@ _EXAMPLES: Dict[str, Any] = {
     "psutil-check": ("填 status 查主机指标采样状态", "status", {}),
     "latex-mathml": ("粘贴 LaTeX 公式，如 x^2 + \\frac{1}{2}",
                      r"x^2 + \frac{1}{2}", {}),
+    "qr-generate": ("粘贴文字或链接，如 WhatsApp 链接；"
+                    "options error 填 l/m/q/h",
+                    "https://wa.me/85298718421", {"error": "m"}),
 }
 
 
@@ -3317,6 +3324,26 @@ def _run_latex_mathml(text: str,
     return {"mathml": mathml, "chars": len(mathml)}
 
 
+def _run_qr_generate(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    """Text/URL -> QR SVG via segno single exit (wiring151).
+
+    segno was declared/locked for the TOTP setup QR only, with no
+    daily entry; src.common.qr_generate is the general exit.
+    """
+    from src.common.qr_generate import make_qr
+
+    if set(options) - {"error"}:
+        raise _bad("qr-generate options only accept error")
+    if not text.strip():
+        raise _bad("text must be the QR content, e.g. a URL")
+    import segno  # noqa: F401  (absent -> honest 503 upstream)
+    result = make_qr(text, options.get("error", "m"))
+    if result is None:
+        raise _bad("need text up to 2000 chars and error in l/m/q/h")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3442,6 +3469,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "fake-data": _run_fake_data,
     "psutil-check": _run_psutil_check,
     "latex-mathml": _run_latex_mathml,
+    "qr-generate": _run_qr_generate,
 }
 
 

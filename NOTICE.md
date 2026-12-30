@@ -1070,3 +1070,7 @@ declared in pyproject.toml.
 cachetools (MIT): in-memory LRU ordering/eviction for
 `src/common/lru_cache.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+segno (BSD-3-Clause): QR code generation for
+`src/common/qr_generate.py` (and the TOTP setup QR), used
+unmodified as a library; declared in pyproject.toml.
