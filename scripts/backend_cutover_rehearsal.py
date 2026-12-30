@@ -2152,6 +2152,29 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 exe_name + " must not be set "
                 "for cutover (ambient executable "
                 "redirect rides the cutover unpinned)")
+    # Embedding endpoint redirect probed green armed
+    # (next105): JARVIS_OLLAMA_BASE_URL / OLLAMA_BASE_URL
+    # select the Ollama embedder endpoint
+    # (src/knowledge/embedding.py build_embedding_provider:
+    # choice defaults to auto, and auto with an ambient
+    # ollama_base returns OllamaEmbedder at that URL --
+    # knowledge-base chunks ship to an attacker endpoint
+    # despite the auto-never-cloud contract); OPENAI_BASE_URL
+    # redirects the explicit-openai embedder (chunks + API
+    # key) the same way. Factory default is the local
+    # config-declared Ollama / api.openai.com. Launcher and
+    # installer pin none of the three. Empty/whitespace/
+    # unset pass. No echo.
+    for embed_name in (
+            "JARVIS_OLLAMA_BASE_URL",
+            "OLLAMA_BASE_URL",
+            "OPENAI_BASE_URL"):
+        if str(env.get(embed_name) or "").strip():
+            reasons.append(
+                embed_name + " must not be set "
+                "for cutover (ambient embedding "
+                "endpoint redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
