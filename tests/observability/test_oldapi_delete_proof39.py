@@ -21,5 +21,5 @@ def test_old_accounts_faces_deleted():
     client=(ROOT/"frontend/src/generated/api-client.ts").read_text(encoding="utf-8"); assert client.strip()
     assert "/v1/accounts/{principal}" not in client
     assert "/v1/owner/members/{principal}" in client
-def test_deprecated_total_is_5():
-    assert len(_ops()[1])==5
+def test_deprecated_total_is_0():
+    assert len(_ops()[1])==0

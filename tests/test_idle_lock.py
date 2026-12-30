@@ -143,7 +143,7 @@ def test_manual_lock_enforces_423_and_unlock_restores(client, idle_env):
     assert me.status_code == 200, me.text
 
     locked = client.post(
-        "/v1/auth/lock", json={}, headers=_auth_headers(token)
+        "/v1/me/session/lock", json={}, headers=_auth_headers(token)
     )
     assert locked.status_code == 200, locked.text
     assert locked.json()["locked"] is True
@@ -157,27 +157,27 @@ def test_manual_lock_enforces_423_and_unlock_restores(client, idle_env):
 
     # 锁定时重复锁定幂等；状态端点仍可查。
     again = client.post(
-        "/v1/auth/lock", json={}, headers=_auth_headers(token)
+        "/v1/me/session/lock", json={}, headers=_auth_headers(token)
     )
     assert again.status_code == 200, again.text
-    status = client.get("/v1/auth/idle-lock", headers=_auth_headers(token))
+    status = client.get("/v1/me/session/idle-lock", headers=_auth_headers(token))
     assert status.status_code == 200, status.text
     assert status.json()["locked"] is True
     assert status.json()["locked_reason"] == "manual"
 
     # 错密码解锁失败，锁保持。
     bad = client.post(
-        "/v1/auth/unlock",
+        "/v1/me/session/unlock",
         json={"secret": WRONG_PASSWORD},
         headers=_auth_headers(token),
     )
     assert bad.status_code == 401, bad.text
-    status = client.get("/v1/auth/idle-lock", headers=_auth_headers(token))
+    status = client.get("/v1/me/session/idle-lock", headers=_auth_headers(token))
     assert status.json()["locked"] is True
 
     # 正确密码解锁：换发新令牌对，后续请求恢复。
     ok = client.post(
-        "/v1/auth/unlock",
+        "/v1/me/session/unlock",
         json={"secret": PASSWORD},
         headers=_auth_headers(token),
     )
@@ -191,7 +191,7 @@ def test_manual_lock_enforces_423_and_unlock_restores(client, idle_env):
     me = client.get("/v1/auth/me", headers=_auth_headers(body["access_token"]))
     assert me.status_code == 200, me.text
     status = client.get(
-        "/v1/auth/idle-lock", headers=_auth_headers(body["access_token"])
+        "/v1/me/session/idle-lock", headers=_auth_headers(body["access_token"])
     )
     assert status.json()["locked"] is False
 
@@ -201,7 +201,7 @@ def test_explicit_lock_survives_state_reset_but_not_unlock(client, idle_env):
     _register_human("bob")
     token = _login(client, "bob")
     locked = client.post(
-        "/v1/auth/lock", json={}, headers=_auth_headers(token)
+        "/v1/me/session/lock", json={}, headers=_auth_headers(token)
     )
     assert locked.status_code == 200, locked.text
     assert json.loads(idle_env["locks_file"].read_text())["bob"]["reason"] == "manual"
@@ -211,7 +211,7 @@ def test_explicit_lock_survives_state_reset_but_not_unlock(client, idle_env):
     assert me.status_code == 423, me.text
 
     ok = client.post(
-        "/v1/auth/unlock",
+        "/v1/me/session/unlock",
         json={"secret": PASSWORD},
         headers=_auth_headers(token),
     )
@@ -224,7 +224,7 @@ def test_unlock_without_lock_still_reauthenticates(client, idle_env):
     _register_human("carol")
     token = _login(client, "carol")
     ok = client.post(
-        "/v1/auth/unlock",
+        "/v1/me/session/unlock",
         json={"secret": PASSWORD},
         headers=_auth_headers(token),
     )
@@ -260,14 +260,14 @@ def test_idle_timeout_locks_and_activity_resets(
     me = client.get("/v1/auth/me", headers=headers)
     assert me.status_code == 423, me.text
     assert me.json()["code"] == "SESSION_LOCKED"
-    status = client.get("/v1/auth/idle-lock", headers=headers)
+    status = client.get("/v1/me/session/idle-lock", headers=headers)
     assert status.status_code == 200, status.text
     assert status.json()["locked"] is True
     assert status.json()["locked_reason"] == "idle_timeout"
 
     # 再认证后恢复。
     ok = client.post(
-        "/v1/auth/unlock", json={"secret": PASSWORD}, headers=headers
+        "/v1/me/session/unlock", json={"secret": PASSWORD}, headers=headers
     )
     assert ok.status_code == 200, ok.text
     me = client.get(
@@ -285,7 +285,7 @@ def test_idle_lock_disabled_by_zero_timeout(monkeypatch, client, idle_env):
     headers = _auth_headers(token)
     time.sleep(1.5)
     assert client.get("/v1/auth/me", headers=headers).status_code == 200
-    status = client.get("/v1/auth/idle-lock", headers=headers)
+    status = client.get("/v1/me/session/idle-lock", headers=headers)
     assert status.json()["locked"] is False
     assert status.json()["enabled"] is False
 
@@ -301,14 +301,14 @@ def test_idle_lock_settings_owner_only_and_validated(client, idle_env):
     headers = _auth_headers(token)
 
     bad = client.put(
-        "/v1/auth/idle-lock/settings",
+        "/v1/me/session/idle-lock/settings",
         json={"idle_timeout_seconds": 30},
         headers=headers,
     )
     assert bad.status_code == 400, bad.text
 
     ok = client.put(
-        "/v1/auth/idle-lock/settings",
+        "/v1/me/session/idle-lock/settings",
         json={"idle_timeout_seconds": 300},
         headers=headers,
     )
@@ -317,7 +317,7 @@ def test_idle_lock_settings_owner_only_and_validated(client, idle_env):
     assert idle_lock.idle_timeout_seconds() == 300
 
     off = client.put(
-        "/v1/auth/idle-lock/settings",
+        "/v1/me/session/idle-lock/settings",
         json={"idle_timeout_seconds": 0},
         headers=headers,
     )
@@ -326,7 +326,7 @@ def test_idle_lock_settings_owner_only_and_validated(client, idle_env):
 
     # 未登录不得改设置。
     anon = client.put(
-        "/v1/auth/idle-lock/settings", json={"idle_timeout_seconds": 300}
+        "/v1/me/session/idle-lock/settings", json={"idle_timeout_seconds": 300}
     )
     assert anon.status_code == 401, anon.text
 
@@ -343,7 +343,7 @@ def test_idle_lock_settings_member_forbidden(client, idle_env):
 
     member_token = _login(client, "member1")
     denied = client.put(
-        "/v1/auth/idle-lock/settings",
+        "/v1/me/session/idle-lock/settings",
         json={"idle_timeout_seconds": 300},
         headers=_auth_headers(member_token),
     )
@@ -351,7 +351,7 @@ def test_idle_lock_settings_member_forbidden(client, idle_env):
 
     boss_token = _login(client, "boss")
     ok = client.put(
-        "/v1/auth/idle-lock/settings",
+        "/v1/me/session/idle-lock/settings",
         json={"idle_timeout_seconds": 300},
         headers=_auth_headers(boss_token),
     )
@@ -359,9 +359,9 @@ def test_idle_lock_settings_member_forbidden(client, idle_env):
 
 
 def test_idle_lock_status_unauthenticated_is_401(client, idle_env):
-    assert client.get("/v1/auth/idle-lock").status_code == 401
-    assert client.post("/v1/auth/lock", json={}).status_code == 401
+    assert client.get("/v1/me/session/idle-lock").status_code == 401
+    assert client.post("/v1/me/session/lock", json={}).status_code == 401
     assert (
-        client.post("/v1/auth/unlock", json={"secret": PASSWORD}).status_code
+        client.post("/v1/me/session/unlock", json={"secret": PASSWORD}).status_code
         == 401
     )

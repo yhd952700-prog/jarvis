@@ -2,8 +2,8 @@
 
 Router-level deprecated=True on auth/device_sessions falsely marked
 daily formal ops (local-session/me/logout/device) as deletion
-candidates. Only retain ops (refresh/lock/unlock/idle-lock) stay
-deprecated, per-route.
+candidates. proof43: retain ops migrated to formal /v1/me/session/*,
+old /v1/auth faces deleted, deprecated total 0.
 """
 import re
 from pathlib import Path
@@ -16,11 +16,11 @@ FORMAL = [
     ("post", "/v1/auth/device"),
 ]
 RETAIN = [
-    ("post", "/v1/auth/refresh"),
-    ("post", "/v1/auth/lock"),
-    ("post", "/v1/auth/unlock"),
-    ("get", "/v1/auth/idle-lock"),
-    ("put", "/v1/auth/idle-lock/settings"),
+    ("post", "/v1/me/session/refresh"),
+    ("post", "/v1/me/session/lock"),
+    ("post", "/v1/me/session/unlock"),
+    ("get", "/v1/me/session/idle-lock"),
+    ("put", "/v1/me/session/idle-lock/settings"),
 ]
 
 
@@ -46,11 +46,11 @@ def test_formal_auth_ops_not_deprecated():
         assert op not in dep, f"formal op falsely deprecated: {op}"
 
 
-def test_retain_auth_ops_still_deprecated():
+def test_retain_auth_ops_formal_not_deprecated():
     dep = _deprecated_ops()
     for op in RETAIN:
-        assert op in dep, f"retain op lost deprecated mark: {op}"
+        assert op not in dep, f"formal session op deprecated: {op}"
 
 
-def test_deprecated_total_is_5():
-    assert len(_deprecated_ops()) == 5
+def test_deprecated_total_is_0():
+    assert len(_deprecated_ops()) == 0

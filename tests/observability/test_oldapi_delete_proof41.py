@@ -26,5 +26,5 @@ def test_old_a2a_notifications_faces_deleted_and_callers_migrated():
         html=(ROOT/rel).read_text(encoding="utf-8"); assert html.strip()
         assert "/v1/a2a/notifications" not in html
         assert "/v1/me/notifications" in html
-def test_deprecated_total_is_5():
-    assert len(_ops()[1])==5
+def test_deprecated_total_is_0():
+    assert len(_ops()[1])==0

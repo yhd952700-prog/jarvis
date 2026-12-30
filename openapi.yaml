@@ -18100,108 +18100,6 @@ paths:
       summary: Auth Device
       tags:
       - auth
-  /v1/auth/idle-lock:
-    get:
-      deprecated: true
-      description: 当前会话的离席锁状态（锁定时仍可查，供锁屏轮询）。
-      operationId: idle_lock_status_v1_auth_idle_lock_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Idle Lock Status V1 Auth Idle Lock Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Idle Lock Status
-      tags:
-      - auth
-  /v1/auth/idle-lock/settings:
-    put:
-      deprecated: true
-      description: 机主专属：设置闲置超时（持久化到 account_settings.json）。
-      operationId: idle_lock_settings_v1_auth_idle_lock_settings_put
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/IdleLockSettingsRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Idle Lock Settings V1 Auth Idle Lock Settings Put
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Idle Lock Settings
-      tags:
-      - auth
   /v1/auth/local-session:
     post:
       description: '回环本机静默换主人令牌：打开直达控制台，无账号/注册/登录屏。
@@ -18235,59 +18133,6 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Auth Local Session
-      tags:
-      - auth
-  /v1/auth/lock:
-    post:
-      deprecated: true
-      description: 立即锁定当前会话（幂等；锁定时重复调用仍回 200）。
-      operationId: idle_lock_now_v1_auth_lock_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LockRequest'
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Idle Lock Now V1 Auth Lock Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Idle Lock Now
       tags:
       - auth
   /v1/auth/logout:
@@ -18403,101 +18248,6 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Auth Me
-      tags:
-      - auth
-  /v1/auth/refresh:
-    post:
-      deprecated: true
-      description: '用 refresh 令牌换一对新令牌（旧 refresh 轮换作废）。
-
-
-        0.4.6 统一口径的一部分：access 只有 15 分钟，前端凭 refresh 在后台
-
-        续期，用户一天不用反复输密码。刷新时重查账号树 epoch 与 human 身份：
-
-        权限变了、账号停用了，旧 refresh 续不出来，必须重新登录。'
-      operationId: auth_refresh_v1_auth_refresh_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RefreshRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Auth Refresh V1 Auth Refresh Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Auth Refresh
-      tags:
-      - auth
-  /v1/auth/unlock:
-    post:
-      deprecated: true
-      description: '再认证并解锁：与登录同等强度（密码 + TOTP + 节流）。
-
-
-        成功后清锁并签发全新令牌对（复用 authenticate）；失败（401/403/
-
-        429）时锁保持，响应与登录失败同口径。'
-      operationId: idle_unlock_v1_auth_unlock_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UnlockRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Idle Unlock V1 Auth Unlock Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Idle Unlock
       tags:
       - auth
   /v1/automation/action:
@@ -44193,6 +43943,251 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Post Ack Notice
+      tags:
+      - me
+  /v1/me/session/idle-lock:
+    get:
+      description: 当前会话的离席锁状态（锁定时仍可查，供锁屏轮询）。
+      operationId: idle_lock_status_v1_me_session_idle_lock_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Idle Lock Status V1 Me Session Idle Lock Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Idle Lock Status
+      tags:
+      - me
+  /v1/me/session/idle-lock/settings:
+    put:
+      description: 机主专属：设置闲置超时（持久化到 account_settings.json）。
+      operationId: idle_lock_settings_v1_me_session_idle_lock_settings_put
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdleLockSettingsRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Idle Lock Settings V1 Me Session Idle Lock Settings Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Idle Lock Settings
+      tags:
+      - me
+  /v1/me/session/lock:
+    post:
+      description: 立即锁定当前会话（幂等；锁定时重复调用仍回 200）。
+      operationId: idle_lock_now_v1_me_session_lock_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LockRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Idle Lock Now V1 Me Session Lock Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Idle Lock Now
+      tags:
+      - me
+  /v1/me/session/refresh:
+    post:
+      description: '用 refresh 令牌换一对新令牌（旧 refresh 轮换作废）。
+
+
+        0.4.6 统一口径的一部分：access 只有 15 分钟，前端凭 refresh 在后台
+
+        续期，用户一天不用反复输密码。刷新时重查账号树 epoch 与 human 身份：
+
+        权限变了、账号停用了，旧 refresh 续不出来，必须重新登录。'
+      operationId: auth_refresh_v1_me_session_refresh_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Auth Refresh V1 Me Session Refresh Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Auth Refresh
+      tags:
+      - auth
+  /v1/me/session/unlock:
+    post:
+      description: '再认证并解锁：与登录同等强度（密码 + TOTP + 节流）。
+
+
+        成功后清锁并签发全新令牌对（复用 authenticate）；失败（401/403/
+
+        429）时锁保持，响应与登录失败同口径。'
+      operationId: idle_unlock_v1_me_session_unlock_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnlockRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Idle Unlock V1 Me Session Unlock Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Idle Unlock
       tags:
       - me
   /v1/me/settings:

@@ -85,11 +85,9 @@ from ..common.dual_engine_registry import (  # noqa: E402
 #: 一并撤前缀；余四组 32 deprecated ops 全覆盖。守卫测试
 #: test_candidate_prefixes_cover_openapi_deprecated_ops 钉死
 #: 「每前缀至少一 op + deprecated 候选无一漏观察」，防再漂移）。
-CANDIDATE_PREFIXES: Tuple[str, ...] = (
-    "/v1/a2a", "/v1/a3m", "/v1/accounts",
-    "/v1/auth",
-    # /v1/knowledge/query 已于 2026-12-29 Hughes 批真删，观察行同步撤。
-)
+# proof43: deprecated ops归零（auth五面迁/v1/me/session真删旧面），
+# candidate196观察前缀全撤；legacy面观察保留。
+CANDIDATE_PREFIXES: Tuple[str, ...] = ()
 
 #: legacy 面登记：前缀 -> (治理 ID, 唯一权威, 清除条件)。
 #: 此处只管观察计数；权威登记以治理接管分片 D 的登记表为准，

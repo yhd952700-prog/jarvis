@@ -59,7 +59,7 @@ beforeEach(() => {
     return handler(url, token, init)
   }
 })
-const refreshCalls = () => calls.filter(c => c.url.includes('/v1/auth/refresh'))
+const refreshCalls = () => calls.filter(c => c.url.includes('/v1/me/session/refresh'))
 
 test('首次 401：刷新一次、重试一次、成功静默', async () => {
   saveSession(session(), true)

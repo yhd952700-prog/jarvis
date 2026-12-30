@@ -27,8 +27,11 @@ def _scope(template):
 
 
 def test_classify_candidate_and_legacy_boundaries():
-    assert classify_template("/v1/a2a/settings")["group"] == "candidate196"
-    assert classify_template("/v1/accounts/{principal}")["surface"] == "/v1/accounts"
+    # proof43: deprecated归零,candidate196前缀全撤,旧面不计数
+    assert classify_template("/v1/a2a/settings") is None
+    assert classify_template("/v1/accounts/{principal}") is None
+    assert classify_template("/v1/me/session/refresh") is None
+    assert classify_template("/v1/auth/me") is None
     assert classify_template("/v1/spaces/{space_id}")["id"] == "B-01"
     assert classify_template("/v1/models/{model_id}") is None  # B23 deleted
     assert classify_template("/api/v2/model-hub/catalog/{model_id}") is None
@@ -51,17 +54,18 @@ def test_classify_candidate_and_legacy_boundaries():
 
 
 def test_candidate_observed_search_not_counted(tmp_path):
-    # 真跑证据：candidate 调用落计数，正式面 search 零写入。
+    # 真跑证据：legacy 调用落计数，正式面零写入；candidate已撤。
     store = ApiUsageStore(str(tmp_path / "usage.db"))
-    assert store.record("GET", _scope("/v1/a2a/settings"), 200,
+    assert store.record("GET", _scope("/v1/spaces"), 200,
                         {"user-agent": "Mozilla/5.0"})
     assert not store.record("POST", _scope("/v1/knowledge/search"), 200,
                             {"user-agent": "Mozilla/5.0"})
-    snap = store.snapshot(
-        candidate_ops=[("GET", "/v1/a2a/settings")], legacy_ops=[])
+    assert not store.record("GET", _scope("/v1/me/session/idle-lock"), 200,
+                            {"user-agent": "Mozilla/5.0"})
+    snap = store.snapshot(candidate_ops=[], legacy_ops=[("GET", "/v1/spaces")])
     assert snap["total_calls"] == 1
-    assert snap["candidate196"]["called_ops"] == 1
-    assert snap["candidate196"]["zero_call_ops"] == []
+    assert snap["candidate196"]["called_ops"] == 0
+    assert snap["legacy_zero_call_ops"] == []
 
 
 def test_caller_class_coarse_only():
@@ -74,9 +78,9 @@ def test_caller_class_coarse_only():
 
 def test_record_counts_and_zero_call_snapshot(tmp_path):
     store = ApiUsageStore(str(tmp_path / "usage.db"))
-    assert store.record("GET", _scope("/v1/a2a/settings"), 200,
+    assert store.record("GET", _scope("/v1/spaces"), 200,
                         {"user-agent": "Mozilla/5.0"})
-    assert store.record("GET", _scope("/v1/a2a/settings"), 500,
+    assert store.record("GET", _scope("/v1/spaces"), 500,
                         {"x-jarvis-client": "node-sidecar"})
     assert store.record("POST", _scope("/v1/spaces"), 201, {})
     # 非登记面零写入
@@ -84,24 +88,21 @@ def test_record_counts_and_zero_call_snapshot(tmp_path):
     # 第二十六批登记完整性：epoch 6 面全登记 gate 才有效、零调用才列
     epoch6 = sorted(CANDIDATE_OP_EPOCHS)
     snap = store.snapshot(
-        candidate_ops=[("GET", "/v1/a2a/settings"),
-                       ("PUT", "/v1/a2a/settings"),
+        candidate_ops=[("GET", "/v1/spaces"),
+                       ("PUT", "/v1/spaces"),
                        ("GET", "/v1/me/notifications")] + epoch6,
         legacy_ops=[("POST", "/v1/spaces"), ("GET", "/v1/spaces")],
     )
     assert snap["total_calls"] == 3
-    assert snap["candidate196"]["registered_ops"] == 9
-    assert snap["candidate196"]["called_ops"] == 1
-    assert snap["candidate196"]["total_calls"] == 2
-    assert snap["candidate196"]["zero_call_ops"] == (
-        [{"method": "GET", "template": "/v1/me/notifications"}]
-        + [{"method": m, "template": tpl} for m, tpl in epoch6]
-        + [{"method": "PUT", "template": "/v1/a2a/settings"}])
-    assert snap["legacy_surfaces"]["/v1/spaces"]["total_calls"] == 1
+    assert snap["candidate196"]["registered_ops"] == 0
+    assert snap["candidate196"]["called_ops"] == 0
+    assert snap["candidate196"]["total_calls"] == 0
+    assert snap["candidate196"]["zero_call_ops"] == []
+    assert snap["legacy_surfaces"]["/v1/spaces"]["total_calls"] == 3
     assert "/v1/models" not in snap["legacy_surfaces"]  # B23 deregistered
-    assert snap["legacy_zero_call_ops"] == [
-        {"method": "GET", "template": "/v1/spaces"}]
-    op = [o for o in snap["ops"] if o["template"] == "/v1/a2a/settings"][0]
+    assert snap["legacy_zero_call_ops"] == []
+    op = [o for o in snap["ops"] if o["template"] == "/v1/spaces"
+          and o["method"] == "GET"][0]
     assert op["count"] == 2
     assert op["by_status"] == {"2xx": 1, "5xx": 1}
     assert op["by_caller"] == {"browser": 1, "sidecar": 1}
@@ -113,7 +114,7 @@ def test_no_sensitive_material_persisted(tmp_path):
     db = tmp_path / "usage.db"
     store = ApiUsageStore(str(db))
     store.record(
-        "GET", _scope("/v1/me/notifications/{notice_id}"), 200,
+        "GET", _scope("/v1/spaces"), 200,
         {"authorization": "Bearer SECRET-TOKEN-XYZ",
          "user-agent": "Mozilla/5.0 SECRET-UA",
          "cookie": "session=SECRET-COOKIE"})
@@ -129,19 +130,20 @@ def test_no_sensitive_material_persisted(tmp_path):
 
 def test_counts_survive_restart(tmp_path):
     db = str(tmp_path / "usage.db")
-    ApiUsageStore(db).record("GET", _scope("/v1/spaces"), 200, {})
+    _s = ApiUsageStore(db)
+    _s.record("GET", _scope("/v1/spaces"), 200, {})
+    assert _s.flush(timeout=5.0)
     snap = ApiUsageStore(db).snapshot(legacy_ops=[("GET", "/v1/spaces")])
     assert snap["legacy_surfaces"]["/v1/spaces"]["total_calls"] == 1
     assert snap["legacy_zero_call_ops"] == []
 
 
 def test_registered_ops_enumeration():
-    routes = [_Route("/v1/a2a/settings", ("GET", "PUT", "HEAD")),
+    routes = [_Route("/v1/me/session/idle-lock", ("GET", "PUT", "HEAD")),
               _Route("/v1/spaces", ("GET", "POST")),
               _Route("/v1/chat", ("POST",))]
     candidate, legacy = registered_ops(routes)
-    assert candidate == [("GET", "/v1/a2a/settings"),
-                         ("PUT", "/v1/a2a/settings")]
+    assert candidate == []
     assert legacy == [("GET", "/v1/spaces"), ("POST", "/v1/spaces")]
 
 
@@ -150,7 +152,7 @@ def test_record_fail_open_on_unwritable_db(tmp_path):
     blocker = tmp_path / "blocker"
     blocker.write_text("x")
     store = ApiUsageStore(str(blocker / "usage.db"))
-    assert store.record("GET", _scope("/v1/a2a/settings"), 200, {}) is False
+    assert store.record("GET", _scope("/v1/spaces"), 200, {}) is False
     assert store._dropped == 1
 
 
@@ -167,14 +169,13 @@ def test_admin_endpoint_registered_with_admin_dependency():
 
 
 def test_candidate_routers_marked_deprecated_not_deleted():
-    # 196 观察标记：router 级 deprecated=True，保留路由仍在；
-    # slack webhook 面已随遗留清理批5 删除（Hughes 批准），模块不存在。
+    # proof42/43: a2a旧router真删、auth五面迁正式面,deprecated归零。
     import importlib.util
 
     from src.gateway import a2a, a2b
 
-    assert a2a.router.routes, "/v1/a2a"
-    assert all(getattr(r, "deprecated", True) for r in a2a.router.routes)
+    assert not hasattr(a2a, "router")
+    assert a2a.settings_router.routes
     # a2b 网关面只剩 delegate 一条，已随批5 删除：router 为空（模块
     # 进程内函数保留），空挂载不产生任何 op。
     assert a2b.router.routes == []
@@ -184,7 +185,7 @@ def test_candidate_routers_marked_deprecated_not_deleted():
 def test_registered_ops_expands_included_router_wrapper():
     # FastAPI 惰性 include_router: wrapper 无 path，子路由带完整前缀。
     class _Router:
-        routes = [_Route("/v1/a2a/settings", ("GET",)),
+        routes = [_Route("/v1/me/session/idle-lock", ("GET",)),
                   _Route("/v1/team/members", ("GET",))]
 
     class _Included:
@@ -192,7 +193,7 @@ def test_registered_ops_expands_included_router_wrapper():
         original_router = _Router()
 
     candidate, legacy = registered_ops([_Included()])
-    assert candidate == [("GET", "/v1/a2a/settings")]
+    assert candidate == []
     assert legacy == [("GET", "/v1/team/members")]
 
 
@@ -249,7 +250,7 @@ def test_candidate_prefixes_cover_openapi_deprecated_ops():
     }
     deprecated = {x for x, d in ops.items() if d}
     assert ("POST", "/v1/knowledge/search") not in deprecated
-    assert deprecated, "deprecated 面不应为空"
+    assert deprecated == set(), f"deprecated应归零: {deprecated}"
     for method, path in sorted(deprecated):
         info = classify_template(path)
         assert info is not None and info["group"] == "candidate196", (

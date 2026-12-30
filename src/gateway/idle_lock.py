@@ -10,7 +10,7 @@ R6 包内无实现（src/ 与 console/assets 全量搜 0 命中），本模块�
   有效 access 令牌，锁定期 access 过期时 refresh 是解锁前置，否则用户
   只能走完整登录）。
 - 两种锁态：
-  - 显式锁：``POST /v1/auth/lock`` 写入，落盘 ``idle_lock.json``（数据根，
+  - 显式锁：``POST /v1/me/session/lock`` 写入，落盘 ``idle_lock.json``（数据根，
     原子写 + 文件锁），网关重启后仍锁定；解锁时清除落盘。
   - 自动锁：纯计算态（``now - last_activity > timeout``），不落盘；重启后
     ``last_activity`` 缺失按“重启时刻即活动”处理（重启重置闲置计时）。
@@ -61,7 +61,8 @@ from .policy import require_bearer_payload, require_bearer_payload_allow_locked
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/auth", tags=["auth"], deprecated=True)
+# proof43: formal self-session surface (old /v1/auth idle-lock faces deleted)
+router = APIRouter(prefix="/v1/me/session", tags=["me"])
 
 #: 环境变量：闲置超时（秒）。环境变量权威，优先于持久化设置文件；
 #: 未设时读设置文件；都没有时用默认值。0 = 关闭闲置锁。

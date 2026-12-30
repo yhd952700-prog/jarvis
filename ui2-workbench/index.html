@@ -6510,9 +6510,9 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   function saveTimezone(timezone) {
     return updateAccountSettings({ timezone: needId(timezone, "时区") });
   }
-  function idleLockStatus() { return request("/v1/auth/idle-lock"); }
+  function idleLockStatus() { return request("/v1/me/session/idle-lock"); }
   function idleLockSet(seconds) {
-    return request("/v1/auth/idle-lock/settings",
+    return request("/v1/me/session/idle-lock/settings",
       { method: "PUT", body: { idle_timeout_seconds: Number(seconds) || 0 } });
   }
   /*beauty6-b23*/

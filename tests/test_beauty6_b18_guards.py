@@ -5,7 +5,7 @@ language / timezone / daily_digest_enabled / cost_routing_enabled /
 theme. Timezone already syncs; theme+language must sync too (system
 theme clears the backend manual theme), digest+cost-routing must be
 real-state switches in their logical groups (not blind toggles in
-the ops card), idle-lock timeout (PUT /v1/auth/idle-lock/settings)
+the ops card), idle-lock timeout (PUT /v1/me/session/idle-lock/settings)
 must be visible/settable in permissions, and the boot-mode select
 must read back the saved value instead of always showing on.
 """
