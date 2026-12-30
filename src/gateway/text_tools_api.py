@@ -131,6 +131,8 @@ _CATALOG = [
      "BSD-3-Clause"),
     ("interval-overlap", "时间段重叠查询（每行 起 止 名称）", "intervaltree",
      "Apache-2.0"),
+    ("sql-transpile", "SQL 方言互转（如 MySQL 转 PostgreSQL）", "sqlglot",
+     "MIT"),
 ]
 
 
@@ -222,6 +224,9 @@ _EXAMPLES: Dict[str, Any] = {
                        "2.0.0", {"other": "1.9.9"}),
     "interval-overlap": ("每行一段：起 止 名称，如 9 11 会议；options point 查某时刻撞了哪几段",
                          "9 11 会议\n10 12 专注\n13 14 午饭", {"point": 10.5}),
+    "sql-transpile": ("粘贴一条 SQL，options read/write 选方言（默认 mysql 转 postgres）",
+                      "SELECT `id`, `name` FROM `users` LIMIT 10",
+                      {"read": "mysql", "write": "postgres"}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1181,6 +1186,24 @@ def _run_interval_overlap(text: str,
         {"begin": b, "end": e, "label": label} for b, e, label in found]}
 
 
+def _run_sql_transpile(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.sql_transpile import transpile_sql
+
+    read = options.get("read", "mysql")
+    write = options.get("write", "postgres")
+    if not isinstance(read, str) or not read.strip():
+        raise _bad("options.read must be a dialect name, e.g. mysql")
+    if not isinstance(write, str) or not write.strip():
+        raise _bad("options.write must be a dialect name, e.g. postgres")
+    read, write = read.strip().lower(), write.strip().lower()
+    transpiled = transpile_sql(text, read, write)
+    if transpiled is None:
+        raise _bad("text must be one valid SQL statement in options.read, "
+                   "and read/write must be known dialects")
+    return {"read": read, "write": write, "transpiled": transpiled}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1234,6 +1257,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "brotli-codec": _run_brotli_codec,
     "semver-compare": _run_semver_compare,
     "interval-overlap": _run_interval_overlap,
+    "sql-transpile": _run_sql_transpile,
 }
 
 
