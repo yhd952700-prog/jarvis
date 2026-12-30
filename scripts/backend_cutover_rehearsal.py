@@ -91,8 +91,13 @@ def restore_backup(archive: Path, destination: Path,
 def _commit_matches(actual: str, expected: str) -> bool:
     # A one-char prefix ("f") once satisfied the pin; require at
     # least a short-sha worth of agreement.
-    actual, expected = actual.strip(), expected.strip()
-    if min(len(actual), len(expected)) < 7:
+    actual, expected = actual.strip().lower(), expected.strip().lower()
+    # A pin is a git sha: hex, 7..40 chars. Without this a pin of
+    # full-sha+"garbage" passed via expected.startswith(actual),
+    # and a non-hex string could "match" itself.
+    if not (7 <= len(actual) <= 40 and 7 <= len(expected) <= 40):
+        return False
+    if any(c not in "0123456789abcdef" for c in actual + expected):
         return False
     return actual.startswith(expected) or expected.startswith(actual)
 
@@ -113,6 +118,13 @@ def assess_health(status_code: int, payload: dict | None,
         reasons.append("routes still loading or unreported")
     if payload.get("routes_failed") is not False:
         reasons.append("routes_failed=true or unreported")
+    # Health is HTTP 200 even when degraded (missing core deps /
+    # sidecar hard-down / dependency state unknown); status is
+    # the only field that says so. Gate-post passing a degraded
+    # gateway repeats the resident failure being replaced.
+    if payload.get("status") != "ok":
+        reasons.append(
+            f"health status {payload.get('status')!r} != 'ok'")
     if expected_commit:
         commit = str(payload.get("commit") or "")
         if not _commit_matches(commit, expected_commit):

@@ -197,3 +197,22 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
 - gate-pre诚实rc1：tools-venv缺tenacity/rouge_score/sacrebleu/
   tantivy/requests_toolbelt五件（pin/backup/端口/lazy/磁盘全过），
   pin venv须装齐。CI绿才切换，半成品标欠账不算还账。
+
+## 当前头隔离真演练+health降级真缺陷（2026-12-29 cutover-next12，integration 75881c428）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200，
+  commit=75881c428全sha，路由补齐loading=false/failed=false，
+  根200/2902024B/catalog401；但health status=degraded（缺
+  rouge_score/sacrebleu/tantivy），此前gate-post照样rc0——
+  assess_health从不读status，降级网关过门，正是要换掉的常驻
+  故障形态；首个守卫甚至拿degraded payload当"ok"夹具。现
+  status须显式"ok"，缺失/降级即回滚理由。修后本演练gate-post
+  诚实rc1，唯一理由health degraded（pin venv装齐后才可能绿）。
+- 真缺陷二：pin为全sha+"garbage"后缀曾靠expected.startswith
+  (actual)过门，非hex串也能自匹配。现commit须hex且7–40位。
+- 停网关backup sha256 ca07522d…39b7、restore diff全对。
+  gate-pre诚实rc1：tools-venv缺tenacity/rouge_score/
+  sacrebleu/tantivy/requests_toolbelt五件（pin/backup/端口/
+  lazy/磁盘全过），pin venv须装齐。守卫先红1后绿14 passed
+  （--noconftest标注），盲抽seed20261229 200组health判定零
+  不一致，ruff F,E9净。常驻19052探针000全程未碰，Hughes数据
+  未碰。CI绿才切换，半成品标欠账不算还账。

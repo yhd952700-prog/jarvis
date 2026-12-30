@@ -20,7 +20,7 @@ SPEC.loader.exec_module(MOD)
 
 
 def test_health_ok_only_when_routes_complete_and_commit_matches():
-    ok = {"status": "degraded", "commit": "abc1234",
+    ok = {"status": "ok", "commit": "abc1234",
           "routes_loading": False, "routes_failed": False}
     assert MOD.assess_health(200, ok, "abc1234") == []
     assert MOD.assess_health(200, {**ok, "routes_failed": True}, "abc1234")
@@ -158,7 +158,8 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
         min_free_mb=1)
     assert any(r.startswith("pin:") for r in pre_bad)
     assert any(r.startswith("preflight:") for r in pre_bad)
-    ok_payload = {"commit": "abc1234", "routes_loading": False,
+    ok_payload = {"status": "ok", "commit": "abc1234",
+                  "routes_loading": False,
                   "routes_failed": False}
     assert MOD.assess_gate_post(
         200, ok_payload, "abc1234", 200, 2898336, 401) == []
@@ -296,7 +297,8 @@ def test_gate_backup_must_be_restorable_and_commit_pin_not_trivial(tmp_path):
     # trivial prefix is not a pin
     assert MOD.assess_health(200, {"commit": "f"}, "fad6158a2")
     assert MOD.assess_health(
-        200, {"commit": "fad6158a29aed", "routes_loading": False,
+        200, {"status": "ok", "commit": "fad6158a29aed",
+              "routes_loading": False,
               "routes_failed": False}, "fad6158a2") == []
     req = tmp_path / "requirements.txt"
     req.write_text("fastapi\n", encoding="utf-8")
@@ -318,7 +320,8 @@ def test_health_missing_route_fields_and_backup_special_refused(tmp_path):
         200, {"commit": "abc1234", "routes_loading": False},
         "abc1234")
     assert MOD.assess_health(
-        200, {"commit": "abc1234", "routes_loading": False,
+        200, {"status": "ok", "commit": "abc1234",
+              "routes_loading": False,
               "routes_failed": False}, "abc1234") == []
     # create_backup packed special files: tar.add on a FIFO blocks
     # forever (cutover backup hangs), and restore/assess refuse
@@ -340,3 +343,28 @@ def test_health_missing_route_fields_and_backup_special_refused(tmp_path):
     with pytest.raises(ValueError, match="empty"):
         MOD.create_backup(empty, archive)
     assert not archive.exists()
+
+
+def test_health_degraded_and_garbage_pin_refused():
+    # Fail-open found next12: health returns HTTP 200 with
+    # status="degraded" when core deps are missing / sidecar is
+    # hard-down / dependency state unknown (src/gateway/health.py),
+    # but assess_health never read status -- gate-post passed a
+    # degraded gateway, the exact resident failure being replaced.
+    # The first guard even used a degraded payload as its "ok".
+    base = {"commit": "abc1234", "routes_loading": False,
+            "routes_failed": False}
+    assert MOD.assess_health(200, {**base, "status": "ok"},
+                             "abc1234") == []
+    assert MOD.assess_health(200, {**base, "status": "degraded"},
+                             "abc1234")
+    assert MOD.assess_health(200, base, "abc1234")
+    # A pin longer than a full sha with garbage suffix also
+    # passed: expected.startswith(actual) with actual=full sha.
+    full = "a" * 40
+    assert MOD.assess_health(
+        200, {**base, "status": "ok", "commit": full},
+        full + "garbage")
+    assert MOD.assess_health(
+        200, {**base, "status": "ok", "commit": "zzzzzzz"},
+        "zzzzzzz")
