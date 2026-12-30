@@ -645,6 +645,16 @@ for _fn in ("load_module", "find_module", "load_source",
             "load_compiled", "load_dynamic", "load_package",
             "new_module"):
     _ast_register([f"imp.{_fn}", f"_imp.{_fn}"], "module", 0, ("name",))
+# imp frozen/builtin 按名面（registry71）：_imp/imp 的
+# is_builtin/is_frozen/is_frozen_package/find_frozen/
+# get_frozen_object/init_frozen/init_builtin 按模块名字面量
+# 探活/初始化，是 imp.load_* 与 find_spec 同族，只登记
+# load_* 漏认假绿。签名 inspect 实查 _imp 六函数 (name, /)
+# 位置参（init_builtin 为 imp 旧面）。
+for _fn in ("is_builtin", "is_frozen", "is_frozen_package",
+            "find_frozen", "get_frozen_object", "init_frozen",
+            "init_builtin"):
+    _ast_register([f"imp.{_fn}", f"_imp.{_fn}"], "module", 0, ("name",))
 for _fn in ("getoutput", "getstatusoutput"):
     _ast_register([f"commands.{_fn}"], "cmd", 0, ("cmd",))
 for _fn in ("popen2", "popen3", "popen4", "Popen3", "Popen4"):
@@ -2384,6 +2394,31 @@ def test_scanner_detects_machinery_loader_method_literals():
         "h = FrozenImporter.get_source(fullname='eighthpkg.sub')\n"
         "i = cache.SourceFileLoader.get_code('not_a_pkg')\n"
         "j = BuiltinImporter.get_code(modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
+    }
+
+
+def test_scanner_detects_imp_frozen_builtin_name_literals():
+    # _imp/imp 按模块名字面量探活/初始化 frozen/builtin 模块
+    # （is_builtin/is_frozen/is_frozen_package/find_frozen/
+    # get_frozen_object/init_frozen/init_builtin），是 imp.load_*
+    # 与 find_spec 同族，只登记 load_* 时 used:no 只被这样引用
+    # 会假绿。签名 inspect 实查 _imp 六函数均为 (name, /)
+    # 位置参。src/scripts 内此形零命中（git grep 核）。
+    text = (
+        "a = _imp.is_builtin('probepkg')\n"
+        "b = _imp.is_frozen('secondpkg.sub')\n"
+        "c = _imp.is_frozen_package('thirdpkg')\n"
+        "d = _imp.find_frozen('fourthpkg')\n"
+        "e = _imp.get_frozen_object('fifthpkg')\n"
+        "f = _imp.init_frozen('sixthpkg')\n"
+        "g = imp.init_builtin('seventhpkg')\n"
+        "h = imp.is_frozen('eighthpkg')\n"
+        "i = cache.is_frozen('not_a_module')\n"
+        "j = _imp.is_builtin(modname)\n"
     )
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
