@@ -21,7 +21,7 @@ def test_b103_org_chevron_switch():
         g=seg(rel)
         assert 'details.jc-adv>summary::after{content:"›";margin-left:auto' in g, rel
         assert 'details.jc-adv[open]>summary::after{transform:rotate(90deg)}' in g, rel
-        assert '.jc-switch.on::before{opacity:.4}' in g, rel
+        assert '.jc-switch.on::before{opacity:var(--op-faint)}' in g, rel
 def test_b103_blank_crumb():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)

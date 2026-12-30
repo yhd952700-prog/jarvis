@@ -22,7 +22,7 @@ def test_b106_refresh_width():
 def test_b106_switch_cal_chan_tools():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.jc-switch.on::before{opacity:.22}' in g, rel
+        assert '.jc-switch.on::before{opacity:var(--op-shadow)}' in g, rel
         assert '.jc-cal .fc{height:440px}' in g, rel
         assert '.jc-chan-conn{min-width:88px}' in g, rel
         assert '#phToolsWrap .app-card{padding:var(--sp-2) var(--sp-3)}' in g, rel

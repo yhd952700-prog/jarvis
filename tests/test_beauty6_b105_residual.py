@@ -18,7 +18,7 @@ def test_b105_pill_tabs():
 def test_b105_disabled_roster():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.jc-connect-actions .jc-connect-go:disabled{color:var(--ink3);opacity:.7;border-style:dashed}' in g, rel
+        assert '.jc-connect-actions .jc-connect-go:disabled{color:var(--ink3);opacity:var(--op-dim);border-style:dashed}' in g, rel
         assert 'body.no-emp:not(.mobile):has(#view-chat.on) .roster-empty-note b{display:none}' in g, rel
 def test_b105_more_tools():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:

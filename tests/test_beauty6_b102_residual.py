@@ -27,7 +27,7 @@ def test_b102_folds_switch():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
         assert 'details.jc-adv>summary{min-height:var(--ctl)' in g, rel
-        assert '.jc-switch.on::before{opacity:.55}' in g, rel
+        assert '.jc-switch.on::before{opacity:var(--op-disabled)}' in g, rel
 def test_b102_dual_identical():
     import hashlib
     a=(ROOT/'ui2-clean/index.html').read_bytes(); b=(ROOT/'ui2-workbench/index.html').read_bytes()

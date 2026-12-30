@@ -13,7 +13,7 @@ def test_b107_pill_welcome():
 def test_b107_main_switch():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.jc-connect-go:disabled{opacity:.72}' in g, rel
+        assert '.jc-connect-actions .jc-connect-go:disabled{opacity:var(--op-dim)}' in g, rel
         assert '.jc-switch.on::before{opacity:1' in g, rel
         assert 'var(--green) 38%' in g, rel
 def test_b107_calendar_channels_tools():

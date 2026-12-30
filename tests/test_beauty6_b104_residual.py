@@ -20,7 +20,7 @@ def test_b104_primary_chevron_switch():
         g=seg(rel)
         assert '.jc-connect-go:disabled{border-color:var(--amber-strong);color:var(--ink)}' in g, rel
         assert 'details.jc-adv>summary::after{font-size:calc(var(--fs-20)*1.2);color:var(--ink2);font-weight:var(--fw-bold)}' in g, rel
-        assert '.jc-switch.on::before{opacity:.3}' in g, rel
+        assert '.jc-switch.on::before{opacity:var(--op-shadow)}' in g, rel
 def test_b104_roster_today():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
