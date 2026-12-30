@@ -47,16 +47,19 @@ B 认识 A 的**动作名**，但**不认识 A 的权限名**。这不是真正�
    `Jarvis-O/packages/governance/__init__.py:8 → SecurityChain`）。
    ⇒ A 的实际覆盖面远小于它的规则数量，收敛的紧迫性低于"看起来"的程度。
 
-## 4. 孤儿文件（grep 实测引用数，**不是**数 import）
+## 4. 孤儿文件（已处置，历史记录）
 
-| 文件 | 代码引用数 | 状态 |
-|---|---|---|
-| `src/security/vault_client.py` | **0** | 死副本；`src/security/vault_crypto.py:15` 明确 `from ..integrations.vault.client import VaultClient` |
-| `src/security/vault_transit.py` | **0** | 同上 |
-| `src/security/rbac_abac.py`（572 行） | **0** | 其同名测试实际测的是 `security.rbac` |
-| `src/storage/repository.py` | **0** | 第 3 份 `Repository` |
+以下四文件已于 2026-09-15 真删（truly deleted, tombstone），不再是现行孤儿，
+不得再排删除/处置工期；活权威见右列，无活等价如实标不冒充。
 
-`orphan-registry.yaml:22/31/38/46` 与 `docs/ORPHAN-AUDIT.md:60-63` 的登记**与实测一致**。
+| 文件 | 状态 |
+|---|---|
+| `src/security/vault_client.py` (truly deleted, tombstone) | 已真删；活权威 `src/integrations/vault/client.py` |
+| `src/security/vault_transit.py` (truly deleted, tombstone) | 已真删；活权威 `src/integrations/vault/client.py` |
+| `src/security/rbac_abac.py` (truly deleted, tombstone) | 已真删；其后 `src/security/rbac.py` (truly deleted, tombstone) 亦已真删，权限活权威 `src/permission_center/`、身份活权威 `src/kernels/identity/` |
+| `src/storage/repository.py` (truly deleted, tombstone) | 已真删；活权威 `src/integrations/storage.py` |
+
+处置记录见 `orphan-registry.yaml` 历史注释与 `docs/ORPHAN-AUDIT.md` §3.1。
 
 ## 5. 收敛建议 —— ⚠️ **原方案已被实测证伪（2026-09-14 复测）**
 
