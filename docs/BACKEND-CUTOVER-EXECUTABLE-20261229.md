@@ -299,3 +299,24 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+点名模块崩溃/FIFO档案挂死真缺陷（2026-12-29 cutover-next19，integration 8a0d41272）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=8a0d41272全sha，路由补齐loading=false/failed=false，
+  根200/2906231B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 56f510c5…475c、restore diff全对。常驻19052
+  探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：find_spec("missing_pkg.sub")抛
+  ModuleNotFoundError而非返回None，preflight/gate-pre崩
+  traceback一条理由都不列。现异常即missing module理由。
+- 真缺陷二：备份档案路径已存在且是FIFO时tarfile.open
+  永久阻塞，切换备份挂死不 fail-closed（源侧FIFO早已拒，
+  档案侧漏了）；目录档案同理崩。现写前拒非普通文件。
+- 真缺陷三：restore对FIFO档案先sha256永久阻塞、目标是
+  已存在文件崩FileExistsError。现双拒 fail-closed。
+- 守卫先红1后绿20 passed（--noconftest标注），盲抽
+  seed20261229 200组模块判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

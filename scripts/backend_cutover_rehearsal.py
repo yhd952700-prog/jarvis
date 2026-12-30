@@ -61,6 +61,14 @@ def _resolve_partial(path: Path) -> Path:
 def create_backup(source: Path, archive: Path) -> str:
     if not source.is_dir():
         raise ValueError(f"backup source not a directory: {source}")
+    if archive.exists() and not archive.is_file():
+        # An existing FIFO/device archive made tarfile.open
+        # block forever: the cutover backup hung instead of
+        # failing closed (source-side FIFO was refused earlier,
+        # the archive side was not). A directory archive crashed
+        # with IsADirectoryError the same way.
+        raise ValueError(
+            f"backup archive not a regular file refused: {archive}")
     if archive.is_symlink():
         # tarfile.open follows the link: an archive symlink
         # into the source truncated the very file it pointed
@@ -119,6 +127,14 @@ def create_backup(source: Path, archive: Path) -> str:
 
 def restore_backup(archive: Path, destination: Path,
                    expected_sha256: str | None = None) -> None:
+    if not archive.is_file():
+        # sha256_file on a FIFO archive blocks forever before
+        # any check runs; rollback must fail closed, not hang.
+        raise ValueError(
+            f"backup archive not a regular file refused: {archive}")
+    if destination.exists() and not destination.is_dir():
+        raise ValueError(
+            f"restore destination not a directory: {destination}")
     if expected_sha256 is not None and \
             sha256_file(archive) != expected_sha256:
         raise ValueError("backup sha256 mismatch; refusing restore")
@@ -234,7 +250,15 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
     """
     reasons: list[str] = []
     for name in modules:
-        if importlib.util.find_spec(name) is None:
+        try:
+            spec = importlib.util.find_spec(name)
+        except Exception:
+            # find_spec("missing_pkg.sub") raises
+            # ModuleNotFoundError instead of returning None:
+            # preflight/gate-pre crashed with a traceback and
+            # listed no reasons at all.
+            spec = None
+        if spec is None:
             reasons.append(f"missing module {name}")
     env = os.environ if env is None else env
     if str(env.get("JARVIS_LAZY_ROUTES", "")).lower() not in (

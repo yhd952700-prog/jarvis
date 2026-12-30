@@ -558,3 +558,40 @@ def test_normalized_dup_archive_symlink_port_zero(tmp_path):
         modules=["json"], port=0,
         env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
     assert any("port" in r for r in reasons)
+
+
+def test_preflight_dotted_module_and_fifo_archive(tmp_path):
+    # Fail-open/hang found next19 rehearsal: find_spec on a
+    # dotted name whose parent is missing raises
+    # ModuleNotFoundError, crashing preflight/gate-pre with a
+    # traceback instead of listing fail-closed reasons.
+    reasons = MOD.assess_preflight(
+        modules=["no_such_pkg_xyz.sub"], port=19053,
+        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+    assert any("missing module" in r for r in reasons)
+    # A backup archive path that already exists as a FIFO made
+    # tarfile.open block forever: the cutover backup hung
+    # instead of failing closed (source-side FIFO was fixed
+    # earlier; the archive side was not).
+    import os
+    import pytest
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "state.db").write_bytes(b"real-data")
+    fifo = tmp_path / "a.tar.gz"
+    os.mkfifo(fifo)
+    with pytest.raises(ValueError, match="not a regular file"):
+        MOD.create_backup(src, fifo)
+    assert (src / "state.db").read_bytes() == b"real-data"
+    # Same hang on the restore side: sha256_file on a FIFO
+    # archive blocks before any check runs.
+    with pytest.raises(ValueError, match="not a regular file"):
+        MOD.restore_backup(fifo, tmp_path / "out", "0" * 64)
+    # Restore destination that is an existing file crashed with
+    # FileExistsError instead of a fail-closed refusal.
+    good = tmp_path / "good.tar.gz"
+    digest = MOD.create_backup(src, good)
+    dest_file = tmp_path / "dest-file"
+    dest_file.write_bytes(b"x")
+    with pytest.raises(ValueError, match="not a directory"):
+        MOD.restore_backup(good, dest_file, digest)
