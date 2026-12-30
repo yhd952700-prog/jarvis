@@ -19367,7 +19367,7 @@ body:not(.mobile) .side-head .space-sel{min-width:0;flex:1 1 0;width:0;padding-i
 <script>/*beauty6-b357 jc-realjobs entry: catalog-driven, honest offline state, no fake run*/
 (function(){
 "use strict";
-var state={jobs:null,err:"",busy:"",msg:"",q:"",src:"",out:"",focusRun:"",focusReload:false};
+var state={jobs:null,err:"",busy:"",loading:false,msg:"",q:"",src:"",out:"",focusRun:"",focusReload:false};
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function mounts(){return [document.getElementById("realJobsWrap"),document.getElementById("phRealJobsWrap")].filter(Boolean)}
 function syncMounts(key,val){mounts().forEach(function(host){var n=host.querySelector('[data-rj="'+key+'"]');if(n&&n.value!==val)n.value=val})}/*beauty6-b360 trim validation, options object, dual-mount sync, busy focus*/
@@ -19378,7 +19378,7 @@ function render(){
     var h='<section class="jc-realjobs" aria-label="真活工具"><h2 class="jc-sec-h">真活工具</h2>';
     h+='<p>日常文件活逐件点运行。后端未连接时如实显示，不假装完成。</p>';
     h+='<div class="rj-row"><input type="search" data-rj="q" placeholder="搜真活工具" aria-label="搜真活工具" value="'+esc(state.q)+'">';
-    h+='<button type="button" data-rj="reload"'+(state.busy?" disabled":"")+'>刷新清单</button></div>';
+    h+='<button type="button" data-rj="reload"'+(state.busy||state.loading?' aria-disabled="true"':"")+'>'+(state.loading?"刷新中…":"刷新清单")+'</button></div>';
     h+='<div class="rj-row"><input type="text" data-rj="src" placeholder="来源文件或文件夹路径" aria-label="来源路径" value="'+esc(state.src)+'">';
     h+='<input type="text" data-rj="out" placeholder="输出文件或文件夹路径" aria-label="输出路径" value="'+esc(state.out)+'"></div>';
     if(state.err)h+='<p class="rj-status" role="status">'+esc(state.err)+'</p>';
@@ -19391,7 +19391,7 @@ function render(){
     host.innerHTML=h;
     host.querySelectorAll("[data-rj]").forEach(function(el){
       el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(){
-        if(el.dataset.rj==="reload"){state.focusReload=true;load();return}
+        if(el.dataset.rj==="reload"){if(state.busy||state.loading)return;state.focusReload=true;load();return}
         state[el.dataset.rj]=el.value;syncMounts(el.dataset.rj,el.value);
         if(el.dataset.rj==="q"){var pos=el.selectionStart;render();var n=host.querySelector('[data-rj="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
       });
@@ -19407,17 +19407,20 @@ function render(){
     if(t)t.focus();
   }
 }
-function load(){
+function load(){/*beauty6-b361 same-path block, reload guard, keep list on fail*/
+  if(state.loading)return;
   if(!window.JarvisAdapter||!JarvisAdapter.realJobsCatalog){state.err="后端还没连接：先连接本机后端，再刷新清单。";render();return}
+  state.loading=true;render();
   JarvisAdapter.realJobsCatalog().then(function(d){
-    state.jobs=(d&&d.jobs)||[];state.err=state.jobs.length?"":"清单为空，后端还没准备好。";render();
+    state.loading=false;state.jobs=(d&&d.jobs)||[];state.err=state.jobs.length?"":"清单为空，后端还没准备好。";render();
   }).catch(function(e){
-    state.jobs=null;state.err="后端还没连接或清单读取失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):"请连接本机后端后重试");render();
+    state.loading=false;state.err=(state.jobs&&state.jobs.length?"清单刷新失败，已保留上次清单：":"后端还没连接或清单读取失败：")+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):"请连接本机后端后重试");render();
   });
 }
 function run(id){
   if(state.busy)return;
   if(!state.src.trim()||!state.out.trim()){state.msg="先填来源路径和输出路径，再点运行。";state.focusRun=id;render();return}
+  if(state.src.trim()===state.out.trim()){state.msg="来源和输出不能是同一个路径，换个输出路径再运行，免得覆盖源文件。";state.focusRun=id;render();return}
   state.busy=id;state.msg="";state.focusRun=id;render();
   JarvisAdapter.runRealJob(id,state.src.trim(),state.out.trim()).then(function(d){
     state.busy="";state.msg="已完成："+id+" "+JSON.stringify((d&&d.manifest)||{});state.focusRun=id;render();
@@ -19445,7 +19448,7 @@ else{render();load()}
 <script>/*beauty6-b358 jc-texttools entry: catalog-driven, honest offline state, no fake run*/
 (function(){
 "use strict";
-var state={tools:null,err:"",busy:"",msg:"",q:"",text:"",options:"",focusRun:"",focusReload:false};
+var state={tools:null,err:"",busy:"",loading:false,msg:"",q:"",text:"",options:"",focusRun:"",focusReload:false};
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function mounts(){return [document.getElementById("textToolsWrap"),document.getElementById("phTextToolsWrap")].filter(Boolean)}
 function syncMounts(key,val){mounts().forEach(function(host){var n=host.querySelector('[data-tt="'+key+'"]');if(n&&n.value!==val)n.value=val})}
@@ -19456,7 +19459,7 @@ function render(){
     var h='<section class="jc-texttools" aria-label="文字工具"><h2 class="jc-sec-h">文字工具</h2>';
     h+='<p>填一段文字，逐件点运行。后端未连接时如实显示，不假装完成。</p>';
     h+='<div class="tt-row"><input type="search" data-tt="q" placeholder="搜文字工具" aria-label="搜文字工具" value="'+esc(state.q)+'">';
-    h+='<button type="button" data-tt="reload"'+(state.busy?" disabled":"")+'>刷新清单</button></div>';
+    h+='<button type="button" data-tt="reload"'+(state.busy||state.loading?' aria-disabled="true"':"")+'>'+(state.loading?"刷新中…":"刷新清单")+'</button></div>';
     h+='<div class="tt-row"><textarea data-tt="text" placeholder="要处理的文字" aria-label="要处理的文字">'+esc(state.text)+'</textarea></div>';
     h+='<div class="tt-row"><input type="text" data-tt="options" placeholder="高级选项 JSON，可留空" aria-label="高级选项" value="'+esc(state.options)+'"></div>';
     if(state.err)h+='<p class="tt-status" role="status">'+esc(state.err)+'</p>';
@@ -19469,7 +19472,7 @@ function render(){
     host.innerHTML=h;
     host.querySelectorAll("[data-tt]").forEach(function(el){
       el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(){
-        if(el.dataset.tt==="reload"){state.focusReload=true;load();return}
+        if(el.dataset.tt==="reload"){if(state.busy||state.loading)return;state.focusReload=true;load();return}
         state[el.dataset.tt]=el.value;syncMounts(el.dataset.tt,el.value);
         if(el.dataset.tt==="q"){var pos=el.selectionStart;render();var n=host.querySelector('[data-tt="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
       });
@@ -19485,12 +19488,14 @@ function render(){
     if(t)t.focus();
   }
 }
-function load(){
+function load(){/*beauty6-b361 reload guard, keep list on fail*/
+  if(state.loading)return;
   if(!window.JarvisAdapter||!JarvisAdapter.textToolsCatalog){state.err="后端还没连接：先连接本机后端，再刷新清单。";render();return}
+  state.loading=true;render();
   JarvisAdapter.textToolsCatalog().then(function(d){
-    state.tools=(d&&d.tools)||[];state.err=state.tools.length?"":"清单为空，后端还没准备好。";render();
+    state.loading=false;state.tools=(d&&d.tools)||[];state.err=state.tools.length?"":"清单为空，后端还没准备好。";render();
   }).catch(function(e){
-    state.tools=null;state.err="后端还没连接或清单读取失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):"请连接本机后端后重试");render();
+    state.loading=false;state.err=(state.tools&&state.tools.length?"清单刷新失败，已保留上次清单：":"后端还没连接或清单读取失败：")+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):"请连接本机后端后重试");render();
   });
 }
 function run(id){
