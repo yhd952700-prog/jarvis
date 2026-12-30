@@ -26,7 +26,6 @@ pip install -r requirements.txt
 # 优先验证权威审计链 src.kernels.audit（SQLite + 哈希链，设计为防篡改；但运行时链完整性当前 UNVERIFIED——链存在分叉：284 处断链 / 169 行重复 seq，待 F1–F6 修复 + 独立验证后方可断言为完整证据源）。
 python -c "from src.kernels.audit import AuditStore, verify_audit_integrity; print('Audit kernel importable (SQLite + hash chain, designed tamper-evident; runtime integrity currently UNVERIFIED — forked chain, pending F1-F6 + independent verification)')"
 python -c "from src.observability import Span; print('Observability module OK')"
-python -c "from src.performance import create_lru_cache; print('Performance module OK')"
 python -c "from src.integrations import Base, init_models; print('Integration module OK')"
 # 技能分享包（签名/验签唯一权威 src.gateway.skill_share；手写插件 marketplace 已于 2026-12-19 删除）。
 python -c "from src.gateway.skill_share import build_share_package, verify_share_package; print('Skill share OK')"
@@ -121,29 +120,25 @@ print(f"沙箱上下文创建: {eid2}")
 
 ### 性能基准测试
 
+缓存直接用标准库 `functools.lru_cache`（旧手写 `src.performance` 已真删，
+不再自研 LRU）：
+
 ```python
-from src.performance import create_lru_cache, LRUCache
+from functools import lru_cache
 
-# 创建缓存
-cache = create_lru_cache(max_size=100)
+@lru_cache(maxsize=100)
+def compute(key: str) -> str:
+    return key.upper()
 
-# 添加测试数据
 for i in range(100):
-    cache.put(f"key_{i}", f"value_{i}")
-
-# 测试命中率
+    compute(f"key_{i}")
 hits = 0
-misses = 0
 for i in range(100):
-    if cache.get(f"key_{i}") is not None:
-        hits += 1
-    else:
-        misses += 1
-
-stats = cache.get_stats()
-print(f"命中率: {stats.hit_rate:.2%}")
-print(f"总请求: {stats.total_requests}")
-print(f"缓存大小: {stats.current_size}")
+    before = compute.cache_info().hits
+    compute(f"key_{i}")
+    hits += compute.cache_info().hits - before
+print(f"命中率: {hits / 100:.2%}")
+print(compute.cache_info())
 ```
 
 ### 外部系统集成

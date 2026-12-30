@@ -610,13 +610,13 @@ capability-registry:
     impact: 该目录代码不被运行时使用（属未接线，不是死代码）。
     status: OPEN
   - id: OPEN-003
-    title: src/audit/ 为遗留并行实现
+    title: src/audit/ 遗留并行实现已真删
     detail: >-
-      零 import，但 from src.audit import AuditStore, AuditEvent 可用，且
-      docs/quickstart.md:26 拿它当自检命令。真正的运行时审计实现在
-      src/kernels/audit/（SQLite + hash chain）。
-    impact: 文档承诺入口与运行时实现是两套；保留以兼容自检命令。
-    status: OPEN
+      【已删】src/audit/ 已真删（repay4 legacy audit delete），
+      docs/quickstart.md 自检已改走权威实现 src/kernels/audit/
+      （SQLite + hash chain），不再保留兼容入口。
+    impact: 已消除。运行时审计只有 src/kernels/audit 一套权威。
+    status: RESOLVED
   - id: OPEN-004
     title: vault_connect 未安装
     detail: VAULT_AVAILABLE=False，Vault 读密恒为空操作。
