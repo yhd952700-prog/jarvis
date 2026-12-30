@@ -63,6 +63,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictBool
 
+from ..common.atomic_write import atomic_write_bytes
 from ..common.excerpt_value import excerpt_text as _excerpt_text
 from ..common.restore_value import clean_trash_record as _clean_trash_record
 from ..common.trash_value import (
@@ -1450,13 +1451,10 @@ def save_file_content(
         raise HTTPException(
             status_code=422,
             detail="upload scan failed: " + ",".join(_scan.findings))
-    mode_bits = os.stat(abs_path).st_mode & 0o777
-    tmp_path = abs_path + f".save-{os.getpid()}-{uuid.uuid4().hex}.tmp"
     try:
-        with open(tmp_path, "wb") as sink:
-            sink.write(content)
-        os.chmod(tmp_path, mode_bits)
-        os.replace(tmp_path, abs_path)
+        # 唯一权威原子写：fsync+目录fsync+Windows共享冲突重试，
+        # 既有文件权限保留（旧手写 tmp+replace 无 fsync 弱副本已删）。
+        atomic_write_bytes(abs_path, content)
     except OSError as exc:
         logger.warning("files: save failed %s: %s", abs_path, exc, exc_info=True)
         raise HTTPException(
@@ -1466,12 +1464,6 @@ def save_file_content(
                 "message": "保存失败：文件可能已被移动、删除，或当前账号没有权限。",
             },
         )
-    finally:
-        if os.path.exists(tmp_path):
-            try:
-                os.unlink(tmp_path)
-            except OSError:  # pragma: no cover - 清理失败不影响业务结果
-                pass
     logical_path = route.logical
     logger.info(
         "files: saved %s (%d bytes) by %s",
@@ -1558,18 +1550,9 @@ async def upload_file(
     content_sha256 = hashlib.sha256(content).hexdigest()
 
     def _do():
-        # tmp 名唯一（旧 pid 名同进程并发同文件互踩）。
-        tmp_path = abs_path + f".upload-{os.getpid()}-{uuid.uuid4().hex}.tmp"
-        try:
-            with open(tmp_path, "wb") as sink:
-                sink.write(content)
-            os.replace(tmp_path, abs_path)
-        finally:
-            if os.path.exists(tmp_path):
-                try:
-                    os.unlink(tmp_path)
-                except OSError:  # pragma: no cover - 清理失败不影响业务结果
-                    pass
+        # 唯一权威原子写（同保存面）：新文件 0600、既有权限保留、
+        # 符号链接目标整体替换不跟随；旧手写弱副本已删。
+        atomic_write_bytes(abs_path, content)
         logger.info(
             "files: uploaded %s (%d bytes) by %s",
             logical_path, written, context.principal)
