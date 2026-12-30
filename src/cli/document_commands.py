@@ -507,6 +507,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of rst files to CSV + manifest")
     p_rsttocsv.add_argument("--src", required=True, help="source folder")
     p_rsttocsv.add_argument("--out", required=True, help="output csv file")
+    p_org = sub.add_parser("orgmode", help="orgmode org-mode files (real export)")
+    p_org_sub = p_org.add_subparsers(dest="orgmode_command", required=True)
+    p_orgtocsv = p_org_sub.add_parser(
+        "to-csv", help="export a folder of org files to CSV + manifest")
+    p_orgtocsv.add_argument("--src", required=True, help="source folder")
+    p_orgtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1448,6 +1454,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.adoc_job import export_adoc_csv
         try:
             manifest = export_adoc_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "orgmode" and getattr(args, "orgmode_command", None) == "to-csv":
+        from src.documents.org_job import export_org_csv
+        try:
+            manifest = export_org_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
