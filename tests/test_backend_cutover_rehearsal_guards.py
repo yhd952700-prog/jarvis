@@ -1934,3 +1934,34 @@ def test_preflight_refuses_nonloopback_cors_and_host_command():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_HOST_COMMAND_ENABLED": value}) == [], value
+
+
+def test_preflight_refuses_acp_enabled():
+    # Shadow env probed green before this check:
+    # JARVIS_ACP_ENABLED=1 passed preflight -- the ACP
+    # external-agent driver switch (default off, exact
+    # NFKC-strip "1", src/ai/tools/acp_driver.py
+    # acp_enabled) would ride the cutover armed.
+    # Off-shape neighbours pass. Value never echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("1", " 1 ", "１"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_ACP_ENABLED": value})
+        assert any("ACP_ENABLED" in r
+                   for r in reasons), (value, reasons)
+    for value in ("0", "off", "true", "yes", "2", ""):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_ACP_ENABLED": value}) == [], value

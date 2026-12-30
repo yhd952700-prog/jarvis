@@ -1102,6 +1102,21 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "for cutover (host-command subsystem "
             "default OFF/DENY, armed switch must not "
             "ride the switch)")
+    # Shadow env probed green before this check:
+    # JARVIS_ACP_ENABLED=1 passed preflight -- the ACP
+    # external-agent driver switch (default off;
+    # acp_enabled exact NFKC-strip "1" only, so "true"
+    # reads off and fullwidth １ reads on,
+    # src/ai/tools/acp_driver.py) would ride the
+    # cutover armed. Mirror that table. Never echo.
+    if unicodedata.normalize(
+            "NFKC",
+            str(env.get("JARVIS_ACP_ENABLED") or "")
+            ).strip() == "1":
+        reasons.append(
+            "JARVIS_ACP_ENABLED must be off for cutover "
+            "(ACP external-agent driver default off, "
+            "armed switch must not ride the switch)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
