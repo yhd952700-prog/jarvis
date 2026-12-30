@@ -127,6 +127,8 @@ _CATALOG = [
     ("json-patch", "JSON Patch 制作与应用（RFC 6902）", "jsonpatch", "BSD-3-Clause"),
     ("grammar-parse", "EBNF 语法解析（粘贴文字+options.grammar）", "lark", "MIT"),
     ("brotli-codec", "Brotli 压缩（文字与 base64 互转）", "brotli", "MIT"),
+    ("semver-compare", "语义化版本解析与比较（SemVer）", "semver",
+     "BSD-3-Clause"),
 ]
 
 
@@ -214,6 +216,8 @@ _EXAMPLES: Dict[str, Any] = {
                                   "%import common.WS\n%ignore WS\n"}),
     "brotli-codec": ("粘贴文字压缩成 Brotli base64；options mode=decode 反转",
                      "贾维斯 brotli 入口 " * 5, {}),
+    "semver-compare": ("输入严格 SemVer，如 2.0.0；options other 填另一个版本比新旧",
+                       "2.0.0", {"other": "1.9.9"}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1109,6 +1113,29 @@ def _run_brotli_codec(text: str,
             "bytes_in": len(data), "bytes_out": len(packed)}
 
 
+def _run_semver_compare(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.semver_compare import compare_semver, parse_semver
+
+    version = text.strip()
+    parts = parse_semver(version)
+    if parts is None:
+        raise _bad("text must be a strict SemVer version, e.g. 2.0.0")
+    other = options.get("other")
+    if other is None:
+        return {"version": version, "parts": parts,
+                "comparison": None, "newer": None}
+    if not isinstance(other, str) or not other.strip():
+        raise _bad("options.other must be a strict SemVer version")
+    other = other.strip()
+    comparison = compare_semver(version, other)
+    if comparison is None:
+        raise _bad("options.other must be a strict SemVer version")
+    newer = version if comparison > 0 else other if comparison < 0 else None
+    return {"version": version, "parts": parts, "other": other,
+            "comparison": comparison, "newer": newer}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1160,6 +1187,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "json-patch": _run_json_patch,
     "grammar-parse": _run_grammar_parse,
     "brotli-codec": _run_brotli_codec,
+    "semver-compare": _run_semver_compare,
 }
 
 
