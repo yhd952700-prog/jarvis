@@ -27,9 +27,12 @@ Base58 encoding (base58, MIT) through their existing single exits.
 Batch 8 (closure next26) adds BCP 47 language-tag standardisation
 (langcodes, MIT), SQL text summary (sqlparse, BSD-3-Clause) and
 Hijri/Gregorian date conversion (hijridate, MIT) through their
-existing single exits.
+existing single exits. Batch 9 (closure next27) adds CSS colour
+conversion (webcolors, BSD-3-Clause), WGS84 geodesic distance/bearing
+(geographiclib, MIT) and UTM/WGS84 conversion (utm, MIT) through
+their existing single exits.
 Remaining patrol libraries still have no daily entry: owed, stated in
-docs/CLOSURE-NEXT26-20261229.md, not hidden by this batch.
+docs/CLOSURE-NEXT27-20261229.md, not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -76,6 +79,9 @@ _CATALOG = [
     ("language-tag", "语言标签规范化", "langcodes", "MIT"),
     ("sql-summary", "SQL 文本摘要", "sqlparse", "BSD-3-Clause"),
     ("hijri-calendar", "伊斯兰历与公历转换", "hijridate", "MIT"),
+    ("css-color", "CSS 颜色名/十六进制/RGB 互转", "webcolors", "BSD-3-Clause"),
+    ("geo-distance", "两地大地线距离与方位角", "geographiclib", "MIT"),
+    ("utm-convert", "UTM 与经纬度互转", "utm", "MIT"),
 ]
 
 
@@ -455,6 +461,77 @@ def _run_hijri_calendar(text: str,
                   "day": converted[2]}}
 
 
+def _parse_pair(text: object) -> tuple | None:
+    if not isinstance(text, str):
+        return None
+    parts = text.strip().split(",")
+    if len(parts) != 2:
+        return None
+    try:
+        return float(parts[0].strip()), float(parts[1].strip())
+    except ValueError:
+        return None
+
+
+def _run_css_color(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.css_color import css_color_info
+
+    info = css_color_info(text.strip())
+    if info is None:
+        raise _bad("not a defined CSS colour name or hex value")
+    return {**info, "rgb": list(info["rgb"]),
+            "rgb_percent": list(info["rgb_percent"])}
+
+
+def _run_geo_distance(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.geo_distance import (
+        geodesic_bearing_deg,
+        geodesic_distance_m,
+    )
+
+    start = _parse_pair(text)
+    end = _parse_pair(options.get("other"))
+    if start is None or end is None:
+        raise _bad("geo-distance needs text lat,lon and options.other")
+    distance = geodesic_distance_m(start[0], start[1], end[0], end[1])
+    if distance is None:
+        raise _bad("coordinates out of range")
+    return {"distance_m": distance,
+            "bearing_deg": geodesic_bearing_deg(
+                start[0], start[1], end[0], end[1])}
+
+
+def _run_utm_convert(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.utm_convert import latlon_to_utm, utm_to_latlon
+
+    mode = options.get("mode", "latlon")
+    if mode == "latlon":
+        pair = _parse_pair(text)
+        if pair is None:
+            raise _bad("utm-convert needs text lat,lon")
+        converted = latlon_to_utm(pair[0], pair[1])
+        if converted is None:
+            raise _bad("coordinates outside the UTM latitude band")
+        return {"easting": converted[0], "northing": converted[1],
+                "zone": converted[2], "letter": converted[3]}
+    if mode == "utm":
+        parts = [part.strip() for part in text.strip().split(",")]
+        if len(parts) != 4:
+            raise _bad("utm mode needs text easting,northing,zone,letter")
+        try:
+            easting, northing = float(parts[0]), float(parts[1])
+            zone = int(parts[2])
+        except ValueError:
+            raise _bad("utm mode needs numeric easting/northing/zone")
+        converted = utm_to_latlon(easting, northing, zone, parts[3])
+        if converted is None:
+            raise _bad("UTM coordinates out of range")
+        return {"latitude": converted[0], "longitude": converted[1]}
+    raise _bad("unknown utm-convert mode")
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -481,6 +558,9 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-tag": _run_language_tag,
     "sql-summary": _run_sql_summary,
     "hijri-calendar": _run_hijri_calendar,
+    "css-color": _run_css_color,
+    "geo-distance": _run_geo_distance,
+    "utm-convert": _run_utm_convert,
 }
 
 
