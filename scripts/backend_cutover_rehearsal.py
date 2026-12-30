@@ -2664,6 +2664,44 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient evidence/"
                 "avatar switch disarmed rides "
                 "the cutover unpinned)")
+    # Butler/warmup shadow env probed armed []
+    # (next126): JARVIS_BUTLER_MODEL=0
+    # (src/gateway/ai_management.py
+    # _butler_model_planning_enabled, env_flag
+    # default True) silently degrades butler
+    # planning/summaries to the deterministic
+    # keyword planner, and
+    # JARVIS_SEARCH_INDEX_WARMUP=0
+    # (src/gateway/chat.py, env_flag default True)
+    # skips the background history full-text index
+    # build so restored history stays
+    # unsearchable; ambient off rides the cutover
+    # unpinned. Launcher/installer pin neither at
+    # runtime. Garbage neighbours read the reader
+    # defaults (both on), never false-refuse.
+    # No echo.
+    for butler_name in (
+            "JARVIS_BUTLER_MODEL",
+            "JARVIS_SEARCH_INDEX_WARMUP"):
+        butler_raw = str(env.get(
+            butler_name) or "").strip().lower()
+        butler_off = butler_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not butler_off and butler_raw:
+            try:
+                butler_off = float(
+                    butler_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in butler_raw)
+            except ValueError:
+                butler_off = False
+        if butler_off:
+            reasons.append(
+                butler_name + " must not be off "
+                "for cutover (ambient butler/"
+                "warmup switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
