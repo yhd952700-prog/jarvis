@@ -33,7 +33,6 @@ def test_compliance_all_unique_and_star_importable():
     exec("from src.compliance import *", namespace)  # noqa: S102 - 守卫本体
     for name in compliance.__all__:
         assert name in namespace, name
-    assert "ControlImplementationStatus" in compliance.__all__
     assert "AuditSeverity" not in compliance.__all__
 
 

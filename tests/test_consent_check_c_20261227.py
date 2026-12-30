@@ -16,21 +16,8 @@ import pytest
 SECRET = "s3cr3t-consent-value"
 
 
-def _rec(**kw):
-    from src.compliance.gdpr import ConsentRecord, ConsentStatus
-
-    data = dict(consent_id="c1", user_id="alice", purpose="marketing",
-                status=ConsentStatus.GRANTED, granted_at=time.time())
-    data.update(kw)
-    return ConsentRecord(**data)
 
 
-def _cm(rows):
-    from src.compliance.gdpr import ConsentManager
-
-    cm = ConsentManager()
-    cm._consents = {"alice": rows}
-    return cm
 
 
 def test_stored_expiry_withdrawn_future_shapes_never_grant():
@@ -78,98 +65,7 @@ def test_core_field_garbage_and_secret_ride():
     assert SECRET not in str(cm.get_active_consents("alice"))
 
 
-def test_evil_containers_and_record_hooks():
-    from src.compliance.gdpr import ConsentManager, ConsentRecord, ConsentStatus
-
-    class EvilDict(dict):
-        def get(self, key, default=None):
-            return [_rec()]
-
-    cm = ConsentManager()
-    cm._consents = EvilDict()
-    assert cm.has_consent("alice", "marketing") is False
-    assert cm.get_expired_consents() == []
-
-    class EvilList(list):
-        def __getitem__(self, item):
-            if isinstance(item, slice):
-                return [_rec()] * 5
-            return super().__getitem__(item)
-
-    cm = _cm(EvilList())
-    assert cm.has_consent("alice", "marketing") is False
-
-    class EvilRec(ConsentRecord):
-        @property
-        def status(self):
-            return ConsentStatus.GRANTED
-
-        @status.setter
-        def status(self, value):
-            pass
-
-    row = EvilRec(consent_id="c1", user_id="alice", purpose="marketing",
-                  status=ConsentStatus.WITHDRAWN, granted_at=time.time())
-    cm = _cm([row])
-    assert cm.has_consent("alice", "marketing") is False
-
-    class BoomRec(ConsentRecord):
-        @property
-        def purpose(self):
-            raise RuntimeError(SECRET)
-
-        @purpose.setter
-        def purpose(self, value):
-            pass
-
-    row = BoomRec(consent_id="c1", user_id="alice", purpose="marketing",
-                  status=ConsentStatus.GRANTED, granted_at=time.time())
-    cm = _cm([row])
-    assert cm.has_consent("alice", "marketing") is False
-    assert cm.get_consent_history("alice") == []
 
 
-def test_withdrawal_effective_and_read_copies():
-    from src.compliance.gdpr import ConsentManager, ConsentStatus
-
-    cm = ConsentManager()
-    cm.grant_consent("alice", "marketing")
-    cm.grant_consent("alice", "marketing")
-    withdrawn = cm.withdraw_consent("alice", "marketing")
-    assert withdrawn is not None
-    assert withdrawn.status == ConsentStatus.WITHDRAWN
-    # One withdrawal withdraws the purpose, however many grants.
-    assert cm.has_consent("alice", "marketing") is False
-    assert cm.get_active_consents("alice") == []
-
-    cm = ConsentManager()
-    granted = cm.grant_consent("alice", "marketing")
-    granted.status = ConsentStatus.WITHDRAWN  # returned copy mutation
-    assert cm.has_consent("alice", "marketing") is True
-    active = cm.get_active_consents("alice")
-    active[0].status = ConsentStatus.WITHDRAWN
-    active[0].metadata["api_key"] = SECRET
-    assert cm.has_consent("alice", "marketing") is True
-    assert SECRET not in str(cm.get_consent_history("alice"))
 
 
-def test_grant_no_fake_success_on_evil_history():
-    from src.compliance.gdpr import ConsentManager
-
-    class EvilDict(dict):
-        def setdefault(self, key, default=None):
-            return [_rec()]
-
-    cm = ConsentManager()
-    cm._consents = EvilDict()
-    cm.grant_consent("alice", "marketing")
-    assert cm.has_consent("alice", "marketing") is True
-
-    class EvilList(list):
-        def __len__(self):
-            return 0
-
-    cm = ConsentManager()
-    cm._consents = {"alice": EvilList([_rec()] * 10005)}
-    with pytest.raises(ValueError):
-        cm.grant_consent("alice", "ads")

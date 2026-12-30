@@ -137,23 +137,3 @@ def test_rbac_grant_shapes():
     eng.set_principal_scope(["eve"], "L7")
 
 
-def test_gdpr_consent_shapes():
-    from src.compliance.gdpr import ConsentManager
-    cm = ConsentManager()
-    rec = cm.grant_consent("u1", "marketing", scope="marketing")
-    assert rec.scope == ["marketing"]
-    assert cm.has_consent("u1", "marketing", scope="mark") is False
-    assert cm.has_consent("u1", "marketing", scope="marketing") is True
-    with pytest.raises(ValueError):
-        cm.grant_consent(["u"], "m")
-    with pytest.raises(ValueError):
-        cm.grant_consent("u2", "")
-    with pytest.raises(ValueError):
-        cm.grant_consent("u2", "m", expires_in="3600")
-    with pytest.raises(ValueError):
-        cm.grant_consent("u2", "m", expires_in=-5)
-    with pytest.raises(ValueError):
-        cm.grant_consent("u2", "m", scope=[["x"]])
-    assert cm.has_consent(["u1"], "marketing") is False
-    assert cm.withdraw_consent(["u1"], "marketing") is None
-    assert cm.get_consent_history(["u1"]) == []

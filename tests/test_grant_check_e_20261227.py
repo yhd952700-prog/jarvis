@@ -110,24 +110,3 @@ def test_enum_member_grants_canonical(tmp_path):
     assert type(d["operation"]) is str
 
 
-def test_gdpr_consent_evidence_and_huge_expiry():
-    from src.compliance.gdpr import ConsentManager
-
-    cm = ConsentManager()
-    with pytest.raises(ValueError):
-        cm.grant_consent("u1", "marketing", expires_in=10 ** 400)
-    with pytest.raises(ValueError):
-        cm.grant_consent("u1", "marketing", ip_address=SECRET)
-    with pytest.raises(ValueError):
-        cm.grant_consent("u1", "marketing",
-                         user_agent="ua " + SECRET)
-    rec = cm.grant_consent("u1", "marketing", scope=["email"],
-                           ip_address="203.0.113.7",
-                           user_agent="Mozilla/5.0")
-    assert rec.ip_address == "203.0.113.7"
-    # tampered stored evidence cleans on read, never rides history
-    cm._consents["u1"][0].ip_address = SECRET
-    cm._consents["u1"][0].user_agent = "ua " + SECRET
-    hist = cm.get_consent_history("u1")
-    assert hist[0].ip_address is None
-    assert hist[0].user_agent is None

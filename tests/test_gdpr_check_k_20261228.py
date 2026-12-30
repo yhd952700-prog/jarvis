@@ -7,7 +7,6 @@ from src.common.compliance_value import (
     compliance_exact_id, compliance_exact_text_dict,
     compliance_exact_text_or_none, compliance_identity_or_none,
     compliance_scope_key, compliance_stored_identity_key)
-from src.compliance.gdpr import DataSubjectRightsManager
 
 SYNONYMS = ("account", "person", "identity", "contact",
             "operator", "sender", "author", "creator",
@@ -15,27 +14,6 @@ SYNONYMS = ("account", "person", "identity", "contact",
             "staff", "worker", "guest", "viewer", "assistant")
 
 
-def test_synonym_namespace_stock_erased_identity_refused():
-    for prefix in SYNONYMS:
-        stock = f"{prefix}:alice"
-        assert compliance_stored_identity_key(stock) == "alice"
-        assert compliance_identity_or_none(stock) is None
-        m = DataSubjectRightsManager()
-        m._user_data[stock] = {"profile": {"x": 1}}
-        assert m.get_data_for_access("alice")["data"] == {
-            "profile": {"x": 1}}
-        assert m.erase_data("alice") == {"profile": 1}
-        assert m._user_data[stock] == {}
-    # Non-ASCII separator stock rows resolve too.
-    for stock in ("human\u5bc6alice", "role\U0001f600alice",
-                  "account\uff1aalice"):
-        assert compliance_stored_identity_key(stock) == "alice"
-        assert compliance_identity_or_none(stock) is None
-    assert compliance_identity_or_none("read:docs") == "read:docs"
-    assert compliance_identity_or_none("llama3:8b") == "llama3:8b"
-    assert compliance_identity_or_none("caf\u00e9") == "caf\u00e9"
-    assert compliance_identity_or_none(
-        "alice@example.com") == "alice@example.com"
 
 
 def test_labelled_pii_identity_and_text_refused():

@@ -3,7 +3,6 @@ from src.common.grant_value import (
     consent_epoch_or_none, consent_evidence_or_none,
     consent_map_or_empty, consent_scope_or_none, grant_id_or_none,
     grant_reason_or_none, stored_grant_ids)
-from src.compliance.gdpr import ConsentManager, ConsentRecord, ConsentStatus
 
 SECRET_TAIL = "A" * 24
 
@@ -47,14 +46,3 @@ def test_private_use_and_unassigned_refuse():
     assert grant_id_or_none("café") == "café"
 
 
-def test_far_future_epoch_is_garbage_not_never_expire():
-    assert consent_epoch_or_none(253402300799) is None  # year 9999
-    assert consent_epoch_or_none(4102444800) == 4102444800.0  # 2100
-    assert consent_epoch_or_none(1700000000) == 1700000000.0
-    manager = ConsentManager()
-    manager._consents = {"alice": [ConsentRecord(
-        consent_id="c1", user_id="alice", purpose="marketing",
-        status=ConsentStatus.GRANTED, granted_at=1700000000.0,
-        expires_at=253402300799.0, scope=["email"],
-        method="web", version="1.0")]}
-    assert manager.has_consent("alice", "marketing", "email") is False

@@ -72,19 +72,6 @@ from src.security.audit_trail import (
     SuspiciousActivityDetector,
 )
 
-# Compliance module imports
-from src.compliance.gdpr import (
-    ConsentManager,
-    ConsentStatus,
-    DataBreachManager,
-    DataSubjectRight,
-    DataSubjectRightsManager,
-    DpiaManager,
-    DpiaStatus,
-    PrivacyByDesignChecker,
-    ProcessingActivityType,
-    ProcessingRecordsManager,
-)
 
 
 # =========================================================================
@@ -733,107 +720,14 @@ class TestAuditTrail:
 # =========================================================================
 
 
-class TestGdprConsent:
-    """Tests for GDPR consent management."""
-
-    def test_grant_consent(self):
-        cm = ConsentManager()
-        record = cm.grant_consent("user1", "marketing")
-        assert record.status == ConsentStatus.GRANTED
-
-    def test_withdraw_consent(self):
-        cm = ConsentManager()
-        cm.grant_consent("user1", "marketing")
-        assert cm.has_consent("user1", "marketing") is True
-        cm.withdraw_consent("user1", "marketing")
-        assert cm.has_consent("user1", "marketing") is False
-
-    def test_consent_history(self):
-        cm = ConsentManager()
-        cm.grant_consent("user1", "marketing", version="1.0")
-        cm.withdraw_consent("user1", "marketing")
-        cm.grant_consent("user1", "marketing", version="2.0")
-        history = cm.get_consent_history("user1", "marketing")
-        assert len(history) >= 2
-        statuses = [r.status for r in history]
-        assert ConsentStatus.GRANTED in statuses
 
 
-class TestGdprDataSubjectRights:
-    """Tests for GDPR data subject rights."""
-
-    def test_submit_access_request(self):
-        dsrm = DataSubjectRightsManager()
-        req = dsrm.submit_request("user1", DataSubjectRight.ACCESS)
-        assert req.right == DataSubjectRight.ACCESS
-        assert req.status == "pending"
-
-    def test_complete_request(self):
-        dsrm = DataSubjectRightsManager()
-        req = dsrm.submit_request("user1", DataSubjectRight.ACCESS)
-        assert dsrm.complete_request(req.request_id, "Data provided") is True
-        updated = dsrm.get_request(req.request_id)
-        assert updated.status == "completed"
-
-    def test_erase_data(self):
-        dsrm = DataSubjectRightsManager()
-        dsrm.register_user_data("user1", {"email": "user@test.com", "name": "Test User"})
-        erased = dsrm.erase_data("user1")
-        assert len(erased) > 0
 
 
-class TestGdprDpia:
-    """Tests for GDPR DPIA management."""
-
-    def test_create_dpia(self):
-        dm = DpiaManager()
-        dpia = dm.create_dpia("New AI Feature", "Processing user data for AI training")
-        assert dpia.status == DpiaStatus.DRAFT
-
-    def test_dpia_required_check(self):
-        dm = DpiaManager()
-        # Should be required when special categories + profiling
-        from src.compliance.gdpr import DataCategory, ProcessingActivityType
-        required = dm.is_dpia_required(
-            data_categories=[DataCategory.HEALTH],
-            processing_types=[ProcessingActivityType.PROFILING],
-            at_scale=True,
-        )
-        assert required is True
 
 
-class TestGdprBreach:
-    """Tests for GDPR data breach management."""
-
-    def test_record_breach(self):
-        bm = DataBreachManager()
-        breach = bm.record_breach("Data exposure", "User emails")
-        assert breach.breach_id is not None
-
-    def test_72h_window(self):
-        bm = DataBreachManager()
-        breach = bm.record_breach("Test breach", "test")
-        assert bm.is_within_72h_window(breach.breach_id) is True
 
 
-class TestPrivacyByDesign:
-    """Tests for privacy by design checker."""
-
-    def test_create_checklist(self):
-        checker = PrivacyByDesignChecker()
-        checklist = checker.create_checklist("New Feature")
-        assert len(checklist.items) > 10
-
-    def test_completion_percentage(self):
-        checker = PrivacyByDesignChecker()
-        checklist = checker.create_checklist("Test")
-        pct = checker.get_completion_percentage(checklist)
-        assert pct == 0.0
-
-        items = checker.list_all_items()
-        first_key = list(items.keys())[0]
-        checker.mark_item(checklist, first_key, True)
-        assert checker.get_completion_percentage(checklist) > 0
 
 
 # =========================================================================

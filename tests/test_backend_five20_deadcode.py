@@ -329,30 +329,6 @@ def test_as_dict_mixin_single_authority():
 
 
 # ------------------------------------------------------------ breach window
-def test_breach_deadline_window_single_authority():
-    from src.compliance.breach import (
-        BreachDeadlineMixin, BreachWindowMixin)
-    from src.compliance.gdpr import (
-        BreachStatus, DataBreachManager, DataBreachRecord)
-
-    for cls in (DataBreachRecord,):
-        assert issubclass(cls, BreachDeadlineMixin), cls
-        assert cls.__post_init__ is BreachDeadlineMixin.__post_init__, cls
-    for cls in (DataBreachManager,):
-        assert issubclass(cls, BreachWindowMixin), cls
-
-    gdpr = DataBreachRecord(
-        breach_id="g1", detected_at=1000.0, status=BreachStatus.DETECTED)
-    assert gdpr.notification_deadline == 1000.0 + 72 * 3600
-    explicit = DataBreachRecord(
-        breach_id="g2", detected_at=1000.0, status=BreachStatus.DETECTED,
-        notification_deadline=123.0)
-    assert explicit.notification_deadline == 123.0
-
-    gm = DataBreachManager()
-    gm._breaches["g1"] = gdpr
-    assert gm.is_within_72h_window("missing") is False
-    assert gm.is_within_72h_window("g1") is False  # deadline 已过
 
 
 

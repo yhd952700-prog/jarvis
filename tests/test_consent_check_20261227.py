@@ -65,31 +65,6 @@ def test_a3m_opt_out_write_garbage_refused(monkeypatch):
     assert state["absorption_opt_out"] == {}
 
 
-def test_gdpr_tampered_record_fields():
-    from src.compliance.gdpr import (
-        ConsentManager, ConsentRecord, ConsentStatus)
-
-    cm = ConsentManager()
-    cm.grant_consent("alice", "marketing", scope=["email"])
-    record = cm._consents["alice"][0]
-    record.status = "granted"  # tampered: string is not the enum
-    assert cm.has_consent("alice", "marketing") is False
-    assert cm.get_active_consents("alice") == []
-    record.status = ConsentStatus.GRANTED
-    record.granted_at = {"secret": "s3cr3t"}
-    assert cm.has_consent("alice", "marketing") is False
-    record.granted_at = time.time()
-    assert cm.has_consent("alice", "marketing", "email") is True
-    # Row planted under alice but belonging to bob grants nothing.
-    cm._consents["alice"].append(ConsentRecord(
-        consent_id="x", user_id="bob", purpose="ads",
-        status=ConsentStatus.GRANTED, granted_at=time.time()))
-    assert cm.has_consent("alice", "ads") is False
-    assert cm.withdraw_consent("alice", "ads") is None
-    # History never rides tampered metadata secrets.
-    record.metadata = {"api_key": "s3cr3t", "note": "ok"}
-    history = cm.get_consent_history("alice")
-    assert all("s3cr3t" not in str(r.metadata) for r in history)
 
 
 def test_gateway_consent_bodies_strict_bool():

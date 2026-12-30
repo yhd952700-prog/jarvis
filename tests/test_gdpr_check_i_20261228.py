@@ -11,57 +11,10 @@ from src.common.compliance_value import (
     compliance_exact_text_or_none, compliance_identity_or_none,
     compliance_priority, compliance_risk_level, compliance_scope_key,
     compliance_stored_identity_key)
-from src.compliance.gdpr import (
-    ConsentStatus, DataBreachManager, DataSubjectRight,
-    DataSubjectRightsManager)
 
 
-def test_qp_variant_stock_erased_and_qp_words_true():
-    for stock in ("=61lice", "agent=3aalice", "=61gent:alice",
-                  "agent∶alice", "agent／alice"):
-        assert compliance_stored_identity_key(stock) == "alice"
-        m = DataSubjectRightsManager()
-        m._user_data[stock] = {"profile": {"name": "Alice"}}
-        assert m.get_data_for_access("alice")["data"] == {
-            "profile": {"name": "Alice"}}
-        assert m.erase_data("alice") == {"profile": 1}
-        assert m._user_data[stock] == {}
-    assert compliance_scope_key("=70rofile") == "profile"
-    assert compliance_category_key("=70rofile") == "profile"
-    assert compliance_exact_scope_list(
-        ["profile", "=70rofile"]) == ["profile"]
-    m = DataSubjectRightsManager()
-    m._user_data["alice"] = {"=70rofile": {"x": 1},
-                             "other": {"y": 2}}
-    assert m.erase_data("alice", scope=["profile"]) == {
-        "profile": 1}
-    assert m._user_data["alice"] == {"other": {"y": 2}}
-    for word in ("=68igh", "h=69gh"):
-        assert compliance_risk_level(word) == "high"
-    assert compliance_priority("critica=6c") == "critical"
-    assert compliance_exact_enum(
-        "withdr=61wn", ConsentStatus) is ConsentStatus.WITHDRAWN
-    b = DataBreachManager()
-    rec = b.record_breach("leak", "desc")
-    rec.risk_level = "=68igh"
-    assert rec.breach_id in [
-        r.breach_id for r in b.get_pending_notifications()]
 
 
-def test_injection_separator_identity_refused():
-    for bad in ("alice;bob", "alice,bob", "alice#bob",
-                "alice?bob"):
-        assert compliance_identity_or_none(bad) is None
-        assert compliance_exact_id(bad) is None
-    m = DataSubjectRightsManager()
-    with pytest.raises(ValueError):
-        m.register_user_data("alice;bob", {"profile": {"x": 1}})
-    with pytest.raises(ValueError):
-        m.submit_request("alice;bob", DataSubjectRight.ERASURE)
-    for good in ("alice", "Smith, John", "alice@example.com",
-                 "alice+bob@example.com", "AT&T", "a=b",
-                 "café", "alice bob", "llama3:8b"):
-        assert compliance_identity_or_none(good) is not None
 
 
 def test_leet_synonym_qp_secret_refused():

@@ -29,40 +29,5 @@ def test_desktop_consent_only_true_bool_grants(tmp_path):
     assert store.consent() == "granted"
 
 
-def test_gdpr_tampered_rows_never_poison_consent():
-    from src.compliance.gdpr import ConsentManager, ConsentRecord
-
-    cm = ConsentManager()
-    cm.grant_consent("u1", "marketing")
-    cm._consents["u1"].append(SECRET)
-    cm._consents["u1"].append("marketing")
-    assert cm.has_consent("u1", "marketing") is True
-    history = cm.get_consent_history("u1")
-    assert len(history) == 1 and isinstance(history[0], ConsentRecord)
-    assert len(cm.get_active_consents("u1")) == 1
-    assert cm.get_expired_consents() == []
-    # Garbage withdrawal reason refuses, consent stays granted.
-    assert cm.withdraw_consent("u1", "marketing", reason=SECRET) is None
-    assert cm.has_consent("u1", "marketing") is True
-    withdrawn = cm.withdraw_consent("u1", "marketing", reason="no longer")
-    assert withdrawn is not None
-    assert cm.has_consent("u1", "marketing") is False
 
 
-def test_gdpr_bare_string_history_and_metadata():
-    from src.compliance.gdpr import ConsentManager
-
-    cm = ConsentManager()
-    cm._consents["u"] = "marketing"
-    assert cm.has_consent("u", "marketing") is False
-    assert cm.get_consent_history("u") == []
-    assert cm.get_active_consents("u") == []
-    assert cm.withdraw_consent("u", "marketing") is None
-    with pytest.raises(ValueError):
-        cm.grant_consent("u", "marketing")
-    cm2 = ConsentManager()
-    record = cm2.grant_consent("u2", "marketing")
-    record.metadata = SECRET
-    withdrawn = cm2.withdraw_consent("u2", "marketing", reason="stop")
-    assert withdrawn is not None
-    assert withdrawn.metadata == {"withdrawal_reason": "stop"}

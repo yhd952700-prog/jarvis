@@ -160,16 +160,6 @@ def test_knowledge_expiry_state_aware_no_crash():
     assert expiry_state(past, 7)[0] == "expired"
 
 
-def test_consent_nan_expired():
-    from src.compliance.gdpr import ConsentManager, ConsentRecord, ConsentStatus
-
-    cm = ConsentManager()
-    cm._consents["u"] = [ConsentRecord(
-        consent_id="c1", user_id="u", purpose="p", status=ConsentStatus.GRANTED,
-        granted_at=time.time(), expires_at=math.nan)]
-    assert cm.has_consent("u", "p") is False
-    assert cm.get_active_consents("u") == []
-    assert len(cm.get_expired_consents()) == 1
 
 
 

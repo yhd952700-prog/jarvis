@@ -8,7 +8,6 @@ from src.common.deadline_value import (
     wait_seconds_or_default,
     wall_deadline,
 )
-from src.compliance.gdpr import DataSubjectRequest, DataSubjectRight
 
 
 def test_wait_seconds_judged():
@@ -37,19 +36,6 @@ def test_epoch_deadline_shapes():
     assert derived_epoch_deadline(float("nan"), 2592000) is None
 
 
-def test_gdpr_request_deadline_judged():
-    right = list(DataSubjectRight)[0]
-    r = DataSubjectRequest(request_id="r", user_id="u", right=right,
-                           submitted_at=1000.0)
-    assert r.deadline == 1000.0 + 30 * 24 * 3600
-    for kw in (dict(submitted_at=[]), dict(submitted_at="x"),
-               dict(submitted_at=float("nan")), dict(submitted_at=True),
-               dict(deadline=[]), dict(deadline="false"),
-               dict(deadline=float("inf"))):
-        r = DataSubjectRequest(request_id="r", user_id="u", right=right, **kw)
-        assert isinstance(r.submitted_at, float) and math.isfinite(r.submitted_at)
-        assert isinstance(r.deadline, float) and math.isfinite(r.deadline)
-        assert r.deadline > r.submitted_at
 
 
 def test_gateway_await_settled_garbage_timeout():

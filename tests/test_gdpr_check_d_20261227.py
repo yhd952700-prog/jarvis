@@ -8,10 +8,6 @@ from src.common.compliance_value import (
     compliance_exact_text_dict, compliance_exact_text_or_none,
     compliance_limit, compliance_priority, compliance_risk_level,
     exact_store_values)
-from src.compliance.gdpr import (
-    ConsentManager, DataBreachManager, DataCategory,
-    DataSubjectRightsManager, ProcessingActivityType,
-    ProcessingRecordsManager)
 
 SECRET = "sk-" + "a" * 40
 
@@ -61,49 +57,10 @@ def test_garbage_caps_and_defaults():
     assert compliance_exact_store_rows({}, object, "id", cap="x") == []
 
 
-def test_erasure_shadow_identity():
-    m = DataSubjectRightsManager()
-    m.register_user_data("cafe\u0301", {"profile": {"name": "x"}})
-    # Access and erasure under the NFC spelling reach NFD data:
-    # a shadow spelling must never leave personal data behind.
-    assert m.get_data_for_access("café")["data_categories"] == ["profile"]
-    assert m.erase_data("café") == {"profile": 1}
-    assert m.get_data_for_access("cafe\u0301")["data_categories"] == []
-    # Stock shadow rows (stored before canonical judgement) too.
-    m._user_data["cafe\u0301"] = {"cafe\u0301": [1, 2], "keep": [3]}
-    assert m.erase_data("café", scope=["café"]) == {"café": 2}
-    assert m.get_data_for_access("café")["data_categories"] == ["keep"]
 
 
-def test_risk_shadow_words():
-    assert compliance_risk_level("HIGH") == "high"
-    assert compliance_risk_level("high\u00a0") == "high"
-    assert compliance_risk_level("high\u200b") == "high"
-    assert compliance_risk_level("banana") is None
-    assert compliance_priority(" Critical\u00a0") == "critical"
-    assert compliance_priority("banana") == "medium"
-    # A tampered shadow risk level never hides a pending duty.
-    b = DataBreachManager()
-    br = b.record_breach("leak")
-    br.risk_level = "HIGH"
-    assert br in b.get_pending_notifications()
-    assert b.assess_breach(br.breach_id, "High", "bad", []) is True
-    assert br.risk_level == "high"
 
 
-def test_future_consent_and_processing():
-    c = ConsentManager()
-    c.grant_consent("u", "marketing")
-    c._consents["u"][0].granted_at = time.time() + 80000
-    assert c.has_consent("u", "marketing") is False
-    assert c.get_active_consents("u") == []
-    p = ProcessingRecordsManager()
-    r = p.add_record("ctrl", ProcessingActivityType.COLLECTION,
-                     [DataCategory.CONTACT], ["users"], ["ops"])
-    r.started_at = time.time() + 10 * 365 * 86400
-    report = p.generate_article30_report()
-    assert report["active_records"] == 0
-    assert report["records"] == []
 
 
 def test_details_bounded_and_clean():

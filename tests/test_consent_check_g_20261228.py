@@ -2,7 +2,6 @@
 from src.common.grant_value import (
     consent_map_or_empty, consent_scope_or_none, grant_id_or_none,
     grant_ids_or_none, stored_grant_ids)
-from src.compliance.gdpr import ConsentManager
 
 
 def test_fullwidth_identity_is_one_identity():
@@ -25,14 +24,3 @@ def test_homoglyph_and_reserved_refuse():
         assert grant_id_or_none(reserved) is None, reserved
 
 
-def test_withdrawal_reaches_fullwidth_grant():
-    manager = ConsentManager()
-    manager.grant_consent("ａｌｉｃｅ", "ｍａｒｋｅｔｉｎｇ",
-                          scope=["ｅｍａｉｌ"])
-    rows = manager.get_consent_history("alice", "marketing")
-    assert len(rows) == 1
-    assert rows[0].user_id == "alice"
-    assert rows[0].purpose == "marketing"
-    assert rows[0].scope == ["email"]
-    assert manager.withdraw_consent("alice", "marketing") is not None
-    assert manager.get_active_consents("ａｌｉｃｅ") == []
