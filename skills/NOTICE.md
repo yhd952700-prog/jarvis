@@ -94,8 +94,68 @@
 | security-and-hardening | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/security-and-hardening/SKILL.md | MIT © Addy Osmani | 超8000预算移 references/overflow.md |
 | internal-comms | anthropics/skills | snapshot 2026-12-30 (no .git) | skills/internal-comms/SKILL.md (+examples/ → references/) | Apache-2.0 © Anthropic | examples 改 references/ |
 
+| ea | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/ea/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| grill-me | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/grill-me/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| grill-with-docs | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/grill-with-docs/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| implement | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/implement/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| implement-spec | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/implement-spec/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| loop-me | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/loop-me/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| migrate-to-shoehorn | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/migrate-to-shoehorn/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| pr | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/pr/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| scaffold-exercises | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/scaffold-exercises/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| to-questionnaire | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/to-questionnaire/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| to-spec | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/to-spec/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| wait-what | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/wait-what/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| writing-beats | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/writing-beats/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| writing-fragments | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/writing-fragments/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| writing-shape | mattpocock/skills | snapshot 2026-12-30 (no .git) | skills/writing-shape/SKILL.md | MIT © Matt Pocock | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| diagnosing-superpowers | obra/superpowers | snapshot 2026-12-30 (no .git) | skills/diagnosing-superpowers/SKILL.md | MIT © Jesse Vincent | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| subagent-driven-development | obra/superpowers | snapshot 2026-12-30 (no .git) | skills/subagent-driven-development/SKILL.md | MIT © Jesse Vincent | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| systematic-debugging | obra/superpowers | snapshot 2026-12-30 (no .git) | skills/systematic-debugging/SKILL.md | MIT © Jesse Vincent | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| using-superpowers | obra/superpowers | snapshot 2026-12-30 (no .git) | skills/using-superpowers/SKILL.md | MIT © Jesse Vincent | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| writing-skills | obra/superpowers | snapshot 2026-12-30 (no .git) | skills/writing-skills/SKILL.md | MIT © Jesse Vincent | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| config-gc | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/config-gc/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| ecc-tools-cost-audit | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/ecc-tools-cost-audit/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| frontend-a11y | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/frontend-a11y/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| healthcare-phi-compliance | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/healthcare-phi-compliance/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| hipaa-compliance | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/hipaa-compliance/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| inherit-legacy-style | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/inherit-legacy-style/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| make-interfaces-feel-better | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/make-interfaces-feel-better/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| security-scan | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/security-scan/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| skill-host-compat | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/skill-host-compat/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| swiftui-patterns | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/swiftui-patterns/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| unified-memory | affaan-m/ECC | snapshot 2026-12-30 (no .git) | skills/unified-memory/SKILL.md | MIT © Affaan Mustafa | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| ponytail-gain | DietrichGebert/ponytail | snapshot 2026-12-30 (no .git) | skills/ponytail-gain/SKILL.md | MIT © DietrichGebert | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| ponytail-task-to-pr | DietrichGebert/ponytail | snapshot 2026-12-30 (no .git) | skills/ponytail-task-to-pr/SKILL.md | MIT © DietrichGebert | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| build-check | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/build-check/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| ci-audit | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/ci-audit/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| complexity-killer | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/complexity-killer/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| context-save | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/context-save/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| deslop-shared-libs | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/deslop-shared-libs/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| devex-review | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/devex-review/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| document-release | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/document-release/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| guard | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/guard/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| health | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/health/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| learn | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/learn/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| merge-queue | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/merge-queue/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| modernize | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/modernize/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| test-audit | garrytan/gstack | snapshot 2026-12-30 (no .git) | skills/test-audit/SKILL.md | MIT © Garry Tan | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| accessibility-engineering | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/accessibility-engineering/SKILL.md | MIT © Addy Osmani | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| api-and-interface-design | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/api-and-interface-design/SKILL.md | MIT © Addy Osmani | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| ci-cd-and-automation | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/ci-cd-and-automation/SKILL.md | MIT © Addy Osmani | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| context-engineering | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/context-engineering/SKILL.md | MIT © Addy Osmani | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| debugging-and-error-recovery | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/debugging-and-error-recovery/SKILL.md | MIT © Addy Osmani | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| documentation-and-adrs | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/documentation-and-adrs/SKILL.md | MIT © Addy Osmani | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| planning-and-task-breakdown | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/planning-and-task-breakdown/SKILL.md | MIT © Addy Osmani | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| source-driven-development | addyosmani/agent-skills | snapshot 2026-12-30 (no .git) | skills/source-driven-development/SKILL.md | MIT © Addy Osmani | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| canvas-design | anthropics/skills | snapshot 2026-12-30 (no .git) | skills/canvas-design/SKILL.md | Apache-2.0 © Anthropic | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| discernment-nudge | anthropics/skills | snapshot 2026-12-30 (no .git) | skills/discernment-nudge/SKILL.md | Apache-2.0 © Anthropic | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| frontend-design | anthropics/skills | snapshot 2026-12-30 (no .git) | skills/frontend-design/SKILL.md | Apache-2.0 © Anthropic | batch2 bulk; docs only, scripts/hooks/host refs stripped; over 8000 budget moved to references/overflow.md |
+| theme-factory | anthropics/skills | snapshot 2026-12-30 (no .git) | skills/theme-factory/SKILL.md | Apache-2.0 © Anthropic | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+| web-artifacts-builder | anthropics/skills | snapshot 2026-12-30 (no .git) | skills/web-artifacts-builder/SKILL.md | Apache-2.0 © Anthropic | batch2 bulk; docs only, scripts/hooks/host refs stripped |
+
 - 八家热门 skill 首批（2026-12-30，Hughes 拍板全装）：一家一件先落地，
-  其余按缺口倒数逐批补；触发分工防抢——`tdd`/`teach` 保留 Matt 唯一权威，
+  batch2 bulk 59件已落地，其余按缺口倒数逐批补；触发分工防抢——`tdd`/`teach` 保留 Matt 唯一权威，
   Superpowers/Addy 的 test-driven-development 不另建第二权威；
   `executing-plans` 管自己照计划干，派单仍走 Jarvis 任务面；
   `careful` 只取问询纪律，执行拦截仍 Jarvis 审批唯一权威。
