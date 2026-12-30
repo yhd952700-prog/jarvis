@@ -456,7 +456,12 @@ def _secret_shaped(text: str) -> bool:
                 value = segments[index + width].strip("._-")
                 if len(value) >= 4 \
                         and not _bare_identifier_shape(value) \
-                        and (any(ch.isdigit() for ch in value)
+                        and ((width == 1 and stem in (
+                                 "voter", "passport")
+                              and value.isalpha()
+                              and len(value) >= 6)
+                             or any(ch.isdigit()
+                                    for ch in value)
                              or len(value) >= 12
                              or (any(ch.isupper()
                                      for ch in value[1:])

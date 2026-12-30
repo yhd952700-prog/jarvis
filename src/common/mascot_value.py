@@ -374,6 +374,21 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
             r"|ssh[._\-]?key|access[._\-]?key[._\-]?id"
             r"|pin[._\-]?code)[-_.][A-Za-z0-9]{4,}", text):
         return True
+    # ci-cluster-shard27: identity labels with all-alpha
+    # values (voter id: ABCDEFGH / passport/ABCDEFG) rode
+    # preview/label while digit values already refused; an
+    # explicit colon/equals or slash identity label carrying
+    # a 6+ letter value is the same labelled PII.  Prose
+    # (voter id explained / passport photo / passport: photo)
+    # and topic paths (docs/passport/guide.md) keep.
+    if re.search(
+            r"(?i)(?:^|[\s\-_])(?:voter[ _\-]?id|passport"
+            r"|national[ _\-]?id|id[ _\-]?number)"
+            r"\s*[:=]\s*[A-Za-z]{6,}", text) \
+            or re.search(
+                r"(?i)(?:^|[\s\-_])(?:voter|passport)"
+                r"/[A-Za-z]{6,}(?:$|[\s\-_])", text):
+        return True
     if re.search(
             r"(?i)(?:^|[\s\-_])(?:bank[ _\-]?account(?:[ _\-]?number)?"
             r"|account[ _\-]?number|national[ _\-]?id"
