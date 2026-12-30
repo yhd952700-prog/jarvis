@@ -339,6 +339,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of svg images to CSV + manifest")
     p_svgtocsv.add_argument("--src", required=True, help="source folder")
     p_svgtocsv.add_argument("--out", required=True, help="output csv file")
+    p_tcx = sub.add_parser("tcx", help="tcx fitness files (real export)")
+    p_tcx_sub = p_tcx.add_subparsers(dest="tcx_command", required=True)
+    p_tcxtocsv = p_tcx_sub.add_parser(
+        "to-csv", help="export a folder of tcx fitness files to CSV + manifest")
+    p_tcxtocsv.add_argument("--src", required=True, help="source folder")
+    p_tcxtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1072,6 +1078,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.kml_job import export_kml_csv
         try:
             manifest = export_kml_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "tcx" and getattr(args, "tcx_command", None) == "to-csv":
+        from src.documents.tcx_job import export_tcx_csv
+        try:
+            manifest = export_tcx_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

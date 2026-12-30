@@ -80,6 +80,7 @@ _CATALOG = [
     ("m3u-to-csv", "m3u to-csv", "播放清单导出 CSV", "folder", "file"),
     ("kml-to-csv", "kml to-csv", "地图清单导出 CSV", "folder", "file"),
     ("svg-to-csv", "svg to-csv", "SVG 图片清单导出 CSV", "folder", "file"),
+    ("tcx-to-csv", "tcx to-csv", "运动记录清单导出 CSV", "folder", "file"),
 ]
 
 
