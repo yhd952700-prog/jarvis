@@ -479,6 +479,14 @@ _ast_register(["spec_from_loader", "importlib.util.spec_from_loader",
                "ModuleSpec", "importlib.machinery.ModuleSpec"],
               "module", 0, ("name",))
 _ast_register(["_ctypes.dlopen"], "exe", 0, ("name",))
+# pkgutil 遍历/NamespaceLoader 面（registry62）：walk_packages/
+# iter_modules 的 prefix、NamespaceLoader 的 name 按包名字面量
+# 引用，是 find_loader/spec 构造的同族，漏认假绿。
+for _fn in ("walk_packages", "iter_modules"):
+    _ast_register([f"pkgutil.{_fn}", f"_pkgutil.{_fn}"],
+                  "module", 1, ("prefix",))
+_ast_register(["NamespaceLoader", "importlib.machinery.NamespaceLoader"],
+              "module", 0, ("name",))
 _ast_register(["pkgutil.find_loader", "_pkgutil.find_loader"], "module", 0, ("fullname",))
 _ast_register(["pkgutil.get_loader", "_pkgutil.get_loader"], "module", 0, ("module_or_name",))
 _ast_register(["pkgutil.resolve_name", "_pkgutil.resolve_name"], "module", 0, ("name",))
@@ -629,6 +637,17 @@ def _roots_from_ast(text):
                             kw.value, ast.Constant) and isinstance(
                             kw.value.value, str):
                         root = _ast_root(kw.value.value, "exe")
+                        if root:
+                            roots.add(root)
+            # import_module/find_spec 的 package= 是相对导入锚点
+            # 包名字面量，与 name 同批提取，漏认会假绿。
+            if chain in ("import_module", "importlib.import_module",
+                         "find_spec", "importlib.util.find_spec"):
+                for kw in node.keywords:
+                    if kw.arg == "package" and isinstance(
+                            kw.value, ast.Constant) and isinstance(
+                            kw.value.value, str):
+                        root = _ast_root(kw.value.value, "module")
                         if root:
                             roots.add(root)
             if arg is None:
@@ -1986,4 +2005,29 @@ def test_scanner_detects_spec_construction_and_dlopen_literals():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "libfifthpkg", "libsixthpkg",
+    }
+
+
+def test_scanner_detects_pkgutil_walk_and_namespace_loader_literals():
+    # pkgutil 遍历 prefix 与 NamespaceLoader 按包名字面量引用、
+    # import_module/find_spec 的 package= 相对锚点同样是真引用：
+    # walk_packages/iter_modules 的 prefix、NamespaceLoader 的
+    # name、相对导入锚点 package 只出现在字面量里，漏认会让
+    # 只被这样引用的 used: no 假绿；普通对象同名方法与变量
+    # 参数不认。src 内三形零命中，不误伤存量。
+    text = (
+        "a = list(pkgutil.walk_packages(path, 'probepkg.'))\n"
+        "b = list(pkgutil.iter_modules(path, prefix='secondpkg.'))\n"
+        "c = importlib.machinery.NamespaceLoader('thirdpkg', p, f)\n"
+        "d = NamespaceLoader(name='fourthpkg', path=p, path_finder=f)\n"
+        "e = importlib.import_module('.sub', package='fifthpkg')\n"
+        "f = importlib.util.find_spec('.sub', package='sixthpkg')\n"
+        "g = list(cache.walk_packages(path, 'not_a_pkg.'))\n"
+        "h = cache.NamespaceLoader('not_a_pkg2', p, f)\n"
+        "i = list(pkgutil.walk_packages(path, prefix_var))\n"
+        "j = importlib.import_module('.sub', package=pkg_var)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg",
     }
