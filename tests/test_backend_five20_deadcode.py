@@ -334,22 +334,16 @@ def test_breach_deadline_window_single_authority():
         BreachDeadlineMixin, BreachWindowMixin)
     from src.compliance.gdpr import (
         BreachStatus, DataBreachManager, DataBreachRecord)
-    from src.compliance.hipaa import (
-        BreachClassification, HipaaBreachManager, HipaaBreachRecord)
 
-    for cls in (DataBreachRecord, HipaaBreachRecord):
+    for cls in (DataBreachRecord,):
         assert issubclass(cls, BreachDeadlineMixin), cls
         assert cls.__post_init__ is BreachDeadlineMixin.__post_init__, cls
-    for cls in (DataBreachManager, HipaaBreachManager):
+    for cls in (DataBreachManager,):
         assert issubclass(cls, BreachWindowMixin), cls
 
     gdpr = DataBreachRecord(
         breach_id="g1", detected_at=1000.0, status=BreachStatus.DETECTED)
     assert gdpr.notification_deadline == 1000.0 + 72 * 3600
-    hipaa = HipaaBreachRecord(
-        breach_id="h1", detected_at=1000.0,
-        classification=BreachClassification.BREACH)
-    assert hipaa.notification_deadline == 1000.0 + 60 * 24 * 3600
     explicit = DataBreachRecord(
         breach_id="g2", detected_at=1000.0, status=BreachStatus.DETECTED,
         notification_deadline=123.0)
@@ -359,9 +353,7 @@ def test_breach_deadline_window_single_authority():
     gm._breaches["g1"] = gdpr
     assert gm.is_within_72h_window("missing") is False
     assert gm.is_within_72h_window("g1") is False  # deadline 已过
-    hm = HipaaBreachManager()
-    hm._breaches["h1"] = hipaa
-    assert hm.is_within_60day_window("missing") is False
+
 
 
 # --------------------------------------------------------------- model dict

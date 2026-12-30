@@ -11,7 +11,6 @@ inflate the report.
 """
 import pytest
 
-from src.compliance.hipaa import SecurityRuleChecker
 from src.compliance.registry import (
     ComplianceFramework,
     ComplianceRegistry,
@@ -113,14 +112,3 @@ def test_activity_log_limit_judged():
     assert reg.get_activity_log(limit=-1) == []
     assert len(reg.get_activity_log(limit=2)) == 2
     assert reg.list_evidence(control_id=[]) == []
-
-
-def test_framework_mark_evidence_container_refused():
-    hipaa = SecurityRuleChecker()
-    cid = next(iter(hipaa._controls))
-    assert hipaa.mark_control_implemented(cid, evidence={"token": "s"}) is False
-    assert hipaa._controls[cid]["implemented"] is False
-    assert hipaa.mark_control_implemented([], evidence="ok") is False
-    assert hipaa.mark_control_implemented(cid, evidence="policy doc") is True
-    assert hipaa._controls[cid]["evidence"] == ["policy doc"]
-

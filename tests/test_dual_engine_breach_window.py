@@ -27,15 +27,10 @@ def ts_core(monkeypatch):
 
 def test_deadline_through_ts_core(ts_core):
     from src.compliance.gdpr import BreachStatus, DataBreachRecord
-    from src.compliance.hipaa import BreachClassification, HipaaBreachRecord
 
     gdpr = DataBreachRecord(
         breach_id="g1", detected_at=1000.0, status=BreachStatus.DETECTED)
     assert gdpr.notification_deadline == 1000.0 + 72 * 3600
-    hipaa = HipaaBreachRecord(
-        breach_id="h1", detected_at=1000.0,
-        classification=BreachClassification.BREACH)
-    assert hipaa.notification_deadline == 1000.0 + 60 * 24 * 3600
     explicit = DataBreachRecord(
         breach_id="g2", detected_at=1000.0, status=BreachStatus.DETECTED,
         notification_deadline=123.0)

@@ -3,7 +3,6 @@ Compliance module for Jarvis AI OS.
 
 Provides comprehensive compliance framework support including:
 - GDPR (gdpr.py) - EU General Data Protection Regulation
-- HIPAA (hipaa.py) - Health Insurance Portability and Accountability Act
 - Compliance Registry (registry.py) - Unified framework registry
 """
 
@@ -26,22 +25,6 @@ from .gdpr import (
     ProcessingActivityType,
     ProcessingRecordsManager,
     DataSubjectRight,
-)
-from .hipaa import (
-    AccessType,
-    BaaManager,
-    BaaStatus,
-    BreachClassification,
-    HipaaBreachManager,
-    HipaaBreachRecord,
-    MinimumNecessityEnforcer,
-    MinimumNecessityEvaluation,
-    PhiAccessLog,
-    PhiAccessManager,
-    PhiDataRecord,
-    PhiType,
-    SecurityRuleChecker,
-    SecurityRuleStandard,
 )
 from .registry import (
     ComplianceControl,
@@ -75,21 +58,6 @@ __all__ = [
     "PrivacyByDesignChecker",
     "ProcessingActivityType",
     "ProcessingRecordsManager",
-    # HIPAA
-    "AccessType",
-    "BaaManager",
-    "BaaStatus",
-    "BreachClassification",
-    "HipaaBreachManager",
-    "HipaaBreachRecord",
-    "MinimumNecessityEnforcer",
-    "MinimumNecessityEvaluation",
-    "PhiAccessLog",
-    "PhiAccessManager",
-    "PhiDataRecord",
-    "PhiType",
-    "SecurityRuleChecker",
-    "SecurityRuleStandard",
     # Registry
     "ComplianceControl",
     "ComplianceFramework",

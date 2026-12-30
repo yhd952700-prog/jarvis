@@ -85,17 +85,6 @@ from src.compliance.gdpr import (
     ProcessingActivityType,
     ProcessingRecordsManager,
 )
-from src.compliance.hipaa import (
-    AccessType,
-    BaaManager,
-    BaaStatus,
-    BreachClassification,
-    HipaaBreachManager,
-    MinimumNecessityEnforcer,
-    PhiAccessManager,
-    PhiType,
-    SecurityRuleChecker,
-)
 from src.compliance.registry import (
     ComplianceFramework,
     ComplianceRegistry,
@@ -856,94 +845,6 @@ class TestPrivacyByDesign:
 # =========================================================================
 # HIPAA Compliance Tests
 # =========================================================================
-
-
-class TestHipaaPhiAccess:
-    """Tests for HIPAA PHI access management."""
-
-    def test_create_phi_record(self):
-        pam = PhiAccessManager()
-        record = pam.create_phi_record(PhiType.MEDICAL_RECORD, "patient1", "doctor1")
-        assert record.phi_type == PhiType.MEDICAL_RECORD
-        assert record.patient_id == "patient1"
-
-    def test_authorized_access(self):
-        pam = PhiAccessManager()
-        record = pam.create_phi_record(PhiType.MEDICAL_RECORD, "patient1", "doctor1")
-        pam.authorize_user("doctor1", record.record_id, "admin")
-        allowed, _ = pam.check_access("doctor1", record.record_id, AccessType.VIEW)
-        assert allowed is True
-
-    def test_unauthorized_access(self):
-        pam = PhiAccessManager()
-        record = pam.create_phi_record(PhiType.MEDICAL_RECORD, "patient1", "doctor1")
-        allowed, reason = pam.check_access("stranger", record.record_id, AccessType.VIEW)
-        assert allowed is False
-
-    def test_access_logging(self):
-        pam = PhiAccessManager()
-        record = pam.create_phi_record(PhiType.MEDICAL_RECORD, "p1", "d1")
-        pam.authorize_user("d1", record.record_id, "admin")
-        pam.record_access("d1", record.record_id, AccessType.VIEW, "treatment")
-        logs = pam.get_access_logs(phi_id=record.record_id)
-        assert len(logs) == 1
-
-
-class TestHipaaMinimumNecessary:
-    """Tests for HIPAA minimum necessary standard."""
-
-    def test_evaluate_allowed(self):
-        mne = MinimumNecessityEnforcer()
-        result = mne.evaluate_request(
-            "doc1", "physician", PhiType.MEDICAL_RECORD, "treatment", ["diagnosis"]
-        )
-        assert result.is_compliant is True
-
-    def test_evaluate_denied(self):
-        mne = MinimumNecessityEnforcer()
-        result = mne.evaluate_request(
-            "receptionist1", "receptionist", PhiType.GENETIC, "payment", []
-        )
-        assert result.is_compliant is False
-
-
-class TestHipaaBaa:
-    """Tests for HIPAA BAA management."""
-
-    def test_create_baa(self):
-        bm = BaaManager()
-        baa = bm.create_baa(
-            "CloudProvider Inc.",
-            "Business Associate",
-            [PhiType.MEDICAL_RECORD],
-            ["Cloud storage"],
-        )
-        assert baa.status == BaaStatus.PENDING
-
-    def test_sign_baa(self):
-        bm = BaaManager()
-        baa = bm.create_baa("Test Co", "BA", [PhiType.NAME], ["Hosting"])
-        now = time.time()
-        bm.sign_baa(baa.baa_id, now, now + 365 * 86400)
-        assert bm.has_baa("Test Co") is True
-
-
-class TestHipaaSecurityRule:
-    """Tests for HIPAA Security Rule checker."""
-
-    def test_initial_status(self):
-        checker = SecurityRuleChecker()
-        status = checker.get_compliance_status()
-        assert status["total_controls"] > 10
-        assert status["implemented_controls"] == 0
-
-    def test_mark_implemented(self):
-        checker = SecurityRuleChecker()
-        checker.mark_control_implemented("access_control", "Role-based access implemented")
-        status = checker.get_compliance_status()
-        assert status["implemented_controls"] >= 1
-
-
 
 
 # =========================================================================

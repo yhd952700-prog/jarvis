@@ -160,9 +160,8 @@ def test_knowledge_expiry_state_aware_no_crash():
     assert expiry_state(past, 7)[0] == "expired"
 
 
-def test_consent_and_baa_nan_expired():
+def test_consent_nan_expired():
     from src.compliance.gdpr import ConsentManager, ConsentRecord, ConsentStatus
-    from src.compliance.hipaa import BaaManager, BaaStatus, BusinessAssociateAgreement
 
     cm = ConsentManager()
     cm._consents["u"] = [ConsentRecord(
@@ -172,12 +171,6 @@ def test_consent_and_baa_nan_expired():
     assert cm.get_active_consents("u") == []
     assert len(cm.get_expired_consents()) == 1
 
-    hm = BaaManager()
-    hm._baas["b"] = BusinessAssociateAgreement(
-        baa_id="b", entity_name="E", entity_type="vendor", status=BaaStatus.SIGNED,
-        effective_date=time.time() - 10, expiration_date=math.inf)
-    assert hm.has_baa("E") is False
-    assert hm.get_active_baas() == []
 
 
 def test_coordination_ttl_inf_rejected(tmp_path):
