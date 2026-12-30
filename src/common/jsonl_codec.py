@@ -1,0 +1,80 @@
+"""JSON Lines codec via jsonlines (BSD-3-Clause).
+
+Single exit point: JSONL parse/dump delegates to the mature
+``jsonlines`` library (BSD-3-Clause, Copyright (c) 2016 wouter
+bolsterlee) instead of hand-written splitlines+json.loads loops at
+call sites. Added 2026-12-30 patrol takeover79; verified by real
+install/run (4.0.0 isolated target, LICENSE.rst read). Transitive
+attrs already in uv.lock.
+Fail-closed pitfalls measured upstream and blocked here: a top-level
+null line raises InvalidLineError on read (so dump refuses None
+items, which would be unreadable), blank lines raise, invalid JSON
+raises, non-serializable values raise TypeError, and non-finite
+floats would emit invalid NaN/Infinity tokens. Anything garbage
+-> None, never a partial list.
+"""
+from __future__ import annotations
+
+import io
+import math
+
+_MAX_CHARS = 10_000_000
+_MAX_ITEMS = 100_000
+
+
+def _lib():
+    try:
+        import jsonlines
+    except Exception:
+        return None
+    return jsonlines
+
+
+def _finite(value: object) -> bool:
+    if type(value) is float:
+        return math.isfinite(value)
+    if type(value) is dict:
+        return all(
+            type(k) is str and _finite(v) for k, v in value.items()
+        )
+    if type(value) in (list, tuple):
+        return all(_finite(v) for v in value)
+    return type(value) in (str, int, bool, type(None))
+
+
+def parse_jsonl(text: object):
+    """List of JSON values from JSONL text; None on garbage."""
+    if type(text) is not str or len(text) > _MAX_CHARS:
+        return None
+    if text == "":
+        return []
+    lib = _lib()
+    if lib is None:
+        return None
+    try:
+        rows = list(lib.Reader(io.StringIO(text)))
+    except Exception:
+        return None
+    if len(rows) > _MAX_ITEMS:
+        return None
+    return rows
+
+
+def dump_jsonl(rows: object):
+    """JSONL text from a list/tuple of JSON values; None on garbage."""
+    if type(rows) not in (list, tuple) or len(rows) > _MAX_ITEMS:
+        return None
+    for row in rows:
+        if row is None or not _finite(row):
+            return None
+    lib = _lib()
+    if lib is None:
+        return None
+    buf = io.StringIO()
+    try:
+        with lib.Writer(buf) as writer:
+            writer.write_all(rows)
+    except Exception:
+        return None
+    out = buf.getvalue()
+    return out if len(out) <= _MAX_CHARS else None

@@ -275,6 +275,7 @@ attrs==26.1.0 \
     #   aiohttp
     #   cyclopts
     #   glom
+    #   jsonlines
     #   jsonschema
     #   jsonschema-path
     #   referencing
@@ -2343,6 +2344,10 @@ json-rpc==1.15.3 \
     # via
     #   -c requirements.txt
     #   a2a-sdk
+jsonlines==4.0.0 \
+    --hash=sha256:0c6d2c09117550c089995247f605ae4cf77dd1533041d366351f6f298822ea74 \
+    --hash=sha256:185b334ff2ca5a91362993f42e83588a360cf95ce4b71a73548502bda52a7c55
+    # via jarvis-ai-os (pyproject.toml)
 jsonpatch==1.49 \
     --hash=sha256:2d8558b2e1cb9a5a21b8cfadb295e22d447633673773e9e74b087bd156aa76b1 \
     --hash=sha256:6cda5c2a85f8be92056a05122e57aedfe5e7580ff9e0c62624071cd5f45465cb
@@ -3564,7 +3569,9 @@ opik==2.5.16 \
 ordered-set==4.1.0 \
     --hash=sha256:046e1132c71fcf3330438a539928932caf51ddbc582496833e23de611de14562 \
     --hash=sha256:694a8e44c87657c59292ede72891eb91d34131f6531463aab3009191c77364a8
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 orderly-set==5.5.0 \
     --hash=sha256:46f0b801948e98f427b412fcabb831677194c05c3b699b80de260374baa0b1e7 \
     --hash=sha256:e87185c8e4d8afa64e7f8160ee2c542a475b738bc891dc3f58102e654125e6ce

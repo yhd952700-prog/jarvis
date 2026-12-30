@@ -1,5 +1,5 @@
 {
-  "count": 356,
+  "count": 357,
   "items": [
     {
       "license": "Apache-2.0",
@@ -868,6 +868,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.15.3"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "jsonlines",
+      "registered": true,
+      "risk": "low",
+      "version": "4.0.0"
     },
     {
       "license": "BSD License",

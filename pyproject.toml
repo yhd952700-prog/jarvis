@@ -648,6 +648,13 @@ dependencies = [
     # collision and str-split pitfalls blocked at exit; same-batch
     # lock/requirements regen, daily entry owed half-finished).
     "ordered-set>=4.1",
+    # jsonlines: JSON Lines codec sole authority
+    # (2026-12-30 patrol takeover79, 4.0.0 BSD-3-Clause
+    # LICENSE.rst read, NOTICE registered; single exit
+    # src/common/jsonl_codec.py fail-closed, top-level null/
+    # blank-line/NaN pitfalls blocked at exit; same-batch
+    # lock/requirements regen, daily entry owed half-finished).
+    "jsonlines>=4.0",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则
