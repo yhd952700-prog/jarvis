@@ -549,6 +549,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of typst files to CSV + manifest")
     p_typsttocsv.add_argument("--src", required=True, help="source folder")
     p_typsttocsv.add_argument("--out", required=True, help="output csv file")
+    p_fountain = sub.add_parser("fountain", help="fountain files (real export)")
+    p_fountain_sub = p_fountain.add_subparsers(dest="fountain_command", required=True)
+    p_fountaintocsv = p_fountain_sub.add_parser(
+        "to-csv", help="export a folder of fountain files to CSV + manifest")
+    p_fountaintocsv.add_argument("--src", required=True, help="source folder")
+    p_fountaintocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1516,6 +1522,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.typst_job import export_typst_csv
         try:
             manifest = export_typst_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "fountain" and getattr(args, "fountain_command", None) == "to-csv":
+        from src.documents.fountain_job import export_fountain_csv
+        try:
+            manifest = export_fountain_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

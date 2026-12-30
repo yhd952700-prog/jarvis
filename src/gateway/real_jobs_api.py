@@ -115,6 +115,7 @@ _CATALOG = [
     ("mediawiki-to-csv", "mediawiki to-csv", "MediaWiki 文稿清单导出 CSV", "folder", "file"),
     ("gemtext-to-csv", "gemtext to-csv", "Gemtext 文稿清单导出 CSV", "folder", "file"),
     ("typst-to-csv", "typst to-csv", "Typst 文稿清单导出 CSV", "folder", "file"),
+    ("fountain-to-csv", "fountain to-csv", "Fountain 剧本清单导出 CSV", "folder", "file"),
 ]
 
 
@@ -674,6 +675,13 @@ def _run_typst_to_csv(src: str, out: str,
     return export_typst_csv(src, out)
 
 
+def _run_fountain_to_csv(src: str, out: str,
+                         _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.fountain_job import export_fountain_csv
+
+    return export_fountain_csv(src, out)
+
+
 def _run_gemtext_to_csv(src: str, out: str,
                         _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.gemtext_job import export_gemtext_csv
@@ -775,6 +783,7 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "mediawiki-to-csv": _run_mediawiki_to_csv,
     "gemtext-to-csv": _run_gemtext_to_csv,
     "typst-to-csv": _run_typst_to_csv,
+    "fountain-to-csv": _run_fountain_to_csv,
 }
 
 
