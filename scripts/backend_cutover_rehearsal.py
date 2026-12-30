@@ -1432,6 +1432,23 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_secret_pass_env} must not be set "
                 "for cutover (ambient secret-store master "
                 "passphrase re-keys stored secrets)")
+    # API-key registry store probed green armed:
+    # JARVIS_API_KEY_STORE (reader
+    # src/security/api_keys.py get_api_key_manager:
+    # os.environ value is the file-backed registry
+    # path, unset stays in-memory) lets the ambient
+    # environment point the API-key registry at any
+    # file outside the data dir -- cutover would
+    # silently validate against an ambient registry
+    # (planted key hashes authenticate) instead of
+    # the data-dir store. The launcher never pins
+    # it. Non-empty stripped value must refuse;
+    # empty/whitespace/unset pass. No echo.
+    if str(env.get("JARVIS_API_KEY_STORE") or "").strip():
+        reasons.append(
+            "JARVIS_API_KEY_STORE must not be set "
+            "for cutover (ambient API-key registry "
+            "store redirects key validation)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py

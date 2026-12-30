@@ -2714,3 +2714,37 @@ def test_preflight_refuses_secret_master_passphrase_env():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, name: ""}) == []
+
+
+def test_preflight_refuses_api_key_store_redirect():
+    import socket
+    # API-key registry store probed green armed:
+    # JARVIS_API_KEY_STORE redirects the file-backed
+    # key registry outside the data dir, so planted
+    # key hashes would authenticate after cutover.
+    # Non-empty stripped value must refuse;
+    # empty/whitespace/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    reasons = MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe,
+             "JARVIS_API_KEY_STORE": "/tmp/evil-api-keys.json"})
+    assert any("JARVIS_API_KEY_STORE" in r for r in reasons), reasons
+    assert "evil-api-keys" not in " ".join(reasons)
+    for ok in ("", " "):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_API_KEY_STORE": ok}) == []
