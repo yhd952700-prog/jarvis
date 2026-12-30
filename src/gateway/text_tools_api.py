@@ -170,6 +170,8 @@ _CATALOG = [
      "nh3", "MIT"),
     ("price-extract", "报价文字抽价格（粘贴供应商报价抽金额与币种）",
      "price-parser", "BSD-3-Clause"),
+    ("natural-date", "自然日期转具体日期（明天/3天后/2026年12月31日）",
+     "dateparser", "BSD-3-Clause"),
 ]
 
 
@@ -314,6 +316,9 @@ _EXAMPLES: Dict[str, Any] = {
                       "<script>alert(1)</script>", {}),
     "price-extract": ("粘贴供应商报价文字，抽出金额与币种",
                       "Supplier quote: US$7.19 / pc EXW, MOQ 500", {}),
+    "natural-date": ("输入自然日期，如 明天、3 days ago、2026年12月31日；"
+                     "options base 可填基准时刻 ISO（默认现在）",
+                     "明天", {"base": "2026-12-30T09:00:00"}),
 }
 
 
@@ -1836,6 +1841,35 @@ def _run_price_extract(text: str,
     return result
 
 
+def _run_natural_date(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from datetime import datetime
+
+    from src.common.date_natural import parse_natural_date
+
+    if set(options) - {"base"}:
+        raise _bad("natural-date options only accept base")
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    raw_base = options.get("base")
+    if raw_base is None:
+        base = datetime.now().astimezone()
+    elif isinstance(raw_base, str):
+        try:
+            base = datetime.fromisoformat(raw_base)
+        except ValueError:
+            raise _bad("base must be an ISO datetime")
+    else:
+            raise _bad("base must be an ISO datetime string")
+    import dateparser  # noqa: F401  (absent -> honest 503 upstream)
+    result = parse_natural_date(text, base=base)
+    if result is None:
+        raise _bad("no date understood in this text")
+    return {"datetime": result.isoformat(),
+            "date": result.date().isoformat(),
+            "base": base.isoformat()}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1910,6 +1944,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "json5-parse": _run_json5_parse,
     "html-sanitize": _run_html_sanitize,
     "price-extract": _run_price_extract,
+    "natural-date": _run_natural_date,
 }
 
 
