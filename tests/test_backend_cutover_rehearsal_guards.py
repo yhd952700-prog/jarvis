@@ -908,3 +908,55 @@ def test_sparse_ignored_code_and_parent_file_refused(tmp_path):
     broken.symlink_to(tmp_path / "nope")
     with pytest.raises(ValueError, match="destination"):
         MOD.restore_backup(archive, broken, MOD.sha256_file(archive))
+
+
+def test_assume_unchanged_ipv6_and_ignored_suffixes_refused(tmp_path):
+    import socket as socket_mod
+    import subprocess
+
+    import pytest
+    # next26 rehearsal: --assume-unchanged hides a modified
+    # tracked file from status AND from ls-files -t (still "H";
+    # only -v lowercases it), so the pin passed while the
+    # gateway would run unpinned code. An IPv6-only listener
+    # passed the IPv4-only bind probe. Ignored src/evil.PY,
+    # .dll and config.json rode the pin unseen (case-sensitive
+    # suffix set with no config/native suffixes).
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "mod.py").write_text("x = 1\n")
+    (repo / ".gitignore").write_text(
+        "src/*.PY\nsrc/*.dll\nsrc/*.json\n")
+    (repo / "requirements.txt").write_text("fastapi\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.email=t@t",
+         "-c", "user.name=t", "commit", "-qm", "init"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "update-index",
+         "--assume-unchanged", "src/mod.py"], check=True)
+    (repo / "src" / "mod.py").write_text("x = 999\n")
+    assert MOD.repo_dirty_entries(repo) == []
+    hidden = MOD.repo_skip_worktree_entries(repo)
+    assert any("mod.py" in e for e in hidden), hidden
+    for name in ("evil.PY", "evil.dll", "config.json"):
+        (repo / "src" / name).write_text("x")
+    ignored = MOD.repo_ignored_code_entries(repo)
+    for name in ("evil.PY", "evil.dll", "config.json"):
+        assert any(name in e for e in ignored), ignored
+    # IPv6-only listener must read as busy.
+    try:
+        listener = socket_mod.socket(socket_mod.AF_INET6)
+        listener.bind(("::1", 0))
+        listener.listen(1)
+    except OSError:
+        pytest.skip("IPv6 unavailable")
+    try:
+        port = listener.getsockname()[1]
+        reasons = MOD.assess_preflight(
+            modules=(), port=port,
+            env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=0)
+        assert any("busy" in r for r in reasons), reasons
+    finally:
+        listener.close()

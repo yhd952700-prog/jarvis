@@ -475,3 +475,26 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   requests_toolbelt五件，pin venv须装齐、切换树须完整检出。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+assume-unchanged/IPv6/ignored后缀真缺陷（2026-12-29 cutover-next26，integration 68680d1e8）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=68680d1e8全sha，路由补齐loading=false/failed=false，
+  根200/2910080B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 8dc4b1b2…b04c、restore diff全对。常驻19052
+  探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：--assume-unchanged把改过的tracked文件藏起，
+  status干净、ls-files -t仍"H"（只有-v小写），pin照过——
+  网关跑未pin代码。现ls-files -v查S+小写双拒。
+- 真缺陷二：IPv6-only监听过IPv4-only bind探针，preflight绿、
+  停常驻后新网关才绑不上。现双回环探针，缺族不算busy。
+- 真缺陷三：ignored src/evil.PY/.dll/config.json骑pin不可见
+  （后缀大小写敏感且无原生/配置后缀）。现大小写不敏感+
+  dll/dylib/pth/json/yaml/toml/ini/cfg/conf/env/sh/ps1/bat/cmd。
+- 守卫先红1后绿28 passed（--noconftest标注），盲抽
+  seed20261229 200组pin判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+sparse8365+
+  tools-venv缺tenacity/rouge_score/sacrebleu/tantivy/
+  requests_toolbelt五件，pin venv须装齐、切换树须完整检出。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

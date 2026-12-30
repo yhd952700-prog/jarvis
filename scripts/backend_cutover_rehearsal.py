@@ -434,27 +434,34 @@ def repo_dirty_entries(repo: Path) -> list[str] | None:
 
 
 def repo_skip_worktree_entries(repo: Path) -> list[str] | None:
-    """Tracked files absent via sparse-checkout; None if git fails.
+    """Tracked files hidden from status; None if git fails.
 
     A sparse worktree has a clean porcelain status and HEAD
     matches the pin, yet thousands of tracked files are simply
     not on disk: the gateway would run an incomplete tree and
     only gate-post root 404 would notice, after the switch.
+    --assume-unchanged hides a *modified* tracked file the same
+    way (status clean, ls-files -t still "H"; only -v
+    lowercases the tag), so the pin passed while the gateway
+    would run unpinned code.
     """
     try:
         out = subprocess.run(
-            ["git", "-C", str(repo), "ls-files", "-t"],
+            ["git", "-C", str(repo), "ls-files", "-v"],
             capture_output=True, text=True, timeout=60)
     except Exception:
         return None
     if out.returncode != 0:
         return None
     return [line[2:] for line in out.stdout.splitlines()
-            if line.startswith("S ")]
+            if line[:1] == "S" or line[:1].islower()]
 
 
-_CODE_SUFFIXES = {".py", ".so", ".pyd", ".js", ".mjs", ".cjs",
-                  ".ts", ".tsx", ".html", ".css"}
+_CODE_SUFFIXES = {".py", ".so", ".pyd", ".dll", ".dylib",
+                  ".pth", ".js", ".mjs", ".cjs", ".ts", ".tsx",
+                  ".html", ".css", ".json", ".yaml", ".yml",
+                  ".toml", ".ini", ".cfg", ".conf", ".env",
+                  ".sh", ".ps1", ".bat", ".cmd"}
 _CODE_ROOTS = ("src/", "sidecar/", "scripts/", "ui2-workbench/")
 _IGNORED_OK_PARTS = {"__pycache__", "node_modules", ".venv",
                      "venv", ".pytest_cache", ".ruff_cache"}
@@ -487,11 +494,11 @@ def repo_ignored_code_entries(repo: Path) -> list[str] | None:
             continue
         if "/" not in path.rstrip("/"):
             if path.startswith(".env") or \
-                    Path(path).suffix in _CODE_SUFFIXES:
+                    Path(path).suffix.lower() in _CODE_SUFFIXES:
                 entries.append(path)
         elif path.startswith(_CODE_ROOTS) and (
                 path.endswith("/")
-                or Path(path).suffix in _CODE_SUFFIXES):
+                or Path(path).suffix.lower() in _CODE_SUFFIXES):
             entries.append(path)
     return entries
 
@@ -535,16 +542,25 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
     if not 1 <= port <= 65535:
         reasons.append(f"port {port} out of range")
     else:
-        with socket.socket() as sock:
-            # Match uvicorn bind semantics: a just-stopped resident
-            # leaves TIME_WAIT sockets; without SO_REUSEADDR the
-            # probe false-reports busy for ~60s and blocks cutover.
-            sock.setsockopt(socket.SOL_SOCKET,
-                            socket.SO_REUSEADDR, 1)
-            try:
-                sock.bind(("127.0.0.1", port))
-            except OSError:
-                reasons.append(f"port {port} busy")
+        # An IPv6-only listener passed the IPv4-only probe:
+        # preflight green, then the new gateway fails to bind
+        # after the resident is stopped. Probe both loopbacks;
+        # a family the host lacks is not "busy".
+        for family, address in ((socket.AF_INET, "127.0.0.1"),
+                                (socket.AF_INET6, "::1")):
+            with socket.socket(family) as sock:
+                # Match uvicorn bind semantics: a just-stopped
+                # resident leaves TIME_WAIT sockets; without
+                # SO_REUSEADDR the probe false-reports busy for
+                # ~60s and blocks cutover.
+                sock.setsockopt(socket.SOL_SOCKET,
+                                socket.SO_REUSEADDR, 1)
+                try:
+                    sock.bind((address, port))
+                except OSError as exc:
+                    if exc.errno in (98, 10048):  # EADDRINUSE
+                        reasons.append(f"port {port} busy")
+                        break
     free_mb = shutil.disk_usage(Path.home()).free // (1024 * 1024)
     if free_mb < min_free_mb:
         reasons.append(f"disk free {free_mb}MB < {min_free_mb}MB")
@@ -612,8 +628,9 @@ def assess_pin(actual_commit: str, expected_commit: str,
             "pin covers HEAD only, not uncommitted code")
     if sparse_entries:
         reasons.append(
-            f"sparse worktree ({len(sparse_entries)} skip-worktree "
-            "files absent); pin tree is incomplete on disk")
+            f"sparse/hidden worktree ({len(sparse_entries)} "
+            "skip-worktree/assume-unchanged files); pin tree "
+            "is not verified on disk")
     if ignored_code_entries:
         reasons.append(
             f"ignored code rides the pin "
