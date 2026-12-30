@@ -103,8 +103,8 @@ _CATALOG = [
 # the generic panel can prefill, so Hughes sees what to type instead of
 # guessing formats. Guard test_text_tool_entry_examples runs every
 # example through its endpoint (named lib skip when absent locally;
-# full-deps CI must run all). frontend_connected stays honest 0 until
-# the line2 panel lands and the real backend cuts over.
+# full-deps CI must run all). frontend_connected mirrors api_connected per tool (panel landed
+# b358; real backend cutover still owed, never fake-connected).
 _EXAMPLES: Dict[str, Any] = {
     "language-detect": ("输入一段文字", "This is a simple English sentence.", {}),
     "emoji-list": ("输入带 Emoji 的文字", "hello \U0001F600", {}),
@@ -769,7 +769,7 @@ def get_catalog() -> Dict[str, Any]:
             "library": library,
             "licence": licence,
             "api_connected": tool_id in _RUNNERS,
-            "frontend_connected": True,
+            "frontend_connected": tool_id in _RUNNERS,
             "frontend_entry": {
                 "method": "POST",
                 "endpoint": "/v1/text-tools/run/" + tool_id,

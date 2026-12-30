@@ -873,7 +873,7 @@ def catalog() -> Dict[str, Any]:
             "src_kind": src_kind,
             "out_kind": out_kind,
             "api_connected": job_id in _RUNNERS,
-            "frontend_connected": True,
+            "frontend_connected": job_id in _RUNNERS,
             "frontend_entry": {
                 "method": "POST",
                 "endpoint": f"/v1/real-jobs/run/{job_id}",
