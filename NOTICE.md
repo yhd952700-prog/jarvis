@@ -948,6 +948,11 @@ whisper.cpp/ggml binding declared in the voice extra as the STT
 fallback behind faster-whisper, status probe in
 `src/common/whisper_cpp_status.py`, used unmodified as a library;
 model weights not bundled; declared in pyproject.toml.
+livekit-api (Apache-2.0, 2.1.0) + livekit-protocol (Apache-2.0,
+2.1.0) + types-protobuf (Apache-2.0): LiveKit room/token server
+SDK declared in the voice extra, status probe in
+`src/common/livekit_status.py`, used unmodified as libraries;
+LiveKit agents framework not bundled; declared in pyproject.toml.
 docling-slim (MIT, Copyright The Docling Contributors, 2.159.2):
 DoclingDocument validation/render for `src/common/docling_doc.py`,
 used unmodified as a library; slim base only, no torch/OCR/model

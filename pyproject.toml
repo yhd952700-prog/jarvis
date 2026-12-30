@@ -1731,6 +1731,13 @@ voice = [
     # 不变，见 src/voice/stt.py），模型权重不随包。依赖 numpy/
     # requests/tqdm/platformdirs 均已在锁内，零新传递包。
     "pywhispercpp==1.5.3",
+    # LiveKit 实时语音房间/令牌 SDK（Hughes 2026-12-30 语音堆第7批）：
+    # livekit-api 2.1.0 Apache-2.0（wheel License-Expression 实读，
+    # 隔离装 import 成功）只有 8 依赖、其余已在锁内；LiveKit
+    # agents 全框架 127 依赖且钉 aiohttp~=3.10 与锁内 aiohttp 冲突，
+    # 不整包搬。房间/令牌创建须 Hughes 密钥+审批，状态入口
+    # livekit-check 只查装没装/配没配，不回显密钥不连服务器。
+    "livekit-api==2.1.0",
     # PyAV 已升运行期依赖（解码唯一权威，见 dependencies 里 sherpa
     # 旁的注释），此处不再重复声明。
     "kokoro-onnx>=0.4.0",
