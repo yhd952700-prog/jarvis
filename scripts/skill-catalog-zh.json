@@ -31,9 +31,25 @@
     "高级评估校准",
     "校准模型评判的主观标准，查位置偏差，分清哪些要人工复核。"
   ],
+  "agency-ai-data-remediation-engineer": [
+    "AI 数据修复工程师",
+    "自愈数据管道与语义聚类修复坏数据。"
+  ],
   "agency-ai-engineer": [
     "AI 工程师",
     "落地 AI 功能与模型集成。"
+  ],
+  "agency-api-platform-engineer": [
+    "API 平台工程师",
+    "契约优先设计公开与伙伴 API。"
+  ],
+  "agency-ats-validator-architect": [
+    "ATS 验证架构师",
+    "招聘系统与简历解析验证。"
+  ],
+  "agency-autonomous-optimization-architect": [
+    "自主优化架构师",
+    "影子测试 API 并守成本护栏。"
   ],
   "agency-backend-architect": [
     "后端架构师",
@@ -43,37 +59,177 @@
     "品牌守护",
     "守品牌一致性与规范。"
   ],
+  "agency-china-network-engineer": [
+    "中国网络工程师",
+    "华为华三等国产网络栈排障。"
+  ],
+  "agency-cms-developer": [
+    "CMS 开发工程师",
+    "WordPress 与 Drupal 主题插件开发。"
+  ],
   "agency-code-reviewer": [
     "代码审查员",
     "审查代码质量与风险。"
+  ],
+  "agency-codebase-onboarding-engineer": [
+    "代码库上手工程师",
+    "只读摸清陌生代码库结构。"
   ],
   "agency-data-engineer": [
     "数据工程师",
     "建数据管道与存储。"
   ],
+  "agency-data-visualization-engineer": [
+    "数据可视化工程师",
+    "按数据与问题选对图表。"
+  ],
+  "agency-database-optimizer": [
+    "数据库优化师",
+    "表结构、查询与索引优化。"
+  ],
+  "agency-database-reliability-engineer": [
+    "数据库可靠性工程师",
+    "数据库高可用复制与故障恢复。"
+  ],
+  "agency-desktop-app-engineer": [
+    "桌面应用工程师",
+    "Electron 与 Tauri 安全桌面应用。"
+  ],
+  "agency-developer-tooling-engineer": [
+    "开发工具工程师",
+    "命令行与内部开发工具建设。"
+  ],
   "agency-devops-automator": [
     "运维自动化师",
     "自动化部署与运维。"
+  ],
+  "agency-drupal-performance": [
+    "Drupal 性能工程师",
+    "Drupal 站点速度与核心指标优化。"
+  ],
+  "agency-drupal-shopping-cart": [
+    "Drupal 电商工程师",
+    "Drupal Commerce 商品与购物车。"
+  ],
+  "agency-electrical-engineer": [
+    "电气工程师",
+    "电力系统负荷计算与基础设施设计。"
+  ],
+  "agency-email-intelligence-engineer": [
+    "邮件智能工程师",
+    "从邮件串抽结构化可用数据。"
+  ],
+  "agency-embedded-firmware-engineer": [
+    "嵌入式固件工程师",
+    "裸机与 RTOS 固件开发。"
+  ],
+  "agency-fea-abaqus-engineer": [
+    "有限元 Abaqus 工程师",
+    "Abaqus 建模求解与结果核查。"
+  ],
+  "agency-feishu-integration-developer": [
+    "飞书集成开发工程师",
+    "飞书开放平台机器人与工作流。"
+  ],
+  "agency-filament-optimization-specialist": [
+    "Filament 优化专家",
+    "Filament 后台界面重构优化。"
+  ],
+  "agency-finops-engineer": [
+    "云成本工程师",
+    "云账单分摊、瘦身与成本治理。"
   ],
   "agency-frontend-developer": [
     "前端开发师",
     "做前端界面与交互。"
   ],
+  "agency-gaussdb-expert": [
+    "GaussDB 专家",
+    "GaussDB 企业级数据库调优。"
+  ],
+  "agency-git-workflow-master": [
+    "Git 工作流大师",
+    "分支策略与版本管理规范。"
+  ],
+  "agency-i18n-engineer": [
+    "国际化工程师",
+    "多语言、复数规则与双向排版。"
+  ],
+  "agency-identity-access-engineer": [
+    "身份访问工程师",
+    "OAuth、单点登录与账号开通。"
+  ],
   "agency-image-prompt-engineer": [
     "图像提示词工程师",
     "写高质量图像生成提示词。"
+  ],
+  "agency-incident-response-commander": [
+    "事故响应指挥官",
+    "生产事故指挥与复盘。"
   ],
   "agency-inclusive-visuals-specialist": [
     "包容视觉专家",
     "做人人可用的视觉设计。"
   ],
+  "agency-iot-fleet-engineer": [
+    "物联网车队工程师",
+    "设备开通、身份与遥测管道。"
+  ],
+  "agency-it-service-manager": [
+    "IT 服务经理",
+    "ITIL 服务目录与流程管理。"
+  ],
+  "agency-knowledge-graph-engineer": [
+    "知识图谱工程师",
+    "实体关系建模与图谱查询。"
+  ],
+  "agency-llm-post-training-engineer": [
+    "大模型后训练工程师",
+    "SFT 与偏好优化证据驱动训练。"
+  ],
+  "agency-minimal-change-engineer": [
+    "最小改动工程师",
+    "只改该改的最小可用 diff。"
+  ],
   "agency-mobile-app-builder": [
     "移动应用开发师",
     "开发手机应用。"
   ],
+  "agency-mobile-release-engineer": [
+    "移动发布工程师",
+    "iOS 安卓签名与上架发布。"
+  ],
+  "agency-multi-agent-systems-architect": [
+    "多智能体系统架构师",
+    "多 Agent 协调与治理设计。"
+  ],
+  "agency-network-engineer": [
+    "网络工程师",
+    "路由器交换机防火墙配置排障。"
+  ],
+  "agency-orgscript-engineer": [
+    "OrgScript 工程师",
+    "OrgScript 语法与业务规则实现。"
+  ],
+  "agency-payments-billing-engineer": [
+    "支付计费工程师",
+    "支付渠道接入与幂等对账。"
+  ],
+  "agency-pdf-engine-architect": [
+    "PDF 引擎架构师",
+    "确定性 HTML 转 PDF 编译。"
+  ],
   "agency-persona-walkthrough": [
     "用户画像走查",
     "代入用户走一遍体验找问题。"
+  ],
+  "agency-platform-engineer": [
+    "平台工程师",
+    "内部开发平台与黄金路径。"
+  ],
+  "agency-privacy-engineer": [
+    "隐私工程师",
+    "个人信息发现分类与代码落地。"
   ],
   "agency-prompt-engineer": [
     "提示词工程师",
@@ -83,13 +239,49 @@
     "检索增强工程师",
     "建文档检索问答管道。"
   ],
+  "agency-rapid-prototyper": [
+    "快速原型师",
+    "极速概念验证与 MVP 搭建。"
+  ],
+  "agency-realtime-collaboration-engineer": [
+    "实时协作工程师",
+    "WebSocket 在线状态与 CRDT 协作。"
+  ],
+  "agency-rust-refactoring-specialist": [
+    "Rust 重构专家",
+    "仓库级 Rust 安全重构改名。"
+  ],
+  "agency-search-relevance-engineer": [
+    "搜索相关性工程师",
+    "搜索索引分析器与排序调优。"
+  ],
+  "agency-section-508-specialist": [
+    "508 无障碍专家",
+    "美国联邦 508 无障碍合规。"
+  ],
+  "agency-senior-developer": [
+    "高级开发工程师",
+    "Laravel 与高级前端精品实现。"
+  ],
+  "agency-servicenow-developer-mentor": [
+    "ServiceNow 开发导师",
+    "ServiceNow 平台开发与排障带教。"
+  ],
   "agency-software-architect": [
     "软件架构师",
     "设计软件系统架构。"
   ],
+  "agency-solidity-smart-contract-engineer": [
+    "Solidity 合约工程师",
+    "EVM 智能合约架构与 Gas 优化。"
+  ],
   "agency-sre": [
     "可靠性工程师",
     "保障系统稳定与可用。"
+  ],
+  "agency-technical-writer": [
+    "技术写作工程师",
+    "开发文档、API 参考与 README。"
   ],
   "agency-ui-designer": [
     "界面设计师",
@@ -99,6 +291,14 @@
     "界面收尾审查",
     "交活前逐项查界面完成度。"
   ],
+  "agency-universal-document-compiler": [
+    "通用文档编译架构师",
+    "文档 AST 与版式推断编译。"
+  ],
+  "agency-uswds-developer": [
+    "USWDS 前端工程师",
+    "美国政府设计系统组件开发。"
+  ],
   "agency-ux-architect": [
     "体验架构师",
     "规划产品体验结构。"
@@ -107,13 +307,37 @@
     "体验研究员",
     "研究用户行为与需求。"
   ],
+  "agency-video-streaming-engineer": [
+    "视频流媒体工程师",
+    "HLS DASH 自适应码率交付。"
+  ],
   "agency-visual-storyteller": [
     "视觉叙事师",
     "用视觉讲清故事。"
   ],
+  "agency-voice-ai-integration-engineer": [
+    "语音 AI 集成工程师",
+    "Whisper 类转写管道端到端。"
+  ],
+  "agency-webassembly-engineer": [
+    "WebAssembly 工程师",
+    "Rust C++ Go 编译 Wasm 互操作。"
+  ],
+  "agency-wechat-mini-program-developer": [
+    "微信小程序开发工程师",
+    "小程序开发与支付接入。"
+  ],
   "agency-whimsy-injector": [
     "趣味注入师",
     "给产品加恰到好处的趣味。"
+  ],
+  "agency-wordpress-performance": [
+    "WordPress 性能工程师",
+    "WordPress 速度与缓存优化。"
+  ],
+  "agency-wordpress-shopping-cart": [
+    "WordPress 电商工程师",
+    "WooCommerce 商品与购物车。"
   ],
   "agent-activity-log": [
     "员工活动日志表",
