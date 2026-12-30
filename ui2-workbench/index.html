@@ -19257,4 +19257,8 @@ body.mobile #menuPop{left:12px;width:calc(100vw - 24px)}
 body.mobile #jcAppsPop{left:12px!important;width:calc(100vw - 24px)}
 @media (prefers-reduced-motion:reduce){body.mobile #jcAppsPop{transition:none}}
 </style>
+<style>/*beauty6-b333 jc-expcard: settings experiments five cards, first four 320 wide in 3 columns, last card replay/history x272 y906 w984 full width alone on its row with two empty columns beside card four at 1280x900; root is #experimentsWrap .cards>*:last-child{grid-column:1/-1} stretching the last card across the row; restore grid-column:auto so last card matches siblings same width same row, mobile single column untouched, shape/names/positions unchanged, no new manager*/
+#experimentsWrap .cards>*:last-child{grid-column:auto}
+@media (prefers-reduced-motion:reduce){#experimentsWrap .cards>*:last-child{transition:none}}
+</style>
 </body></html>
