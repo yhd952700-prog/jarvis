@@ -412,6 +412,9 @@ _CATALOG = [
     ("enw-check", "EndNote 文献条目检查（粘贴 .enw 内容，查每条"
      "类型/标题/年份，只回字段标签，作者与 DOI 不回显）",
      "bibliography-io", "MIT"),
+    ("ged-check", "GEDCOM 家谱文件检查（粘贴 .ged 内容，查个人/"
+     "家庭/来源个数，只回计数，姓名与日期不回显）",
+     "gedcom7", "MIT"),
     ("geojson-check", "GeoJSON 地图数据检查（粘贴 GeoJSON 内容，"
      "查要素/几何个数与类型，只回计数，坐标与属性值不回显）",
      "geojson", "BSD-3-Clause"),
@@ -804,6 +807,10 @@ _EXAMPLES: Dict[str, Any] = {
     "enw-check": ("粘贴 EndNote，如 %0 Journal Article 后接 %T/%D 行",
                   "%0 Journal Article\n%T Hello World\n"
                   "%D 2024\n", {}),
+    "ged-check": ("粘贴 GEDCOM，如 0 HEAD 后接 0 @I1@ INDI 行",
+                  "0 HEAD\n1 GEDC\n2 VERS 7.0\n"
+                  "0 @I1@ INDI\n1 NAME Jane /Doe/\n"
+                  "0 TRLR\n", {}),
     "geojson-check": ("粘贴 GeoJSON，如 {\"type\": "
                       "\"FeatureCollection\", ...}",
                       '{"type": "FeatureCollection", "features": '
@@ -3830,6 +3837,25 @@ def _run_enw_check(text: str,
     return result
 
 
+
+def _run_ged_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """GEDCOM record counts only (wiring84, gedcom7).
+
+    gedcom7 is the declared GEDCOM parsing authority with no
+    daily entry; single exit src.common.ged_summary counts
+    individual/family/source records, names/dates never echo.
+    """
+    from src.common.ged_summary import summarize_ged
+
+    if options:
+        raise _bad("ged-check takes no options")
+    import gedcom7  # noqa: F401  (absent -> honest 503)
+    result = summarize_ged(text)
+    if result is None:
+        raise _bad("not valid GEDCOM records")
+    return result
+
 def _run_json_schema(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     """JSON Schema validation, paste-in only (wiring16).
@@ -4038,6 +4064,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "ipynb-check": _run_ipynb_check,
     "ris-check": _run_ris_check,
     "enw-check": _run_enw_check,
+    "ged-check": _run_ged_check,
     "geojson-check": _run_geojson_check,
 }
 
