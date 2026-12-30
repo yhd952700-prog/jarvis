@@ -137,6 +137,8 @@ _CATALOG = [
     ("short-id", "数字生成短 ID（可还原，非加密）", "sqids", "MIT"),
     ("poly-solve", "多项式精确求根与因式分解（输入系数）", "sympy",
      "BSD-3-Clause"),
+    ("msgpack-codec", "MessagePack 二进制编解码（JSON 与 base64 互转）",
+     "msgpack", "Apache-2.0"),
 ]
 
 
@@ -237,6 +239,8 @@ _EXAMPLES: Dict[str, Any] = {
                  "1, 2, 3", {}),
     "poly-solve": ("输入多项式系数（最高次在前，逗号或空格分隔，如 1, 0, -4 表示 x²-4）",
                    "1, 0, -4", {}),
+    "msgpack-codec": ("粘贴 JSON 转 MessagePack base64；options mode=decode 反转",
+                      '{"name": "jarvis", "n": 3}', {}),
 }
 
 
@@ -1294,6 +1298,64 @@ def _run_poly_solve(text: str,
             "roots": roots, "factored": factored}
 
 
+def _run_msgpack_codec(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+    import json
+    import math
+
+    from src.common.msgpack_codec import msgpack_pack, msgpack_unpack
+
+    mode = options.get("mode", "encode")
+    if mode not in ("encode", "decode"):
+        raise _bad("mode must be encode or decode")
+    if not text.strip():
+        raise _bad("text must not be empty")
+    if mode == "encode":
+        try:
+            value = json.loads(text)
+        except ValueError:
+            raise _bad("text must be valid JSON")
+
+        def _finite(item: Any) -> bool:
+            if isinstance(item, float):
+                return math.isfinite(item)
+            if isinstance(item, list):
+                return all(_finite(v) for v in item)
+            if isinstance(item, dict):
+                return all(_finite(v) for v in item.values())
+            return True
+
+        if not _finite(value):
+            raise _bad("numbers must be finite")
+        packed = msgpack_pack(value)
+        if packed is None:
+            raise _bad("value cannot be packed as MessagePack")
+        return {"base64": base64.b64encode(packed).decode("ascii"),
+                "bytes": len(packed)}
+    try:
+        raw = base64.b64decode(text.strip(), validate=True)
+    except ValueError:
+        raise _bad("text must be valid base64 MessagePack")
+    value = msgpack_unpack(raw)
+    # msgpack nil unpacks to None legitimately; only that exact
+    # payload may read back as null, anything else None is corrupt.
+    if value is None and raw != b"\xc0":
+        raise _bad("cannot unpack MessagePack payload")
+
+    def _jsonable(item: Any) -> Any:
+        if isinstance(item, bytes):
+            return {"$bytes_base64":
+                    base64.b64encode(item).decode("ascii")}
+        if isinstance(item, list):
+            return [_jsonable(v) for v in item]
+        if isinstance(item, dict):
+            return {k: _jsonable(v) for k, v in item.items()}
+        return item
+
+    return {"value": _jsonable(value), "bytes": len(raw)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1351,6 +1413,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "brace-expand": _run_brace_expand,
     "short-id": _run_short_id,
     "poly-solve": _run_poly_solve,
+    "msgpack-codec": _run_msgpack_codec,
 }
 
 
