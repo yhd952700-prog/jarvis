@@ -70,6 +70,7 @@ _CATALOG = [
     ("env-to-csv", "env to-csv", "环境变量键清单导出 CSV", "folder", "file"),
     ("desktop-to-csv", "desktop to-csv", "桌面启动器清单导出 CSV", "folder", "file"),
     ("reg-to-csv", "reg to-csv", "注册表清单导出 CSV", "folder", "file"),
+    ("service-to-csv", "service to-csv", "系统服务清单导出 CSV", "folder", "file"),
 ]
 
 
