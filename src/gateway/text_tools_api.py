@@ -172,6 +172,8 @@ _CATALOG = [
      "price-parser", "BSD-3-Clause"),
     ("natural-date", "自然日期转具体日期（明天/3天后/2026年12月31日）",
      "dateparser", "BSD-3-Clause"),
+    ("sortable-id", "时间可排序 ID（ULID 生成与解时间）",
+     "python-ulid", "MIT"),
 ]
 
 
@@ -319,6 +321,9 @@ _EXAMPLES: Dict[str, Any] = {
     "natural-date": ("输入自然日期，如 明天、3 days ago、2026年12月31日；"
                      "options base 可填基准时刻 ISO（默认现在）",
                      "明天", {"base": "2026-12-30T09:00:00"}),
+    "sortable-id": ("输入 Unix 时间戳秒数生成 ULID，或填 now 生成当前；"
+                    "options mode=decode 把 ULID 解回嵌入时间",
+                    "1798651385", {}),
 }
 
 
@@ -1870,6 +1875,48 @@ def _run_natural_date(text: str,
             "base": base.isoformat()}
 
 
+def _run_sortable_id(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from datetime import datetime, timezone
+
+    from src.common.sortable_id import (new_sortable_id,
+                                        sortable_id_timestamp)
+
+    if set(options) - {"mode"}:
+        raise _bad("sortable-id options only accept mode")
+    mode = options.get("mode", "generate")
+    if mode not in ("generate", "decode"):
+        raise _bad("sortable-id mode must be generate or decode")
+    stripped = text.strip()
+    if not stripped:
+        raise _bad("text must be non-empty")
+    import ulid  # noqa: F401  (absent -> honest 503 upstream)
+    if mode == "decode":
+        timestamp = sortable_id_timestamp(stripped)
+        if timestamp is None:
+            raise _bad("not a canonical ULID")
+        return {"id": stripped, "timestamp": timestamp,
+                "datetime": datetime.fromtimestamp(
+                    timestamp, tz=timezone.utc).isoformat()}
+    if stripped.lower() == "now":
+        minted = new_sortable_id()
+        timestamp = sortable_id_timestamp(minted) if minted else None
+    else:
+        try:
+            timestamp = float(stripped)
+        except ValueError:
+            raise _bad("text must be a unix timestamp in seconds or now")
+        minted = new_sortable_id(timestamp)
+        if minted is None:
+            raise _bad("timestamp out of ULID range")
+        timestamp = sortable_id_timestamp(minted)
+    if minted is None or timestamp is None:
+        raise _bad("cannot mint ULID for this timestamp")
+    return {"id": minted, "timestamp": timestamp,
+            "datetime": datetime.fromtimestamp(
+                timestamp, tz=timezone.utc).isoformat()}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1945,6 +1992,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "html-sanitize": _run_html_sanitize,
     "price-extract": _run_price_extract,
     "natural-date": _run_natural_date,
+    "sortable-id": _run_sortable_id,
 }
 
 
