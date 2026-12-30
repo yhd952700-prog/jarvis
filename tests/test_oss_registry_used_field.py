@@ -531,6 +531,20 @@ _ast_register(["pkgutil.extend_path", "_pkgutil.extend_path"],
 _ast_register(["pkg_resources.declare_namespace",
                "_pkg_resources.declare_namespace"],
               "module", 0, ("packageName",))
+# py3 前旧等价面（registry60）：imp.* 是 importlib 前身按
+# 模块名加载、commands/popen2/os.popen2-4 是 subprocess 前身
+# 按命令字面量跑工具，同族漏认假绿。
+for _fn in ("load_module", "find_module", "load_source",
+            "load_compiled", "load_dynamic", "load_package",
+            "new_module"):
+    _ast_register([f"imp.{_fn}", f"_imp.{_fn}"], "module", 0, ("name",))
+for _fn in ("getoutput", "getstatusoutput"):
+    _ast_register([f"commands.{_fn}"], "cmd", 0, ("cmd",))
+for _fn in ("popen2", "popen3", "popen4", "Popen3", "Popen4"):
+    _ast_register([f"popen2.{_fn}"], "cmd", 0, ("cmd",))
+for _pre in ("os", "_os"):
+    for _fn in ("popen2", "popen3", "popen4"):
+        _ast_register([f"{_pre}.{_fn}"], "cmd", 0, ("cmd",))
 _ast_register(["multiprocessing.set_executable"], "exe", 0, ("executable",))
 _ast_register(["multiprocessing.spawn.set_executable"], "exe", 0, ("exe",))
 for _pre in ("asyncio", "_asyncio"):
@@ -1911,4 +1925,34 @@ def test_scanner_detects_legacy_equivalent_literals():
     assert _roots_from_text(text) == {
         "probepkg", "probe_tool", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg", "ninthpkg",
+    }
+
+
+def test_scanner_detects_pre_py3_legacy_literals():
+    # py3 前旧等价面：imp.* 是 importlib 前身（按模块名字面量
+    # 加载/查找）、commands.getoutput/getstatusoutput 与
+    # popen2/os.popen2-4 是 subprocess 前身（命令字面量首词
+    # 即工具名）——表外漏认会让只被这样引用的 used: no 假绿；
+    # 普通对象同名方法与变量参数不认。
+    text = (
+        "a = imp.load_module('probepkg', None, None, None)\n"
+        "b = imp.find_module(name='secondpkg')\n"
+        "c = imp.load_source('thirdpkg', '/tmp/x.py')\n"
+        "d = imp.load_package('fourthpkg', '/tmp/fourthpkg')\n"
+        "e = imp.new_module(name='fifthpkg')\n"
+        "f = imp.load_compiled('sixthpkg', '/tmp/x.pyc')\n"
+        "g = imp.load_dynamic('seventhpkg', '/tmp/x.so')\n"
+        "h = commands.getoutput('eighthpkg --version')\n"
+        "i = commands.getstatusoutput(cmd='ninth-tool run')\n"
+        "j = popen2.popen3('tenthpkg run')\n"
+        "k = os.popen3(cmd='eleventhpkg run')\n"
+        "l = popen2.Popen4('twelfthpkg run')\n"
+        "m = cache.load_module('not_a_pkg')\n"
+        "n = cache.getoutput('not_a_tool')\n"
+        "o = imp.load_module(modname, None, None, None)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg", "fifthpkg",
+        "sixthpkg", "seventhpkg", "eighthpkg", "ninth_tool",
+        "tenthpkg", "eleventhpkg", "twelfthpkg",
     }
