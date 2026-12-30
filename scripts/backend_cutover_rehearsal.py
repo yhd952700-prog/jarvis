@@ -2702,6 +2702,43 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient butler/"
                 "warmup switch disarmed rides "
                 "the cutover unpinned)")
+    # Vault/claim shadow env probed armed []
+    # (next127): JARVIS_VAULT_RUNTIME_USE=0
+    # (src/ai/vault_runtime.py
+    # vault_runtime_enabled, env_flag default True)
+    # passes vault_ref through to tools unresolved
+    # and unconsumed so approved credential use
+    # silently breaks, and JARVIS_CLAIM_SWEEPER=0
+    # (src/permission_center/claim_sweeper.py
+    # sweeper_enabled, env_flag default True) stops
+    # background reconciliation of expired claimed
+    # approvals after a crash so approvals look
+    # lost; ambient off rides the cutover unpinned.
+    # Launcher/installer pin neither at runtime.
+    # Garbage neighbours read the reader defaults
+    # (both on), never false-refuse. No echo.
+    for vault_name in (
+            "JARVIS_VAULT_RUNTIME_USE",
+            "JARVIS_CLAIM_SWEEPER"):
+        vault_raw = str(env.get(
+            vault_name) or "").strip().lower()
+        vault_off = vault_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not vault_off and vault_raw:
+            try:
+                vault_off = float(
+                    vault_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in vault_raw)
+            except ValueError:
+                vault_off = False
+        if vault_off:
+            reasons.append(
+                vault_name + " must not be off "
+                "for cutover (ambient vault/"
+                "claim switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
