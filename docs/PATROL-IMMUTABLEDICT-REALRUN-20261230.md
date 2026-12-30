@@ -1,5 +1,7 @@
 # Patrol takeover76 immutabledict real run 2026-12-30
 
+Basis: src/common/frozen_mapping.py (single exit, guard tests/test_patrol_immutabledict.py).
+
 immutabledict 4.3.1 MIT (LICENSE read in isolated target,
 Copyright 2020 Corentin Garcia) direct dependency.
 Single exit `src/common/frozen_mapping.py`: freeze_mapping/
