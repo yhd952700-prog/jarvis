@@ -73,6 +73,16 @@ components:
       COPYING 原文已读）；src/common/word_stem.py 单出口多语言词干
       提取唯一权威，原样使用不修改；同批 uv.lock/requirements/
       NOTICE/SBOM/许可证清单再生，日常入口欠账标半成品。
+  - name: langcodes
+    import_name: langcodes
+    license: MIT
+    category: text
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-29 线6巡逻接管51 直接依赖入锁、ci-watch takeover58
+      补登记（此前只加钉未登记 registry，认账）；BCP47 语言标签
+      单出口唯一权威，原样使用不修改。
   - name: webcolors
     import_name: webcolors
     license: BSD-3-Clause
@@ -1445,7 +1455,7 @@ components:
     import_name: pygments
     license: "BSD-2-Clause"
     category: serialization
-    used: "no"
+    used: "yes"
     risk: low
     action: "随包传递依赖（实测 2.21.0）；src/ 无直接 import。"
   - name: PyJWT
@@ -3060,7 +3070,7 @@ components:
     import_name: networkx
     license: BSD-3-Clause
     category: code-graph
-    used: "no"
+    used: "yes"
     risk: low
     action: >-
       2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
@@ -3248,6 +3258,362 @@ components:
     risk: low
     action: >-
       2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  # ---------------- 巡逻库补登记 (ci57-frontend 2026-12-30) ----------------
+  # 根因: 巡逻线加钉/锁/NOTICE 未同步登记册+清单 regen, 连犯四轮; 许可证实测来源:
+  # NOTICE.md 在册项 + uv cache dist-info METADATA/LICENSE 原文 + cramjam PyPI MIT。
+  - name: astral
+    import_name: astral
+    license: Apache-2.0
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: babel
+    import_name: babel
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: base58
+    import_name: base58
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: boltons
+    import_name: boltons
+    license: BSD-3-Clause
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: brotli
+    import_name: brotli
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: cbor2
+    import_name: cbor2
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: cramjam
+    import_name: cramjam
+    license: MIT
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: cron-descriptor
+    import_name: cron_descriptor
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: deepdiff
+    import_name: deepdiff
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: emoji
+    import_name: emoji
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: face
+    import_name: face
+    license: BSD-3-Clause
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: flashtext
+    import_name: flashtext
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: flexcache
+    import_name: flexcache
+    license: BSD-3-Clause
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: flexparser
+    import_name: flexparser
+    license: BSD-3-Clause
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: fonttools
+    import_name: fontTools
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: ftfy
+    import_name: ftfy
+    license: Apache-2.0
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: geographiclib
+    import_name: geographiclib
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: glom
+    import_name: glom
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: hijridate
+    import_name: hijridate
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: holidays
+    import_name: holidays
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: humanize
+    import_name: humanize
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: inflect
+    import_name: inflect
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: intervaltree
+    import_name: intervaltree
+    license: Apache-2.0
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: jaconv
+    import_name: jaconv
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: jellyfish
+    import_name: jellyfish
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: lz4
+    import_name: lz4
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: natsort
+    import_name: natsort
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: orderly-set
+    import_name: orderly_set
+    license: MIT
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: parse
+    import_name: parse
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: pathvalidate
+    import_name: pathvalidate
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: pint
+    import_name: pint
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: py3langid
+    import_name: py3langid
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: pypinyin
+    import_name: pypinyin
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: python-slugify
+    import_name: slugify
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: python-snappy
+    import_name: snappy
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: python-ulid
+    import_name: ulid
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: pytimeparse2
+    import_name: pytimeparse2
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: requests-file
+    import_name: requests_file
+    license: Apache-2.0
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: send2trash
+    import_name: send2trash
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: sqids
+    import_name: sqids
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: sqlparse
+    import_name: sqlparse
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: striprtf
+    import_name: striprtf
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: text-unidecode
+    import_name: text_unidecode
+    license: Artistic-1.0 OR GPL-2.0-or-later
+    category: util
+    used: "no"
+    risk: review
+    acknowledged: >-
+      python-slugify 传递依赖, 双许可 Artistic-1.0 OR GPL-2.0-or-later, 按 Artistic-1.0
+      条款原样作库使用、不修改不分发其源码; slugify 单出口 src/common/slug_text.py。
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: tinycss2
+    import_name: tinycss2
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: tldextract
+    import_name: tldextract
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: typeguard
+    import_name: typeguard
+    license: MIT
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: uniseg
+    import_name: uniseg
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: utm
+    import_name: utm
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: wcwidth
+    import_name: wcwidth
+    license: MIT
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: webencodings
+    import_name: webencodings
+    license: BSD-3-Clause
+    category: util
+    used: "no"
+    risk: low
+    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
 non_python_components:
   - name: CPython
     version: 3.12.10

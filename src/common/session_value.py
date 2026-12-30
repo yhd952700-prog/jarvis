@@ -347,7 +347,8 @@ def _secret_shaped(text: str) -> bool:
     # ci55: license version tail (incl. parenthesised abbrev)
     # is a license phrase, not a labelled secret value.
     text = re.sub(
-        r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*"
+        r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*\+?"
+        r"(?:\s+or\s+later)?"
         r"\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
         r"\1", text)
     plain = _PLAIN_TOKEN_RE.match(text) is not None
