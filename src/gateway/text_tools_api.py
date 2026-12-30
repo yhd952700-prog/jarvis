@@ -178,6 +178,8 @@ _CATALOG = [
      "xxhash", "BSD-2-Clause"),
     ("payment-check", "收款账号校验（IBAN/银行卡号，只回是否有效不回号码）",
      "validators", "MIT"),
+    ("safe-calc", "安全计算器（输入算式算结果，报价算账用）",
+     "simpleeval", "MIT"),
 ]
 
 
@@ -336,6 +338,9 @@ _EXAMPLES: Dict[str, Any] = {
                       "（只回有效/无效，不回号码本身）；"
                       "options mode 可填 iban 或 card（默认自动识别）",
                       "DE89 3704 0044 0532 0130 00", {}),
+    "safe-calc": ("输入算式，如 7.19 * 500 + 98（只算加减乘除、"
+                  "括号和幂，不执行代码）",
+                  "7.19 * 500 + 98", {}),
 }
 
 
@@ -1970,6 +1975,31 @@ def _run_payment_check(text: str,
     return {"kind": "card", "valid": is_valid_card_number(stripped)}
 
 
+def _run_safe_calc(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.safe_math import evaluate_math_expression
+
+    if options:
+        raise _bad("safe-calc options are not accepted")
+    stripped = text.strip()
+    if not stripped:
+        raise _bad("text must be non-empty")
+    if len(stripped) > 500:
+        raise _bad("expression too long")
+    import simpleeval  # noqa: F401  (absent -> honest 503 upstream)
+    try:
+        value = evaluate_math_expression(stripped, allow_complex=False)
+    except ValueError as exc:
+        raise _bad(str(exc)) from exc
+    if isinstance(value, float):
+        import math
+
+        if not math.isfinite(value):
+            raise _bad("result is not finite")
+    return {"expression": stripped, "result": value,
+            "result_text": repr(value)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2048,6 +2078,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "sortable-id": _run_sortable_id,
     "fast-fingerprint": _run_fast_fingerprint,
     "payment-check": _run_payment_check,
+    "safe-calc": _run_safe_calc,
 }
 
 
