@@ -31,7 +31,7 @@ def test_catalog_third_batch_connected():
     assert body["api_connected"] >= 36
     assert body["frontend_connected"] == 0
     # still-pending stays honest, not silently connected
-    assert by_id["opml-to-csv"]["api_connected"] is False
+    assert by_id["service-to-csv"]["api_connected"] is False
 
 
 def test_run_yaml_and_csv_real(tmp_path):

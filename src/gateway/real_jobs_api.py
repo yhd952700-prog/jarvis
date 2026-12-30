@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3/next4 connect second/third batches (36 total). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next5 connect second-fourth batches (48 total). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -310,6 +310,78 @@ def _run_har_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_har_csv(src, out)
 
 
+def _run_opml_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.opml_job import export_opml_csv
+
+    return export_opml_csv(src, out)
+
+
+def _run_mbox_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.mbox_job import export_mbox_csv
+
+    return export_mbox_csv(src, out)
+
+
+def _run_tsv_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.tsv_job import export_tsv_csv
+
+    return export_tsv_csv(src, out)
+
+
+def _run_epub_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.epub_job import export_epub_csv
+
+    return export_epub_csv(src, out)
+
+
+def _run_wav_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.wav_job import export_wav_csv
+
+    return export_wav_csv(src, out)
+
+
+def _run_tar_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.tar_job import export_tar_csv
+
+    return export_tar_csv(src, out)
+
+
+def _run_zip_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.zip_job import export_zip_csv
+
+    return export_zip_csv(src, out)
+
+
+def _run_cert_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.cert_job import export_cert_csv
+
+    return export_cert_csv(src, out)
+
+
+def _run_shortcut_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.shortcut_job import export_shortcut_csv
+
+    return export_shortcut_csv(src, out)
+
+
+def _run_env_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.env_job import export_env_keys_csv
+
+    return export_env_keys_csv(src, out)
+
+
+def _run_desktop_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.desktop_job import export_desktop_csv
+
+    return export_desktop_csv(src, out)
+
+
+def _run_reg_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.reg_job import export_reg_csv
+
+    return export_reg_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -347,6 +419,18 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "gpx-to-csv": _run_gpx_to_csv,
     "geojson-to-csv": _run_geojson_to_csv,
     "har-to-csv": _run_har_to_csv,
+    "opml-to-csv": _run_opml_to_csv,
+    "mbox-to-csv": _run_mbox_to_csv,
+    "tsv-to-csv": _run_tsv_to_csv,
+    "epub-to-csv": _run_epub_to_csv,
+    "wav-to-csv": _run_wav_to_csv,
+    "tar-to-csv": _run_tar_to_csv,
+    "zip-to-csv": _run_zip_to_csv,
+    "cert-to-csv": _run_cert_to_csv,
+    "shortcut-to-csv": _run_shortcut_to_csv,
+    "env-to-csv": _run_env_to_csv,
+    "desktop-to-csv": _run_desktop_to_csv,
+    "reg-to-csv": _run_reg_to_csv,
 }
 
 

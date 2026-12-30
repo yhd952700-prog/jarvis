@@ -49202,7 +49202,32 @@
     },
     {
       "bom-ref": "requirements-L4050",
-      "description": "requirements line 4050: pythonnet==3.2.1 ; sys_platform == 'win32'",
+      "description": "requirements line 4050: python-ulid==4.2.0",
+      "externalReferences": [
+        {
+          "comment": "implicit dist url",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "3411984a53c5f80d75784153b9ea0f116bd2b719423104ca9e948d08c3abcaaf"
+            },
+            {
+              "alg": "SHA-256",
+              "content": "b935122d37ccb12afc45314019a0c0a59dba46a9e7ac722764c9be2540378c58"
+            }
+          ],
+          "type": "distribution",
+          "url": "https://pypi.org/simple/python-ulid/"
+        }
+      ],
+      "name": "python-ulid",
+      "purl": "pkg:pypi/python-ulid@4.2.0",
+      "type": "library",
+      "version": "4.2.0"
+    },
+    {
+      "bom-ref": "requirements-L4054",
+      "description": "requirements line 4054: pythonnet==3.2.1 ; sys_platform == 'win32'",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49226,8 +49251,8 @@
       "version": "3.2.1"
     },
     {
-      "bom-ref": "requirements-L4057",
-      "description": "requirements line 4057: pytimeparse2==1.7.1",
+      "bom-ref": "requirements-L4061",
+      "description": "requirements line 4061: pytimeparse2==1.7.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49251,8 +49276,8 @@
       "version": "1.7.1"
     },
     {
-      "bom-ref": "requirements-L4063",
-      "description": "requirements line 4063: pytz==2026.6",
+      "bom-ref": "requirements-L4067",
+      "description": "requirements line 4067: pytz==2026.6",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49276,8 +49301,8 @@
       "version": "2026.6"
     },
     {
-      "bom-ref": "requirements-L4072",
-      "description": "requirements line 4072: pywebpush==2.5.0",
+      "bom-ref": "requirements-L4076",
+      "description": "requirements line 4076: pywebpush==2.5.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49301,8 +49326,8 @@
       "version": "2.5.0"
     },
     {
-      "bom-ref": "requirements-L4078",
-      "description": "requirements line 4078: pywebview==6.2.1",
+      "bom-ref": "requirements-L4082",
+      "description": "requirements line 4082: pywebview==6.2.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49326,8 +49351,8 @@
       "version": "6.2.1"
     },
     {
-      "bom-ref": "requirements-L4084",
-      "description": "requirements line 4084: pywin32==312 ; sys_platform == 'win32'",
+      "bom-ref": "requirements-L4088",
+      "description": "requirements line 4088: pywin32==312 ; sys_platform == 'win32'",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49427,8 +49452,8 @@
       "version": "312"
     },
     {
-      "bom-ref": "requirements-L4111",
-      "description": "requirements line 4111: pywin32-ctypes==0.2.3 ; sys_platform == 'win32'",
+      "bom-ref": "requirements-L4115",
+      "description": "requirements line 4115: pywin32-ctypes==0.2.3 ; sys_platform == 'win32'",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49452,8 +49477,8 @@
       "version": "0.2.3"
     },
     {
-      "bom-ref": "requirements-L4117",
-      "description": "requirements line 4117: pywinauto==0.6.9 ; sys_platform == 'win32'",
+      "bom-ref": "requirements-L4121",
+      "description": "requirements line 4121: pywinauto==0.6.9 ; sys_platform == 'win32'",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49477,8 +49502,8 @@
       "version": "0.6.9"
     },
     {
-      "bom-ref": "requirements-L4123",
-      "description": "requirements line 4123: pyyaml==6.0.5",
+      "bom-ref": "requirements-L4127",
+      "description": "requirements line 4127: pyyaml==6.0.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49794,8 +49819,8 @@
       "version": "6.0.5"
     },
     {
-      "bom-ref": "requirements-L4207",
-      "description": "requirements line 4207: qdrant-client==1.20.0",
+      "bom-ref": "requirements-L4211",
+      "description": "requirements line 4211: qdrant-client==1.20.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49819,8 +49844,8 @@
       "version": "1.20.0"
     },
     {
-      "bom-ref": "requirements-L4214",
-      "description": "requirements line 4214: qrcode==8.3.1",
+      "bom-ref": "requirements-L4218",
+      "description": "requirements line 4218: qrcode==8.3.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -49844,8 +49869,8 @@
       "version": "8.3.1"
     },
     {
-      "bom-ref": "requirements-L4220",
-      "description": "requirements line 4220: qtpy==2.4.3 ; sys_platform == 'openbsd6'",
+      "bom-ref": "requirements-L4224",
+      "description": "requirements line 4224: qtpy==2.4.3 ; sys_platform == 'openbsd6'",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -50829,8 +50854,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L4226",
-      "description": "requirements line 4226: rapidfuzz==3.14.7",
+      "bom-ref": "requirements-L4230",
+      "description": "requirements line 4230: rapidfuzz==3.14.7",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -51361,8 +51386,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L4348",
-      "description": "requirements line 4348: redis==8.1.0",
+      "bom-ref": "requirements-L4352",
+      "description": "requirements line 4352: redis==8.1.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -51386,8 +51411,8 @@
       "version": "8.1.0"
     },
     {
-      "bom-ref": "requirements-L4354",
-      "description": "requirements line 4354: referencing==0.37.0",
+      "bom-ref": "requirements-L4358",
+      "description": "requirements line 4358: referencing==0.37.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -51411,8 +51436,8 @@
       "version": "0.37.0"
     },
     {
-      "bom-ref": "requirements-L4362",
-      "description": "requirements line 4362: regex==2026.5.9",
+      "bom-ref": "requirements-L4366",
+      "description": "requirements line 4366: regex==2026.5.9",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -51884,8 +51909,8 @@
       "version": "2026.5.9"
     },
     {
-      "bom-ref": "requirements-L4484",
-      "description": "requirements line 4484: relate-db==1.0.1",
+      "bom-ref": "requirements-L4488",
+      "description": "requirements line 4488: relate-db==1.0.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -51949,8 +51974,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L4494",
-      "description": "requirements line 4494: reportlab==4.5.1",
+      "bom-ref": "requirements-L4498",
+      "description": "requirements line 4498: reportlab==4.5.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -51974,8 +51999,8 @@
       "version": "4.5.1"
     },
     {
-      "bom-ref": "requirements-L4500",
-      "description": "requirements line 4500: requests==2.34.2",
+      "bom-ref": "requirements-L4504",
+      "description": "requirements line 4504: requests==2.34.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -51999,8 +52024,8 @@
       "version": "2.34.2"
     },
     {
-      "bom-ref": "requirements-L4519",
-      "description": "requirements line 4519: requests-file==3.0.1",
+      "bom-ref": "requirements-L4523",
+      "description": "requirements line 4523: requests-file==3.0.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52024,8 +52049,8 @@
       "version": "3.0.1"
     },
     {
-      "bom-ref": "requirements-L4525",
-      "description": "requirements line 4525: requests-oauthlib==2.0.0",
+      "bom-ref": "requirements-L4529",
+      "description": "requirements line 4529: requests-oauthlib==2.0.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52049,8 +52074,8 @@
       "version": "2.0.0"
     },
     {
-      "bom-ref": "requirements-L4531",
-      "description": "requirements line 4531: requests-toolbelt==1.0.0",
+      "bom-ref": "requirements-L4535",
+      "description": "requirements line 4535: requests-toolbelt==1.0.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52098,8 +52123,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L4537",
-      "description": "requirements line 4537: restrictedpython==9.0",
+      "bom-ref": "requirements-L4541",
+      "description": "requirements line 4541: restrictedpython==9.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52123,8 +52148,8 @@
       "version": "9.0"
     },
     {
-      "bom-ref": "requirements-L4543",
-      "description": "requirements line 4543: rich==15.0.0",
+      "bom-ref": "requirements-L4547",
+      "description": "requirements line 4547: rich==15.0.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52148,8 +52173,8 @@
       "version": "15.0.0"
     },
     {
-      "bom-ref": "requirements-L4553",
-      "description": "requirements line 4553: rich-rst==2.2.0",
+      "bom-ref": "requirements-L4557",
+      "description": "requirements line 4557: rich-rst==2.2.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52173,8 +52198,8 @@
       "version": "2.2.0"
     },
     {
-      "bom-ref": "requirements-L4559",
-      "description": "requirements line 4559: rouge-score==0.1.2",
+      "bom-ref": "requirements-L4563",
+      "description": "requirements line 4563: rouge-score==0.1.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52194,8 +52219,8 @@
       "version": "0.1.2"
     },
     {
-      "bom-ref": "requirements-L4564",
-      "description": "requirements line 4564: rpds-py==2026.9.1",
+      "bom-ref": "requirements-L4568",
+      "description": "requirements line 4568: rpds-py==2026.9.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52723,8 +52748,8 @@
       "version": "2026.9.1"
     },
     {
-      "bom-ref": "requirements-L4697",
-      "description": "requirements line 4697: sacrebleu==2.6.0",
+      "bom-ref": "requirements-L4701",
+      "description": "requirements line 4701: sacrebleu==2.6.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52773,8 +52798,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L4703",
-      "description": "requirements line 4703: secretstorage==3.5.0 ; sys_platform == 'linux'",
+      "bom-ref": "requirements-L4707",
+      "description": "requirements line 4707: secretstorage==3.5.0 ; sys_platform == 'linux'",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52798,8 +52823,8 @@
       "version": "3.5.0"
     },
     {
-      "bom-ref": "requirements-L4709",
-      "description": "requirements line 4709: segno==1.6.6",
+      "bom-ref": "requirements-L4713",
+      "description": "requirements line 4713: segno==1.6.6",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52823,8 +52848,8 @@
       "version": "1.6.6"
     },
     {
-      "bom-ref": "requirements-L4715",
-      "description": "requirements line 4715: send2trash==2.2.0",
+      "bom-ref": "requirements-L4719",
+      "description": "requirements line 4719: send2trash==2.2.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52848,8 +52873,8 @@
       "version": "2.2.0"
     },
     {
-      "bom-ref": "requirements-L4721",
-      "description": "requirements line 4721: sentry-sdk==3.1.0",
+      "bom-ref": "requirements-L4725",
+      "description": "requirements line 4725: sentry-sdk==3.1.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -52873,8 +52898,8 @@
       "version": "3.1.0"
     },
     {
-      "bom-ref": "requirements-L4727",
-      "description": "requirements line 4727: sherpa-onnx==2.0.4",
+      "bom-ref": "requirements-L4731",
+      "description": "requirements line 4731: sherpa-onnx==2.0.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53186,8 +53211,8 @@
       "version": "2.0.4"
     },
     {
-      "bom-ref": "requirements-L4805",
-      "description": "requirements line 4805: sherpa-onnx-core==2.0.4",
+      "bom-ref": "requirements-L4809",
+      "description": "requirements line 4809: sherpa-onnx-core==2.0.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53251,8 +53276,8 @@
       "version": "2.0.4"
     },
     {
-      "bom-ref": "requirements-L4821",
-      "description": "requirements line 4821: simpleeval==1.0.8",
+      "bom-ref": "requirements-L4825",
+      "description": "requirements line 4825: simpleeval==1.0.8",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53276,8 +53301,8 @@
       "version": "1.0.8"
     },
     {
-      "bom-ref": "requirements-L4828",
-      "description": "requirements line 4828: six==1.17.0",
+      "bom-ref": "requirements-L4832",
+      "description": "requirements line 4832: six==1.17.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53301,8 +53326,8 @@
       "version": "1.17.0"
     },
     {
-      "bom-ref": "requirements-L4837",
-      "description": "requirements line 4837: sniffio==1.3.1",
+      "bom-ref": "requirements-L4841",
+      "description": "requirements line 4841: sniffio==1.3.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53326,8 +53351,8 @@
       "version": "1.3.1"
     },
     {
-      "bom-ref": "requirements-L4846",
-      "description": "requirements line 4846: sortedcontainers==2.4.0",
+      "bom-ref": "requirements-L4850",
+      "description": "requirements line 4850: sortedcontainers==2.4.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53351,8 +53376,8 @@
       "version": "2.4.0"
     },
     {
-      "bom-ref": "requirements-L4854",
-      "description": "requirements line 4854: sqids==0.5.2",
+      "bom-ref": "requirements-L4858",
+      "description": "requirements line 4858: sqids==0.5.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53376,8 +53401,8 @@
       "version": "0.5.2"
     },
     {
-      "bom-ref": "requirements-L4858",
-      "description": "requirements line 4858: sqlalchemy==2.1.10",
+      "bom-ref": "requirements-L4864",
+      "description": "requirements line 4864: sqlalchemy==2.1.10",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53681,8 +53706,8 @@
       "version": "2.1.10"
     },
     {
-      "bom-ref": "requirements-L4935",
-      "description": "requirements line 4935: sse-starlette==3.7.0",
+      "bom-ref": "requirements-L4941",
+      "description": "requirements line 4941: sse-starlette==3.7.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53706,8 +53731,8 @@
       "version": "3.7.0"
     },
     {
-      "bom-ref": "requirements-L4942",
-      "description": "requirements line 4942: starlette==1.10.0",
+      "bom-ref": "requirements-L4948",
+      "description": "requirements line 4948: starlette==1.10.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53731,8 +53756,8 @@
       "version": "1.10.0"
     },
     {
-      "bom-ref": "requirements-L4952",
-      "description": "requirements line 4952: striprtf==0.0.35",
+      "bom-ref": "requirements-L4958",
+      "description": "requirements line 4958: striprtf==0.0.35",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53756,8 +53781,8 @@
       "version": "0.0.35"
     },
     {
-      "bom-ref": "requirements-L4958",
-      "description": "requirements line 4958: structlog==26.1.0",
+      "bom-ref": "requirements-L4964",
+      "description": "requirements line 4964: structlog==26.1.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53781,8 +53806,8 @@
       "version": "26.1.0"
     },
     {
-      "bom-ref": "requirements-L4964",
-      "description": "requirements line 4964: tabulate==0.10.0",
+      "bom-ref": "requirements-L4970",
+      "description": "requirements line 4970: tabulate==0.10.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53806,8 +53831,8 @@
       "version": "0.10.0"
     },
     {
-      "bom-ref": "requirements-L4970",
-      "description": "requirements line 4970: tantivy==0.27.0",
+      "bom-ref": "requirements-L4976",
+      "description": "requirements line 4976: tantivy==0.27.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53855,8 +53880,8 @@
       "version": "0.27.0"
     },
     {
-      "bom-ref": "requirements-L4982",
-      "description": "requirements line 4982: tenacity==9.1.4",
+      "bom-ref": "requirements-L4988",
+      "description": "requirements line 4988: tenacity==9.1.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53880,8 +53905,8 @@
       "version": "9.1.4"
     },
     {
-      "bom-ref": "requirements-L4992",
-      "description": "requirements line 4992: text-unidecode==1.3",
+      "bom-ref": "requirements-L4998",
+      "description": "requirements line 4998: text-unidecode==1.3",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -53932,8 +53957,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L4998",
-      "description": "requirements line 4998: tiktoken==0.14.0",
+      "bom-ref": "requirements-L5004",
+      "description": "requirements line 5004: tiktoken==0.14.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54205,8 +54230,8 @@
       "version": "0.14.0"
     },
     {
-      "bom-ref": "requirements-L5066",
-      "description": "requirements line 5066: tldextract==5.4.0",
+      "bom-ref": "requirements-L5072",
+      "description": "requirements line 5072: tldextract==5.4.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54230,8 +54255,8 @@
       "version": "5.4.0"
     },
     {
-      "bom-ref": "requirements-L5072",
-      "description": "requirements line 5072: tomlkit==0.15.3",
+      "bom-ref": "requirements-L5078",
+      "description": "requirements line 5078: tomlkit==0.15.3",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54255,8 +54280,8 @@
       "version": "0.15.3"
     },
     {
-      "bom-ref": "requirements-L5078",
-      "description": "requirements line 5078: tqdm==4.70.2",
+      "bom-ref": "requirements-L5084",
+      "description": "requirements line 5084: tqdm==4.70.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54280,8 +54305,8 @@
       "version": "4.70.2"
     },
     {
-      "bom-ref": "requirements-L5086",
-      "description": "requirements line 5086: trafilatura==2.4.0",
+      "bom-ref": "requirements-L5092",
+      "description": "requirements line 5092: trafilatura==2.4.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54305,8 +54330,8 @@
       "version": "2.4.0"
     },
     {
-      "bom-ref": "requirements-L5092",
-      "description": "requirements line 5092: tree-sitter==0.25.2",
+      "bom-ref": "requirements-L5098",
+      "description": "requirements line 5098: tree-sitter==0.25.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54466,8 +54491,8 @@
       "version": "0.25.2"
     },
     {
-      "bom-ref": "requirements-L5133",
-      "description": "requirements line 5133: tree-sitter-bash==0.25.1",
+      "bom-ref": "requirements-L5139",
+      "description": "requirements line 5139: tree-sitter-bash==0.25.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54519,8 +54544,8 @@
       "version": "0.25.1"
     },
     {
-      "bom-ref": "requirements-L5146",
-      "description": "requirements line 5146: tree-sitter-c==0.24.2",
+      "bom-ref": "requirements-L5152",
+      "description": "requirements line 5152: tree-sitter-c==0.24.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54572,8 +54597,8 @@
       "version": "0.24.2"
     },
     {
-      "bom-ref": "requirements-L5159",
-      "description": "requirements line 5159: tree-sitter-c-sharp==0.24.0",
+      "bom-ref": "requirements-L5165",
+      "description": "requirements line 5165: tree-sitter-c-sharp==0.24.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54625,8 +54650,8 @@
       "version": "0.24.0"
     },
     {
-      "bom-ref": "requirements-L5172",
-      "description": "requirements line 5172: tree-sitter-cpp==0.23.4",
+      "bom-ref": "requirements-L5178",
+      "description": "requirements line 5178: tree-sitter-cpp==0.23.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54674,8 +54699,8 @@
       "version": "0.23.4"
     },
     {
-      "bom-ref": "requirements-L5184",
-      "description": "requirements line 5184: tree-sitter-elixir==0.3.5",
+      "bom-ref": "requirements-L5190",
+      "description": "requirements line 5190: tree-sitter-elixir==0.3.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54727,8 +54752,8 @@
       "version": "0.3.5"
     },
     {
-      "bom-ref": "requirements-L5197",
-      "description": "requirements line 5197: tree-sitter-fortran==0.6.0",
+      "bom-ref": "requirements-L5203",
+      "description": "requirements line 5203: tree-sitter-fortran==0.6.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54780,8 +54805,8 @@
       "version": "0.6.0"
     },
     {
-      "bom-ref": "requirements-L5210",
-      "description": "requirements line 5210: tree-sitter-go==0.25.0",
+      "bom-ref": "requirements-L5216",
+      "description": "requirements line 5216: tree-sitter-go==0.25.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54833,8 +54858,8 @@
       "version": "0.25.0"
     },
     {
-      "bom-ref": "requirements-L5223",
-      "description": "requirements line 5223: tree-sitter-groovy==0.1.2",
+      "bom-ref": "requirements-L5229",
+      "description": "requirements line 5229: tree-sitter-groovy==0.1.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54882,8 +54907,8 @@
       "version": "0.1.2"
     },
     {
-      "bom-ref": "requirements-L5235",
-      "description": "requirements line 5235: tree-sitter-java==0.23.5",
+      "bom-ref": "requirements-L5241",
+      "description": "requirements line 5241: tree-sitter-java==0.23.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54931,8 +54956,8 @@
       "version": "0.23.5"
     },
     {
-      "bom-ref": "requirements-L5247",
-      "description": "requirements line 5247: tree-sitter-javascript==0.25.0",
+      "bom-ref": "requirements-L5253",
+      "description": "requirements line 5253: tree-sitter-javascript==0.25.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -54984,8 +55009,8 @@
       "version": "0.25.0"
     },
     {
-      "bom-ref": "requirements-L5261",
-      "description": "requirements line 5261: tree-sitter-json==0.24.8",
+      "bom-ref": "requirements-L5267",
+      "description": "requirements line 5267: tree-sitter-json==0.24.8",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55033,8 +55058,8 @@
       "version": "0.24.8"
     },
     {
-      "bom-ref": "requirements-L5273",
-      "description": "requirements line 5273: tree-sitter-julia==0.23.1",
+      "bom-ref": "requirements-L5279",
+      "description": "requirements line 5279: tree-sitter-julia==0.23.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55082,8 +55107,8 @@
       "version": "0.23.1"
     },
     {
-      "bom-ref": "requirements-L5285",
-      "description": "requirements line 5285: tree-sitter-kotlin==1.1.0",
+      "bom-ref": "requirements-L5291",
+      "description": "requirements line 5291: tree-sitter-kotlin==1.1.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55131,8 +55156,8 @@
       "version": "1.1.0"
     },
     {
-      "bom-ref": "requirements-L5297",
-      "description": "requirements line 5297: tree-sitter-lua==0.5.0",
+      "bom-ref": "requirements-L5303",
+      "description": "requirements line 5303: tree-sitter-lua==0.5.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55184,8 +55209,8 @@
       "version": "0.5.0"
     },
     {
-      "bom-ref": "requirements-L5310",
-      "description": "requirements line 5310: tree-sitter-objc==3.0.2",
+      "bom-ref": "requirements-L5316",
+      "description": "requirements line 5316: tree-sitter-objc==3.0.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55233,8 +55258,8 @@
       "version": "3.0.2"
     },
     {
-      "bom-ref": "requirements-L5322",
-      "description": "requirements line 5322: tree-sitter-php==0.24.1",
+      "bom-ref": "requirements-L5328",
+      "description": "requirements line 5328: tree-sitter-php==0.24.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55278,8 +55303,8 @@
       "version": "0.24.1"
     },
     {
-      "bom-ref": "requirements-L5333",
-      "description": "requirements line 5333: tree-sitter-powershell==0.26.4",
+      "bom-ref": "requirements-L5339",
+      "description": "requirements line 5339: tree-sitter-powershell==0.26.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55331,8 +55356,8 @@
       "version": "0.26.4"
     },
     {
-      "bom-ref": "requirements-L5346",
-      "description": "requirements line 5346: tree-sitter-python==0.25.0",
+      "bom-ref": "requirements-L5352",
+      "description": "requirements line 5352: tree-sitter-python==0.25.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55384,8 +55409,8 @@
       "version": "0.25.0"
     },
     {
-      "bom-ref": "requirements-L5359",
-      "description": "requirements line 5359: tree-sitter-ruby==0.23.1",
+      "bom-ref": "requirements-L5365",
+      "description": "requirements line 5365: tree-sitter-ruby==0.23.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55433,8 +55458,8 @@
       "version": "0.23.1"
     },
     {
-      "bom-ref": "requirements-L5371",
-      "description": "requirements line 5371: tree-sitter-rust==0.24.2",
+      "bom-ref": "requirements-L5377",
+      "description": "requirements line 5377: tree-sitter-rust==0.24.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55486,8 +55511,8 @@
       "version": "0.24.2"
     },
     {
-      "bom-ref": "requirements-L5384",
-      "description": "requirements line 5384: tree-sitter-scala==0.26.15",
+      "bom-ref": "requirements-L5390",
+      "description": "requirements line 5390: tree-sitter-scala==0.26.15",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55535,8 +55560,8 @@
       "version": "0.26.15"
     },
     {
-      "bom-ref": "requirements-L5396",
-      "description": "requirements line 5396: tree-sitter-swift==0.7.4",
+      "bom-ref": "requirements-L5402",
+      "description": "requirements line 5402: tree-sitter-swift==0.7.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55588,8 +55613,8 @@
       "version": "0.7.4"
     },
     {
-      "bom-ref": "requirements-L5409",
-      "description": "requirements line 5409: tree-sitter-typescript==0.23.2",
+      "bom-ref": "requirements-L5415",
+      "description": "requirements line 5415: tree-sitter-typescript==0.23.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55637,8 +55662,8 @@
       "version": "0.23.2"
     },
     {
-      "bom-ref": "requirements-L5422",
-      "description": "requirements line 5422: tree-sitter-verilog==1.0.3",
+      "bom-ref": "requirements-L5428",
+      "description": "requirements line 5428: tree-sitter-verilog==1.0.3",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55686,8 +55711,8 @@
       "version": "1.0.3"
     },
     {
-      "bom-ref": "requirements-L5434",
-      "description": "requirements line 5434: tree-sitter-zig==1.1.2",
+      "bom-ref": "requirements-L5440",
+      "description": "requirements line 5440: tree-sitter-zig==1.1.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55735,8 +55760,8 @@
       "version": "1.1.2"
     },
     {
-      "bom-ref": "requirements-L5446",
-      "description": "requirements line 5446: truststore==0.10.5",
+      "bom-ref": "requirements-L5452",
+      "description": "requirements line 5452: truststore==0.10.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55793,8 +55818,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L5454",
-      "description": "requirements line 5454: typeguard==4.8.0",
+      "bom-ref": "requirements-L5460",
+      "description": "requirements line 5460: typeguard==4.8.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55818,8 +55843,8 @@
       "version": "4.8.0"
     },
     {
-      "bom-ref": "requirements-L5460",
-      "description": "requirements line 5460: types-s3transfer==0.19.3",
+      "bom-ref": "requirements-L5466",
+      "description": "requirements line 5466: types-s3transfer==0.19.3",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55843,8 +55868,8 @@
       "version": "0.19.3"
     },
     {
-      "bom-ref": "requirements-L5466",
-      "description": "requirements line 5466: typing-extensions==4.16.0",
+      "bom-ref": "requirements-L5472",
+      "description": "requirements line 5472: typing-extensions==4.16.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55868,8 +55893,8 @@
       "version": "4.16.0"
     },
     {
-      "bom-ref": "requirements-L5512",
-      "description": "requirements line 5512: typing-inspection==0.4.5",
+      "bom-ref": "requirements-L5518",
+      "description": "requirements line 5518: typing-inspection==0.4.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55893,8 +55918,8 @@
       "version": "0.4.5"
     },
     {
-      "bom-ref": "requirements-L5521",
-      "description": "requirements line 5521: tzdata==2026.6",
+      "bom-ref": "requirements-L5527",
+      "description": "requirements line 5527: tzdata==2026.6",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55918,8 +55943,8 @@
       "version": "2026.6"
     },
     {
-      "bom-ref": "requirements-L5531",
-      "description": "requirements line 5531: tzlocal==5.4.5",
+      "bom-ref": "requirements-L5537",
+      "description": "requirements line 5537: tzlocal==5.4.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55943,8 +55968,8 @@
       "version": "5.4.5"
     },
     {
-      "bom-ref": "requirements-L5538",
-      "description": "requirements line 5538: uiautomation==2.0.29 ; sys_platform == 'win32'",
+      "bom-ref": "requirements-L5544",
+      "description": "requirements line 5544: uiautomation==2.0.29 ; sys_platform == 'win32'",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -55968,8 +55993,8 @@
       "version": "2.0.29"
     },
     {
-      "bom-ref": "requirements-L5544",
-      "description": "requirements line 5544: uncalled-for==0.6.1",
+      "bom-ref": "requirements-L5550",
+      "description": "requirements line 5550: uncalled-for==0.6.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -56018,8 +56043,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L5550",
-      "description": "requirements line 5550: urllib3==2.8.1",
+      "bom-ref": "requirements-L5556",
+      "description": "requirements line 5556: urllib3==2.8.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -56043,8 +56068,8 @@
       "version": "2.8.1"
     },
     {
-      "bom-ref": "requirements-L5562",
-      "description": "requirements line 5562: uuid6==2025.0.1",
+      "bom-ref": "requirements-L5568",
+      "description": "requirements line 5568: uuid6==2025.0.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -56068,8 +56093,8 @@
       "version": "2025.0.1"
     },
     {
-      "bom-ref": "requirements-L5568",
-      "description": "requirements line 5568: uvicorn==0.54.0",
+      "bom-ref": "requirements-L5574",
+      "description": "requirements line 5574: uvicorn==0.54.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -56093,8 +56118,8 @@
       "version": "0.54.0"
     },
     {
-      "bom-ref": "requirements-L5576",
-      "description": "requirements line 5576: vobject==0.9.13",
+      "bom-ref": "requirements-L5582",
+      "description": "requirements line 5582: vobject==0.9.13",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -56118,8 +56143,8 @@
       "version": "0.9.13"
     },
     {
-      "bom-ref": "requirements-L5582",
-      "description": "requirements line 5582: watchfiles==1.3.0",
+      "bom-ref": "requirements-L5588",
+      "description": "requirements line 5588: watchfiles==1.3.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -56267,8 +56292,8 @@
       "version": "1.3.0"
     },
     {
-      "bom-ref": "requirements-L5621",
-      "description": "requirements line 5621: wcmatch==13.0.2",
+      "bom-ref": "requirements-L5627",
+      "description": "requirements line 5627: wcmatch==13.0.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -56292,8 +56317,8 @@
       "version": "13.0.2"
     },
     {
-      "bom-ref": "requirements-L5628",
-      "description": "requirements line 5628: wcwidth==0.9.6",
+      "bom-ref": "requirements-L5634",
+      "description": "requirements line 5634: wcwidth==0.9.6",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -56425,8 +56450,8 @@
       "version": "0.9.6"
     },
     {
-      "bom-ref": "requirements-L5661",
-      "description": "requirements line 5661: websockets==17.4",
+      "bom-ref": "requirements-L5667",
+      "description": "requirements line 5667: websockets==17.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -57083,8 +57108,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L5820",
-      "description": "requirements line 5820: wrapt==2.5.2",
+      "bom-ref": "requirements-L5826",
+      "description": "requirements line 5826: wrapt==2.5.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -57504,8 +57529,8 @@
       "version": "2.5.2"
     },
     {
-      "bom-ref": "requirements-L5927",
-      "description": "requirements line 5927: xlsxwriter==3.3.7",
+      "bom-ref": "requirements-L5933",
+      "description": "requirements line 5933: xlsxwriter==3.3.7",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -57529,8 +57554,8 @@
       "version": "3.3.7"
     },
     {
-      "bom-ref": "requirements-L5933",
-      "description": "requirements line 5933: xxhash==4.1.0",
+      "bom-ref": "requirements-L5939",
+      "description": "requirements line 5939: xxhash==4.1.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -58442,8 +58467,8 @@
       "version": "4.1.0"
     },
     {
-      "bom-ref": "requirements-L6161",
-      "description": "requirements line 6161: yarl==1.25.1",
+      "bom-ref": "requirements-L6167",
+      "description": "requirements line 6167: yarl==1.25.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -59035,8 +59060,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L6304",
-      "description": "requirements line 6304: zstandard==0.26.0",
+      "bom-ref": "requirements-L6310",
+      "description": "requirements line 6310: zstandard==0.26.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -59340,8 +59365,8 @@
       "version": "0.26.0"
     },
     {
-      "bom-ref": "requirements-L6380",
-      "description": "requirements line 6380: zxing-cpp==3.2.2",
+      "bom-ref": "requirements-L6386",
+      "description": "requirements line 6386: zxing-cpp==3.2.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60035,151 +60060,151 @@
       "ref": "requirements-L4050"
     },
     {
-      "ref": "requirements-L4057"
+      "ref": "requirements-L4054"
     },
     {
-      "ref": "requirements-L4063"
+      "ref": "requirements-L4061"
     },
     {
-      "ref": "requirements-L4072"
+      "ref": "requirements-L4067"
     },
     {
-      "ref": "requirements-L4078"
+      "ref": "requirements-L4076"
     },
     {
-      "ref": "requirements-L4084"
+      "ref": "requirements-L4082"
+    },
+    {
+      "ref": "requirements-L4088"
     },
     {
       "ref": "requirements-L410"
     },
     {
-      "ref": "requirements-L4111"
+      "ref": "requirements-L4115"
     },
     {
-      "ref": "requirements-L4117"
+      "ref": "requirements-L4121"
     },
     {
-      "ref": "requirements-L4123"
+      "ref": "requirements-L4127"
     },
     {
       "ref": "requirements-L416"
     },
     {
-      "ref": "requirements-L4207"
+      "ref": "requirements-L4211"
     },
     {
-      "ref": "requirements-L4214"
+      "ref": "requirements-L4218"
     },
     {
       "ref": "requirements-L422"
     },
     {
-      "ref": "requirements-L4220"
+      "ref": "requirements-L4224"
     },
     {
-      "ref": "requirements-L4226"
+      "ref": "requirements-L4230"
     },
     {
       "ref": "requirements-L429"
     },
     {
-      "ref": "requirements-L4348"
+      "ref": "requirements-L4352"
     },
     {
-      "ref": "requirements-L4354"
+      "ref": "requirements-L4358"
     },
     {
       "ref": "requirements-L436"
     },
     {
-      "ref": "requirements-L4362"
+      "ref": "requirements-L4366"
     },
     {
       "ref": "requirements-L443"
     },
     {
-      "ref": "requirements-L4484"
+      "ref": "requirements-L4488"
     },
     {
-      "ref": "requirements-L4494"
+      "ref": "requirements-L4498"
     },
     {
-      "ref": "requirements-L4500"
+      "ref": "requirements-L4504"
     },
     {
-      "ref": "requirements-L4519"
+      "ref": "requirements-L4523"
     },
     {
-      "ref": "requirements-L4525"
+      "ref": "requirements-L4529"
     },
     {
-      "ref": "requirements-L4531"
+      "ref": "requirements-L4535"
     },
     {
-      "ref": "requirements-L4537"
+      "ref": "requirements-L4541"
     },
     {
-      "ref": "requirements-L4543"
+      "ref": "requirements-L4547"
     },
     {
-      "ref": "requirements-L4553"
+      "ref": "requirements-L4557"
     },
     {
-      "ref": "requirements-L4559"
+      "ref": "requirements-L4563"
     },
     {
-      "ref": "requirements-L4564"
+      "ref": "requirements-L4568"
     },
     {
-      "ref": "requirements-L4697"
+      "ref": "requirements-L4701"
     },
     {
-      "ref": "requirements-L4703"
+      "ref": "requirements-L4707"
     },
     {
-      "ref": "requirements-L4709"
+      "ref": "requirements-L4713"
     },
     {
-      "ref": "requirements-L4715"
+      "ref": "requirements-L4719"
     },
     {
-      "ref": "requirements-L4721"
+      "ref": "requirements-L4725"
     },
     {
-      "ref": "requirements-L4727"
+      "ref": "requirements-L4731"
     },
     {
-      "ref": "requirements-L4805"
+      "ref": "requirements-L4809"
     },
     {
-      "ref": "requirements-L4821"
+      "ref": "requirements-L4825"
     },
     {
-      "ref": "requirements-L4828"
+      "ref": "requirements-L4832"
     },
     {
-      "ref": "requirements-L4837"
+      "ref": "requirements-L4841"
     },
     {
-      "ref": "requirements-L4846"
-    },
-    {
-      "ref": "requirements-L4854"
+      "ref": "requirements-L4850"
     },
     {
       "ref": "requirements-L4858"
     },
     {
+      "ref": "requirements-L4864"
+    },
+    {
       "ref": "requirements-L490"
     },
     {
-      "ref": "requirements-L4935"
+      "ref": "requirements-L4941"
     },
     {
-      "ref": "requirements-L4942"
-    },
-    {
-      "ref": "requirements-L4952"
+      "ref": "requirements-L4948"
     },
     {
       "ref": "requirements-L4958"
@@ -60191,16 +60216,16 @@
       "ref": "requirements-L4970"
     },
     {
-      "ref": "requirements-L4982"
+      "ref": "requirements-L4976"
     },
     {
-      "ref": "requirements-L4992"
+      "ref": "requirements-L4988"
     },
     {
       "ref": "requirements-L4998"
     },
     {
-      "ref": "requirements-L5066"
+      "ref": "requirements-L5004"
     },
     {
       "ref": "requirements-L5072"
@@ -60209,91 +60234,91 @@
       "ref": "requirements-L5078"
     },
     {
-      "ref": "requirements-L5086"
+      "ref": "requirements-L5084"
     },
     {
       "ref": "requirements-L5092"
     },
     {
-      "ref": "requirements-L5133"
+      "ref": "requirements-L5098"
     },
     {
-      "ref": "requirements-L5146"
+      "ref": "requirements-L5139"
     },
     {
-      "ref": "requirements-L5159"
+      "ref": "requirements-L5152"
     },
     {
-      "ref": "requirements-L5172"
+      "ref": "requirements-L5165"
     },
     {
-      "ref": "requirements-L5184"
+      "ref": "requirements-L5178"
     },
     {
-      "ref": "requirements-L5197"
+      "ref": "requirements-L5190"
     },
     {
-      "ref": "requirements-L5210"
+      "ref": "requirements-L5203"
     },
     {
-      "ref": "requirements-L5223"
+      "ref": "requirements-L5216"
     },
     {
-      "ref": "requirements-L5235"
+      "ref": "requirements-L5229"
     },
     {
-      "ref": "requirements-L5247"
+      "ref": "requirements-L5241"
     },
     {
-      "ref": "requirements-L5261"
+      "ref": "requirements-L5253"
     },
     {
-      "ref": "requirements-L5273"
+      "ref": "requirements-L5267"
     },
     {
-      "ref": "requirements-L5285"
+      "ref": "requirements-L5279"
     },
     {
-      "ref": "requirements-L5297"
+      "ref": "requirements-L5291"
     },
     {
-      "ref": "requirements-L5310"
+      "ref": "requirements-L5303"
     },
     {
-      "ref": "requirements-L5322"
+      "ref": "requirements-L5316"
     },
     {
-      "ref": "requirements-L5333"
+      "ref": "requirements-L5328"
     },
     {
-      "ref": "requirements-L5346"
+      "ref": "requirements-L5339"
     },
     {
-      "ref": "requirements-L5359"
+      "ref": "requirements-L5352"
     },
     {
-      "ref": "requirements-L5371"
+      "ref": "requirements-L5365"
     },
     {
-      "ref": "requirements-L5384"
+      "ref": "requirements-L5377"
     },
     {
-      "ref": "requirements-L5396"
+      "ref": "requirements-L5390"
     },
     {
-      "ref": "requirements-L5409"
+      "ref": "requirements-L5402"
     },
     {
-      "ref": "requirements-L5422"
+      "ref": "requirements-L5415"
     },
     {
-      "ref": "requirements-L5434"
+      "ref": "requirements-L5428"
     },
     {
-      "ref": "requirements-L5446"
+      "ref": "requirements-L5440"
     },
     {
-      "ref": "requirements-L5454"
+      "ref": "requirements-L5452"
     },
     {
       "ref": "requirements-L5460"
@@ -60302,16 +60327,16 @@
       "ref": "requirements-L5466"
     },
     {
-      "ref": "requirements-L5512"
+      "ref": "requirements-L5472"
     },
     {
-      "ref": "requirements-L5521"
+      "ref": "requirements-L5518"
     },
     {
-      "ref": "requirements-L5531"
+      "ref": "requirements-L5527"
     },
     {
-      "ref": "requirements-L5538"
+      "ref": "requirements-L5537"
     },
     {
       "ref": "requirements-L5544"
@@ -60320,49 +60345,52 @@
       "ref": "requirements-L5550"
     },
     {
-      "ref": "requirements-L5562"
+      "ref": "requirements-L5556"
     },
     {
       "ref": "requirements-L5568"
     },
     {
-      "ref": "requirements-L5576"
+      "ref": "requirements-L5574"
     },
     {
       "ref": "requirements-L5582"
     },
     {
+      "ref": "requirements-L5588"
+    },
+    {
       "ref": "requirements-L560"
     },
     {
-      "ref": "requirements-L5621"
+      "ref": "requirements-L5627"
     },
     {
-      "ref": "requirements-L5628"
+      "ref": "requirements-L5634"
     },
     {
-      "ref": "requirements-L5661"
+      "ref": "requirements-L5667"
     },
     {
       "ref": "requirements-L572"
     },
     {
-      "ref": "requirements-L5820"
-    },
-    {
-      "ref": "requirements-L5927"
+      "ref": "requirements-L5826"
     },
     {
       "ref": "requirements-L5933"
     },
     {
-      "ref": "requirements-L6161"
+      "ref": "requirements-L5939"
     },
     {
-      "ref": "requirements-L6304"
+      "ref": "requirements-L6167"
     },
     {
-      "ref": "requirements-L6380"
+      "ref": "requirements-L6310"
+    },
+    {
+      "ref": "requirements-L6386"
     },
     {
       "ref": "requirements-L677"
