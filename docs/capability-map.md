@@ -31,7 +31,7 @@
 | 1.3 | 知识库检索（作为“读资料”的感知） | 🟡 半成品 | `src/gateway/chat.py:159/185` → `src/gateway/knowledge_context.py:104` → `src/knowledge/documents.py`；`src/api/routes/knowledge.py:47-83` | **条件可达**：需 embedding provider（`src/knowledge/embedding.py:345-395`），默认 `auto` 只探测本机 Ollama（`OLLAMA_BASE_URL` / `JARVIS_OLLAMA_BASE_URL`）；`OPENAI_API_KEY` 不会自动启用云端向量化，云端需部署时显式设置 `JARVIS_EMBEDDING_PROVIDER`；否则 `status.enabled=False` 并静默降级 | 真实向量库 + 真实 embedding；空库/失败时如实标注“本次未使用知识库” |
 | 1.4 | 图像理解 | 🔴 假实现 | 无生产调用方 | 不可达 | `src/ai/perception.py:170` 明确 `modality understanding not implemented`；`supports_vision` 仅标志位 |
 | 1.5 | 语音/音频/视频理解 | ⚫ 完全没有 | 无 | 不可达 | `plugins/audio`、`plugins/video` 未加载（运行时只扫 `src/plugins`） |
-| 1.6 | 屏幕/桌面环境感知 | 🔴 假实现 | 调用点存在但被闸门拦住，见 3.6 | 默认不可达 | `src/automation/backends/` 只有 `fake.py`（文件头写明不接触真实屏幕/键鼠） |
+| 1.6 | 屏幕/桌面环境感知 | 🔴 假实现 | 调用点存在但被闸门拦住，见 3.6 | 默认不可达 | `src/automation/backends/` 已真删 (tombstone)，无真实屏幕后端 |
 | 1.7 | 手机端浏览器访问 | 🟡 半成品 | 同源静态 `src/gateway/console_static.py` + `apps/console/console/public/sw.js` | 取决于驾驶舱构建产物是否存在 | 前端 PWA 真实；**真机流程未验证**，见 §7 能力边界 |
 | 1.8 | Windows 托盘/诊断包 | 🟡 半成品 | `src/desktop/`（本轮另一流在改，`git status` 显示未提交修改） | 待确认启动链是否默认拉起 | pywin32 托盘、HKCU 自启、诊断包均有真实代码；本轮不对其下最终结论 |
 
@@ -42,10 +42,10 @@
 | # | 能力 | 状态 | 关 2 调用方（证据） | 关 3 默认可达 | 关 4 后端 |
 |---|---|---|---|---|---|
 | 2.1 | 多轮会话历史持久化 | 🟢 真接线 | `src/ai/jarvis.py:194-198` `_conv_store.load_recent()` / `get_last_turn()`；`src/ai/conversation_store.py:156` 单例 | 是 | SQLite + WAL，落 `conversation_store.db` |
-| 2.2 | 长期记忆内核（L1/L2） | 🟢 真接线 | `src/ai/agent_runtime.py:248` `get_memory_kernel()`；`src/ai/agent_factory.py:149`；`src/ai/tools/kernel_tools.py:98` 记忆检索工具 | 是 | `src/kernels/memory/store.py` 真实 SQLite 后端 |
+| 2.2 | 长期记忆内核（L1/L2） | 🟢 真接线 | `src/ai/agent_runtime.py:248` `get_memory_kernel()`；`src/ai/agent_factory.py` 已真删 (tombstone，活权威 agent_runtime/agent_bindings)；`src/ai/tools/kernel_tools.py:98` 记忆检索工具 | 是 | `src/kernels/memory/store.py` 真实 SQLite 后端 |
 | 2.3 | 个人画像（偏好/事实/称呼） | 🟢 真接线 | `src/ai/jarvis.py:523-526` 注入提示词；`src/gateway/profile.py` 读写面；`src/ai/tools/kernel_tools.py:216-257` 三个画像工具 | 是 | `src/ai/personal_context.py` SQLite + 下沉 memory kernel |
 | 2.4 | 知识库入库/分块/向量 | 🟢 真接线 | `src/api/routes/knowledge.py:53` ingest；`src/knowledge/documents.py:119`；`src/knowledge/vector_store.py` | 条件可达（同 1.3，需 embedding） | 真实 chunk→embedding→向量；同 `doc_id` 旧 chunk 残留是已知缺陷（审查 0-11，未修） |
-| 2.5 | 知识图谱（语义网络） | 🔴 假实现 | `git grep "SemanticNetwork" -- src` 仅命中 `src/ai/memory/semantic_network.py` 自身 | 不可达 | 无持久化调用链，仅测试导入 |
+| 2.5 | 知识图谱（语义网络） | 🔴 假实现 | `src/ai/memory/semantic_network.py` 已真删 (tombstone)，无活等价 | 不可达 | 无持久化调用链 |
 | 2.6 | 记忆压缩/清理 | 🟡 半成品 | `src/kernels/memory/__init__.py:159` `auto_cleanup()` 存在 | 取决于内核生命周期是否触发，未见定时驱动 | 真实实现，缺调度 |
 
 ---
@@ -59,7 +59,7 @@
 | 3.3 | 目标/员工执行链（创建→执行→暂停→重规划） | 🟢 真接线 | `src/gateway/ai_management.py` 挂载于 `main.py:988`；`src/ai/agent_runtime.py`；`src/ai/goal_task_graph.py` | 是（登录后） | 真实任务图 + 执行围栏 |
 | 3.4 | 项目容器与产物索引 | 🟢 真接线 | `src/gateway/projects.py`（`main.py:1016`）；产物索引 `src/artifacts/index.py`，接入提交 `5a4244ce`，说明补于 `82f95450` | 是 | 真实扫描已完成 `file_write` 任务 |
 | 3.5 | 定时/周期任务（本地排程器） | 🟡 半成品 | 库：`src/tasks/local_scheduler.py`（提交 `3bda8c7d`）；入口：`src/workers/scheduler.py:33/59` `build_local_scheduler` | **默认不可达**：桌面启动链 `scripts/launch_installed.py` → `scripts/start_jarvis.py` 不拉起该进程；只有手动 `python -m src.workers.scheduler` 才生效 | 真实 SQLite 队列、退避重试、死信、重启恢复 |
-| 3.6 | 电脑自主操作（键鼠/屏幕） | 🔴 假实现 | 接线点真实：`src/ai/jarvis.py:202` → `src/ai/tools/kernel_tools.py:369` `build_automation_tools` | **默认可用工具数 = 0**：`src/automation/tools.py:61-65` 三闸未全开返回 `[]`；`src/automation/gate.py:85-109` 三个 env 默认全关 | 唯一后端 `src/automation/backends/fake.py` |
+| 3.6 | 电脑自主操作（键鼠/屏幕） | 🔴 假实现 | 接线点真实：`src/ai/jarvis.py:202` → `src/ai/tools/kernel_tools.py:369` `build_automation_tools` | **默认可用工具数 = 0**：`src/automation/tools.py:61-65` 三闸未全开返回 `[]`；`src/automation/gate.py:85-109` 三个 env 默认全关 | 旧后端 `src/automation/backends/fake.py` 已真删 (tombstone) |
 | 3.7 | MCP 接入外部工具 | 🔴 假实现 | `src/adapters/mcp/mcp_adapter.py` 自身定义 `initialize_mcp()`；`git grep "initialize_mcp" -- src ":!src/adapters/mcp"` **0 命中** | 默认关闭（`mcp_adapter.py:51`），且即使打开也无人调用 | 适配器代码真实，但无运行时入口 |
 | 3.8 | Android / Windows 桌面自动化（第 3/4 层） | ⚫ 完全没有 | 无 adb/`input tap`/UIA/`SendInput` 生产代码 | 不可达 | 无真实设备/桌面后端 |
 | 3.9 | GitHub / 第三方 SaaS 集成 | 🔴 假实现 | `src/integrations/*_adapter.py` 无注册表消费方；`github_adapter.py` 无实例化方 | 不可达 | 适配器类存在，无调用链 |
@@ -74,13 +74,13 @@
 | 4.1 | 真实模型调用（OpenAI/DeepSeek/Ollama/Moonshot/Anthropic/Google） | 🟢 真接线 | `src/ai/providers.py:1001` `resolve_provider()` ← `src/ai/jarvis.py:160`、`src/ai/model_router.py:481/485/508` | 是（配置后） | 真实 HTTP/SDK 调用；密钥来自模型配置中心（AES-256-GCM 解密） |
 | 4.2 | 模型配置中心与任务路由 | 🟢 真接线 | `src/gateway/models.py`（`main.py:1048`）；`src/ai/model_router.py:465` `provider_for_task("chat")` ← `src/gateway/chat.py:88` | 是 | 真实 SQLite 配置 + 加密密钥；保存即生效 |
 | 4.3 | 人格/系统提示/工具协议编排 | 🟢 真接线 | `src/ai/jarvis.py:158-209` | 是 | 真实提示词组装与工具描述 |
-| 4.4 | 目标分解 | 🟡 半成品 | 生产：`src/ai/agent_runtime.py:237` `ExecutableAwareDecomposer`（`src/ai/planner_contract.py`） | 是（仅在可执行分支） | LLM 规划器 `src/ai/planner/llm_planner.py` **无生产调用方**；生产只走契约分解器 |
+| 4.4 | 目标分解 | 🟡 半成品 | 生产：`src/ai/agent_runtime.py:237` `ExecutableAwareDecomposer`（`src/ai/planner_contract.py`） | 是（仅在可执行分支） | LLM 规划器 `src/ai/planner/llm_planner.py` 已真删 (tombstone)；生产只走契约分解器 |
 | 4.5 | 推理/反思链 | 🔴 假实现 | `git grep "from .reasoning\|import reasoning" -- src` **0 命中** | 不可达 | `src/ai/reasoning/` 仅测试导入 |
 | 4.6 | 多智能体委员会 / 黑板 | 🔴 假实现 | `committee`/`blackboard` 仅命中自身文件 | 不可达 | 无编排消费方；生产是单员工 resolver |
-| 4.7 | 结果评估 | 🟢 真接线 | `src/ai/agent_runtime.py:36` `src.kernels.evaluation`；`src/ai/agent_factory.py:243` `evaluate_simple` | 是 | 真实评估内核（非 LLM 打分） |
+| 4.7 | 结果评估 | 🟢 真接线 | `src/ai/agent_runtime.py:36` `src.kernels.evaluation`；`src/ai/agent_factory.py` 已真删 (tombstone) | 是 | 真实评估内核（非 LLM 打分） |
 | 4.8 | 自进化/自我改进（未实现，仅测试导入） | 🔴 假实现 | `EvolutionEngine` 仅命中 `src/ai/evolution.py` 自身 | 不可达 | 仅测试 |
-| 4.9 | 用户反馈学习 | 🔴 假实现 | `src/feedback/feedback_api.py` 未挂载到网关；服务为内存 `dict` | 不可达 | 无持久化、无 API 路由 |
-| 4.10 | 成本核算（token 记账） | 🟢 真接线 | `src/ai/agent_factory.py` 使用 `src/ai/economy.py` 的 Budget/Billing | 是（有定价时） | 真实算术；无定价时如实返回 None |
+| 4.9 | 用户反馈学习 | 🔴 假实现 | `src/feedback/feedback_api.py` 已真删 (tombstone)，无活等价、未接线 | 不可达 | 无持久化、无 API 路由 |
+| 4.10 | 成本核算（token 记账） | 🟢 真接线 | `src/ai/agent_factory.py` 已真删 (tombstone)；活权威 `src/ai/economy.py` 的 Budget/Billing | 是（有定价时） | 真实算术；无定价时如实返回 None |
 
 ---
 
@@ -107,7 +107,7 @@
 | 6.5 | 模型密钥加密存储 | 🟢 真接线 | `src/ai/model_config.py`（AES-256-GCM）；`src/gateway/models.py` 脱敏返回 | 是 | 真实加密落盘；`model_config.key` 与库必须成对备份 |
 | 6.6 | 限流 | 🟢 真接线 | `src/gateway/main.py:691-716` `RateLimitMiddleware` / `GlobalRateLimitMiddleware` | 是 | 进程内桶；覆盖仅部分写接口、无 TTL 回收（审查 0-16，未修） |
 | 6.7 | 数据目录隔离 / 升级不覆盖用户数据 | 🟢 真接线 | `scripts/launch_installed.py:181-232` 优先读 `data-dir.txt`（安装器默认写 `D:\JarvisData`），未命中时回退 `%LOCALAPPDATA%\Jarvis\data` | 是（安装版入口） | 真实文件系统布局 |
-| 6.8 | PII 检测/脱敏 | 🔴 假实现 | `detect_pii` 仅被 `src/knowledge/rag_pipeline.py:23/82/114` 使用，而 `rag_pipeline` 无生产调用方 | 不可达 | 规则实现真实，未接入任何写入/检索路径 |
+| 6.8 | PII 检测/脱敏 | 🔴 假实现 | `src/knowledge/rag_pipeline.py` 已真删 (tombstone)，detect_pii 无生产调用方 | 不可达 | 规则实现真实，未接入任何写入/检索路径 |
 | 6.9 | 保留/归档策略 | 🔴 假实现 | `src/kernels/retention/policy.py:45`、`archival.py:31-98` 多个 `NotImplementedError`；无生产调用方 | 不可达 | 未实现 |
 | 6.10 | 外部身份（IdP / KYC） | ⚫ 完全没有 | 无 | 不可达 | 无 |
 | 6.11 | 桌面诊断包（脱敏） | 🟡 半成品 | `src/desktop/diagnostics.py` 有密钥脱敏与自检 | 另一流在改，本轮不下结论 | 真实文件打包 |
@@ -121,7 +121,7 @@
 | **iPhone 端** | 做不到（本产品形态） | 当前是 Windows 单机 + 同源 HTTP；iPhone 只能通过局域网浏览器访问，且需手机与电脑同网、电脑不睡眠。无 iOS 原生应用、无 App Store 分发、无后台常驻能力。真机流程**未验证**。 |
 | **UAC 提权** | 不做 | 本产品以普通用户权限运行（`%LOCALAPPDATA%` 安装），不请求管理员。提权会引入系统级写入与不可运维的故障面；`src/automation/gate.py:85` 三闸默认关闭，`backends` 仅 `fake.py`。 |
 | **锁屏/登录界面操作** | 无法做到 | 锁屏属于 Windows 安全桌面（Secure Desktop），普通进程无法注入键鼠；`src/automation` 无真实后端。即便接 UIA/SendInput 也在锁屏下被系统拒绝。 |
-| **反作弊 / 游戏防护绕过** | 不做且不可做 | 需要内核级驱动/注入，属安全软件对抗范畴，违反“不接触真实屏幕/键鼠”的现行设计（`src/automation/backends/fake.py` 文件头声明）。 |
+| **反作弊 / 游戏防护绕过** | 不做且不可做 | 需要内核级驱动/注入，属安全软件对抗范畴；旧 `src/automation/backends/fake.py` 已真删 (tombstone)。 |
 | **演示模型** | 仅开发态 | 未配置任何模型时 `src/ai/providers.py` 默认 `ProviderType.MOCK`，回复正文是 `[演示数据] 还没有配置模型，因此无法生成真实回答。请到「系统设置 → 模型管理」填写密钥并选择模型服务，然后重新发送这条消息。`（定义在 `src/ai/providers.py:1118-1121`，2026-11-08 直调实测一致）。它不是产品能力，只是“不伪造真实回答”的显式占位；用户必须配置真实 Provider 才算可用。 |
 | **任意仓库改代码 / 提 PR** | 不做 | 当前只有受限 Python 计算 + 工作区写文件（`src/ai/tools_local.py`）；放开等于任意代码执行与供应链风险。 |
 | **金融交易 / 医疗法律建议** | 不做 | 需外部行情/券商/合规框架与责任主体，单机个人产品不成立。 |
@@ -156,7 +156,7 @@ git grep -n "JARVIS_LOCAL_SCHEDULER" -- src/tasks/local_scheduler.py
 git grep -n "JARVIS_MCP_ADAPTER_ENABLED" -- src/adapters/mcp
 
 # 关 4：后端与桩标记
-Get-ChildItem src/automation/backends -Name
+Get-ChildItem src/automation/backends -Name  # 已真删 (tombstone) 历史命令，勿用
 git grep -n "not implemented\|NotImplementedError" -- src/automation src/kernels/retention
 ```
 
