@@ -10,8 +10,6 @@ tests/test_persistence_concurrency.py
 tests/test_persistence_concurrency_secondary.py
 tests/test_personal_context.py
 tests/test_personal_in_assistant.py
-tests/test_pipelines.py
-tests/test_pipelines_deep.py
 tests/test_policy_approval_api.py
 tests/test_policy_approval_http.py
 tests/test_policy_enforcement_api.py
