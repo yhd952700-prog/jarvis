@@ -33,3 +33,17 @@ CI全绿→pin→备份→切换常驻→工作台真后端→Hughes点得到为
 ## 回滚判据
 health非200超窗口、routes_failed=true、登录/对话/模型配置
 任一不可用、数据校验失败——任一触发回滚。
+
+## 演练工具（2026-12-29 cutover-prep-next，真工具非判定）
+- `scripts/backend_cutover_rehearsal.py`（stdlib tarfile/hashlib/
+  urllib）：`health --base-url --expected-commit` 健康判定
+  fail-closed（非200/routes_loading/routes_failed/commit不符
+  任一即回滚理由、rc1）；`backup --source --archive` 整目录
+  tar.gz+sha256；`restore --archive --destination
+  --expected-sha256` 校验摘要、拒路径穿越与链接。
+- 隔离真跑：/tmp 数据备份 sha256 17dde404…fe3、恢复 diff 全对；
+  19053 无监听时 health 判定 rc1 回滚理由两条（fail-closed 实证）；
+  盲抽 seed20261229 200 组健康判定零不一致；守卫先红后绿。
+- 本批未重跑网关隔离启动（venv 须按 pin 带 hash 安装、宿主满载，
+  前批 health200 证据在案）；常驻19052探针000未碰。CI绿才切换，
+  半成品不算还账，欠账到真切换 Hughes 点得到。

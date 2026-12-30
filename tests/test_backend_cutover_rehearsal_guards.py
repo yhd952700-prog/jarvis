@@ -1,0 +1,70 @@
+"""Cutover rehearsal tool guards (2026-12-29).
+
+Executable checklist, not judgement: health assessment fail-closed
+(routes_failed / commit mismatch / non-200 trigger rollback),
+backup tar+sha256 round-trip, restore refuses path traversal.
+Half-finished is not repayment: resident cutover still owed
+until CI green.
+"""
+import importlib.util
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "backend_cutover_rehearsal",
+    ROOT / "scripts" / "backend_cutover_rehearsal.py",
+)
+MOD = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MOD)
+
+
+def test_health_ok_only_when_routes_complete_and_commit_matches():
+    ok = {"status": "degraded", "commit": "abc123",
+          "routes_loading": False, "routes_failed": False}
+    assert MOD.assess_health(200, ok, "abc123") == []
+    assert MOD.assess_health(200, {**ok, "routes_failed": True}, "abc123")
+    assert MOD.assess_health(200, {**ok, "routes_loading": True}, "abc123")
+    assert MOD.assess_health(200, ok, "other")
+    assert MOD.assess_health(503, ok, "abc123")
+    assert MOD.assess_health(200, None, "abc123")
+
+
+def test_backup_restore_round_trip_with_sha256(tmp_path):
+    src = tmp_path / "data"
+    (src / "sub").mkdir(parents=True)
+    (src / "a.txt").write_text("hello", encoding="utf-8")
+    (src / "sub" / "b.db").write_bytes(b"\x00\x01")
+    archive = tmp_path / "backup.tar.gz"
+    digest = MOD.create_backup(src, archive)
+    assert digest == MOD.sha256_file(archive)
+    assert len(digest) == 64
+    dst = tmp_path / "restored"
+    MOD.restore_backup(archive, dst, expected_sha256=digest)
+    assert (dst / "a.txt").read_text(encoding="utf-8") == "hello"
+    assert (dst / "sub" / "b.db").read_bytes() == b"\x00\x01"
+
+
+def test_restore_refuses_traversal_and_bad_digest(tmp_path):
+    evil = tmp_path / "evil.tar.gz"
+    payload = tmp_path / "payload.txt"
+    payload.write_text("x", encoding="utf-8")
+    with tarfile.open(evil, "w:gz") as tar:
+        tar.add(payload, arcname="../escape.txt")
+    try:
+        MOD.restore_backup(evil, tmp_path / "out")
+        raise AssertionError("traversal not refused")
+    except ValueError:
+        pass
+    assert not (tmp_path / "escape.txt").exists()
+    good_src = tmp_path / "src"
+    good_src.mkdir()
+    (good_src / "a.txt").write_text("a", encoding="utf-8")
+    archive = tmp_path / "good.tar.gz"
+    MOD.create_backup(good_src, archive)
+    try:
+        MOD.restore_backup(archive, tmp_path / "out2",
+                           expected_sha256="0" * 64)
+        raise AssertionError("bad digest not refused")
+    except ValueError:
+        pass
