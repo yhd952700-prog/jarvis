@@ -203,6 +203,9 @@ _CATALOG = [
     ("pe-check", "Windows 程序校验（粘贴 .exe/.dll 的 base64，"
      "查架构/DLL还是EXE/节表/导入DLL，验安装包用，绝不执行）",
      "pefile", "MIT"),
+    ("html-date", "网页发布日期提取（粘贴网页 HTML，抽发布时间，"
+     "查供应商/买家页面新旧用，不抓取网址）",
+     "htmldate", "Apache-2.0"),
 ]
 
 
@@ -414,8 +417,11 @@ _EXAMPLES: Dict[str, Any] = {
                      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
                      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
                      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", {}),
+    "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
+                  '<html><head><meta property="article:published_time" '
+                  'content="2026-12-01T10:00:00+08:00"></head>'
+                  "<body>news</body></html>", {}),
 }
-
 
 class TextToolRunRequest(BaseModel):
     text: str = Field(..., max_length=100000)
@@ -2344,6 +2350,21 @@ def _run_pe_check(text: str,
     }
 
 
+def _run_html_date(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.html_date import extract_html_date
+
+    if options:
+        raise _bad("html-date takes no options")
+    if not text.strip():
+        raise _bad("text must be non-empty HTML")
+    import htmldate  # noqa: F401  (absent -> honest 503 upstream)
+    date = extract_html_date(text)
+    if date is None:
+        raise _bad("no publication date found in HTML")
+    return {"date": date}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2432,6 +2453,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "env-check": _run_env_check,
     "header-check": _run_header_check,
     "pe-check": _run_pe_check,
+    "html-date": _run_html_date,
 }
 
 

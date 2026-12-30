@@ -14,8 +14,8 @@ string is treated as a page to process (fetch surface) instead of
 HTML. So: str only, must look like markup, size cap before the
 parser, output validated as a real ISO calendar date. Any failure
 returns None, never a guessed date. No fetching ever happens here;
-callers pass HTML they already obtained. Daily entry (workbench)
-is still owed.
+callers pass HTML they already obtained. Daily entry landed patrol-entry-wiring1 (text-tools html-date);
+real backend cutover still owed.
 """
 from __future__ import annotations
 
