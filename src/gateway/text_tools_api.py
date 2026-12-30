@@ -186,6 +186,8 @@ _CATALOG = [
      "报价换汇用）", "CurrencyConverter", "Apache-2.0"),
     ("nested-extract", "嵌套数据按路径抽取（粘贴 JSON，options path 填"
      " a.b.*.c 抽字段，供应商接口数据用）", "glom", "BSD-3-Clause"),
+    ("url-check", "网址校验与拆解（粘贴供应商/买家链接，查真假域名、"
+     "端口与路径，防假冒链接）", "yarl", "Apache-2.0"),
 ]
 
 
@@ -354,6 +356,9 @@ _EXAMPLES: Dict[str, Any] = {
                        "items.*.price（* 表示列表每一项）",
                        '{"items": [{"price": 7.19}, {"price": 8.5}]}',
                        {"path": "items.*.price"}),
+    "url-check": ("粘贴完整网址，如 https://www.example.com/path?q=1，"
+                  "校验并拆出域名/端口/路径",
+                  "https://www.example.com/path?q=1", {}),
     "currency-convert": ("输入金额；options from/to 填币种代码、date 填"
                          "汇率日期（必填，欧洲央行历史汇率，数据至"
                          "2026-11-23，不冒充实时汇率）",
@@ -2117,6 +2122,45 @@ def _run_nested_extract(text: str,
     return {"path": path.strip(), "value": value}
 
 
+def _run_url_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    if options:
+        raise _bad("url-check takes no options")
+    candidate = text.strip()
+    if not candidate:
+        raise _bad("text must be a non-empty URL")
+    import yarl  # noqa: F401  (absent -> honest 503 upstream)
+    try:
+        parsed = parse_absolute_url(candidate)
+    except UrlParseError as exc:
+        raise _bad("invalid URL (" + exc.reason + ")")
+    # normalized echoes userinfo verbatim; never hand a pasted
+    # password back -- rebuild from judged parts when present.
+    normalized = parsed.normalized
+    if parsed.has_userinfo:
+        normalized = parsed.origin + parsed.path
+        if parsed.query_string:
+            normalized += "?" + parsed.query_string
+        if parsed.has_fragment:
+            normalized += "#" + parsed.fragment
+    return {
+        "normalized": normalized,
+        "scheme": parsed.scheme,
+        "host": parsed.host,
+        "host_ascii": parsed.host_ascii,
+        "port": parsed.port,
+        "explicit_port": parsed.explicit_port,
+        "origin": parsed.origin,
+        "path": parsed.path,
+        "query_string": parsed.query_string,
+        "has_fragment": parsed.has_fragment,
+        "fragment": parsed.fragment,
+        "has_userinfo": parsed.has_userinfo,
+        "is_ip": parsed.is_ip,
+    }
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2199,6 +2243,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "sorted-list": _run_sorted_list,
     "currency-convert": _run_currency_convert,
     "nested-extract": _run_nested_extract,
+    "url-check": _run_url_check,
 }
 
 
