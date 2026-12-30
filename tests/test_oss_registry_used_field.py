@@ -61,19 +61,42 @@ def _src_import_roots():
     return roots
 
 
-def _components():
+def _registry():
     assert _REGISTRY.is_file(), f"登记册缺失：{_REGISTRY}"
-    data = yaml.safe_load(_REGISTRY.read_text(encoding="utf-8"))
-    return data.get("components", [])
+    return yaml.safe_load(_REGISTRY.read_text(encoding="utf-8"))
+
+
+def _components():
+    return _registry().get("components", [])
+
+
+def _used_no_entries():
+    """used=no 全集：components + non_python_components 两截都要算。
+
+    总数口径（209 + 13 = 222）含 non_python 那一截；零引用断言若只扫
+    components，pyobjc/qtpy/tomlkit 等 13 项被真引用也假绿。
+    """
+    data = _registry()
+    return [
+        comp
+        for section in ("components", "non_python_components")
+        for comp in data.get(section, [])
+        if str(comp.get("used", "")).lower() == "no"
+    ]
+
+
+def _used_no_import_names():
+    return {
+        (comp.get("import_name") or comp["name"]).split(".")[0]
+        for comp in _used_no_entries()
+    }
 
 
 def test_used_no_components_are_really_unreferenced():
     """`used: no` 的组件必须真的零引用，否则就是受保护导入被漏算。"""
     imports = _src_import_roots()
     offenders = []
-    for comp in _components():
-        if str(comp.get("used", "")).lower() != "no":
-            continue
+    for comp in _used_no_entries():
         mod = (comp.get("import_name") or comp["name"]).split(".")[0]
         if mod in imports:
             offenders.append(f"{comp['name']} (import {mod})")
@@ -105,6 +128,13 @@ def test_scanner_detects_guarded_imports():
     assert "langfuse" not in roots, "langfuse 已于 2026-12-17 P0-2 删除，src/ 不应再有其导入"
     assert "phoenix" not in roots, "phoenix guarded import 随遗留包删除，src/ 不应再有其导入"
     assert "win32api" in roots, "扫描器看不到 win32api 的受保护/动态导入"
+
+
+def test_scanner_covers_non_python_used_no():
+    """元护栏：used=no 总数含 non_python_components 那一截（13 项），
+    零引用断言若只扫 components，那 13 项被引用也假绿。"""
+    names = _used_no_import_names()
+    assert {"tomlkit", "qtpy", "objc"} <= names
 
 
 def test_scanner_detects_dynamic_imports():

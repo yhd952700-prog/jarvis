@@ -22,3 +22,17 @@ Unregistered: 0. Registry used=no 223 remains owed wiring/deletion review, not c
   Scanner now also captures import_module/__import__ string literals,
   pinned by a synthetic-text meta test (red before, green after).
 - used=no 223 wiring/deletion review remains owed, not cancelled.
+
+## Recheck registry4 (integration 4b5da3347)
+
+- oss-registry.yaml: components 429 (used no 209, yes 169, guarded 34,
+  partial 17) + non_python_components 121 (used no 13); total used=no
+  209 + 13 = 222 (wiring123 wired textile/fountain-parser, so the
+  earlier 223 dropped by one; stale 223 above is superseded).
+- Guard hole fixed: tests/test_oss_registry_used_field.py zero-reference
+  assertion only scanned components, so the 13 non_python used=no items
+  (pyobjc family, qtpy, tomlkit, ...) were never checked and a real
+  import of any of them would false-green. Assertion now covers both
+  sections, pinned by a meta test (red NameError before, green after).
+  Current src/ scan: all 222 used=no truly unreferenced.
+- used=no 222 wiring/deletion review remains owed, not cancelled.
