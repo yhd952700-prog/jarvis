@@ -6304,6 +6304,7 @@ wcwidth==0.9.6 \
     --hash=sha256:fa1f2b5e307ddaa6ca2aa2d8ecc035a1770cc7ce50589a27f7eba007748498e2
     # via
     #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
     #   ftfy
 webcolors==26.12.1 \
     --hash=sha256:e4a3403af39480235f5ff5f8419f45c1d6979ceb928b54fbf49d08796df868d3 \

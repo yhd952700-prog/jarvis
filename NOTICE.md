@@ -758,6 +758,9 @@ Ruamel bvba): round-trip YAML config editing for
 jieba (MIT, Copyright (c) 2013 Sun Junyi): Chinese word
 segmentation for `src/common/zh_segment.py`, used unmodified
 as a library;
+wcwidth (MIT, Copyright (c) 2014 Jeff Quast): terminal display
+width for `src/common/display_width.py`, used unmodified as a
+library;
 declared in pyproject.toml.
 
 orgparse (BSD-2-Clause, Copyright (c) 2012, Takafumi Arakaki): Org-mode

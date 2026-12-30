@@ -627,6 +627,13 @@ dependencies = [
     # 扫描坑实测后在出口拦; 同批 uv.lock/requirements 再生不漏锁,
     # 日常入口欠账标半成品)。
     "jieba>=0.42",
+    # wcwidth: terminal display width sole authority (2026-12-30
+    # patrol takeover73, promoted transitive->direct, 0.9.6 MIT
+    # LICENSE read, NOTICE registered; single exit
+    # src/common/display_width.py fail-closed, upstream -1 for
+    # control chars blocked at exit; same-batch lock/requirements
+    # regen, daily entry owed half-finished).
+    "wcwidth>=0.9",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

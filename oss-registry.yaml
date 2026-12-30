@@ -3759,9 +3759,13 @@ components:
     import_name: wcwidth
     license: MIT
     category: util
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+    action: >-
+      2026-12-30 线6巡逻接管73 传递依赖升直接依赖入锁 (隔离 target
+      0.9.6 MIT LICENSE 原文已读); src/common/display_width.py
+      单出口终端显示宽度唯一权威, 原样使用不修改; 同批
+      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: webencodings
     import_name: webencodings
     license: BSD-3-Clause

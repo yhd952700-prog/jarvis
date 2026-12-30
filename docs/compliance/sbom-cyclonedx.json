@@ -59002,8 +59002,8 @@
       "version": "0.9.6"
     },
     {
-      "bom-ref": "requirements-L6308",
-      "description": "requirements line 6308: webcolors==26.12.1",
+      "bom-ref": "requirements-L6309",
+      "description": "requirements line 6309: webcolors==26.12.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -59027,8 +59027,8 @@
       "version": "26.12.1"
     },
     {
-      "bom-ref": "requirements-L6314",
-      "description": "requirements line 6314: webencodings==0.6.1",
+      "bom-ref": "requirements-L6315",
+      "description": "requirements line 6315: webencodings==0.6.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -59052,8 +59052,8 @@
       "version": "0.6.1"
     },
     {
-      "bom-ref": "requirements-L6320",
-      "description": "requirements line 6320: websockets==17.4",
+      "bom-ref": "requirements-L6321",
+      "description": "requirements line 6321: websockets==17.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -59710,8 +59710,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L6479",
-      "description": "requirements line 6479: wrapt==2.5.2",
+      "bom-ref": "requirements-L6480",
+      "description": "requirements line 6480: wrapt==2.5.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60131,8 +60131,8 @@
       "version": "2.5.2"
     },
     {
-      "bom-ref": "requirements-L6586",
-      "description": "requirements line 6586: xlsxwriter==3.3.7",
+      "bom-ref": "requirements-L6587",
+      "description": "requirements line 6587: xlsxwriter==3.3.7",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -60156,8 +60156,8 @@
       "version": "3.3.7"
     },
     {
-      "bom-ref": "requirements-L6592",
-      "description": "requirements line 6592: xxhash==4.1.0",
+      "bom-ref": "requirements-L6593",
+      "description": "requirements line 6593: xxhash==4.1.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -61069,8 +61069,8 @@
       "version": "4.1.0"
     },
     {
-      "bom-ref": "requirements-L6820",
-      "description": "requirements line 6820: yarl==1.25.1",
+      "bom-ref": "requirements-L6821",
+      "description": "requirements line 6821: yarl==1.25.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -61662,8 +61662,8 @@
       ]
     },
     {
-      "bom-ref": "requirements-L6963",
-      "description": "requirements line 6963: zstandard==0.26.0",
+      "bom-ref": "requirements-L6964",
+      "description": "requirements line 6964: zstandard==0.26.0",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -61967,8 +61967,8 @@
       "version": "0.26.0"
     },
     {
-      "bom-ref": "requirements-L7039",
-      "description": "requirements line 7039: zxing-cpp==3.2.2",
+      "bom-ref": "requirements-L7040",
+      "description": "requirements line 7040: zxing-cpp==3.2.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -63097,34 +63097,34 @@
       "ref": "requirements-L6275"
     },
     {
-      "ref": "requirements-L6308"
+      "ref": "requirements-L6309"
     },
     {
-      "ref": "requirements-L6314"
+      "ref": "requirements-L6315"
     },
     {
-      "ref": "requirements-L6320"
+      "ref": "requirements-L6321"
     },
     {
       "ref": "requirements-L644"
     },
     {
-      "ref": "requirements-L6479"
+      "ref": "requirements-L6480"
     },
     {
-      "ref": "requirements-L6586"
+      "ref": "requirements-L6587"
     },
     {
-      "ref": "requirements-L6592"
+      "ref": "requirements-L6593"
     },
     {
-      "ref": "requirements-L6820"
+      "ref": "requirements-L6821"
     },
     {
-      "ref": "requirements-L6963"
+      "ref": "requirements-L6964"
     },
     {
-      "ref": "requirements-L7039"
+      "ref": "requirements-L7040"
     },
     {
       "ref": "requirements-L714"
