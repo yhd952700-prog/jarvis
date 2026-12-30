@@ -158,6 +158,8 @@ _CATALOG = [
      "id-validator", "MIT"),
     ("dns-name", "DNS 域名规范化与记录类型互查（离线，不联网查询）",
      "dnspython", "ISC"),
+    ("china-workday", "中国法定工作日与调休查询（输入日期）",
+     "chinese-calendar", "MIT"),
 ]
 
 
@@ -282,6 +284,9 @@ _EXAMPLES: Dict[str, Any] = {
     "dns-name": ("粘贴 DNS 域名规范化；options record_type 填 MX/A/AAAA "
                  "查编号，record_code 填编号查类型（离线不联网）",
                  "Mail.Example.COM", {"record_type": "MX"}),
+    "china-workday": ("输入日期 YYYY-MM-DD，查是不是中国法定工作日、"
+                      "节假日还是调休上班",
+                      "2026-02-14", {}),
 }
 
 
@@ -1671,6 +1676,28 @@ def _run_dns_name(text: str,
     return result
 
 
+def _run_china_workday(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    import datetime
+
+    from src.common.china_workday import china_workday_detail
+
+    if options:
+        raise _bad("china-workday takes no options")
+    stripped = text.strip()
+    if not stripped:
+        raise _bad("text must be non-empty")
+    try:
+        day = datetime.date.fromisoformat(stripped)
+    except ValueError:
+        raise _bad("text must be a date YYYY-MM-DD")
+    import chinese_calendar  # noqa: F401  (absent -> honest 503 upstream)
+    detail = china_workday_detail(day)
+    if detail is None:
+        raise _bad("date outside supported China calendar range")
+    return {"date": day.isoformat(), "weekday": day.weekday(), **detail}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1739,6 +1766,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "snappy-codec": _run_snappy_codec,
     "china-id-check": _run_china_id_check,
     "dns-name": _run_dns_name,
+    "china-workday": _run_china_workday,
 }
 
 
