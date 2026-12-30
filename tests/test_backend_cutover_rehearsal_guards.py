@@ -1131,3 +1131,58 @@ def test_corrupt_gzip_nested_ignored_pkg_unreadable_dir_refused(
     except ValueError:
         pass
     assert not (tmp_path / "b.tgz").exists()
+
+
+def test_hardlink_ignored_ext_module_and_socket_symlink(tmp_path):
+    import os
+    import socket
+    import subprocess
+    # Hardlinked source files: tarfile stores the second as a
+    # hardlink member, which assess/restore refuse -- so
+    # create_backup silently produced an unrestorable archive,
+    # found only at rollback. Backup must be restorable.
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "state.db").write_bytes(b"DATA" * 100)
+    os.link(src / "state.db", src / "state-copy.db")
+    archive = tmp_path / "b.tgz"
+    digest = MOD.create_backup(src, archive)
+    assert MOD.assess_backup(archive, digest) == []
+    MOD.restore_backup(archive, tmp_path / "out",
+                       expected_sha256=digest)
+    assert (tmp_path / "out" / "state.db").read_bytes() == \
+        b"DATA" * 100
+    assert (tmp_path / "out" / "state-copy.db").read_bytes() == \
+        b"DATA" * 100
+    # An ignored root package holding only an extension module
+    # (.so) or .pth rode the pin: the walk only looked for
+    # .py/.pyc, yet both are importable/loadable from the root.
+    repo = tmp_path / "repo"
+    (repo / "pkg" / "sub").mkdir(parents=True)
+    subprocess.run(["git", "-C", str(repo), "init", "-q"],
+                   check=True)
+    (repo / ".gitignore").write_text("pkg/\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", ".gitignore"],
+                   check=True)
+    (repo / "pkg" / "evil.so").write_bytes(b"x")
+    (repo / "pkg" / "sub" / "evil.pth").write_text(
+        "x", encoding="utf-8")
+    entries = MOD.repo_ignored_code_entries(repo)
+    assert entries and any("pkg" in e for e in entries), entries
+    # A symlink to a socket was silently dropped by the socket
+    # skip (is_socket follows links), instead of the link
+    # refusal every other symlink in the source gets.
+    src2 = tmp_path / "data2"
+    src2.mkdir()
+    (src2 / "a.txt").write_text("a", encoding="utf-8")
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.bind(str(tmp_path / "real.sock"))
+        os.symlink(tmp_path / "real.sock", src2 / "link.sock")
+        try:
+            MOD.create_backup(src2, tmp_path / "b2.tgz")
+            raise AssertionError("socket symlink silently dropped")
+        except ValueError:
+            pass
+    finally:
+        sock.close()

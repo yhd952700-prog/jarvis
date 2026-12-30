@@ -567,3 +567,26 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   五件，pin venv须装齐、切换树须完整检出。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+硬链接备份/ignored扩展模块/socket符号链接真缺陷（2026-12-29 cutover-next31，integration 137b1c7fa）
+- 不再加门。19053 lazy+隔离数据+tools-venv，health200
+  commit=137b1c7fa全sha，路由补齐loading=false/failed=false，
+  根200/2911870B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded。停网关backup sha256 d1e5581d…b6c0、
+  restore diff全对。常驻19052探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：源内硬链接文件被tarfile存成hardlink成员，
+  assess/restore拒收——create_backup静默造出不可恢复备份，
+  回滚时才发现。现硬链接文件按普通成员写自身字节。
+- 真缺陷二：ignored根包只查.py/.pyc，pkg/evil.so与
+  sub/evil.pth骑pin不可见，根上照样可加载。现递归查
+  全部代码后缀与.env。
+- 真缺陷三：指向socket的符号链接被socket跳过逻辑静默
+  丢弃（is_socket跟随链接），不走链接拒收。现只跳过
+  非链接的真socket，链接一律拒。
+- 守卫先红1后绿32 passed（--noconftest标注），盲抽
+  seed20261229 200组assess/restore零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+sparse11477+tools-venv
+  缺tenacity/rouge_score/sacrebleu/tantivy/requests_toolbelt
+  五件，pin venv须装齐、切换树须完整检出。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

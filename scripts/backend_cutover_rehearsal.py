@@ -232,8 +232,11 @@ def create_backup(source: Path, archive: Path) -> str:
             source, onerror=_walk_error):
         for name in dirnames + filenames:
             walked.append(Path(dirpath) / name)
+    # is_socket() follows links: a symlink to a socket was
+    # silently dropped here instead of getting the link
+    # refusal every other symlink in the source gets below.
     items = [item for item in sorted(walked)
-             if not item.is_socket()]
+             if not (item.is_socket() and not item.is_symlink())]
     if not items:
         # assess_backup rejects an empty archive; creating one
         # here only defers the failure to gate-pre / rollback.
@@ -306,9 +309,22 @@ def create_backup(source: Path, archive: Path) -> str:
     try:
         with tarfile.open(tmp, "w:gz") as tar:
             for item in items:
-                tar.add(item,
-                        arcname=str(item.relative_to(source)),
-                        recursive=False)
+                arcname = str(item.relative_to(source))
+                if item.is_dir() or item.stat().st_nlink <= 1:
+                    tar.add(item, arcname=arcname, recursive=False)
+                else:
+                    # tar.add stores a hardlinked file's second
+                    # name as a hardlink member, which assess/
+                    # restore refuse: the backup was silently
+                    # unrestorable, found only at rollback.
+                    # Write every file as a regular member with
+                    # its own bytes.
+                    info = tar.gettarinfo(str(item), arcname)
+                    info.type = tarfile.REGTYPE
+                    info.linkname = ""
+                    info.size = item.stat().st_size
+                    with item.open("rb") as handle:
+                        tar.addfile(info, handle)
         with tmp.open("rb") as handle:
             os.fsync(handle.fileno())
         os.replace(tmp, archive)
@@ -561,8 +577,13 @@ def repo_ignored_code_entries(repo: Path) -> list[str] | None:
                     # importable from the root, and checking
                     # only direct children let pkg/sub/evil.py
                     # ride the pin unseen.
+                    # Not only .py/.pyc: an extension module
+                    # (.so/.pyd), .pth or config inside the
+                    # package is just as loadable from the
+                    # root and rode the pin unseen.
                     if any(Path(dirpath, name).suffix.lower()
-                           in (".py", ".pyc")
+                           in _CODE_SUFFIXES
+                           or name.startswith(".env")
                            for dirpath, _dirs, files
                            in os.walk(pkg) for name in files):
                         entries.append(path)
