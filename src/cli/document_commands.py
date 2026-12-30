@@ -411,6 +411,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of ply files to CSV + manifest")
     p_plytocsv.add_argument("--src", required=True, help="source folder")
     p_plytocsv.add_argument("--out", required=True, help="output csv file")
+    p_dxf = sub.add_parser("dxf", help="dxf cad drawing files (real export)")
+    p_dxf_sub = p_dxf.add_subparsers(dest="dxf_command", required=True)
+    p_dxftocsv = p_dxf_sub.add_parser(
+        "to-csv", help="export a folder of dxf files to CSV + manifest")
+    p_dxftocsv.add_argument("--src", required=True, help="source folder")
+    p_dxftocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1235,6 +1241,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.stl_job import export_stl_csv
         try:
             manifest = export_stl_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "dxf" and getattr(args, "dxf_command", None) == "to-csv":
+        from src.documents.dxf_job import export_dxf_csv
+        try:
+            manifest = export_dxf_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
