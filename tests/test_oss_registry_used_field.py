@@ -366,6 +366,19 @@ _METADATA_KWARG_RE = re.compile(
     r"""\s*\(\s*distribution_name\s*=\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
+#: ``importlib.import_module(name="pkg")`` /
+#: ``importlib.util.find_spec(name="pkg")`` 关键字形动态导入/探活
+#: 同样是真引用：与位置形 import_module("pkg")/find_spec("pkg")
+#: 同族，模块名只出现在 name= 字面量里，不写 import 行；扫描器
+#: 只认位置形时，used: no 若只被这样导入/探活会假绿。只认裸名或
+#: importlib/importlib.util 前缀的 name= 字面量模块名（取点前段），
+#: 变量参数与普通对象同名方法不认。
+_DYNAMIC_IMPORT_KWARG_RE = re.compile(
+    r"""(?<![\w.])(?:(?:importlib\s*\.\s*(?:util\s*\.\s*)?|_importlib\s*\.\s*))?"""
+    r"""(?:import_module|find_spec)"""
+    r"""\s*\(\s*name\s*=\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
 
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
@@ -453,6 +466,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     for m in _METADATA_KWARG_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
+    for m in _DYNAMIC_IMPORT_KWARG_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
     return roots
 
 
@@ -477,8 +492,8 @@ def _components():
 def _used_no_entries():
     """used=no 全集：components + non_python_components 两截都要算。
 
-    总数口径（209 + 13 = 222）含 non_python 那一截；零引用断言若只扫
-    components，pyobjc/qtpy/tomlkit 等 13 项被真引用也假绿。
+    总数口径含 non_python 那一截（不钉死计数，登记册逐批增减）；
+    零引用断言若只扫 components，pyobjc/qtpy/tomlkit 等 13 项被真引用也假绿。
     """
     data = _registry()
     return [
@@ -1353,5 +1368,30 @@ def test_scanner_detects_metadata_distribution_name_kwarg_literals():
     assert _roots_from_text(text) == {
         "probepkg",
         "bare_pkg",
+        "thirdpkg",
+    }
+
+
+def test_scanner_detects_dynamic_import_name_kwarg_literals():
+    """元护栏：动态导入关键字形按模块名字面量导入/探活同样是真引用。
+
+    ``importlib.import_module(name="pkg")`` /
+    ``importlib.util.find_spec(name="pkg")`` 与位置形
+    import_module("pkg")/find_spec("pkg") 同族，模块名只出现在
+    name= 字面量里，不写 import 行；扫描器只认位置形时，used: no
+    若只被这样导入/探活，零引用断言就会假绿。合成文本钉死扫描器
+    必须认裸名或 importlib 前缀 name= 字面量模块名（取点前段），
+    且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = importlib.import_module(name='probepkg')\n"
+        'b = importlib.util.find_spec(name="barepkg.sub")\n'
+        "c = find_spec(name='thirdpkg')\n"
+        "d = importlib.import_module(name=modname)\n"
+        "e = cache.import_module(name='not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
         "thirdpkg",
     }
