@@ -2883,6 +2883,7 @@ dependencies = [
     { name = "olefile" },
     { name = "openai" },
     { name = "opencc-python-reimplemented" },
+    { name = "openlocationcode" },
     { name = "openpyxl" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp" },
@@ -3200,6 +3201,7 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'knowledge'", specifier = ">=1.20" },
     { name = "openai", specifier = ">=1.0.0,<3.0.0" },
     { name = "opencc-python-reimplemented", specifier = ">=0.1.7" },
+    { name = "openlocationcode", specifier = ">=1.0.1" },
     { name = "openpyxl", specifier = ">=3.1.0,<4.0.0" },
     { name = "opentelemetry-api", specifier = ">=1.45.1" },
     { name = "opentelemetry-api", marker = "extra == 'context-compression'", specifier = ">=1.45.2,<1.46" },
@@ -4926,6 +4928,12 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/b2/40/e8c3938d34f22e629a7c599482360b1cadebc22b3c5b25bbbdccded52624/opencv_python-5.1.0.95-cp37-abi3-win_amd64.whl", hash = "sha256:ab505983b1c1e21e89b5c43bf59cccc805b8aa7981f4385a17812efa63ceccb9", size = 47965460, upload-time = "2026-11-17T14:37:05.247Z" },
     { url = "https://files.pythonhosted.org/packages/fc/a2/4f404c12cdd3d3486f65dd69572a5336bea8bab96d6e1e475b40d5374bef/opencv_python-5.1.0.95-cp37-abi3-win_arm64.whl", hash = "sha256:1c6714e81ddae43726cfd438eb8ae025585f35852e71e9e474620c2eafed71be", size = 15819422, upload-time = "2026-11-17T14:37:01.093Z" },
 ]
+
+[[package]]
+name = "openlocationcode"
+version = "1.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/50/e8/9fc58ee30f4f7b1befe190005c3d0d50b472df4bb968dcae1db7fbbf0e2a/openlocationcode-1.0.1.tar.gz", hash = "sha256:6fc0108a8214b65d74964105bd69645a8a7529237f0de6aadcfa83cc3373b359", size = 7767, upload-time = "2019-07-20T21:27:40.502Z" }
 
 [[package]]
 name = "openpyxl"

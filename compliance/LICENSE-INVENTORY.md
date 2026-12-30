@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 382 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 383 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -184,6 +184,7 @@
 | openai | 2.54.0 | Apache-2.0 | low |
 | openapi-pydantic | 0.6.0 | MIT License | low |
 | opencc-python-reimplemented | 0.1.7 | Apache-2.0 | low |
+| openlocationcode | 1.0.1 | Apache-2.0 | low |
 | openpyxl | 3.1.5 | MIT | low |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | low |
 | opentelemetry-exporter-http-transport | 0.66b2 | Apache-2.0 | low |

@@ -1,5 +1,5 @@
 {
-  "count": 382,
+  "count": 383,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1239,6 +1239,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.1.7"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "openlocationcode",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.1"
     },
     {
       "license": "MIT",

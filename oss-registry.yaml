@@ -3676,6 +3676,20 @@ components:
       src/common/chinese_script.py 单出口简繁转换唯一权威,
       方向白名单挡坏配置路径泄漏, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: openlocationcode
+    import_name: openlocationcode
+    license: Apache-2.0
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管94 新入锁 (隔离 target 1.0.1
+      模块内 Apache-2.0 许可证头原文已读, 零运行时依赖;
+      zhdate/lunardate 均 GPL-3.0 受限拒绝, sxtwl 无许可证
+      原文弃选); src/common/plus_code.py 单出口 Plus Code
+      编解码唯一权威, 范围/有限性校验挡上游静默裁剪与
+      NaN 编码, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: cramjam
     import_name: cramjam
     license: MIT

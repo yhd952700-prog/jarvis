@@ -859,3 +859,6 @@ dependency, used unmodified as a library.
 opencc-python-reimplemented (Apache-2.0): Simplified/Traditional
 Chinese conversion for `src/common/chinese_script.py`, used
 unmodified as a library; declared in pyproject.toml.
+openlocationcode (Apache-2.0): Plus Code encode/decode for
+`src/common/plus_code.py`, used unmodified as a library;
+declared in pyproject.toml.
