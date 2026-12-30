@@ -586,3 +586,7 @@ used unmodified as a library; declared in pyproject.toml.
 striprtf (BSD-3-Clause, Copyright (c) 2018, Joshy Cyriac):
 RTF to plain text conversion for `src/common/rtf_text.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+jsonpatch (BSD-3-Clause, Copyright (c) 2011 Stefan Kögl):
+RFC 6902 JSON Patch make/apply for `src/common/json_patch.py`,
+used unmodified as a library; declared in pyproject.toml.

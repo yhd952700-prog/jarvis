@@ -1766,12 +1766,17 @@ json-rpc==1.15.3 \
     # via
     #   -c requirements.txt
     #   a2a-sdk
+jsonpatch==1.49 \
+    --hash=sha256:2d8558b2e1cb9a5a21b8cfadb295e22d447633673773e9e74b087bd156aa76b1 \
+    --hash=sha256:6cda5c2a85f8be92056a05122e57aedfe5e7580ff9e0c62624071cd5f45465cb
+    # via jarvis-ai-os (pyproject.toml)
 jsonpointer==3.12 \
     --hash=sha256:7a3dcc11b64053eaa9c549e85e413f8d40a075215f793a331bed9182a14251ae \
     --hash=sha256:89f391335ee2719ae72149e1bf30a4d4c7c5d92f15a3f53faa8d20cc7c6c7f19
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+    #   jsonpatch
 jsonref==1.1.0 \
     --hash=sha256:32fe8e1d85af0fdefbebce950af85590b22b60f9e95443176adbde4e1ecea552 \
     --hash=sha256:590dc7773df6c21cbf948b5dac07a72a251db28b0238ceecce0a2abfa8ec30a9
@@ -4769,6 +4774,10 @@ starlette==1.10.0 \
     #   fastmcp-slim
     #   mcp
     #   sse-starlette
+striprtf==0.0.35 \
+    --hash=sha256:2c8e207f47c9de355374d604167b17c99a06eb4d238e07cfba772f8669db60e4 \
+    --hash=sha256:a21e8c4f73a791c3f23561df96701488c691ab1749a92487cc9e5fee6ea08455
+    # via jarvis-ai-os (pyproject.toml)
 structlog==26.1.0 \
     --hash=sha256:e081a26d6c373e6d201eca24eede26d8ffab07f88f477822e679183428d3d91e \
     --hash=sha256:f63a716cbd1b1291cf7661de7794b455acfa4c43c5bcf1630e6ad5ddc1adb3b7
@@ -5961,7 +5970,9 @@ xxhash==4.1.0 \
     --hash=sha256:fe8cc6dc9db14679b7363a9df7e23889325da5ad6eaf6ce2e651a0e62eaf1dc6 \
     --hash=sha256:fec2dc6ea3df6f506a438c07ef2dd9e6bd1fe3b375a9ba7f2030b775998678f1 \
     --hash=sha256:ffec5e9139b972051065cb58a3e74914d8a7f70c3bc9c23e03909df22c88dc30
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 yarl==1.25.1 \
     --hash=sha256:0136d640dfa9b0523853e411430a99f8a91eca85774c6420285a33b755bc6de3 \
     --hash=sha256:03dd38de09bc213e9a8b29761eec33ee1d5318dac0e49d8af36e4d27830e23a7 \

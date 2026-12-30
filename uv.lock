@@ -2572,6 +2572,7 @@ dependencies = [
     { name = "inflect" },
     { name = "intervaltree" },
     { name = "json-repair" },
+    { name = "jsonpatch" },
     { name = "jsonpointer" },
     { name = "jsonschema" },
     { name = "keyring" },
@@ -2658,6 +2659,7 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "sse-starlette" },
     { name = "starlette" },
+    { name = "striprtf" },
     { name = "structlog" },
     { name = "tantivy" },
     { name = "tenacity" },
@@ -2820,6 +2822,7 @@ requires-dist = [
     { name = "inflect", specifier = ">=7.6.0" },
     { name = "intervaltree", specifier = ">=3.2.1" },
     { name = "json-repair", specifier = ">=0.64.0,<1.0.0" },
+    { name = "jsonpatch", specifier = ">=1.33" },
     { name = "jsonpointer", specifier = ">=3.0" },
     { name = "jsonschema", specifier = ">=4.0.0" },
     { name = "keyring", specifier = ">=25.0.0" },
@@ -2925,6 +2928,7 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.1.10" },
     { name = "sse-starlette", specifier = ">=3.4.0" },
     { name = "starlette", specifier = ">=0.36.3" },
+    { name = "striprtf", specifier = ">=0.0.35" },
     { name = "structlog", specifier = ">=24.1.0" },
     { name = "tantivy", specifier = ">=0.27.0,<0.28.0" },
     { name = "tenacity", specifier = ">=9.0.0" },
@@ -6820,6 +6824,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7a/ec/b628c3b1613fe9340de1c5daba957f5b152159ac350b6ce4ad3d2469f822/stevedore-5.10.0.tar.gz", hash = "sha256:6005f32c09dc3159802a61c04862770e439e32db22f6da78ba56e8a735466882", size = 520466, upload-time = "2026-11-12T11:47:05.38Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/10/78/918aaff2864a8829d061db40acb9da04c89e5c3a01d65932b34432ebd78b/stevedore-5.10.0-py3-none-any.whl", hash = "sha256:47c48dc09e75933106c1bba0a7690eef3b5acecdb807df6d47cc40b2532fa927", size = 56789, upload-time = "2026-11-12T11:47:04.273Z" },
+]
+
+[[package]]
+name = "striprtf"
+version = "0.0.35"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/25/ec/008fd13d23376e8f7a2f24f56381245218fb2322a17c41c4f944f54eeff9/striprtf-0.0.35.tar.gz", hash = "sha256:a21e8c4f73a791c3f23561df96701488c691ab1749a92487cc9e5fee6ea08455", size = 8017, upload-time = "2026-10-24T15:33:54.876Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/32/896d0597748a55913033a3a52de9a9449d0d479a1ac733a1e0178a537170/striprtf-0.0.35-py3-none-any.whl", hash = "sha256:2c8e207f47c9de355374d604167b17c99a06eb4d238e07cfba772f8669db60e4", size = 8448, upload-time = "2026-10-24T15:33:53.947Z" },
 ]
 
 [[package]]
