@@ -2520,6 +2520,15 @@ wheels = [
 ]
 
 [[package]]
+name = "jaconv"
+version = "0.5.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/91/0e/9fffaacda59bdfa479372c71d18d72968d2af5a36a5a2086b02a60124b98/jaconv-0.5.0.tar.gz", hash = "sha256:53f6f968276846716f0f37100a6d5c7308cfa1e0c714eb41287d5bb09345c40f", size = 21816, upload-time = "2026-02-08T11:15:57.07Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3b/da/9657d637bcacdbaf6a914ce504000da5639f9d945f8d3552a940f021d6c0/jaconv-0.5.0-py3-none-any.whl", hash = "sha256:2914114fe761ca49fc7089e25e6ad4a400c26f262ffce84e13b176916b71610a", size = 16831, upload-time = "2026-02-08T11:15:55.322Z" },
+]
+
+[[package]]
 name = "jaraco-classes"
 version = "3.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2602,6 +2611,7 @@ dependencies = [
     { name = "idna" },
     { name = "inflect" },
     { name = "intervaltree" },
+    { name = "jaconv" },
     { name = "jellyfish" },
     { name = "jmespath" },
     { name = "json-repair" },
@@ -2863,6 +2873,7 @@ requires-dist = [
     { name = "idna", specifier = ">=3.0.0" },
     { name = "inflect", specifier = ">=7.6.0" },
     { name = "intervaltree", specifier = ">=3.2.1" },
+    { name = "jaconv", specifier = ">=0.5.0" },
     { name = "jellyfish", specifier = ">=1.0.0" },
     { name = "jmespath", specifier = ">=1.0.1" },
     { name = "json-repair", specifier = ">=0.64.0,<1.0.0" },

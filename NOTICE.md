@@ -642,3 +642,7 @@ Kevin Wurster):
 Emoji sequence identification and shortcode conversion for
 `src/common/emoji_text.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+jaconv (MIT, Copyright (c) 2014 Yukino Ikegami):
+Japanese kana conversion for `src/common/kana_text.py`,
+used unmodified as a library; declared in pyproject.toml.
