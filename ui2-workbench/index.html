@@ -19327,4 +19327,9 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 #jcMiniExit{min-height:var(--ctl)}
 @media (prefers-reduced-motion:reduce){#jcMiniExit{transition:none}}
 </style>
+<style>/*beauty6-b350 jc-gsclearfit: global-search clear button measured floating at the panel vertical middle (22x22 at y216 on 641/900/1280, 44x44 at y205 on 390, overlapping the results right edge) while the search input row is y88-132, because .jc-search-clear top:50% resolves against the whole .jc-gs-box panel including results instead of the input row, and the desktop size stayed 22 while every other control is 44; anchor it in the input row left of the 44 close button at var(--ctl) size and widen the input right padding for both buttons, shape/names unchanged, no new manager*/
+.jc-gs-box .jc-search-clear{top:calc(var(--sp-4) + var(--ctl)/2);right:calc(10px + var(--ctl) + var(--sp-2));width:var(--ctl);height:var(--ctl)}
+.jc-gs-box input{padding-right:calc(var(--ctl)*2 + var(--sp-5))}
+@media (prefers-reduced-motion:reduce){.jc-gs-box .jc-search-clear{transition:none}}
+</style>
 </body></html>
