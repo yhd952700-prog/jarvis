@@ -843,3 +843,25 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   （存量19）。常驻19052未碰，Hughes数据未碰。
 - 还账第2条未还：CI绿才切换，pin→备份→真切换→
   工作台真同步，估计2026-12-31至2027-01-02（估计）。
+
+## next44 反向影子env（2026-12-29）
+- 真缺陷：JARVIS_TRUSTED_LAUNCH未设/关
+  （env_flag唯一权威，默认False，
+  src/gateway/local_proof.py trusted_launch）
+  preflight全绿[]，真后端以开发模式启动：
+  首次注册不要求桌面端一次性证明、同用户
+  对端校验跳过，本机任何进程可抢先注册
+  根账号。桌面壳启动时设=1
+  （src/desktop/service.py），切换配方漏了它。
+- 现必须显式开：照env_flag词表镜像
+  （_env_flag_on唯一helper），开拼写
+  enable/enabled/1.0/+1放行，关形邻居
+  （未设/"0"/"off"/"2"/"garbage"）全拒。
+  值永不回显。既有守卫recipe同批补=1。
+- 守卫先红1后绿45 passed（--noconftest标注；
+  长TMPDIR两socket假红，短TMPDIR复跑绿），
+  盲抽seed44 200组与env_flag读者零不一致，
+  ruff新增0（存量19）。常驻19052未碰，
+  Hughes数据未碰。
+- 还账第2条未还：CI绿才切换，pin→备份→真切换→
+  工作台真同步，估计2026-12-31至2027-01-02（估计）。

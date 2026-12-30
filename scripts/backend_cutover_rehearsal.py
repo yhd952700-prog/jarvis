@@ -1022,6 +1022,23 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_MCP_STDIO_ALLOWED_COMMANDS must "
             "be empty for cutover (default stdio "
             "command allowlist kept)")
+    # Inverse shadow env probed green before this
+    # check: JARVIS_TRUSTED_LAUNCH unset/off (env_flag
+    # default False, src/gateway/local_proof.py
+    # trusted_launch) boots the real backend in dev
+    # mode: first registration needs no desktop proof
+    # and the same-user peer check is skipped, so any
+    # local process can race-register the root account
+    # after cutover. The desktop shell sets =1
+    # (src/desktop/service.py); the cutover recipe
+    # must too. Mirror env_flag's table so on-spellings
+    # (enable/enabled/1.0/+1) pass and off-shape
+    # neighbours refuse. Never echo the value.
+    if not _env_flag_on(env, "JARVIS_TRUSTED_LAUNCH"):
+        reasons.append(
+            "JARVIS_TRUSTED_LAUNCH must be explicitly "
+            "on for cutover (unset/off boots dev mode: "
+            "first registration without desktop proof)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
