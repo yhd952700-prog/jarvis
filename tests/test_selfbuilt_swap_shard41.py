@@ -27,13 +27,11 @@ def _orphan_value_modules(root):
                 continue
             if "node_modules" in path.parts:
                 continue
-            if path.parent == common and path.stem in modules:
-                continue
             try:
                 text = path.read_text(errors="ignore")
             except OSError:
                 continue
-            referenced |= set(TOKEN.findall(text)) & modules.keys()
+            referenced |= (set(TOKEN.findall(text)) & modules.keys()) - {path.stem}
     return sorted(set(modules) - referenced)
 
 
