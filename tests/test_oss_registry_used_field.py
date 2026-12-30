@@ -690,14 +690,22 @@ def _roots_from_ast(text):
                     if m:
                         roots.add(m.group(1))
                 continue
-            # exec/compile/codeop.compile_command 的代码字面量
-            # 里写的 import 是真引用（与 "-c" 内联同族，registry67）：
-            # 递归提取内层代码的根名，变量代码与普通对象不认。
+            # exec/eval/compile/codeop.compile_command 的代码
+            # 字面量里写的 import 是真引用（与 "-c" 内联同族，
+            # registry67/68）：递归提取内层代码的根名，变量代码
+            # 与普通对象不认。eval 靠嵌套 exec 进模块，builtins.
+            # 前缀形与裸名等价；source= 关键字形只有 compile 与
+            # codeop.compile_command 有（eval/exec 签名无关键字）。
             if spec is None and chain in (
-                    "exec", "compile", "codeop.compile_command",
+                    "exec", "eval", "compile",
+                    "builtins.exec", "builtins.eval",
+                    "builtins.compile", "__builtins__.exec",
+                    "__builtins__.eval", "__builtins__.compile",
+                    "codeop.compile_command",
                     "_codeop.compile_command"):
                 code_arg = node.args[0] if node.args else None
-                if code_arg is None:
+                if code_arg is None and chain.endswith(
+                        ("compile", "compile_command")):
                     for kw in node.keywords:
                         if kw.arg == "source":
                             code_arg = kw.value
@@ -2268,4 +2276,31 @@ def test_scanner_detects_inline_code_literal_imports():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg", "seventhpkg",
+    }
+
+
+def test_scanner_detects_eval_builtins_inline_imports():
+    # eval 与 builtins.exec/eval/compile 的代码字面量里写的
+    # import 是 exec/compile 内联同族（registry68）：eval 只能
+    # 跑表达式，靠嵌套 exec('import x') 进模块；builtins. 前缀
+    # 形与裸名等价。只认裸 exec/compile 时 used: no 若只被
+    # 这样导入会假绿。普通对象同名方法与变量代码不认。
+    # 签名 inspect 实查：eval(source, globals, locals, /) 无
+    # 关键字形。src/scripts 内此形零命中（git grep 核）。
+    text = (
+        "a = eval(\"exec('import probepkg')\")\n"
+        "b = builtins.exec('import secondpkg')\n"
+        "c = builtins.compile('from thirdpkg import x', '<s>',"
+        " 'exec')\n"
+        "d = builtins.eval(\"exec('import fourthpkg')\")\n"
+        "e = __builtins__.exec('import fifthpkg')\n"
+        "f = builtins.compile(source='import sixthpkg',"
+        " filename='<s>', mode='exec')\n"
+        "g = cache.eval(\"exec('import not_a_pkg')\")\n"
+        "h = eval(code)\n"
+        "i = builtins.exec(code)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg",
     }
