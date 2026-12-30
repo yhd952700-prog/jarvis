@@ -378,6 +378,25 @@ def secret_path(value) -> Optional[str]:
         from .redaction import contains_secret
         if contains_secret(segment) or _split_secret(segment):
             return None
+        # ci-cluster-shard23: a segment starting with a
+        # labelled value (身份证号-<digits>.txt /
+        # magic.link.<value>.txt / credit.sc0re.750.txt)
+        # rode secret_path while identity faces refused
+        # it; anchored at the segment start so topic
+        # directory names (test_card_short_number_masked0,
+        # ci49) and password-manager/account-alice keep.
+        import re as _re
+        if _re.match(
+                r"(?i)(?:身份证号|取件码|信用分"
+                r"|magic[._\-]?[l1]ink|invite[._\-]?code"
+                r"|reset[._\-]?code|ssh[._\-]?key"
+                r"|credit[._\-]?sc[0o]re"
+                r"|bank[._\-]?account|account[._\-]?number"
+                r"|national[._\-]?id|id[._\-]?number"
+                r"|pin[._\-]?code"
+                r"|access[._\-]?key[._\-]?id)"
+                r"[-_.][A-Za-z0-9]{3,}", segment):
+            return None
     return value
 
 

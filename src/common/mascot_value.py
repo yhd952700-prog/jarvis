@@ -363,6 +363,17 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
     # account_number / national_id / id_number rode id/persist
     # and ``pin code 1234`` rode detail while pin: already
     # refused; pin count / bank account explained prose keeps.
+    # ci-cluster-shard23: short alpha labelled values
+    # (invite_code-abcdef / ssh_key-abcdef) rode exam text
+    # while digit/long values already refused; the label
+    # must start a token and carry a joined value, bare
+    # topic/prose (invite_code? / ssh_key explained) keeps.
+    if re.search(
+            r"(?i)(?:^|[\s/])(?:magic[._\-]?link"
+            r"|invite[._\-]?code|reset[._\-]?code"
+            r"|ssh[._\-]?key|access[._\-]?key[._\-]?id"
+            r"|pin[._\-]?code)[-_.][A-Za-z0-9]{4,}", text):
+        return True
     if re.search(
             r"(?i)(?:^|[\s\-_])(?:bank[ _\-]?account(?:[ _\-]?number)?"
             r"|account[ _\-]?number|national[ _\-]?id"
