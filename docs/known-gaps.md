@@ -550,7 +550,7 @@ POSIX（Linux / macOS）不受影响：`_fsync_directory` 在那里真正执行�
 
 **依赖什么。**
 - 知识入库/检索注入对话（D-7，`src/knowledge/` 已存在但控制台未接）；
-- 反馈持久化（`src/feedback/feedback_service.py:13` 仍是进程内 `dict`）；
+- 反馈持久化（`src/feedback/feedback_service.py` 已真删 (truly deleted, tombstone)，无活等价，反馈学习未接线）；
 - 排程与备份（D-8、D-9）；
 - 假实现方向的真实链路（多模态/电脑操作/教育/创意各自有独立的验收标准）。
 
@@ -766,7 +766,7 @@ list/read 后仍落在正确账号空间。回归见
 | R-2 | `solutions/industry/` 38 个行业方案 | 只有 `tests/test_all_industry_solutions.py` 导入，`src/` 无引用，产品运行时不加载 | `tests/test_all_industry_solutions.py:32+`；`src/` 检索无命中 |
 | R-3 | `src/automation/` 体系完整 | 后端只有 `fake.py`，三重闸门默认关闭，无真实浏览器/键鼠/安卓执行 | `src/automation/backends/`、`src/automation/gate.py:19`、`src/automation/__init__.py:1-6` |
 | R-4 | ~~「知识中心」只是端点清单~~ **已解除** | `69db011e` 后已是导入/文档/分块预览/检索测试界面，且 `/v1/chat` 注入检索上下文；API 层六项已于 2026-11-09 在 HEAD `0c3d70ba` 实证（`c:\Users\Administrator\.trae-cn\assistant\2026-11-10\kb-e2e\outputs\run.md`），剩余是控制台入库 UI/来源展示与引用对齐/弃答/删除副作用质量缺陷 | `apps/console/console/src/pages/Directory.tsx`、`src/gateway/chat.py:159` |
-| R-5 | 反馈服务有接口 | 进程内 `dict` 存储，重启即丢 | `src/feedback/feedback_service.py:13` |
+| R-5 | ~~反馈服务有接口~~ 已真删 | `src/feedback/` truly deleted (tombstone)，无活等价、未接线 | 已真删，无现行证据路径 |
 | R-6 | 控制台 dist 已构建 | 源码改动后是否重建未验证 | `docs/strategy-30-directions.md:232` |
 
 ---
