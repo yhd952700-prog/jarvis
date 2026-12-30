@@ -708,3 +708,8 @@ langcodes (MIT, Copyright (C) 2021 Robyn Speer): BCP 47
 language-tag parsing/standardization for
 `src/common/language_tag.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+webcolors (BSD-3-Clause, Copyright (c) James Bennett, and
+contributors): CSS/HTML color name/hex/RGB conversion for
+`src/common/css_color.py`, used unmodified as a library;
+declared in pyproject.toml.

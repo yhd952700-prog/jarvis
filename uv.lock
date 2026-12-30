@@ -2831,6 +2831,7 @@ dependencies = [
     { name = "vobject" },
     { name = "watchfiles" },
     { name = "wcmatch" },
+    { name = "webcolors" },
     { name = "xxhash" },
     { name = "yarl" },
     { name = "zstandard" },
@@ -3130,6 +3131,7 @@ requires-dist = [
     { name = "vosk", marker = "extra == 'voice'", specifier = ">=0.3.45" },
     { name = "watchfiles", specifier = ">=1.3.0,<2.0.0" },
     { name = "wcmatch", specifier = ">=13.0.2" },
+    { name = "webcolors", specifier = ">=26.12" },
     { name = "websockets", marker = "extra == 'ops'", specifier = ">=12.0" },
     { name = "xxhash", specifier = ">=3.5.0" },
     { name = "yarl", specifier = ">=1.9.0" },
@@ -8170,6 +8172,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/7f/17/1d8e575b263d0d928c6939992e9b1b312ec52e431f2deb3f3482a5f1a738/weasel-1.1.0.tar.gz", hash = "sha256:9d7a05e976956a2506e9b0c7615187b0591f7922153070a98e8bb25272892639", size = 43240, upload-time = "2026-12-09T23:26:35.224Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1a/33/6ef38da43061db1645f87cfaef12989b75a01f1fb7bae65d891706a36e53/weasel-1.1.0-py3-none-any.whl", hash = "sha256:032e1df5a2d017689bbf1bc8e39cb33b521ea6eabf1f4c324ed02fcd961da884", size = 55248, upload-time = "2026-12-09T23:26:34.063Z" },
+]
+
+[[package]]
+name = "webcolors"
+version = "26.12.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/14/00/7ab2e8ce4be93808f9ab630de742f6375885f28c9f344f4548d455e509f2/webcolors-26.12.1.tar.gz", hash = "sha256:e4a3403af39480235f5ff5f8419f45c1d6979ceb928b54fbf49d08796df868d3", size = 50586, upload-time = "2026-12-28T06:53:39.318Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f7/23/5f3e4e80575f156b7a286e4309e9de0d2a70421e994d62a647856336368b/webcolors-26.12.1-py3-none-any.whl", hash = "sha256:ebe6cfbd9bf586f2f5c5a8e6708655955292c71f55adbaaa22a200522fa0eab4", size = 16541, upload-time = "2026-12-28T06:53:38.37Z" },
 ]
 
 [[package]]

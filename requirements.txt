@@ -2352,7 +2352,9 @@ keyring==25.7.0 \
 langcodes==3.5.2 \
     --hash=sha256:20453c126a117e9c574487d8c62ffac3810cf0b46f53087dcbea7cbcac352471 \
     --hash=sha256:d8280fc8f4b6d277d3cb7b5628f613f52c8670e7b7bad711b5695f28f7cbf236
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 limits==5.8.0 \
     --hash=sha256:ae1b008a43eb43073c3c579398bd4eb4c795de60952532dc24720ab45e1ac6b8 \
     --hash=sha256:c9e0d74aed837e8f6f50d1fcebcf5fd8130957287206bc3799adaee5092655da
@@ -6149,6 +6151,10 @@ wcwidth==0.9.6 \
     # via
     #   -c requirements.txt
     #   ftfy
+webcolors==26.12.1 \
+    --hash=sha256:e4a3403af39480235f5ff5f8419f45c1d6979ceb928b54fbf49d08796df868d3 \
+    --hash=sha256:ebe6cfbd9bf586f2f5c5a8e6708655955292c71f55adbaaa22a200522fa0eab4
+    # via jarvis-ai-os (pyproject.toml)
 webencodings==0.6.1 \
     --hash=sha256:565f9ad031c702dae404e27a099e3e09186a3ab1b9520f06d215502b651fd910 \
     --hash=sha256:7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b
