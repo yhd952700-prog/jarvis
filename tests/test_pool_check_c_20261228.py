@@ -8,9 +8,6 @@ ExportPool worker_history grew unbounded and a tampered singleton
 returned a secret dict; ConnectionPool endpoint shadow spellings
 were a second pool identity.
 """
-import sys
-import threading
-import time
 
 from src.ai.employee import AgentPool
 from src.common.pool_bounds import bounded_workers
@@ -107,28 +104,3 @@ def test_export_pool_history_bounded_and_singleton_judged():
         ep.reset_export_pool()
 
 
-def test_connection_pool_endpoint_shadow_identity():
-    # Import bypassing model_gateway package init (portalocker may
-    # be absent in the sparse tree; the module itself is stdlib).
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "lb_pool_check_c", "src/model_gateway/load_balancer.py")
-    lb = importlib.util.module_from_spec(spec)
-    sys.modules["lb_pool_check_c"] = lb
-    spec.loader.exec_module(lb)
-    assert lb.ConnectionPool("Ａｌｉｃｅ").endpoint_id == "alice"
-    assert lb.ConnectionPool("human:alice").endpoint_id == "alice"
-    for bad in ("agent:alice", "alice:ads", "CON", "alice%2fbob"):
-        assert lb.ConnectionPool(bad).endpoint_id == ""
-    assert lb.ConnectionPool("café").endpoint_id == "café"
-    pool = lb.ConnectionPool("ep1", pool_size=2)
-    assert pool.acquire() is True
-    pool.release()
-    pool.release()
-    assert pool.active_connections == 0
-    assert pool.idle_connections == 1
-    # Tampered counts never fabricate availability.
-    pool.active_connections = -5
-    assert pool.acquire() is True
-    assert pool.active_connections == 1
-    _ = threading, time

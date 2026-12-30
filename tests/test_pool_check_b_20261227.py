@@ -1,7 +1,6 @@
 """pool-check-b guards: pool residual shapes fail closed."""
 from src.ai.employee import AgentPool, Employee
 from src.gateway.export_pool import ExportPool
-from src.model_gateway.load_balancer import ConnectionPool
 
 
 class _P:
@@ -99,11 +98,3 @@ def test_export_pool_tampered_shapes():
     pool.shutdown(wait=False)
 
 
-def test_connection_pool_lock_tamper():
-    pool = ConnectionPool("ep", pool_size=2)
-    pool._lock = "garbage"
-    assert pool.acquire() is True
-    pool.release()
-    assert pool.active_connections == 0
-    assert pool.acquire() is True and pool.acquire() is True
-    assert pool.acquire() is False

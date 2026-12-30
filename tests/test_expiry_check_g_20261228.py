@@ -64,8 +64,6 @@ def test_sovereignty_grant_far_future_refused():
     assert grant.remaining_seconds() == 0.0
 
 
-
-
 def test_skill_always_approval_empty_or_far_expiry_dead():
     from src.gateway.skill_runtime import SkillApprovalStore
 
@@ -93,30 +91,3 @@ def test_skill_always_approval_empty_or_far_expiry_dead():
     assert store._match(bad, key) is False
 
 
-def test_prompt_cache_evil_and_far_expiry_expired():
-    from src.model_gateway.prompt_cache import PromptCacheEntry
-
-    class EvilFloat(float):
-        def __eq__(self, other):
-            return True
-
-        def __hash__(self):
-            return 0
-
-    past = PromptCacheEntry(key="k", value=1,
-                            expires_at=EvilFloat(time.time() - 100))
-    assert past.is_expired() is True
-    far = PromptCacheEntry(key="k", value=1,
-                           expires_at=time.time() + 36500 * 86400)
-    assert far.is_expired() is True
-    assert PromptCacheEntry(key="k", value=1,
-                            expires_at="garbage").is_expired() is True
-    # Legit: 0 = no expiry contract; near future live; past expired.
-    assert PromptCacheEntry(key="k", value=1,
-                            expires_at=0.0).is_expired() is False
-    assert PromptCacheEntry(
-        key="k", value=1,
-        expires_at=time.time() + 3600).is_expired() is False
-    assert PromptCacheEntry(
-        key="k", value=1,
-        expires_at=time.time() - 5).is_expired() is True

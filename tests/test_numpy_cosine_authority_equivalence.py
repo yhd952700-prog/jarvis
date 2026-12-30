@@ -1,7 +1,6 @@
 """numpy 余弦相似度唯一权威等价/负测（全球扩展第十八批分片 B）。
 
-旧面三套实现并存：knowledge/vector_store 与 model_gateway/prompt_cache
-各一份手写 ``sum(a * b ...)`` 循环，voice/voiceprint 一份 numpy 版。
+旧面多套实现并存：knowledge/vector_store 一份手写 ``sum(a * b ...)`` 循环，voice/voiceprint 一份 numpy 版。
 探针实测手写面缺陷（基线 ddfd1b76）：
 
 * 元素含 NaN/Inf（损坏的存储向量经 ``json.loads`` 可带 NaN 字面量）
@@ -25,7 +24,6 @@ import pytest
 
 from src.common.cosine import cosine_similarity
 from src.knowledge.vector_store import cosine_similarity as store_cosine
-from src.model_gateway.prompt_cache import SemanticCache
 from src.voice.voiceprint import cosine_similarity as voice_cosine
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -36,7 +34,6 @@ def test_numpy_is_sole_cosine_authority() -> None:
     assert "import numpy" in common
     for rel in (
         "src/knowledge/vector_store.py",
-        "src/model_gateway/prompt_cache.py",
         "src/voice/voiceprint.py",
     ):
         source = (REPO_ROOT / rel).read_text(encoding="utf-8")
@@ -62,8 +59,6 @@ def test_equivalence_normal_vectors(left, right, expected) -> None:
     assert cosine_similarity(left, right) == pytest.approx(expected)
     assert store_cosine(left, right) == pytest.approx(expected)
     assert voice_cosine(left, right) == pytest.approx(expected)
-    cache = SemanticCache.__new__(SemanticCache)
-    assert cache._cosine_similarity(left, right) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize(

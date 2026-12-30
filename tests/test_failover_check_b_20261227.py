@@ -135,15 +135,9 @@ def test_health_transition_judged():
 
 def test_consumers_do_not_ride_secret():
     from src.ai.providers import ProviderHTTPError
-    from src.model_gateway.load_balancer import ModelEndpoint
 
     pe = ProviderHTTPError("m", status_code=401,
                            upstream_detail="err " + SECRET,
                            upstream_kind=SECRET)
     assert SECRET not in pe.upstream_detail
     assert pe.upstream_kind is None
-    ep = ModelEndpoint(endpoint_id=SECRET, model_id=SECRET,
-                       metadata={"api_key": SECRET, "region": "us"})
-    assert ep.endpoint_id != SECRET
-    assert ep.model_id == ""
-    assert ep.metadata == {"region": "us"}

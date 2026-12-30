@@ -356,12 +356,10 @@ def test_model_dict_mixin_single_authority():
 # ------------------------------------------------------------ breaker shell
 def test_breaker_shell_mixin_single_authority():
     from src.common.circuit_breaking import BreakerShellMixin
-    from src.model_gateway.load_balancer import (
-        EndpointCircuitBreakerState as LbState, EndpointCircuitBreaker)
     from src.model_gateway.router import (
         ModelCircuitBreaker, ModelCircuitBreakerState as RouterState)
 
-    for cls in (EndpointCircuitBreaker, ModelCircuitBreaker):
+    for cls in (ModelCircuitBreaker,):
         assert issubclass(cls, BreakerShellMixin), cls
         assert cls.state.fget is BreakerShellMixin.state.fget, cls
         assert cls.failure_count.fget is BreakerShellMixin.failure_count.fget, cls
@@ -379,8 +377,3 @@ def test_breaker_shell_mixin_single_authority():
     breaker.success_count = 3
     assert breaker.success_count == 0
 
-    endpoint = EndpointCircuitBreaker("e1")
-    endpoint.half_open_requests = 2
-    endpoint.state = LbState.CLOSED
-    assert endpoint.half_open_requests == 0
-    assert endpoint.state is LbState.CLOSED

@@ -207,15 +207,6 @@ def test_providers_registry_aliases_still_resolve():
         assert isinstance(get_provider(alias), SelfHostProvider)
 
 
-def test_cost_optimizer_unpriced_raises_not_zero():
-    from src.model_gateway.cost_optimizer import CostOptimizer
-
-    opt = CostOptimizer()
-    assert opt.get_model_cost("unknown-model") is None
-    with pytest.raises(UnpricedModelError):
-        opt.calculate_cost("unknown-model", 1000, 1000)
-
-
 def test_provider_adapter_normalizes_and_rejects_unknown():
     from src.model_gateway.provider_adapter import MockAdapter, ProviderAdapter
 

@@ -62,31 +62,6 @@ def test_context_store_bad_caps_clamped(tmp_path):
     assert store.get("s1", token) == "hello"
 
 
-def test_prompt_cache_zero_entries_and_nan_size():
-    from src.model_gateway.prompt_cache import MemoryCache, SemanticCache
-    cache = MemoryCache(max_entries=0, max_size_bytes=math.nan)
-    cache.set("k", "v")  # used to spin forever in _evict_if_needed
-    assert cache.get("k") == "v"
-    sem = SemanticCache(max_entries=0)
-    sem.store("hello world", "resp")  # used to StopIteration
-    assert len(sem) == 1
-    cache2 = MemoryCache(max_entries=-3, max_size_bytes=-1)
-    cache2.set("k", "v")
-    assert cache2.get("k") == "v"
-
-
-def test_disk_prompt_cache_enforces_cap(tmp_path):
-    from src.model_gateway.prompt_cache import PromptDiskCache
-    cache = PromptDiskCache(str(tmp_path), max_size_bytes=2000)
-    for i in range(10):
-        cache.set(f"k{i}", "x" * 500)
-    total = sum(p.stat().st_size for p in tmp_path.glob("*.cache"))
-    assert total <= 2000
-    # A single entry larger than the cap is not stored.
-    cache.set("big", "y" * 5000)
-    assert cache.get("big") is None
-
-
 def test_backup_meta_bad_size(tmp_path):
     from src.backup.backup_manager import BackupMetadata
     for bad in (-5, True, math.inf, "junk", None):

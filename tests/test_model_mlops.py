@@ -1,15 +1,12 @@
 """Tests for Model Gateway, Evaluation, and MLOps modules.
 
 Covers:
-- Model Routing Enhancement (router, registry, cost optimizer, load balancer, prompt cache)
+- Model Routing Enhancement (router, registry)
 - Evaluation Framework (metrics, benchmark runner, human eval, red team)
 - MLOps (model registry)
 """
 
-import os
 import sys
-import tempfile
-import time
 from pathlib import Path
 
 import pytest
@@ -33,7 +30,6 @@ class TestModelRegistryExtended:
             ModelRegistryExtended,
             RegisteredModelExtended,
             GatewayModelTier,
-            GatewayModelStatus,
             Capability,
         )
 
@@ -57,7 +53,6 @@ class TestModelRegistryExtended:
         from src.model_gateway.model_registry_extended import (
             ModelRegistryExtended,
             RegisteredModelExtended,
-            GatewayModelTier,
             Capability,
         )
 
@@ -136,7 +131,6 @@ class TestModelRegistryExtended:
             ModelRegistryExtended,
             RegisteredModelExtended,
             GatewayModelTier,
-            Capability,
         )
 
         registry = ModelRegistryExtended()
@@ -221,7 +215,6 @@ class TestSmartRouter:
             GatewayModelTier,
             GatewayModelStatus,
             Capability,
-            TaskType,
         )
 
         return [
@@ -398,13 +391,9 @@ class TestSmartRouter:
 
     def test_circuit_breaker(self):
         from src.model_gateway.router import (
-            SmartRouter,
-            RoutingStrategy,
-            RoutingRequest,
             ModelCircuitBreaker,
             ModelCircuitBreakerState,
         )
-        from src.model_gateway.model_registry_extended import TaskType
 
         cb = ModelCircuitBreaker(model_id="test", failure_threshold=3)
         assert cb.state == ModelCircuitBreakerState.CLOSED
@@ -445,408 +434,6 @@ class TestSmartRouter:
         )
         decision = router.route(request)
         assert decision.model.model_id == "premium-model"
-
-
-class TestCostOptimizer:
-    """Tests for the cost optimizer."""
-
-    def test_calculate_cost(self):
-        from src.model_gateway.cost_optimizer import CostOptimizer
-
-        optimizer = CostOptimizer()
-        optimizer.set_model_cost("model-a", 0.01, 0.02)
-
-        cost = optimizer.calculate_cost("model-a", 1000, 500)
-        expected = 1 * 0.01 + 0.5 * 0.02
-        assert abs(cost - expected) < 1e-9
-
-    def test_track_usage(self):
-        from src.model_gateway.cost_optimizer import CostOptimizer, TokenUsageRecord
-
-        optimizer = CostOptimizer()
-        optimizer.set_model_cost("model-a", 0.01, 0.02)
-
-        record = TokenUsageRecord(
-            model_id="model-a",
-            input_tokens=1000,
-            output_tokens=500,
-            user_id="user1",
-            project_id="proj1",
-        )
-        optimizer.track_usage(record)
-
-        usage = optimizer.get_usage()
-        assert usage["request_count"] == 1
-        assert usage["total_cost"] > 0
-
-    def test_budget_tracking(self):
-        from src.model_gateway.cost_optimizer import (
-            CostOptimizer,
-            TokenUsageRecord,
-            BudgetPeriod,
-        )
-
-        optimizer = CostOptimizer()
-        optimizer.set_model_cost("model-a", 0.01, 0.02)
-        optimizer.set_budget(
-            "proj1", limit=1.0, entity_type="project",
-            period=BudgetPeriod.MONTHLY,
-        )
-
-        for _ in range(5):
-            record = TokenUsageRecord(
-                model_id="model-a",
-                input_tokens=1000,
-                output_tokens=500,
-                project_id="proj1",
-            )
-            optimizer.track_usage(record)
-
-        budget = optimizer.get_budget("proj1", entity_type="project")
-        assert budget is not None
-        assert budget.spent > 0
-        assert not budget.is_over_budget
-
-    def test_cost_projection(self):
-        from src.model_gateway.cost_optimizer import CostOptimizer
-
-        optimizer = CostOptimizer()
-        optimizer.set_model_cost("model-a", 0.01, 0.02)
-
-        projection = optimizer.project_cost(
-            "model-a",
-            num_requests=100,
-            avg_input_tokens=500,
-            avg_output_tokens=200,
-        )
-        assert projection["total_cost"] > 0
-        assert projection["num_requests"] == 100
-        assert projection["total_tokens"] == 100 * (500 + 200)
-
-    def test_recommendations(self):
-        from src.model_gateway.cost_optimizer import CostOptimizer, TokenUsageRecord
-
-        optimizer = CostOptimizer()
-        optimizer.set_model_cost("model-a", 0.01, 0.02)
-
-        for i in range(60):
-            record = TokenUsageRecord(
-                model_id="model-a",
-                input_tokens=1000,
-                output_tokens=800,
-                project_id="proj1",
-            )
-            optimizer.track_usage(record)
-
-        recs = optimizer.get_recommendations(project_id="proj1")
-        assert len(recs) > 0
-        assert all(r.estimated_savings >= 0 for r in recs)
-
-    def test_batch_optimization(self):
-        from src.model_gateway.cost_optimizer import CostOptimizer
-
-        optimizer = CostOptimizer()
-        optimizer.set_model_cost("model-a", 0.01, 0.02)
-
-        plan = optimizer.plan_batch(
-            "model-a",
-            num_requests=100,
-            avg_input_tokens=100,
-            avg_output_tokens=50,
-            batch_size=10,
-        )
-        assert plan.original_requests == 100
-        assert plan.batched_requests == 10
-        assert plan.estimated_savings > 0
-
-    def test_anomaly_detection(self):
-        from src.model_gateway.cost_optimizer import CostOptimizer, TokenUsageRecord
-
-        optimizer = CostOptimizer()
-        optimizer.set_model_cost("model-a", 0.01, 0.02)
-
-        # Normal usage
-        for _ in range(5):
-            record = TokenUsageRecord(
-                model_id="model-a", input_tokens=100, output_tokens=50,
-            )
-            optimizer.track_usage(record)
-
-        # Anomaly detection (may return empty with limited data)
-        anomalies = optimizer.detect_anomalies(window_days=7)
-        assert isinstance(anomalies, list)
-
-
-class TestLoadBalancer:
-    """Tests for the model load balancer."""
-
-    def test_add_endpoint(self):
-        from src.model_gateway.load_balancer import (
-            ModelLoadBalancer,
-            ModelEndpoint,
-            EndpointHealth,
-        )
-
-        lb = ModelLoadBalancer()
-        endpoint = ModelEndpoint(
-            endpoint_id="ep1",
-            model_id="model-a",
-            url="http://localhost:8000",
-            health=EndpointHealth.HEALTHY,
-        )
-        lb.add_endpoint(endpoint)
-
-        assert len(lb.list_endpoints()) == 1
-        assert lb.get_endpoint("ep1") is not None
-
-    def test_round_robin(self):
-        from src.model_gateway.load_balancer import (
-            ModelLoadBalancer,
-            ModelEndpoint,
-            EndpointHealth,
-            LoadBalancingStrategy,
-        )
-
-        lb = ModelLoadBalancer(strategy=LoadBalancingStrategy.ROUND_ROBIN)
-        lb.add_endpoint(ModelEndpoint(
-            endpoint_id="ep1", model_id="model-a", health=EndpointHealth.HEALTHY,
-        ))
-        lb.add_endpoint(ModelEndpoint(
-            endpoint_id="ep2", model_id="model-a", health=EndpointHealth.HEALTHY,
-        ))
-
-        first = lb.select_endpoint("model-a")
-        second = lb.select_endpoint("model-a")
-        third = lb.select_endpoint("model-a")
-
-        assert first.endpoint_id != second.endpoint_id
-        assert first.endpoint_id == third.endpoint_id
-
-    def test_least_connections(self):
-        from src.model_gateway.load_balancer import (
-            ModelLoadBalancer,
-            ModelEndpoint,
-            EndpointHealth,
-            LoadBalancingStrategy,
-        )
-
-        lb = ModelLoadBalancer(strategy=LoadBalancingStrategy.LEAST_CONNECTIONS)
-        ep1 = ModelEndpoint(
-            endpoint_id="ep1", model_id="model-a", health=EndpointHealth.HEALTHY,
-            current_connections=10,
-        )
-        ep2 = ModelEndpoint(
-            endpoint_id="ep2", model_id="model-a", health=EndpointHealth.HEALTHY,
-            current_connections=2,
-        )
-        lb.add_endpoint(ep1)
-        lb.add_endpoint(ep2)
-
-        selected = lb.select_endpoint("model-a")
-        assert selected.endpoint_id == "ep2"
-
-    def test_weighted(self):
-        from src.model_gateway.load_balancer import (
-            ModelLoadBalancer,
-            ModelEndpoint,
-            EndpointHealth,
-            LoadBalancingStrategy,
-        )
-
-        lb = ModelLoadBalancer(strategy=LoadBalancingStrategy.WEIGHTED)
-        lb.add_endpoint(ModelEndpoint(
-            endpoint_id="ep1", model_id="model-a", health=EndpointHealth.HEALTHY,
-            weight=10,
-        ))
-        lb.add_endpoint(ModelEndpoint(
-            endpoint_id="ep2", model_id="model-a", health=EndpointHealth.HEALTHY,
-            weight=90,
-        ))
-
-        # With 90% weight, ep2 should be selected most of the time
-        ep2_count = sum(
-            1 for _ in range(100)
-            if lb.select_endpoint("model-a").endpoint_id == "ep2"
-        )
-        assert ep2_count > 50
-
-    def test_health_check(self):
-        from src.model_gateway.load_balancer import (
-            ModelLoadBalancer,
-            ModelEndpoint,
-            EndpointHealth,
-        )
-
-        lb = ModelLoadBalancer()
-        endpoint = ModelEndpoint(
-            endpoint_id="ep1", model_id="model-a", health=EndpointHealth.UNKNOWN,
-        )
-        lb.add_endpoint(endpoint)
-
-        def check_fn(ep):
-            return True
-
-        lb._health_config.check_fn = check_fn
-        health = lb.run_health_check("ep1")
-        assert health == EndpointHealth.HEALTHY
-
-    def test_circuit_breaker(self):
-        from src.model_gateway.load_balancer import (
-            ModelLoadBalancer,
-            ModelEndpoint,
-            EndpointHealth,
-            LoadBalancingStrategy,
-            EndpointCircuitBreakerConfig,
-        )
-
-        cb_config = EndpointCircuitBreakerConfig(
-            failure_threshold=2, reset_timeout_seconds=0.1,
-        )
-        lb = ModelLoadBalancer(
-            strategy=LoadBalancingStrategy.ROUND_ROBIN,
-            circuit_breaker_config=cb_config,
-        )
-        lb.add_endpoint(ModelEndpoint(
-            endpoint_id="ep1", model_id="model-a", health=EndpointHealth.HEALTHY,
-        ))
-        lb.add_endpoint(ModelEndpoint(
-            endpoint_id="ep2", model_id="model-a", health=EndpointHealth.HEALTHY,
-        ))
-
-        # Record failures on ep1 to trip the circuit
-        lb.end_request("ep1", success=False)
-        lb.end_request("ep1", success=False)
-
-        # With two endpoints, ep2 should still be available
-        selected = lb.select_endpoint("model-a")
-        assert selected is not None
-        # Should select ep2 since ep1's circuit is open
-        assert selected.endpoint_id == "ep2"
-
-    def test_failover(self):
-        from src.model_gateway.load_balancer import (
-            ModelLoadBalancer,
-            ModelEndpoint,
-            EndpointHealth,
-            LoadBalancingStrategy,
-        )
-
-        lb = ModelLoadBalancer(strategy=LoadBalancingStrategy.ROUND_ROBIN)
-        lb.add_endpoint(ModelEndpoint(
-            endpoint_id="ep1", model_id="model-a", health=EndpointHealth.HEALTHY,
-        ))
-        lb.add_endpoint(ModelEndpoint(
-            endpoint_id="ep2", model_id="model-a", health=EndpointHealth.HEALTHY,
-        ))
-
-        failover = lb.get_failover_endpoint("ep1", "model-a")
-        assert failover is not None
-        assert failover.endpoint_id == "ep2"
-
-
-class TestPromptCache:
-    """Tests for the prompt cache."""
-
-    def test_exact_cache_set_get(self):
-        from src.model_gateway.prompt_cache import PromptCache
-
-        cache = PromptCache(enable_semantic=False)
-        cache.set_exact("key1", "value1")
-
-        result = cache.get_exact("key1")
-        assert result == "value1"
-
-    def test_exact_cache_miss(self):
-        from src.model_gateway.prompt_cache import PromptCache
-
-        cache = PromptCache(enable_semantic=False)
-        result = cache.get_exact("nonexistent")
-        assert result is None
-
-    def test_exact_cache_delete(self):
-        from src.model_gateway.prompt_cache import PromptCache
-
-        cache = PromptCache(enable_semantic=False)
-        cache.set_exact("key1", "value1")
-        assert cache.get_exact("key1") == "value1"
-
-        cache.delete_exact("key1")
-        assert cache.get_exact("key1") is None
-
-    def test_ttl_expiration(self):
-        from src.model_gateway.prompt_cache import PromptCache, MemoryCache
-
-        cache = MemoryCache(max_entries=100, default_ttl_seconds=0)  # No expiry
-        cache.set("key1", "value1", ttl_seconds=0)
-        assert cache.get("key1") == "value1"
-
-    def test_semantic_cache(self):
-        from src.model_gateway.prompt_cache import PromptCache
-
-        cache = PromptCache(enable_semantic=True)
-        cache.store_semantic("hello world", "greeting_response")
-
-        result = cache.lookup_semantic("hello world")
-        assert result is not None
-        assert result.similarity >= 0.9
-
-    def test_cache_stats(self):
-        from src.model_gateway.prompt_cache import PromptCache
-
-        cache = PromptCache(enable_semantic=False)
-        cache.set_exact("key1", "value1")
-        cache.get_exact("key1")  # Hit
-        cache.get_exact("key2")  # Miss
-
-        stats = cache.get_stats()
-        assert stats["memory"]["hits"] == 1
-        assert stats["memory"]["misses"] == 1
-
-    def test_put_and_query(self):
-        from src.model_gateway.prompt_cache import PromptCache
-
-        cache = PromptCache(enable_semantic=False)
-        cache.put("Hello, how are you?", "I'm fine, thank you!")
-
-        value, source = cache.query("Hello, how are you?")
-        assert value is not None
-        assert source == "exact"
-
-    def test_warm_up(self):
-        from src.model_gateway.prompt_cache import PromptCache
-
-        cache = PromptCache(enable_semantic=False)
-        entries = [
-            ("prompt1", "response1"),
-            ("prompt2", "response2"),
-            ("prompt3", "response3"),
-        ]
-
-        count = cache.warm_up(entries)
-        assert count == 3
-
-        value, source = cache.query("prompt1")
-        assert value == "response1"
-
-    def test_disk_cache(self):
-        from src.model_gateway.prompt_cache import PromptDiskCache
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            cache = PromptDiskCache(cache_dir=tmpdir, default_ttl_seconds=3600)
-            cache.set("key1", {"data": "test_value"})
-
-            result = cache.get("key1")
-            assert result is not None
-            assert result["data"] == "test_value"
-
-    def test_lru_eviction(self):
-        from src.model_gateway.prompt_cache import MemoryCache
-
-        cache = MemoryCache(max_entries=5)
-        for i in range(10):
-            cache.set(f"key{i}", f"value{i}")
-
-        assert len(cache) == 5
 
 
 # ======================================================================
