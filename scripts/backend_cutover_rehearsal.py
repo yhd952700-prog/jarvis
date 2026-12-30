@@ -125,9 +125,14 @@ def assess_health(status_code: int, payload: dict | None,
     if payload.get("status") != "ok":
         reasons.append(
             f"health status {payload.get('status')!r} != 'ok'")
-    if expected_commit:
+    # An explicitly empty pin must not skip the check:
+    # gate-post --expected-commit "" satisfied argparse and
+    # `if expected_commit:` let any serving tree pass.
+    if expected_commit is not None:
         commit = str(payload.get("commit") or "")
-        if not _commit_matches(commit, expected_commit):
+        if not expected_commit.strip():
+            reasons.append("pin commit missing (empty)")
+        elif not _commit_matches(commit, expected_commit):
             reasons.append(
                 f"commit {commit or 'missing'} != pin {expected_commit}")
     return reasons
@@ -281,6 +286,11 @@ def assess_backup(archive: Path | None,
             members = tar.getmembers()
             if not members:
                 reasons.append("backup archive empty")
+            elif not any(m.isfile() for m in members):
+                # Directory-only archive: member list non-empty
+                # but rollback restores an empty data dir.
+                reasons.append(
+                    "backup archive has no file members (no data)")
             for member in members:
                 # Gate-pre green must mean restorable: restore
                 # refuses link/unsafe members, so an archive
@@ -358,6 +368,10 @@ def fetch_verify(base_url: str, timeout: float = 30.0):
     try:
         with urllib.request.urlopen(base + "/", timeout=timeout) as r:
             root_status, root_bytes = r.status, len(r.read())
+    except urllib.error.HTTPError as exc:
+        # Report the real code (404 console-not-built), not a
+        # fake 0: rollback reasons must name what happened.
+        root_status, root_bytes = exc.code, 0
     except Exception:
         root_status, root_bytes = 0, 0
     try:

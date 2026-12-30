@@ -407,3 +407,62 @@ def test_module_flag_cannot_shrink_and_dirty_tree_pin_refused(tmp_path):
     (repo / "f.txt").write_text("unpinned", encoding="utf-8")
     assert MOD.repo_dirty_entries(repo)
     assert MOD.repo_dirty_entries(tmp_path / "nope") is None
+
+
+def test_empty_pin_and_dataless_backup_refused(tmp_path):
+    # Fail-open found next15: gate-post --expected-commit is
+    # required, but an empty string satisfied argparse and
+    # assess_health skipped the commit check entirely
+    # (`if expected_commit:`) -- any serving tree passed the
+    # post gate, pin or no pin. An explicitly empty pin is a
+    # rollback reason, not a skipped check.
+    ok = {"commit": "abc1234", "routes_loading": False,
+          "routes_failed": False, "status": "ok"}
+    assert MOD.assess_health(200, ok, "abc1234") == []
+    assert any("pin" in r or "commit" in r
+               for r in MOD.assess_health(200, ok, ""))
+    assert MOD.assess_gate_post(200, ok, "", 200, 200_000, 401)
+    # A backup archive holding only directory members passed
+    # assess_backup (non-empty member list): gate-pre green,
+    # rollback restores an empty data dir. No file members
+    # means no data, whatever the member count says.
+    import tarfile
+    archive = tmp_path / "dirs-only.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for name in ("data", "data/sub"):
+            info = tarfile.TarInfo(name)
+            info.type = tarfile.DIRTYPE
+            tar.addfile(info)
+    digest = MOD.sha256_file(archive)
+    assert any("no file" in r or "empty" in r
+               for r in MOD.assess_backup(archive, digest))
+    # A real file member still passes.
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "state.db").write_bytes(b"x")
+    real = tmp_path / "real.tar.gz"
+    real_digest = MOD.create_backup(src, real)
+    assert MOD.assess_backup(real, real_digest) == []
+
+
+def test_verify_reports_real_root_status(monkeypatch):
+    # Fail-open-adjacent found next15 rehearsal: root 404
+    # (ui2-workbench missing from sparse tree) was reported as
+    # "root status 0" because fetch_verify swallowed HTTPError
+    # for root while catalog kept its real code. Rollback
+    # reasons must name the real status, not a fake zero.
+    import io
+    import urllib.error
+    import urllib.request
+
+    def fake_urlopen(url, timeout=None):
+        raise urllib.error.HTTPError(
+            url, 404, "Not Found", None, io.BytesIO(b"{}"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    root_status, root_bytes, catalog_status = MOD.fetch_verify(
+        "http://127.0.0.1:19053")
+    assert root_status == 404
+    assert catalog_status == 404
+    assert any("404" in r for r in MOD.assess_verify(
+        root_status, root_bytes, catalog_status))

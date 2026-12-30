@@ -235,3 +235,24 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
 - 守卫先红1后绿15 passed（--noconftest标注），盲抽
   seed20261229 200组零不一致，ruff F,E9净。CI绿才切换，
   半成品标欠账不算还账，估计2026-12-31至2027-01-02挂墙。
+
+## 当前头隔离真演练+空pin/无数据备份真缺陷（2026-12-29 cutover-next15，integration 536dd5e5d）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=536dd5e5d全sha，路由补齐loading=false/failed=false，
+  根200/2903427B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。首跑sparse
+  漏ui2-workbench根404，补检出重跑根200，如实记。停网关
+  backup sha256 b30e4655…d167、restore diff全对。常驻19052
+  探针000全程未碰，Hughes数据未碰。
+- 真缺陷一：gate-post --expected-commit必填，但空字符串满足
+  argparse且assess_health `if expected_commit:`整段跳过commit
+  核查，任意在服务树过门。现空pin即回滚理由。
+- 真缺陷二：只有目录成员的备份档案assess_backup放行（成员
+  非空），gate-pre绿、回滚恢复空数据目录。现无文件成员即拒。
+- 真缺陷三：fetch_verify根404被报成"root status 0"（HTTPError
+  被通用except吞），回滚理由不说实话。现报真实状态码。
+- 守卫先红后绿17 passed（--noconftest标注），盲抽
+  seed20261229 200组health判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。
