@@ -3745,6 +3745,19 @@ components:
       src/common/cjk_spacing.py 单出口中英混排空格唯一权威,
       类型/长度校验挡上游 TypeError 泄漏, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: id-validator
+    import_name: id_validator
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管99 新入锁 (隔离 target 1.0.20
+      LICENSE 原文已读 MIT, 零运行时依赖);
+      src/common/china_id.py 单出口中国居民身份证校验唯一权威,
+      类型校验挡上游 TypeError 泄漏, 完整证件号不回显,
+      原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: cramjam
     import_name: cramjam
     license: MIT

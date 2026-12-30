@@ -877,3 +877,6 @@ used unmodified as a library; declared in pyproject.toml.
 pangu (MIT, Copyright (c) 2013 Vinta): CJK/Latin text spacing
 for `src/common/cjk_spacing.py`, used unmodified as a library;
 declared in pyproject.toml.
+id-validator (MIT, Copyright (c) 金小龙(jxlwqq)): China resident
+ID validation for `src/common/china_id.py`, used unmodified as a
+library; declared in pyproject.toml.

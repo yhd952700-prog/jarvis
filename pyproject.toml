@@ -736,6 +736,13 @@ dependencies = [
     # TypeError leak on non-str; same-batch lock/requirements/
     # NOTICE/registry/SBOM regen).
     "pangu>=7.0.0",
+    # id-validator: China resident ID validation sole authority
+    # (2026-12-30 patrol takeover99, 1.0.20 MIT LICENSE original
+    # read, zero runtime deps; single exit src/common/china_id.py
+    # fail-closed blocks upstream TypeError leak on non-str, full
+    # ID never echoed; same-batch lock/requirements/NOTICE/
+    # registry/SBOM regen).
+    "id-validator>=1.0.20",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则
