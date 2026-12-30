@@ -111,7 +111,6 @@ from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/a3m", tags=["a3m"], deprecated=True)
 # proof38: formal self surface (replaces deprecated /v1/a3m/me/*)
 me_router = APIRouter(prefix="/v1/me", tags=["me"])
 

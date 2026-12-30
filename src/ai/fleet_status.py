@@ -412,14 +412,4 @@ def build_fleet_status(
     }
 
 
-def build_fleet_router() -> Any:
-    """FastAPI router：Owner-only 只读台账端点（网关以 _require_human
-    依赖挂载，与 resident-pump 状态面同口径）。"""
-    from fastapi import APIRouter
-
-    router = APIRouter(deprecated=True)
-
-    return router
-
-
-__all__ = ["build_fleet_router", "build_fleet_status"]
+__all__ = ["build_fleet_status"]

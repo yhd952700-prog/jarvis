@@ -4964,35 +4964,15 @@ def get_app() -> FastAPI:
         app.include_router(a2a_settings_router, dependencies=[Depends(_require_human)])
         _startup_mark("路由：a2a（第二批后端能力）完成")
 
-        # S3-1 resident pump read-only status surface (consumed by S3-4).
-        from ..ai.resident_pump import build_pump_router as _build_pump_router
-
-        app.include_router(_build_pump_router(), dependencies=[Depends(_require_human)])
-        _startup_mark("路由：resident-pump（S3-1 状态面）完成")
-
-        # S3-4 unified fleet ledger: read-only aggregate over the existing
-        # stores (employees/probation, queue, task ledger, routines, pumps,
-        # circuits). Owner-only, same dependency as the pump surface.
-        from ..ai.fleet_status import build_fleet_router as _build_fleet_router
-
-        app.include_router(_build_fleet_router(), dependencies=[Depends(_require_human)])
-        _startup_mark("路由：fleet-status（S3-4 统一台账）完成")
-
         # A2b 第二批后端能力（/v1/a2b）：多人对话、搁置承接、Bot 协调、拉人进流程、
         # 操作可靠、审批核查、只报结果、问一句、一句话找东西、搬家、归类、休息提醒、
         # 只响一边、晚间小结、推送发送点。端点内部都要人类登录（_require_human）。
-        from .a2b import router as a2b_router
-
-        app.include_router(a2b_router, dependencies=[Depends(_require_human)])
-        _startup_mark("路由：a2b（第二批后端能力）完成")
 
         # A3s 补齐七件后端能力（/v1/a3s）：自定义第三方模型地址、群聊不漏秘密、
         # 说错能纠正、升级坏了自动回滚、主账号总上限、语音危险命令须屏幕确认、
         # 数据通用格式导出。端点内部都要人类登录（_require_human）。
-        from .a3s import router as a3s_router
         from .a3s import upgrade_records_router as a3s_upgrade_records_router
 
-        app.include_router(a3s_router, dependencies=[Depends(_require_human)])
         # api196 R1b：GET /v1/upgrade/rollback-records 唯一正式面
         # （旧面 2026-12-26 Hughes 批准已删），同 _require_human 闸门。
         app.include_router(
@@ -5005,9 +4985,6 @@ def get_app() -> FastAPI:
         # 回收站 30 天。端点内部都要人类登录（_require_human）；Owner 专属接口
         # 再由模块内的 _require_owner 收口，子账号调一律 403。
         from .a3m import me_router as a3m_me_router
-        from .a3m import router as a3m_router
-
-        app.include_router(a3m_router, dependencies=[Depends(_require_human)])
         app.include_router(a3m_me_router, dependencies=[Depends(_require_human)])
         _startup_mark("路由：a3m（主/子账号规矩后端能力）完成")
 
@@ -5015,14 +4992,12 @@ def get_app() -> FastAPI:
         # 以及记忆 / 知识库的回导。所有端点都按令牌主体过滤，根账号也不在这里
         # 聚合成员数据；凭据、Key 与内部路径一律不出现（见 data_portability.py）。
         from .data_portability import (
-            accounts_router as data_accounts_router,
             owner_router as data_owner_router,
             chat_router as data_chat_router,
             knowledge_router as data_knowledge_router,
             memory_router as data_memory_router,
         )
         app.include_router(data_owner_router)
-        app.include_router(data_accounts_router)
         app.include_router(data_chat_router, dependencies=[Depends(_require_human)])
         app.include_router(data_knowledge_router, dependencies=[Depends(_require_human)])
         app.include_router(data_memory_router, dependencies=[Depends(_require_human)])
@@ -5032,10 +5007,7 @@ def get_app() -> FastAPI:
         # 只删令牌主体自己的数据；用量账本、审计事件与工作区产物文件保留并如实说明
         # （见 account_erasure.py 与合规草案）。
         from .account_erasure import owner_router as erasure_owner_router
-        from .account_erasure import router as erasure_router
-
         app.include_router(erasure_owner_router, dependencies=[Depends(_require_human)])
-        app.include_router(erasure_router, dependencies=[Depends(_require_human)])
         _startup_mark("路由：account erasure（E11 删除）完成")
 
         # E11 §5 授权（Wave 5 D 线）：共享知识库导出授权、组织级管理员导出
@@ -5051,10 +5023,8 @@ def get_app() -> FastAPI:
 
         # E11 五项（Wave 5 D 线）：账号注销、按条目/时间点恢复、传输预告、
         # 第三方告知/服务商吊销/Key 吊销发现、自定义端点登记视图。
-        from .e11_capabilities import accounts_router as e11_accounts_router
         from .e11_capabilities import privacy_router as e11_privacy_router
 
-        app.include_router(e11_accounts_router, dependencies=[Depends(_require_human)])
         app.include_router(e11_privacy_router, dependencies=[Depends(_require_human)])
         _startup_mark("路由：e11 capabilities（五项）完成")
 

@@ -31,7 +31,6 @@ from .account_context import (
 
 logger = logging.getLogger(__name__)
 
-accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 privacy_router = APIRouter(prefix="/v1/privacy", tags=["privacy"])
 
 
@@ -347,7 +346,6 @@ def third_party_notices(
 __all__ = [
     "CHANNEL_SERVICES",
     "PROVIDER_REVOKE_URLS",
-    "accounts_router",
     "privacy_router",
     "restore_items",
     "third_party_notices",

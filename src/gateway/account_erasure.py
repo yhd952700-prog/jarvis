@@ -33,7 +33,6 @@ from .account_context import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 owner_router = APIRouter(prefix="/v1/owner", tags=["owner"])
 
 _SEED_EMPLOYEE_NAME = "jarvis-default"
@@ -356,4 +355,4 @@ def delete_my_data(
     return erase_my_data(context, dry_run=bool(payload.dry_run))
 
 
-__all__ = ["erase_my_data", "owner_router", "router"]
+__all__ = ["erase_my_data", "owner_router"]

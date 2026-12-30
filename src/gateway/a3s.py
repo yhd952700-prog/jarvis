@@ -72,7 +72,6 @@ from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/a3s", tags=["a3s"], deprecated=True)
 
 #: api196 R1b（2026-12-26 Hughes 批准删除旧面）：回滚记录正式面
 #: GET /v1/upgrade/rollback-records 为唯一面，旧面已删。
@@ -1537,7 +1536,6 @@ class ExportByTypeBody(BaseModel):
 
 
 __all__ = [
-    "router",
     "upgrade_records_router",
     "add_custom_endpoint",
     "confirm_custom_endpoint",

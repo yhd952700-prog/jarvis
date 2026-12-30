@@ -633,21 +633,11 @@ def get_pump_status() -> Dict[str, Any]:
     }
 
 
-def build_pump_router() -> Any:
-    """FastAPI router for the read-only status surface (S3-4 consumes it)."""
-    from fastapi import APIRouter
-
-    router = APIRouter(deprecated=True)
-
-    return router
-
-
 __all__ = [
     "PUMPS",
     "ROUTE_SEQUENCE",
     "ResidentPump",
     "SovereignRequired",
-    "build_pump_router",
     "get_pump_status",
     "register_pump",
     "steward_pressure",
