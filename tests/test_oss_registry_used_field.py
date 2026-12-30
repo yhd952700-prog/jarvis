@@ -180,6 +180,20 @@ _OS_EXEC_RE = re.compile(
     r"""\s*\(\s*[^,]+,\s*["']/?(?:[\w.-]+/)*([A-Za-z_][\w.-]*)["']"""
 )
 
+#: ``asyncio.create_subprocess_exec("tool", ...)`` /
+#: ``asyncio.create_subprocess_shell("tool -x")`` 异步直跑同样是
+#: 真引用：可执行名写在字面量里，不写 import 行也不经 subprocess
+#: 同步 API；扫描器只认 subprocess/os 两族时，non_python 的
+#: used: no 若只被这样直跑会假绿。只认 asyncio/_asyncio 前缀
+#: 字面量（路径取末段、.exe 取点前段、连字符归一、小写），
+#: 变量命令与普通对象同名方法不认。
+_ASYNCIO_SUBPROCESS_RE = re.compile(
+    r"""(?<![\w.])(?:asyncio|_asyncio)\s*\.\s*create_subprocess_exec"""
+    r"""\s*\(\s*["']/?(?:[\w.-]+/)*([A-Za-z_][\w.-]*)["']"""
+    r"""|(?<![\w.])(?:asyncio|_asyncio)\s*\.\s*create_subprocess_shell"""
+    r"""\s*\(\s*["']\s*([A-Za-z_][\w.-]*)(?:\s|["'])"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -237,6 +251,9 @@ def _roots_from_text(text):
     for m in _OS_SYSTEM_RE.finditer(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     for m in _OS_EXEC_RE.finditer(text):
+        name = m.group(1) or m.group(2)
+        roots.add(name.split(".")[0].replace("-", "_").lower())
+    for m in _ASYNCIO_SUBPROCESS_RE.finditer(text):
         name = m.group(1) or m.group(2)
         roots.add(name.split(".")[0].replace("-", "_").lower())
     return roots
@@ -675,3 +692,25 @@ def test_scanner_detects_os_system_and_exec_calls():
         "thirdpkg",
         "fourth_pkg",
     }
+
+
+def test_scanner_detects_asyncio_subprocess_calls():
+    """元护栏：asyncio 异步直跑同样是真引用。
+
+    ``create_subprocess_exec`` 的可执行名写在首参字面量、
+    ``create_subprocess_shell`` 写在字符串命令首词，都不写
+    import 行也不经 subprocess 同步 API；扫描器只认
+    subprocess/os 两族时，non_python 的 used: no 若只被这样
+    直跑，零引用断言就会假绿。合成文本钉死扫描器必须认
+    asyncio 前缀两形（路径取末段、.exe 取点前段、连字符
+    归一），且不误认变量命令与普通对象同名方法。
+    """
+    text = (
+        'a = await asyncio.create_subprocess_exec("probepkg", "-x")\n'
+        "b = await asyncio.create_subprocess_shell('bare-tool.exe /c dir')\n"
+        'c = await asyncio.create_subprocess_exec("/usr/bin/third-pkg")\n'
+        "d = await asyncio.create_subprocess_exec(cmd, '-x')\n"
+        'e = await runner.create_subprocess_exec("not_a_module")\n'
+        "f = await asyncio.create_subprocess_shell(cmdline)\n"
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
