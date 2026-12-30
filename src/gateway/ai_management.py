@@ -50,6 +50,7 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 from src.ai.workspace import workspace_root
 from src.common.atomic_write import (
     atomic_write_bytes,
+    atomic_write_text,
     describe_storage_failure,
     exclusive_file_lock,
 )
@@ -1661,7 +1662,6 @@ class AIStateManager(SingletonMixin):
         （该目标由本进程执行，磁盘上的旧版本只会更旧）。
         """
         path = self._goals_path
-        tmp_path = None
         try:
             directory = os.path.dirname(os.path.abspath(path))
             if directory:
@@ -1762,12 +1762,13 @@ class AIStateManager(SingletonMixin):
                                 parts.append(
                                     json.dumps(gid, ensure_ascii=False) + ":" + payload
                                 )
-                        tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
-                        with open(tmp_path, "w", encoding="utf-8") as fh:
-                            fh.write("{" + ",".join(parts) + "}")
-                            fh.flush()
-                            os.fsync(fh.fileno())
-                        self._replace_goal_file(tmp_path, path)
+                        # shard61: sole authority atomic_write_text
+                        # (unique tmp + fsync + dir fsync + replace
+                        # retry + existing-mode preserved); tmp name
+                        # stays <name>.<rand>.tmp so orphan recovery
+                        # candidates still match.
+                        atomic_write_text(
+                            path, "{" + ",".join(parts) + "}")
                         # 其它进程刚写入、本进程内存里还没有的目标：纳入可见范围，
                         # 否则同机多 worker 时列表会"少一半"。内存里已有的目标仍以
                         # 内存版本为准（它可能正在执行）。
@@ -1779,21 +1780,11 @@ class AIStateManager(SingletonMixin):
             # 数据损坏不是"磁盘写失败"：保留隔离文件与哨兵，明确告知调用方，
             # 绝不降级成一次成功的空写入把磁盘上其它目标覆盖掉。
             logger.error("AIStateManager: goals store is corrupt (%s)", path)
-            if tmp_path:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
             raise
         except Exception as exc:  # persistence must never be reported as success
             # error, not warning: a silent persistence failure is how goal
             # history quietly disappears across restarts.
             logger.error("AIStateManager: goals persist failed (%s): %s", path, exc)
-            if tmp_path:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
             # 调用方必须看到失败：接口不能返回 200 running 让用户以为已保存。
             detail = describe_storage_failure(exc, path)
             raise GoalPersistError(
@@ -5047,19 +5038,10 @@ class AIStateManager(SingletonMixin):
                     disk = self._read_goals_file(self._goals_path)
                     for gid in owned_ids:
                         disk.pop(gid, None)
-                    tmp_path = f"{self._goals_path}.{uuid.uuid4().hex}.tmp"
-                    try:
-                        with open(tmp_path, "w", encoding="utf-8") as fh:
-                            fh.write(json.dumps(disk, ensure_ascii=False))
-                            fh.flush()
-                            os.fsync(fh.fileno())
-                        self._replace_goal_file(tmp_path, self._goals_path)
-                    except Exception:
-                        try:
-                            os.unlink(tmp_path)
-                        except OSError:
-                            pass
-                        raise
+                    # shard61: sole authority (see _save_goals).
+                    atomic_write_text(
+                        self._goals_path,
+                        json.dumps(disk, ensure_ascii=False))
         removed_archived = self._purge_archived_goals(principal, viewer)
         with self._goal_lock:
             for gid in owned_ids:
