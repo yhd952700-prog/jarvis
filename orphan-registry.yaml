@@ -38,8 +38,8 @@ acknowledged:
 
   # --- endpoint defined but never mounted -----------------------------------
   # 2026-11-12 (jarvis-0.4.4 减法组)：src.feedback.feedback_api 已删除——该路由
-  # 从未挂载到网关（见上），反馈服务层 src/feedback/{model,service,repository}
-  # 与 tests/feedback/test_phase4_feedback.py 保留。按本文件顶部契约，模块删
+  # 从未挂载到网关（见上）；反馈服务层与 tests/feedback/ 其后已随
+  # src/feedback 整包真删。按本文件顶部契约，模块删
   # 除后条目随之移除，否则守护脚本会报 stale。
 
 
@@ -77,8 +77,8 @@ acknowledged:
   # 动态反射/配置/插件/事件/路由/迁移/外部兼容/Worker/定时/构建全树
   # git grep 零消费；src/pipelines/__init__ 未导出，唯一外部提及是
   # examples/advanced/pipeline_orchestration.py 的失效导入
-  # ai.pipelines.etl（该模块不存在、符号未用），一并移除。活管道面是
-  # src/pipelines/{base,builder,sources,transforms,sinks,...}。
+  # ai.pipelines.etl（该模块不存在、符号未用），一并移除。其后
+  # src/pipelines 整包已真删，无活等价（编排引擎不冒充 ETL 管道）。
 
   # 注：src.plugins.plugin_manager 已于 2026-12-19 删除（后端融合七批分片D）：
   # 无消费方的占位沙箱链（models.py gVisor/Kata 占位后端）随之删除。活插件面：
@@ -149,7 +149,7 @@ acknowledged:
   # src.performance.benchmarks 已于 2026-12-19 删除（后端融合十批分片D，
   # 十查全树零消费、符号零引用；此前靠扫描器短名碰撞糊过门禁，见
   # docs/known-gaps.md §7 关闭注）。活面：请求校验=各网关路由 pydantic
-  # 模型，文档解析=知识库入库链，基准=src/evaluation/benchmark_runner。
+  # 模型，文档解析=知识库入库链；基准面已真删，无活等价。
 
   # 注：src.integrations.openclaw.balanced_json 已于 2026-12-19 删除
   # （后端融合十一批分片D，owner-line delete-or-rewire 裁定为删）：
