@@ -31,9 +31,89 @@
     "高级评估校准",
     "校准模型评判的主观标准，查位置偏差，分清哪些要人工复核。"
   ],
+  "agency-ai-engineer": [
+    "AI 工程师",
+    "落地 AI 功能与模型集成。"
+  ],
   "agency-backend-architect": [
     "后端架构师",
     "系统、数据库、接口和云架构先出草案评审。"
+  ],
+  "agency-brand-guardian": [
+    "品牌守护",
+    "守品牌一致性与规范。"
+  ],
+  "agency-code-reviewer": [
+    "代码审查员",
+    "审查代码质量与风险。"
+  ],
+  "agency-data-engineer": [
+    "数据工程师",
+    "建数据管道与存储。"
+  ],
+  "agency-devops-automator": [
+    "运维自动化师",
+    "自动化部署与运维。"
+  ],
+  "agency-frontend-developer": [
+    "前端开发师",
+    "做前端界面与交互。"
+  ],
+  "agency-image-prompt-engineer": [
+    "图像提示词工程师",
+    "写高质量图像生成提示词。"
+  ],
+  "agency-inclusive-visuals-specialist": [
+    "包容视觉专家",
+    "做人人可用的视觉设计。"
+  ],
+  "agency-mobile-app-builder": [
+    "移动应用开发师",
+    "开发手机应用。"
+  ],
+  "agency-persona-walkthrough": [
+    "用户画像走查",
+    "代入用户走一遍体验找问题。"
+  ],
+  "agency-prompt-engineer": [
+    "提示词工程师",
+    "设计和优化提示词。"
+  ],
+  "agency-rag-pipeline-engineer": [
+    "检索增强工程师",
+    "建文档检索问答管道。"
+  ],
+  "agency-software-architect": [
+    "软件架构师",
+    "设计软件系统架构。"
+  ],
+  "agency-sre": [
+    "可靠性工程师",
+    "保障系统稳定与可用。"
+  ],
+  "agency-ui-designer": [
+    "界面设计师",
+    "设计清爽好用的界面。"
+  ],
+  "agency-ui-finish-gate-reviewer": [
+    "界面收尾审查",
+    "交活前逐项查界面完成度。"
+  ],
+  "agency-ux-architect": [
+    "体验架构师",
+    "规划产品体验结构。"
+  ],
+  "agency-ux-researcher": [
+    "体验研究员",
+    "研究用户行为与需求。"
+  ],
+  "agency-visual-storyteller": [
+    "视觉叙事师",
+    "用视觉讲清故事。"
+  ],
+  "agency-whimsy-injector": [
+    "趣味注入师",
+    "给产品加恰到好处的趣味。"
   ],
   "agent-activity-log": [
     "员工活动日志表",
@@ -159,6 +239,10 @@
     "安卓测试搭建",
     "为安卓应用制定测试方案，装测试库并搭好测试基础设施。"
   ],
+  "angular-developer": [
+    "Angular 开发",
+    "生成 Angular 代码并给架构指导。"
+  ],
   "animation-vocabulary": [
     "动画术语反查",
     "把模糊描述的网页动画效果反查成准确的专业名称。"
@@ -279,6 +363,10 @@
     "竞品对标方法",
     "按九个加权维度给一组竞品打分，做成可比的画像卡。"
   ],
+  "benchmark-models": [
+    "跨模型基准",
+    "横向对比不同模型跑技能的效果。"
+  ],
   "benchmark-optimization-loop": [
     "基准优化循环",
     "把改进目标变成有边界的循环，用基准结果衡量是否变好。"
@@ -311,9 +399,65 @@
     "工程蓝图规划",
     "把一句话目标拆成多轮、多智能体协作的逐步施工计划。"
   ],
+  "bmad-advanced-elicitation": [
+    "高级 elicitation 盘问",
+    "深挖需求与隐藏假设。"
+  ],
+  "bmad-agent-analyst": [
+    "分析师代理",
+    "做业务与需求分析。"
+  ],
+  "bmad-agent-architect": [
+    "架构师代理",
+    "做系统架构设计。"
+  ],
+  "bmad-agent-dev": [
+    "开发代理",
+    "按规格实现功能。"
+  ],
+  "bmad-agent-pm": [
+    "产品经理代理",
+    "定产品范围与优先级。"
+  ],
+  "bmad-agent-ux-designer": [
+    "体验设计代理",
+    "做体验与界面设计。"
+  ],
   "bmad-brainstorming": [
     "头脑风暴",
     "带人发散想法，用户拍板选方向。"
+  ],
+  "bmad-build": [
+    "构建实施",
+    "按计划构建交付。"
+  ],
+  "bmad-code-review": [
+    "代码审查",
+    "审查代码改动。"
+  ],
+  "bmad-deep-recon": [
+    "深度侦察",
+    "动手前深度摸清现状。"
+  ],
+  "bmad-distill": [
+    "蒸馏提炼",
+    "把长材料蒸馏成精华。"
+  ],
+  "bmad-forge-idea": [
+    "锻造想法",
+    "把想法打磨成方案。"
+  ],
+  "bmad-party-mode": [
+    "多角色讨论",
+    "多角色一起讨论决策。"
+  ],
+  "bmad-retrospective": [
+    "复盘回顾",
+    "复盘一轮工作得失。"
+  ],
+  "bmad-review": [
+    "方案审查",
+    "审查方案完整与风险。"
   ],
   "board-setup": [
     "搭建 monday 看板",
@@ -394,6 +538,10 @@
   "camera-systems": [
     "游戏相机系统",
     "做跟随、死区、预判、轨道与分屏相机，查抖动边界穿墙。"
+  ],
+  "canary": [
+    "上线金丝雀监控",
+    "部署后监控金丝雀检查。"
   ],
   "canary-watch": [
     "发布后盯守",
@@ -515,6 +663,10 @@
     "流水线自动化",
     "构建测试发布自动化、红了拦住。"
   ],
+  "cisco-ios-patterns": [
+    "思科 IOS 审查",
+    "审查 Cisco IOS 配置、ACL 与路由。"
+  ],
   "citation-management": [
     "引用管理",
     "查论文核元数据、验引用、生成规范 BibTeX，不编论文和 DOI。"
@@ -578,6 +730,14 @@
   "codebase-onboarding": [
     "代码库上手指南",
     "分析陌生代码库，生成带架构图和关键入口的上手指南。"
+  ],
+  "codehealth-mcp": [
+    "代码健康度",
+    "改代码前查结构健康分，改后核对变化。"
+  ],
+  "codex": [
+    "Codex 第二意见",
+    "用 Codex 评审、挑战与咨询。"
   ],
   "coding-standards": [
     "编码规范",
@@ -791,6 +951,10 @@
     "多模型复核",
     "在议会已给出决定后，再加一个外部模型做可选批评复核。"
   ],
+  "counterparty-channel-discipline": [
+    "渠道沟通纪律",
+    "按渠道定严格提示、提及门控与自治边界。"
+  ],
   "cpp-coding-standards": [
     "C++ 编码规范",
     "依据 C++ 核心指南写、审 C++ 代码的规范。"
@@ -891,6 +1055,10 @@
     "深度研究",
     "从多个网络来源做研究，产出带引用的研究报告。"
   ],
+  "defi-amm-security": [
+    "DeFi AMM 安全",
+    "查 Solidity AMM 合约与流动性池安全。"
+  ],
   "define-goal": [
     "目标定义",
     "在开工前帮用户把目标定得具体、可衡量。"
@@ -935,6 +1103,10 @@
     "设计转 HTML",
     "把设计稿落成可用 HTML。"
   ],
+  "design-motion": [
+    "设计动效",
+    "给界面做动效或导出动效视频。"
+  ],
   "design-shotgun": [
     "设计散射",
     "一次出多个设计方向挑最好的。"
@@ -942,6 +1114,10 @@
   "design-system": [
     "设计系统",
     "从现有代码生成设计系统，或审计其视觉一致性并抽取规范。"
+  ],
+  "design-taste": [
+    "设计品味",
+    "按品味标准审设计好坏。"
   ],
   "design-taste-frontend": [
     "前端设计品味",
@@ -978,6 +1154,10 @@
   "dialogue-systems": [
     "对话系统",
     "用 Ink、Yarn 或 JSON 做分支对话，查条件变量与死路。"
+  ],
+  "digital-twin": [
+    "数字孪生测试",
+    "不用真服务测外部 API 与支付。"
   ],
   "discernment-nudge": [
     "辨别提醒",
@@ -1018,6 +1198,10 @@
   "django-verification": [
     "Django 全面验证",
     "对 Django 项目做环境、代码规范和数据迁移等完整检查。"
+  ],
+  "dmux-workflows": [
+    "多智能体并行编排",
+    "用 tmux 面板并行跑多个智能体任务。"
   ],
   "docker-build-strategies": [
     "Docker镜像构建",
@@ -1147,6 +1331,10 @@
     "邮件运营",
     "以证据为准整理邮箱、起草邮件并核实发送与跟进。"
   ],
+  "energy-procurement": [
+    "能源采购",
+    "为工厂采购电力天然气并优化费率。"
+  ],
   "enterprise-agent-ops": [
     "企业智能体运维",
     "管理长期运行或云端智能体的启动、暂停等运行控制。"
@@ -1170,6 +1358,10 @@
   "evidence-reconciliation": [
     "证据对账",
     "多份报告冲突时追独立观察，分清已证和未决。"
+  ],
+  "evm-token-decimals": [
+    "EVM 代币小数位",
+    "防跨链代币小数位不一致的静默错误。"
   ],
   "exa-search": [
     "Exa 搜索",
@@ -1459,6 +1651,10 @@
     "成长日志记录",
     "从做完的工作里提炼可复用的经验，写成成长日志。"
   ],
+  "gstack-plan": [
+    "计划查漏",
+    "开工前拿计划对代码查遗漏。"
+  ],
   "guard": [
     "危险操作守卫",
     "破坏性操作先拦下确认再放行。"
@@ -1471,6 +1667,18 @@
     "项目体检",
     "给项目做一次健康检查报问题清单。"
   ],
+  "healthcare-cdss-patterns": [
+    "临床决策支持",
+    "做药物相互作用与剂量校验的临床系统。"
+  ],
+  "healthcare-emr-patterns": [
+    "电子病历开发",
+    "做 EMR/EHR 临床工作流与安全。"
+  ],
+  "healthcare-eval-harness": [
+    "医疗安全评测",
+    "评测医疗应用的患者安全与准确性。"
+  ],
   "healthcare-phi-compliance": [
     "健康数据合规",
     "健康敏感数据怎么存怎么用才合规。"
@@ -1479,13 +1687,65 @@
     "六边形架构",
     "设计端口与适配器架构，划清领域边界与依赖方向。"
   ],
+  "hindsight-architect": [
+    "记忆架构师",
+    "设计长期记忆架构。"
+  ],
+  "hindsight-cloud": [
+    "云端记忆",
+    "云端记忆服务用法。"
+  ],
+  "hindsight-context": [
+    "记忆上下文",
+    "取回相关记忆上下文。"
+  ],
+  "hindsight-docs": [
+    "记忆文档",
+    "查记忆系统文档。"
+  ],
+  "hindsight-local": [
+    "本地记忆",
+    "本地运行记忆系统。"
+  ],
   "hindsight-memory": [
     "长期记忆",
     "召回旧上下文、存耐久事实、复盘决策原因。"
   ],
+  "hindsight-reflect": [
+    "记忆反思",
+    "反思决策背后的原因。"
+  ],
+  "hindsight-retain": [
+    "记忆保留",
+    "把重要事实存进长期记忆。"
+  ],
+  "hindsight-self-hosted": [
+    "自托管记忆",
+    "自己部署记忆系统。"
+  ],
   "hipaa-compliance": [
     "医疗隐私合规",
     "医疗数据隐私规则逐项对照检查。"
+  ],
+  "homelab-network-readiness": [
+    "家庭网络就绪检查",
+    "查 VLAN、本地 DNS 与 WireGuard 就绪度。"
+  ],
+  "homelab-network-setup": [
+    "家庭网络规划",
+    "规划网关、交换机、AP 与 DHCP。"
+  ],
+  "homelab-pihole-dns": [
+    "Pi-hole DNS",
+    "装 Pi-hole、管拦截表与加密 DNS。"
+  ],
+  "homelab-vlan-segmentation": [
+    "VLAN 分段",
+    "把物联网、访客与可信流量分段隔离。"
+  ],
+  "homelab-wireguard-vpn": [
+    "WireGuard VPN",
+    "搭 WireGuard 服务器、密钥与分流。"
   ],
   "hono": [
     "Hono 开发",
@@ -1591,6 +1851,30 @@
     "投资人触达",
     "准备并跟进投资人沟通。"
   ],
+  "ios-clean": [
+    "iOS 调试桥清理",
+    "移除 DebugBridge 与调试接线。"
+  ],
+  "ios-design-review": [
+    "iOS 设计评审",
+    "在真机上审 iOS 界面设计。"
+  ],
+  "ios-fix": [
+    "iOS 自动修 bug",
+    "自动修 iPhone 应用问题。"
+  ],
+  "ios-icon-gen": [
+    "iOS 图标生成",
+    "从 SF Symbols 生成 iOS 图标集。"
+  ],
+  "ios-qa": [
+    "iOS 真机 QA",
+    "在真机测 SwiftUI 应用。"
+  ],
+  "issue-review": [
+    "议题评审",
+    "像评审 PR 一样评审 GitHub 议题。"
+  ],
   "iterative-retrieval": [
     "渐进式检索",
     "逐步缩小范围检索上下文，解决子智能体上下文不足的问题。"
@@ -1602,6 +1886,10 @@
   "jetpack-compose-performance": [
     "Compose 性能优化",
     "诊断并优化安卓 Jetpack Compose 界面代码的性能瓶颈。"
+  ],
+  "jira-integration": [
+    "Jira 集成",
+    "查 Jira 工单、更新状态与流转。"
   ],
   "jpa-patterns": [
     "JPA 数据层写法",
@@ -1671,6 +1959,14 @@
     "Kubernetes 模式",
     "提供 Kubernetes 工作负载、资源、权限和扩缩容等常用做法。"
   ],
+  "land-and-deploy": [
+    "合并部署",
+    "合并 PR、发布并复查线上。"
+  ],
+  "landing-report": [
+    "版本占用报告",
+    "查谁占了版本号与冲突。"
+  ],
   "langchain-eval-engineering": [
     "智能体评测工程",
     "检查智能体仓库和运行记录，访谈后写任务规格并建评测。"
@@ -1682,6 +1978,10 @@
   "laravel-patterns": [
     "Laravel 架构写法",
     "Laravel 架构、路由控制器、数据模型、服务层与队列等写法。"
+  ],
+  "laravel-plugin-discovery": [
+    "Laravel 插件发现",
+    "发现评估 Laravel 插件包。"
   ],
   "laravel-security": [
     "Laravel 安全",
@@ -1739,6 +2039,10 @@
     "文档防腐治理",
     "给长期项目文档定清职责，防止文档慢慢过期失效。"
   ],
+  "llm-trading-agent-security": [
+    "交易智能体安全",
+    "防交易智能体的提示注入与越权。"
+  ],
   "llms-visibility": [
     "让 AI 读懂网站",
     "让网站、文档与落地页对大模型和 AI 智能体可见易读。"
@@ -1754,6 +2058,10 @@
   "loop-me": [
     "循环盘问定型",
     "反复盘问直到做法定型可复用。"
+  ],
+  "mailtrap-email-integration": [
+    "Mailtrap 邮件集成",
+    "接 Mailtrap 事务邮件 API。"
   ],
   "maintain-formal-verification-skill": [
     "维护形式验证",
@@ -1774,6 +2082,10 @@
   "make-interfaces-feel-better": [
     "界面手感打磨",
     "间距、层次、反馈细节让界面顺手。"
+  ],
+  "make-pdf": [
+    "生成 PDF",
+    "一条命令把 markdown 转 PDF。"
   ],
   "manim-video": [
     "Manim动画讲解",
@@ -1823,9 +2135,41 @@
     "文言极简",
     "文言式极简答话。"
   ],
+  "mem-agent-cost-report": [
+    "代理成本报告",
+    "统计代理花费与用量。"
+  ],
+  "mem-handoff": [
+    "记忆交接",
+    "把上下文交接给下一班。"
+  ],
+  "mem-knowledge-agent": [
+    "记忆知识代理",
+    "从记忆里建知识并答疑。"
+  ],
+  "mem-learn-codebase": [
+    "记忆学代码库",
+    "记住代码库结构与约定。"
+  ],
   "mem-search": [
     "记忆检索",
     "跨会话记忆先搜、看时间线、再取细节。"
+  ],
+  "mem-smart-explore": [
+    "记忆智能探索",
+    "高效探索记忆与代码。"
+  ],
+  "mem-standup": [
+    "记忆站会",
+    "生成每日站会汇报。"
+  ],
+  "mem-timeline-report": [
+    "记忆时间线报告",
+    "按时间线汇报发生过什么。"
+  ],
+  "mem-weekly-digests": [
+    "记忆周报摘要",
+    "把一周记忆汇成摘要。"
   ],
   "memory-systems": [
     "记忆系统设计",
@@ -1907,6 +2251,10 @@
     "月度结账清单",
     "月末对账、计提和报表准备的清单流程。"
   ],
+  "motion-advanced": [
+    "高级动效",
+    "React 拖拽、手势与滚动动效。"
+  ],
   "motion-doctrine": [
     "视频动效法则",
     "让多场景视频动得连贯，像一支完整的片子。"
@@ -1939,6 +2287,14 @@
     "n8n 错误处理",
     "给工作流加错误出口和告警，失败不静默丢活。"
   ],
+  "nanoclaw-repl": [
+    "NanoClaw REPL",
+    "操作零依赖会话式 REPL。"
+  ],
+  "nasiko-control-plane": [
+    "Nasiko 控制面",
+    "只读查 Nasiko 状态，同意后才装。"
+  ],
   "nemotron-customize": [
     "Nemotron 模型定制",
     "规划 Nemotron 定制，选托管或本地路线并准备数据训练适配。"
@@ -1963,6 +2319,22 @@
     "NestJS架构规范",
     "按NestJS规范组织模块、控制器、校验和守卫等。"
   ],
+  "netmiko-ssh-automation": [
+    "Netmiko SSH 自动化",
+    "安全批量 SSH 采集与解析设备输出。"
+  ],
+  "network-bgp-diagnostics": [
+    "BGP 诊断",
+    "只诊断 BGP 邻居与路由问题。"
+  ],
+  "network-config-validation": [
+    "网络配置校验",
+    "上线前查路由器交换机危险配置。"
+  ],
+  "network-interface-health": [
+    "网络接口健康",
+    "诊断接口错误、丢包与抖动。"
+  ],
   "nextjs-turbopack": [
     "Next.js 与 Turbopack",
     "Next.js 16 与 Turbopack 指南，含增量打包与文件缓存加速。"
@@ -1975,6 +2347,10 @@
     "散文改硬规矩",
     "审计写给员工看的散文，能用代码和测试管的就别只写文字。"
   ],
+  "nodejs-keccak256": [
+    "Keccak 哈希防错",
+    "分清以太坊 Keccak 与 NIST SHA3。"
+  ],
   "north-star-metric": [
     "北极星指标",
     "定一个北极星指标加三到五个输入指标组成指标星座。"
@@ -1986,6 +2362,10 @@
   "notion-cli": [
     "Notion 命令行",
     "用 ntn 命令行调用 Notion 接口、管理 worker 与上传文件。"
+  ],
+  "nutrient-document-processing": [
+    "文档处理 API",
+    "用 Nutrient 处理转换 OCR 签名文档。"
   ],
   "nuxt4-patterns": [
     "Nuxt 4 写法",
@@ -2010,6 +2390,10 @@
   "open-design-critique": [
     "设计评审",
     "五维度评审页面，给保留、修复、速赢清单。"
+  ],
+  "openclaw-persona-forge": [
+    "人格锻造",
+    "锻造智能体身份、灵魂与底线规则。"
   ],
   "opensource-pipeline": [
     "开源发布流水线",
@@ -2107,6 +2491,10 @@
     "设计视角评审计划",
     "从设计视角评审计划。"
   ],
+  "plan-devex-review": [
+    "开发者体验评审",
+    "修计划让开发者好用。"
+  ],
   "plan-eng-review": [
     "工程视角评审计划",
     "从工程视角评审计划可行性。"
@@ -2114,6 +2502,10 @@
   "plan-orchestrate": [
     "计划编排",
     "把大计划拆成可编排执行的批次。"
+  ],
+  "plan-tune": [
+    "提问敏感度调优",
+    "自调提问频率与心理画像。"
   ],
   "planetscale-change-gates-and-approval-contract": [
     "PlanetScale 变更审批",
@@ -2134,6 +2526,10 @@
   "planning-with-files": [
     "文件式计划",
     "用持久文件规划多步智能体工作，维护计划、发现与进度文件。"
+  ],
+  "platform-factory": [
+    "平台镜像工厂",
+    "做确定性 OCI 镜像与 SBOM 证据。"
   ],
   "pnpm": [
     "pnpm 包管理",
@@ -2166,6 +2562,10 @@
   "ponytail-task-to-pr": [
     "马尾任务到合并",
     "用最少代码把任务干到能合并。"
+  ],
+  "port": [
+    "移植技能",
+    "把技能移植到别的宿主。"
   ],
   "portable-text-serialization": [
     "富文本转换",
@@ -2335,6 +2735,10 @@
     "上线前审计",
     "依据本地证据检查应用是否达到可上线、可发布的程度。"
   ],
+  "production-scheduling": [
+    "生产排程",
+    "作业排序、产线平衡与换型优化。"
+  ],
   "project-flow-ops": [
     "项目流程运营",
     "在GitHub和Linear间分诊问题与PR，串起执行流程。"
@@ -2431,6 +2835,10 @@
     "RAG 系统搭建",
     "通过切分文档和生成向量，搭建可用于生产的检索问答系统。"
   ],
+  "rails-patterns": [
+    "Rails 开发规范",
+    "Rails 7/8 目录、控制器与模型规范。"
+  ],
   "rails-security": [
     "Rails安全规范",
     "按Rails安全实践配生产环境、认证等，堵住漏洞。"
@@ -2482,6 +2890,10 @@
   "receiving-code-review": [
     "接收代码评审",
     "在落实评审意见前，先正确理解和判断每条反馈。"
+  ],
+  "recsys-pipeline-architect": [
+    "推荐管线架构",
+    "设计推荐排序信息流六段管线。"
   ],
   "recursive-decision-ledger": [
     "递归决策台账",
@@ -2615,6 +3027,30 @@
     "搭练习脚手架",
     "给练习或课程搭可直接填的架子。"
   ],
+  "scientific-db-openalex-database": [
+    "OpenAlex 文献库",
+    "查 OpenAlex 文献、DOI 与引用。"
+  ],
+  "scientific-db-pubmed-database": [
+    "PubMed 文献库",
+    "查 PubMed 生物医学文献。"
+  ],
+  "scientific-db-uspto-database": [
+    "USPTO 专利商标",
+    "查美国专利商标官方记录。"
+  ],
+  "scientific-pkg-gget": [
+    "gget 基因组查询",
+    "用 gget 查基因组与 BLAST。"
+  ],
+  "scientific-thinking-literature-review": [
+    "系统文献综述",
+    "做学术生物医学系统综述。"
+  ],
+  "scientific-thinking-scholar-evaluation": [
+    "学者成果评估",
+    "评估论文提案与文献质量。"
+  ],
   "search-first": [
     "先搜再写",
     "写代码前先搜现成工具、技能与开源项目，避免重复造轮子。"
@@ -2670,6 +3106,10 @@
   "seo-aeo-best-practices": [
     "SEO 与 AEO 优化",
     "优化页面元信息、站点地图和结构化数据，提升搜索可见度。"
+  ],
+  "setup-deploy": [
+    "部署配置",
+    "配置合并部署的设置。"
   ],
   "setup-matt-pocock-skills": [
     "配置 Matt 技能",
@@ -2758,6 +3198,10 @@
   "slo-implementation": [
     "服务目标落地",
     "定义并落地服务水平指标与目标，含错误预算。"
+  ],
+  "social-graph-ranker": [
+    "社交图谱排序",
+    "按关系强度排暖介绍路径。"
   ],
   "social-publisher": [
     "社交发布",
@@ -2919,6 +3363,18 @@
     "音乐视频创意指导",
     "为音乐视频和短视频剪辑定创意方向与风格。"
   ],
+  "taste-application": [
+    "风格视频生成",
+    "按风格包生成并剪成成品视频。"
+  ],
+  "taste-brand-mark": [
+    "品牌标记品味",
+    "设计品牌标记。"
+  ],
+  "taste-character": [
+    "角色品味",
+    "设计角色形象。"
+  ],
   "taste-copywriting": [
     "界面文案写作",
     "用平实语言写或改网站与界面文案，如落地页与作品集。"
@@ -2931,13 +3387,57 @@
     "风格蒸馏",
     "把参考视频量成可复用的风格包，如调色与剪辑节奏。"
   ],
+  "taste-illustrate": [
+    "插画品味",
+    "做插画与配图。"
+  ],
   "taste-image-direction": [
     "图片编排方向",
     "把本地照片编成有节奏的图文顺序，裁切有讲究。"
   ],
+  "taste-index": [
+    "品味索引",
+    "品味子技能索引。"
+  ],
   "taste-mascot": [
     "吉祥物绘制",
     "原创 SVG 吉祥物和一组姿势，先小尺寸验可辨。"
+  ],
+  "taste-objects": [
+    "物件品味",
+    "设计物件与图标。"
+  ],
+  "taste-operations": [
+    "运营品味",
+    "运营视觉与排版。"
+  ],
+  "taste-photographic": [
+    "摄影品味",
+    "摄影风格指导。"
+  ],
+  "taste-print": [
+    "印刷品味",
+    "印刷品设计。"
+  ],
+  "taste-signal": [
+    "信号品味",
+    "状态与信号视觉。"
+  ],
+  "taste-skill": [
+    "品味技能",
+    "提升设计品味的总纲。"
+  ],
+  "taste-space": [
+    "空间品味",
+    "空间与布局设计。"
+  ],
+  "taste-type": [
+    "字体品味",
+    "字体与排版设计。"
+  ],
+  "taste-workspace": [
+    "工作区品味",
+    "工作区界面设计。"
   ],
   "tdd": [
     "测试驱动开发",
@@ -3322,253 +3822,5 @@
   "zoom-webhooks": [
     "Zoom Webhook 事件",
     "接收和验证 Zoom 实时事件通知，管理 webhook 订阅。"
-  ],
-  "angular-developer": [
-    "Angular 开发",
-    "生成 Angular 代码并给架构指导。"
-  ],
-  "cisco-ios-patterns": [
-    "思科 IOS 审查",
-    "审查 Cisco IOS 配置、ACL 与路由。"
-  ],
-  "codehealth-mcp": [
-    "代码健康度",
-    "改代码前查结构健康分，改后核对变化。"
-  ],
-  "counterparty-channel-discipline": [
-    "渠道沟通纪律",
-    "按渠道定严格提示、提及门控与自治边界。"
-  ],
-  "defi-amm-security": [
-    "DeFi AMM 安全",
-    "查 Solidity AMM 合约与流动性池安全。"
-  ],
-  "dmux-workflows": [
-    "多智能体并行编排",
-    "用 tmux 面板并行跑多个智能体任务。"
-  ],
-  "energy-procurement": [
-    "能源采购",
-    "为工厂采购电力天然气并优化费率。"
-  ],
-  "evm-token-decimals": [
-    "EVM 代币小数位",
-    "防跨链代币小数位不一致的静默错误。"
-  ],
-  "healthcare-cdss-patterns": [
-    "临床决策支持",
-    "做药物相互作用与剂量校验的临床系统。"
-  ],
-  "healthcare-emr-patterns": [
-    "电子病历开发",
-    "做 EMR/EHR 临床工作流与安全。"
-  ],
-  "healthcare-eval-harness": [
-    "医疗安全评测",
-    "评测医疗应用的患者安全与准确性。"
-  ],
-  "homelab-network-readiness": [
-    "家庭网络就绪检查",
-    "查 VLAN、本地 DNS 与 WireGuard 就绪度。"
-  ],
-  "homelab-network-setup": [
-    "家庭网络规划",
-    "规划网关、交换机、AP 与 DHCP。"
-  ],
-  "homelab-pihole-dns": [
-    "Pi-hole DNS",
-    "装 Pi-hole、管拦截表与加密 DNS。"
-  ],
-  "homelab-vlan-segmentation": [
-    "VLAN 分段",
-    "把物联网、访客与可信流量分段隔离。"
-  ],
-  "homelab-wireguard-vpn": [
-    "WireGuard VPN",
-    "搭 WireGuard 服务器、密钥与分流。"
-  ],
-  "ios-icon-gen": [
-    "iOS 图标生成",
-    "从 SF Symbols 生成 iOS 图标集。"
-  ],
-  "issue-review": [
-    "议题评审",
-    "像评审 PR 一样评审 GitHub 议题。"
-  ],
-  "jira-integration": [
-    "Jira 集成",
-    "查 Jira 工单、更新状态与流转。"
-  ],
-  "laravel-plugin-discovery": [
-    "Laravel 插件发现",
-    "发现评估 Laravel 插件包。"
-  ],
-  "llm-trading-agent-security": [
-    "交易智能体安全",
-    "防交易智能体的提示注入与越权。"
-  ],
-  "mailtrap-email-integration": [
-    "Mailtrap 邮件集成",
-    "接 Mailtrap 事务邮件 API。"
-  ],
-  "motion-advanced": [
-    "高级动效",
-    "React 拖拽、手势与滚动动效。"
-  ],
-  "nanoclaw-repl": [
-    "NanoClaw REPL",
-    "操作零依赖会话式 REPL。"
-  ],
-  "nasiko-control-plane": [
-    "Nasiko 控制面",
-    "只读查 Nasiko 状态，同意后才装。"
-  ],
-  "netmiko-ssh-automation": [
-    "Netmiko SSH 自动化",
-    "安全批量 SSH 采集与解析设备输出。"
-  ],
-  "network-bgp-diagnostics": [
-    "BGP 诊断",
-    "只诊断 BGP 邻居与路由问题。"
-  ],
-  "network-config-validation": [
-    "网络配置校验",
-    "上线前查路由器交换机危险配置。"
-  ],
-  "network-interface-health": [
-    "网络接口健康",
-    "诊断接口错误、丢包与抖动。"
-  ],
-  "nodejs-keccak256": [
-    "Keccak 哈希防错",
-    "分清以太坊 Keccak 与 NIST SHA3。"
-  ],
-  "nutrient-document-processing": [
-    "文档处理 API",
-    "用 Nutrient 处理转换 OCR 签名文档。"
-  ],
-  "openclaw-persona-forge": [
-    "人格锻造",
-    "锻造智能体身份、灵魂与底线规则。"
-  ],
-  "platform-factory": [
-    "平台镜像工厂",
-    "做确定性 OCI 镜像与 SBOM 证据。"
-  ],
-  "production-scheduling": [
-    "生产排程",
-    "作业排序、产线平衡与换型优化。"
-  ],
-  "rails-patterns": [
-    "Rails 开发规范",
-    "Rails 7/8 目录、控制器与模型规范。"
-  ],
-  "recsys-pipeline-architect": [
-    "推荐管线架构",
-    "设计推荐排序信息流六段管线。"
-  ],
-  "scientific-db-openalex-database": [
-    "OpenAlex 文献库",
-    "查 OpenAlex 文献、DOI 与引用。"
-  ],
-  "scientific-db-pubmed-database": [
-    "PubMed 文献库",
-    "查 PubMed 生物医学文献。"
-  ],
-  "scientific-db-uspto-database": [
-    "USPTO 专利商标",
-    "查美国专利商标官方记录。"
-  ],
-  "scientific-pkg-gget": [
-    "gget 基因组查询",
-    "用 gget 查基因组与 BLAST。"
-  ],
-  "scientific-thinking-literature-review": [
-    "系统文献综述",
-    "做学术生物医学系统综述。"
-  ],
-  "scientific-thinking-scholar-evaluation": [
-    "学者成果评估",
-    "评估论文提案与文献质量。"
-  ],
-  "social-graph-ranker": [
-    "社交图谱排序",
-    "按关系强度排暖介绍路径。"
-  ],
-  "taste-application": [
-    "风格视频生成",
-    "按风格包生成并剪成成品视频。"
-  ],
-  "benchmark-models": [
-    "跨模型基准",
-    "横向对比不同模型跑技能的效果。"
-  ],
-  "canary": [
-    "上线金丝雀监控",
-    "部署后监控金丝雀检查。"
-  ],
-  "codex": [
-    "Codex 第二意见",
-    "用 Codex 评审、挑战与咨询。"
-  ],
-  "design-motion": [
-    "设计动效",
-    "给界面做动效或导出动效视频。"
-  ],
-  "design-taste": [
-    "设计品味",
-    "按品味标准审设计好坏。"
-  ],
-  "digital-twin": [
-    "数字孪生测试",
-    "不用真服务测外部 API 与支付。"
-  ],
-  "gstack-plan": [
-    "计划查漏",
-    "开工前拿计划对代码查遗漏。"
-  ],
-  "ios-clean": [
-    "iOS 调试桥清理",
-    "移除 DebugBridge 与调试接线。"
-  ],
-  "ios-design-review": [
-    "iOS 设计评审",
-    "在真机上审 iOS 界面设计。"
-  ],
-  "ios-fix": [
-    "iOS 自动修 bug",
-    "自动修 iPhone 应用问题。"
-  ],
-  "ios-qa": [
-    "iOS 真机 QA",
-    "在真机测 SwiftUI 应用。"
-  ],
-  "land-and-deploy": [
-    "合并部署",
-    "合并 PR、发布并复查线上。"
-  ],
-  "landing-report": [
-    "版本占用报告",
-    "查谁占了版本号与冲突。"
-  ],
-  "make-pdf": [
-    "生成 PDF",
-    "一条命令把 markdown 转 PDF。"
-  ],
-  "plan-devex-review": [
-    "开发者体验评审",
-    "修计划让开发者好用。"
-  ],
-  "plan-tune": [
-    "提问敏感度调优",
-    "自调提问频率与心理画像。"
-  ],
-  "port": [
-    "移植技能",
-    "把技能移植到别的宿主。"
-  ],
-  "setup-deploy": [
-    "部署配置",
-    "配置合并部署的设置。"
   ]
 }
