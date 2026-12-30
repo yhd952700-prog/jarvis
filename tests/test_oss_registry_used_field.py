@@ -339,6 +339,21 @@ _PKG_RESOURCES_ENTRY_POINT_RE = re.compile(
 )
 
 
+#: ``importlib.metadata.distributions(name="dist")`` /
+#: ``Distribution.discover(name="dist")`` 按发行名字面量过滤已装
+#: 发行版同样是真引用：与 metadata.version/distribution 同族，
+#: 发行名只出现在 name= 字面量里，不写 import 行；扫描器只认
+#: version/distribution/requires/files/metadata/Distribution.from_name
+#: 形时，used: no 若只被这样探活会假绿。只认 metadata 前缀的
+#: distributions/discover 的 name= 字面量发行名（连字符归一、
+#: 取点前段、小写），变量参数与普通对象同名方法不认。
+_METADATA_DISTRIBUTIONS_RE = re.compile(
+    r"""(?<![\w.])(?:importlib\s*\.\s*metadata|_?metadata)\s*\.\s*"""
+    r"""(?:distributions|Distribution\s*\.\s*discover)"""
+    r"""\s*\(\s*name\s*=\s*["']([A-Za-z_][\w.-]*)["']"""
+)
+
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -420,6 +435,8 @@ def _roots_from_text(text):
     for m in _METADATA_DIST_FROM_NAME_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     for m in _PKG_RESOURCES_ENTRY_POINT_RE.finditer(text):
+        roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
+    for m in _METADATA_DISTRIBUTIONS_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     return roots
 
@@ -1267,6 +1284,31 @@ def test_scanner_detects_pkg_resources_entry_point_literals():
         "c = _pkg_resources.load_entry_point('thirdpkg', 'g', 'z')\n"
         "d = pkg_resources.load_entry_point(distname, 'g', 'w')\n"
         "e = cache.load_entry_point('not_a_module', 'g', 'v')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "bare_pkg",
+        "thirdpkg",
+    }
+
+
+def test_scanner_detects_metadata_distributions_name_literals():
+    """元护栏：metadata 按发行名字面量过滤已装发行版同样是真引用。
+
+    ``importlib.metadata.distributions(name="dist")`` /
+    ``Distribution.discover(name="dist")`` 与 metadata.version
+    同族，发行名只出现在 name= 字面量里，不写 import 行；扫描器
+    只认 version/distribution/from_name 形时，used: no 若只被
+    这样探活，零引用断言就会假绿。合成文本钉死扫描器必须认
+    metadata 前缀 name= 字面量发行名（连字符归一、取点前段、
+    小写），且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = importlib.metadata.distributions(name='probepkg')\n"
+        "b = metadata.distributions(name=\"bare-pkg\")\n"
+        "c = _metadata.Distribution.discover(name='thirdpkg')\n"
+        "d = metadata.distributions(name=distname)\n"
+        "e = cache.distributions(name='not_a_module')\n"
     )
     assert _roots_from_text(text) == {
         "probepkg",
