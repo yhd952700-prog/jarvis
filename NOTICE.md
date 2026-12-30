@@ -698,3 +698,8 @@ declared in pyproject.toml.
 fontTools (MIT, Copyright (c) 2017 Just van Rossum): font file
 metadata parsing for `src/common/font_info.py`, used unmodified
 as a library; declared in pyproject.toml.
+
+sqlparse (BSD-3-Clause, Copyright (c) 2016, Andi Albrecht): SQL
+text splitting/classification summary for
+`src/common/sql_summary.py`, used unmodified as a library;
+declared in pyproject.toml.
