@@ -566,6 +566,13 @@ _ast_register(["pydoc.resolve"], "module", 0, ("thing",))
 # 'json.decoder') 后 sys.modules 有该模块。
 _ast_register(["pydoc.render_doc", "pydoc.writedoc"],
               "module", 0, ("thing",))
+# pydoc help 按名导入面（registry75）：pydoc.help 的
+# request 按点分名字面量经 Helper/locate 真导入模块，
+# 是 pydoc.locate/render_doc 同族，只登记 locate/resolve/
+# safeimport/render_doc/writedoc 漏认假绿。签名 inspect
+# 实查 help(request=...)；实跑 pydoc.help(request=
+# 'json.decoder') 后 sys.modules 有该模块。
+_ast_register(["pydoc.help"], "module", 0, ("request",))
 # doctest 按名导入面（registry73）：doctest.DocTestSuite
 # 的 module 参传字符串时内部 __import__ 该模块，是
 # unittest 按名加载/pydoc.locate 同族，漏认假绿。签名
@@ -2551,3 +2558,22 @@ def test_scanner_detects_pydoc_render_name_literals():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
     }
+
+
+def test_scanner_detects_pydoc_help_name_literals():
+    # pydoc.help 按点分名字面量真导入模块（registry75）：
+    # request 经 Helper.help/locate 导入，是 pydoc.locate/
+    # render_doc 同族，只登记 locate/resolve/safeimport/
+    # render_doc/writedoc 时 used:no 只被这样引用会假绿。
+    # 签名 inspect 实查 help(request=...)；实跑
+    # pydoc.help(request='json.decoder') 后 sys.modules
+    # 有该模块。普通对象同名方法与变量参数不认。
+    # src/scripts 内此形零命中（git grep 核）。
+    text = (
+        "a = pydoc.help('probepkg.sub')\n"
+        "b = pydoc.help(request='secondpkg')\n"
+        "c = cache.help('not_a_module')\n"
+        "d = pydoc.help(modname)\n"
+        "e = pydoc.help(request=modname)\n"
+    )
+    assert _roots_from_text(text) == {"probepkg", "secondpkg"}
