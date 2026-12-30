@@ -9,8 +9,8 @@ def test_b360_panels_validation_sync_busy_focus_both_index():
         s = (ROOT / rel).read_text(encoding="utf-8")
         assert "beauty6-b360" in s, rel
         # whitespace-only input must be blocked client-side, not sent to backend
-        assert "state.src.trim()" in s, rel
-        assert "state.out.trim()" in s, rel
+        assert "cleanPath(state.src)" in s, rel  # b363 trim+quoted
+        assert "cleanPath(state.out)" in s, rel  # b363
         assert "state.text.trim()" in s, rel
         # options JSON must be a plain object, arrays/scalars rejected
         assert "Array.isArray(opts)" in s, rel

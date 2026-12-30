@@ -10,7 +10,7 @@ def test_b362_same_path_variants_search_trim_ime_both_index():
         assert "beauty6-b362" in s, rel
         # same-path spelling variants normalized before compare, never overwrite source
         assert "function normPath(p)" in s, rel
-        assert "normPath(state.src)===normPath(state.out)" in s, rel
+        assert "normPath(cleanPath(state.src))===normPath(cleanPath(state.out))" in s, rel  # b363 quoted strip
         assert "state.src.trim()===state.out.trim()" not in s, rel
         # search query trimmed in both panels
         assert s.count("state.q.trim().toLowerCase()") == 2, rel

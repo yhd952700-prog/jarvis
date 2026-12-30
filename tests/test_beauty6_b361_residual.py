@@ -9,7 +9,7 @@ def test_b361_same_path_reload_guard_keep_list_both_index():
         s = (ROOT / rel).read_text(encoding="utf-8")
         assert "beauty6-b361" in s, rel
         # source == output must be blocked client-side, never overwrite source
-        assert "normPath(state.src)===normPath(state.out)" in s, rel  # b362 normalized
+        assert "normPath(cleanPath(state.src))===normPath(cleanPath(state.out))" in s, rel  # b362 normalized b363 quoted
         assert "来源和输出不能是同一个路径" in s, rel
         # reload is guarded against re-entry in both panels, focus kept
         assert s.count("if(state.loading)return") == 2, rel

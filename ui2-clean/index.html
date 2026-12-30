@@ -19382,9 +19382,14 @@ function normPath(p){/*beauty6-b362 same-path spelling variants, search trim, IM
   var r=(unc?"//":abs?"/":"")+parts.join("/");
   if(drive)r=drive+(r==="/"?"":r);
   return (drive||unc)?r.toLowerCase():r}
+function cleanPath(p){/*beauty6-b363 stale msg clear, async focus restore, quoted path strip*/p=String(p||"").trim();if(p.length>1&&((p.charAt(0)==='"'&&p.charAt(p.length-1)==='"')||(p.charAt(0)==="'"&&p.charAt(p.length-1)==="'")))p=p.slice(1,-1).trim();return p}
 function mounts(){return [document.getElementById("realJobsWrap"),document.getElementById("phRealJobsWrap")].filter(Boolean)}
+function clearMsg(){if(!state.msg)return;state.msg="";mounts().forEach(function(h){var n=h.querySelector("[data-rj-msg]");if(n)n.remove()})}
+function captureFocus(){var a=document.activeElement;if(!a||!mounts().some(function(h){return h.contains(a)}))return null;var k=a.dataset.rj?("[data-rj=\""+a.dataset.rj+"\"]"):a.dataset.rjRun?("[data-rj-run=\""+a.dataset.rjRun+"\"]"):null;if(!k)return null;return{sel:k,start:a.selectionStart,end:a.selectionEnd}}
+function restoreFocus(cap){if(!cap)return;var t=[].slice.call(document.querySelectorAll(cap.sel)).filter(function(e){return e.offsetParent})[0];if(!t)return;t.focus();if(cap.start!=null&&t.setSelectionRange)try{t.setSelectionRange(cap.start,cap.end)}catch(e){}}
 function syncMounts(key,val){mounts().forEach(function(host){var n=host.querySelector('[data-rj="'+key+'"]');if(n&&n.value!==val)n.value=val})}/*beauty6-b360 trim validation, options object, dual-mount sync, busy focus*/
 function render(){
+  var cap=captureFocus();
   mounts().forEach(function(host){
     var q=state.q.trim().toLowerCase();
     var jobs=(state.jobs||[]).filter(function(j){return !q||(j.title+" "+j.id).toLowerCase().indexOf(q)>=0});
@@ -19395,7 +19400,7 @@ function render(){
     h+='<div class="rj-row"><input type="text" data-rj="src" placeholder="来源文件或文件夹路径" aria-label="来源路径" value="'+esc(state.src)+'">';
     h+='<input type="text" data-rj="out" placeholder="输出文件或文件夹路径" aria-label="输出路径" value="'+esc(state.out)+'"></div>';
     if(state.err)h+='<p class="rj-status" role="status">'+esc(state.err)+'</p>';
-    if(state.msg)h+='<p class="rj-status" role="status">'+esc(state.msg)+'</p>';
+    if(state.msg)h+='<p class="rj-status" data-rj-msg="1" role="status">'+esc(state.msg)+'</p>';
     if(state.jobs&&!jobs.length)h+='<p role="status">共 '+state.jobs.length+' 件，显示 0 件。没找到符合的真活工具，换个词搜。</p>';
     if(state.jobs&&jobs.length)h+='<p role="status">共 '+state.jobs.length+' 件，显示 '+jobs.length+' 件</p><div class="rj-list">'+jobs.map(function(j){
       return '<div class="card rj-card"><b>'+esc(j.title)+'</b><span>'+esc(j.id)+' · 来源'+(j.src_kind==="folder"?"文件夹":"文件")+' · 输出'+(j.out_kind==="folder"?"文件夹":"文件")+'</span><button type="button" data-rj-run="'+esc(j.id)+'"'+(state.busy&&state.busy!==j.id?" disabled":state.busy===j.id?' aria-disabled="true"':"")+'>'+(state.busy===j.id?"运行中…":"运行")+'</button></div>';
@@ -19409,7 +19414,7 @@ function render(){
       }
       el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(ev){
         if(el.dataset.rj==="reload"){if(state.busy||state.loading)return;state.focusReload=true;load();return}
-        state[el.dataset.rj]=el.value;syncMounts(el.dataset.rj,el.value);
+        state[el.dataset.rj]=el.value;syncMounts(el.dataset.rj,el.value);if(el.dataset.rj!=="q")clearMsg();
         if(el.dataset.rj==="q"){if(state.composing||(ev&&ev.isComposing))return;var pos=el.selectionStart;render();var n=host.querySelector('[data-rj="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
       });
     });
@@ -19422,7 +19427,7 @@ function render(){
     state.focusRun="";state.focusReload=false;
     var t=[].slice.call(document.querySelectorAll(sel)).filter(function(e){return e.offsetParent})[0];
     if(t)t.focus();
-  }
+  }else restoreFocus(cap);
 }
 function load(){/*beauty6-b361 same-path block, reload guard, keep list on fail*/
   if(state.loading)return;
@@ -19436,10 +19441,10 @@ function load(){/*beauty6-b361 same-path block, reload guard, keep list on fail*
 }
 function run(id){
   if(state.busy)return;
-  if(!state.src.trim()||!state.out.trim()){state.msg="先填来源路径和输出路径，再点运行。";state.focusRun=id;render();return}
-  if(normPath(state.src)===normPath(state.out)){state.msg="来源和输出不能是同一个路径，换个输出路径再运行，免得覆盖源文件。";state.focusRun=id;render();return}
+  if(!cleanPath(state.src)||!cleanPath(state.out)){state.msg="先填来源路径和输出路径，再点运行。";state.focusRun=id;render();return}
+  if(normPath(cleanPath(state.src))===normPath(cleanPath(state.out))){state.msg="来源和输出不能是同一个路径，换个输出路径再运行，免得覆盖源文件。";state.focusRun=id;render();return}
   state.busy=id;state.msg="";state.focusRun=id;render();
-  JarvisAdapter.runRealJob(id,state.src.trim(),state.out.trim()).then(function(d){
+  JarvisAdapter.runRealJob(id,cleanPath(state.src),cleanPath(state.out)).then(function(d){
     state.busy="";state.msg="已完成："+id+" "+JSON.stringify((d&&d.manifest)||{});state.focusRun=id;render();
   }).catch(function(e){
     state.busy="";state.msg="没跑成："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):"请重试");state.focusRun=id;render();
@@ -19468,8 +19473,12 @@ else{render();load()}
 var state={tools:null,err:"",busy:"",loading:false,msg:"",q:"",text:"",options:"",focusRun:"",focusReload:false,composing:false};
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function mounts(){return [document.getElementById("textToolsWrap"),document.getElementById("phTextToolsWrap")].filter(Boolean)}
+function clearMsg(){if(!state.msg)return;state.msg="";mounts().forEach(function(h){var n=h.querySelector("[data-tt-msg]");if(n)n.remove()})}
+function captureFocus(){var a=document.activeElement;if(!a||!mounts().some(function(h){return h.contains(a)}))return null;var k=a.dataset.tt?("[data-tt=\""+a.dataset.tt+"\"]"):a.dataset.ttRun?("[data-tt-run=\""+a.dataset.ttRun+"\"]"):null;if(!k)return null;return{sel:k,start:a.selectionStart,end:a.selectionEnd}}
+function restoreFocus(cap){if(!cap)return;var t=[].slice.call(document.querySelectorAll(cap.sel)).filter(function(e){return e.offsetParent})[0];if(!t)return;t.focus();if(cap.start!=null&&t.setSelectionRange)try{t.setSelectionRange(cap.start,cap.end)}catch(e){}}
 function syncMounts(key,val){mounts().forEach(function(host){var n=host.querySelector('[data-tt="'+key+'"]');if(n&&n.value!==val)n.value=val})}
 function render(){
+  var cap=captureFocus();
   mounts().forEach(function(host){
     var q=state.q.trim().toLowerCase();
     var tools=(state.tools||[]).filter(function(t){return !q||(t.title+" "+t.id).toLowerCase().indexOf(q)>=0});
@@ -19480,7 +19489,7 @@ function render(){
     h+='<div class="tt-row"><textarea data-tt="text" placeholder="要处理的文字" aria-label="要处理的文字">'+esc(state.text)+'</textarea></div>';
     h+='<div class="tt-row"><input type="text" data-tt="options" placeholder="高级选项 JSON，可留空" aria-label="高级选项" value="'+esc(state.options)+'"></div>';
     if(state.err)h+='<p class="tt-status" role="status">'+esc(state.err)+'</p>';
-    if(state.msg)h+='<p class="tt-status" role="status">'+esc(state.msg)+'</p>';
+    if(state.msg)h+='<p class="tt-status" data-tt-msg="1" role="status">'+esc(state.msg)+'</p>';
     if(state.tools&&!tools.length)h+='<p role="status">共 '+state.tools.length+' 件，显示 0 件。没找到符合的文字工具，换个词搜。</p>';
     if(state.tools&&tools.length)h+='<p role="status">共 '+state.tools.length+' 件，显示 '+tools.length+' 件</p><div class="tt-list">'+tools.map(function(t){
       return '<div class="card tt-card"><b>'+esc(t.title)+'</b><span>'+esc(t.id)+' · '+esc(t.library)+'</span><button type="button" data-tt-run="'+esc(t.id)+'"'+(state.busy&&state.busy!==t.id?" disabled":state.busy===t.id?' aria-disabled="true"':"")+'>'+(state.busy===t.id?"运行中…":"运行")+'</button></div>';
@@ -19494,7 +19503,7 @@ function render(){
       }
       el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(ev){
         if(el.dataset.tt==="reload"){if(state.busy||state.loading)return;state.focusReload=true;load();return}
-        state[el.dataset.tt]=el.value;syncMounts(el.dataset.tt,el.value);
+        state[el.dataset.tt]=el.value;syncMounts(el.dataset.tt,el.value);if(el.dataset.tt!=="q")clearMsg();
         if(el.dataset.tt==="q"){if(state.composing||(ev&&ev.isComposing))return;var pos=el.selectionStart;render();var n=host.querySelector('[data-tt="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
       });
     });
@@ -19507,7 +19516,7 @@ function render(){
     state.focusRun="";state.focusReload=false;
     var t=[].slice.call(document.querySelectorAll(sel)).filter(function(e){return e.offsetParent})[0];
     if(t)t.focus();
-  }
+  }else restoreFocus(cap);
 }
 function load(){/*beauty6-b361 reload guard, keep list on fail*/
   if(state.loading)return;
