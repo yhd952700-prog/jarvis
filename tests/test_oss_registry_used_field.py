@@ -379,6 +379,17 @@ _DYNAMIC_IMPORT_KWARG_RE = re.compile(
     r"""\s*\(\s*name\s*=\s*["']([A-Za-z_][\w.]*)["']"""
 )
 
+#: ``runpy.run_module(mod_name="pkg")`` 关键字形拉起模块同样是
+#: 真引用：与位置形 runpy.run_module("pkg") 同族，模块名只出现
+#: 在 mod_name= 字面量里，不写 import 行；扫描器只认位置形时，
+#: used: no 若只被这样跑会假绿。只认 runpy/_runpy 前缀的
+#: mod_name= 字面量模块名（取点前段），变量参数与普通对象同名
+#: 方法不认；run_path 跑的是文件路径不认。
+_RUNPY_KWARG_RE = re.compile(
+    r"""(?<![\w.])(?:runpy|_runpy)\s*\.\s*run_module"""
+    r"""\s*\(\s*mod_name\s*=\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
 
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
@@ -467,6 +478,8 @@ def _roots_from_text(text):
     for m in _METADATA_KWARG_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     for m in _DYNAMIC_IMPORT_KWARG_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
+    for m in _RUNPY_KWARG_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     return roots
 
@@ -1394,4 +1407,26 @@ def test_scanner_detects_dynamic_import_name_kwarg_literals():
         "probepkg",
         "barepkg",
         "thirdpkg",
+    }
+
+
+def test_scanner_detects_runpy_mod_name_kwarg_literals():
+    """元护栏：runpy 关键字形按模块名字面量拉起同样是真引用。
+
+    ``runpy.run_module(mod_name="pkg")`` 与位置形
+    runpy.run_module("pkg") 同族，模块名只出现在 mod_name=
+    字面量里，不写 import 行；扫描器只认位置形时，used: no
+    若只被这样跑，零引用断言就会假绿。合成文本钉死扫描器
+    必须认 runpy 前缀 mod_name= 字面量模块名（取点前段），
+    且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = runpy.run_module(mod_name='probepkg')\n"
+        'b = _runpy.run_module(mod_name="barepkg.sub")\n'
+        "c = runpy.run_module(mod_name=modname)\n"
+        "d = cache.run_module(mod_name='not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
     }
