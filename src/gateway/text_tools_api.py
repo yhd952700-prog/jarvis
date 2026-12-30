@@ -184,6 +184,8 @@ _CATALOG = [
      "sortedcontainers", "Apache-2.0"),
     ("currency-convert", "汇率换算（输入金额，按欧洲央行历史汇率换币种，"
      "报价换汇用）", "CurrencyConverter", "Apache-2.0"),
+    ("nested-extract", "嵌套数据按路径抽取（粘贴 JSON，options path 填"
+     " a.b.*.c 抽字段，供应商接口数据用）", "glom", "BSD-3-Clause"),
 ]
 
 
@@ -348,6 +350,10 @@ _EXAMPLES: Dict[str, Any] = {
     "sorted-list": ("每行一项粘贴清单；options mode=numeric 按数字排"
                     "（默认按文字排）",
                     "banana\napple\ncherry", {}),
+    "nested-extract": ("粘贴 JSON；options path 填抽取路径，如 "
+                       "items.*.price（* 表示列表每一项）",
+                       '{"items": [{"price": 7.19}, {"price": 8.5}]}',
+                       {"path": "items.*.price"}),
     "currency-convert": ("输入金额；options from/to 填币种代码、date 填"
                          "汇率日期（必填，欧洲央行历史汇率，数据至"
                          "2026-11-23，不冒充实时汇率）",
@@ -2086,6 +2092,31 @@ def _run_currency_convert(text: str,
             "converted": converted}
 
 
+def _run_nested_extract(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    import json
+
+    from src.common.nested_extract import extract_path
+
+    if set(options) - {"path"}:
+        raise _bad("nested-extract options only accept path")
+    path = options.get("path")
+    if not isinstance(path, str) or not path.strip():
+        raise _bad("nested-extract needs options.path, e.g. items.*.price")
+    if not text.strip():
+        raise _bad("text must be non-empty JSON")
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        raise _bad("text is not valid JSON")
+    import glom  # noqa: F401  (absent -> honest 503 upstream)
+    missing = object()
+    value = extract_path(document, path.strip(), default=missing)
+    if value is missing:
+        raise _bad("path not found in JSON: " + path.strip())
+    return {"path": path.strip(), "value": value}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2167,6 +2198,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "safe-calc": _run_safe_calc,
     "sorted-list": _run_sorted_list,
     "currency-convert": _run_currency_convert,
+    "nested-extract": _run_nested_extract,
 }
 
 
