@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next7 connect second-final batches (70 total). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next8 connect remaining batches (72 total, pending 0). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -517,6 +517,18 @@ def _run_ply_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_ply_csv(src, out)
 
 
+def _run_dxf_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.dxf_job import export_dxf_csv
+
+    return export_dxf_csv(src, out)
+
+
+def _run_step_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.step_job import export_step_csv
+
+    return export_step_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -588,6 +600,8 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "obj-to-csv": _run_obj_to_csv,
     "stl-to-csv": _run_stl_to_csv,
     "ply-to-csv": _run_ply_to_csv,
+    "dxf-to-csv": _run_dxf_to_csv,
+    "step-to-csv": _run_step_to_csv,
 }
 
 
@@ -611,6 +625,13 @@ def catalog() -> Dict[str, Any]:
             "out_kind": out_kind,
             "api_connected": job_id in _RUNNERS,
             "frontend_connected": False,
+            "frontend_entry": {
+                "method": "POST",
+                "endpoint": f"/v1/real-jobs/run/{job_id}",
+                "fields": ["src", "out", "options"],
+                "src_kind": src_kind,
+                "out_kind": out_kind,
+            },
         }
         for job_id, cli, title, src_kind, out_kind in _CATALOG
     ]
