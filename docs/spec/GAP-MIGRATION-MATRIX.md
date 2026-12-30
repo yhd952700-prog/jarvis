@@ -15,13 +15,13 @@
 > | 能力 | 实际源路径 | 现状 |
 > |---|---|---|
 > | Kernel 层 14 内核 | `src/kernels/` | **DoD 七维 14/14 全过**（`KERNEL-DOD-AUDIT.md`） |
-> | Agent Runtime | `src/ai/runtime_loop.py` + `agent_factory.py` | 已实现（有测试） |
-> | L-Core | `src/ai/lcore.py` | 已实现（有测试） |
+> | Agent Runtime | 墓碑：`src/ai/runtime_loop.py`、`agent_factory.py` 已删（integration 实测不存在）；活权威 `src/ai/agent_runtime.py`、`goal_task_graph.py` 在场，不冒充活等价 | DELETED（墓碑） |
+> | L-Core | 墓碑：`src/ai/lcore.py` 已删（integration 实测不存在）；活权威 `src/ai/agent_runtime.py`，不冒充活等价 | DELETED（墓碑） |
 > | Perception / ADA | `src/ai/perception.py` + `ada.py` | 已实现 |
-> | Organization | `src/ai/organization.py` | 已实现 |
+> | Organization | 墓碑：`src/ai/organization.py` 已删（integration 实测不存在），不冒充活等价 | DELETED（墓碑） |
 > | World Interface | `src/ai/world_interface.py` | 已实现 |
-> | Long-Horizon / ENOCH | `src/ai/enoch.py` | 已实现 |
-> | 十源 DNA 全部 10 源 | `src/ai/` | **全部闭环**（`CAPABILITY-REGISTRY.md` §4） |
+> | Long-Horizon / ENOCH | 墓碑：`src/ai/enoch.py` 已删（integration 实测不存在），不冒充活等价 | DELETED（墓碑） |
+> | 十源 DNA 全部 10 源 | `src/ai/` | 5 源墓碑 DELETED、其余活行见 `CAPABILITY-REGISTRY.md` §4（2026-12-30 repay4-next60/61 实测） |
 > | 全量测试 | `tests/` | **1100 passed / 1 skipped / 0 failed** |
 >
 > **根因**：本文件按 `src/agents/`、`src/perception/` 等"预期路径"判断 Phase 进度，但项目采用
@@ -39,7 +39,7 @@ MASTER-SPEC-v3.0.md             →  To-Be      目标规格（221 节，零代�
 本文件                           →  Bridge     怎么从前者走到后者
 ```
 
-**当前定位（2026-09-09 重映射后）**：Kernel 层 14 内核已落地且 DoD 七维全过（6,391+ 行）；目标规格要求的 Agent Runtime / L-Core / Organization / Network / World / Multi-Agent / Perception / Economy / Evolution / Hardening 等 **21 个 Phase 全部已实现**（`src/ai/*` 单层汇聚 + `src/kernels/*` 内核层），详见下方**表 3（已更正）**。本文件角色转为"已实现能力的对账清单 + 后续可选治理（连接面收敛 / 七维逐项复验 / 包结构重排）指引"。
+**当前定位（2026-09-09 重映射后）**：Kernel 层 14 内核已落地且 DoD 七维全过（6,391+ 行）；目标规格要求的 21 个 Phase 中，Phase 3/9/10/12/13 的源模块已删（墓碑见表 3，2026-12-30 实测），其余 Phase 源路径在场（`src/ai/*` 单层汇聚 + `src/kernels/*` 内核层），详见下方**表 3**。本文件角色转为"已实现能力的对账清单 + 后续可选治理（连接面收敛 / 七维逐项复验 / 包结构重排）指引"。
 
 ---
 
@@ -135,28 +135,28 @@ MASTER-SPEC-v3.0.md             →  To-Be      目标规格（221 节，零代�
 |---|---|---|---|---|
 | 1 | Foundation | `Dockerfile` / `docker-compose.yml` / `alembic` / `src/gateway/main.py` | smoke 等 | `IMPLEMENTED` |
 | 2 | Kernel / Identity（14 内核） | `src/kernels/{identity,security,audit,plugin,trust,evaluation,…}` | 423（tests/kernels/*） | `IMPLEMENTED` |
-| 3 | Agent Runtime | `src/ai/runtime_loop.py` + `agent_factory.py` | 25 | `IMPLEMENTED` |
+| 3 | Agent Runtime | 墓碑：`src/ai/runtime_loop.py`、`agent_factory.py` 已删（integration 实测不存在）；活权威 `src/ai/agent_runtime.py`、`goal_task_graph.py` 在场，不冒充活等价 | 25（历史快照） | `DELETED`（墓碑） |
 | 4 | Model Gateway | `src/ai/providers.py`（5 Provider 适配器） | 8 | `IMPLEMENTED` |
 | 5 | Memory | `src/kernels/memory` + `conversation_store.py` + `personal_context.py` | 40 | `IMPLEMENTED` |
-| 6 | Capability / Tool | `src/kernels/capability` + `tool_registry.py` + `tools.py` | 12 | `IMPLEMENTED` |
+| 6 | Capability / Tool | `src/kernels/capability` + `tool_registry.py` 在场；墓碑：`tools.py` 已删（integration 实测不存在） | 12（历史快照） | `IMPLEMENTED`（部分墓碑） |
 | 7 | Policy / Approval | `src/kernels/policy` + `approval.py` | 10 | `IMPLEMENTED` |
 | 8 | Execution | `src/kernels/execution` + `context` | 56（execution+context 子目录） | `IMPLEMENTED` |
-| 9 | L-Core | `src/ai/lcore.py` | 16 | `IMPLEMENTED` |
-| 10 | Multi-Agent | `src/ai/collaboration.py` | 12 | `IMPLEMENTED` |
+| 9 | L-Core | 墓碑：`src/ai/lcore.py` 已删（integration 实测不存在）；活权威 `src/ai/agent_runtime.py`，不冒充活等价 | 16（历史快照） | `DELETED`（墓碑） |
+| 10 | Multi-Agent | 墓碑：`src/ai/collaboration.py` 已删（integration 实测不存在），不冒充活等价 | 12（历史快照） | `DELETED`（墓碑） |
 | 11 | Perception / ADA | `src/ai/perception.py` + `ada.py` | 21 | `IMPLEMENTED` |
-| 12 | Organization | `src/ai/organization.py` | 12 | `IMPLEMENTED` |
-| 13 | Long-Horizon (ENOCH) | `src/ai/enoch.py` | 18 | `IMPLEMENTED` |
+| 12 | Organization | 墓碑：`src/ai/organization.py` 已删（integration 实测不存在），不冒充活等价 | 12（历史快照） | `DELETED`（墓碑） |
+| 13 | Long-Horizon (ENOCH) | 墓碑：`src/ai/enoch.py` 已删（integration 实测不存在），不冒充活等价 | 18（历史快照） | `DELETED`（墓碑） |
 | 14 | Network | `src/ai/network_gateway.py` + `kernels/network` | 18 | `IMPLEMENTED` |
 | 15 | World Interface | `src/ai/world_interface.py` | 11 | `IMPLEMENTED` |
 | 16 | Trust / Security / Governance | `kernels/{trust,security,audit}` + `governance.py` | 138 | `IMPLEMENTED` |
 | 17 | Economy | `src/ai/economy.py` | 14 | `IMPLEMENTED` |
 | 18 | Verification / Experience | `src/ai/verification.py` + `kernels/evaluation` | 16 | `IMPLEMENTED` |
 | 19 | Evolution | `src/ai/evolution.py` | 20 | `IMPLEMENTED` |
-| 20 | L10K / Benchmark | `src/ai/l10k.py` + `vhl_benchmark.py` | 21 | `IMPLEMENTED` |
+| 20 | L10K / Benchmark | `src/ai/l10k.py` 在场；墓碑：`vhl_benchmark.py` 已删（integration 实测不存在） | 21（历史快照） | `IMPLEMENTED`（部分墓碑） |
 | 21 | Production Hardening | `src/ai/hardening.py` + `docs/operations/runbook.md` | 4 | `IMPLEMENTED` |
 
 **小结（2026-09-09 实测）**：
-- **已实现 21 / 21**（`IMPLEMENTED`：源码存在 + 专项测试存在 + 全量回归绿）
+- **2026-09-09 快照曾记 21 Phase 全实现；2026-12-30 实测 Phase 3/9/10/12/13 源模块已删墓碑、Phase 6/20 部分墓碑，其余 16 Phase 源路径在场**（下行 CI 数字为历史快照）
   - 当前 CI 实证基线：**`1396 passed / 14 skipped / 0 failed`**（run `34699203720`，对应 21-Phase 全量口径，见 [`docs/README.md`](../README.md)）
   - 表格内各测试函数计数为 2026-09-09 快照，此后有增补（如能力层七维复核 +10 例），不影响 `IMPLEMENTED` 判定
 - 14 个 kernel 的 DoD 七维（Implemented / Tested / Observable / Permissioned / Policy Controlled / Audited / Documented）已正式收口（`KERNEL-DOD-AUDIT.md`）
