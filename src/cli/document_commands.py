@@ -255,6 +255,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of X.509 certificates to CSV + manifest")
     p_certtocsv.add_argument("--src", required=True, help="source folder")
     p_certtocsv.add_argument("--out", required=True, help="output csv file")
+    p_shortcut = sub.add_parser("shortcut", help="shortcut jobs (real export)")
+    p_shortcut_sub = p_shortcut.add_subparsers(dest="shortcut_command", required=True)
+    p_shortcuttocsv = p_shortcut_sub.add_parser(
+        "to-csv", help="export a folder of web shortcuts to CSV + manifest")
+    p_shortcuttocsv.add_argument("--src", required=True, help="source folder")
+    p_shortcuttocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -825,6 +831,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         print(json.dumps(
             {k: manifest[k] for k in
              ("job", "converted", "certificates", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "shortcut" and getattr(args, "shortcut_command", None) == "to-csv":
+        from src.documents.shortcut_job import export_shortcut_csv
+        try:
+            manifest = export_shortcut_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "shortcuts", "failed", "skipped", "output")},
             ensure_ascii=False,
         ))
         return 0
