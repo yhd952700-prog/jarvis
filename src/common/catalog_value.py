@@ -327,8 +327,8 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
         # ordinary composites (alice:1001) keep.
         # ci-cluster-shard29: xoxb/ghu/glpat/... stems missed
         # this exemption table and rode it whole.
-        if text.split(":", 1)[0].strip("_-").casefold(
-                ).replace("-", "_") in (
+        _stem = text.split(":", 1)[0].strip("_-").casefold()
+        if _stem.replace("-", "_") in (
                 "sk", "ghp", "gho", "ghu", "ghs", "ghr",
                 "github_pat", "akia", "aiza", "xox", "xoxb",
                 "xoxp", "xoxa", "xoxr", "xoxs", "glpat", "gsk",
