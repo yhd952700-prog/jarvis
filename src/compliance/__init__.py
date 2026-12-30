@@ -4,7 +4,6 @@ Compliance module for Jarvis AI OS.
 Provides comprehensive compliance framework support including:
 - GDPR (gdpr.py) - EU General Data Protection Regulation
 - HIPAA (hipaa.py) - Health Insurance Portability and Accountability Act
-- SOC 2 (soc2.py) - Service Organization Control 2
 - ISO 27001 (iso27001.py) - ISO/IEC 27001 ISMS
 - PCI DSS (pci_dss.py) - Payment Card Industry Data Security Standard
 - Compliance Registry (registry.py) - Unified framework registry
@@ -45,19 +44,6 @@ from .hipaa import (
     PhiType,
     SecurityRuleChecker,
     SecurityRuleStandard,
-)
-from .soc2 import (
-    ControlCategory,
-    ControlTest,
-    ControlTestingManager,
-    EvidenceManager,
-    EvidenceType,
-    Soc2ComplianceManager,
-    Soc2ComplianceReport,
-    Soc2Control,
-    Soc2ControlsFramework,
-    Soc2Gap,
-    TrustPrinciple,
 )
 from .iso27001 import (
     AnnexAControl,
@@ -144,18 +130,6 @@ __all__ = [
     "PhiType",
     "SecurityRuleChecker",
     "SecurityRuleStandard",
-    # SOC 2
-    "ControlCategory",
-    "ControlTest",
-    "ControlTestingManager",
-    "EvidenceManager",
-    "EvidenceType",
-    "Soc2ComplianceManager",
-    "Soc2ComplianceReport",
-    "Soc2Control",
-    "Soc2ControlsFramework",
-    "Soc2Gap",
-    "TrustPrinciple",
     # ISO 27001
     "AnnexAControl",
     "AnnexAFramework",

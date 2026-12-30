@@ -20,8 +20,8 @@ def test_canonical_names_unique():
     assert defs("VerifyResult") == ["src/kernels/execution/__init__.py"]
 def test_domain_names_exist():
     assert defs("HardeningCheckResult") == ["src/ai/hardening.py"]
-    assert defs("Soc2ControlStatus") == ["src/compliance/soc2.py"]
-    assert defs("Soc2EvidenceRecord") == ["src/compliance/soc2.py"]
+    assert defs("Soc2ControlStatus") == []
+    assert defs("Soc2EvidenceRecord") == []
     assert defs("SkillsGuardFinding") == ["src/integrations/hermes/skills_guard.py"]
     assert defs("SelfUpgradeGateResult") == ["src/selfupgrade/models.py"]
     assert defs("AuditLeaseView") == ["src/kernels/audit/fencing.py"]

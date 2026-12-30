@@ -1,4 +1,4 @@
-"""compliance-check guards: GDPR/SOC2/ISO residual shapes fail closed."""
+"""compliance-check guards: GDPR/ISO residual shapes fail closed."""
 import pytest
 
 from src.compliance.gdpr import (
@@ -9,66 +9,9 @@ from src.compliance.gdpr import (
 from src.compliance.iso27001 import (
     ControlImplementationStatus, IsmsManager, RiskLevel, RiskTreatment,
 )
-from src.compliance.soc2 import (
-    EvidenceType, Soc2ComplianceManager, Soc2ControlStatus, TrustPrinciple,
-)
 
 BAD = {"token": "x"}
 
-
-def test_soc2_evidence_and_status_judged():
-    m = Soc2ComplianceManager()
-    cid = m.framework.list_controls()[0].control_id
-    with pytest.raises(ValueError):
-        m.evidence.add_evidence(cid, BAD, "t")
-    with pytest.raises(ValueError):
-        m.evidence.add_evidence(cid, EvidenceType.REPORT, BAD)
-    with pytest.raises(ValueError):
-        m.evidence.add_evidence(BAD, EvidenceType.REPORT, "t")
-    rec = m.evidence.add_evidence(cid, "report", "ok", collected_by=BAD if False else "a")
-    assert rec.evidence_type is EvidenceType.REPORT
-    assert m.framework.get_control(["x"]) is None
-    assert m.evidence.get_evidence(["x"]) is None
-    # string status judged to enum; garbage refused, no state change
-    assert m.framework.update_control_status(cid, "implemented") is True
-    assert m.framework.get_control(cid).status is Soc2ControlStatus.IMPLEMENTED
-    assert m.framework.update_control_status(cid, BAD) is False
-    assert m.framework.get_control(cid).status is Soc2ControlStatus.IMPLEMENTED
-    assert m.framework.set_control_owner(cid, BAD) is False
-    assert m.framework.get_control(cid).owner is None
-
-
-def test_soc2_testing_gap_report_judged():
-    m = Soc2ComplianceManager()
-    cid = m.framework.list_controls()[0].control_id
-    with pytest.raises(ValueError):
-        m.testing.create_test(cid, BAD)
-    test = m.testing.create_test(cid, "proc", sample_size="x")
-    assert test.sample_size == 0
-    assert m.testing.complete_test(test.test_id, BAD, exceptions="x") is False
-    assert m.testing.complete_test(
-        test.test_id, "implemented", exceptions=-3) is True
-    assert test.exceptions_found == 0
-    gap = m.add_gap(cid, "d", severity=BAD, remediation_steps="abc")
-    assert gap.severity == "medium"
-    assert gap.remediation_steps == ["abc"]
-    with pytest.raises(ValueError):
-        m.add_gap(cid, BAD)
-    assert m.close_gap(["x"]) is False
-    # bare-string principle is one principle; garbage dropped, no crash
-    report = m.generate_report("security")
-    assert report.trust_principles == [TrustPrinciple.SECURITY]
-    report = m.generate_report([BAD, TrustPrinciple.PRIVACY])
-    assert report.trust_principles == [TrustPrinciple.PRIVACY]
-    m.set_audit_period(float("nan"), "x", BAD)
-    assert m._audit_period_start is None and m._auditor is None
-    # tampered rows do not crash or inflate
-    c = m.framework.list_controls()[1]
-    c.status = "implemented"
-    c.category = "x"
-    c.principle = "security"
-    report = m.generate_report()
-    assert report.implemented == 1  # only the truly implemented one
 
 
 def test_iso_controls_and_risk_judged():

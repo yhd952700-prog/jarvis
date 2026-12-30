@@ -99,11 +99,6 @@ from src.compliance.hipaa import (
     PhiType,
     SecurityRuleChecker,
 )
-from src.compliance.soc2 import (
-    Soc2ControlStatus,
-    Soc2ComplianceManager,
-    TrustPrinciple,
-)
 from src.compliance.iso27001 import (
     AnnexAFramework,
     ControlImplementationStatus,
@@ -968,54 +963,6 @@ class TestHipaaSecurityRule:
         status = checker.get_compliance_status()
         assert status["implemented_controls"] >= 1
 
-
-# =========================================================================
-# SOC 2 Compliance Tests
-# =========================================================================
-
-
-class TestSoc2:
-    """Tests for SOC 2 compliance."""
-
-    def test_controls_framework(self):
-        mgr = Soc2ComplianceManager()
-        controls = mgr.framework.list_controls()
-        assert len(controls) > 20
-
-    def test_controls_by_principle(self):
-        mgr = Soc2ComplianceManager()
-        security_controls = mgr.framework.list_controls(principle=TrustPrinciple.SECURITY)
-        assert len(security_controls) > 10
-
-    def test_update_control_status(self):
-        mgr = Soc2ComplianceManager()
-        assert mgr.framework.update_control_status("CC6.1", Soc2ControlStatus.IMPLEMENTED, "Implemented RBAC") is True
-        control = mgr.framework.get_control("CC6.1")
-        assert control.status == Soc2ControlStatus.IMPLEMENTED
-
-    def test_evidence_collection(self):
-        mgr = Soc2ComplianceManager()
-        evidence = mgr.evidence.add_evidence(
-            "CC6.1",
-            "policy",
-            "Access Control Policy",
-            "Documented access control policy",
-            "/docs/access-policy.pdf",
-            "security_officer",
-        )
-        assert evidence.evidence_id is not None
-        assert evidence.title == "Access Control Policy"
-
-    def test_gap_analysis(self):
-        mgr = Soc2ComplianceManager()
-        gaps = mgr.identify_gaps()
-        assert len(gaps) > 0
-
-    def test_compliance_report(self):
-        mgr = Soc2ComplianceManager()
-        report = mgr.generate_report([TrustPrinciple.SECURITY])
-        assert report.total_controls > 0
-        assert "compliance report" in report.summary.lower()
 
 
 # =========================================================================
