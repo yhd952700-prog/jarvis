@@ -94,6 +94,7 @@ _CATALOG = [
     ("ply-to-csv", "ply to-csv", "PLY 多边形清单导出 CSV", "folder", "file"),
     ("dxf-to-csv", "dxf to-csv", "DXF CAD 图纸清单导出 CSV", "folder", "file"),
     ("step-to-csv", "step to-csv", "STEP CAD 交换清单导出 CSV", "folder", "file"),
+    ("iges-to-csv", "iges to-csv", "IGES CAD 交换清单导出 CSV", "folder", "file"),
 ]
 
 
