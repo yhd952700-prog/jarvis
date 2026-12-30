@@ -359,6 +359,10 @@ _CATALOG = [
      "连接串，查主机/数据库/选项名对不对，只解析不连接，"
      "绝不回显账号密码）",
      "pymongo", "Apache-2.0"),
+    ("diff-summary", "补丁变更摘要（粘贴 .patch/.diff 内容，"
+     "查改了哪些文件、增删多少行，只回路径与计数不回正文，"
+     "审供应商/外包交付的补丁用）",
+     "unidiff", "MIT"),
 ]
 
 
@@ -690,6 +694,9 @@ _EXAMPLES: Dict[str, Any] = {
                   "options keys 键路径、value 新值",
                   '# 名字\nname = "old"\n',
                   {"keys": ["name"], "value": "new"}),
+    "diff-summary": ("粘贴补丁内容，如 --- a/x.txt 开头的 diff",
+                     "--- a/price.txt\n+++ b/price.txt\n"
+                     "@@ -1 +1 @@\n-old\n+new\n", {}),
 }
 
 
@@ -3503,6 +3510,26 @@ def _run_mongo_uri_check(text: str,
     return out
 
 
+def _run_diff_summary(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    """Unified diff summary, counts only (patrol-entry-wiring14).
+
+    unidiff already parses patches in src.documents.patch_job
+    but had no daily entry; single exit
+    src.common.diff_summary summarises, body lines never
+    echoed, garbage fails closed.
+    """
+    from src.common.diff_summary import summarize_patch
+
+    if options:
+        raise _bad("diff-summary takes no options")
+    import unidiff  # noqa: F401  (absent -> honest 503 upstream)
+    result = summarize_patch(text)
+    if result is None:
+        raise _bad("not a unified diff with hunks")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3637,6 +3664,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "html-to-markdown": _run_html_to_markdown,
     "cron-next": _run_cron_next,
     "toml-edit": _run_toml_edit,
+    "diff-summary": _run_diff_summary,
 }
 
 
