@@ -825,3 +825,7 @@ used unmodified as a library; declared in pyproject.toml.
 torrent-parser (MIT, Copyright (c) 2017 - 2018 7sDream): torrent
 bencode parsing for `src/documents/torrent_job.py`, used unmodified
 as a library; declared in pyproject.toml.
+
+lark (MIT, Copyright 2017 Erez Shinan):
+EBNF grammar parsing for `src/common/grammar_parse.py`,
+used unmodified as a library; declared in pyproject.toml.
