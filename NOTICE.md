@@ -988,6 +988,10 @@ unmodified as a library; declared in pyproject.toml.
 latex2mathml (MIT, 3.81.1): LaTeX math to MathML conversion for
 `src/common/latex_mathml.py`, used unmodified as a library;
 declared in pyproject.toml.
+markdownify (MIT, Copyright 2012-2018 Matthew Tretter, 1.2.4):
+pasted-HTML to Markdown conversion for
+`src/common/html_markdown.py`, used unmodified as a library;
+declared in pyproject.toml.
 docling-slim (MIT, Copyright The Docling Contributors, 2.159.2):
 DoclingDocument validation/render for `src/common/docling_doc.py`,
 used unmodified as a library; slim base only, no torch/OCR/model

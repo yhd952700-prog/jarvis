@@ -881,6 +881,17 @@ dependencies = [
     # same-batch lock/NOTICE/registry (requirements/SBOM/
     # LICENSE-INVENTORY already carry 3.81.1).
     "latex2mathml>=3.81.1",
+    # markdownify: pasted-HTML to Markdown sole authority
+    # (2026-12-30 patrol-entry-wiring12; MIT LICENSE original
+    # Copyright 2012-2018 Matthew Tretter read in wheel,
+    # locked 1.2.4, formerly only a markitdown transitive
+    # dependency with zero src import and no daily entry);
+    # single exit src/common/html_markdown.py, entry
+    # text-tools html-to-markdown; document files stay
+    # MarkItDown doc-to-markdown; same-batch lock/NOTICE/
+    # registry (requirements/SBOM/LICENSE-INVENTORY
+    # already carry 1.2.4).
+    "markdownify>=1.2.4",
     # tzfpy: offline lat/lon -> IANA timezone sole authority
     # (2026-12-30 patrol takeover110 direct use; MIT LICENSE
     # original read Copyright 2022 ringsaturn, 2.2.0 zero runtime

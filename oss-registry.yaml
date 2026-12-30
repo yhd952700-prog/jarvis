@@ -1461,17 +1461,18 @@ components:
     import_name: markdownify
     license: MIT
     category: file
-    used: "no"
+    used: "yes"
     risk: low
     action: >-
-      2026-12-30 hot-2026 Hughes order MarkItDown direct use
-      (microsoft/markitdown MIT PyPI License-Expression read,
-      205587 stars GitHub API checked; transitive licences read
-      PyPI metadata/classifiers); single exit
-      src/common/markdown_convert.py bytes+explicit format,
-      plugins off no URL/cloud, entry doc-to-markdown;
-      xlsx extra skipped pandas-heavy owed; same-batch
-      uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+      Pasted-HTML to Markdown sole authority (2026-12-30
+      patrol-entry-wiring12: formerly only a markitdown
+      transitive dependency 1.2.4, src zero direct import no
+      daily entry; single exit src/common/html_markdown.py +
+      text-tools html-to-markdown entry, pyproject direct
+      declaration, MIT LICENSE original Copyright 2012-2018
+      Matthew Tretter read in wheel; document files stay
+      MarkItDown doc-to-markdown; lock/requirements/NOTICE/
+      SBOM/inventory same-batch aligned).
   - name: beautifulsoup4
     import_name: bs4
     license: MIT

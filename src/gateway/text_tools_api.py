@@ -338,6 +338,10 @@ _CATALOG = [
      ".ics 日历解析/序列化引擎装没装、版本多少，只查状态不读"
      "任何日历与日程）",
      "icalendar", "BSD-2-Clause"),
+    ("html-to-markdown", "HTML 转 Markdown（粘贴网页 HTML 片段，"
+     "如供应商页面复制的标题/列表/链接，转成 Markdown "
+     "贴进文档或报价说明，脚本内容自动去掉）",
+     "markdownify", "MIT"),
 ]
 
 
@@ -654,6 +658,9 @@ _EXAMPLES: Dict[str, Any] = {
                     "options error 填 l/m/q/h",
                     "https://wa.me/85298718421", {"error": "m"}),
     "icalendar-check": ("填 status 查日历文件引擎状态", "status", {}),
+    "html-to-markdown": ("粘贴 HTML 片段，如 <h1>标题</h1><p>正文</p>",
+                         "<h1>报价</h1><p>单价 <b>$7.19</b></p>"
+                         "<ul><li>MOQ 500</li></ul>", {}),
 }
 
 
@@ -3377,6 +3384,27 @@ def _run_icalendar_check(text: str,
     return icalendar_status()
 
 
+def _run_html_to_markdown(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    """Pasted HTML -> Markdown (patrol-entry-wiring12, markdownify).
+
+    markdownify was a markitdown transitive dependency with
+    zero src import and no daily entry; single exit
+    src.common.html_markdown converts, garbage fails closed.
+    Document files stay doc-to-markdown (MarkItDown).
+    """
+    from src.common.html_markdown import convert_html_to_markdown
+
+    if options:
+        raise _bad("html-to-markdown takes no options")
+    import markdownify  # noqa: F401  (absent -> honest 503 upstream)
+    markdown = convert_html_to_markdown(text)
+    if markdown is None:
+        raise _bad("need bounded HTML with tags, "
+                   "e.g. <h1>标题</h1><p>正文</p>")
+    return {"markdown": markdown, "chars": len(markdown)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3505,6 +3533,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "latex-mathml": _run_latex_mathml,
     "qr-generate": _run_qr_generate,
     "icalendar-check": _run_icalendar_check,
+    "html-to-markdown": _run_html_to_markdown,
 }
 
 
