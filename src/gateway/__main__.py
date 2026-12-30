@@ -269,8 +269,6 @@ def write_gateway_port_file(
     the requested one was occupied and the gateway stepped up. Best-effort:
     a failure here must never stop the gateway from starting.
     """
-    import json
-
     from ..common.gateway_value import bind_host_or_none, bind_port_or_none
 
     judged_host = bind_host_or_none(host)
@@ -280,6 +278,7 @@ def write_gateway_port_file(
         return None  # never write a secret/garbage host into gateway.port
     host, port, requested_port = judged_host, judged_port, judged_requested
     try:
+        from ..common.atomic_write import atomic_write_json
         from ..logging_config import resolve_data_dir
 
         data_dir = resolve_data_dir()
@@ -292,10 +291,7 @@ def write_gateway_port_file(
             "switched": port != requested_port,
             "url": f"http://{display_host(host)}:{port}",
         }
-        target.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        atomic_write_json(target, payload, trailing_newline=True)
         return target
     except Exception as exc:  # noqa: BLE001 - 端口文件写失败不影响启动
         logger.warning("无法写入 %s（实际端口仍以启动日志为准）: %s", GATEWAY_PORT_FILENAME, exc)
