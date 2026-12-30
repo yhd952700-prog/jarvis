@@ -197,6 +197,9 @@ _CATALOG = [
     ("env-check", "配置文本校验（粘贴 .env 配置，只列键名与个数，"
      "值不回显防密钥外泄，查配置齐不齐用）",
      "python-dotenv", "BSD-3-Clause"),
+    ("header-check", "HTTP 头校验（粘贴请求/响应头，每行 名: 值，"
+     "只列头名与重复/冲突，值不回显防令牌外泄）",
+     "multidict", "Apache-2.0"),
 ]
 
 
@@ -384,6 +387,9 @@ _EXAMPLES: Dict[str, Any] = {
                   "<qty>500</qty></order>", {}),
     "env-check": ("粘贴 .env 配置文本；只列键名，值不回显",
                   "API_KEY=xxxx\nHOST=example.com", {}),
+    "header-check": ("粘贴 HTTP 头，每行 名: 值；只列头名与重复/冲突，"
+                     "值不回显",
+                     "Host: example.com\nAccept: text/html", {}),
 }
 
 
@@ -2247,6 +2253,42 @@ def _run_env_check(text: str,
     return {"keys": keys[:200], "key_count": len(keys)}
 
 
+def _run_header_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.http_headers import (
+        HttpHeadersError, headers_from_mapping_or_pairs)
+
+    if options:
+        raise _bad("header-check takes no options")
+    pairs = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        name, sep, value = line.partition(":")
+        if not sep or not name.strip():
+            raise _bad("each header line must be 'Name: value'")
+        pairs.append((name.strip(), value.strip()))
+    if not pairs:
+        raise _bad("text must be non-empty header lines")
+    import multidict  # noqa: F401  (absent -> honest 503 upstream)
+    try:
+        headers = headers_from_mapping_or_pairs(pairs)
+    except HttpHeadersError as exc:
+        raise _bad(str(exc)) from exc
+    by_name: Dict[str, list] = {}
+    for name, value in headers.items():
+        by_name.setdefault(name.lower(), []).append(value)
+    # Names only: values may carry tokens and are never echoed.
+    return {
+        "names": sorted(by_name)[:200],
+        "header_count": len(pairs),
+        "duplicate_names": sorted(
+            n for n, vs in by_name.items() if len(vs) > 1),
+        "conflicting_names": sorted(
+            n for n, vs in by_name.items() if len(set(vs)) > 1),
+    }
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2333,6 +2375,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "template-render": _run_template_render,
     "xml-check": _run_xml_check,
     "env-check": _run_env_check,
+    "header-check": _run_header_check,
 }
 
 

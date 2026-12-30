@@ -937,3 +937,6 @@ library; declared in pyproject.toml.
 pygrok (MIT, Copyright (c) 2014): Grok log parsing for
 `src/documents/log_job.py`, used unmodified as a library;
 declared in pyproject.toml.
+multidict (Apache-2.0): case-insensitive multi-value HTTP headers
+for `src/common/http_headers.py`, used unmodified as a
+library; declared in pyproject.toml.
