@@ -27,7 +27,7 @@ import {
   mountAppsError, mountAppsModal, mountConnectIsland,
   mountUsageIsland, mountApprovalTierIsland, renderCalendarIsland,
   renderFilesIsland, renderTaskIsland, renderEvidenceIsland,
-  mountGlobalSearch, mountMemoryIsland,
+  mountGlobalSearch, mountMemoryIsland, mountChannelsIsland,
 } from "./secondary-loader";
 initI18n();
 (window as any).JarvisIslandsBoot = {
@@ -42,5 +42,5 @@ initI18n();
   mountModalIsland, mountSpaceMenu, mountInlineConfirm, mountGlobalSearch,
   mountBotMenu, mountAppsPop, mountVoiceIsland, mountSplitPrintIsland,
   mountGlobalSearchButton, renderCalendarIsland,
-  mountLiveBanner, mountShortcuts, mountMemoryIsland,
+  mountLiveBanner, mountShortcuts, mountMemoryIsland, mountChannelsIsland,
 };

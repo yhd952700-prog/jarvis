@@ -9,7 +9,7 @@
 | 连接应用 | 目录/状态机/诚实未连接标注（apps-island，/v1/connect-apps） | 真账号未连，Hughes 自己连不代连，验证通过才显已连接 |
 | 技能 | 目录真落地+中文（skill-catalog 生成器，件数以生成器实时数为准不写死） | 调用未通真后端，真后端切换后真调用 |
 | 工具 | 真活 + 文本工具入口（tool-catalog，件数以目录实时数为准不写死） | 真后端未切换，算不了不假装 |
-| 聊天渠道 | 渠道/白名单/webhook 路由在（channels.py /v1/channels） | 未真收发；规则：消息 Hughes 看得见，自动回复按规则，超规则停问，可暂停 |
+| 聊天渠道 | 聊天岛真接 /v1/channels 列表/开启/暂停/白名单加移（channels-island，未连接如实标、409 拒绝如实显）；webhook 收消息落收件箱 Hughes 看得见，自动回复按规则、超规则停问（deliver_inbound+chat_reply 后端强制） | 真账号未连（Hughes 自己配凭证+白名单才开得起来），真收发待真后端切换后实测 |
 | 记忆/知识 | 后端 /v1/memory 列表/检索/改/删/导出真路由（account_memory.py） | 记忆岛真接 /v1/memory 列表/搜索/新增/改/删（memory-island，底部菜单第五项）；宿主页面切换待定版点头，claude-mem/graphify/hindsight 未真接数据，知识图谱/文档库待接 |
 
 闭环标准：真后端切换（估计 2026-12-31 至 2027-01-02）后逐页真点真用，Hughes 点得到才算补齐。

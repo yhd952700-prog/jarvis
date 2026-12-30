@@ -25,3 +25,4 @@ export { renderEvidenceIsland } from "./evidence-island";
 // entry button stays on the first screen (menus-island).
 export { mountGlobalSearch } from "./command-palette-island";
 export { mountMemoryIsland } from "./memory-island";
+export { mountChannelsIsland } from "./channels-island";
