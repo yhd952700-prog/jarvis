@@ -246,6 +246,20 @@ _FIND_LIBRARY_RE = re.compile(
     r"""\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
+#: ``importlib.resources.files("pkg")`` / ``pkgutil.get_data("pkg", ...)``
+#: 按包名字面量取包内数据同样是真引用：``from importlib import
+#: resources`` 只留下 importlib 根，包名只出现在字面量里，不写
+#: import 行；扫描器只认 import/动态导入形时，used: no 若只被
+#: 这样引用会假绿。``pkg_resources.resource_*("pkg", ...)`` 同族。
+#: 只认 resources/pkgutil/pkg_resources 前缀的字面量包名（取点
+#: 前段），变量参数与普通对象同名方法不认。
+_PACKAGE_DATA_RE = re.compile(
+    r"""(?<![\w.])(?:(?:importlib\s*\.\s*)?resources\s*\.\s*files"""
+    r"""|pkgutil\s*\.\s*get_data"""
+    r"""|pkg_resources\s*\.\s*resource_\w+)"""
+    r"""\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -314,6 +328,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     for m in _FIND_LIBRARY_RE.finditer(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
+    for m in _PACKAGE_DATA_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
     return roots
 
 
@@ -970,3 +986,28 @@ def test_scanner_detects_shutil_which_path_literals():
         "e = cache.which('/usr/bin/not_a_module')\n"
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
+
+def test_scanner_detects_package_data_literals():
+    """元护栏：按包名字面量取包内数据同样是真引用。
+
+    ``importlib.resources.files("pkg")`` 与
+    ``pkgutil.get_data("pkg", ...)`` 包名只出现在字面量里，
+    不写 import 行；扫描器只认 import/动态导入形时，used: no
+    若只被这样引用，零引用断言就会假绿。合成文本钉死扫描器
+    必须认 resources/pkgutil/pkg_resources 前缀字面量包名
+    （取点前段），且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = importlib.resources.files('probepkg')\n"
+        "b = resources.files('barepkg.sub')\n"
+        "c = pkgutil.get_data('thirdpkg', 'data.txt')\n"
+        "d = pkg_resources.resource_filename('fourthpkg', 'x')\n"
+        "e = resources.files(pkgname)\n"
+        "f = cache.files('not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "barepkg",
+        "thirdpkg",
+        "fourthpkg",
+    }
