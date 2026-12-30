@@ -71,7 +71,7 @@
 21.  Memory 必须拥有 Owner。
 22.  Release 必须通过 Test + Security Gate + Evaluation。
 23.  不得创建第二套互相冲突的 Identity / Policy / Capability / Audit 系统。
-     （仓库已有 src/identity/ + src/security/ + src/kernels/{identity,security,policy}/，
+     （仓库已有 src/kernels/{identity,security,policy}/ + src/permission_center/ + src/security/，旧 src/identity/ 已真删，
        加新东西前先确认用哪一套，不要另起炉灶。）
 ```
 
@@ -163,8 +163,8 @@ console-src/        ← 前端源码（L-Core）；发布 dist 为仓库根 cons
 | 服务启动 | `src/gateway/main.py` |
 | 顶层智能体 | `src/ai/employee.py` |
 | 目标-任务图 | `src/ai/goal_task_graph.py` |
-| 权限检查 | `src/identity/rbac.py`、`src/security/` |
-| 数据范围过滤 | `src/identity/visibility.py` |
+| 权限检查 | `src/permission_center/`、`src/security/`（旧 `src/identity/rbac.py` 已真删） |
+| 数据范围过滤 | 旧 `src/identity/visibility.py` 已真删、无活等价；身份范围见 `src/kernels/identity/`（不等于数据范围过滤器） |
 
 ---
 
@@ -246,7 +246,7 @@ Event?   Failure Mode?  Security Model?  Test?  Metric?  Rollback?
 | 陷阱 | 正确做法 |
 |---|---|
 | 看到 `workstreams.yaml` 说 `completed: 100` 就以为做完了 | 它自己写的是 "All 9 **SCAFFOLD** kernels implemented"，脚手架 ≠ 完成 |
-| 想新建一套权限/审计机制 | 先查 `src/identity/` + `src/kernels/{identity,policy,security,audit}/`，用现成的 |
+| 想新建一套权限/审计机制 | 先查 `src/kernels/{identity,policy,security,audit}/` + `src/permission_center/`，用现成的（旧 `src/identity/` 已真删） |
 | 按 `Architect-Architecture-v3.0.md` §4 的 K01-K12 去找 kernel | 那是旧命名，实际 kernel 在 `src/kernels/`，对照表见 `spec/KERNEL-CANON.md` |
 | 想改 `src/knowledge/memory.py` | 先确认该用 `src/kernels/memory/`，别维护两套 |
 | 引用 `DL:§xx` | 该文件已缺失，见 `spec/DEFINITION-LOCK-STATUS.md` 的条款推断表 |
