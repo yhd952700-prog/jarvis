@@ -16,11 +16,10 @@ from __future__ import annotations
 import base64
 import csv
 import hashlib
+import io
 import json
-import os
 import re
 import sqlite3
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
@@ -67,23 +66,14 @@ def _export_db(path: Path, out: Path, used: set) -> List[Dict[str, Any]]:
                 n += 1
             used.add(out_name)
             rows = 0
-            fd, tmp = tempfile.mkstemp(dir=str(out), suffix=".tmp")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8",
-                               newline="") as fh:
-                    writer = csv.writer(fh)
-                    writer.writerow(header)
-                    for row in cursor:
-                        writer.writerow([_cell(v) for v in row])
-                        rows += 1
-                body = Path(tmp).read_bytes()
-                os.replace(tmp, out / out_name)
-            except BaseException:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
-                raise
+            buffer = io.StringIO(newline="")
+            writer = csv.writer(buffer)
+            writer.writerow(header)
+            for row in cursor:
+                writer.writerow([_cell(v) for v in row])
+                rows += 1
+            body = buffer.getvalue().encode("utf-8")
+            _atomic_write(out / out_name, body)
             table_files.append({
                 "table": table, "output": out_name, "rows": rows,
                 "columns": header, "output_sha256": _sha256(body),
