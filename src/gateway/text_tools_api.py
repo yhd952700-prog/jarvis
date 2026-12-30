@@ -381,6 +381,11 @@ _CATALOG = [
      "地址与主机名对不对，只解析绝不写系统 hosts，"
      "注释不回显）",
      "python-hosts", "MIT"),
+    ("json-schema", "JSON 结构校验（粘贴 JSON 内容，"
+     "options schema 填 JSON Schema，查字段齐不齐、"
+     "类型对不对，只校验绝不联网取 schema，"
+     "核供应商/API 返回结构用）",
+     "jsonschema", "MIT"),
 ]
 
 
@@ -730,6 +735,16 @@ _EXAMPLES: Dict[str, Any] = {
     "hosts-check": ("粘贴 hosts 文本，如 127.0.0.1 localhost",
                     "127.0.0.1 localhost\n"
                     "192.168.1.10 printer.local\n", {}),
+    "json-schema": ("粘贴 JSON，如 {\"name\": \"jar\", \"qty\": 1000}；"
+                    "options schema 填 JSON Schema",
+                    '{"name": "jar", "qty": 1000}',
+                    {"schema": {
+                        "type": "object",
+                        "required": ["name", "qty"],
+                        "properties": {
+                            "name": {"type": "string"},
+                            "qty": {"type": "integer",
+                                    "minimum": 1}}}}),
 }
 
 
@@ -3638,6 +3653,27 @@ def _run_hosts_check(text: str,
     return result
 
 
+def _run_json_schema(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    """JSON Schema validation, paste-in only (wiring16).
+
+    jsonschema already validates the dual-engine IPC contract
+    but had no daily entry; single exit
+    src.common.json_schema_check validates the pasted JSON
+    against options.schema, remote $ref never fetched, bad
+    JSON/schema fails closed, invalid payload is a result.
+    """
+    from src.common.json_schema_check import validate_json_schema
+
+    if set(options) != {"schema"}:
+        raise _bad("json-schema needs exactly options.schema")
+    import jsonschema  # noqa: F401  (absent -> honest 503)
+    result = validate_json_schema(text, options["schema"])
+    if result is None:
+        raise _bad("not valid JSON or JSON Schema")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3778,6 +3814,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "diff-summary": _run_diff_summary,
     "feed-parse": _run_feed_parse,
     "hosts-check": _run_hosts_check,
+    "json-schema": _run_json_schema,
 }
 
 

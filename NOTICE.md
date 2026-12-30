@@ -446,6 +446,10 @@ is the sole RSS/Atom parsing authority for the subscription monitor
 dependency feedparser-sgmllib 2.1.0 is PSF-2.0. Both are used
 unmodified as installed packages; license texts ship with the
 packages and are inventoried in compliance/LICENSE-INVENTORY.md.
+jsonschema 4.26.0 (MIT, https://github.com/python-jsonschema/jsonschema)
+is the sole JSON Schema validation authority (dual-engine IPC
+contract and the text-tools json-schema entry, patrol-entry-wiring16);
+used unmodified as an installed package.
 vobject 0.9.13 (Apache-2.0, https://github.com/py-vobject/vobject)
 is the sole vCard parsing authority for business-card import
 (`src/office/business_card.py`, 2026-12-26 OSS replacement audit);
