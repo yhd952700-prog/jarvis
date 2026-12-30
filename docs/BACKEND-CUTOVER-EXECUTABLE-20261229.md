@@ -447,3 +447,31 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   requests_toolbelt五件，pin venv须装齐。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+sparse/ignored代码/父路径真缺陷（2026-12-29 cutover-next25，integration de73e3bd6）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=de73e3bd6全sha，路由补齐loading=false/failed=false，
+  根200/2910080B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 2c180526…c98d、restore diff全对。常驻19052
+  演练中探针200、收尾000（自身抖动/停演练进程波及未明，
+  如实记），Hughes数据未碰。
+- 真缺陷一：sparse worktree有8357个skip-worktree文件不在盘，
+  git status干净、HEAD合pin，pin照样过——网关跑不完整树，
+  要到切换后gate-post根404才发现。现pin/gate-pre查
+  ls-files -t的S项，sparse即拒；本树gate-pre实测报8357。
+- 真缺陷二：ignored代码骑pin不可见——ignored的src/*.so在
+  import时压过tracked的.py、根.env是加载配置，porcelain
+  全看不见。现查ignored代码（src/sidecar/scripts/
+  ui2-workbench与根，__pycache__/node_modules/venv除外）。
+- 真缺陷三：archive/destination父路径是文件时mkdir崩
+  FileExists/NotADirectory traceback，broken-symlink
+  destination误报"unsafe path in backup"。现写前
+  fail-closed ValueError。
+- 守卫先红1后绿27 passed（--noconftest标注），盲抽
+  seed20261229 200组pin判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+sparse8357+
+  tools-venv缺tenacity/rouge_score/sacrebleu/tantivy/
+  requests_toolbelt五件，pin venv须装齐、切换树须完整检出。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

@@ -846,3 +846,65 @@ def test_stale_socket_in_source_does_not_block_backup(tmp_path):
     MOD.restore_backup(archive, out, MOD.sha256_file(archive))
     assert (out / "state.db").read_bytes() == b"real"
     assert not (out / "config" / "local_proof.sock").exists()
+
+
+def test_sparse_ignored_code_and_parent_file_refused(tmp_path):
+    import subprocess
+
+    import pytest
+    # next25 rehearsal: this worktree itself is sparse (8357
+    # skip-worktree files) yet git status is clean and the pin
+    # passed -- the gateway would run an incomplete tree and
+    # only gate-post root 404 would notice. Ignored code rides
+    # the pin the same way: an ignored src/*.so shadows the
+    # tracked .py at import, invisible to porcelain status.
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "mod.py").write_text("x = 1\n")
+    (repo / ".gitignore").write_text("*.so\n__pycache__/\n")
+    (repo / "requirements.txt").write_text("fastapi\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.email=t@t",
+         "-c", "user.name=t", "commit", "-qm", "init"], check=True)
+    assert MOD.repo_dirty_entries(repo) == []
+    assert MOD.repo_skip_worktree_entries(repo) == []
+    assert MOD.repo_ignored_code_entries(repo) == []
+    (repo / "src" / "mod.so").write_bytes(b"\x7fELF")
+    (repo / "src" / "__pycache__").mkdir()
+    (repo / "src" / "__pycache__" / "mod.pyc").write_bytes(b"x")
+    ignored = MOD.repo_ignored_code_entries(repo)
+    assert any("mod.so" in e for e in ignored), ignored
+    assert not any("__pycache__" in e for e in ignored), ignored
+    subprocess.run(
+        ["git", "-C", str(repo), "update-index", "--skip-worktree",
+         "src/mod.py"], check=True)
+    sparse = MOD.repo_skip_worktree_entries(repo)
+    assert any("mod.py" in e for e in sparse), sparse
+    req = repo / "requirements.txt"
+    reasons = MOD.assess_pin(
+        "a" * 40, "a" * 40, req, MOD.sha256_file(req),
+        sparse_entries=sparse, ignored_code_entries=ignored)
+    assert any("sparse" in r or "skip-worktree" in r
+               for r in reasons), reasons
+    assert any("ignored" in r for r in reasons), reasons
+    # Parent-is-a-file / broken-symlink destination crashed with
+    # FileExists/NotADirectory tracebacks (or a misleading
+    # "unsafe path") instead of failing closed before writing.
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "state.db").write_bytes(b"real")
+    archive = tmp_path / "backup.tar.gz"
+    MOD.create_backup(src, archive)
+    blocker = tmp_path / "afile"
+    blocker.write_text("x")
+    with pytest.raises(ValueError):
+        MOD.create_backup(src, blocker / "b.tar.gz")
+    with pytest.raises(ValueError):
+        MOD.restore_backup(archive, blocker / "out",
+                           MOD.sha256_file(archive))
+    broken = tmp_path / "broken"
+    broken.symlink_to(tmp_path / "nope")
+    with pytest.raises(ValueError, match="destination"):
+        MOD.restore_backup(archive, broken, MOD.sha256_file(archive))

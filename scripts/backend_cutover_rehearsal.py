@@ -152,6 +152,17 @@ def _resolve_partial(path: Path) -> Path:
     return resolved
 
 
+def _parent_chain_ok(path: Path) -> bool:
+    # Nearest existing (lexists, so broken symlinks count)
+    # ancestor must be a directory: a parent that is a file
+    # crashed mkdir with FileExists/NotADirectory tracebacks
+    # instead of failing closed before writing anything.
+    for ancestor in (path, *path.parents):
+        if os.path.lexists(ancestor):
+            return ancestor.is_dir()
+    return True
+
+
 def create_backup(source: Path, archive: Path) -> str:
     if not source.is_dir():
         raise ValueError(f"backup source not a directory: {source}")
@@ -163,6 +174,9 @@ def create_backup(source: Path, archive: Path) -> str:
         # with IsADirectoryError the same way.
         raise ValueError(
             f"backup archive not a regular file refused: {archive}")
+    if not _parent_chain_ok(archive.parent):
+        raise ValueError(
+            f"backup archive parent not a directory: {archive}")
     if archive.is_symlink():
         # tarfile.open follows the link: an archive symlink
         # into the source truncated the very file it pointed
@@ -284,9 +298,16 @@ def restore_backup(archive: Path, destination: Path,
         # any check runs; rollback must fail closed, not hang.
         raise ValueError(
             f"backup archive not a regular file refused: {archive}")
-    if destination.exists() and not destination.is_dir():
+    if os.path.lexists(destination) and not destination.is_dir():
+        # lexists: a broken-symlink destination passed the old
+        # exists() check and died later as a misleading
+        # "unsafe path in backup" for the first member.
         raise ValueError(
             f"restore destination not a directory: {destination}")
+    if not _parent_chain_ok(destination.parent):
+        raise ValueError(
+            f"restore destination parent not a directory: "
+            f"{destination}")
     if destination.is_dir() and any(destination.iterdir()):
         # Stale files survive extract: a failed cutover's
         # state.db-wal beside the restored state.db replays
@@ -412,6 +433,73 @@ def repo_dirty_entries(repo: Path) -> list[str] | None:
     return [line for line in out.stdout.splitlines() if line.strip()]
 
 
+def repo_skip_worktree_entries(repo: Path) -> list[str] | None:
+    """Tracked files absent via sparse-checkout; None if git fails.
+
+    A sparse worktree has a clean porcelain status and HEAD
+    matches the pin, yet thousands of tracked files are simply
+    not on disk: the gateway would run an incomplete tree and
+    only gate-post root 404 would notice, after the switch.
+    """
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "ls-files", "-t"],
+            capture_output=True, text=True, timeout=60)
+    except Exception:
+        return None
+    if out.returncode != 0:
+        return None
+    return [line[2:] for line in out.stdout.splitlines()
+            if line.startswith("S ")]
+
+
+_CODE_SUFFIXES = {".py", ".so", ".pyd", ".js", ".mjs", ".cjs",
+                  ".ts", ".tsx", ".html", ".css"}
+_CODE_ROOTS = ("src/", "sidecar/", "scripts/", "ui2-workbench/")
+_IGNORED_OK_PARTS = {"__pycache__", "node_modules", ".venv",
+                     "venv", ".pytest_cache", ".ruff_cache"}
+
+
+def repo_ignored_code_entries(repo: Path) -> list[str] | None:
+    """Ignored executable code that would ride the pin unseen.
+
+    Porcelain status hides ignored files, but the gateway does
+    not: an ignored src/*.so shadows the tracked .py at import
+    (extension suffixes win), and a root .env is loaded config.
+    Bytecode caches and dependency dirs are runtime, not code.
+    """
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "status", "--porcelain",
+             "--ignored=matching"],
+            capture_output=True, text=True, timeout=60)
+    except Exception:
+        return None
+    if out.returncode != 0:
+        return None
+    entries = []
+    for line in out.stdout.splitlines():
+        if not line.startswith("!! "):
+            continue
+        path = line[3:].strip().strip('"')
+        parts = path.rstrip("/").split("/")
+        if any(part in _IGNORED_OK_PARTS for part in parts):
+            continue
+        if "/" not in path.rstrip("/"):
+            if path.startswith(".env") or \
+                    Path(path).suffix in _CODE_SUFFIXES:
+                entries.append(path)
+        elif path.startswith(_CODE_ROOTS) and (
+                path.endswith("/")
+                or Path(path).suffix in _CODE_SUFFIXES):
+            entries.append(path)
+    return entries
+
+
+def _entries_or_sentinel(entries) -> list[str]:
+    return ["<git check failed>"] if entries is None else entries
+
+
 def _dirty_or_sentinel(repo: Path) -> list[str]:
     entries = repo_dirty_entries(repo)
     # Unknown is not clean: if git cannot answer, fail closed.
@@ -486,7 +574,10 @@ def assess_pin(actual_commit: str, expected_commit: str,
                requirements: Path, expected_sha256: str,
                python_version: tuple[int, ...] = sys.version_info[:3],
                required_python: tuple[int, int] = (3, 12),
-               dirty_entries: list[str] | None = None) -> list[str]:
+               dirty_entries: list[str] | None = None,
+               sparse_entries: list[str] | None = None,
+               ignored_code_entries: list[str] | None = None,
+               ) -> list[str]:
     """Fail-closed pin checks; empty list means pass.
 
     The executable checklist pins the CI-green head, requirements
@@ -519,6 +610,15 @@ def assess_pin(actual_commit: str, expected_commit: str,
         reasons.append(
             f"working tree dirty ({len(dirty_entries)} entries); "
             "pin covers HEAD only, not uncommitted code")
+    if sparse_entries:
+        reasons.append(
+            f"sparse worktree ({len(sparse_entries)} skip-worktree "
+            "files absent); pin tree is incomplete on disk")
+    if ignored_code_entries:
+        reasons.append(
+            f"ignored code rides the pin "
+            f"({len(ignored_code_entries)} entries, e.g. "
+            f"{ignored_code_entries[0]}); status cannot see it")
     return reasons
 
 
@@ -583,7 +683,8 @@ def assess_gate_pre(actual_commit, expected_commit, requirements,
                     env=None, min_free_mb=1024,
                     backup_archive=None,
                     expected_backup_sha256=None,
-                    dirty_entries=None):
+                    dirty_entries=None, sparse_entries=None,
+                    ignored_code_entries=None):
     """One pre-cutover gate: pin + preflight + backup, none skippable.
 
     The checks lived as separate commands; an operator could run
@@ -595,7 +696,9 @@ def assess_gate_pre(actual_commit, expected_commit, requirements,
     reasons = ["pin: " + r for r in assess_pin(
         actual_commit, expected_commit, requirements,
         expected_sha256, python_version,
-        dirty_entries=dirty_entries)]
+        dirty_entries=dirty_entries,
+        sparse_entries=sparse_entries,
+        ignored_code_entries=ignored_code_entries)]
     reasons += ["preflight: " + r for r in assess_preflight(
         modules=modules, port=port, env=env,
         min_free_mb=min_free_mb)]
@@ -744,7 +847,11 @@ def main(argv: list[str] | None = None) -> int:
             expected_commit=args.expected_commit,
             requirements=args.requirements,
             expected_sha256=args.expected_sha256,
-            dirty_entries=_dirty_or_sentinel(args.repo))
+            dirty_entries=_dirty_or_sentinel(args.repo),
+            sparse_entries=_entries_or_sentinel(
+                repo_skip_worktree_entries(args.repo)),
+            ignored_code_entries=_entries_or_sentinel(
+                repo_ignored_code_entries(args.repo)))
         print(json.dumps({"pin_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0
@@ -758,7 +865,11 @@ def main(argv: list[str] | None = None) -> int:
             port=args.port,
             backup_archive=args.backup_archive,
             expected_backup_sha256=args.expected_backup_sha256,
-            dirty_entries=_dirty_or_sentinel(args.repo))
+            dirty_entries=_dirty_or_sentinel(args.repo),
+            sparse_entries=_entries_or_sentinel(
+                repo_skip_worktree_entries(args.repo)),
+            ignored_code_entries=_entries_or_sentinel(
+                repo_ignored_code_entries(args.repo)))
         print(json.dumps({"gate_pre_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0
