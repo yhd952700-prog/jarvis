@@ -10512,6 +10512,20 @@ components:
       - text
       title: TextParseIn
       type: object
+    TextToolRunRequest:
+      properties:
+        options:
+          additionalProperties: true
+          title: Options
+          type: object
+        text:
+          maxLength: 100000
+          title: Text
+          type: string
+      required:
+      - text
+      title: TextToolRunRequest
+      type: object
     TodayIn:
       properties:
         space_id:
@@ -67800,6 +67814,110 @@ paths:
       summary: Logs Analyze
       tags:
       - tech-ops
+  /v1/text-tools/catalog:
+    get:
+      operationId: get_catalog_v1_text_tools_catalog_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Catalog V1 Text Tools Catalog Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Catalog
+      tags:
+      - text-tools
+  /v1/text-tools/run/{tool_id}:
+    post:
+      operationId: run_tool_v1_text_tools_run__tool_id__post
+      parameters:
+      - in: path
+        name: tool_id
+        required: true
+        schema:
+          title: Tool Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextToolRunRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Run Tool V1 Text Tools Run  Tool Id  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Run Tool
+      tags:
+      - text-tools
   /v1/threads/shared:
     get:
       description: '列出调用方可见的共享话题（按创建时间倒序；只含条数，不含消息

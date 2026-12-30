@@ -4551,6 +4551,12 @@ def get_app() -> FastAPI:
         # 前端入口归工作台单例线，未接前 Hughes 还点不到，不算还账。
         from .real_jobs_api import router as real_jobs_router
         app.include_router(real_jobs_router, dependencies=[Depends(_require_human)])
+        # 巡逻文本库日常入口 API 第一批（闭环 next17：语言识别/emoji/
+        # 假名/cron 说人话，复用 src.common 单出口）：主人面，
+        # require_human 闸门；前端入口归工作台单例线，未接前
+        # Hughes 还点不到，不算还账，其余巡逻库仍欠入口。
+        from .text_tools_api import router as text_tools_router
+        app.include_router(text_tools_router, dependencies=[Depends(_require_human)])
         _startup_mark("路由：health / observability 完成")
 
         # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。

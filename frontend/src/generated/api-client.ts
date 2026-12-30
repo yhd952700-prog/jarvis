@@ -1009,6 +1009,8 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   apidebugexecutev1techopsapidebugexecutepost: { method: "POST", path: "/v1/tech-ops/api-debug/execute" },
   dbqueryv1techopsdbquerypost: { method: "POST", path: "/v1/tech-ops/db/query" },
   logsanalyzev1techopslogsanalyzepost: { method: "POST", path: "/v1/tech-ops/logs/analyze" },
+  getcatalogv1texttoolscatalogget: { method: "GET", path: "/v1/text-tools/catalog" },
+  runtoolv1texttoolsruntoolidpost: { method: "POST", path: "/v1/text-tools/run/{tool_id}" },
   listsharedthreadsv1threadssharedget: { method: "GET", path: "/v1/threads/shared" },
   createsharedthreadv1threadssharedpost: { method: "POST", path: "/v1/threads/shared" },
   getsharedthreadv1threadssharedthreadidget: { method: "GET", path: "/v1/threads/shared/{thread_id}" },
@@ -1134,4 +1136,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1132;
+export const API_OPERATION_COUNT = 1134;

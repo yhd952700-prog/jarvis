@@ -601,6 +601,18 @@ def _run_ged_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_ged_csv(src, out)
 
 
+def _run_lrc_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.lrc_job import export_lrc_csv
+
+    return export_lrc_csv(src, out)
+
+
+def _run_tex_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.tex_job import export_tex_csv
+
+    return export_tex_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -684,6 +696,8 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "nbib-to-csv": _run_nbib_to_csv,
     "ciw-to-csv": _run_ciw_to_csv,
     "ged-to-csv": _run_ged_to_csv,
+    "lrc-to-csv": _run_lrc_to_csv,
+    "tex-to-csv": _run_tex_to_csv,
 }
 
 
