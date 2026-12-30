@@ -24,7 +24,6 @@ import ctypes
 import json
 import logging
 import os
-import secrets as _secrets
 import threading
 import time
 from ctypes import wintypes
@@ -33,6 +32,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
+from src.common.atomic_write import atomic_write_bytes
 from src.common.credential_value import (
     auto_login_payload_or_none,
     data_dir_or_none,
@@ -173,23 +173,6 @@ def _read_bounded(path: Path, cap: int) -> bytes | None:
     return data if len(data) <= cap else None
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
-    """随机名 O_EXCL 临时文件 + replace：预埋符号链接不被跟随覆盖。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + "." + _secrets.token_hex(8) + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
-
-
 def session_from_login(body: dict[str, Any]) -> dict[str, Any]:
     """把 ``/v1/auth/local-session`` 的响应转成前端 ``Session`` 结构。
 
@@ -273,7 +256,7 @@ class AutoLogin:
             "consent": "granted" if granted else "denied",
             "decided_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
-        _atomic_write(
+        atomic_write_bytes(
             self.consent_path,
             json.dumps(payload, ensure_ascii=False).encode("utf-8"))
         logger.info("evt=autologin.consent consent=%s", payload["consent"])
@@ -304,7 +287,7 @@ class AutoLogin:
             json.dumps(payload, ensure_ascii=False).encode("utf-8"), protect=True
         )
         with self._lock:
-            _atomic_write(self.credential_path, encrypted)
+            atomic_write_bytes(self.credential_path, encrypted)
             self._restrict(self.credential_path)
         logger.info("evt=autologin.saved")
         return True
