@@ -351,6 +351,17 @@ def _secret_shaped(text: str) -> bool:
         r"(?:\s+or\s+later)?"
         r"\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
         r"\1", text)
+    # ci-cluster-shard7: a parenthesised character-class range
+    # spec "(a-z, 0-9, -)" is prose, not a split secret; it
+    # swallowed the TS skill-draft slug refusal whole, leaving
+    # only the generic "core refused".  Strip the exact range
+    # notation and judge the rest (a labelled secret beside it
+    # still refuses).
+    text = re.sub(
+        r"\(\s*[A-Za-z]-[A-Za-z]"
+        r"(?:\s*,\s*(?:[A-Za-z]-[A-Za-z]|[0-9]-[0-9]|[-_]))*"
+        r"\s*\)",
+        "", text)
     plain = _PLAIN_TOKEN_RE.match(text) is not None
     # ci48: eligibility was plain tokens only, but hot paths also
     # re-judge the same short spaced/labelled benign text; the
