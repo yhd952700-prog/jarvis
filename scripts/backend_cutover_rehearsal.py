@@ -1039,6 +1039,69 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_TRUSTED_LAUNCH must be explicitly "
             "on for cutover (unset/off boots dev mode: "
             "first registration without desktop proof)")
+    # Shadow env probed green before this check:
+    # JARVIS_CORS_ALLOW_ORIGINS=https://evil.example (or
+    # "*") passed preflight, so that origin would read
+    # the real backend cross-origin with credentials
+    # after cutover (src/gateway/main.py CORS_ORIGINS_ENV
+    # override; wildcard is dropped/refused there, a
+    # named non-loopback origin is not).
+    # JARVIS_HOST_COMMAND_ENABLED=1 also passed: the
+    # host-command subsystem (default OFF/DENY,
+    # src/ai/host_command/enablement.py; enablement_flag
+    # table true/1/yes/on only -- "enabled" reads off)
+    # would ride the cutover armed. Loopback origins
+    # and off-shape neighbours pass. Never echo values.
+    cors_raw = str(env.get("JARVIS_CORS_ALLOW_ORIGINS")
+                   or "")
+    for entry in cors_raw.split(","):
+        origin = entry.strip(" \t")
+        if not origin:
+            continue
+        scheme, sep, rest = origin.partition("://")
+        hostport = rest.split("/")[0] if sep else ""
+        host = hostport
+        if host.startswith("[") and "]" in host:
+            host = host[1:host.index("]")]
+            tail = hostport[hostport.index("]") + 1:]
+            port_ok = tail == "" or (
+                tail.startswith(":")
+                and tail[1:].isascii()
+                and tail[1:].isdigit())
+        else:
+            host, colon, port_text = hostport.rpartition(":")
+            if not colon:
+                host, port_ok = hostport, True
+            else:
+                port_ok = port_text.isascii() \
+                    and port_text.isdigit()
+        loopback = host.lower() == "localhost"
+        if not loopback:
+            try:
+                addr = ipaddress.ip_address(host)
+            except ValueError:
+                addr = None
+            loopback = bool(addr is not None
+                            and addr.version == 4
+                            and addr.is_loopback) \
+                or host == "::1"
+        if scheme.lower() not in ("http", "https") \
+                or not sep or not port_ok \
+                or rest != hostport or "@" in hostport \
+                or not loopback:
+            reasons.append(
+                "JARVIS_CORS_ALLOW_ORIGINS must list "
+                "loopback origins only for cutover "
+                "(non-loopback origin reads the real "
+                "backend cross-origin with credentials)")
+            break
+    if str(env.get("JARVIS_HOST_COMMAND_ENABLED") or "") \
+            .strip().lower() in ("true", "1", "yes", "on"):
+        reasons.append(
+            "JARVIS_HOST_COMMAND_ENABLED must be off "
+            "for cutover (host-command subsystem "
+            "default OFF/DENY, armed switch must not "
+            "ride the switch)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

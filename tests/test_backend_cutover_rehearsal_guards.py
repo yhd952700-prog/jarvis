@@ -1877,3 +1877,60 @@ def test_preflight_requires_trusted_launch():
     reasons = MOD.assess_preflight(
         modules=(), port=port, env=no_trusted, min_free_mb=0)
     assert any("TRUSTED_LAUNCH" in r for r in reasons), reasons
+
+
+def test_preflight_refuses_nonloopback_cors_and_host_command():
+    # Shadow env probed green before this check: a full-green
+    # recipe plus JARVIS_CORS_ALLOW_ORIGINS=https://evil.example
+    # (or "*") passed preflight -- that origin reads the real
+    # backend cross-origin with credentials after cutover
+    # (src/gateway/main.py CORS_ORIGINS_ENV override).
+    # JARVIS_HOST_COMMAND_ENABLED=1 also passed: the
+    # host-command subsystem (default OFF/DENY,
+    # src/ai/host_command/enablement.py enablement_flag table
+    # true/1/yes/on) would ride the cutover armed.
+    # Loopback origins and off-shape neighbours pass.
+    # Values never echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("https://evil.example", "*",
+                  "http://localhost:3000,https://evil.example",
+                  "https://user@127.0.0.1", "null",
+                  "http://127.0.0.1.evil.example",
+                  "http://[::ffff:7f00:1]",
+                  "http://localhost/path"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_CORS_ALLOW_ORIGINS": value})
+        assert any("CORS_ALLOW_ORIGINS" in r
+                   for r in reasons), (value, reasons)
+        assert value not in " ".join(reasons)
+    for value in ("http://localhost:3000",
+                  "http://127.0.0.1:5173, https://[::1]",
+                  "http://127.0.0.2", "", " , "):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_CORS_ALLOW_ORIGINS": value}) == [], value
+    for value in ("1", " True ", "yes", "ON"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_HOST_COMMAND_ENABLED": value})
+        assert any("HOST_COMMAND_ENABLED" in r
+                   for r in reasons), (value, reasons)
+    for value in ("0", "off", "enabled", "2", "garbage", ""):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_HOST_COMMAND_ENABLED": value}) == [], value
