@@ -93,6 +93,7 @@ _CATALOG = [
     ("stl-to-csv", "stl to-csv", "STL 3D 网格清单导出 CSV", "folder", "file"),
     ("ply-to-csv", "ply to-csv", "PLY 多边形清单导出 CSV", "folder", "file"),
     ("dxf-to-csv", "dxf to-csv", "DXF CAD 图纸清单导出 CSV", "folder", "file"),
+    ("step-to-csv", "step to-csv", "STEP CAD 交换清单导出 CSV", "folder", "file"),
 ]
 
 
