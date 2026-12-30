@@ -27,8 +27,12 @@ _LIB_GATED = {
     "feeds-to-csv": "feedparser",
     "subtitles-to-csv": "pysubs2",
 }
-# empty source honestly refused with 400 (never fake empty deliverable)
-_EMPTY_REFUSED = {"images-to-pdf", "sheets-merge"}
+# empty source honestly refused with 400 (never fake empty deliverable).
+# pdf trio joined in wiring114: with pypdf installed (lock version) their
+# empty source is an honest 400 too -- wiring113 skipped them by name and
+# never saw it. When pypdf is absent they are lib-skipped before running.
+_EMPTY_REFUSED = {"images-to-pdf", "sheets-merge",
+                  "pdf-merge", "pdf-split", "pdf-extract"}
 
 
 def _client():
@@ -81,7 +85,7 @@ def test_every_job_runs_via_entry_contract(tmp_path):
         ran.append(job["id"])
     # every job accounted: ran + honest refusal + named lib skip = total
     assert len(ran) + len(refused) + len(skipped) == body["total"]
-    assert set(refused) == _EMPTY_REFUSED
+    assert set(refused) == _EMPTY_REFUSED - set(skipped)
     assert set(skipped) <= set(_LIB_GATED)
     if not skipped:
         assert len(ran) == body["total"] - len(_EMPTY_REFUSED)
@@ -106,3 +110,54 @@ def test_entry_suffix_contract_values():
     for entry in by_id.values():
         if entry["out_suffix"]:
             assert entry["out_suffix"] in entry["out_placeholder"]
+
+
+def test_lib_gated_jobs_run_real_samples(tmp_path):
+    """The 5 wiring113 lib-skipped jobs with real sample files.
+
+    Empty-source runs alone do not prove these work; each gets a real
+    PDF/RSS/SRT sample through its entry endpoint and must convert >=1.
+    Skipped by name only when the declared library is truly absent.
+    """
+    import pytest
+
+    samples = {}
+
+    def pdf_sample(src):
+        pypdf = pytest.importorskip("pypdf")
+        writer = pypdf.PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        with open(src / "a.pdf", "wb") as fh:
+            writer.write(fh)
+
+    samples["pdf-merge"] = (pdf_sample, "out.pdf", "merged")
+    samples["pdf-split"] = (pdf_sample, "out", "split")
+    samples["pdf-extract"] = (pdf_sample, "out.csv", "extracted")
+    samples["feeds-to-csv"] = (
+        lambda src: (src / "a.rss").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<rss version="2.0"><channel><title>t</title>'
+            "<link>https://example.com/</link>"
+            "<item><title>a</title><link>https://example.com/a</link>"
+            "</item></channel></rss>", encoding="utf-8"),
+        "out.csv", "converted")
+    samples["subtitles-to-csv"] = (
+        lambda src: (src / "a.srt").write_text(
+            "1\n00:00:01,000 --> 00:00:02,000\nhello\n",
+            encoding="utf-8"),
+        "out.csv", "converted")
+    for job_id, (setup, out_name, count_key) in samples.items():
+        lib = _LIB_GATED[job_id]
+        if importlib.util.find_spec(lib) is None:
+            continue  # named skip, accounted in the run-all test
+        case = tmp_path / job_id
+        src = case / "src"
+        src.mkdir(parents=True)
+        setup(src)
+        r = _client().post("/v1/real-jobs/run/" + job_id,
+                           json={"src": str(src),
+                                 "out": str(case / out_name),
+                                 "options": {}})
+        assert r.status_code == 200, (job_id, r.text)
+        manifest = r.json()["manifest"]
+        assert manifest[count_key] >= 1, (job_id, manifest)

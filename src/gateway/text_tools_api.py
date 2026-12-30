@@ -98,6 +98,58 @@ _CATALOG = [
 ]
 
 
+# Panel entry contract (wiring114, repay item 3 with line2): every tool
+# carries a Chinese placeholder plus a runnable example (text+options)
+# the generic panel can prefill, so Hughes sees what to type instead of
+# guessing formats. Guard test_text_tool_entry_examples runs every
+# example through its endpoint (named lib skip when absent locally;
+# full-deps CI must run all). frontend_connected stays honest 0 until
+# the line2 panel lands and the real backend cuts over.
+_EXAMPLES: Dict[str, Any] = {
+    "language-detect": ("输入一段文字", "This is a simple English sentence.", {}),
+    "emoji-list": ("输入带 Emoji 的文字", "hello \U0001F600", {}),
+    "kana-convert": ("输入日文假名", "\u3053\u3093\u306b\u3061\u306f", {}),
+    "cron-describe": ("输入 cron 表达式，如 0 9 * * 1", "0 9 * * 1", {}),
+    "grapheme-split": ("输入要切分的文字", "hello", {}),
+    "code-highlight": ("输入代码", "print('hi')", {}),
+    "css-parse": ("输入 CSS 样式", "body { color: red; }", {}),
+    "slug-text": ("输入标题文字", "Hello World", {}),
+    "pinyin-convert": ("输入中文", "\u4f60\u597d", {}),
+    "fuzzy-match": ("输入要匹配的文字", "hello",
+                    {"choices": ["hallo", "world"]}),
+    "text-repair": ("输入乱码文字", "hello", {}),
+    "english-inflect": ("输入英文单词", "cat", {}),
+    "phonetic-code": ("输入英文名", "Smith", {}),
+    "natural-sort": ("每行一个名字", "file10\nfile2", {}),
+    "safe-filename": ("输入文件名", "a/b:c.txt", {}),
+    "duration-parse": ("输入时长，如 1h30m", "1h30m", {}),
+    "human-format": ("输入字节数", "1536", {}),
+    "keyword-extract": ("输入正文", "Jarvis is great",
+                        {"keywords": ["Jarvis"]}),
+    "template-extract": ("输入符合模板的文字", "name=King",
+                         {"template": "name={name}"}),
+    "json-query": ("输入 JSON", '{"a": {"b": 1}}',
+                   {"expression": "a.b"}),
+    "domain-split": ("输入域名", "www.example.co.uk", {}),
+    "base58-codec": ("输入要编码的文字", "hello", {}),
+    "language-tag": ("输入语言标签，如 zh-cn", "zh-cn", {}),
+    "sql-summary": ("输入 SQL", "SELECT id FROM users", {}),
+    "hijri-calendar": ("输入日期 YYYY-MM-DD", "2026-12-30", {}),
+    "css-color": ("输入颜色名或十六进制", "red", {}),
+    "geo-distance": ("输入起点纬度,经度", "39.9,116.4",
+                     {"other": "31.2,121.5"}),
+    "utm-convert": ("输入纬度,经度", "39.9,116.4", {}),
+    "sun-times": ("输入纬度,经度", "39.9,116.4",
+                  {"date": "2026-12-30", "timezone": "Asia/Shanghai"}),
+    "holiday-calendar": ("输入日期 YYYY-MM-DD", "2026-01-01",
+                         {"country": "CN"}),
+    "locale-format": ("输入日期 YYYY-MM-DD", "2026-12-30", {}),
+    "word-stem": ("输入英文词", "running cats", {}),
+    "unit-convert": ("输入数值", "100",
+                     {"from": "centimeter", "to": "meter"}),
+    "data-diff": ("输入 JSON", '{"a": 1}', {"other": {"a": 2}}),
+}
+
 class TextToolRunRequest(BaseModel):
     text: str = Field(..., max_length=100000)
     options: Dict[str, Any] = Field(default_factory=dict)
@@ -722,6 +774,9 @@ def get_catalog() -> Dict[str, Any]:
                 "method": "POST",
                 "endpoint": "/v1/text-tools/run/" + tool_id,
                 "fields": ["text", "options"],
+                "text_placeholder": _EXAMPLES[tool_id][0],
+                "example_text": _EXAMPLES[tool_id][1],
+                "example_options": _EXAMPLES[tool_id][2],
             },
         })
     connected = sum(1 for tool in tools if tool["api_connected"])
@@ -739,4 +794,13 @@ def run_tool(tool_id: str, request: TextToolRunRequest) -> Dict[str, Any]:
     runner = _RUNNERS.get(tool_id)
     if runner is None:
         raise HTTPException(status_code=404, detail="unknown text tool")
-    return {"tool": tool_id, "result": runner(request.text, request.options)}
+    try:
+        result = runner(request.text, request.options)
+    except ImportError as exc:
+        # Declared library absent in this environment: honest 503 the
+        # panel can show, never a bare 500 or a fake result.
+        raise HTTPException(
+            status_code=503,
+            detail="library not installed in this environment: "
+                   + str(exc.name or exc)) from exc
+    return {"tool": tool_id, "result": result}
