@@ -220,17 +220,3 @@ def test_evaluation_criteria_thresholds_and_weights():
     assert criteria.custom_weights == {"a": 2.5}
 
 
-def test_cost_tracker_alert_thresholds_are_unit_ratios():
-    from src.cost.cost_tracker import Budget, CostTracker
-
-    for bad in ([NAN], [INF], [-0.1], [80], [True], ["bad"], [0.0]):
-        with pytest.raises(ValueError):
-            CostTracker(alert_thresholds=bad)
-    tracker = CostTracker(alert_thresholds=["0.5", 0.8, 1.0, 0.8])
-    assert tracker.alert_thresholds == [0.5, 0.8, 1.0]
-
-    budget = Budget(name="b", limit=10.0, current_spend=9.0)
-    for bad in (NAN, INF, True, "bad"):
-        with pytest.raises(ValueError):
-            budget.evaluate(warn_percent=bad)
-    assert budget.evaluate(warn_percent=80).warn_percent == 80

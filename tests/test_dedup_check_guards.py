@@ -46,7 +46,7 @@ def test_cost_and_tool_names_unambiguous():
     assert not (ROOT / "src/ai/tools/executor.py").exists()
     assert _classes("ToolRegistry") == ["src/ai/tool_registry.py"]
     # Sole tracking CostManager (dedup-check-b merged the twins):
-    assert _classes("CostManager") == ["src/cost/cost_manager.py"]
+    assert _classes("CostManager") == []  # repay4-next28: cost_manager deleted
     assert not (ROOT / "src/sre/cost/cost_manager.py").exists()
 
 

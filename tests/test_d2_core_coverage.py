@@ -1,7 +1,7 @@
 """D 组补测试：健康 / 成本 / 知识库分块与持久化 / 诚实边界。
 
 只覆盖本环境能 import 的模块（标准库 + 已装的 cryptography）：
-chunker、health_check、cost_tracker、vector_store、external_anchor、
+chunker、health_check、vector_store、external_anchor、
 tpm_provider、backup_manager。需要 FastAPI/SQLAlchemy 等重依赖的模块
 不在此列（见报告「仍无测试」清单）。
 """
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import sqlite3
 
 import pytest
 
@@ -135,11 +134,6 @@ class TestHealthCheck:
             FunctionHealthCheck("ready", lambda: True, check_type=CheckType.READINESS)
         )
         assert registry.check_all(check_type=CheckType.LIVENESS).total_checks == 1
-
-
-# --------------------------------------------------------------------- #
-# cost_tracker
-# --------------------------------------------------------------------- #
 
 
 # --------------------------------------------------------------------- #

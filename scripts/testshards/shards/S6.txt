@@ -48,7 +48,6 @@ tests/test_console_single_port.py
 tests/test_container_packaging_guard.py
 tests/test_contracts_drift_gate.py
 tests/test_conversation_store.py
-tests/test_cost_comprehensive.py
 tests/test_crit1c_layer1.py
 tests/test_crit1c_layer2.py
 tests/test_croniter_adoption_round2.py

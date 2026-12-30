@@ -151,32 +151,3 @@ def test_meter_shape_and_cache_invariant():
     assert snap["reasoning"] == ""
 
 
-def test_cost_tracker_shape_and_budget_update():
-    from src.cost.cost_tracker import (CostCategory, CostRecord,
-                                       CostTracker)
-
-    tracker = CostTracker()
-    record = tracker.record_cost("api_calls", 10, "openai")
-    assert record.category is CostCategory.API_CALLS
-    assert record.to_dict()["category"] == "api_calls"
-    with pytest.raises(ValueError):
-        tracker.record_cost(CostCategory.API_CALLS, 1, ["p"])
-    with pytest.raises(ValueError):
-        tracker.record_cost(CostCategory.API_CALLS, 1, "p",
-                            timestamp=float("inf"))
-    with pytest.raises(ValueError):
-        tracker.record_cost(CostCategory.API_CALLS, 1, "p",
-                            metadata=["x"])
-    with pytest.raises(ValueError):
-        CostRecord(CostCategory.API_CALLS, 1e308, "p")
-    tracker.set_budget("b", 100)
-    tracker.record_cost(CostCategory.API_CALLS, 90, "p")
-    updated = tracker.set_budget("b", 200)
-    assert updated.current_spend == 90
-    assert tracker.recent_alerts(limit=-1) == tracker.recent_alerts(
-        limit=10)[:len(tracker.recent_alerts(limit=-1))]
-    csv_text = CostTracker(records=[CostRecord(
-        CostCategory.API_CALLS, 1, "=2+5",
-        description="@SUM(1)")]).to_csv()
-    assert "'=2+5" in csv_text
-    assert "'@SUM(1)" in csv_text

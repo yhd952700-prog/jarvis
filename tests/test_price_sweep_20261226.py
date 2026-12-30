@@ -25,17 +25,6 @@ def test_token_price_authority():
         assert f(bad) is None
 
 
-def test_cost_manager_free_providers_not_fabricated():
-    from src.cost.cost_manager import CostManager, Provider, UsageRecord
-    m = CostManager()
-    m.track(UsageRecord(Provider.MOCK, "m", 100000, 100000))
-    m.track(UsageRecord(Provider.SELF_HOST, "m", 100000, 0))
-    assert m.total_cost == 0.0
-    assert m.usage_by_model()["mock/m"]["cost_usd"] == 0.0
-    assert m.usage_by_model()["self_host/m"]["cost_usd"] == 0.0
-    m2 = CostManager()
-    m2.track(UsageRecord(Provider.OPENAI, "gpt-4", 1000, 500))
-    assert m2.total_cost == pytest.approx(0.06)  # gpt-4 per-model table
 
 
 def test_distill_bad_price_unknown():

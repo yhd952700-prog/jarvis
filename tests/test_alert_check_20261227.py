@@ -1,5 +1,4 @@
 """alert-check 20261227 guards: residual alert shapes fail-closed."""
-import pytest
 
 from src.gateway.config_consumption import check_budget_alert
 from src.tasks.alert_push import (
@@ -7,6 +6,10 @@ from src.tasks.alert_push import (
     bot_anomaly_payload,
     circuit_payload,
 )
+
+
+
+
 
 
 def test_alert_push_payload_no_container_repr_bounded_tag():

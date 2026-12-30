@@ -77,14 +77,6 @@ def test_stripe_unknown_currency_does_not_crash():
     assert charge.currency == ""
 
 
-def test_cost_tracker_currency_judgement():
-    from src.cost.cost_tracker import CostTracker
-
-    assert CostTracker(currency=" eur ").currency == "EUR"
-    assert CostTracker(currency="").currency == "USD"
-    for junk in ("eurx", "123", True, None):
-        with pytest.raises(ValueError):
-            CostTracker(currency=junk)
 
 
 def test_life_currency_ascii_only():

@@ -156,33 +156,6 @@ def test_ai_budget_subcent_cost_and_evaluations(tmp_path, monkeypatch):
     assert any("无法完全核算" in n for n in view["notes"])
 
 
-def test_cost_manager_and_tracker_use_engine():
-    from src.cost.cost_manager import CostBudgetPolicy, CostManager, Provider, UsageRecord
-    from src.cost.cost_tracker import AggregationPeriod, Budget, CostCategory, CostTracker
-
-    policy = CostBudgetPolicy(name="p", max_cost=1.0, space_id="space-a")
-    assert policy.check_budget(1.0) is True   # at limit: within (legacy <=)
-    assert policy.check_budget(1.000001) is False
-    mgr = CostManager(budget_policies={"p": policy})
-    mgr.track(UsageRecord(provider=Provider.OPENAI, model="gpt-4",
-                          input_tokens=1000, output_tokens=0))
-    status = mgr.budget_status("p")
-    assert status["space_id"] == "space-a"
-    assert status["source"] == "paperclip_budget_policy"
-
-    budget = Budget(name="b", limit=10.0, period=AggregationPeriod.MONTHLY,
-                    space_id="space-a")
-    budget.current_spend = 10.0
-    assert budget.is_over_budget is False  # legacy strict >
-    budget.current_spend = 10.000001
-    assert budget.is_over_budget is True
-    tracker = CostTracker()
-    tracker.set_budget("b", 100.0, AggregationPeriod.MONTHLY)
-    tracker.record_cost(CostCategory.API_CALLS, 85.0, "openai")
-    levels = {a.threshold_pct for a in tracker.alerts}
-    assert 50.0 in levels and 80.0 in levels and 100.0 not in levels
-    tracker.record_cost(CostCategory.API_CALLS, 20.0, "openai")
-    assert 100.0 in {a.threshold_pct for a in tracker.alerts}
 
 
 def test_a2a_cap_status_engine_unpriced_soft(usage_db, monkeypatch):

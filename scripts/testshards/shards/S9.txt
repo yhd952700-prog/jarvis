@@ -3,7 +3,6 @@ tests/test_smoke.py
 tests/test_spaces_store_hardening.py
 tests/test_sqlite_connection_consolidation.py
 tests/test_sqlite_thread_safety.py
-tests/test_sre_cost_manager_pricing.py
 tests/test_stage_payload_config_excludes.py
 tests/test_start_jarvis.py
 tests/test_startup_migration.py

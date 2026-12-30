@@ -9,8 +9,8 @@ def defs(name):
     return sorted(out)
 def test_canonical_names_unique():
     assert defs("ApprovalStatus") == ["src/ai/approval.py"]
-    assert defs("AlertLevel") == ["src/cost/cost_tracker.py"]
-    assert defs("CostCategory") == ["src/cost/cost_tracker.py"]
+    assert defs("AlertLevel") == []  # repay4-next28: cost_tracker deleted
+    assert defs("CostCategory") == []  # repay4-next28: cost_tracker deleted
     assert defs("EvidenceError") == ["src/security/evidence/errors.py"]
     assert defs("NotConfiguredError") == ["src/upgrade/errors.py"]
     assert defs("UnknownProviderError") == ["src/model_gateway/provider_normalization.py"]

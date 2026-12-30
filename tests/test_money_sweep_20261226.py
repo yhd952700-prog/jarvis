@@ -153,23 +153,6 @@ def test_resource_kernel_money_nonfinite(monkeypatch):
         mgr.create_quota(ResourceScope.L3, "owner2", ResourceType.COST, INF)
 
 
-def test_cost_tracker_and_manager_nonfinite():
-    from src.cost.cost_manager import CostBudgetPolicy, CostManager, Provider, UsageRecord
-    from src.cost.cost_tracker import Budget, CostCategory, CostRecord
-    for bad in (NAN, INF, -1.0, True):
-        with pytest.raises(ValueError):
-            CostRecord(category=CostCategory.API_CALLS, amount=bad, provider="x")
-    with pytest.raises(ValueError):
-        Budget(name="b", limit=NAN)
-    with pytest.raises(ValueError):
-        CostBudgetPolicy(name="b", max_cost=INF)
-    mgr = CostManager()
-    # 负 token 不再钳制入账：cost_value 权威 fail-closed 拒绝，
-    # 免得负用量冲减真实成本（比旧 total>=0 钳制更严）。
-    with pytest.raises(ValueError):
-        mgr.track(UsageRecord(provider=Provider.OPENAI, model="m",
-                              input_tokens=-100000, output_tokens=0))
-    assert mgr.total_cost >= 0
 
 
 def test_budget_stored_usage_and_releases_nonfinite():

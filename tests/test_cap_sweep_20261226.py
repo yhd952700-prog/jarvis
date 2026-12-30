@@ -5,7 +5,6 @@ A cap supplied as NaN/Inf/bool/negative/huge used to become
 spent total, or crash int(). Invalid caps land on the shipped
 default, raise, or refuse -- never on unlimited.
 """
-import math
 
 import pytest
 
@@ -32,23 +31,6 @@ def test_acp_charge_bad_amount_or_cap_never_poisons_or_opens():
     assert s2.state == "closed"
 
 
-def test_budget_policy_bad_cap_raises_and_tokens_nonnegative():
-    from src.cost.cost_manager import (
-        CostBudgetPolicy, CostManager, Provider, UsageRecord)
-
-    for bad in (NAN, INF, -1.0, True):
-        with pytest.raises(ValueError):
-            CostBudgetPolicy("b", bad, Provider.OPENAI)
-    for bad_tokens in (-100000, True, NAN):
-        with pytest.raises(ValueError):
-            UsageRecord(provider=Provider.OPENAI, model="gpt-4",
-                        input_tokens=bad_tokens, output_tokens=0)
-    mgr = CostManager()
-    mgr.budget_policies["b"] = CostBudgetPolicy("b", 0.01, Provider.OPENAI)
-    mgr.track(UsageRecord(provider=Provider.OPENAI, model="gpt-4",
-                          input_tokens=1000, output_tokens=0))
-    assert mgr.budget_status("b")["status"] == "exceeded"
-    assert math.isfinite(mgr.budget_status("b")["remaining"])
 
 
 def test_provider_max_tokens_bad_value_falls_through_not_crash():
