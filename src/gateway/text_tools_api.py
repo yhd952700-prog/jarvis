@@ -418,6 +418,9 @@ _CATALOG = [
     ("geojson-check", "GeoJSON 地图数据检查（粘贴 GeoJSON 内容，"
      "查要素/几何个数与类型，只回计数，坐标与属性值不回显）",
      "geojson", "BSD-3-Clause"),
+    ("vcard-check", "vCard 名片检查（粘贴 .vcf 内容，查名片张数"
+     "与字段名/计数，只回字段名，姓名邮箱电话不回显）",
+     "vobject", "Apache-2.0"),
 ]
 
 
@@ -818,6 +821,9 @@ _EXAMPLES: Dict[str, Any] = {
                       '{"type": "Point", "coordinates": '
                       '[121.5, 31.2]}, "properties": '
                       '{"name": "depot"}}]}', {}),
+    "vcard-check": ("粘贴 .vcf 内容，如 BEGIN:VCARD ... END:VCARD",
+                    "BEGIN:VCARD\nVERSION:3.0\nFN:Example Person\n"
+                    "EMAIL:person@example.com\nEND:VCARD\n", {}),
 }
 
 
@@ -3915,6 +3921,25 @@ def _run_geojson_check(text: str,
     return result
 
 
+def _run_vcard_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    """vCard field names/counts only (wiring19, vobject).
+
+    vobject is the declared vCard parsing authority with no daily
+    entry; single exit src.common.vcard_summary lists field
+    names/counts, personal values never echo.
+    """
+    from src.common.vcard_summary import summarize_vcard
+
+    if options:
+        raise _bad("vcard-check takes no options")
+    import vobject  # noqa: F401  (absent -> honest 503)
+    result = summarize_vcard(text)
+    if result is None:
+        raise _bad("not valid vCard with named cards")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -4066,6 +4091,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "enw-check": _run_enw_check,
     "ged-check": _run_ged_check,
     "geojson-check": _run_geojson_check,
+    "vcard-check": _run_vcard_check,
 }
 
 
