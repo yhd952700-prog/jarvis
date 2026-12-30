@@ -123,6 +123,17 @@ _CTYPES_DLL_RE = re.compile(
     r"""\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
+#: ``ctypes.windll.kernel32`` 属性式原生库加载同样是真引用：
+#: src/common/atomic_write.py、src/desktop/app.py、src/gateway/
+#: local_proof.py 都以 ``ctypes.windll.<lib>`` 直达系统库，不写
+#: import 行也不写字面量库名；non_python 的 used: no 若只被这样
+#: 加载会假绿。只认 ctypes 前缀的 windll/cdll/pydll/oledll 属性
+#: 链（库名小写归一），普通对象同名属性不认。
+_CTYPES_ATTR_RE = re.compile(
+    r"""(?<![\w.])ctypes\s*\.\s*(?:windll|cdll|pydll|oledll)"""
+    r"""\s*\.\s*([A-Za-z_][\w-]*)"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -171,6 +182,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0])
     for m in _CTYPES_DLL_RE.finditer(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
+    for m in _CTYPES_ATTR_RE.finditer(text):
+        roots.add(m.group(1).replace("-", "_").lower())
     return roots
 
 
@@ -522,3 +535,22 @@ def test_scanner_detects_ctypes_dll_loads():
         'd = loader.CDLL("not_a_module")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_lib"}
+
+
+def test_scanner_detects_ctypes_windll_attr_loads():
+    """元护栏：``ctypes.windll.kernel32`` 属性式加载同样是真引用。
+
+    src/common/atomic_write.py 以 ``ctypes.windll.kernel32``、
+    src/desktop/app.py 以 ``ctypes.windll.shell32`` 直达系统库，
+    不写 import 行也不写字面量库名；扫描器只认字面量 DLL 名时，
+    non_python 的 used: no 若只被这样加载，零引用断言就会假绿。
+    合成文本钉死扫描器必须认 ctypes 前缀属性链（库名小写归一），
+    且不误认普通对象同名属性。
+    """
+    text = (
+        "a = ctypes.windll.probepkg.GetThing()\n"
+        "b = ctypes.cdll.BareLib\n"
+        "c = loader.windll.not_a_module\n"
+        "d = ctypes.windll\n"
+    )
+    assert _roots_from_text(text) == {"probepkg", "barelib"}
