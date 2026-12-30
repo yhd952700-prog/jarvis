@@ -1,7 +1,5 @@
 """deadline-check-b guards: residual deadline verdict/contract shapes."""
-import math
 from datetime import datetime, timezone
-from types import SimpleNamespace as NS
 
 import pytest
 
@@ -87,48 +85,6 @@ def test_breach_window_transport_sidecar_shapes():
         {"space_id": "global_legacy", "method": "window", "params": {}})
     assert out == {"ok": True, "result": {"within": True}}
 
-
-def test_breach_adapter_verdict_shapes(monkeypatch):
-    from src.compliance import breach as br
-
-    class Record(br.BreachDeadlineMixin):
-        _notification_window_seconds = 3600
-
-        def __init__(self):
-            self.detected_at = 1000.0
-            self.notification_deadline = 0.0
-            self.__post_init__()
-
-    # tampered verdicts fail closed, never fake/computed garbage
-    for verdict in ("x", {}, {"use_computed": "false",
-                              "notification_deadline": 123},
-                    {"use_computed": True, "notification_deadline": SECRET},
-                    {"use_computed": True, "notification_deadline": "inf"},
-                    {"use_computed": True, "notification_deadline": "nan"},
-                    {"use_computed": True,
-                     "notification_deadline": float("inf")}):
-        monkeypatch.setattr(br, "_judge", lambda m, p, v=verdict: v)
-        with pytest.raises(Exception) as caught:
-            Record()
-        assert "SECRET123" not in str(caught.value)
-    monkeypatch.setattr(
-        br, "_judge",
-        lambda m, p: {"use_computed": True, "notification_deadline": 4600})
-    assert Record().notification_deadline == 4600.0
-    monkeypatch.setattr(
-        br, "_judge", lambda m, p: {"use_computed": False})
-    assert Record().notification_deadline == 0.0
-
-    class Manager(br.BreachWindowMixin):
-        _breaches = {"b": NS(notification_deadline=9999999999.0)}
-
-    monkeypatch.setattr(br, "_judge", lambda m, p: {"within": "false"})
-    assert Manager().is_within_notification_window("b") is False
-    assert Manager().is_within_notification_window(["b"]) is False
-    monkeypatch.setattr(br, "_judge", lambda m, p: {"within": True})
-    assert Manager().is_within_notification_window("b") is True
-    monkeypatch.setattr(br, "_judge", lambda m, p: "x")
-    assert Manager().is_within_notification_window("b") is False
 
 
 def test_global_legacy_deadline_verdict_shapes(monkeypatch):

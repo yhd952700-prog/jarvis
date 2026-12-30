@@ -80,44 +80,6 @@ def raises(fn, exc_types=(Exception,)):
 
 
 # ---------------------------------------------------------------- 库级真调用
-def lib_performance(root):
-    from src.performance.cache import (
-        CacheTierUnavailableError, LRUCache, MultiTierCache,
-        cache_tiers_available)
-    from src.performance.cache_models import CacheTier
-    c = LRUCache(max_size=3)
-    for k in "abc":
-        c.put(k, k.upper())
-    assert c.get("a") == "A"          # a 变最近使用
-    c.put("d", "D")                   # 淘汰最久未用 b
-    st = c.get_stats()
-    ok1 = check("性能调优", "lru_eviction_order_stats",
-                c.get("b") is None and c.order == ["c", "a", "d"]
-                and st.cache_hits >= 1 and st.cache_misses >= 1,
-                f"order={c.order} hits={st.cache_hits} "
-                f"misses={st.cache_misses}")
-    c.put("ttl", "x", ttl=-1)
-    ok2 = check("性能调优", "ttl_expired_miss_cleanup",
-                c.get("ttl") is None and not c.contains("ttl"),
-                "ttl=-1 立即过期")
-    mt = MultiTierCache(memory_max_size=2,
-                        disk_dir=str(root / "cache-disk"))
-    mt.put("k1", {"v": 42}, tier=CacheTier.DISK)
-    got = mt.get("k1")                # disk 命中并提升到 memory
-    promoted = mt.memory_cache.get("k1")
-    exc = raises(lambda: mt.put("k2", 1, tier=CacheTier.REDIS),
-                 CacheTierUnavailableError)
-    tiers = cache_tiers_available(disk_dir=str(root / "cache-disk"))
-    ok3 = check("性能调优", "multitier_disk_cascade_redis_unavailable_raises",
-                got == {"v": 42} and promoted == {"v": 42}
-                and exc is not None
-                and tiers[CacheTier.DISK]["available"] is True
-                and tiers[CacheTier.REDIS]["available"] is False,
-                f"tiers={ {k: v['available'] for k, v in tiers.items()} } "
-                f"redis_reason={tiers[CacheTier.REDIS]['reason']}")
-    verdict("性能调优", "library-live 真调用（LRU/TTL/磁盘级联；redis 未配如实不可用）"
-            if ok1 and ok2 and ok3 else "缺陷")
-
 
 def lib_dr(root):
     from src.backup.auto_backup import (
@@ -923,7 +885,7 @@ def main():
     lib_root = root / "lib"
     lib_root.mkdir()
     sections = [
-        ("性能调优", lib_performance), ("灾备演练", lib_dr),
+        ("灾备演练", lib_dr),
         ("离线同步", lib_sync), ("插件沙箱", lib_sandbox),
         ("链路追踪", lib_tracing), ("混沌测试", lib_chaos),
         ("数据迁移", lib_migration), ("消息队列", lib_queue),

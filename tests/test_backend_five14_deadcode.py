@@ -197,15 +197,12 @@ def test_dated_archive_single_authority(tmp_path):
 
 # ------------------------------------------------- double singleton stores
 def test_package_store_singletons_single_authority():
-    import src.audit as audit_pkg
-    import src.audit.store as audit_store
     import src.observability as obs_pkg
     import src.observability.store as obs_store
     import src.plugins.sandbox as sandbox_pkg
     import src.plugins.sandbox.store as sandbox_store
 
     pairs = [
-        (audit_pkg, audit_store, ["get_legacy_json_audit_store", "emit", "emit_simple"]),
         (
             obs_pkg,
             obs_store,

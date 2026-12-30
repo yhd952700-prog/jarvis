@@ -25,8 +25,6 @@ Hard constraints honoured:
 """
 import ast
 import os
-import sys
-import warnings
 
 from src.kernels.audit import AuditStore, AuditEventType, AuditScope
 import src.kernels.audit as _kernel_audit
@@ -104,29 +102,6 @@ def test_kernel_audit_importable_and_integrity_on_temp_db(tmp_path):
     ok, total = store.verify_integrity()
     assert ok is True, "fresh temp-db chain should verify clean"
     assert total == 2, f"expected 2 events, got {total}"
-
-
-# =====================================================================
-# (ii) Importing the legacy ``src.audit`` emits a DeprecationWarning that
-#      names the authoritative ``src.kernels.audit``.
-# =====================================================================
-
-def test_import_src_audit_emits_deprecation_warning():
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        # Force a fresh re-execution of the module body so the
-        # module-level warning actually fires.
-        sys.modules.pop("src.audit", None)
-        sys.modules.pop("src.audit.models", None)
-        sys.modules.pop("src.audit.store", None)
-        import src.audit  # noqa: F401
-
-    deprecations = [w for w in caught
-                    if issubclass(w.category, DeprecationWarning)]
-    assert deprecations, f"no DeprecationWarning emitted on import src.audit: {caught}"
-    assert any("src.kernels.audit" in str(w.message) for w in deprecations), \
-        f"warning does not point at src.kernels.audit: " \
-        f"{[str(w.message) for w in deprecations]}"
 
 
 # =====================================================================

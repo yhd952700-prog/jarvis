@@ -6,7 +6,7 @@ Ground-truth proof (not prose) for the JARVIS hash-chain integrity containment:
   * The shared registry (src/common/hash_chain.py) dispatches on a *declared*
     algorithm name and is fail-closed: an unknown algorithm returns
     (False, "unknown") and is NEVER silently recomputed with a default.
-  * Every on-disk JSON hash chain (HC-03/HC-04/HC-06/HC-07; HC-02 legacy src.audit deleted 2026-12-29, kernels/audit is the sole authority; HC-05/HC-08 deleted 2026-12-19) now persists an explicit
+  * Every on-disk JSON hash chain (HC-03/HC-04/HC-06; HC-02 legacy src.audit and HC-07 storage.backends deleted, kernels/audit is the sole authority; HC-05/HC-08 deleted 2026-12-19) now persists an explicit
     ``hash_alg`` envelope and verifies through that registry.
   * For EACH chain we perform a real round-trip against the filesystem with a
     freshly constructed store instance (independent disk read), then:
@@ -41,7 +41,6 @@ from src.common.hash_chain import (  # noqa: E402
 from src.observability.store import ObservabilityStore  # noqa: E402
 from src.observability.alerts.store import AlertStore  # noqa: E402
 from src.plugins.sandbox.store import PluginSandboxStore  # noqa: E402
-from src.storage.backends import JSONFileBackend  # noqa: E402
 
 # Models needed to build valid records
 from src.observability.models import Span  # noqa: E402
@@ -51,7 +50,6 @@ from src.observability.alerts.models import (  # noqa: E402
     AlertSeverity,
 )
 from src.plugins.sandbox.models import SandboxExecutionContext  # noqa: E402
-from src.storage.backends import StorageEntry  # noqa: E402
 
 
 _RESULTS: list = []
@@ -129,15 +127,6 @@ CHAIN_CONFIGS = [
         "tamper_field": "plugin_id",
         "factory": lambda s: s.create_context(
             SandboxExecutionContext(plugin_id="p1", sandbox_id="s1")
-        ),
-    },
-    {
-        "hc": "HC-07",
-        "cls": JSONFileBackend,
-        "records_key": "entries",
-        "tamper_field": "value",
-        "factory": lambda s: s.put(
-            "k1", StorageEntry(key="k1", value="v1", created_at=1000.0, updated_at=1000.0)
         ),
     },
 ]

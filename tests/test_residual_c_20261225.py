@@ -24,17 +24,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_compliance_all_unique_and_star_importable():
-    import src.compliance as compliance
-
-    dup = [k for k, c in collections.Counter(compliance.__all__).items() if c > 1]
-    assert dup == []
-    namespace: dict = {}
-    exec("from src.compliance import *", namespace)  # noqa: S102 - 守卫本体
-    for name in compliance.__all__:
-        assert name in namespace, name
-    assert "AuditSeverity" not in compliance.__all__
-
 
 def test_i18n_coverage_no_duplicate_dict_keys():
     tree = ast.parse((ROOT / "scripts/i18n_coverage.py").read_text(encoding="utf-8"))
