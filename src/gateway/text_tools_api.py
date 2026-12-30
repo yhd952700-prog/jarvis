@@ -156,6 +156,8 @@ _CATALOG = [
      "BSD-3-Clause"),
     ("china-id-check", "身份证号码校验（只回地区/生日/性别，不回号码）",
      "id-validator", "MIT"),
+    ("dns-name", "DNS 域名规范化与记录类型互查（离线，不联网查询）",
+     "dnspython", "ISC"),
 ]
 
 
@@ -277,6 +279,9 @@ _EXAMPLES: Dict[str, Any] = {
                      "贾维斯 snappy 入口 " * 5, {}),
     "china-id-check": ("粘贴 15/18 位身份证号码校验真伪与地区生日性别，"
                        "结果不回显完整号码", "11010519491231002X", {}),
+    "dns-name": ("粘贴 DNS 域名规范化；options record_type 填 MX/A/AAAA "
+                 "查编号，record_code 填编号查类型（离线不联网）",
+                 "Mail.Example.COM", {"record_type": "MX"}),
 }
 
 
@@ -1629,6 +1634,43 @@ def _run_china_id_check(text: str,
             "info": china_id_info(text) if valid else None}
 
 
+def _run_dns_name(text: str,
+                  options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.dns_name import (
+        dns_name_normalize,
+        dns_record_type_code,
+        dns_record_type_name,
+    )
+
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    if set(options) - {"record_type", "record_code"}:
+        raise _bad("dns-name options are record_type or record_code")
+    if "record_type" in options and "record_code" in options:
+        raise _bad("dns-name takes record_type or record_code, not both")
+    import dns  # noqa: F401  (absent lib -> honest 503 upstream)
+    normalized = dns_name_normalize(text)
+    if normalized is None:
+        raise _bad("cannot normalise this DNS name")
+    result: Dict[str, Any] = {
+        "normalized": normalized,
+        "labels": normalized.rstrip(".").split("."),
+    }
+    if "record_type" in options:
+        code = dns_record_type_code(options["record_type"])
+        if code is None:
+            raise _bad("unknown DNS record type")
+        result["record_type"] = dns_record_type_name(code)
+        result["record_code"] = code
+    elif "record_code" in options:
+        name = dns_record_type_name(options["record_code"])
+        if name is None:
+            raise _bad("unknown DNS record code")
+        result["record_type"] = name
+        result["record_code"] = options["record_code"]
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1696,6 +1738,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "cjk-spacing": _run_cjk_spacing,
     "snappy-codec": _run_snappy_codec,
     "china-id-check": _run_china_id_check,
+    "dns-name": _run_dns_name,
 }
 
 
