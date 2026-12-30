@@ -1596,6 +1596,23 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "cutover (ambient audit root-of-trust "
                 "key path arms environment-supplied "
                 "attestation signing/verification)")
+    # Audit durability probed green armed
+    # (next78): JARVIS_AUDIT_SYNCHRONOUS=
+    # OFF/NORMAL drops the audit store below
+    # its FULL default (src/kernels/audit/
+    # __init__.py _synchronous_level, upper()
+    # only, no strip), so a crash/power loss
+    # after cutover can silently lose audit
+    # evidence. Launcher/installer never pin
+    # it. FULL/EXTRA/empty/unset and reader-
+    # invalid values (fallback FULL) pass.
+    # No echo.
+    if str(env.get("JARVIS_AUDIT_SYNCHRONOUS")
+           or "").upper() in ("OFF", "NORMAL"):
+        reasons.append(
+            "JARVIS_AUDIT_SYNCHRONOUS must not "
+            "downgrade audit durability below "
+            "FULL for cutover")
     # Licence gate probed green armed:
     # JARVIS_LICENSE_REQUIRED=1 arms the licence
     # middleware (src/licensing/license.py
