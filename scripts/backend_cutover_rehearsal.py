@@ -2381,6 +2381,40 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient protection "
                 "switch disarmed rides the cutover "
                 "unpinned)")
+    # Budget/watchdog shadow env probed armed []
+    # (next118): JARVIS_PAPERCLIP_BUDGET_ENABLED=0
+    # (integrations/paperclip/budget_policy.py,
+    # default on via env_flag) kills budget
+    # approval creation (spend gate soft-notice
+    # only) and JARVIS_MEMORY_WATCHDOG=0
+    # (gateway/memory_watchdog.py, default on)
+    # kills the RSS flush/restart watchdog;
+    # ambient off rides the cutover unpinned.
+    # Launcher/installer pin neither at runtime.
+    # Garbage neighbours read the reader defaults
+    # (both on), never false-refuse. No echo.
+    for budget_name in (
+            "JARVIS_PAPERCLIP_BUDGET_ENABLED",
+            "JARVIS_MEMORY_WATCHDOG"):
+        budget_raw = str(env.get(
+            budget_name) or "").strip().lower()
+        budget_off = budget_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not budget_off and budget_raw:
+            try:
+                budget_off = float(
+                    budget_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in budget_raw)
+            except ValueError:
+                budget_off = False
+        if budget_off:
+            reasons.append(
+                budget_name + " must not be off "
+                "for cutover (ambient budget/"
+                "watchdog switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
