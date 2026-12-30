@@ -23,6 +23,7 @@
 from __future__ import annotations
 from src.common.startup_value import (
     clean_stage_extra, clean_text, flag_true, millis_or_zero, text_or)
+from src.common.atomic_write import atomic_write_text
 
 import json
 import logging
@@ -266,8 +267,8 @@ def report(path: Optional[str] = None) -> str:
         try:
             payload = snapshot()
             payload["report"] = text
-            with open(out, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
+            atomic_write_text(
+                out, json.dumps(payload, ensure_ascii=False, indent=2))
         except Exception as exc:  # noqa: BLE001 - 采样失败不能影响启动
             logger.warning("无法写出启动阶段 JSON（%s）：%s", out, exc)
     return text
