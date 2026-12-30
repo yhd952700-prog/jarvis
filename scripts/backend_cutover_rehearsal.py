@@ -2895,6 +2895,44 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient claim/"
                 "audit retention switch disarmed "
                 "rides the cutover unpinned)")
+    # Knowledge/shingle shadow env probed armed []
+    # (next132): JARVIS_KNOWLEDGE_LOCAL_FALLBACK=0
+    # (src/knowledge/embedding.py
+    # local_embedding_fallback_enabled, env_flag
+    # default True) kills the local hashing fallback,
+    # so a plain install with no Ollama/cloud key gets
+    # an empty knowledge base after cutover, and
+    # JARVIS_SKILL_DRAFT_SHINGLE_BACKFILL=0
+    # (src/gateway/skill_draft_auto.py
+    # shingle_backfill_enabled, env_flag default True)
+    # stops old-draft evidence shingle backfill, so
+    # legacy drafts never gain shingles; ambient off
+    # rides the cutover unpinned. Launcher/installer
+    # pin neither at runtime. Garbage neighbours read
+    # the reader defaults (both on), never
+    # false-refuse. No echo.
+    for kb_name in (
+            "JARVIS_KNOWLEDGE_LOCAL_FALLBACK",
+            "JARVIS_SKILL_DRAFT_SHINGLE_BACKFILL"):
+        kb_raw = str(env.get(
+            kb_name) or "").strip().lower()
+        kb_off = kb_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not kb_off and kb_raw:
+            try:
+                kb_off = float(
+                    kb_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in kb_raw)
+            except ValueError:
+                kb_off = False
+        if kb_off:
+            reasons.append(
+                kb_name + " must not be off "
+                "for cutover (ambient knowledge/"
+                "shingle switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

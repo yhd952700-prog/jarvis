@@ -4835,3 +4835,48 @@ def test_preflight_refuses_claim_audit_retention_shadow_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_knowledge_shingle_shadow_env():
+    import socket
+    # Knowledge/shingle shadow env probed armed []
+    # (next132): JARVIS_KNOWLEDGE_LOCAL_FALLBACK=0
+    # (src/knowledge/embedding.py
+    # local_embedding_fallback_enabled, env_flag
+    # default True) kills the local hashing fallback,
+    # so a plain install with no Ollama/cloud key gets
+    # an empty knowledge base after cutover; and
+    # JARVIS_SKILL_DRAFT_SHINGLE_BACKFILL=0
+    # (src/gateway/skill_draft_auto.py
+    # shingle_backfill_enabled, env_flag default True)
+    # stops old-draft evidence shingle backfill, so
+    # legacy drafts never gain shingles. Ambient off
+    # rides the cutover unpinned. Garbage reads reader
+    # defaults (both on), never false-refuse. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_KNOWLEDGE_LOCAL_FALLBACK",
+                 "JARVIS_SKILL_DRAFT_SHINGLE_BACKFILL"):
+        for value in ("0", " false ", "NO", "off",
+                      "disabled", "0.0", "-0"):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), \
+                (name, value, reasons)
+        for ok in ("", "   ", "1", "on", "garbage"):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []
