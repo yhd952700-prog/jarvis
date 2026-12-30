@@ -131,3 +131,33 @@ def test_pin_fail_closed_commit_requirements_python(tmp_path):
         actual_commit="", expected_commit="abc123",
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3))
+
+
+def test_gate_chains_all_checks_fail_closed(tmp_path):
+    req = tmp_path / "requirements.txt"
+    req.write_text("fastapi==0.162.5\n", encoding="utf-8")
+    digest = MOD.sha256_file(req)
+    pre_ok = MOD.assess_gate_pre(
+        actual_commit="abc123def", expected_commit="abc123",
+        requirements=req, expected_sha256=digest,
+        python_version=(3, 12, 3), modules=["json"], port=0,
+        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+    assert pre_ok == []
+    # pin wrong AND preflight wrong: both stages listed, none skipped
+    pre_bad = MOD.assess_gate_pre(
+        actual_commit="other", expected_commit="abc123",
+        requirements=req, expected_sha256=digest,
+        python_version=(3, 12, 3),
+        modules=["no_such_module_xyz"], port=0, env={},
+        min_free_mb=1)
+    assert any(r.startswith("pin:") for r in pre_bad)
+    assert any(r.startswith("preflight:") for r in pre_bad)
+    ok_payload = {"commit": "abc123", "routes_loading": False,
+                  "routes_failed": False}
+    assert MOD.assess_gate_post(
+        200, ok_payload, "abc123", 200, 2898336, 401) == []
+    post_bad = MOD.assess_gate_post(
+        200, {**ok_payload, "routes_failed": True}, "abc123",
+        404, 0, 404)
+    assert any(r.startswith("health:") for r in post_bad)
+    assert any(r.startswith("verify:") for r in post_bad)

@@ -95,3 +95,20 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   错 sha rc1；守卫先红1后绿6 passed(--noconftest)；盲抽
   seed20261229 200组零不一致；ruff F,E9 净。常驻19052探针
   000未碰。半成品不算还账：欠CI全绿→pin→真切换Hughes点得到。
+
+## 一道门 gate（2026-12-29 cutover-next5）
+- `gate-pre --repo --expected-commit --requirements
+  --expected-sha256 [--port] [--module]...`：pin+preflight
+  一道门串联，理由带 pin:/preflight: 前缀全列，任一不满足
+  rc1 fail-closed，停常驻前只跑这一道，不再漏跑/错序。
+- `gate-post --base-url [--expected-commit]`：health+verify
+  一道门串联，理由带 health:/verify: 前缀，空才算过，
+  否则回滚。切换流程收敛为 gate-pre 绿→备份→切换→
+  gate-post 绿→逐键点。
+- 实证：本树 HEAD+requirements 真 sha gate-pre rc0；
+  错 pin+缺模块+无 lazy 三理由同列 rc1；隔离服务
+  health200/根200/200000B/catalog401 gate-post rc0；
+  死端口四理由 rc1；守卫先红1后绿7 passed(--noconftest)；
+  盲抽 seed20261229 200组零不一致；ruff F,E9 净。
+  常驻19052探针000未碰。半成品不算还账：欠CI全绿→
+  gate-pre绿→真切换19052→gate-post绿→Hughes点得到。

@@ -167,6 +167,42 @@ def assess_pin(actual_commit: str, expected_commit: str,
     return reasons
 
 
+def assess_gate_pre(actual_commit, expected_commit, requirements,
+                    expected_sha256,
+                    python_version=sys.version_info[:3],
+                    modules=REQUIRED_MODULES, port=19052,
+                    env=None, min_free_mb=1024):
+    """One pre-cutover gate: pin + preflight, neither skippable.
+
+    The four checks lived as separate commands; an operator could
+    run pin, forget preflight, and stop the resident on a venv
+    missing pieces. Gate lists every stage's reasons prefixed,
+    fail-closed: empty list is the only pass.
+    """
+    reasons = ["pin: " + r for r in assess_pin(
+        actual_commit, expected_commit, requirements,
+        expected_sha256, python_version)]
+    reasons += ["preflight: " + r for r in assess_preflight(
+        modules=modules, port=port, env=env,
+        min_free_mb=min_free_mb)]
+    return reasons
+
+
+def assess_gate_post(health_status, payload, expected_commit,
+                     root_status, root_bytes, catalog_status):
+    """One post-cutover gate: health + verify, neither skippable.
+
+    Health green with root 404 once left Hughes unable to click;
+    checking only one surface is how that shipped. Empty list is
+    the only pass, anything else is a rollback trigger.
+    """
+    reasons = ["health: " + r for r in assess_health(
+        health_status, payload, expected_commit)]
+    reasons += ["verify: " + r for r in assess_verify(
+        root_status, root_bytes, catalog_status)]
+    return reasons
+
+
 def git_head(repo: Path) -> str:
     try:
         out = subprocess.run(
@@ -228,6 +264,16 @@ def main(argv: list[str] | None = None) -> int:
     pin.add_argument("--expected-commit", required=True)
     pin.add_argument("--requirements", required=True, type=Path)
     pin.add_argument("--expected-sha256", required=True)
+    gate_pre = sub.add_parser("gate-pre")
+    gate_pre.add_argument("--repo", required=True, type=Path)
+    gate_pre.add_argument("--expected-commit", required=True)
+    gate_pre.add_argument("--requirements", required=True, type=Path)
+    gate_pre.add_argument("--expected-sha256", required=True)
+    gate_pre.add_argument("--port", type=int, default=19052)
+    gate_pre.add_argument("--module", action="append", dest="modules")
+    gate_post = sub.add_parser("gate-post")
+    gate_post.add_argument("--base-url", required=True)
+    gate_post.add_argument("--expected-commit")
     args = parser.parse_args(argv)
     if args.command == "health":
         code, payload = fetch_health(args.base_url)
@@ -253,6 +299,31 @@ def main(argv: list[str] | None = None) -> int:
             requirements=args.requirements,
             expected_sha256=args.expected_sha256)
         print(json.dumps({"pin_reasons": reasons},
+                         ensure_ascii=False))
+        return 1 if reasons else 0
+    if args.command == "gate-pre":
+        reasons = assess_gate_pre(
+            actual_commit=git_head(args.repo),
+            expected_commit=args.expected_commit,
+            requirements=args.requirements,
+            expected_sha256=args.expected_sha256,
+            modules=tuple(args.modules) if args.modules
+            else REQUIRED_MODULES, port=args.port)
+        print(json.dumps({"gate_pre_reasons": reasons},
+                         ensure_ascii=False))
+        return 1 if reasons else 0
+    if args.command == "gate-post":
+        code, payload = fetch_health(args.base_url)
+        root_status, root_bytes, catalog_status = fetch_verify(
+            args.base_url)
+        reasons = assess_gate_post(
+            code, payload, args.expected_commit,
+            root_status, root_bytes, catalog_status)
+        print(json.dumps({"health_status": code,
+                          "root_status": root_status,
+                          "root_bytes": root_bytes,
+                          "catalog_status": catalog_status,
+                          "rollback_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0
     if args.command == "preflight":
