@@ -1942,6 +1942,31 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient idle-lock / "
                 "proof lifetime rides the cutover "
                 "unpinned)")
+    # Account-tree sovereignty probed green armed
+    # (next93): JARVIS_ACCOUNT_ROOT_PRINCIPAL elects
+    # which root wins the single-tree migration and
+    # demotes every other root under it
+    # (src/kernels/identity/__init__.py), so ambient
+    # env can crown another principal and demote
+    # Hughes's root at cutover restart;
+    # JARVIS_DEFAULT_ACCOUNT_ID overrides ownership
+    # attribution for ownerless goal/task records
+    # (src/gateway/ai_management.py
+    # default_account_id); JARVIS_ACCOUNT_MAX_DEPTH
+    # widens the account tree (ships 2, ambient up
+    # to 7, src/kernels/identity/_accounts.py).
+    # Launcher/installer never pin these.
+    # Empty/whitespace/unset pass. No echo.
+    for account_name in (
+            "JARVIS_ACCOUNT_ROOT_PRINCIPAL",
+            "JARVIS_DEFAULT_ACCOUNT_ID",
+            "JARVIS_ACCOUNT_MAX_DEPTH"):
+        if str(env.get(account_name) or "").strip():
+            reasons.append(
+                account_name + " must not be set "
+                "for cutover (ambient account-tree "
+                "sovereignty rides the cutover "
+                "unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
