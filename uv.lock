@@ -2972,6 +2972,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pygltflib" },
     { name = "pygments" },
+    { name = "pygments-step" },
     { name = "pyjwt" },
     { name = "pylatexenc" },
     { name = "pyotp" },
@@ -3302,6 +3303,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pygltflib", specifier = ">=1.16" },
     { name = "pygments", specifier = ">=2.21.0" },
+    { name = "pygments-step", specifier = ">=0.3" },
     { name = "pyjwt", specifier = ">=2.15.0" },
     { name = "pylatexenc", specifier = ">=2.12" },
     { name = "pyotp", specifier = ">=2.9.0" },
@@ -6066,6 +6068,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/79/ed/5d12f19e8ad5e6a2ba0e1e10cdb1de6ee77a266065dc893645412aeb82bc/pygments-2.21.1.tar.gz", hash = "sha256:53c6f74de0141a082ac434e208b3f467b4698804b75b40e5e1570f331b04243d", size = 5025033, upload-time = "2026-12-22T15:22:01.358Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1e/69/7571ad1e4f4bc84a53d917d18e4cf0b75c2c71b2ee5baeb44637a91c47f6/pygments-2.21.1-py3-none-any.whl", hash = "sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6", size = 1256096, upload-time = "2026-12-22T15:21:59.604Z" },
+]
+
+[[package]]
+name = "pygments-step"
+version = "0.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pygments" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7e/6a/5f738533445f336653ef4f0d34719a2fb017e52f279df68231ffaaff6200/pygments_step-0.3.0.tar.gz", hash = "sha256:1d1529e29986d936236b41fdeae331af32ae4edb5c24f7b1e5552ec1400e67ce", size = 18274, upload-time = "2026-10-09T16:37:38.443Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/17/f9912dd4a75d0ae97a8006805ecac62cf3b632349d54b1a72727742c8f53/pygments_step-0.3.0-py3-none-any.whl", hash = "sha256:1cfa3e213e8b2b020657ccf05e695ac304e9013cfe3f3d9ef8d3b7125d55c444", size = 13181, upload-time = "2026-10-09T16:37:37.271Z" },
 ]
 
 [[package]]

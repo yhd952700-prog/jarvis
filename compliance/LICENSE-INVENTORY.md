@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 392 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 393 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -247,6 +247,7 @@
 | pydantic-settings | 2.16.4 | MIT | low |
 | pygltflib | 1.16.5 | MIT | low |
 | pygments | 2.21.1 | BSD-2-Clause | low |
+| pygments-step | 0.3.0 | MIT | low |
 | pyjwt | 2.15.1 | MIT | low |
 | pylatexenc | 2.12 | MIT | low |
 | pyobjc-core | 13.0 | MIT | low |

@@ -411,7 +411,9 @@ beartype==0.23.1 \
 bibliography-io==0.6.0 \
     --hash=sha256:59565e54334ee7c2b9afca1bd33a398b0b5c3fdbb225e7ac6bd06d85a477b062 \
     --hash=sha256:5bf712d2fa9dc5c54ca832e028a0ab0a172ef54cb8c121c6d33b4978ec80328e
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 bibtexparser==2.1.1 \
     --hash=sha256:0290265ee0039b669d8a68f2694505fdb8a863eb4b74a43093079f4cfefb8cbe \
     --hash=sha256:efc4b968be2a964b67fc18e752bde858aebf968aa49d62d4ded033cf7e0c0aaa
@@ -1079,7 +1081,9 @@ charset-normalizer==3.5.3 \
 chinese-calendar==1.12.1 \
     --hash=sha256:201168423c879a9584b5cd13054f039a2ff34dad9cf5f822dd1133379983a79e \
     --hash=sha256:9355e6398cd360100fab75262971dd28e1ca61cac994ccb3768cfb84b77466fe
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37 \
     --hash=sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4
@@ -4609,9 +4613,14 @@ pygments==2.21.1 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+    #   pygments-step
     #   pytest
     #   rich
     #   rich-rst
+pygments-step==0.3.0 \
+    --hash=sha256:1cfa3e213e8b2b020657ccf05e695ac304e9013cfe3f3d9ef8d3b7125d55c444 \
+    --hash=sha256:1d1529e29986d936236b41fdeae331af32ae4edb5c24f7b1e5552ec1400e67ce
+    # via jarvis-ai-os (pyproject.toml)
 pyjwt==2.15.1 \
     --hash=sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193 \
     --hash=sha256:4f259e80cdfb6b3fc18a7de51fd1ef9ec79652f25019bae68975ca2468a34df8

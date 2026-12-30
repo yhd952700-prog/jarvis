@@ -886,3 +886,6 @@ used unmodified as a library; declared in pyproject.toml.
 chinese-calendar (MIT, Copyright (c) 2017 Lirian Su): China
 statutory workday/调休 calendar for `src/common/china_workday.py`,
 used unmodified as a library; declared in pyproject.toml.
+pygments-step (MIT, Copyright (c) 2026 AECVerge): STEP Part 21
+lexing for `src/documents/step_job.py`, used unmodified as a
+library; declared in pyproject.toml.

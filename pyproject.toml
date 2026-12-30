@@ -817,6 +817,11 @@ dependencies = [
     # 传递 scipy 重、bibliograpy 未知标签崩、meshio 拒 COFF、pylrc
     # 无 LICENSE 原文拒绝; 同批配套再生)。
     "bibliography-io>=0.6",
+    # pygments-step: real-job step 面解析唯一权威 (2026-12-30 线4
+    # wiring139; MIT LICENSE 原文已读, 传递 Pygments>=2.14 已在锁;
+    # 手写实体正则已删, StepFileLexer token 计数; ply-parser 不露
+    # format/property_count、cuetools 不支持 REM 拒绝; 同批配套再生)。
+    "pygments-step>=0.3",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

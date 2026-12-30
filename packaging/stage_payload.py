@@ -1146,6 +1146,7 @@ import pint  # noqa: F401
 import py3langid  # noqa: F401
 import pygltflib  # noqa: F401
 import pygments  # noqa: F401
+import pygments_step  # noqa: F401
 import pylatexenc  # noqa: F401
 import python_hosts  # noqa: F401
 import qrcode  # noqa: F401

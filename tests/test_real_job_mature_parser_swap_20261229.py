@@ -170,3 +170,11 @@ def test_wiring138_faces_use_mature_parser():
     assert "import re" not in ciw and "re.findall" not in ciw
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"bibliography-io>=' in text
+
+
+def test_wiring139_faces_use_mature_parser():
+    step = (ROOT / "src/documents/step_job.py").read_text(encoding="utf-8")
+    assert "from pygments_step import StepFileLexer" in step
+    assert "import re" not in step and "re.findall" not in step
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"pygments-step>=' in text

@@ -1,6 +1,7 @@
 """Real job: export a folder of .step/.stp (ISO 10303 CAD exchange) to CSV.
 
-Wiring, not a new parser: entity-line counts via stdlib (PSF). Counts
+Wiring139: hand entity regex replaced by pygments-step 0.3.0
+(MIT) StepFileLexer token counts; Pygments already declared. Counts
 only: entities, distinct types, cartesian points, advanced faces.
 Header values, names and coordinates are never exported. Bad file
 recorded failed, never aborts. Local only.
@@ -9,7 +10,6 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
@@ -18,7 +18,6 @@ MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
 FIELDS = ["source", "entity_count", "type_count",
           "cartesian_point_count", "advanced_face_count", "has_data"]
-_ENTITY = re.compile(r"^#\d+\s*=\s*([A-Z][A-Z0-9_]*)\s*\(", re.MULTILINE)
 
 
 def _sha256(data: bytes) -> str:
@@ -29,15 +28,29 @@ def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
-    stripped = text.strip()
-    if not stripped.startswith("ISO-10303-21;"):
+    from pygments.token import Token
+    from pygments_step import StepFileLexer
+    tokens = [(t, v) for t, v in StepFileLexer().get_tokens(text)
+              if v.strip()]
+    if not tokens or tokens[0] != (Token.Keyword.Namespace, "ISO-10303-21"):
         raise ValueError("not step")
-    if not stripped.endswith("END-ISO-10303-21;"):
+    if tokens[-2:] != [(Token.Keyword.Namespace, "END-ISO-10303-21"),
+                        (Token.Punctuation, ";")]:
         raise ValueError("not step")
-    data_at = text.find("\nDATA;")
-    if data_at < 0 or "HEADER;" not in text[:data_at]:
+    keywords = [v for t, v in tokens if t is Token.Keyword.Reserved]
+    if "HEADER" not in keywords or "DATA" not in keywords:
         raise ValueError("not step")
-    types = _ENTITY.findall(text[data_at:])
+    if keywords.index("HEADER") > keywords.index("DATA"):
+        raise ValueError("not step")
+    types: List[str] = []
+    in_data = False
+    for tok, val in tokens:
+        if tok is Token.Keyword.Reserved and val == "DATA":
+            in_data = True
+        elif in_data and tok is Token.Keyword.Reserved and val == "ENDSEC":
+            in_data = False
+        elif in_data and tok is Token.Name.Class:
+            types.append(val)
     return {"entity_count": str(len(types)),
             "type_count": str(len(set(types))),
             "cartesian_point_count": str(types.count("CARTESIAN_POINT")),

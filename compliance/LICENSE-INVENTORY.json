@@ -1,5 +1,5 @@
 {
-  "count": 392,
+  "count": 393,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1680,6 +1680,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.21.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pygments-step",
+      "registered": true,
+      "risk": "low",
+      "version": "0.3.0"
     },
     {
       "license": "MIT",

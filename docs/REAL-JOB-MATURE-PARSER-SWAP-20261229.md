@@ -239,3 +239,16 @@ ciw 与 enw 同为 EndNote tagged 格式, 同一解析器唯一权威,
 不变, stage_payload 已含 bibliography_io 测量图。守卫先红1
 后绿, 盲抽50与旧正则零不一致。手写剩约13面逐批换。
 半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。
+
+## wiring139 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| step | 手写实体正则计数 | pygments-step 0.3 StepFileLexer token 计数 | MIT |
+
+LICENSE 原文已读, 传递 Pygments>=2.14 已在锁。审计拒绝:
+ply-parser 3.0.1 MIT 公开 API 不露 format/property_count 破契约;
+cuetools 不支持 REM; ezdxf recover 严格。配套同批
+pyproject/NOTICE/oss-registry/uv.lock/requirements/
+LICENSE-INVENTORY/SBOM再生 --check 绿。手写剩约12面逐批换。
+半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。
