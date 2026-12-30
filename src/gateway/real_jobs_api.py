@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next5 connect second-fourth batches (48 total). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next6 connect second-fifth batches (60 total). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -383,6 +383,78 @@ def _run_reg_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_reg_csv(src, out)
 
 
+def _run_service_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.service_job import export_service_csv
+
+    return export_service_csv(src, out)
+
+
+def _run_cron_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.cron_job import export_cron_csv
+
+    return export_cron_csv(src, out)
+
+
+def _run_hosts_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.hosts_job import export_hosts_csv
+
+    return export_hosts_csv(src, out)
+
+
+def _run_patch_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.patch_job import export_patch_csv
+
+    return export_patch_csv(src, out)
+
+
+def _run_log_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.log_job import export_log_csv
+
+    return export_log_csv(src, out)
+
+
+def _run_torrent_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.torrent_job import export_torrent_csv
+
+    return export_torrent_csv(src, out)
+
+
+def _run_cue_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.cue_job import export_cue_csv
+
+    return export_cue_csv(src, out)
+
+
+def _run_m3u_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.m3u_job import export_m3u_csv
+
+    return export_m3u_csv(src, out)
+
+
+def _run_kml_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.kml_job import export_kml_csv
+
+    return export_kml_csv(src, out)
+
+
+def _run_svg_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.svg_job import export_svg_csv
+
+    return export_svg_csv(src, out)
+
+
+def _run_tcx_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.tcx_job import export_tcx_csv
+
+    return export_tcx_csv(src, out)
+
+
+def _run_musicxml_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.musicxml_job import export_musicxml_csv
+
+    return export_musicxml_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -432,6 +504,18 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "env-to-csv": _run_env_to_csv,
     "desktop-to-csv": _run_desktop_to_csv,
     "reg-to-csv": _run_reg_to_csv,
+    "service-to-csv": _run_service_to_csv,
+    "cron-to-csv": _run_cron_to_csv,
+    "hosts-to-csv": _run_hosts_to_csv,
+    "patch-to-csv": _run_patch_to_csv,
+    "log-to-csv": _run_log_to_csv,
+    "torrent-to-csv": _run_torrent_to_csv,
+    "cue-to-csv": _run_cue_to_csv,
+    "m3u-to-csv": _run_m3u_to_csv,
+    "kml-to-csv": _run_kml_to_csv,
+    "svg-to-csv": _run_svg_to_csv,
+    "tcx-to-csv": _run_tcx_to_csv,
+    "musicxml-to-csv": _run_musicxml_to_csv,
 }
 
 
