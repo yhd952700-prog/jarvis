@@ -558,6 +558,14 @@ _ast_register(["EntryPoint", "importlib.metadata.EntryPoint",
 _ast_register(["pydoc.locate", "pydoc.safeimport"],
               "module", 0, ("path",))
 _ast_register(["pydoc.resolve"], "module", 0, ("thing",))
+# pydoc 文档渲染按名导入面（registry74）：pydoc.render_doc/
+# writedoc 的 thing 按点分名字面量经 locate 真导入模块，
+# 是 pydoc.locate 同族，只登记 locate/resolve/safeimport
+# 漏认假绿。签名 inspect 实查 render_doc(thing, ...)、
+# writedoc(thing, forceload=0)；实跑 render_doc(
+# 'json.decoder') 后 sys.modules 有该模块。
+_ast_register(["pydoc.render_doc", "pydoc.writedoc"],
+              "module", 0, ("thing",))
 # doctest 按名导入面（registry73）：doctest.DocTestSuite
 # 的 module 参传字符串时内部 __import__ 该模块，是
 # unittest 按名加载/pydoc.locate 同族，漏认假绿。签名
@@ -2519,4 +2527,27 @@ def test_scanner_detects_doctest_suite_name_literals():
     )
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg",
+    }
+
+
+def test_scanner_detects_pydoc_render_name_literals():
+    # pydoc.render_doc/writedoc 按点分名字面量真导入模块
+    # （registry74）：thing 经 locate 导入，是 pydoc.locate
+    # 同族，只登记 locate/resolve/safeimport 时 used:no
+    # 只被这样引用会假绿。签名 inspect 实查 render_doc(
+    # thing, ...)、writedoc(thing, forceload=0)；实跑
+    # render_doc('json.decoder') 后 sys.modules 有该模块。
+    # 普通对象同名方法与变量参数不认。src/scripts 内此形
+    # 零命中（git grep 核）。
+    text = (
+        "a = pydoc.render_doc('probepkg.sub')\n"
+        "b = pydoc.render_doc(thing='secondpkg')\n"
+        "c = pydoc.writedoc('thirdpkg')\n"
+        "d = pydoc.writedoc(thing='fourthpkg')\n"
+        "e = cache.render_doc('not_a_module')\n"
+        "f = pydoc.render_doc(modname)\n"
+        "g = pydoc.writedoc(thing=modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
     }
