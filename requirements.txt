@@ -1085,6 +1085,12 @@ clr-loader==0.3.1 ; sys_platform == 'win32' \
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   pythonnet
+cn2an==0.5.24 \
+    --hash=sha256:3d57d862a56133070ba6a737b8095bfc94716b41b7684e7a98d2d5b049495db7 \
+    --hash=sha256:c276cfc4b3c9e758214841de597502eb178de50b8da2633ed345564f90705f0e
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 colorama==0.4.6 \
     --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
     --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
@@ -3988,6 +3994,12 @@ primp==2.0.2 \
     # via
     #   -c requirements.txt
     #   ddgs
+proces==0.1.7 \
+    --hash=sha256:308325bbc96877263f06e57e5e9c760c4b42cc722887ad60be6b18fc37d68762 \
+    --hash=sha256:70a05d9e973dd685f7a9092c58be695a8181a411d63796c213232fd3fdc43775
+    # via
+    #   -c requirements.txt
+    #   cn2an
 prometheus-client==0.26.0 \
     --hash=sha256:04a91bcf94e2cf74a44a1a874d651a2e853ed354b6e822f3b7487751465d5c2b \
     --hash=sha256:fa93d06737aa02bacd05794768508bb97d2fbee28cb3bca04eaae92f0ca953d6

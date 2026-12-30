@@ -1109,6 +1109,7 @@ import base58  # noqa: F401
 import bibtexparser  # noqa: F401
 import brotli  # noqa: F401
 import cbor2  # noqa: F401
+import cn2an  # noqa: F401
 import cron_descriptor  # noqa: F401
 import deepdiff  # noqa: F401
 import distro  # noqa: F401

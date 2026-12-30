@@ -699,6 +699,13 @@ dependencies = [
     # src/common/symbolic_math.py structured coefficients only,
     # parse_expr code-exec pitfall blocked; same-batch regen).
     "sympy>=1.14",
+    # cn2an: Chinese numeral / RMB amount-in-words sole authority
+    # (2026-12-30 patrol takeover92, 0.5.24 MIT LICENSE read,
+    # transitive proces MIT registered; single exit
+    # src/common/chinese_numerals.py int/decimal-string only,
+    # float-truncation and RMB fen-truncation pitfalls blocked;
+    # same-batch lock/requirements/NOTICE/registry/SBOM regen).
+    "cn2an>=0.5.24",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

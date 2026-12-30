@@ -849,3 +849,10 @@ creoleparser (MIT, Copyright Stephen Day): WikiCreole parsing for
 declared in pyproject.toml. Its transitive dependencies Genshi
 (BSD, Copyright 2006-2010 Edgewall Software) and six (MIT,
 Copyright 2010-2024 Benjamin Peterson) are used unmodified.
+
+
+cn2an (MIT, Copyright (c) 2017 Ailln): Chinese numeral and RMB
+amount-in-words conversion for `src/common/chinese_numerals.py`,
+used unmodified as a library; declared in pyproject.toml.
+proces (MIT, Copyright (c) 2021 Ailln): cn2an transitive
+dependency, used unmodified as a library.

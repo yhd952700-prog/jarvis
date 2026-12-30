@@ -3640,6 +3640,29 @@ components:
     used: "yes"
     risk: low
     action: 保持；ci57 补登记与 SBOM/许可证清单对齐，不作独立权威扩张。
+  - name: cn2an
+    import_name: cn2an
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管92 传递转直接入锁 (隔离 target 0.5.24
+      LICENSE 原文已读 MIT Copyright (c) 2017 Ailln, 传递 proces
+      MIT 同批登记); src/common/chinese_numerals.py 单出口中文数字/
+      人民币大写唯一权威, int/十进制字符串限定挡 float 截断与
+      rmb 超分位静默截断, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: proces
+    import_name: proces
+    license: MIT
+    category: runtime-transitive
+    used: "no"
+    risk: low
+    action: >-
+      cn2an 0.5.24 传递依赖 (2026-12-30 线6巡逻接管92 同批登记,
+      LICENSE 原文已读 MIT Copyright (c) 2021 Ailln);
+      不作独立权威扩张。
   - name: cramjam
     import_name: cramjam
     license: MIT

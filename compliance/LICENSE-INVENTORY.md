@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 379 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 381 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -48,6 +48,7 @@
 | click | 8.5.1 | BSD-3-Clause | low |
 | cloudpickle | 3.1.3 | BSD License | low |
 | clr-loader | 0.3.1 | MIT | low |
+| cn2an | 0.5.24 | MIT | low |
 | colorama | 0.4.6 | BSD License | low |
 | comtypes | 1.5.0 | MIT | low |
 | courlan | 1.5.0 | Apache-2.0 | low |
@@ -215,6 +216,7 @@
 | portalocker | 4.4.2 | BSD-3-Clause | low |
 | posthog | 7.91.0 | MIT | low |
 | primp | 2.0.2 | MIT | low |
+| proces | 0.1.7 | MIT | low |
 | prometheus-client | 0.26.0 | Apache-2.0 AND BSD-2-Clause | low |
 | propcache | 0.5.4 | Apache Software License | low |
 | proto-plus | 1.29.0 | Apache-2.0 | low |
