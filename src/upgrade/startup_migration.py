@@ -58,6 +58,7 @@ import shutil
 import sqlite3
 from dataclasses import dataclass, field
 
+from src.common.atomic_write import atomic_write_text
 from src.common.data_paths import repo_root
 from src.common.migration_value import (
     outcome_action, outcome_checks, path_or_none, revision_or_none,
@@ -408,8 +409,9 @@ def _make_backup(data_dir: Path, db: Path, from_rev: str,
     snapshot = backup_dir / "snapshot"
     shutil.copytree(data_dir, snapshot,
                     ignore=shutil.ignore_patterns("run"))
-    (backup_dir / "manifest-before.json").write_text(
-        json.dumps(man_before, indent=1, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(
+        backup_dir / "manifest-before.json",
+        json.dumps(man_before, indent=1, ensure_ascii=False))
 
     # §1 可读校验（对快照逐项核对）。
     snap_db = snapshot / db.relative_to(data_dir)
