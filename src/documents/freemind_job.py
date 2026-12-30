@@ -12,7 +12,7 @@ links, attribute names/values are never exported.
 Bad file recorded failed, never aborts. Local only.
 """
 from __future__ import annotations
-import csv, hashlib, io, json, os, tempfile
+import csv, hashlib, io, json
 from src.common.xml_parse import parse_xml
 from pathlib import Path
 from typing import Any, Dict, List
@@ -27,16 +27,7 @@ FIELDS = ["source", "node_count", "labelled_node_count",
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
-def _atomic_write(path: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp, path)
-    except BaseException:
-        try: os.unlink(tmp)
-        except OSError: pass
-        raise
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""

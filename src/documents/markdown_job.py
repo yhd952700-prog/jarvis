@@ -15,8 +15,6 @@ from __future__ import annotations
 import hashlib
 import html as _html
 import json
-import os
-import tempfile
 from pathlib import Path
 from typing import Any, Dict
 
@@ -24,18 +22,7 @@ MAX_FILES = 500
 _MD_SUFFIXES = {".md", ".markdown"}
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 def convert_markdown_folder(src_dir: Any, out_dir: Any) -> Dict[str, Any]:

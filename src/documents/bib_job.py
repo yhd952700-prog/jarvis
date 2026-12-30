@@ -7,7 +7,11 @@ Citation keys, authors, titles, venues and DOI/URL values are never
 exported. Bad file recorded failed, never aborts. Local only.
 """
 from __future__ import annotations
-import csv, hashlib, io, json, os, re, tempfile
+import csv
+import hashlib
+import io
+import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -17,19 +21,13 @@ FIELDS = ["source", "entry_count", "article_count", "book_count",
           "inproceedings_count", "has_doi", "has_url"]
 _NON_ENTRY = {"string", "preamble", "comment"}
 
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
-def _atomic_write(path: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp, path)
-    except BaseException:
-        try: os.unlink(tmp)
-        except OSError: pass
-        raise
+
+from src.common.atomic_write import atomic_write_bytes as _atomic_write
+
 
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
@@ -49,8 +47,10 @@ def _row(raw: bytes) -> Dict[str, str]:
             "has_doi": "true" if re.search(r"(?im)(?:^|[{,])\s*doi\s*=", body) else "false",
             "has_url": "true" if re.search(r"(?im)(?:^|[{,])\s*url\s*=", body) else "false"}
 
+
 def export_bib_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
-    src = Path(src_dir).resolve(); out = Path(out_file).resolve()
+    src = Path(src_dir).resolve()
+    out = Path(out_file).resolve()
     if not src.is_dir():
         raise ValueError(f"源文件夹不存在：{src}")
     if out.suffix.lower() != ".csv":
@@ -59,12 +59,14 @@ def export_bib_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         raise ValueError("输出文件不能在源文件夹里面")
     out.parent.mkdir(parents=True, exist_ok=True)
     paths = sorted(p for p in src.rglob("*") if p.is_file() and not p.is_symlink())[:MAX_FILES]
-    entries: List[Dict[str, Any]] = []; records: List[Dict[str, str]] = []
+    entries: List[Dict[str, Any]] = []
+    records: List[Dict[str, str]] = []
     converted = failed = skipped = 0
     for path in paths:
         rel = path.relative_to(src).as_posix()
         if path.suffix.lower() != ".bib":
-            skipped += 1; continue
+            skipped += 1
+            continue
         raw = path.read_bytes()
         try:
             row = _row(raw)
@@ -79,7 +81,8 @@ def export_bib_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=FIELDS)
     writer.writeheader()
-    for record in records: writer.writerow(record)
+    for record in records:
+        writer.writerow(record)
     body = buffer.getvalue().encode("utf-8")
     _atomic_write(out, body)
     manifest: Dict[str, Any] = {
