@@ -813,3 +813,7 @@ declared in pyproject.toml.
 biopython (Biopython License Agreement, The Biopython
 Contributors): MEDLINE parsing for `src/documents/nbib_job.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+diskcache (Apache-2.0, Copyright 2016-2022 Grant Jenks):
+persistent disk cache for `src/common/disk_cache.py`,
+used unmodified as a library; declared in pyproject.toml.

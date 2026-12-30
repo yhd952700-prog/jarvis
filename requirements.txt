@@ -1369,6 +1369,10 @@ deprecated==3.0.1 \
     #   -c requirements.txt
     #   limits
     #   pygltflib
+diskcache==5.6.4 \
+    --hash=sha256:2aef168044f9ca1323b7771423b60f63af912430795f82e868891bf4f2f0a21c \
+    --hash=sha256:b7e1a5b62f7a3846abce2e809251c681af45e53f6b1f2ef30d354026cdafb622
+    # via jarvis-ai-os (pyproject.toml)
 distro==1.9.0 \
     --hash=sha256:2fa77c6fd8940f116ee1d6b94a2f90b13b5ea8d019b98bc8bafdcabcdd9bdbed \
     --hash=sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2

@@ -3722,6 +3722,17 @@ components:
       LICENSE.txt 原文已读); src/common/dead_code_scan.py
       单出口死代码扫描唯一权威, 原样使用不修改; 同批
       uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: diskcache
+    import_name: diskcache
+    license: Apache-2.0
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管83 直接入锁 (隔离 target 5.6.3
+      LICENSE 原文已读); src/common/disk_cache.py 单出口
+      持久磁盘缓存唯一权威 JSONDisk-only, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: inflect
     import_name: inflect
     license: MIT

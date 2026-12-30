@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 367 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 368 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -63,6 +63,7 @@
 | deepdiff | 9.3.0 | MIT | low |
 | defusedxml | 0.7.1 | PSF-2.0 | low |
 | deprecated | 3.0.1 | MIT | low |
+| diskcache | 5.6.4 | Apache-2.0 | low |
 | distro | 1.9.0 | Apache Software License | low |
 | dnspython | 2.9.2 | ISC | low |
 | docstring-parser | 0.18.0 | MIT License | low |
