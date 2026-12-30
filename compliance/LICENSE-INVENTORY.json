@@ -1,5 +1,5 @@
 {
-  "count": 317,
+  "count": 322,
   "items": [
     {
       "license": "Apache-2.0",
@@ -226,9 +226,9 @@
       "version": "6.3.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "Mozilla Public License 2.0 (MPL 2.0)",
       "name": "certifi",
-      "registered": false,
+      "registered": true,
       "risk": "low",
       "version": "2026.10.23"
     },
@@ -287,6 +287,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.5.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "cron-descriptor",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.3.27"
     },
     {
       "license": "MIT",
@@ -378,6 +385,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.3.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "emoji",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.16.0"
     },
     {
       "license": "MIT",
@@ -681,6 +695,13 @@
       "version": "3.2.1"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "jaconv",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.5.0"
+    },
+    {
       "license": "MIT License",
       "name": "jaraco-classes",
       "registered": true,
@@ -898,9 +919,9 @@
       "version": "1.2.4"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "Apache License 2.0",
       "name": "multidict",
-      "registered": false,
+      "registered": true,
       "risk": "low",
       "version": "7.2.1"
     },
@@ -1260,6 +1281,13 @@
       "registered": true,
       "risk": "review",
       "version": "1.9.6"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "py3langid",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.4.0"
     },
     {
       "license": "BSD-2-Clause",
@@ -2123,6 +2151,13 @@
       "version": "0.6.1"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "uniseg",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.10.1"
+    },
+    {
       "license": "MIT",
       "name": "urllib3",
       "registered": true,
@@ -2230,8 +2265,9 @@
     "base58",
     "boltons",
     "cbor2",
-    "certifi",
+    "cron-descriptor",
     "deepdiff",
+    "emoji",
     "face",
     "flashtext",
     "flexcache",
@@ -2242,13 +2278,14 @@
     "humanize",
     "inflect",
     "intervaltree",
+    "jaconv",
     "jellyfish",
-    "multidict",
     "natsort",
     "orderly-set",
     "parse",
     "pathvalidate",
     "pint",
+    "py3langid",
     "pypinyin",
     "python-slugify",
     "python-ulid",
@@ -2260,6 +2297,7 @@
     "text-unidecode",
     "tldextract",
     "typeguard",
+    "uniseg",
     "wcwidth"
   ]
 }

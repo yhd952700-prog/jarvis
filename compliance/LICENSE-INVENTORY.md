@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 317 项，未登记 36 项（标 UNREGISTERED，不编造许可证）。
+> 共 322 项，未登记 39 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -39,7 +39,7 @@
 | cachetools | 8.0.5 | MIT | low |
 | caio | 0.12.10 | Apache-2.0 | low |
 | cbor2 | 6.3.0 | UNREGISTERED | unknown |
-| certifi | 2026.10.23 | UNREGISTERED | low |
+| certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | low |
 | cffi | 2.1.1 | MIT-0 | low |
 | charset-normalizer | 3.5.3 | MIT | low |
 | click | 8.5.1 | BSD-3-Clause | low |
@@ -48,6 +48,7 @@
 | colorama | 0.4.6 | BSD License | low |
 | comtypes | 1.5.0 | MIT | low |
 | courlan | 1.5.0 | Apache-2.0 | low |
+| cron-descriptor | 2.3.27 | UNREGISTERED | unknown |
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
 | culsans | 0.11.0 | ISC | low |
@@ -61,6 +62,7 @@
 | dnspython | 2.9.2 | ISC | low |
 | docstring-parser | 0.18.0 | MIT License | low |
 | email-validator | 2.3.0 | Unlicense | low |
+| emoji | 2.16.0 | UNREGISTERED | unknown |
 | et-xmlfile | 2.0.0 | MIT | low |
 | exceptiongroup | 1.3.2 | MIT License | low |
 | face | 26.0.1 | UNREGISTERED | unknown |
@@ -104,6 +106,7 @@
 | inflect | 7.6.0 | UNREGISTERED | unknown |
 | iniconfig | 2.3.1 | MIT | low |
 | intervaltree | 3.2.1 | UNREGISTERED | unknown |
+| jaconv | 0.5.0 | UNREGISTERED | unknown |
 | jaraco-classes | 3.4.0 | MIT License | low |
 | jaraco-context | 6.1.2 | MIT | low |
 | jaraco-functools | 4.6.0 | MIT | low |
@@ -135,7 +138,7 @@
 | meteorjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | low |
 | more-itertools | 11.2.1 | MIT | low |
 | msgpack | 1.2.4 | Apache-2.0 | low |
-| multidict | 7.2.1 | UNREGISTERED | low |
+| multidict | 7.2.1 | Apache License 2.0 | low |
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | natsort | 8.4.0 | UNREGISTERED | unknown |
 | neo4j | 6.4.1 | Apache-2.0 | low |
@@ -187,6 +190,7 @@
 | psutil | 7.2.2 | BSD-3-Clause | low |
 | py-key-value-aio | 0.4.6 | Apache-2.0 | low |
 | py-vapid | 1.9.6 | MPL-2.0 | review |
+| py3langid | 0.4.0 | UNREGISTERED | unknown |
 | pyasn1 | 0.6.5 | BSD-2-Clause | low |
 | pyasn1-modules | 0.4.2 | BSD License | low |
 | pybreaker | 1.4.1 | BSD-3-Clause | low |
@@ -310,6 +314,7 @@
 | tzlocal | 5.4.5 | MIT | low |
 | uiautomation | 2.0.29 | Apache-2.0 | low |
 | uncalled-for | 0.6.1 | MIT License | low |
+| uniseg | 0.10.1 | UNREGISTERED | unknown |
 | urllib3 | 2.8.1 | MIT | low |
 | uuid6 | 2025.0.1 | MIT | low |
 | uvicorn | 0.54.0 | BSD-3-Clause | low |
