@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 424 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 425 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -47,6 +47,7 @@
 | cachetools | 8.0.5 | MIT | low |
 | caio | 0.12.10 | Apache-2.0 | low |
 | cbor2 | 6.3.0 | MIT | low |
+| cdp-use | 1.4.5 | MIT | low |
 | certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | low |
 | cffi | 2.1.1 | MIT-0 | low |
 | charset-normalizer | 3.5.3 | MIT | low |

@@ -949,6 +949,10 @@ transitive libraries magika (Apache-2.0, Google), markdownify
 (BSD-2-Clause), cobble (BSD), pdfminer-six (MIT) and pdfplumber
 (MIT) are used unmodified through it.
 
+cdp-use (MIT, browser-use family): CDP protocol method/parameter
+knowledge for `src/common/cdp_protocol.py`, used unmodified as a
+library, offline check only; declared in pyproject.toml.
+
 tzfpy (MIT, Copyright (c) 2022 ringsaturn): offline lat/lon to IANA
 timezone lookup for `src/common/tz_lookup.py`, used unmodified as a
 library; declared in pyproject.toml.

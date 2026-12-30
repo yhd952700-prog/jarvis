@@ -245,6 +245,9 @@ _CATALOG = [
     ("http-response-check", "HTTP 响应校验（粘贴原始 HTTP/1.1 响应，"
      "查状态码/头名/正文字节数，头值与正文不回显，调供应商接口用）",
      "h11", "MIT"),
+    ("cdp-method-check", "浏览器协议方法查（填 Page.navigate 这类"
+     " Chrome DevTools 方法名，查它要哪些参数；只查协议不连浏览器"
+     "不控真 Chrome）", "cdp-use", "MIT"),
 ]
 
 
@@ -511,6 +514,8 @@ _EXAMPLES: Dict[str, Any] = {
         "粘贴原始 HTTP/1.1 响应全文；只回状态码/头名/正文字节数",
         "HTTP/1.1 200 OK\nContent-Type: text/plain\n"
         "Content-Length: 5\n\nhello", {}),
+    "cdp-method-check": ("填 CDP 方法名，如 Page.navigate",
+                         "Page.navigate", {}),
 }
 
 
@@ -2758,6 +2763,19 @@ def _run_http_response_check(text: str,
             "body_bytes": len(response.body)}
 
 
+def _run_cdp_method_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.cdp_protocol import check_cdp_method
+
+    if options:
+        raise _bad("cdp-method-check takes no options")
+    import cdp_use  # noqa: F401  (absent -> honest 503 upstream)
+    result = check_cdp_method(text.strip())
+    if result is None:
+        raise _bad("not a known CDP Domain.method name")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2860,6 +2878,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "path-glob-check": _run_path_glob_check,
     "oid-check": _run_oid_check,
     "http-response-check": _run_http_response_check,
+    "cdp-method-check": _run_cdp_method_check,
 }
 
 

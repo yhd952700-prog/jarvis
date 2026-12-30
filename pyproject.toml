@@ -833,6 +833,16 @@ dependencies = [
     # exit src/common/five_pages_hot.py + text-tools five-pages-check;
     # same-batch lock/requirements/NOTICE/registry/SBOM).
     "hindsight-client>=1.4.1",
+    # cdp-use: CDP protocol knowledge sole authority (2026-12-30
+    # hot-2026 batch2 Hughes order; browser-use family MIT, PyPI
+    # licence MIT + GitHub MIT read; full browser-use stack is
+    # stealth/heavy and not taken, cua native SDK 63MB quota-blocked,
+    # HyperFrames puppeteer-heavy, cc-switch desktop app, REA
+    # own/authorized approval-gated not installed); single exit
+    # src/common/cdp_protocol.py offline method check only, never
+    # connects/controls a browser; same-batch lock/requirements/
+    # NOTICE/registry/SBOM).
+    "cdp-use>=1.4.5",
     # e2b: cloud sandbox sole authority (2026-12-30 Hughes voice/doc/
     # obs/sandbox batch direct use; Python SDK 2.68.1 MIT
     # License-Expression in wheel METADATA, repo Apache-2.0);

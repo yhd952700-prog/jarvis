@@ -1255,6 +1255,21 @@ components:
       plugins off no URL/cloud, entry doc-to-markdown;
       xlsx extra skipped pandas-heavy owed; same-batch
       uv.lock/requirements/NOTICE/inventory/SBOM aligned.
+  - name: cdp-use
+    import_name: cdp_use
+    license: MIT
+    category: browser
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 hot-2026 batch2 Hughes order cdp-use direct use
+      (browser-use family MIT PyPI/GitHub licence read; full
+      browser-use stealth/heavy not taken, cua 63MB native quota,
+      HyperFrames puppeteer-heavy, cc-switch desktop, REA
+      own/authorized approval-gated not installed, Firecrawl AGPL
+      not taken); single exit src/common/cdp_protocol.py offline
+      CDP method check, entry cdp-method-check, never connects;
+      same-batch uv.lock/requirements/NOTICE/inventory/SBOM.
   - name: magika
     import_name: magika
     license: Apache-2.0

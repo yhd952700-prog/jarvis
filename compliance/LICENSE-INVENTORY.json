@@ -1,5 +1,5 @@
 {
-  "count": 424,
+  "count": 425,
   "items": [
     {
       "license": "Apache-2.0",
@@ -280,6 +280,13 @@
       "registered": true,
       "risk": "low",
       "version": "6.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "cdp-use",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.5"
     },
     {
       "license": "Mozilla Public License 2.0 (MPL 2.0)",
