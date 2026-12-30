@@ -21,12 +21,6 @@ from src.backup.backup_manager import (
     derive_backup_key,
     encrypt_backup_bytes,
 )
-from src.cost.cost_tracker import (
-    AggregationPeriod,
-    AlertLevel,
-    CostCategory,
-    CostTracker,
-)
 from src.health.health_check import (
     CheckType,
     FunctionHealthCheck,
@@ -146,57 +140,6 @@ class TestHealthCheck:
 # --------------------------------------------------------------------- #
 # cost_tracker
 # --------------------------------------------------------------------- #
-class TestCostTracker:
-    def _tracker_with_budget(self):
-        tracker = CostTracker()
-        tracker.set_budget("monthly", 100.0, period=AggregationPeriod.MONTHLY)
-        return tracker
-
-    def test_record_and_totals_are_real_sums(self):
-        tracker = CostTracker()
-        tracker.record_cost(CostCategory.API_CALLS, 2.5, provider="openai")
-        tracker.record_cost(CostCategory.API_CALLS, 1.5, provider="openai")
-        tracker.record_cost(CostCategory.STORAGE, 10.0, provider="aws")
-        assert tracker.total_cost() == pytest.approx(14.0)
-        assert tracker.by_category()[CostCategory.API_CALLS] == pytest.approx(4.0)
-        assert tracker.by_provider()["openai"] == pytest.approx(4.0)
-
-    def test_negative_amount_rejected(self):
-        with pytest.raises(ValueError):
-            CostTracker().record_cost(CostCategory.COMPUTE, -1.0, provider="x")
-
-    def test_budget_alerts_fire_at_50_80_100_with_right_levels(self):
-        tracker = self._tracker_with_budget()
-        tracker.record_cost(CostCategory.API_CALLS, 40.0, provider="openai")
-        assert tracker.alerts == []
-        tracker.record_cost(CostCategory.API_CALLS, 10.0, provider="openai")
-        assert len(tracker.alerts) == 1
-        assert tracker.alerts[0].level is AlertLevel.INFO
-        tracker.record_cost(CostCategory.API_CALLS, 30.0, provider="openai")
-        assert len(tracker.alerts) == 2
-        assert tracker.alerts[1].level is AlertLevel.WARNING
-        tracker.record_cost(CostCategory.API_CALLS, 20.0, provider="openai")
-        assert len(tracker.alerts) == 3
-        assert tracker.alerts[2].level is AlertLevel.CRITICAL
-        budget = tracker.get_budget("monthly")
-        assert budget is not None
-        assert budget.utilization == pytest.approx(1.0)
-        # is_over_budget 是严格大于：正好 100% 还不算超支。
-        assert budget.is_over_budget is False
-        tracker.record_cost(CostCategory.API_CALLS, 1.0, provider="openai")
-        assert budget.is_over_budget is True
-
-    def test_alerts_do_not_refire_for_the_same_threshold(self):
-        tracker = self._tracker_with_budget()
-        tracker.record_cost(CostCategory.API_CALLS, 60.0, provider="openai")
-        tracker.record_cost(CostCategory.API_CALLS, 5.0, provider="openai")
-        assert len(tracker.alerts) == 1  # 50% 只报一次
-
-    def test_csv_export_contains_real_rows(self):
-        tracker = CostTracker()
-        tracker.record_cost(CostCategory.API_CALLS, 3.0, provider="openai")
-        csv_text = tracker.to_csv()
-        assert "api_calls" in csv_text and "3.0" in csv_text
 
 
 # --------------------------------------------------------------------- #

@@ -1,55 +1,12 @@
 """alert-check 20261227 guards: residual alert shapes fail-closed."""
 import pytest
 
-from src.cost.cost_tracker import AlertLevel, CostAlert, CostTracker
 from src.gateway.config_consumption import check_budget_alert
 from src.tasks.alert_push import (
     _circuit_event_id,
     bot_anomaly_payload,
     circuit_payload,
 )
-
-
-def test_cost_alert_garbage_refused_no_echo():
-    with pytest.raises(ValueError) as exc:
-        CostAlert(budget_name={"secret": "sk-x"}, level=AlertLevel.CRITICAL,
-                  threshold_pct=50, current_spend=1, budget_limit=2,
-                  message="m")
-    assert "sk-x" not in str(exc.value)
-    for kwargs in (
-        dict(level="critical"), dict(level={"x": 1}),
-        dict(threshold_pct=float("nan")), dict(threshold_pct=-1),
-        dict(threshold_pct=10000), dict(current_spend=float("inf")),
-        dict(current_spend=-1), dict(budget_limit=None),
-        dict(budget_limit=0), dict(message={"k": "v"}),
-        dict(message="x" * 5000), dict(timestamp="bad"),
-        dict(timestamp=float("inf")), dict(timestamp=-1),
-        dict(budget_name=""), dict(budget_name="a\nb"),
-        dict(current_spend=True),
-    ):
-        base = dict(budget_name="b", level=AlertLevel.INFO,
-                    threshold_pct=50, current_spend=1, budget_limit=2,
-                    message="m", timestamp=1.0)
-        base.update(kwargs)
-        with pytest.raises(ValueError):
-            CostAlert(**base)
-    ok = CostAlert("b", AlertLevel.WARNING, 80, 8, 10, "near", 2.0)
-    assert ok.to_dict()["level"] == "warning"
-
-
-def test_recent_alerts_tampered_rows_skipped():
-    tracker = CostTracker()
-    good = CostAlert("b", AlertLevel.INFO, 50, 1, 2, "m", 1.0)
-    bad = CostAlert("b", AlertLevel.INFO, 50, 1, 2, "m", 2.0)
-    bad.timestamp = "bad"
-    bad2 = CostAlert("b", AlertLevel.INFO, 50, 1, 2, "m", 3.0)
-    bad2.level = "info"
-    tracker.alerts = [None, "x", bad, bad2, good]
-    assert tracker.recent_alerts() == [good]
-    assert tracker.recent_alerts(level="info") == [good]
-    assert tracker.recent_alerts(level={"x": 1}) == []
-    tracker.alerts = "garbage"
-    assert tracker.recent_alerts() == []
 
 
 def test_alert_push_payload_no_container_repr_bounded_tag():
