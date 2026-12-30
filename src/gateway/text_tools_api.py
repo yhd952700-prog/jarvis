@@ -164,6 +164,8 @@ _CATALOG = [
      "idna", "BSD-3-Clause"),
     ("rtf-to-text", "RTF 富文本转纯文本（粘贴 RTF 文档）",
      "striprtf", "BSD-3-Clause"),
+    ("json5-parse", "JSON5 配置解析转标准 JSON（带注释/尾逗号的配置）",
+     "json5", "Apache-2.0"),
 ]
 
 
@@ -298,6 +300,10 @@ _EXAMPLES: Dict[str, Any] = {
                     "转成纯文本",
                     r"{\rtf1\ansi Hello \b World\b0\par Second line}",
                     {}),
+    "json5-parse": ("粘贴 JSON5 配置（可带注释、单引号、尾逗号，"
+                    "如 VSCode/tsconfig 配置），转成标准 JSON",
+                    "{name: 'Jarvis', // comment\n"
+                    " ports: [8080, 9090,], debug: true}", {}),
 }
 
 
@@ -1757,6 +1763,29 @@ def _run_rtf_to_text(text: str,
     }
 
 
+def _run_json5_parse(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    import json as _json
+
+    from src.common.json5_parse import parse_json5
+
+    if options:
+        raise _bad("json5-parse takes no options")
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    import json5  # noqa: F401  (absent -> honest 503 upstream)
+    value = parse_json5(text)
+    if value is None:
+        raise _bad("text must be a valid JSON5 document")
+    kinds = {dict: "object", list: "array", str: "string",
+             bool: "boolean", int: "number", float: "number"}
+    return {
+        "value": value,
+        "json": _json.dumps(value, ensure_ascii=False, indent=2),
+        "type": kinds.get(type(value), "value"),
+    }
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1828,6 +1857,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "china-workday": _run_china_workday,
     "idna-host": _run_idna_host,
     "rtf-to-text": _run_rtf_to_text,
+    "json5-parse": _run_json5_parse,
 }
 
 
