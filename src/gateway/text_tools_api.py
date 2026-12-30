@@ -1093,10 +1093,10 @@ def _run_graph_path(text: str,
 
 def _run_cbor_codec(text: str,
                     options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
     import json
 
     from src.common.cbor_codec import cbor_pack, cbor_unpack
+    from src.common.base64_codec import b64_decode, b64_encode
 
     mode = options.get("mode", "encode")
     if mode not in ("encode", "decode"):
@@ -1111,10 +1111,10 @@ def _run_cbor_codec(text: str,
         packed = cbor_pack(value)
         if packed is None:
             raise _bad("value cannot be packed as CBOR")
-        return {"base64": base64.b64encode(packed).decode("ascii"),
+        return {"base64": b64_encode(packed),
                 "bytes": len(packed)}
     try:
-        raw = base64.b64decode(text.strip(), validate=True)
+        raw = b64_decode(text)
     except ValueError:
         raise _bad("text must be valid base64 CBOR")
     value = cbor_unpack(raw)
@@ -1124,7 +1124,7 @@ def _run_cbor_codec(text: str,
     def _jsonable(item: Any) -> Any:
         if isinstance(item, bytes):
             return {"$bytes_base64":
-                    base64.b64encode(item).decode("ascii")}
+                    b64_encode(item)}
         if isinstance(item, list):
             return [_jsonable(v) for v in item]
         if isinstance(item, dict):
@@ -1190,10 +1190,10 @@ def _run_grammar_parse(text: str,
 
 def _run_brotli_codec(text: str,
                       options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
     import binascii
 
     from src.common.brotli_compress import brotli_compress, brotli_decompress
+    from src.common.base64_codec import b64_decode, b64_encode
 
     if not text.strip():
         raise _bad("text must be non-empty")
@@ -1202,7 +1202,7 @@ def _run_brotli_codec(text: str,
         raise _bad("options.mode must be encode or decode")
     if mode == "decode":
         try:
-            raw = base64.b64decode(text.strip(), validate=True)
+            raw = b64_decode(text)
         except (binascii.Error, ValueError):
             raise _bad("text must be valid base64 Brotli")
         out = brotli_decompress(raw, max_output_size=1_000_000)
@@ -1221,7 +1221,7 @@ def _run_brotli_codec(text: str,
     packed = brotli_compress(data, quality=quality)
     if packed is None:
         raise _bad("cannot compress text with Brotli")
-    return {"base64": base64.b64encode(packed).decode("ascii"),
+    return {"base64": b64_encode(packed),
             "bytes_in": len(data), "bytes_out": len(packed)}
 
 
@@ -1389,11 +1389,11 @@ def _run_poly_solve(text: str,
 
 def _run_msgpack_codec(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
     import json
     import math
 
     from src.common.msgpack_codec import msgpack_pack, msgpack_unpack
+    from src.common.base64_codec import b64_decode, b64_encode
 
     mode = options.get("mode", "encode")
     if mode not in ("encode", "decode"):
@@ -1420,10 +1420,10 @@ def _run_msgpack_codec(text: str,
         packed = msgpack_pack(value)
         if packed is None:
             raise _bad("value cannot be packed as MessagePack")
-        return {"base64": base64.b64encode(packed).decode("ascii"),
+        return {"base64": b64_encode(packed),
                 "bytes": len(packed)}
     try:
-        raw = base64.b64decode(text.strip(), validate=True)
+        raw = b64_decode(text)
     except ValueError:
         raise _bad("text must be valid base64 MessagePack")
     value = msgpack_unpack(raw)
@@ -1435,7 +1435,7 @@ def _run_msgpack_codec(text: str,
     def _jsonable(item: Any) -> Any:
         if isinstance(item, bytes):
             return {"$bytes_base64":
-                    base64.b64encode(item).decode("ascii")}
+                    b64_encode(item)}
         if isinstance(item, list):
             return [_jsonable(v) for v in item]
         if isinstance(item, dict):
@@ -1484,10 +1484,10 @@ def _run_chinese_script(text: str,
 
 def _run_zstd_codec(text: str,
                     options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
     import binascii
 
     from src.common.zstd_compress import zstd_compress, zstd_decompress
+    from src.common.base64_codec import b64_decode, b64_encode
 
     if not text.strip():
         raise _bad("text must be non-empty")
@@ -1496,7 +1496,7 @@ def _run_zstd_codec(text: str,
         raise _bad("options.mode must be encode or decode")
     if mode == "decode":
         try:
-            raw = base64.b64decode(text.strip(), validate=True)
+            raw = b64_decode(text)
         except (binascii.Error, ValueError):
             raise _bad("text must be valid base64 Zstandard")
         out = zstd_decompress(raw, max_output_size=1_000_000)
@@ -1515,7 +1515,7 @@ def _run_zstd_codec(text: str,
     packed = zstd_compress(data, level=level)
     if packed is None:
         raise _bad("cannot compress text with Zstandard")
-    return {"base64": base64.b64encode(packed).decode("ascii"),
+    return {"base64": b64_encode(packed),
             "bytes_in": len(data), "bytes_out": len(packed)}
 
 
@@ -1579,10 +1579,10 @@ def _run_lunar_calendar(text: str,
 
 def _run_lz4_codec(text: str,
                    options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
     import binascii
 
     from src.common.lz4_compress import lz4_compress, lz4_decompress
+    from src.common.base64_codec import b64_decode, b64_encode
 
     if not text.strip():
         raise _bad("text must be non-empty")
@@ -1591,7 +1591,7 @@ def _run_lz4_codec(text: str,
         raise _bad("options.mode must be encode or decode")
     if mode == "decode":
         try:
-            raw = base64.b64decode(text.strip(), validate=True)
+            raw = b64_decode(text)
         except (binascii.Error, ValueError):
             raise _bad("text must be valid base64 LZ4")
         out = lz4_decompress(raw, max_output_size=1_000_000)
@@ -1610,7 +1610,7 @@ def _run_lz4_codec(text: str,
     packed = lz4_compress(data, level=level)
     if packed is None:
         raise _bad("cannot compress text with LZ4")
-    return {"base64": base64.b64encode(packed).decode("ascii"),
+    return {"base64": b64_encode(packed),
             "bytes_in": len(data), "bytes_out": len(packed)}
 
 
@@ -1633,10 +1633,10 @@ def _run_cjk_spacing(text: str,
 
 def _run_snappy_codec(text: str,
                       options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
     import binascii
 
     from src.common.snappy_compress import snappy_compress, snappy_decompress
+    from src.common.base64_codec import b64_decode, b64_encode
 
     if not text.strip():
         raise _bad("text must be non-empty")
@@ -1645,7 +1645,7 @@ def _run_snappy_codec(text: str,
         raise _bad("options.mode must be encode or decode")
     if mode == "decode":
         try:
-            raw = base64.b64decode(text.strip(), validate=True)
+            raw = b64_decode(text)
         except (binascii.Error, ValueError):
             raise _bad("text must be valid base64 Snappy")
         out = snappy_decompress(raw, max_output_size=1_000_000)
@@ -1660,7 +1660,7 @@ def _run_snappy_codec(text: str,
     packed = snappy_compress(data)
     if packed is None:
         raise _bad("cannot compress text with Snappy")
-    return {"base64": base64.b64encode(packed).decode("ascii"),
+    return {"base64": b64_encode(packed),
             "bytes_in": len(data), "bytes_out": len(packed)}
 
 
