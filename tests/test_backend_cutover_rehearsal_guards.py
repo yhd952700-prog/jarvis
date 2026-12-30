@@ -1068,3 +1068,66 @@ def test_ignored_pyc_windows_mangled_and_systemexit_refused(
         modules=("exitpkg",), port=19099,
         env={"JARVIS_LAZY_ROUTES": "1"}, min_free_mb=0)
     assert any("exitpkg" in r for r in reasons), reasons
+
+
+def test_corrupt_gzip_nested_ignored_pkg_unreadable_dir_refused(
+        tmp_path, monkeypatch):
+    import hashlib
+    import os
+    import subprocess
+    # A flipped byte in the compressed stream passed assess
+    # (headers intact) and restore silently wrote wrong data:
+    # tarfile never reads the gzip CRC trailer. Gate-pre green
+    # must mean the archive data itself verifies.
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "big.bin").write_bytes(os.urandom(200000))
+    archive = tmp_path / "good.tgz"
+    MOD.create_backup(src, archive)
+    data = bytearray(archive.read_bytes())
+    data[len(data) // 2] ^= 0xFF
+    corrupt = tmp_path / "corrupt.tgz"
+    corrupt.write_bytes(bytes(data))
+    digest = hashlib.sha256(bytes(data)).hexdigest()
+    assert MOD.assess_backup(corrupt, digest)
+    try:
+        MOD.restore_backup(corrupt, tmp_path / "out",
+                           expected_sha256=digest)
+        raise AssertionError("corrupt archive restored")
+    except ValueError:
+        pass
+    assert not (tmp_path / "out" / "big.bin").exists()
+    # An ignored root package whose .py sits in a subpackage
+    # rode the pin: only direct children were checked, yet
+    # the package is importable from the repo root.
+    repo = tmp_path / "repo"
+    (repo / "pkg" / "sub").mkdir(parents=True)
+    subprocess.run(["git", "-C", str(repo), "init", "-q"],
+                   check=True)
+    (repo / ".gitignore").write_text("pkg/\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", ".gitignore"],
+                   check=True)
+    (repo / "pkg" / "sub" / "evil.py").write_text(
+        "x = 1", encoding="utf-8")
+    entries = MOD.repo_ignored_code_entries(repo)
+    assert entries and any("pkg" in e for e in entries), entries
+    # An unreadable subdir was silently skipped by rglob: the
+    # backup looked complete and rollback lost that data.
+    src2 = tmp_path / "src2"
+    (src2 / "secret").mkdir(parents=True)
+    (src2 / "a.txt").write_text("a", encoding="utf-8")
+    (src2 / "secret" / "db").write_text("data", encoding="utf-8")
+    real_scandir = os.scandir
+
+    def guarded_scandir(path="."):
+        if str(path).endswith("secret"):
+            raise PermissionError("denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", guarded_scandir)
+    try:
+        MOD.create_backup(src2, tmp_path / "b.tgz")
+        raise AssertionError("unreadable dir silently skipped")
+    except ValueError:
+        pass
+    assert not (tmp_path / "b.tgz").exists()

@@ -10,6 +10,7 @@ repayment). Never reads secret values; backup is whole-directory.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import importlib
 import importlib.util
@@ -33,6 +34,18 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _verify_gzip_stream(archive: Path) -> None:
+    # tarfile stops at the tar EOF blocks and never reads the
+    # gzip CRC trailer: a flipped byte in the compressed
+    # stream passed assess_backup (headers intact) and
+    # restore silently wrote wrong data at rollback. Stream
+    # the whole gzip member to EOF so the CRC is verified
+    # before anything is trusted or written.
+    with gzip.open(archive, "rb") as handle:
+        while handle.read(1024 * 1024):
+            pass
 
 
 def _member_key(name: str) -> str:
@@ -205,7 +218,21 @@ def create_backup(source: Path, archive: Path) -> str:
     # persistent data, recreated on start. Refusing the whole
     # backup over one blocks the rollback copy; skip sockets
     # (restore still refuses socket members in an archive).
-    items = [item for item in sorted(source.rglob("*"))
+    # Path.rglob silently skips unreadable subdirectories:
+    # the backup looked complete and rollback lost that data.
+    # Walk with an error handler so any unreadable part of
+    # the source refuses the backup before writing anything.
+    walked: list[Path] = []
+
+    def _walk_error(exc: OSError) -> None:
+        raise ValueError(
+            f"backup source unreadable refused: {exc.filename}")
+
+    for dirpath, dirnames, filenames in os.walk(
+            source, onerror=_walk_error):
+        for name in dirnames + filenames:
+            walked.append(Path(dirpath) / name)
+    items = [item for item in sorted(walked)
              if not item.is_socket()]
     if not items:
         # assess_backup rejects an empty archive; creating one
@@ -371,6 +398,12 @@ def restore_backup(archive: Path, destination: Path,
         if total > free:
             raise ValueError(
                 f"restore needs {total}B > free space {free}B")
+        try:
+            _verify_gzip_stream(archive)
+        except Exception:
+            raise ValueError(
+                "backup archive corrupt (gzip stream/CRC); "
+                "refusing restore")
         destination.mkdir(parents=True, exist_ok=True)
         root = destination.resolve()
         tar.extractall(root, filter="data")
@@ -524,8 +557,14 @@ def repo_ignored_code_entries(repo: Path) -> list[str] | None:
                 # sees the .py files inside the collapsed entry.
                 pkg = repo / path.rstrip("/")
                 try:
-                    if any(child.suffix.lower() in (".py", ".pyc")
-                           for child in pkg.iterdir()):
+                    # Recursive: a subpackage's .py is just as
+                    # importable from the root, and checking
+                    # only direct children let pkg/sub/evil.py
+                    # ride the pin unseen.
+                    if any(Path(dirpath, name).suffix.lower()
+                           in (".py", ".pyc")
+                           for dirpath, _dirs, files
+                           in os.walk(pkg) for name in files):
                         entries.append(path)
                 except OSError:
                     entries.append(path)
@@ -741,6 +780,7 @@ def assess_backup(archive: Path | None,
             for name in _member_conflicts(members):
                 reasons.append(
                     f"backup parent-file conflict member: {name}")
+            _verify_gzip_stream(archive)
     except Exception:
         reasons.append("backup archive unreadable")
     return reasons

@@ -546,3 +546,24 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   五件，pin venv须装齐、切换树须完整检出。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+损坏gzip/嵌套ignored包/不可读目录真缺陷（2026-12-29 cutover-next30，integration 2781cc874）
+- 不再加门。19053 lazy+隔离数据+tools-venv，health200
+  commit=2781cc874全sha，路由补齐loading=false/failed=false，
+  根200/2911870B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded。停网关backup sha256 67b3f8fb…b358、
+  restore diff全对。常驻19052探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：压缩流翻一字节，assess放行（tar头完好、
+  tarfile不读gzip CRC尾），restore静默写坏数据。现assess/
+  restore先整流验CRC，损坏写前拒。
+- 真缺陷二：ignored根包只查直接子文件，pkg/sub/evil.py
+  骑pin不可见。现递归查.py/.pyc。
+- 真缺陷三：不可读子目录被rglob静默跳过，备份看似完整、
+  回滚丢数据。现os.walk onerror拒整份备份。
+- 守卫先红1后绿31 passed（--noconftest标注），盲抽
+  seed20261229 200组assess/restore零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+sparse11491+tools-venv
+  缺tenacity/rouge_score/sacrebleu/tantivy/requests_toolbelt
+  五件，pin venv须装齐、切换树须完整检出。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。
