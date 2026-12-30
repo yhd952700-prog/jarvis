@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 401 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 402 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -334,6 +334,7 @@
 | starlette | 1.10.0 | BSD-3-Clause | low |
 | striprtf | 0.0.35 | BSD-3-Clause | low |
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
+| svgelements | 1.9.6 | MIT | low |
 | sympy | 1.14.0 | BSD-3-Clause | low |
 | tabulate | 0.10.0 | MIT | low |
 | tantivy | 0.27.0 | MIT | low |

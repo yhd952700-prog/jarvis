@@ -299,3 +299,21 @@ pyproject/NOTICE/oss-registry/uv.lock/requirements/
 LICENSE-INVENTORY/SBOM再生 --check 绿。手写剩约9面
 (估计)逐批换。半成品标欠账:未推公开/CI未绿/真后端
 未切换,不销账。
+
+## wiring143 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| svg | 手写 SHAPES 标签计数 | svgelements 1.9.6 SVG.parse 元素对象计数 | MIT |
+
+LICENSE 原文已读 Copyright (c) 2019 meerk40t, 零传递依赖;
+xml_parse 仍先行 DOCTYPE/实体 fail-closed 门。审计拒绝:
+cuetools 1.1.2 小写/MP3/SONGWRITER 拒破 cue 契约;
+haralyzer 2.4.0 按页重排条目破 document order;
+pycollada 0.9.3 material 无 effect 样本崩; openmesh 1.2.1
+仅 cp39 wheel 须源码编译; meshioplusplus 46MB+ 原生
+MIT AND MPL-2.0 过重; m3u-ipytv 拒裸单; pyiges 0.4.0
+样本仍崩。配套同批 pyproject/NOTICE/oss-registry/uv.lock/
+requirements/LICENSE-INVENTORY/SBOM再生 --check 绿。
+手写剩约9面 (cue/lrc/m3u/iges/log/off/ply/wrl 等, 估计)
+逐批换。半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。

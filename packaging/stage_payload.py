@@ -1102,6 +1102,7 @@ import simpleeval  # noqa: F401
 import sse_starlette  # noqa: F401
 import starlette  # noqa: F401
 import structlog  # noqa: F401
+import svgelements  # noqa: F401
 import tantivy  # noqa: F401
 import tenacity  # noqa: F401
 import vobject  # noqa: F401  # vCard 解析（src/office/business_card.py 缺失即抛错）

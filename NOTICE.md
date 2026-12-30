@@ -920,3 +920,6 @@ as a library; declared in pyproject.toml.
 geojson (BSD-3-Clause, Copyright (c) 2007-2026, contributors of
 geojson): GeoJSON parsing for `src/documents/geojson_job.py`,
 used unmodified as a library; declared in pyproject.toml.
+svgelements (MIT, Copyright (c) 2019 meerk40t): SVG parsing
+for `src/documents/svg_job.py`, used unmodified as a
+library; declared in pyproject.toml.

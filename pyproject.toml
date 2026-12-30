@@ -899,6 +899,14 @@ dependencies = [
     # format/property_count、off quad 崩、m3u-parser 传递重、
     # iptv-stream-validator Beta 拒绝; 同批配套再生)。
     "geojson>=3.3.0",
+    # svgelements: real-job svg 面解析唯一权威 (2026-12-30 线4
+    # wiring143; MIT LICENSE 原文已读 Copyright (c) 2019
+    # meerk40t, 零传递依赖; 手写 SHAPES 标签计数已删,
+    # SVG.parse 元素对象计数, xml_parse 仍先行 DOCTYPE/实体
+    # fail-closed 门; cuetools 小写/MP3/SONGWRITER 拒、
+    # haralyzer 重排条目、pycollada 样本崩、openmesh 仅 cp39
+    # wheel、meshioplusplus 46MB+ MPL 拒绝; 同批配套再生)。
+    "svgelements>=1.9.6",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

@@ -202,3 +202,11 @@ def test_wiring142_faces_use_mature_parser():
     assert "loads_json" not in geo
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"geojson>=' in text
+
+
+def test_wiring143_faces_use_mature_parser():
+    svg = (ROOT / "src/documents/svg_job.py").read_text(encoding="utf-8")
+    assert "from svgelements import" in svg and "SVG.parse" in svg
+    assert "SHAPES" not in svg
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"svgelements>=' in text

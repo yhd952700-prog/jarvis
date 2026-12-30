@@ -1,5 +1,5 @@
 {
-  "count": 401,
+  "count": 402,
   "items": [
     {
       "license": "Apache-2.0",
@@ -2289,6 +2289,13 @@
       "registered": true,
       "risk": "low",
       "version": "26.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "svgelements",
+      "registered": true,
+      "risk": "low",
+      "version": "1.9.6"
     },
     {
       "license": "BSD-3-Clause",

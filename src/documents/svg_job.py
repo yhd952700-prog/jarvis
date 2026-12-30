@@ -1,8 +1,11 @@
 """Real job: export a folder of .svg images to a CSV inventory.
 
-Wiring, not a new parser: parsed via existing single exit
-``src.common.xml_parse.parse_xml`` (lxml, BSD-3-Clause, already
-declared; DOCTYPE/entity rejected fail-closed). Counts only:
+Wiring143: svgelements 1.9.6 (MIT, declared) is the SVG parsing
+authority for element counting; the existing single exit
+``src.common.xml_parse.parse_xml`` (lxml, BSD-3-Clause) remains
+the fail-closed gate first (DOCTYPE/entity rejected, root must
+be svg) so entity attacks never reach the domain parser.
+Counts only:
 shapes, text nodes, images, links. Text content, titles and
 hrefs are never exported. Bad file recorded failed, never
 aborts. Local only.
@@ -14,6 +17,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any, Dict, List
+from svgelements import SVG, Image, Shape, Text
 from src.common.xml_parse import parse_xml
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
@@ -21,8 +25,6 @@ MAX_FILES = 500
 MAX_BYTES = 10 * 1024 * 1024
 FIELDS = ["source", "shape_count", "text_count",
           "image_count", "link_count", "has_viewbox"]
-SHAPES = {"rect", "circle", "ellipse", "line", "polyline",
-          "polygon", "path"}
 
 
 def _sha256(data: bytes) -> str:
@@ -40,15 +42,14 @@ def _row(raw: bytes) -> Dict[str, str]:
     if _local(root.tag) != "svg":
         raise ValueError("not svg")
     shapes = texts = images = links = 0
-    for elem in root.iter():
-        name = _local(elem.tag)
-        if name in SHAPES:
+    for elem in SVG.parse(io.BytesIO(raw)).elements():
+        if isinstance(elem, Shape):
             shapes += 1
-        elif name == "text":
+        elif isinstance(elem, Text):
             texts += 1
-        elif name == "image":
+        elif isinstance(elem, Image):
             images += 1
-        elif name == "a":
+        if elem.values.get("tag") == "a":
             links += 1
     if shapes == 0 and texts == 0 and images == 0:
         raise ValueError("empty svg")
