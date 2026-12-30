@@ -719,3 +719,7 @@ Copyright (c) 2004,2005, Richard Boulton; Copyright (c) 2013,
 Yoshiki Shibukawa; Copyright (c) 2006-2025, Olly Betts): Snowball
 word stemming for `src/common/word_stem.py`, used unmodified as a
 library; declared in pyproject.toml.
+
+filetype (MIT, Copyright (c) 2016 Tomas Aparicio): magic-byte
+file-type detection for `src/common/file_sniff.py`, used
+unmodified as a library; declared in pyproject.toml.

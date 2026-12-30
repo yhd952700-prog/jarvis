@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 336 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 337 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -73,6 +73,7 @@
 | feedparser | 6.0.14 | BSD-2-Clause | low |
 | feedparser-sgmllib | 2.1.0 | PSF-2.0 | low |
 | filelock | 4.3.3 | MIT | low |
+| filetype | 1.2.0 | MIT | low |
 | flashtext | 2.7 | MIT | low |
 | flexcache | 0.3 | BSD-3-Clause | low |
 | flexparser | 0.4 | BSD-3-Clause | low |
