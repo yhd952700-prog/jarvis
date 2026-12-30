@@ -296,7 +296,11 @@ _CATALOG = [
     ("circuit-breaker-check", "熔断模拟自检（填一个名字如 supplier-api，"
      "options 填 fail_max/failures，在独立熔断器上真模拟连续失败"
      "看何时跳闸拒绝，不碰真实熔断）",
-     "pybreaker", "BSD-3-Clause"),
+     "pybreaker", "BSD-3-Clause"),,
+    ("lru-cache-check", "内存缓存淘汰模拟（粘贴逗号分隔的键序列，"
+     "如 a,b,a,c，options capacity 填缓存能装几个，"
+     "看命中/未命中/谁被淘汰；独立模拟不碰真实缓存）",
+     "cachetools", "MIT"),
 ]
 
 
@@ -588,7 +592,10 @@ _EXAMPLES: Dict[str, Any] = {
     "keyring-check": ("填 status 查系统钥匙串状态", "status", {}),
     "circuit-breaker-check": ("填熔断名字，如 supplier-api",
                               "supplier-api",
-                              {"fail_max": 3, "failures": 5}),
+                              {"fail_max": 3, "failures": 5}),,
+    "lru-cache-check": ("粘贴逗号分隔键序列，如 a,b,a,c；"
+                        "options capacity 填缓存容量",
+                        "a,b,a,c", {"capacity": 2}),
 }
 
 
@@ -3139,6 +3146,29 @@ def _run_circuit_breaker_check(text: str,
             "can_execute": breaker.can_execute()}
 
 
+def _run_lru_cache_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    """Key sequence + capacity -> LRU hits/evicted (wiring150).
+
+    cachetools was declared/locked with zero src import and no
+    daily entry; single exit src.common.lru_cache simulates on an
+    isolated cache, no real cache is touched.
+    """
+    from src.common.lru_cache import simulate_lru
+
+    if set(options) - {"capacity"}:
+        raise _bad("lru-cache-check options only accept capacity")
+    if "capacity" not in options:
+        raise _bad("lru-cache-check needs options.capacity, e.g. 2")
+    if not text.strip():
+        raise _bad("text must be a comma-separated key sequence")
+    import cachetools  # noqa: F401  (absent -> honest 503 upstream)
+    result = simulate_lru(text.split(","), options.get("capacity"))
+    if result is None:
+        raise _bad("need bounded keys and capacity in 1..1000")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3255,7 +3285,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "rate-limit-check": _run_rate_limit_check,
     "dot-path-check": _run_dot_path_check,
     "keyring-check": _run_keyring_check,
-    "circuit-breaker-check": _run_circuit_breaker_check,
+    "circuit-breaker-check": _run_circuit_breaker_check,,
+    "lru-cache-check": _run_lru_cache_check,
 }
 
 

@@ -1037,3 +1037,7 @@ declared in pyproject.toml.
 pybreaker (BSD-3-Clause): circuit-breaker state machine for
 `src/common/circuit_breaking.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+cachetools (MIT): in-memory LRU ordering/eviction for
+`src/common/lru_cache.py`, used unmodified as a library;
+declared in pyproject.toml.
