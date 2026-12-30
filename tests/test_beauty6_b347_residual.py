@@ -9,7 +9,7 @@ def test_b347_settings_controls_height_both_index():
         assert 'beauty6-b347' in s, rel
         assert 'jc-setctlfit' in s, rel
         assert "#settingsWrap [class*='-seg'] button{min-height:var(--ctl)}" in s, rel
-        assert '#settingsWrap .jc-acc-seg button{width:var(--ctl);height:var(--ctl);min-width:var(--ctl);box-sizing:border-box;padding:8px;background-clip:content-box}' in s, rel
+        assert '#settingsWrap .jc-acc-seg button{width:var(--ctl);height:var(--ctl);min-width:var(--ctl);box-sizing:border-box;padding:var(--sp-2);background-clip:content-box}' in s, rel
         assert '#settingsWrap .jc-fontscale input[type=range]{height:var(--ctl)}' in s, rel
 
 def test_b347_no_new_manager_186_kept():

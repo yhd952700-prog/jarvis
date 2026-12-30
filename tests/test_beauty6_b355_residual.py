@@ -8,7 +8,7 @@ def test_b355_side_head_row_fits_both_index():
         s = (ROOT / rel).read_text(encoding='utf-8')
         assert 'beauty6-b355' in s, rel
         assert 'jc-sideheadfit' in s, rel
-        assert '.side-head{gap:3px;padding-left:8px;padding-right:8px}' in s, rel
+        assert '.side-head{gap:var(--sp-hair);padding-left:8px;padding-right:8px}' in s, rel
         assert 'body:not(.mobile) .side-head .space-sel{min-width:0;flex:1 1 0;width:0;padding-inline:4px}' in s, rel
 
 def test_b355_no_new_manager_186_kept():

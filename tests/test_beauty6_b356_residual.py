@@ -8,7 +8,7 @@ def test_b356_mobile_head_space_selector_fits_both_index():
         s = (ROOT / rel).read_text(encoding='utf-8')
         assert 'beauty6-b356' in s, rel
         assert 'jc-phheadfit' in s, rel
-        assert '@media(max-width:359px){.ph-head{gap:4px;padding-left:12px;padding-right:12px}' in s, rel
+        assert '@media(max-width:359px){.ph-head{gap:var(--sp-1);padding-left:12px;padding-right:12px}' in s, rel
         assert '.ph-head .space-sel{padding-inline:6px}' in s, rel
 
 def test_b356_no_new_manager_186_kept():

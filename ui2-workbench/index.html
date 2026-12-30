@@ -19,7 +19,7 @@
 --panel-glass:rgba(255,255,255,.94);
 --scrim:rgba(38,35,28,.45);
 --shadow-float:0 18px 50px rgba(80,60,20,.16);--shadow-card:0 8px 24px rgba(80,60,20,.07);--shadow-thumb:0 1px 4px var(--comp-overlay-strong);--shadow-fade:0 -8px 16px var(--raised);--veil-0:rgba(255,255,255,.5);--veil-1:rgba(0,0,0,.5);--veil-3:rgba(120,72,20,.18);
---sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--sp-8:32px;--sp-10:40px;
+--sp-hair:3px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--sp-8:32px;--sp-10:40px;
 --fs-10:10px;--fs-11:11px;--fs-12:12px;--fs-13:13px;--fs-15:15px;--fs-17:17px;--fs-18:18px;--fs-20:20px;--fs-24:24px;
 --lh-flat:1;--lh-tight:1.2;--lh-snug:1.35;--lh-normal:1.5;--lh-relaxed:1.65;
 --rd-8:8px;--rd-12:12px;--rd-16:16px;--rd-24:24px;--rd-pill:99px;
@@ -19319,7 +19319,7 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 </style>
 <style>/*beauty6-b347 jc-setctlfit: settings expanded controls measured the only sub-40 tap targets left in the seven-width deep probe - segmented buttons 88x29/50x29, accent swatches 28x28 and the font-size range 16 tall at 641-1280, while every other control has been restored to the 44 var(--ctl) height and earlier batches passed these as compact-segmented; give segmented buttons min-height var(--ctl), swatches a 44x44 hit area with 8px padding and background-clip content-box so the 28px colour dot stays, and the range height var(--ctl), shape/names/positions unchanged, no new manager*/
 #settingsWrap [class*='-seg'] button{min-height:var(--ctl)}
-#settingsWrap .jc-acc-seg button{width:var(--ctl);height:var(--ctl);min-width:var(--ctl);box-sizing:border-box;padding:8px;background-clip:content-box}
+#settingsWrap .jc-acc-seg button{width:var(--ctl);height:var(--ctl);min-width:var(--ctl);box-sizing:border-box;padding:var(--sp-2);background-clip:content-box}
 #settingsWrap .jc-fontscale input[type=range]{height:var(--ctl)}
 @media (prefers-reduced-motion:reduce){#settingsWrap [class*='-seg'] button{transition:none}}
 </style>
@@ -19345,12 +19345,12 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 @media (prefers-reduced-motion:reduce){#jcImgView .jc-iv-bar button{transition:none}}
 </style>
 <style>/*beauty6-b355 jc-sideheadfit: left-column top row (space selector/search/collapse/plus) measured at 1280/700/641 with the plus button at x215 width44 right edge 259 while the side column is 248 wide and the head row 247, so the plus button sticks 12px past the column and elementFromPoint at 90% of it hits the centre stream, not the button (work-page screenshot shows its right half covered); root is b348 restoring the three icon buttons to 44 wide without rechecking the row total (space selector min-width97 + 44x3 + gaps 6x3 + padding 12x2 = 271 > 248) and the min-width:97px layer refusing to shrink, dumping all overflow onto the last button; tighten head gap/padding and let the space selector shrink (full text still fits, measured scrollWidth 88 <= clientWidth 88, plus right edge 239 inside the 247 row), shape/names/positions unchanged, no new manager*/
-.side-head{gap:3px;padding-left:8px;padding-right:8px}
+.side-head{gap:var(--sp-hair);padding-left:8px;padding-right:8px}
 body:not(.mobile) .side-head .space-sel{min-width:0;flex:1 1 0;width:0;padding-inline:4px}
 @media (prefers-reduced-motion:reduce){.side-head .space-sel{transition:none}}
 </style>
 <style>/*beauty6-b356 jc-phheadfit: mobile top row at 320px measured space selector 86x44 scrollWidth99>clientWidth84, label ellipsised to two chars and dropdown arrow gone (340px fits 106, 360 fits 126); root is ph-head gap8x3 + padding16x2 + connect-local80 + search44 + plus44 leaving only 86 for the selector, and normal probes never went below 390; under 360 tighten head gap/padding and selector inline padding so full label fits, shape/names/positions unchanged, no new manager*/
-@media(max-width:359px){.ph-head{gap:4px;padding-left:12px;padding-right:12px}.ph-head .space-sel{padding-inline:6px}.ph-head .jc-connect-local{padding-inline:2px}}
+@media(max-width:359px){.ph-head{gap:var(--sp-1);padding-left:12px;padding-right:12px}.ph-head .space-sel{padding-inline:6px}.ph-head .jc-connect-local{padding-inline:2px}}
 @media (prefers-reduced-motion:reduce){.ph-head .space-sel{transition:none}}
 </style>
 <style>/*beauty6-b357 jc-realjobs: repayment item 3, 98 real jobs had API but frontend entry 0 and Hughes could not click any; tools view panel desktop+mobile mounts, catalog-driven list, shared src/out fields, per-job run button, 44px targets, 320px row-total checked, shape/names unchanged, no new manager*/
