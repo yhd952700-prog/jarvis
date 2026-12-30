@@ -387,14 +387,28 @@ def _secret_shaped(text: str) -> bool:
     if _bare_identifier_shape(stripped):
         return False
     if " " in text or "\t" in text or "\n" in text:
+        # ci-cluster-shard26: an uppercase code right after a
+        # label (voter id: ABC123456 / passport: AB...) is the
+        # labelled value, not an enum to mask out -- masking it
+        # made the recursion judge the label alone and the PII
+        # rode preview/label verbatim.  Only the uppercase-code
+        # mask yields; uuid/hash masking and benign codes
+        # (status: OK123) are unchanged.
+        _tokens = re.split(r"[\s、，；]+", text)
         cleaned = " ".join(
             "x" if _bare_identifier_shape(
                 token.strip("`'\"(),;，。；：、"))
-            or re.fullmatch(
+            or (re.fullmatch(
                 r"[A-Z][A-Z0-9_]{2,63}",
                 token.strip("`'\"(),;，。；：、"))
+                and not (index and (
+                    _tokens[index - 1].rstrip(
+                        "`'\"(),;，。；、").endswith((":", "="))
+                    or _tokens[index - 1].strip(
+                        "`'\"(),;，。；：、").casefold() in (
+                        "id", "code", "number", "no"))))
             else token
-            for token in re.split(r"[\s、，；]+", text))
+            for index, token in enumerate(_tokens))
         cleaned = re.sub(
             r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+"
             r"\.[A-Za-z0-9]{1,10}:\d+(?:[/-]\d+)*",
@@ -416,6 +430,39 @@ def _secret_shaped(text: str) -> bool:
                 "password", "passwd", "secret", "token",
                 "api-key", "apikey", "credential", "private-key"):
             return True
+        # ci-cluster-shard26: slash-labelled values whose label
+        # spans segments (magic/link/<value>) or is a PII stem
+        # (voter/ABC123456) judged segment-by-segment and rode
+        # label/preview; a label segment (or adjacent pair
+        # joining to a plaintext field) followed by a
+        # credential-shaped segment is the same labelled value
+        # as the spaced spelling.  Topic paths keep: the value
+        # must carry a digit, be long, or mix case, and bare
+        # uuid/hash segments stay identifier shapes.
+        from .privacy_value import _is_plaintext_field
+        for index, segment in enumerate(segments):
+            stem = segment.strip("._-").casefold()
+            for width in (1, 2):
+                if index + width >= len(segments):
+                    continue
+                label = "".join(
+                    part.strip("._-").casefold()
+                    for part in segments[index:index + width])
+                if width == 1 and stem not in _LABELLED_STEMS \
+                        and not _is_plaintext_field(label):
+                    continue
+                if width == 2 and not _is_plaintext_field(label):
+                    continue
+                value = segments[index + width].strip("._-")
+                if len(value) >= 4 \
+                        and not _bare_identifier_shape(value) \
+                        and (any(ch.isdigit() for ch in value)
+                             or len(value) >= 12
+                             or (any(ch.isupper()
+                                     for ch in value[1:])
+                                 and any(ch.islower()
+                                         for ch in value))):
+                    return True
         if segments and not any(
                 s.strip("._-").casefold() in (
                     "sk", "ghp", "gho", "akia", "aiza", "xox")
