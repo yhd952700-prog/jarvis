@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -382,21 +381,19 @@ def read_strict_json_file(path: Path, limit: int = MAX_MANIFEST_BYTES):
 
 
 def atomic_replace_text(path: Path, text: str) -> None:
-    """Stdlib atomic replace for the pre-venv packaging gate: temp in
-    the same directory + fsync + os.replace.  A symlinked target is
-    replaced itself, never followed."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent),
-                               prefix=path.name + ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    """Atomic replace via the sole authority ``atomic_write_text``.
+
+    The hand-rolled copy here lacked directory fsync, the Windows
+    sharing-violation replace retry and orphan-temp cleanup, and it
+    silently tightened an existing file to 0600.  The authority is
+    stdlib-only (the packaging gate runs before the release venv
+    exists), creates the parent directory, and replaces a symlinked
+    target itself, never following it.  Imported lazily so importing
+    this module for shape judging does not pull the write authority.
+    """
+    try:  # package import (src.common.packaging_value)
+        from .atomic_write import atomic_write_text
+    except ImportError:  # direct file load with repo root on sys.path
+        from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(path, text)
