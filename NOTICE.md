@@ -836,3 +836,6 @@ declared in pyproject.toml.
 semver (BSD-3-Clause, Copyright 2013 Konstantine Rybnikov):
 SemVer 2.0.0 parsing/comparison for `src/common/semver_compare.py`,
 used unmodified as a library; declared in pyproject.toml.
+sqlglot (MIT, Copyright 2026 Toby Mao): SQL dialect transpilation
+for `src/common/sql_transpile.py`, used unmodified as a library;
+declared in pyproject.toml.

@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 374 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 375 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -307,6 +307,7 @@
 | sortedcontainers | 2.4.0 | Apache Software License | low |
 | sqids | 0.5.2 | MIT | low |
 | sqlalchemy | 2.1.10 | MIT | low |
+| sqlglot | 30.41.0 | MIT | low |
 | sqlparse | 0.6.1 | BSD-3-Clause | low |
 | sse-starlette | 3.7.0 | BSD-3-Clause | low |
 | starlette | 1.10.0 | BSD-3-Clause | low |

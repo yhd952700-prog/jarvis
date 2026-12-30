@@ -687,6 +687,12 @@ dependencies = [
     # fail-closed, v-prefix/partial/leading-zero rejected not
     # normalised; same-batch lock/requirements regen, daily entry owed).
     "semver>=3.0",
+    # sqlglot: SQL dialect transpilation sole authority
+    # (2026-12-30 patrol takeover88, 30.41.0 MIT LICENSE read,
+    # NOTICE registered; single exit src/common/sql_transpile.py
+    # fail-closed, empty/multi-statement pitfalls blocked at exit;
+    # same-batch lock/requirements regen, daily entry owed).
+    "sqlglot>=30.0",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

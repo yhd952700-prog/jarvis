@@ -1725,7 +1725,9 @@ gedcom7==1.4.0 \
 gemtext==1.1.0 \
     --hash=sha256:87483b8c4a99f70fb3bb59fe6c05398de7a50fd234ae40ff25be843dda814e56 \
     --hash=sha256:d8e0d89994c3d462c416886280b2ff3abfbcd57e3230b8b449bc7fee3b7c3535
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 geographiclib==2.2 \
     --hash=sha256:952e9b9134b7f03c619ce481ea2fc19414c3cefd0b08a4152b95cadae6275427 \
     --hash=sha256:a9bc607a19088210cd331ef72336c091252f9b4425c669ac73af75c26e39e726
@@ -5476,7 +5478,9 @@ segno==1.6.6 \
 semver==3.2.2 \
     --hash=sha256:7ae23e812c4c274ddc842d5a4283b24d0da11418c2957ffb0c29220c4c36012c \
     --hash=sha256:ac792a1e542488942e6f13c86a5357c32aa2563a7c5f40b05fd5ff6ef6049dc1
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 send2trash==2.2.0 \
     --hash=sha256:7f540296d59744fbf2f88b0d6f3a484af78c94d3c20e0875a4d5eed61aef037c \
     --hash=sha256:e0ac412073f7984288908d9d8b8d13c82be69a615bb513d948fa2f053447970a
@@ -5706,6 +5710,10 @@ sqlalchemy==2.1.10 \
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   mem0ai
+sqlglot==30.41.0 \
+    --hash=sha256:82c34854caa8a70e8d7eb0527fed35a093a0625caa88537dee4ef9bee3d82fec \
+    --hash=sha256:fe974bf4560d68a748c2defe14eba2873af6308a16fb43aa482d7539d86ae502
+    # via jarvis-ai-os (pyproject.toml)
 sqlparse==0.6.1 \
     --hash=sha256:3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f \
     --hash=sha256:ca722573f848ff2d30e40ea30f53a104b7dea7635ea9285891263eb2c58fb6e7

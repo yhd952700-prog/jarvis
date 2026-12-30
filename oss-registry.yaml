@@ -2832,10 +2832,14 @@ components:
   - name: sqlglot
     import_name: sqlglot
     license: MIT
-    category: runtime-transitive
-    used: "no"
+    category: util
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 30.17.0，传递依赖。
+    action: >-
+      2026-12-30 线6巡逻接管88 传递转直接入锁 (隔离 target 30.41.0
+      LICENSE 原文已读, 零运行时依赖); src/common/sql_transpile.py
+      单出口 SQL 方言转译唯一权威, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
 
   - name: strawberry-graphql
     import_name: strawberry_graphql

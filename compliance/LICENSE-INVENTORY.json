@@ -1,5 +1,5 @@
 {
-  "count": 374,
+  "count": 375,
   "items": [
     {
       "license": "Apache-2.0",
@@ -2100,6 +2100,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.1.10"
+    },
+    {
+      "license": "MIT",
+      "name": "sqlglot",
+      "registered": true,
+      "risk": "low",
+      "version": "30.41.0"
     },
     {
       "license": "BSD-3-Clause",
