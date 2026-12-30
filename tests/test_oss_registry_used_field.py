@@ -136,7 +136,7 @@ _CTYPES_DLL_RE = re.compile(
 #: 链（库名小写归一），普通对象同名属性不认。
 _CTYPES_ATTR_RE = re.compile(
     r"""(?<![\w.])ctypes\s*\.\s*(?:windll|cdll|pydll|oledll)"""
-    r"""\s*\.\s*([A-Za-z_][\w-]*)"""
+    r"""\s*\.\s*(?!LoadLibrary\b)([A-Za-z_][\w-]*)"""
 )
 
 #: ``subprocess.run(["git", ...])`` argv[0] 字面量可执行名同样是
@@ -496,6 +496,9 @@ _ast_register(["shutil.which", "_shutil.which"], "exe", 0, ("cmd",))
 _ast_register(["find_library", "ctypes.util.find_library"], "exe", 0, ("name",))
 for _fn in ("CDLL", "WinDLL", "PyDLL", "OleDLL"):
     _ast_register([_fn, f"ctypes.{_fn}"], "exe", 0, ("name",))
+for _loader in ("cdll", "windll", "pydll", "oledll"):
+    _ast_register([f"{_loader}.LoadLibrary",
+                   f"ctypes.{_loader}.LoadLibrary"], "exe", 0, ("name",))
 for _pre in ("subprocess", "_subprocess"):
     for _fn in ("run", "Popen", "call", "check_output", "check_call"):
         _ast_register([f"{_pre}.{_fn}"], "argv", 0, ("args",))
@@ -1766,3 +1769,21 @@ def test_scanner_ast_layer_covers_kwarg_call_forms():
         "probepkg", "barepkg", "libpkg", "sslprobe", "anchor_pkg",
         "datapkg", "probe_dist", "execpkg", "shellpkg", "dist_pkg",
     }
+
+
+def test_scanner_detects_ctypes_loader_load_library():
+    """元护栏：ctypes 加载器对象的 LoadLibrary 同样是真引用。
+
+    ``ctypes.cdll.LoadLibrary("x")`` / ``ctypes.windll.LoadLibrary(
+    name="x")`` 是 CDLL 的等价加载面，AST 表外漏认会让只被这样
+    加载的 used: no 假绿；属性正则还会把 LoadLibrary 本身误报
+    成库名。变量参数与普通对象同名方法不误认。
+    """
+    text = (
+        "a = ctypes.cdll.LoadLibrary('probepkg')\n"
+        "b = ctypes.windll.LoadLibrary(name='barepkg')\n"
+        "c = cdll.LoadLibrary('libpkg.dll')\n"
+        "d = ctypes.pydll.LoadLibrary(libname)\n"
+        "e = cache.LoadLibrary('not_a_lib')\n"
+    )
+    assert _roots_from_text(text) == {"probepkg", "barepkg", "libpkg"}
