@@ -33,7 +33,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from src.common.secret_value import secret_env_flag
-from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock
+from src.common.atomic_write import atomic_write_bytes, atomic_write_text, exclusive_file_lock
 from src.common.env_compat import get_env
 from src.common.path_value import literal_glob_pattern_or_none
 from src.common.fs_permissions import (
@@ -1306,13 +1306,13 @@ class EncryptionManager:
         """Encrypt file"""
         data = Path(input_path).read_bytes()
         encrypted = self.encrypt(data)
-        Path(output_path).write_text(encrypted, encoding="utf-8")
+        atomic_write_text(output_path, encrypted)
 
     def decrypt_file(self, input_path: str, output_path: str) -> None:
         """Decrypt file"""
         token = Path(input_path).read_text(encoding="utf-8")
         decrypted = self.decrypt(token)
-        Path(output_path).write_bytes(decrypted)
+        atomic_write_bytes(output_path, decrypted)
 
     # ==================== AES-GCM (Low-level, with AAD) ====================
 
