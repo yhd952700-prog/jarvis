@@ -12,6 +12,7 @@ lead/run_at 垃圾）绝不拖垮整表 list/describe。通用
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from itertools import islice
@@ -129,6 +130,11 @@ def judged_reminder_id(value: Any) -> str:
     """
     if type(value) is not str or len(value) > 1024:
         return ""
+    # ci57: service-generated reminder ids are uuid hex12; the
+    # all-digit draw (~0.35%/id, 287 ids in the 24h stability
+    # test) read as phone/PII and creation refused its own id.
+    if re.fullmatch(r"[0-9a-f]{12}", value):
+        return value
     judged = _canonical(judged_queue_identity(value), collapse=True)
     if not judged or not _has_substance(judged) \
             or _secret(judged) or _invisible(judged):

@@ -224,7 +224,10 @@ def _labelled_bad_plain(text: str) -> bool:
 
 
 _BARE_ID_RE = re.compile(
-    r"[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64}"
+    r"(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{12}"
+    r"|(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{16}"
+    r"|(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{24}"
+    r"|[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64}"
     r"|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
     r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 

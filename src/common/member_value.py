@@ -133,6 +133,7 @@ bare email, model colon/slash forms and prose keep.
 from __future__ import annotations
 
 import math
+import re
 import time
 import unicodedata
 from itertools import islice
@@ -286,6 +287,11 @@ def member_space_id_or_none(value: Any) -> Optional[str]:
     substanceless ids are refused (member-check-f)."""
     if type(value) is not str or len(value) > _RAW_ID_MAX:
         return None
+    # ci57: store-generated sp-/co- hex16 ids are canonical;
+    # ~1/2000 draws read secret-shaped and add_member then
+    # refused the Space create_company had just made.
+    if re.fullmatch(r"(?:sp|co)-[0-9a-f]{16}", value):
+        return value
     text = unicodedata.normalize("NFKC", value).strip()
     ident = record_id_or_none(text)
     if not ident or any(_invisible_char(ch) for ch in ident) \
