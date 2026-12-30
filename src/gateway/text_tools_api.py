@@ -24,8 +24,12 @@ single exits.
 Batch 7 (closure next25) adds JSON querying (jmespath, MIT),
 public-suffix domain splitting (tldextract, BSD-3-Clause) and
 Base58 encoding (base58, MIT) through their existing single exits.
+Batch 8 (closure next26) adds BCP 47 language-tag standardisation
+(langcodes, MIT), SQL text summary (sqlparse, BSD-3-Clause) and
+Hijri/Gregorian date conversion (hijridate, MIT) through their
+existing single exits.
 Remaining patrol libraries still have no daily entry: owed, stated in
-docs/CLOSURE-NEXT25-20261229.md, not hidden by this batch.
+docs/CLOSURE-NEXT26-20261229.md, not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -69,6 +73,9 @@ _CATALOG = [
     ("json-query", "JSON 数据查询", "jmespath", "MIT"),
     ("domain-split", "域名公共后缀拆分", "tldextract", "BSD-3-Clause"),
     ("base58-codec", "Base58 编解码", "base58", "MIT"),
+    ("language-tag", "语言标签规范化", "langcodes", "MIT"),
+    ("sql-summary", "SQL 文本摘要", "sqlparse", "BSD-3-Clause"),
+    ("hijri-calendar", "伊斯兰历与公历转换", "hijridate", "MIT"),
 ]
 
 
@@ -402,6 +409,52 @@ def _run_base58_codec(text: str,
     raise _bad("unknown base58-codec mode")
 
 
+def _run_language_tag(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.language_tag import language_tag_info
+
+    info = language_tag_info(text.strip())
+    if info is None:
+        raise _bad("cannot standardise this language tag")
+    return info
+
+
+def _run_sql_summary(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.sql_summary import sql_summary
+
+    summary = sql_summary(text)
+    if summary is None:
+        raise _bad("cannot summarise this SQL text")
+    return {**summary, "types": list(summary["types"])}
+
+
+def _run_hijri_calendar(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.hijri_calendar import (
+        gregorian_to_hijri,
+        hijri_to_gregorian,
+    )
+
+    parts = text.strip().split("-")
+    if len(parts) != 3 or not all(
+            part.isdigit() and len(part) == size
+            for part, size in zip(parts, (4, 2, 2))):
+        raise _bad("date must be YYYY-MM-DD")
+    year, month, day = (int(part) for part in parts)
+    mode = options.get("mode", "gregorian")
+    if mode == "gregorian":
+        converted = gregorian_to_hijri(year, month, day)
+        key = "hijri"
+    elif mode == "hijri":
+        converted = hijri_to_gregorian(year, month, day)
+        key = "gregorian"
+    else:
+        raise _bad("unknown hijri-calendar mode")
+    if converted is None:
+        raise _bad("date outside the Umm al-Qura table range")
+    return {key: {"year": converted[0], "month": converted[1],
+                  "day": converted[2]}}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -425,6 +478,9 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "json-query": _run_json_query,
     "domain-split": _run_domain_split,
     "base58-codec": _run_base58_codec,
+    "language-tag": _run_language_tag,
+    "sql-summary": _run_sql_summary,
+    "hijri-calendar": _run_hijri_calendar,
 }
 
 
