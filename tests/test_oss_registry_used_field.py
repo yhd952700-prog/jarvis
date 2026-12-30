@@ -95,9 +95,12 @@ _RUNPY_RE = re.compile(
 #: 探 tailscale，都不写 import 行；non_python 的 used: no 若只被
 #: 这样引用会假绿。只认 shutil/_shutil 前缀的字面量可执行名，
 #: 连字符归一为下划线（yt-dlp -> yt_dlp）；变量参数与普通对象
-#: ``cache.which(...)`` 不认。
+#: ``cache.which(...)`` 不认。参数写成路径 ``which("/usr/bin/tool")``
+#: / ``which(r"C:\\Tools\\tool.exe")`` 同理：可执行名在路径末段，
+#: 只认裸名会漏路径形探活。
 _WHICH_RE = re.compile(
-    r"""(?:shutil|_shutil)\s*\.\s*which\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
+    r"""(?:shutil|_shutil)\s*\.\s*which\s*\(\s*[rR]?["']"""
+    r"""(?:[A-Za-z]:)?[\\/]?(?:[\w.-]+[\\/])*([A-Za-z_][\w.-]*)["']"""
 )
 
 #: ``importlib.util.spec_from_file_location("pkg", path)`` 按名加载
@@ -947,3 +950,23 @@ def test_scanner_detects_ctypes_dll_path_literals():
         "e = loader.CDLL('/usr/lib/libnot_a_module.so')\n"
     )
     assert _roots_from_text(text) == {"libprobepkg", "bare_tool", "libthird_pkg"}
+
+
+def test_scanner_detects_shutil_which_path_literals():
+    """元护栏：shutil.which 参数写成路径同样是真引用。
+
+    ``shutil.which("/usr/bin/tool")`` 与
+    ``shutil.which(r"C:\\Tools\\tool.exe")`` 可执行名在路径末段里，
+    不写 import 行；扫描器只认裸名时，non_python 的 used: no
+    若只被这样探活，零引用断言就会假绿。合成文本钉死扫描器必须
+    认 shutil/_shutil 前缀路径形（正反斜杠路径取末段、.exe 取
+    点前段、连字符归一），且不误认变量路径与普通对象同名方法。
+    """
+    text = (
+        "a = shutil.which('/usr/bin/probepkg')\n"
+        "b = shutil.which(r'C:\\Tools\\bare-tool.exe')\n"
+        "c = _shutil.which('./third-pkg')\n"
+        "d = shutil.which(toolpath)\n"
+        "e = cache.which('/usr/bin/not_a_module')\n"
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
