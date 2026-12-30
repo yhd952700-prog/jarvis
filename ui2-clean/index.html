@@ -19332,4 +19332,8 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 .jc-gs-box input{padding-right:calc(var(--ctl)*2 + var(--sp-5))}
 @media (prefers-reduced-motion:reduce){.jc-gs-box .jc-search-clear{transition:none}}
 </style>
+<style>/*beauty6-b351 jc-appstoolfit: connect-apps search input and its discover/connected/needs-attention chips measured 32 tall at 641/700/900/1280 (search input also 32 at 390), and the skills search input plus its stats chip likewise 32, while every other control has been restored to the 44 var(--ctl) height and the category pills below are already 40; root cause is the later .jc-card-acts>*{min-height:var(--sp-8)} layer (32px) overriding the original min-height:var(--ctl) on .jc-apps-q/.jc-sk-q/.chip, so restore var(--ctl) on the apps tools row and the skills search row only, shape/names unchanged, no new manager*/
+.jc-apps-tools .jc-apps-q,.jc-apps-tools .chip,#skillsWrap .jc-sk-q,#phSkillsWrap .jc-sk-q,#skillsWrap .jc-card-acts .chip,#phSkillsWrap .jc-card-acts .chip{min-height:var(--ctl)}
+@media (prefers-reduced-motion:reduce){.jc-apps-tools .chip{transition:none}}
+</style>
 </body></html>
