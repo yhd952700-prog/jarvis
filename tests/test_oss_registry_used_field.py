@@ -44,6 +44,14 @@ _DYNAMIC_IMPORT_RE = re.compile(
 #: ``python -m pkg`` 调用不写 import 行，used: no 若只被这样跑会假绿。
 _MODULE_RUN_RE = re.compile(r"""["']-m["']\s*,\s*["']([A-Za-z_][\w.]*)["']""")
 
+#: ``sys.modules["pkg"]`` 字面量查表同样是真引用：
+#: ``sys.modules["sherpa_onnx"]``（src/voice/sherpa_probe.py）、
+#: ``sys.modules["faster_whisper"]``（src/voice/stt.py）不写 import 行，
+#: used: no 若只被这样查表会假绿。变量下标 ``sys.modules[name]`` 不认。
+_SYS_MODULES_RE = re.compile(
+    r"""sys\.modules\s*\[\s*["']([A-Za-z_][\w.]*)["']\s*\]"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -76,6 +84,8 @@ def _roots_from_text(text):
     for m in _DYNAMIC_IMPORT_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     for m in _MODULE_RUN_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
+    for m in _SYS_MODULES_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     return roots
 
@@ -237,5 +247,22 @@ def test_scanner_detects_module_run_references():
         "cmd2 = (sys.executable, '-m', 'barepkg')\n"
         'docker = ["-m", str(memory_limit)]\n'
         'perl_opts = {"-m", "-x"}\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "barepkg"}
+
+
+def test_scanner_detects_sys_modules_lookups():
+    """元护栏：``sys.modules["pkg"]`` 字面量查表同样是真引用。
+
+    ``sys.modules["sherpa_onnx"]``（src/voice/sherpa_probe.py）不写
+    import 行；某个 ``used: no`` 组件若只被这样查表，零引用断言就会
+    假绿。合成文本钉死扫描器必须认字面量下标，且不误认变量下标
+    ``sys.modules[name]`` 与普通 dict 查表 ``cache["pkg"]``。
+    """
+    text = (
+        'x = sys.modules["probepkg.sub"] is not None\n'
+        "y = sys.modules['barepkg']\n"
+        "z = sys.modules[name]\n"
+        'w = cache["not_a_module"]\n'
     )
     assert _roots_from_text(text) == {"probepkg", "barepkg"}
