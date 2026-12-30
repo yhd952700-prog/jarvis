@@ -209,6 +209,9 @@ _CATALOG = [
     ("font-check", "字体文件校验（粘贴 .ttf/.otf/.woff 字体的 base64，"
      "查字体名/字形数/字符覆盖，验供应商给的字体文件用，只查不安装）",
      "fontTools", "MIT"),
+    ("distro-check", "Linux 发行版识别（粘贴 /etc/os-release 内容，"
+     "查发行版名/版本/家族，远程排查机器环境用）",
+     "distro", "Apache-2.0"),
 ]
 
 
@@ -445,6 +448,9 @@ _EXAMPLES: Dict[str, Any] = {
                   "AHMAIABMAHkAYwBpAGEAbgAgAFIAZQBnAHUAbABhAHIAVgBlAHIAcwBpAG8AbgAg"
                   "ADIALgAwADAAMABOAG8AdABvAFMAYQBuAHMATAB5AGMAaQBhAG4ALQBSAGUAZwB1"
                   "AGwAYQByAAAAAwAAAAAAAP+cADIAAAAAAAAAAAAAAAAAAAAAAAAAAA==", {}),
+    "distro-check": ("粘贴 /etc/os-release 全文；只识别不执行",
+                     'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n'
+                     "ID_LIKE=debian\nVERSION_CODENAME=noble", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -2412,6 +2418,27 @@ def _run_font_check(text: str,
     return {**info, "tables": list(info["tables"])}
 
 
+
+def _run_distro_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.os_distro import parse_os_release
+
+    if options:
+        raise _bad("distro-check takes no options")
+    if not text.strip():
+        raise _bad("text must be non-empty os-release content")
+    import distro  # noqa: F401  (absent -> honest 503 upstream)
+    info = parse_os_release(text)
+    if info is None:
+        raise _bad("not recognisable os-release content")
+    return {
+        "id": info["id"],
+        "name": info["name"],
+        "version": info["version"],
+        "like": info["like"],
+        "codename": info["codename"],
+    }
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2502,6 +2529,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "pe-check": _run_pe_check,
     "html-date": _run_html_date,
     "font-check": _run_font_check,
+    "distro-check": _run_distro_check,
 }
 
 
