@@ -1,6 +1,7 @@
 """Real job: export a folder of .gmi/.gemini (Gemtext) files to CSV.
 
-Wiring, not a new parser: line-type counting with stdlib only (PSF).
+Wiring: gemtext (MIT, declared dependency) is the single Gemtext
+parsing authority; hand line-type counting deleted.
 Counts only: #/##/### headings, => links, * list items, > quotes,
 ``` preformatted blocks, plain text lines. Preformatted content is not
 counted as headings/links. Heading/link URL/label/quote/body text is
@@ -14,6 +15,8 @@ import io
 import json
 from pathlib import Path
 from typing import Any, Dict, List
+
+from gemtext import Gemtext, Heading, Link, ListItem, Paragraph, PreFormatted, Quote
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -42,28 +45,19 @@ def _row(raw: bytes) -> Dict[str, str]:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
     counts = {k: 0 for k in FIELDS[1:]}
-    in_pre = False
-    for line in text.splitlines():
-        if line.startswith("```"):
-            if not in_pre:
-                counts["preformatted_count"] += 1
-            in_pre = not in_pre
-            continue
-        if in_pre or not line.strip():
-            continue
-        if line.startswith("###"):
-            counts["heading3_count"] += 1
-        elif line.startswith("##"):
-            counts["heading2_count"] += 1
-        elif line.startswith("#"):
-            counts["heading1_count"] += 1
-        elif line.startswith("=>"):
+    # Spartan prompts off: "=:" stays plain text, as before the swap.
+    for node in Gemtext(text, with_spartan_support=False).content:
+        if isinstance(node, Heading):
+            counts[f"heading{node.level}_count"] += 1
+        elif isinstance(node, Link):
             counts["link_count"] += 1
-        elif line.startswith("* "):
+        elif isinstance(node, ListItem):
             counts["list_count"] += 1
-        elif line.startswith(">"):
+        elif isinstance(node, Quote):
             counts["quote_count"] += 1
-        else:
+        elif isinstance(node, PreFormatted):
+            counts["preformatted_count"] += 1
+        elif isinstance(node, Paragraph) and str(node).strip():
             counts["text_count"] += 1
     if not (
         counts["heading1_count"]
@@ -73,7 +67,6 @@ def _row(raw: bytes) -> Dict[str, str]:
     ):
         raise ValueError("not gemtext")
     return {k: str(v) for k, v in counts.items()}
-
 
 def export_gemtext_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     src = Path(src_dir).resolve()

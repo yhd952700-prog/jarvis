@@ -1722,6 +1722,10 @@ gedcom7==1.4.0 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+gemtext==1.1.0 \
+    --hash=sha256:87483b8c4a99f70fb3bb59fe6c05398de7a50fd234ae40ff25be843dda814e56 \
+    --hash=sha256:d8e0d89994c3d462c416886280b2ff3abfbcd57e3230b8b449bc7fee3b7c3535
+    # via jarvis-ai-os (pyproject.toml)
 geographiclib==2.2 \
     --hash=sha256:952e9b9134b7f03c619ce481ea2fc19414c3cefd0b08a4152b95cadae6275427 \
     --hash=sha256:a9bc607a19088210cd331ef72336c091252f9b4425c669ac73af75c26e39e726
@@ -5860,7 +5864,9 @@ tomlkit==0.15.3 \
 torrent-parser==0.4.1 \
     --hash=sha256:5ed270e925b955681ef29e5addb8554f91b61206c374cf910fd3273d73304fe3 \
     --hash=sha256:c6dc285fa51101f82ee319dbf8bae1f40d3285efb44ed931c9117f8b5c4a0cee
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 tqdm==4.70.2 \
     --hash=sha256:5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e \
     --hash=sha256:ade66c02b42aad5b97ae4ac56d6a3811e1bba404be081ae325e95d510f39079c

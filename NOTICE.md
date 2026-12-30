@@ -829,3 +829,7 @@ as a library; declared in pyproject.toml.
 lark (MIT, Copyright 2017 Erez Shinan):
 EBNF grammar parsing for `src/common/grammar_parse.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+gemtext (MIT, Copyright 2026 Dave Pearson): Gemtext parsing for
+`src/documents/gemtext_job.py`, used unmodified as a library;
+declared in pyproject.toml.

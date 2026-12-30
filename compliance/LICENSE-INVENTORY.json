@@ -1,5 +1,5 @@
 {
-  "count": 372,
+  "count": 373,
   "items": [
     {
       "license": "Apache-2.0",
@@ -567,6 +567,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "gemtext",
+      "registered": true,
+      "risk": "low",
+      "version": "1.1.0"
     },
     {
       "license": "MIT",

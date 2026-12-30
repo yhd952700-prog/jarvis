@@ -129,3 +129,18 @@ plyfile GPL; m3u-parser ISC 传递 pycountry LGPL; bookmarks-parser
 requirements/LICENSE-INVENTORY(371项未登记0)/SBOM(1134组件)
 再生 --check。手写剩约21面逐批换。半成品标欠账:未推公开/
 CI未绿/真后端未切换,不销账。
+
+## wiring128 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| gemtext | 手写行型计数状态机 | gemtext 1.1.0 Gemtext.content | MIT |
+
+Spartan 提示关 (with_spartan_support=False), "=:" 保持纯文本与
+换前一致; 空行 Paragraph 不计 text。审计拒绝: m3u8 6.0.0 MIT
+普通播放单 segments 空; meshio 5.3.5 MIT off 四边面崩 (Can only
+read triangular faces); pyiges 0.4.0 MIT 样本 ValueError; creole
+1.2 build 失败; pylrc 0.1.2/pycue 0.1.3 老 sdist 不入锁。配套同批
+pyproject/NOTICE/oss-registry/uv.lock/requirements/
+LICENSE-INVENTORY(373项未登记0)/SBOM再生 --check。手写剩约20面
+逐批换。半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。

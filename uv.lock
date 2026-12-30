@@ -1916,6 +1916,15 @@ wheels = [
 ]
 
 [[package]]
+name = "gemtext"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/5d/0e/42d7dba3d43ba12565838d674fecee40db12cd15be92ac58a7309bea7218/gemtext-1.1.0.tar.gz", hash = "sha256:d8e0d89994c3d462c416886280b2ff3abfbcd57e3230b8b449bc7fee3b7c3535", size = 4695, upload-time = "2026-08-07T13:01:11.255Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/92/d7/6ab676a86f5a2642925e82cc0dd0d5608a759b171c17e10ae6a2a655e3f9/gemtext-1.1.0-py3-none-any.whl", hash = "sha256:87483b8c4a99f70fb3bb59fe6c05398de7a50fd234ae40ff25be843dda814e56", size = 5532, upload-time = "2026-08-07T13:01:09.912Z" },
+]
+
+[[package]]
 name = "genai-prices"
 version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2803,6 +2812,7 @@ dependencies = [
     { name = "fountain-parser" },
     { name = "ftfy" },
     { name = "gedcom7" },
+    { name = "gemtext" },
     { name = "geographiclib" },
     { name = "glom" },
     { name = "graphiti-core", extra = ["relate"] },
@@ -3106,6 +3116,7 @@ requires-dist = [
     { name = "ftfy", specifier = ">=6.3.1" },
     { name = "garak", marker = "extra == 'dev'", specifier = "==0.18.0" },
     { name = "gedcom7", specifier = ">=1.4" },
+    { name = "gemtext", specifier = ">=1.1" },
     { name = "geographiclib", specifier = ">=2.0" },
     { name = "glom", specifier = ">=25.12.0" },
     { name = "google-genai", marker = "extra == 'google'", specifier = ">=2.22.0" },

@@ -111,3 +111,11 @@ def test_wiring127_faces_use_mature_parser():
     assert "HTMLParser" not in bookmarks
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"torrent-parser>=' in text
+
+
+def test_wiring128_faces_use_mature_parser():
+    gem = (ROOT / "src/documents/gemtext_job.py").read_text(encoding="utf-8")
+    assert "from gemtext import" in gem and "Gemtext(" in gem
+    assert "in_pre" not in gem and "startswith" not in gem
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"gemtext>=' in text
