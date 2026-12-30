@@ -6582,5 +6582,221 @@
   "understand": [
     "理解·全库",
     "全库理解分析"
+  ],
+  "agency-strategy-executive-brief": [
+    "战略高管简报",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-quickstart": [
+    "战略快速上手",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-nexus": [
+    "NEXUS战略总纲",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-agent-activation-prompts": [
+    "战略智能体激活提示",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-handoff-templates": [
+    "战略交接模板",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-phase-0-discovery": [
+    "战略phase 0 discovery",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-phase-1-strategy": [
+    "战略phase 1 strategy",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-phase-2-foundation": [
+    "战略phase 2 foundation",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-phase-3-build": [
+    "战略phase 3 build",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-phase-4-hardening": [
+    "战略phase 4 hardening",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-phase-5-launch": [
+    "战略phase 5 launch",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-phase-6-operate": [
+    "战略phase 6 operate",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-scenario-enterprise-feature": [
+    "战略scenario enterprise feature",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-scenario-incident-response": [
+    "战略scenario incident response",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-scenario-marketing-campaign": [
+    "战略scenario marketing campaign",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "agency-strategy-scenario-startup-mvp": [
+    "战略scenario startup mvp",
+    "按 agency 战略文档推进，草案先行、花费合同 Hughes 批准。"
+  ],
+  "speckit-analyze": [
+    "规格驱动-analyze",
+    "按 spec-kit 流程写规格/计划/任务，脚本不抽、实施花费 Hughes 批准。"
+  ],
+  "speckit-checklist": [
+    "规格驱动-checklist",
+    "按 spec-kit 流程写规格/计划/任务，脚本不抽、实施花费 Hughes 批准。"
+  ],
+  "speckit-clarify": [
+    "规格驱动-clarify",
+    "按 spec-kit 流程写规格/计划/任务，脚本不抽、实施花费 Hughes 批准。"
+  ],
+  "speckit-constitution": [
+    "规格驱动-constitution",
+    "按 spec-kit 流程写规格/计划/任务，脚本不抽、实施花费 Hughes 批准。"
+  ],
+  "speckit-converge": [
+    "规格驱动-converge",
+    "按 spec-kit 流程写规格/计划/任务，脚本不抽、实施花费 Hughes 批准。"
+  ],
+  "speckit-implement": [
+    "规格驱动-implement",
+    "按 spec-kit 流程写规格/计划/任务，脚本不抽、实施花费 Hughes 批准。"
+  ],
+  "speckit-plan": [
+    "规格驱动-plan",
+    "按 spec-kit 流程写规格/计划/任务，脚本不抽、实施花费 Hughes 批准。"
+  ],
+  "speckit-tasks": [
+    "规格驱动-tasks",
+    "按 spec-kit 流程写规格/计划/任务，脚本不抽、实施花费 Hughes 批准。"
+  ],
+  "open-design-aster-atelier": [
+    "设计模板-aster-atelier",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-audio-jingle": [
+    "设计模板-audio-jingle",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-blog-post": [
+    "设计模板-blog-post",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-clinical-case-report": [
+    "设计模板-clinical-case-report",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-contact-widget": [
+    "设计模板-contact-widget",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-dashboard": [
+    "设计模板-dashboard",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-dating-web": [
+    "设计模板-dating-web",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-dcf-valuation": [
+    "设计模板-dcf-valuation",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-digital-eguide": [
+    "设计模板-digital-eguide",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-docs-page": [
+    "设计模板-docs-page",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-email-marketing": [
+    "设计模板-email-marketing",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-eng-runbook": [
+    "设计模板-eng-runbook",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-finance-report": [
+    "设计模板-finance-report",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-flowai-live-dashboard-template": [
+    "设计模板-flowai-live-dashboard-template",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-gamified-app": [
+    "设计模板-gamified-app",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-github-dashboard": [
+    "设计模板-github-dashboard",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-guizang-ppt": [
+    "设计模板-guizang-ppt",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-hr-onboarding": [
+    "设计模板-hr-onboarding",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-course-module": [
+    "设计模板-html-ppt-course-module",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-graphify-dark-graph": [
+    "设计模板-html-ppt-graphify-dark-graph",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-hermes-cyber-terminal": [
+    "设计模板-html-ppt-hermes-cyber-terminal",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-knowledge-arch-blueprint": [
+    "设计模板-html-ppt-knowledge-arch-blueprint",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-obsidian-claude-gradient": [
+    "设计模板-html-ppt-obsidian-claude-gradient",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-pitch-deck": [
+    "设计模板-html-ppt-pitch-deck",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-presenter-mode-reveal": [
+    "设计模板-html-ppt-presenter-mode-reveal",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-product-launch": [
+    "设计模板-html-ppt-product-launch",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-taste-brutalist": [
+    "设计模板-html-ppt-taste-brutalist",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-taste-editorial": [
+    "设计模板-html-ppt-taste-editorial",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-tech-sharing": [
+    "设计模板-html-ppt-tech-sharing",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
+  ],
+  "open-design-html-ppt-testing-safety-alert": [
+    "设计模板-html-ppt-testing-safety-alert",
+    "按 open-design 模板出设计草案，定版不动、发布花费 Hughes 批准。"
   ]
 }
