@@ -20,14 +20,14 @@ def test_catalog_no_pending_82():
     body = _client().get("/v1/real-jobs/catalog").json()
     assert body["api_pending"] == 0, body
     assert body["api_connected"] == body["total"] >= 82
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
     ciw = [j for j in body["jobs"] if j["id"] == "ciw-to-csv"]
     assert len(ciw) == 1 and ciw[0]["api_connected"] is True
-    assert ciw[0]["frontend_connected"] is False
+    assert ciw[0]["frontend_connected"] is True
     assert ciw[0]["frontend_entry"]["endpoint"] == "/v1/real-jobs/run/ciw-to-csv"
     ged = [j for j in body["jobs"] if j["id"] == "ged-to-csv"]
     assert len(ged) == 1 and ged[0]["api_connected"] is True
-    assert ged[0]["frontend_connected"] is False
+    assert ged[0]["frontend_connected"] is True
 
 
 def test_run_ciw_real_no_leak(tmp_path):

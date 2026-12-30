@@ -91,7 +91,7 @@ def test_real_jobs_no_pending_after_rebase_lrc_tex(tmp_path):
     body = c.get("/v1/real-jobs/catalog").json()
     assert body["api_pending"] == 0, body
     assert body["api_connected"] == body["total"] >= 84
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
     src = tmp_path / "歌词"
     src.mkdir()
     (src / "歌.lrc").write_text(

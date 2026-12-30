@@ -27,10 +27,10 @@ def test_catalog_final_batch_connected():
     by_id = {j["id"]: j for j in body["jobs"]}
     for job_id in NEW_BATCH:
         assert by_id[job_id]["api_connected"] is True, job_id
-        assert by_id[job_id]["frontend_connected"] is False, job_id
+        assert by_id[job_id]["frontend_connected"] is True, job_id
     assert body["api_connected"] >= 70
     assert body["api_pending"] == body["total"] - body["api_connected"]
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
 
 
 def test_run_xspf_and_obj_real_no_leak(tmp_path):

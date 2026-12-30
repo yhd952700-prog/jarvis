@@ -24,7 +24,7 @@ def test_adoc_connected_catalog_complete(tmp_path):
     body = c.get("/v1/real-jobs/catalog").json()
     assert body["api_pending"] == 0, body
     assert body["api_connected"] == body["total"] >= 85
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
     src = tmp_path / "我的文稿"
     src.mkdir()
     (src / "a.adoc").write_text(

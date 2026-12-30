@@ -20,10 +20,10 @@ def test_catalog_no_pending_77():
     body = _client().get("/v1/real-jobs/catalog").json()
     assert body["api_pending"] == 0, body
     assert body["api_connected"] == body["total"] >= 77
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
     bib = [j for j in body["jobs"] if j["id"] == "bib-to-csv"]
     assert len(bib) == 1 and bib[0]["api_connected"] is True
-    assert bib[0]["frontend_connected"] is False
+    assert bib[0]["frontend_connected"] is True
     assert bib[0]["frontend_entry"]["endpoint"] == "/v1/real-jobs/run/bib-to-csv"
 
 

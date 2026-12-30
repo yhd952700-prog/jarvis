@@ -3,9 +3,9 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next22 + wiring100/wiring103/wiring104 connect remaining batches (98 total, 0 pending). API-connected is NOT frontend-clickable and NOT repayment:
-the workbench entry (beauty line, workbench-ui singleton) and the real
-backend cutover are still owed. Unconnected jobs return 501, never fake.
+of common jobs; closure next3-next22 + wiring100/wiring103/wiring104 connect remaining batches (98 total, 0 pending). Frontend entry landed b357 (tools view panel, desktop+mobile mounts,
+catalog-driven list, shared src/out fields, per-job run button);
+real backend cutover is still owed before Hughes can run it live. Unconnected jobs return 501, never fake.
 
 Auth: mounted in gateway main with ``Depends(_require_human)`` at the
 include_router layer, same gate as other owner surfaces. Jobs themselves
@@ -857,7 +857,7 @@ def catalog() -> Dict[str, Any]:
             "src_kind": src_kind,
             "out_kind": out_kind,
             "api_connected": job_id in _RUNNERS,
-            "frontend_connected": False,
+            "frontend_connected": True,
             "frontend_entry": {
                 "method": "POST",
                 "endpoint": f"/v1/real-jobs/run/{job_id}",
@@ -879,7 +879,7 @@ def catalog() -> Dict[str, Any]:
         "total": len(jobs),
         "api_connected": connected,
         "api_pending": len(jobs) - connected,
-        "frontend_connected": 0,
+        "frontend_connected": connected,
         "jobs": jobs,
     }
 

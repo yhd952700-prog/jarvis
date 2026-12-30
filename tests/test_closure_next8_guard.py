@@ -21,10 +21,10 @@ def test_catalog_no_pending_and_frontend_contract():
     body = _client().get("/v1/real-jobs/catalog").json()
     assert body["api_pending"] == 0, body
     assert body["api_connected"] == body["total"] >= 72
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
     for job in body["jobs"]:
         assert job["api_connected"] is True, job["id"]
-        assert job["frontend_connected"] is False, job["id"]
+        assert job["frontend_connected"] is True, job["id"]
         entry = job["frontend_entry"]
         assert entry["method"] == "POST"
         assert entry["endpoint"] == f"/v1/real-jobs/run/{job['id']}"

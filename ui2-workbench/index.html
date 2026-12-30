@@ -2441,7 +2441,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   <main class="view" id="view-vault" tabindex="-1" aria-label="保险库"><div class="page"><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
   <main class="view" id="view-apps" tabindex="-1" aria-label="连接应用"><div class="page"><div id="appsWrap"></div><div id="appsExtra"></div></div></main>
   <main class="view" id="view-skills" tabindex="-1" aria-label="技能"><div class="page"><div id="skillsWrap"></div><div id="templatesWrap"></div></div></main>
-  <main class="view" id="view-tools" tabindex="-1" aria-label="工具"><div class="page"><div id="toolsWrap"></div></div></main>
+  <main class="view" id="view-tools" tabindex="-1" aria-label="工具"><div class="page"><div id="toolsWrap"></div><div id="realJobsWrap"></div></div></main>
   <main class="view" id="view-channels" tabindex="-1" aria-label="聊天渠道"><div class="page"><div id="channelsWrap"></div></div></main>
   <main class="view" id="view-models" tabindex="-1" aria-label="连接模型"><div class="page">
     <div class="mh" id="models"></div></div></main>
@@ -2474,7 +2474,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   <section class="ph-view" id="ph-vault"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><p class="sub">明文只在显式查看时短暂显示，员工使用须经批准。</p><div id="phVaultWrap"></div></div></section>
   <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phAppsWrap"></div><div id="phAppsExtra"></div></div></section>
   <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phSkillsWrap"></div><div id="phTemplatesWrap"></div></div></section>
-  <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phToolsWrap"></div></div></section>
+  <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phToolsWrap"></div><div id="phRealJobsWrap"></div></div></section>
   <section class="ph-view" id="ph-channels"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div id="phChannelsWrap"></div></div></section>
   <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"></button></div><div class="ph-page"><div class="mh" id="phModels"></div></div></section>
   <div class="side-foot ph-foot" id="phFoot"></div>
@@ -5376,6 +5376,8 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   
   function qsOf(pairs){var q=pairs.filter(function(p){return p[1]!==undefined&&p[1]!==""&&p[1]!==null})
     .map(function(p){return p[0]+"="+encodeURIComponent(p[1])});return q.length?"?"+q.join("&"):""}
+  function realJobsCatalog(){return request("/v1/real-jobs/catalog")}
+  function runRealJob(id,src,out){return request("/v1/real-jobs/run/"+encodeURIComponent(id),{method:"POST",body:{src:src,out:out}})}
   function listTasks(status,spaceId,sort,offset,limit){var sm={priority:["priority","desc"],newest:["created_at","desc"],oldest:["created_at","asc"],updated:["updated_at","desc"],title:["title","asc"]}[sort]||["created_at","desc"];return request("/v1/tasks"+qsOf([["limit",limit||50],["offset",offset||0],["status",status],["space_id",spaceId],["sort_by",sm[0]],["sort_order",sm[1]]]))}
   function getTask(id,spaceId,runLimit){return request("/v1/tasks/"+encodeURIComponent(id)+qsOf([["space_id",spaceId],["run_limit",runLimit]]))}
   function getDispatchStatus(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/dispatch"+qsOf([["space_id",spaceId]]))}
@@ -7934,7 +7936,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     usageByTask: usageByTask, myUsagePolicy: myUsagePolicy,
     employeeBudget: employeeBudget,
     deleteEmployeeBudget: deleteEmployeeBudget,
-    listTasks: listTasks, getTask: getTask, getDispatchStatus: getDispatchStatus, retryTask: retryTask,
+    realJobsCatalog: realJobsCatalog, runRealJob: runRealJob, listTasks: listTasks, getTask: getTask, getDispatchStatus: getDispatchStatus, retryTask: retryTask,
     takeoverTask: takeoverTask,
     assignTask: assignTask,
     reassignTask: reassignTask, setTaskStatus: setTaskStatus,
@@ -19349,4 +19351,71 @@ body:not(.mobile) .side-head .space-sel{min-width:0;flex:1 1 0;width:0;padding-i
 @media(max-width:359px){.ph-head{gap:4px;padding-left:12px;padding-right:12px}.ph-head .space-sel{padding-inline:6px}.ph-head .jc-connect-local{padding-inline:2px}}
 @media (prefers-reduced-motion:reduce){.ph-head .space-sel{transition:none}}
 </style>
+<style>/*beauty6-b357 jc-realjobs: repayment item 3, 98 real jobs had API but frontend entry 0 and Hughes could not click any; tools view panel desktop+mobile mounts, catalog-driven list, shared src/out fields, per-job run button, 44px targets, 320px row-total checked, shape/names unchanged, no new manager*/
+.jc-realjobs{margin-top:var(--sp-5)}
+.jc-realjobs .rj-row{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin:var(--sp-2) 0}
+.jc-realjobs input[type=text],.jc-realjobs input[type=search]{flex:1 1 180px;min-width:0;min-height:var(--ctl);box-sizing:border-box}
+.jc-realjobs button{min-height:var(--ctl);min-width:var(--ctl)}
+.jc-realjobs .rj-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--sp-2)}
+.jc-realjobs .rj-card{display:flex;flex-direction:column;gap:var(--sp-2);align-items:flex-start}
+.jc-realjobs .rj-status{white-space:pre-wrap;word-break:break-word}
+@media(max-width:359px){.jc-realjobs .rj-list{grid-template-columns:1fr}.jc-realjobs input[type=text],.jc-realjobs input[type=search]{flex-basis:120px}}
+@media (prefers-reduced-motion:reduce){.jc-realjobs button{transition:none}}
+</style>
+<script>/*beauty6-b357 jc-realjobs entry: catalog-driven, honest offline state, no fake run*/
+(function(){
+"use strict";
+var state={jobs:null,err:"",busy:"",msg:"",q:"",src:"",out:""};
+function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function mounts(){return [document.getElementById("realJobsWrap"),document.getElementById("phRealJobsWrap")].filter(Boolean)}
+function render(){
+  mounts().forEach(function(host){
+    var q=state.q.toLowerCase();
+    var jobs=(state.jobs||[]).filter(function(j){return !q||(j.title+" "+j.id).toLowerCase().indexOf(q)>=0});
+    var h='<section class="jc-realjobs" aria-label="真活工具"><h2 class="jc-sec-h">真活工具</h2>';
+    h+='<p>日常文件活逐件点运行。后端未连接时如实显示，不假装完成。</p>';
+    h+='<div class="rj-row"><input type="search" data-rj="q" placeholder="搜真活工具" aria-label="搜真活工具" value="'+esc(state.q)+'">';
+    h+='<button type="button" data-rj="reload">刷新清单</button></div>';
+    h+='<div class="rj-row"><input type="text" data-rj="src" placeholder="来源文件或文件夹路径" aria-label="来源路径" value="'+esc(state.src)+'">';
+    h+='<input type="text" data-rj="out" placeholder="输出文件或文件夹路径" aria-label="输出路径" value="'+esc(state.out)+'"></div>';
+    if(state.err)h+='<p class="rj-status" role="status">'+esc(state.err)+'</p>';
+    if(state.msg)h+='<p class="rj-status" role="status">'+esc(state.msg)+'</p>';
+    if(state.jobs)h+='<p role="status">共 '+state.jobs.length+' 件，显示 '+jobs.length+' 件</p><div class="rj-list">'+jobs.map(function(j){
+      return '<div class="card rj-card"><b>'+esc(j.title)+'</b><span>'+esc(j.id)+' · 来源'+(j.src_kind==="folder"?"文件夹":"文件")+' · 输出'+(j.out_kind==="folder"?"文件夹":"文件")+'</span><button type="button" data-rj-run="'+esc(j.id)+'"'+(state.busy?" disabled":"")+'>'+(state.busy===j.id?"运行中…":"运行")+'</button></div>';
+    }).join("")+'</div>';
+    h+='</section>';
+    host.innerHTML=h;
+    host.querySelectorAll("[data-rj]").forEach(function(el){
+      el.addEventListener(el.tagName==="BUTTON"?"click":"input",function(){
+        if(el.dataset.rj==="reload"){load();return}
+        state[el.dataset.rj]=el.value;
+        if(el.dataset.rj==="q"){var pos=el.selectionStart;render();var n=host.querySelector('[data-rj="q"]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}}
+      });
+    });
+    host.querySelectorAll("[data-rj-run]").forEach(function(btn){
+      btn.addEventListener("click",function(){run(btn.dataset.rjRun)});
+    });
+  });
+}
+function load(){
+  if(!window.JarvisAdapter||!JarvisAdapter.realJobsCatalog){state.err="后端还没连接：先连接本机后端，再刷新清单。";render();return}
+  JarvisAdapter.realJobsCatalog().then(function(d){
+    state.jobs=(d&&d.jobs)||[];state.err=state.jobs.length?"":"清单为空，后端还没准备好。";render();
+  }).catch(function(e){
+    state.jobs=null;state.err="后端还没连接或清单读取失败："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):"请连接本机后端后重试");render();
+  });
+}
+function run(id){
+  if(!state.src||!state.out){state.msg="先填来源路径和输出路径，再点运行。";render();return}
+  state.busy=id;state.msg="";render();
+  JarvisAdapter.runRealJob(id,state.src,state.out).then(function(d){
+    state.busy="";state.msg="已完成："+id+" "+JSON.stringify((d&&d.manifest)||{});render();
+  }).catch(function(e){
+    state.busy="";state.msg="没跑成："+(JarvisAdapter.errorText?JarvisAdapter.errorText(e):"请重试");render();
+  });
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){render();load()});
+else{render();load()}
+})();
+</script>
 </body></html>

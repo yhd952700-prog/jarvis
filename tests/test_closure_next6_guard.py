@@ -27,9 +27,9 @@ def test_catalog_fifth_batch_connected():
     by_id = {j["id"]: j for j in body["jobs"]}
     for job_id in NEW_BATCH:
         assert by_id[job_id]["api_connected"] is True, job_id
-        assert by_id[job_id]["frontend_connected"] is False, job_id
+        assert by_id[job_id]["frontend_connected"] is True, job_id
     assert body["api_connected"] >= 60
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
     assert by_id["xspf-to-csv"]["api_connected"] is True  # next7 final batch
 
 

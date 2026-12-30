@@ -20,10 +20,10 @@ def test_catalog_no_pending_80():
     body = _client().get("/v1/real-jobs/catalog").json()
     assert body["api_pending"] == 0, body
     assert body["api_connected"] == body["total"] >= 80
-    assert body["frontend_connected"] == 0
+    assert body["frontend_connected"] == body["total"]
     nbib = [j for j in body["jobs"] if j["id"] == "nbib-to-csv"]
     assert len(nbib) == 1 and nbib[0]["api_connected"] is True
-    assert nbib[0]["frontend_connected"] is False
+    assert nbib[0]["frontend_connected"] is True
     assert nbib[0]["frontend_entry"]["endpoint"] == "/v1/real-jobs/run/nbib-to-csv"
 
 
