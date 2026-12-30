@@ -459,6 +459,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of ris files to CSV + manifest")
     p_ristocsv.add_argument("--src", required=True, help="source folder")
     p_ristocsv.add_argument("--out", required=True, help="output csv file")
+    p_enw = sub.add_parser("enw", help="enw endnote files (real export)")
+    p_enw_sub = p_enw.add_subparsers(dest="enw_command", required=True)
+    p_enwtocsv = p_enw_sub.add_parser(
+        "to-csv", help="export a folder of enw files to CSV + manifest")
+    p_enwtocsv.add_argument("--src", required=True, help="source folder")
+    p_enwtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1335,6 +1341,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.ris_job import export_ris_csv
         try:
             manifest = export_ris_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "enw" and getattr(args, "enw_command", None) == "to-csv":
+        from src.documents.enw_job import export_enw_csv
+        try:
+            manifest = export_enw_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

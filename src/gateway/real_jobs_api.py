@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next12 connect remaining batches (77 total, pending 0). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next12 connect remaining batches; wiring84 adds enw (79 total, 1 pending). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -100,6 +100,7 @@ _CATALOG = [
     ("wrl-to-csv", "wrl to-csv", "VRML 3D 场景清单导出 CSV", "folder", "file"),
     ("bib-to-csv", "bib to-csv", "BibTeX 文献清单导出 CSV", "folder", "file"),
     ("ris-to-csv", "ris to-csv", "RIS 文献清单导出 CSV", "folder", "file"),
+    ("enw-to-csv", "enw to-csv", "EndNote 文献清单导出 CSV", "folder", "file"),
 ]
 
 
