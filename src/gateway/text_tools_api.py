@@ -11,9 +11,11 @@ highlight tokenising (pygments, BSD-2-Clause) and CSS parsing
 (tinycss2, BSD-3-Clause) through their existing single exits. Batch 3
 (closure next20) adds slug generation (python-slugify, MIT), Chinese
 pinyin conversion (pypinyin, MIT) and fuzzy matching (RapidFuzz, MIT)
-through their existing single exits. Remaining patrol libraries still
-have no daily entry: owed, stated in docs/CLOSURE-NEXT20-20261229.md,
-not hidden by this batch.
+through their existing single exits. Batch 4 (closure next22) adds
+mojibake repair (ftfy, Apache-2.0), English inflection (inflect, MIT)
+and phonetic encoding (jellyfish, MIT) through their existing single
+exits. Remaining patrol libraries still have no daily entry: owed,
+stated in docs/CLOSURE-NEXT22-20261229.md, not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -45,6 +47,9 @@ _CATALOG = [
     ("slug-text", "网址/文件名 Slug", "python-slugify", "MIT"),
     ("pinyin-convert", "中文转拼音", "pypinyin", "MIT"),
     ("fuzzy-match", "模糊匹配", "RapidFuzz", "MIT"),
+    ("text-repair", "乱码文字修复", "ftfy", "Apache-2.0"),
+    ("english-inflect", "英文单复数与数字读法", "inflect", "MIT"),
+    ("phonetic-code", "英文发音编码", "jellyfish", "MIT"),
 ]
 
 
@@ -195,6 +200,59 @@ def _run_fuzzy_match(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     raise _bad("fuzzy-match needs options.choices or options.other")
 
 
+def _run_text_repair(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.text_repair import repair_text
+
+    if not text.strip():
+        raise _bad("cannot repair empty text")
+    result = repair_text(text)
+    if result is None:
+        raise _bad("cannot repair this text")
+    return {"text": result}
+
+
+def _run_english_inflect(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.english_inflect import (
+        number_words,
+        plural_noun,
+        singular_noun,
+    )
+
+    mode = options.get("mode", "plural")
+    if mode == "plural":
+        plural = plural_noun(text, options.get("count"))
+        if plural is None:
+            raise _bad("cannot pluralise this word")
+        return {"plural": plural}
+    if mode == "singular":
+        singular = singular_noun(text)
+        if singular is None:
+            raise _bad("cannot singularise this word")
+        return {"singular": singular}
+    if mode == "number-words":
+        try:
+            number = int(text.strip())
+        except (ValueError, AttributeError):
+            raise _bad("number-words needs an integer text")
+        words = number_words(number)
+        if words is None:
+            raise _bad("cannot spell this number")
+        return {"words": words}
+    raise _bad("unknown english-inflect mode")
+
+
+def _run_phonetic_code(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.phonetic_code import phonetic_code
+
+    algorithm = options.get("algorithm", "soundex")
+    code = phonetic_code(text.strip(), algorithm)
+    if code is None:
+        raise _bad("cannot phonetically encode this text")
+    return {"code": code, "algorithm": algorithm}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -206,6 +264,9 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "slug-text": _run_slug_text,
     "pinyin-convert": _run_pinyin_convert,
     "fuzzy-match": _run_fuzzy_match,
+    "text-repair": _run_text_repair,
+    "english-inflect": _run_english_inflect,
+    "phonetic-code": _run_phonetic_code,
 }
 
 

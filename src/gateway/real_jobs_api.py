@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next20 connect remaining batches (90 total, 3 pending). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next22 connect remaining batches (90 total, 0 pending). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -637,6 +637,26 @@ def _run_org_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_org_csv(src, out)
 
 
+def _run_textile_to_csv(src: str, out: str,
+                        _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.textile_job import export_textile_csv
+
+    return export_textile_csv(src, out)
+
+
+def _run_pod_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.pod_job import export_pod_csv
+
+    return export_pod_csv(src, out)
+
+
+def _run_creole_to_csv(src: str, out: str,
+                       _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.creole_job import export_creole_csv
+
+    return export_creole_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -725,6 +745,9 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "adoc-to-csv": _run_adoc_to_csv,
     "rst-to-csv": _run_rst_to_csv,
     "org-to-csv": _run_org_to_csv,
+    "textile-to-csv": _run_textile_to_csv,
+    "pod-to-csv": _run_pod_to_csv,
+    "creole-to-csv": _run_creole_to_csv,
 }
 
 
