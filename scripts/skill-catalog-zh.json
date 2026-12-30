@@ -5578,5 +5578,153 @@
   "agency-zk-steward": [
     "卡片盒知识管家",
     "卢曼卡片盒知识库维护。"
+  ],
+  "agency-marketing-aeo-foundations": [
+    "AEO 基础",
+    "让内容能被 AI 搜索引用和摘录。"
+  ],
+  "agency-marketing-agentic-search-optimizer": [
+    "智能体搜索优化",
+    "优化内容在 AI 智能体搜索里的可见度。"
+  ],
+  "agency-marketing-ai-citation-strategist": [
+    "AI 引用策略师",
+    "让品牌被 AI 回答引用。"
+  ],
+  "agency-marketing-app-store-optimizer": [
+    "应用商店优化",
+    "优化 App 在商店里的排名和转化。"
+  ],
+  "agency-marketing-baidu-seo-specialist": [
+    "百度 SEO 专家",
+    "做百度搜索排名和收录。"
+  ],
+  "agency-marketing-bilibili-content-strategist": [
+    "B站内容策略师",
+    "策划 B站视频内容和涨粉。"
+  ],
+  "agency-marketing-book-co-author": [
+    "图书合著者",
+    "陪写一本书从大纲到成稿。"
+  ],
+  "agency-marketing-carousel-growth-engine": [
+    "轮播图增长引擎",
+    "用轮播图帖子做增长。"
+  ],
+  "agency-marketing-china-ecommerce-operator": [
+    "中国电商运营",
+    "运营中国电商平台店铺。"
+  ],
+  "agency-marketing-china-market-localization-strategist": [
+    "中国市场本地化策略师",
+    "把产品和话术本地化到中国市场。"
+  ],
+  "agency-marketing-content-creator": [
+    "内容创作者",
+    "策划和生产各平台内容。"
+  ],
+  "agency-marketing-cross-border-ecommerce": [
+    "跨境电商",
+    "做跨境电商选品、店铺和增长。"
+  ],
+  "agency-marketing-developer-community-builder": [
+    "开发者社区建设者",
+    "建设和运营开发者社区。"
+  ],
+  "agency-marketing-douyin-strategist": [
+    "抖音策略师",
+    "策划抖音短视频和直播增长。"
+  ],
+  "agency-marketing-email-strategist": [
+    "邮件营销策略师",
+    "策划邮件营销，发送须批准。"
+  ],
+  "agency-marketing-global-podcast-strategist": [
+    "全球播客策略师",
+    "策划面向全球听众的播客。"
+  ],
+  "agency-marketing-growth-hacker": [
+    "增长黑客",
+    "用实验找增长杠杆。"
+  ],
+  "agency-marketing-instagram-curator": [
+    "Instagram 策展人",
+    "运营 Instagram 内容和账号。"
+  ],
+  "agency-marketing-kuaishou-strategist": [
+    "快手策略师",
+    "策划快手短视频增长。"
+  ],
+  "agency-marketing-linkedin-content-creator": [
+    "领英内容创作者",
+    "写领英帖子建个人品牌。"
+  ],
+  "agency-marketing-livestream-commerce-coach": [
+    "直播带货教练",
+    "教练直播带货话术和节奏。"
+  ],
+  "agency-marketing-multi-platform-publisher": [
+    "多平台发布者",
+    "一份内容适配多平台发布，发布须批准。"
+  ],
+  "agency-marketing-podcast-strategist": [
+    "播客策略师",
+    "策划播客选题和增长。"
+  ],
+  "agency-marketing-pr-communications-manager": [
+    "公关传播经理",
+    "管公关稿和对外传播，发布须批准。"
+  ],
+  "agency-marketing-private-domain-operator": [
+    "私域运营",
+    "运营私域社群和复购。"
+  ],
+  "agency-marketing-reddit-community-builder": [
+    "Reddit 社区建设者",
+    "在 Reddit 建社区和口碑。"
+  ],
+  "agency-marketing-seo-specialist": [
+    "SEO 专家",
+    "做搜索引擎排名和自然流量。"
+  ],
+  "agency-marketing-short-video-editing-coach": [
+    "短视频剪辑教练",
+    "教练短视频剪辑节奏和钩子。"
+  ],
+  "agency-marketing-social-media-strategist": [
+    "社媒策略师",
+    "定社交媒体整体策略。"
+  ],
+  "agency-marketing-tiktok-strategist": [
+    "TikTok 策略师",
+    "策划 TikTok 短视频增长。"
+  ],
+  "agency-marketing-twitter-engager": [
+    "推特互动者",
+    "运营 X/Twitter 互动涨粉。"
+  ],
+  "agency-marketing-video-optimization-specialist": [
+    "视频优化专家",
+    "优化视频标题、封面和留存。"
+  ],
+  "agency-marketing-wechat-official-account": [
+    "微信公众号运营",
+    "运营微信公众号内容。"
+  ],
+  "agency-marketing-weibo-strategist": [
+    "微博策略师",
+    "策划微博内容和传播。"
+  ],
+  "agency-marketing-x-twitter-intelligence-analyst": [
+    "X 情报分析师",
+    "分析 X/Twitter 趋势和竞品。"
+  ],
+  "agency-marketing-xiaohongshu-specialist": [
+    "小红书专家",
+    "做小红书种草内容。"
+  ],
+  "agency-marketing-zhihu-strategist": [
+    "知乎策略师",
+    "策划知乎回答和专栏。"
   ]
 }
