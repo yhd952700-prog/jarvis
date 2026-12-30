@@ -19296,4 +19296,8 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 @media(min-width:900px) and (max-width:1099px){#channelsWrap .cards{grid-template-columns:repeat(3,1fr)}}
 @media (prefers-reduced-motion:reduce){#channelsWrap .cards{transition:none}}
 </style>
+<style>/*beauty6-b342 jc-crumbfit: breadcrumb parent link (calendar back to work) is a classless JS-built <a> that only gets the generic small-control height, measured 34x36 at 390/700/1280 while the back button beside it is 59x44 and every other phone tap target is at least 40 tall, so it is hard to tap and sits 4px off the row; give it inline-flex centring, min-height var(--ctl) to match the back button and inline padding, row height already 44 so nothing shifts, shape/names/positions unchanged, no new manager*/
+.jc-crumb-path a{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2)}
+@media (prefers-reduced-motion:reduce){.jc-crumb-path a{transition:none}}
+</style>
 </body></html>
