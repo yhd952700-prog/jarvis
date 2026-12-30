@@ -589,6 +589,13 @@ src/knowledge stays sole shipped RAG authority, running
 retrieval needs Hughes approval and own/authorised
 documents only.
 
+LiteLLM (litellm 1.116.0, MIT core, Copyright (c) 2023
+Berri AI; litellm/enterprise/ separately licensed, never
+taken): optional dev-time model gateway preset, pinned,
+status entry only; not bundled or redistributed,
+src/ai/model_router stays sole shipped routing authority,
+running routing needs Hughes approval and his own keys only.
+
 HyperFrames parsers (@hyperframes/parsers 0.10.83, Apache-2.0,
 HeyGen): optional composition HTML validator invoked via node
 when installed, pinned; full CLI/render (puppeteer) not bundled
