@@ -19,6 +19,8 @@ PATROL = [
     "flashtext", "pypinyin", "python-slugify", "inflect",
     "sortedcontainers", "intervaltree", "glom", "pint", "deepdiff",
     "astral", "zstandard", "msgpack", "xxhash", "striprtf",
+    "jsonpatch", "distro", "jmespath", "jellyfish", "tldextract",
+    "cbor2", "dnspython", "base58",
 ]
 
 
@@ -45,7 +47,7 @@ def test_patrol_pins_in_sbom_same_version():
     missing = [p for p in PATROL if p in pins and sbom.get(p) != pins[p]]
     assert not missing, f"patrol pins missing/stale in SBOM: {missing}"
     covered = [p for p in PATROL if p in pins]
-    assert len(covered) >= 23, f"only {len(covered)} patrol pins in req"
+    assert len(covered) >= 32, f"only {len(covered)} patrol pins in req"
 
 
 def test_sbom_components_cover_requirements():
