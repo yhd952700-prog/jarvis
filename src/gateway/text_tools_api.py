@@ -21,8 +21,11 @@ Batch 6 (closure next24) adds human-readable size formatting
 (humanize, MIT), keyword extraction/replacement (flashtext, MIT)
 and template field extraction (parse, MIT) through their existing
 single exits.
+Batch 7 (closure next25) adds JSON querying (jmespath, MIT),
+public-suffix domain splitting (tldextract, BSD-3-Clause) and
+Base58 encoding (base58, MIT) through their existing single exits.
 Remaining patrol libraries still have no daily entry: owed, stated in
-docs/CLOSURE-NEXT24-20261229.md, not hidden by this batch.
+docs/CLOSURE-NEXT25-20261229.md, not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -63,6 +66,9 @@ _CATALOG = [
     ("human-format", "文件大小说人话", "humanize", "MIT"),
     ("keyword-extract", "关键词提取与替换", "flashtext", "MIT"),
     ("template-extract", "模板字段提取", "parse", "MIT"),
+    ("json-query", "JSON 数据查询", "jmespath", "MIT"),
+    ("domain-split", "域名公共后缀拆分", "tldextract", "BSD-3-Clause"),
+    ("base58-codec", "Base58 编解码", "base58", "MIT"),
 ]
 
 
@@ -343,6 +349,59 @@ def _run_template_extract(text: str,
     return {"fields": fields}
 
 
+def _run_json_query(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    import json
+
+    from src.common.json_query import query_json
+
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        raise _bad("text is not valid JSON")
+    result = query_json(options.get("expression"), document)
+    if result is None:
+        raise _bad("invalid expression or no match")
+    return {"value": result}
+
+
+def _run_domain_split(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.domain_suffix import domain_parts
+
+    parts = domain_parts(text.strip())
+    if parts is None:
+        raise _bad("cannot split this domain")
+    return parts
+
+
+def _run_base58_codec(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.base58_codec import (
+        base58_decode,
+        base58_decode_check,
+        base58_encode,
+        base58_encode_check,
+    )
+
+    mode = options.get("mode", "encode")
+    if mode in ("encode", "encode-check"):
+        encode = base58_encode if mode == "encode" else base58_encode_check
+        result = encode(text.encode("utf-8"))
+        if result is None:
+            raise _bad("cannot base58-encode this text")
+        return {"text": result}
+    if mode in ("decode", "decode-check"):
+        decode = base58_decode if mode == "decode" else base58_decode_check
+        raw = decode(text.strip())
+        if raw is None:
+            raise _bad("cannot base58-decode this text")
+        try:
+            decoded = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            decoded = None
+        return {"text": decoded, "hex": raw.hex()}
+    raise _bad("unknown base58-codec mode")
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -363,6 +422,9 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "human-format": _run_human_format,
     "keyword-extract": _run_keyword_extract,
     "template-extract": _run_template_extract,
+    "json-query": _run_json_query,
+    "domain-split": _run_domain_split,
+    "base58-codec": _run_base58_codec,
 }
 
 

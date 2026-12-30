@@ -45,8 +45,8 @@ def test_adoc_connected_catalog_complete(tmp_path):
 
 def test_text_tools_batch2_catalog_honest():
     body = _client(text_router).get("/v1/text-tools/catalog").json()
-    assert body["total"] == 19  # next24 batch6 grew catalog
-    assert body["api_connected"] == 19
+    assert body["total"] >= 19  # catalog grows; exact count in newest guard
+    assert body["api_connected"] == body["total"]
     assert body["api_pending"] == 0
     assert body["frontend_connected"] == 0
     ids = {t["id"] for t in body["tools"]}
