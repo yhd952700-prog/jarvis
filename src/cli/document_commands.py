@@ -531,6 +531,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of creole files to CSV + manifest")
     p_creoletocsv.add_argument("--src", required=True, help="source folder")
     p_creoletocsv.add_argument("--out", required=True, help="output csv file")
+    p_mediawiki = sub.add_parser("mediawiki", help="mediawiki wikitext files (real export)")
+    p_mediawiki_sub = p_mediawiki.add_subparsers(dest="mediawiki_command", required=True)
+    p_mediawikitocsv = p_mediawiki_sub.add_parser(
+        "to-csv", help="export a folder of mediawiki files to CSV + manifest")
+    p_mediawikitocsv.add_argument("--src", required=True, help="source folder")
+    p_mediawikitocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1485,6 +1491,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.org_job import export_org_csv
         try:
             manifest = export_org_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "mediawiki" and getattr(args, "mediawiki_command", None) == "to-csv":
+        from src.documents.mediawiki_job import export_mediawiki_csv
+        try:
+            manifest = export_mediawiki_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
