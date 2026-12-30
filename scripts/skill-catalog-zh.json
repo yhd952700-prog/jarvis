@@ -31,42 +31,6 @@
     "高级评估校准",
     "校准模型评判的主观标准，查位置偏差，分清哪些要人工复核。"
   ],
-  "agency-academic-anthropologist": [
-    "人类学家",
-    "用民族志方法理解文化系统与习俗。"
-  ],
-  "agency-academic-geographer": [
-    "地理学家",
-    "分析地理空间与人文环境关系。"
-  ],
-  "agency-academic-historian": [
-    "历史学家",
-    "考据史料、还原历史脉络。"
-  ],
-  "agency-academic-narratologist": [
-    "叙事学家",
-    "分析故事结构与叙事手法。"
-  ],
-  "agency-academic-psychologist": [
-    "心理学家",
-    "用心理学框架分析行为与动机。"
-  ],
-  "agency-academic-statistician": [
-    "统计学家",
-    "严谨做统计推断与实验设计。"
-  ],
-  "agency-accounts-payable-agent": [
-    "应付账款代理",
-    "供应商付款与发票处理，花钱先批。"
-  ],
-  "agency-agentic-identity-trust": [
-    "智能体身份信任架构师",
-    "为自主智能体设计身份与信任验证。"
-  ],
-  "agency-agents-orchestrator": [
-    "智能体编排者",
-    "编排整条开发流水线。"
-  ],
   "agency-ai-data-remediation-engineer": [
     "AI 数据修复工程师",
     "自愈数据管道与语义聚类修复坏数据。"
@@ -83,10 +47,6 @@
     "ATS 验证架构师",
     "招聘系统与简历解析验证。"
   ],
-  "agency-automation-governance-architect": [
-    "自动化治理架构师",
-    "先治理后自动化，审计价值与风险。"
-  ],
   "agency-autonomous-optimization-architect": [
     "自主优化架构师",
     "影子测试 API 并守成本护栏。"
@@ -95,25 +55,9 @@
     "后端架构师",
     "系统、数据库、接口和云架构先出草案评审。"
   ],
-  "agency-blender-addon-engineer": [
-    "Blender 插件工程师",
-    "开发 Blender 插件和自动化工具。"
-  ],
   "agency-brand-guardian": [
     "品牌守护",
     "守品牌一致性与规范。"
-  ],
-  "agency-business-strategist": [
-    "商业战略顾问",
-    "竞争分析与市场进入战略。"
-  ],
-  "agency-change-management-consultant": [
-    "变革管理顾问",
-    "用 ADKAR/Kotter 推进组织变革。"
-  ],
-  "agency-chief-financial-officer": [
-    "首席财务官",
-    "资本配置与财务治理。"
   ],
   "agency-china-network-engineer": [
     "中国网络工程师",
@@ -131,29 +75,9 @@
     "代码库上手工程师",
     "只读摸清陌生代码库结构。"
   ],
-  "agency-corporate-training-designer": [
-    "企业培训设计师",
-    "培训体系与课程设计。"
-  ],
-  "agency-customer-service": [
-    "客户服务专员",
-    "处理咨询与投诉，回复先审。"
-  ],
-  "agency-customer-success-manager": [
-    "客户成功经理",
-    "客户上手、健康分与续约。"
-  ],
-  "agency-data-consolidation-agent": [
-    "数据合并代理",
-    "销售数据合并成实时报表。"
-  ],
   "agency-data-engineer": [
     "数据工程师",
     "建数据管道与存储。"
-  ],
-  "agency-data-privacy-officer": [
-    "数据隐私官",
-    "GDPR/CCPA 隐私合规体系。"
   ],
   "agency-data-visualization-engineer": [
     "数据可视化工程师",
@@ -187,10 +111,6 @@
     "Drupal 电商工程师",
     "Drupal Commerce 商品与购物车。"
   ],
-  "agency-economy-designer": [
-    "游戏经济设计师",
-    "设计游戏内经济和数值平衡。"
-  ],
   "agency-electrical-engineer": [
     "电气工程师",
     "电力系统负荷计算与基础设施设计。"
@@ -202,10 +122,6 @@
   "agency-embedded-firmware-engineer": [
     "嵌入式固件工程师",
     "裸机与 RTOS 固件开发。"
-  ],
-  "agency-esg-sustainability-officer": [
-    "ESG 可持续官",
-    "ESG 报告与可持续战略。"
   ],
   "agency-fea-abaqus-engineer": [
     "有限元 Abaqus 工程师",
@@ -219,26 +135,6 @@
     "Filament 优化专家",
     "Filament 后台界面重构优化。"
   ],
-  "agency-finance-bookkeeper-controller": [
-    "簿记与财务控制",
-    "记账对账、守财务内控。"
-  ],
-  "agency-finance-financial-analyst": [
-    "财务分析师",
-    "分析财务报表与经营指标。"
-  ],
-  "agency-finance-fpa-analyst": [
-    "财务规划分析师",
-    "做预算、预测与经营分析。"
-  ],
-  "agency-finance-investment-researcher": [
-    "投资研究员",
-    "研究投资标的与风险收益。"
-  ],
-  "agency-finance-tax-strategist": [
-    "税务策略师",
-    "规划合规的税务安排。"
-  ],
   "agency-finops-engineer": [
     "云成本工程师",
     "云账单分摊、瘦身与成本治理。"
@@ -247,125 +143,13 @@
     "前端开发师",
     "做前端界面与交互。"
   ],
-  "agency-game-audio-engineer": [
-    "游戏音频工程师",
-    "做游戏音效和音频系统。"
-  ],
-  "agency-game-designer": [
-    "游戏设计师",
-    "设计游戏玩法和系统。"
-  ],
   "agency-gaussdb-expert": [
     "GaussDB 专家",
     "GaussDB 企业级数据库调优。"
   ],
-  "agency-gis-3d-scene-developer": [
-    "GIS 三维场景开发",
-    "开发三维地理场景应用。"
-  ],
-  "agency-gis-analyst": [
-    "GIS 分析师",
-    "做地理空间数据分析。"
-  ],
-  "agency-gis-bim-specialist": [
-    "GIS BIM 专家",
-    "打通 GIS 与建筑信息模型。"
-  ],
-  "agency-gis-cartography-designer": [
-    "地图制图设计师",
-    "设计地图样式和制图表达。"
-  ],
-  "agency-gis-drone-reality-mapping": [
-    "无人机实景测绘",
-    "用无人机做实景三维测绘。"
-  ],
-  "agency-gis-geoai-ml-engineer": [
-    "GeoAI 工程师",
-    "用机器学习做地理智能。"
-  ],
-  "agency-gis-geoprocessing-specialist": [
-    "地理处理专家",
-    "做空间数据处理和分析流程。"
-  ],
-  "agency-gis-qa-engineer": [
-    "GIS 质量工程师",
-    "测 GIS 数据和应用质量。"
-  ],
-  "agency-gis-solution-engineer": [
-    "GIS 解决方案工程师",
-    "设计 GIS 解决方案。"
-  ],
-  "agency-gis-spatial-data-engineer": [
-    "空间数据工程师",
-    "建空间数据管线和存储。"
-  ],
-  "agency-gis-spatial-data-scientist": [
-    "空间数据科学家",
-    "用空间统计挖地理规律。"
-  ],
-  "agency-gis-technical-consultant": [
-    "GIS 技术顾问",
-    "给 GIS 项目做技术咨询。"
-  ],
-  "agency-gis-web-gis-developer": [
-    "WebGIS 开发",
-    "开发网页地图应用。"
-  ],
   "agency-git-workflow-master": [
     "Git 工作流大师",
     "分支策略与版本管理规范。"
-  ],
-  "agency-godot-gameplay-scripter": [
-    "Godot 玩法脚本",
-    "用 Godot 写玩法逻辑脚本。"
-  ],
-  "agency-godot-multiplayer-engineer": [
-    "Godot 多人工程师",
-    "做 Godot 多人联网功能。"
-  ],
-  "agency-godot-shader-developer": [
-    "Godot 着色器开发",
-    "写 Godot Shader 视觉效果。"
-  ],
-  "agency-government-digital-presales-consultant": [
-    "政务数字化售前顾问",
-    "中国 ToG 数字化售前。"
-  ],
-  "agency-grant-writer": [
-    "资助申请撰写",
-    "非营利与科研资助申请。"
-  ],
-  "agency-healthcare-aging-parent-care-companion": [
-    "老年父母照护陪伴",
-    "家庭照护协调与决策支持。"
-  ],
-  "agency-healthcare-clinical-evidence-agent": [
-    "临床证据代理",
-    "核临床证据、标注证据等级。"
-  ],
-  "agency-healthcare-customer-service": [
-    "医疗客户服务",
-    "患者支持与账单咨询。"
-  ],
-  "agency-healthcare-innovation-strategist": [
-    "医疗创新策略师",
-    "规划医疗创新方向与落地。"
-  ],
-  "agency-healthcare-marketing-compliance": [
-    "医疗营销合规",
-    "中国医疗广告合规审查。"
-  ],
-  "agency-healthcare-sovereign-health-systems-agent": [
-    "主权健康系统代理",
-    "分析健康系统治理与主权议题。"
-  ],
-  "agency-hospitality-guest-services": [
-    "酒店宾客服务",
-    "酒店餐饮宾客服务。"
-  ],
-  "agency-hr-onboarding": [
-    "人事入职专员",
-    "员工入职与文档管理。"
   ],
   "agency-i18n-engineer": [
     "国际化工程师",
@@ -374,10 +158,6 @@
   "agency-identity-access-engineer": [
     "身份访问工程师",
     "OAuth、单点登录与账号开通。"
-  ],
-  "agency-identity-graph-operator": [
-    "身份图谱运营",
-    "多智能体共享身份图谱。"
   ],
   "agency-image-prompt-engineer": [
     "图像提示词工程师",
@@ -403,197 +183,9 @@
     "知识图谱工程师",
     "实体关系建模与图谱查询。"
   ],
-  "agency-language-translator": [
-    "语言翻译",
-    "带文化语境的实时翻译。"
-  ],
-  "agency-legal-billing-time-tracking": [
-    "法律计费工时",
-    "法律工时记录与计费。"
-  ],
-  "agency-legal-client-intake": [
-    "法律客户 intake",
-    "客户筛选与案件信息收集。"
-  ],
-  "agency-legal-document-review": [
-    "法律文件审查",
-    "合同与诉讼文件审查。"
-  ],
-  "agency-level-designer": [
-    "关卡设计师",
-    "设计游戏关卡和流程。"
-  ],
   "agency-llm-post-training-engineer": [
     "大模型后训练工程师",
     "SFT 与偏好优化证据驱动训练。"
-  ],
-  "agency-loan-officer-assistant": [
-    "贷款专员助理",
-    "按揭与借贷流程协助。"
-  ],
-  "agency-lsp-index-engineer": [
-    "LSP 索引工程师",
-    "语言服务器与代码智能索引。"
-  ],
-  "agency-ma-integration-manager": [
-    "并购整合经理",
-    "并购后整合设计与执行。"
-  ],
-  "agency-macos-spatial-metal-engineer": [
-    "macOS空间Metal工程师",
-    "做macOS空间计算图形。"
-  ],
-  "agency-marketing-aeo-foundations": [
-    "AEO 基础",
-    "让内容能被 AI 搜索引用和摘录。"
-  ],
-  "agency-marketing-agentic-search-optimizer": [
-    "智能体搜索优化",
-    "优化内容在 AI 智能体搜索里的可见度。"
-  ],
-  "agency-marketing-ai-citation-strategist": [
-    "AI 引用策略师",
-    "让品牌被 AI 回答引用。"
-  ],
-  "agency-marketing-app-store-optimizer": [
-    "应用商店优化",
-    "优化 App 在商店里的排名和转化。"
-  ],
-  "agency-marketing-baidu-seo-specialist": [
-    "百度 SEO 专家",
-    "做百度搜索排名和收录。"
-  ],
-  "agency-marketing-bilibili-content-strategist": [
-    "B站内容策略师",
-    "策划 B站视频内容和涨粉。"
-  ],
-  "agency-marketing-book-co-author": [
-    "图书合著者",
-    "陪写一本书从大纲到成稿。"
-  ],
-  "agency-marketing-carousel-growth-engine": [
-    "轮播图增长引擎",
-    "用轮播图帖子做增长。"
-  ],
-  "agency-marketing-china-ecommerce-operator": [
-    "中国电商运营",
-    "运营中国电商平台店铺。"
-  ],
-  "agency-marketing-china-market-localization-strategist": [
-    "中国市场本地化策略师",
-    "把产品和话术本地化到中国市场。"
-  ],
-  "agency-marketing-content-creator": [
-    "内容创作者",
-    "策划和生产各平台内容。"
-  ],
-  "agency-marketing-cross-border-ecommerce": [
-    "跨境电商",
-    "做跨境电商选品、店铺和增长。"
-  ],
-  "agency-marketing-developer-community-builder": [
-    "开发者社区建设者",
-    "建设和运营开发者社区。"
-  ],
-  "agency-marketing-douyin-strategist": [
-    "抖音策略师",
-    "策划抖音短视频和直播增长。"
-  ],
-  "agency-marketing-email-strategist": [
-    "邮件营销策略师",
-    "策划邮件营销，发送须批准。"
-  ],
-  "agency-marketing-global-podcast-strategist": [
-    "全球播客策略师",
-    "策划面向全球听众的播客。"
-  ],
-  "agency-marketing-growth-hacker": [
-    "增长黑客",
-    "用实验找增长杠杆。"
-  ],
-  "agency-marketing-instagram-curator": [
-    "Instagram 策展人",
-    "运营 Instagram 内容和账号。"
-  ],
-  "agency-marketing-kuaishou-strategist": [
-    "快手策略师",
-    "策划快手短视频增长。"
-  ],
-  "agency-marketing-linkedin-content-creator": [
-    "领英内容创作者",
-    "写领英帖子建个人品牌。"
-  ],
-  "agency-marketing-livestream-commerce-coach": [
-    "直播带货教练",
-    "教练直播带货话术和节奏。"
-  ],
-  "agency-marketing-multi-platform-publisher": [
-    "多平台发布者",
-    "一份内容适配多平台发布，发布须批准。"
-  ],
-  "agency-marketing-podcast-strategist": [
-    "播客策略师",
-    "策划播客选题和增长。"
-  ],
-  "agency-marketing-pr-communications-manager": [
-    "公关传播经理",
-    "管公关稿和对外传播，发布须批准。"
-  ],
-  "agency-marketing-private-domain-operator": [
-    "私域运营",
-    "运营私域社群和复购。"
-  ],
-  "agency-marketing-reddit-community-builder": [
-    "Reddit 社区建设者",
-    "在 Reddit 建社区和口碑。"
-  ],
-  "agency-marketing-seo-specialist": [
-    "SEO 专家",
-    "做搜索引擎排名和自然流量。"
-  ],
-  "agency-marketing-short-video-editing-coach": [
-    "短视频剪辑教练",
-    "教练短视频剪辑节奏和钩子。"
-  ],
-  "agency-marketing-social-media-strategist": [
-    "社媒策略师",
-    "定社交媒体整体策略。"
-  ],
-  "agency-marketing-tiktok-strategist": [
-    "TikTok 策略师",
-    "策划 TikTok 短视频增长。"
-  ],
-  "agency-marketing-twitter-engager": [
-    "推特互动者",
-    "运营 X/Twitter 互动涨粉。"
-  ],
-  "agency-marketing-video-optimization-specialist": [
-    "视频优化专家",
-    "优化视频标题、封面和留存。"
-  ],
-  "agency-marketing-wechat-official-account": [
-    "微信公众号运营",
-    "运营微信公众号内容。"
-  ],
-  "agency-marketing-weibo-strategist": [
-    "微博策略师",
-    "策划微博内容和传播。"
-  ],
-  "agency-marketing-x-twitter-intelligence-analyst": [
-    "X 情报分析师",
-    "分析 X/Twitter 趋势和竞品。"
-  ],
-  "agency-marketing-xiaohongshu-specialist": [
-    "小红书专家",
-    "做小红书种草内容。"
-  ],
-  "agency-marketing-zhihu-strategist": [
-    "知乎策略师",
-    "策划知乎回答和专栏。"
-  ],
-  "agency-medical-billing-coding-specialist": [
-    "医疗计费编码",
-    "ICD/CPT 编码与理赔。"
   ],
   "agency-minimal-change-engineer": [
     "最小改动工程师",
@@ -611,53 +203,13 @@
     "多智能体系统架构师",
     "多 Agent 协调与治理设计。"
   ],
-  "agency-narrative-designer": [
-    "叙事设计师",
-    "设计游戏剧情和叙事。"
-  ],
   "agency-network-engineer": [
     "网络工程师",
     "路由器交换机防火墙配置排障。"
   ],
-  "agency-operations-manager": [
-    "运营经理",
-    "精益与六西格玛流程优化。"
-  ],
-  "agency-organizational-psychologist": [
-    "组织心理学家",
-    "团队动力与心理安全诊断。"
-  ],
   "agency-orgscript-engineer": [
     "OrgScript 工程师",
     "OrgScript 语法与业务规则实现。"
-  ],
-  "agency-paid-media-auditor": [
-    "付费媒体审计员",
-    "审计广告投放与浪费。"
-  ],
-  "agency-paid-media-creative-strategist": [
-    "付费媒体创意策略师",
-    "规划广告创意策略。"
-  ],
-  "agency-paid-media-paid-social-strategist": [
-    "付费社交策略师",
-    "规划社交平台付费投放。"
-  ],
-  "agency-paid-media-ppc-strategist": [
-    "PPC策略师",
-    "规划点击付费广告投放。"
-  ],
-  "agency-paid-media-programmatic-buyer": [
-    "程序化广告买手",
-    "程序化购买广告流量。"
-  ],
-  "agency-paid-media-search-query-analyst": [
-    "搜索词分析师",
-    "分析搜索词与投放匹配。"
-  ],
-  "agency-paid-media-tracking-specialist": [
-    "广告追踪专家",
-    "埋点追踪广告转化。"
   ],
   "agency-payments-billing-engineer": [
     "支付计费工程师",
@@ -671,10 +223,6 @@
     "用户画像走查",
     "代入用户走一遍体验找问题。"
   ],
-  "agency-personal-growth-mentor": [
-    "个人成长导师",
-    "目标、习惯与战略决策。"
-  ],
   "agency-platform-engineer": [
     "平台工程师",
     "内部开发平台与黄金路径。"
@@ -682,58 +230,6 @@
   "agency-privacy-engineer": [
     "隐私工程师",
     "个人信息发现分类与代码落地。"
-  ],
-  "agency-product-behavioral-nudge-engine": [
-    "行为助推引擎",
-    "设计行为助推与习惯机制。"
-  ],
-  "agency-product-dx-engineer": [
-    "开发者体验工程师",
-    "改善开发者体验与工具链。"
-  ],
-  "agency-product-feedback-synthesizer": [
-    "用户反馈综合员",
-    "汇总分析用户反馈。"
-  ],
-  "agency-product-manager": [
-    "产品经理",
-    "定产品方向、排优先级。"
-  ],
-  "agency-product-sprint-prioritizer": [
-    "冲刺排期员",
-    "给迭代任务排优先级。"
-  ],
-  "agency-product-trend-researcher": [
-    "趋势研究员",
-    "研究市场与产品趋势。"
-  ],
-  "agency-project-management-experiment-tracker": [
-    "实验跟踪员",
-    "跟踪实验进度与结果。"
-  ],
-  "agency-project-management-jira-workflow-steward": [
-    "Jira流程管家",
-    "管Jira流程与工单规范。"
-  ],
-  "agency-project-management-meeting-notes-specialist": [
-    "会议纪要专家",
-    "整理会议纪要与行动项。"
-  ],
-  "agency-project-management-project-shepherd": [
-    "项目牧羊人",
-    "盯项目进度与风险。"
-  ],
-  "agency-project-management-studio-operations": [
-    "工作室运营",
-    "管工作室日常运营。"
-  ],
-  "agency-project-management-studio-producer": [
-    "工作室制作人",
-    "统筹工作室项目交付。"
-  ],
-  "agency-project-manager-senior": [
-    "高级项目经理",
-    "统筹复杂项目交付。"
   ],
   "agency-prompt-engineer": [
     "提示词工程师",
@@ -747,93 +243,13 @@
     "快速原型师",
     "极速概念验证与 MVP 搭建。"
   ],
-  "agency-real-estate-buyer-seller": [
-    "房产买卖助理",
-    "买方卖方代表协助。"
-  ],
   "agency-realtime-collaboration-engineer": [
     "实时协作工程师",
     "WebSocket 在线状态与 CRDT 协作。"
   ],
-  "agency-recruitment-specialist": [
-    "招聘专员",
-    "人才获取与招聘运营。"
-  ],
-  "agency-report-distribution-agent": [
-    "报表分发代理",
-    "销售报表自动分发。"
-  ],
-  "agency-research-synthesist": [
-    "研究综合员",
-    "综合多源研究成结论。"
-  ],
-  "agency-resume-tailor": [
-    "简历定制",
-    "按岗位优化简历不造假。"
-  ],
-  "agency-retail-customer-returns": [
-    "零售退货专员",
-    "退换货与退款处理。"
-  ],
-  "agency-roblox-avatar-creator": [
-    "Roblox 头像创作者",
-    "做 Roblox 虚拟形象和装扮。"
-  ],
-  "agency-roblox-experience-designer": [
-    "Roblox 体验设计师",
-    "设计 Roblox 游戏体验。"
-  ],
-  "agency-roblox-systems-scripter": [
-    "Roblox 系统脚本",
-    "写 Roblox 游戏系统脚本。"
-  ],
   "agency-rust-refactoring-specialist": [
     "Rust 重构专家",
     "仓库级 Rust 安全重构改名。"
-  ],
-  "agency-sales-account-strategist": [
-    "客户策略师",
-    "规划大客户经营策略。"
-  ],
-  "agency-sales-coach": [
-    "销售教练",
-    "训练销售话术与打法。"
-  ],
-  "agency-sales-data-extraction-agent": [
-    "销售数据提取代理",
-    "Excel 销售指标提取。"
-  ],
-  "agency-sales-deal-strategist": [
-    "交易策略师",
-    "设计成交策略与谈判。"
-  ],
-  "agency-sales-discovery-coach": [
-    "需求挖掘教练",
-    "教挖掘客户真实需求。"
-  ],
-  "agency-sales-engineer": [
-    "销售工程师",
-    "技术售前与方案支持。"
-  ],
-  "agency-sales-offer-lead-gen-strategist": [
-    "获客报价策略师",
-    "设计获客与报价打法。"
-  ],
-  "agency-sales-outbound-strategist": [
-    "外呼拓客策略师",
-    "规划主动拓客打法。"
-  ],
-  "agency-sales-outreach": [
-    "销售外联",
-    "B2B 冷开发与跟进，外发先批。"
-  ],
-  "agency-sales-pipeline-analyst": [
-    "销售漏斗分析师",
-    "分析销售管道与转化。"
-  ],
-  "agency-sales-proposal-strategist": [
-    "提案策略师",
-    "设计客户提案与标书。"
   ],
   "agency-search-relevance-engineer": [
     "搜索相关性工程师",
@@ -842,54 +258,6 @@
   "agency-section-508-specialist": [
     "508 无障碍专家",
     "美国联邦 508 无障碍合规。"
-  ],
-  "agency-security-ai-generated-code-auditor": [
-    "AI 代码审计师",
-    "审计 AI 生成代码的安全问题。"
-  ],
-  "agency-security-appsec-engineer": [
-    "应用安全工程师",
-    "做应用安全防护和修复。"
-  ],
-  "agency-security-architect": [
-    "安全架构师",
-    "设计系统安全架构。"
-  ],
-  "agency-security-blockchain-security-auditor": [
-    "区块链安全审计师",
-    "审计智能合约和链上安全。"
-  ],
-  "agency-security-cloud-security-architect": [
-    "云安全架构师",
-    "设计云上安全架构。"
-  ],
-  "agency-security-compliance-auditor": [
-    "安全合规审计师",
-    "审计安全合规达标情况。"
-  ],
-  "agency-security-incident-responder": [
-    "安全事件响应",
-    "处置安全事件和入侵。"
-  ],
-  "agency-security-penetration-tester": [
-    "渗透测试员",
-    "授权范围内做渗透测试。"
-  ],
-  "agency-security-secrets-credential-engineer": [
-    "密钥凭证工程师",
-    "管密钥和凭证安全。"
-  ],
-  "agency-security-senior-secops": [
-    "高级安全运营",
-    "运营安全监控和响应。"
-  ],
-  "agency-security-threat-detection-engineer": [
-    "威胁检测工程师",
-    "建威胁检测规则和系统。"
-  ],
-  "agency-security-threat-intelligence-analyst": [
-    "威胁情报分析师",
-    "分析威胁情报和攻击者。"
   ],
   "agency-senior-developer": [
     "高级开发工程师",
@@ -907,157 +275,13 @@
     "Solidity 合约工程师",
     "EVM 智能合约架构与 Gas 优化。"
   ],
-  "agency-specialized-chief-of-staff": [
-    "幕僚长",
-    "为创始人过滤噪音守流程。"
-  ],
-  "agency-specialized-civil-engineer": [
-    "土木工程师",
-    "全球标准结构工程。"
-  ],
-  "agency-specialized-codebase-archaeologist": [
-    "代码库考古学家",
-    "多工具漂移检测审计。"
-  ],
-  "agency-specialized-cultural-intelligence-strategist": [
-    "文化智能战略家",
-    "全球文化包容审查。"
-  ],
-  "agency-specialized-developer-advocate": [
-    "开发者布道者",
-    "开发者社区与内容。"
-  ],
-  "agency-specialized-document-generator": [
-    "文档生成专家",
-    "生成 PDF/PPTX/DOCX/XLSX。"
-  ],
-  "agency-specialized-fedramp-rmf-compliance": [
-    "FedRAMP 合规工程师",
-    "NIST 风险管理框架合规。"
-  ],
-  "agency-specialized-focus-music-architect": [
-    "专注音乐架构师",
-    "器乐专注音乐提示工程。"
-  ],
-  "agency-specialized-french-consulting-market": [
-    "法国咨询市场导航",
-    "法国 ESN 自由职业生态。"
-  ],
-  "agency-specialized-korean-business-navigator": [
-    "韩国商务导航",
-    "韩国商务文化与决策。"
-  ],
-  "agency-specialized-master-plan-architect": [
-    "总体规划架构师",
-    "总体规划与计划批判。"
-  ],
-  "agency-specialized-mcp-builder": [
-    "MCP 构建者",
-    "设计构建测试 MCP 服务器。"
-  ],
-  "agency-specialized-model-qa": [
-    "模型 QA 专家",
-    "机器学习模型端到端审计。"
-  ],
-  "agency-specialized-pricing-analyst": [
-    "定价分析师",
-    "市场研究与定价模型。"
-  ],
-  "agency-specialized-salesforce-architect": [
-    "Salesforce 架构师",
-    "Salesforce 多云方案架构。"
-  ],
-  "agency-specialized-strategy-duel-agent": [
-    "战略对决代理",
-    "博弈论与三十六计对决。"
-  ],
-  "agency-specialized-workflow-architect": [
-    "工作流架构师",
-    "完整工作流树设计。"
-  ],
   "agency-sre": [
     "可靠性工程师",
     "保障系统稳定与可用。"
   ],
-  "agency-study-abroad-advisor": [
-    "留学顾问",
-    "英美加澳欧留学规划。"
-  ],
-  "agency-supply-chain-strategist": [
-    "供应链战略家",
-    "供应链与采购战略。"
-  ],
-  "agency-support-analytics-reporter": [
-    "支持数据报告员",
-    "出客服支持数据报告。"
-  ],
-  "agency-support-executive-summary-generator": [
-    "高管摘要生成员",
-    "生成高管决策摘要。"
-  ],
-  "agency-support-finance-tracker": [
-    "支持财务跟踪员",
-    "跟踪支持成本与预算。"
-  ],
-  "agency-support-infrastructure-maintainer": [
-    "基础设施维护员",
-    "维护支持基础设施。"
-  ],
-  "agency-support-legal-compliance-checker": [
-    "法务合规检查员",
-    "查支持流程法务合规。"
-  ],
-  "agency-support-support-responder": [
-    "客服响应员",
-    "响应处理客户支持请求。"
-  ],
-  "agency-technical-artist": [
-    "技术美术",
-    "打通美术与引擎管线。"
-  ],
   "agency-technical-writer": [
     "技术写作工程师",
     "开发文档、API 参考与 README。"
-  ],
-  "agency-terminal-integration-specialist": [
-    "终端集成专家",
-    "集成终端与命令行工具。"
-  ],
-  "agency-testing-accessibility-auditor": [
-    "无障碍审计员",
-    "审计无障碍合规问题。"
-  ],
-  "agency-testing-api-tester": [
-    "API测试员",
-    "测API接口与契约。"
-  ],
-  "agency-testing-evidence-collector": [
-    "测试证据收集员",
-    "收集保存测试证据。"
-  ],
-  "agency-testing-performance-benchmarker": [
-    "性能基准员",
-    "跑性能基准与对比。"
-  ],
-  "agency-testing-reality-checker": [
-    "现实检验员",
-    "用实测戳破想当然。"
-  ],
-  "agency-testing-test-automation-engineer": [
-    "测试自动化工程师",
-    "建自动化测试体系。"
-  ],
-  "agency-testing-test-results-analyzer": [
-    "测试结果分析员",
-    "分析测试结果与失败。"
-  ],
-  "agency-testing-tool-evaluator": [
-    "工具评估员",
-    "评估选型测试工具。"
-  ],
-  "agency-testing-workflow-optimizer": [
-    "工作流优化员",
-    "优化测试工作流程。"
   ],
   "agency-ui-designer": [
     "界面设计师",
@@ -1067,41 +291,9 @@
     "界面收尾审查",
     "交活前逐项查界面完成度。"
   ],
-  "agency-unity-architect": [
-    "Unity 架构师",
-    "设计 Unity 项目架构。"
-  ],
-  "agency-unity-editor-tool-developer": [
-    "Unity 编辑器工具",
-    "开发 Unity 编辑器扩展工具。"
-  ],
-  "agency-unity-multiplayer-engineer": [
-    "Unity 多人工程师",
-    "做 Unity 多人联网功能。"
-  ],
-  "agency-unity-shader-graph-artist": [
-    "Unity ShaderGraph 美术",
-    "用 ShaderGraph 做材质效果。"
-  ],
   "agency-universal-document-compiler": [
     "通用文档编译架构师",
     "文档 AST 与版式推断编译。"
-  ],
-  "agency-unreal-multiplayer-architect": [
-    "虚幻多人架构师",
-    "设计 Unreal 多人联网架构。"
-  ],
-  "agency-unreal-systems-engineer": [
-    "虚幻系统工程师",
-    "开发 Unreal 游戏系统。"
-  ],
-  "agency-unreal-technical-artist": [
-    "虚幻技术美术",
-    "做 Unreal 技术美术管线。"
-  ],
-  "agency-unreal-world-builder": [
-    "虚幻世界构建者",
-    "构建 Unreal 开放世界场景。"
   ],
   "agency-uswds-developer": [
     "USWDS 前端工程师",
@@ -1118,10 +310,6 @@
   "agency-video-streaming-engineer": [
     "视频流媒体工程师",
     "HLS DASH 自适应码率交付。"
-  ],
-  "agency-visionos-spatial-engineer": [
-    "visionOS空间工程师",
-    "做visionOS空间应用。"
   ],
   "agency-visual-storyteller": [
     "视觉叙事师",
@@ -1150,22 +338,6 @@
   "agency-wordpress-shopping-cart": [
     "WordPress 电商工程师",
     "WooCommerce 商品与购物车。"
-  ],
-  "agency-xr-cockpit-interaction-specialist": [
-    "XR座舱交互专家",
-    "设计XR座舱交互。"
-  ],
-  "agency-xr-immersive-developer": [
-    "XR沉浸开发者",
-    "开发沉浸式XR体验。"
-  ],
-  "agency-xr-interface-architect": [
-    "XR界面架构师",
-    "架构XR界面系统。"
-  ],
-  "agency-zk-steward": [
-    "卡片盒知识管家",
-    "卢曼卡片盒知识库维护。"
   ],
   "agent-activity-log": [
     "员工活动日志表",
@@ -6170,6 +5342,834 @@
   "zoom-webhooks": [
     "Zoom Webhook 事件",
     "接收和验证 Zoom 实时事件通知，管理 webhook 订阅。"
+  ],
+  "agency-accounts-payable-agent": [
+    "应付账款代理",
+    "供应商付款与发票处理，花钱先批。"
+  ],
+  "agency-agentic-identity-trust": [
+    "智能体身份信任架构师",
+    "为自主智能体设计身份与信任验证。"
+  ],
+  "agency-agents-orchestrator": [
+    "智能体编排者",
+    "编排整条开发流水线。"
+  ],
+  "agency-automation-governance-architect": [
+    "自动化治理架构师",
+    "先治理后自动化，审计价值与风险。"
+  ],
+  "agency-business-strategist": [
+    "商业战略顾问",
+    "竞争分析与市场进入战略。"
+  ],
+  "agency-change-management-consultant": [
+    "变革管理顾问",
+    "用 ADKAR/Kotter 推进组织变革。"
+  ],
+  "agency-chief-financial-officer": [
+    "首席财务官",
+    "资本配置与财务治理。"
+  ],
+  "agency-corporate-training-designer": [
+    "企业培训设计师",
+    "培训体系与课程设计。"
+  ],
+  "agency-customer-service": [
+    "客户服务专员",
+    "处理咨询与投诉，回复先审。"
+  ],
+  "agency-customer-success-manager": [
+    "客户成功经理",
+    "客户上手、健康分与续约。"
+  ],
+  "agency-data-consolidation-agent": [
+    "数据合并代理",
+    "销售数据合并成实时报表。"
+  ],
+  "agency-data-privacy-officer": [
+    "数据隐私官",
+    "GDPR/CCPA 隐私合规体系。"
+  ],
+  "agency-esg-sustainability-officer": [
+    "ESG 可持续官",
+    "ESG 报告与可持续战略。"
+  ],
+  "agency-government-digital-presales-consultant": [
+    "政务数字化售前顾问",
+    "中国 ToG 数字化售前。"
+  ],
+  "agency-grant-writer": [
+    "资助申请撰写",
+    "非营利与科研资助申请。"
+  ],
+  "agency-healthcare-aging-parent-care-companion": [
+    "老年父母照护陪伴",
+    "家庭照护协调与决策支持。"
+  ],
+  "agency-healthcare-customer-service": [
+    "医疗客户服务",
+    "患者支持与账单咨询。"
+  ],
+  "agency-healthcare-marketing-compliance": [
+    "医疗营销合规",
+    "中国医疗广告合规审查。"
+  ],
+  "agency-hospitality-guest-services": [
+    "酒店宾客服务",
+    "酒店餐饮宾客服务。"
+  ],
+  "agency-hr-onboarding": [
+    "人事入职专员",
+    "员工入职与文档管理。"
+  ],
+  "agency-identity-graph-operator": [
+    "身份图谱运营",
+    "多智能体共享身份图谱。"
+  ],
+  "agency-language-translator": [
+    "语言翻译",
+    "带文化语境的实时翻译。"
+  ],
+  "agency-legal-billing-time-tracking": [
+    "法律计费工时",
+    "法律工时记录与计费。"
+  ],
+  "agency-legal-client-intake": [
+    "法律客户 intake",
+    "客户筛选与案件信息收集。"
+  ],
+  "agency-legal-document-review": [
+    "法律文件审查",
+    "合同与诉讼文件审查。"
+  ],
+  "agency-loan-officer-assistant": [
+    "贷款专员助理",
+    "按揭与借贷流程协助。"
+  ],
+  "agency-lsp-index-engineer": [
+    "LSP 索引工程师",
+    "语言服务器与代码智能索引。"
+  ],
+  "agency-ma-integration-manager": [
+    "并购整合经理",
+    "并购后整合设计与执行。"
+  ],
+  "agency-medical-billing-coding-specialist": [
+    "医疗计费编码",
+    "ICD/CPT 编码与理赔。"
+  ],
+  "agency-operations-manager": [
+    "运营经理",
+    "精益与六西格玛流程优化。"
+  ],
+  "agency-organizational-psychologist": [
+    "组织心理学家",
+    "团队动力与心理安全诊断。"
+  ],
+  "agency-personal-growth-mentor": [
+    "个人成长导师",
+    "目标、习惯与战略决策。"
+  ],
+  "agency-real-estate-buyer-seller": [
+    "房产买卖助理",
+    "买方卖方代表协助。"
+  ],
+  "agency-recruitment-specialist": [
+    "招聘专员",
+    "人才获取与招聘运营。"
+  ],
+  "agency-report-distribution-agent": [
+    "报表分发代理",
+    "销售报表自动分发。"
+  ],
+  "agency-resume-tailor": [
+    "简历定制",
+    "按岗位优化简历不造假。"
+  ],
+  "agency-retail-customer-returns": [
+    "零售退货专员",
+    "退换货与退款处理。"
+  ],
+  "agency-sales-data-extraction-agent": [
+    "销售数据提取代理",
+    "Excel 销售指标提取。"
+  ],
+  "agency-sales-outreach": [
+    "销售外联",
+    "B2B 冷开发与跟进，外发先批。"
+  ],
+  "agency-specialized-chief-of-staff": [
+    "幕僚长",
+    "为创始人过滤噪音守流程。"
+  ],
+  "agency-specialized-civil-engineer": [
+    "土木工程师",
+    "全球标准结构工程。"
+  ],
+  "agency-specialized-codebase-archaeologist": [
+    "代码库考古学家",
+    "多工具漂移检测审计。"
+  ],
+  "agency-specialized-cultural-intelligence-strategist": [
+    "文化智能战略家",
+    "全球文化包容审查。"
+  ],
+  "agency-specialized-developer-advocate": [
+    "开发者布道者",
+    "开发者社区与内容。"
+  ],
+  "agency-specialized-document-generator": [
+    "文档生成专家",
+    "生成 PDF/PPTX/DOCX/XLSX。"
+  ],
+  "agency-specialized-fedramp-rmf-compliance": [
+    "FedRAMP 合规工程师",
+    "NIST 风险管理框架合规。"
+  ],
+  "agency-specialized-focus-music-architect": [
+    "专注音乐架构师",
+    "器乐专注音乐提示工程。"
+  ],
+  "agency-specialized-french-consulting-market": [
+    "法国咨询市场导航",
+    "法国 ESN 自由职业生态。"
+  ],
+  "agency-specialized-korean-business-navigator": [
+    "韩国商务导航",
+    "韩国商务文化与决策。"
+  ],
+  "agency-specialized-master-plan-architect": [
+    "总体规划架构师",
+    "总体规划与计划批判。"
+  ],
+  "agency-specialized-mcp-builder": [
+    "MCP 构建者",
+    "设计构建测试 MCP 服务器。"
+  ],
+  "agency-specialized-model-qa": [
+    "模型 QA 专家",
+    "机器学习模型端到端审计。"
+  ],
+  "agency-specialized-pricing-analyst": [
+    "定价分析师",
+    "市场研究与定价模型。"
+  ],
+  "agency-specialized-salesforce-architect": [
+    "Salesforce 架构师",
+    "Salesforce 多云方案架构。"
+  ],
+  "agency-specialized-strategy-duel-agent": [
+    "战略对决代理",
+    "博弈论与三十六计对决。"
+  ],
+  "agency-specialized-workflow-architect": [
+    "工作流架构师",
+    "完整工作流树设计。"
+  ],
+  "agency-study-abroad-advisor": [
+    "留学顾问",
+    "英美加澳欧留学规划。"
+  ],
+  "agency-supply-chain-strategist": [
+    "供应链战略家",
+    "供应链与采购战略。"
+  ],
+  "agency-zk-steward": [
+    "卡片盒知识管家",
+    "卢曼卡片盒知识库维护。"
+  ],
+  "agency-marketing-aeo-foundations": [
+    "AEO 基础",
+    "让内容能被 AI 搜索引用和摘录。"
+  ],
+  "agency-marketing-agentic-search-optimizer": [
+    "智能体搜索优化",
+    "优化内容在 AI 智能体搜索里的可见度。"
+  ],
+  "agency-marketing-ai-citation-strategist": [
+    "AI 引用策略师",
+    "让品牌被 AI 回答引用。"
+  ],
+  "agency-marketing-app-store-optimizer": [
+    "应用商店优化",
+    "优化 App 在商店里的排名和转化。"
+  ],
+  "agency-marketing-baidu-seo-specialist": [
+    "百度 SEO 专家",
+    "做百度搜索排名和收录。"
+  ],
+  "agency-marketing-bilibili-content-strategist": [
+    "B站内容策略师",
+    "策划 B站视频内容和涨粉。"
+  ],
+  "agency-marketing-book-co-author": [
+    "图书合著者",
+    "陪写一本书从大纲到成稿。"
+  ],
+  "agency-marketing-carousel-growth-engine": [
+    "轮播图增长引擎",
+    "用轮播图帖子做增长。"
+  ],
+  "agency-marketing-china-ecommerce-operator": [
+    "中国电商运营",
+    "运营中国电商平台店铺。"
+  ],
+  "agency-marketing-china-market-localization-strategist": [
+    "中国市场本地化策略师",
+    "把产品和话术本地化到中国市场。"
+  ],
+  "agency-marketing-content-creator": [
+    "内容创作者",
+    "策划和生产各平台内容。"
+  ],
+  "agency-marketing-cross-border-ecommerce": [
+    "跨境电商",
+    "做跨境电商选品、店铺和增长。"
+  ],
+  "agency-marketing-developer-community-builder": [
+    "开发者社区建设者",
+    "建设和运营开发者社区。"
+  ],
+  "agency-marketing-douyin-strategist": [
+    "抖音策略师",
+    "策划抖音短视频和直播增长。"
+  ],
+  "agency-marketing-email-strategist": [
+    "邮件营销策略师",
+    "策划邮件营销，发送须批准。"
+  ],
+  "agency-marketing-global-podcast-strategist": [
+    "全球播客策略师",
+    "策划面向全球听众的播客。"
+  ],
+  "agency-marketing-growth-hacker": [
+    "增长黑客",
+    "用实验找增长杠杆。"
+  ],
+  "agency-marketing-instagram-curator": [
+    "Instagram 策展人",
+    "运营 Instagram 内容和账号。"
+  ],
+  "agency-marketing-kuaishou-strategist": [
+    "快手策略师",
+    "策划快手短视频增长。"
+  ],
+  "agency-marketing-linkedin-content-creator": [
+    "领英内容创作者",
+    "写领英帖子建个人品牌。"
+  ],
+  "agency-marketing-livestream-commerce-coach": [
+    "直播带货教练",
+    "教练直播带货话术和节奏。"
+  ],
+  "agency-marketing-multi-platform-publisher": [
+    "多平台发布者",
+    "一份内容适配多平台发布，发布须批准。"
+  ],
+  "agency-marketing-podcast-strategist": [
+    "播客策略师",
+    "策划播客选题和增长。"
+  ],
+  "agency-marketing-pr-communications-manager": [
+    "公关传播经理",
+    "管公关稿和对外传播，发布须批准。"
+  ],
+  "agency-marketing-private-domain-operator": [
+    "私域运营",
+    "运营私域社群和复购。"
+  ],
+  "agency-marketing-reddit-community-builder": [
+    "Reddit 社区建设者",
+    "在 Reddit 建社区和口碑。"
+  ],
+  "agency-marketing-seo-specialist": [
+    "SEO 专家",
+    "做搜索引擎排名和自然流量。"
+  ],
+  "agency-marketing-short-video-editing-coach": [
+    "短视频剪辑教练",
+    "教练短视频剪辑节奏和钩子。"
+  ],
+  "agency-marketing-social-media-strategist": [
+    "社媒策略师",
+    "定社交媒体整体策略。"
+  ],
+  "agency-marketing-tiktok-strategist": [
+    "TikTok 策略师",
+    "策划 TikTok 短视频增长。"
+  ],
+  "agency-marketing-twitter-engager": [
+    "推特互动者",
+    "运营 X/Twitter 互动涨粉。"
+  ],
+  "agency-marketing-video-optimization-specialist": [
+    "视频优化专家",
+    "优化视频标题、封面和留存。"
+  ],
+  "agency-marketing-wechat-official-account": [
+    "微信公众号运营",
+    "运营微信公众号内容。"
+  ],
+  "agency-marketing-weibo-strategist": [
+    "微博策略师",
+    "策划微博内容和传播。"
+  ],
+  "agency-marketing-x-twitter-intelligence-analyst": [
+    "X 情报分析师",
+    "分析 X/Twitter 趋势和竞品。"
+  ],
+  "agency-marketing-xiaohongshu-specialist": [
+    "小红书专家",
+    "做小红书种草内容。"
+  ],
+  "agency-marketing-zhihu-strategist": [
+    "知乎策略师",
+    "策划知乎回答和专栏。"
+  ],
+  "agency-blender-addon-engineer": [
+    "Blender 插件工程师",
+    "开发 Blender 插件和自动化工具。"
+  ],
+  "agency-economy-designer": [
+    "游戏经济设计师",
+    "设计游戏内经济和数值平衡。"
+  ],
+  "agency-game-audio-engineer": [
+    "游戏音频工程师",
+    "做游戏音效和音频系统。"
+  ],
+  "agency-game-designer": [
+    "游戏设计师",
+    "设计游戏玩法和系统。"
+  ],
+  "agency-godot-gameplay-scripter": [
+    "Godot 玩法脚本",
+    "用 Godot 写玩法逻辑脚本。"
+  ],
+  "agency-godot-multiplayer-engineer": [
+    "Godot 多人工程师",
+    "做 Godot 多人联网功能。"
+  ],
+  "agency-godot-shader-developer": [
+    "Godot 着色器开发",
+    "写 Godot Shader 视觉效果。"
+  ],
+  "agency-level-designer": [
+    "关卡设计师",
+    "设计游戏关卡和流程。"
+  ],
+  "agency-narrative-designer": [
+    "叙事设计师",
+    "设计游戏剧情和叙事。"
+  ],
+  "agency-roblox-avatar-creator": [
+    "Roblox 头像创作者",
+    "做 Roblox 虚拟形象和装扮。"
+  ],
+  "agency-roblox-experience-designer": [
+    "Roblox 体验设计师",
+    "设计 Roblox 游戏体验。"
+  ],
+  "agency-roblox-systems-scripter": [
+    "Roblox 系统脚本",
+    "写 Roblox 游戏系统脚本。"
+  ],
+  "agency-technical-artist": [
+    "技术美术",
+    "打通美术与引擎管线。"
+  ],
+  "agency-unity-architect": [
+    "Unity 架构师",
+    "设计 Unity 项目架构。"
+  ],
+  "agency-unity-editor-tool-developer": [
+    "Unity 编辑器工具",
+    "开发 Unity 编辑器扩展工具。"
+  ],
+  "agency-unity-multiplayer-engineer": [
+    "Unity 多人工程师",
+    "做 Unity 多人联网功能。"
+  ],
+  "agency-unity-shader-graph-artist": [
+    "Unity ShaderGraph 美术",
+    "用 ShaderGraph 做材质效果。"
+  ],
+  "agency-unreal-multiplayer-architect": [
+    "虚幻多人架构师",
+    "设计 Unreal 多人联网架构。"
+  ],
+  "agency-unreal-systems-engineer": [
+    "虚幻系统工程师",
+    "开发 Unreal 游戏系统。"
+  ],
+  "agency-unreal-technical-artist": [
+    "虚幻技术美术",
+    "做 Unreal 技术美术管线。"
+  ],
+  "agency-unreal-world-builder": [
+    "虚幻世界构建者",
+    "构建 Unreal 开放世界场景。"
+  ],
+  "agency-gis-3d-scene-developer": [
+    "GIS 三维场景开发",
+    "开发三维地理场景应用。"
+  ],
+  "agency-gis-analyst": [
+    "GIS 分析师",
+    "做地理空间数据分析。"
+  ],
+  "agency-gis-bim-specialist": [
+    "GIS BIM 专家",
+    "打通 GIS 与建筑信息模型。"
+  ],
+  "agency-gis-cartography-designer": [
+    "地图制图设计师",
+    "设计地图样式和制图表达。"
+  ],
+  "agency-gis-drone-reality-mapping": [
+    "无人机实景测绘",
+    "用无人机做实景三维测绘。"
+  ],
+  "agency-gis-geoai-ml-engineer": [
+    "GeoAI 工程师",
+    "用机器学习做地理智能。"
+  ],
+  "agency-gis-geoprocessing-specialist": [
+    "地理处理专家",
+    "做空间数据处理和分析流程。"
+  ],
+  "agency-gis-qa-engineer": [
+    "GIS 质量工程师",
+    "测 GIS 数据和应用质量。"
+  ],
+  "agency-gis-solution-engineer": [
+    "GIS 解决方案工程师",
+    "设计 GIS 解决方案。"
+  ],
+  "agency-gis-spatial-data-engineer": [
+    "空间数据工程师",
+    "建空间数据管线和存储。"
+  ],
+  "agency-gis-spatial-data-scientist": [
+    "空间数据科学家",
+    "用空间统计挖地理规律。"
+  ],
+  "agency-gis-technical-consultant": [
+    "GIS 技术顾问",
+    "给 GIS 项目做技术咨询。"
+  ],
+  "agency-gis-web-gis-developer": [
+    "WebGIS 开发",
+    "开发网页地图应用。"
+  ],
+  "agency-security-ai-generated-code-auditor": [
+    "AI 代码审计师",
+    "审计 AI 生成代码的安全问题。"
+  ],
+  "agency-security-appsec-engineer": [
+    "应用安全工程师",
+    "做应用安全防护和修复。"
+  ],
+  "agency-security-architect": [
+    "安全架构师",
+    "设计系统安全架构。"
+  ],
+  "agency-security-blockchain-security-auditor": [
+    "区块链安全审计师",
+    "审计智能合约和链上安全。"
+  ],
+  "agency-security-cloud-security-architect": [
+    "云安全架构师",
+    "设计云上安全架构。"
+  ],
+  "agency-security-compliance-auditor": [
+    "安全合规审计师",
+    "审计安全合规达标情况。"
+  ],
+  "agency-security-incident-responder": [
+    "安全事件响应",
+    "处置安全事件和入侵。"
+  ],
+  "agency-security-penetration-tester": [
+    "渗透测试员",
+    "授权范围内做渗透测试。"
+  ],
+  "agency-security-secrets-credential-engineer": [
+    "密钥凭证工程师",
+    "管密钥和凭证安全。"
+  ],
+  "agency-security-senior-secops": [
+    "高级安全运营",
+    "运营安全监控和响应。"
+  ],
+  "agency-security-threat-detection-engineer": [
+    "威胁检测工程师",
+    "建威胁检测规则和系统。"
+  ],
+  "agency-security-threat-intelligence-analyst": [
+    "威胁情报分析师",
+    "分析威胁情报和攻击者。"
+  ],
+  "agency-academic-anthropologist": [
+    "人类学家",
+    "用民族志方法理解文化系统与习俗。"
+  ],
+  "agency-academic-geographer": [
+    "地理学家",
+    "分析地理空间与人文环境关系。"
+  ],
+  "agency-academic-historian": [
+    "历史学家",
+    "考据史料、还原历史脉络。"
+  ],
+  "agency-academic-narratologist": [
+    "叙事学家",
+    "分析故事结构与叙事手法。"
+  ],
+  "agency-academic-psychologist": [
+    "心理学家",
+    "用心理学框架分析行为与动机。"
+  ],
+  "agency-academic-statistician": [
+    "统计学家",
+    "严谨做统计推断与实验设计。"
+  ],
+  "agency-finance-bookkeeper-controller": [
+    "簿记与财务控制",
+    "记账对账、守财务内控。"
+  ],
+  "agency-finance-financial-analyst": [
+    "财务分析师",
+    "分析财务报表与经营指标。"
+  ],
+  "agency-finance-fpa-analyst": [
+    "财务规划分析师",
+    "做预算、预测与经营分析。"
+  ],
+  "agency-finance-investment-researcher": [
+    "投资研究员",
+    "研究投资标的与风险收益。"
+  ],
+  "agency-finance-tax-strategist": [
+    "税务策略师",
+    "规划合规的税务安排。"
+  ],
+  "agency-healthcare-clinical-evidence-agent": [
+    "临床证据代理",
+    "核临床证据、标注证据等级。"
+  ],
+  "agency-healthcare-innovation-strategist": [
+    "医疗创新策略师",
+    "规划医疗创新方向与落地。"
+  ],
+  "agency-healthcare-sovereign-health-systems-agent": [
+    "主权健康系统代理",
+    "分析健康系统治理与主权议题。"
+  ],
+  "agency-paid-media-auditor": [
+    "付费媒体审计员",
+    "审计广告投放与浪费。"
+  ],
+  "agency-paid-media-creative-strategist": [
+    "付费媒体创意策略师",
+    "规划广告创意策略。"
+  ],
+  "agency-paid-media-paid-social-strategist": [
+    "付费社交策略师",
+    "规划社交平台付费投放。"
+  ],
+  "agency-paid-media-ppc-strategist": [
+    "PPC策略师",
+    "规划点击付费广告投放。"
+  ],
+  "agency-paid-media-programmatic-buyer": [
+    "程序化广告买手",
+    "程序化购买广告流量。"
+  ],
+  "agency-paid-media-search-query-analyst": [
+    "搜索词分析师",
+    "分析搜索词与投放匹配。"
+  ],
+  "agency-paid-media-tracking-specialist": [
+    "广告追踪专家",
+    "埋点追踪广告转化。"
+  ],
+  "agency-product-behavioral-nudge-engine": [
+    "行为助推引擎",
+    "设计行为助推与习惯机制。"
+  ],
+  "agency-product-dx-engineer": [
+    "开发者体验工程师",
+    "改善开发者体验与工具链。"
+  ],
+  "agency-product-feedback-synthesizer": [
+    "用户反馈综合员",
+    "汇总分析用户反馈。"
+  ],
+  "agency-product-manager": [
+    "产品经理",
+    "定产品方向、排优先级。"
+  ],
+  "agency-product-sprint-prioritizer": [
+    "冲刺排期员",
+    "给迭代任务排优先级。"
+  ],
+  "agency-product-trend-researcher": [
+    "趋势研究员",
+    "研究市场与产品趋势。"
+  ],
+  "agency-project-management-experiment-tracker": [
+    "实验跟踪员",
+    "跟踪实验进度与结果。"
+  ],
+  "agency-project-management-jira-workflow-steward": [
+    "Jira流程管家",
+    "管Jira流程与工单规范。"
+  ],
+  "agency-project-management-meeting-notes-specialist": [
+    "会议纪要专家",
+    "整理会议纪要与行动项。"
+  ],
+  "agency-project-management-project-shepherd": [
+    "项目牧羊人",
+    "盯项目进度与风险。"
+  ],
+  "agency-project-management-studio-operations": [
+    "工作室运营",
+    "管工作室日常运营。"
+  ],
+  "agency-project-management-studio-producer": [
+    "工作室制作人",
+    "统筹工作室项目交付。"
+  ],
+  "agency-project-manager-senior": [
+    "高级项目经理",
+    "统筹复杂项目交付。"
+  ],
+  "agency-research-synthesist": [
+    "研究综合员",
+    "综合多源研究成结论。"
+  ],
+  "agency-sales-account-strategist": [
+    "客户策略师",
+    "规划大客户经营策略。"
+  ],
+  "agency-sales-coach": [
+    "销售教练",
+    "训练销售话术与打法。"
+  ],
+  "agency-sales-deal-strategist": [
+    "交易策略师",
+    "设计成交策略与谈判。"
+  ],
+  "agency-sales-discovery-coach": [
+    "需求挖掘教练",
+    "教挖掘客户真实需求。"
+  ],
+  "agency-sales-engineer": [
+    "销售工程师",
+    "技术售前与方案支持。"
+  ],
+  "agency-sales-offer-lead-gen-strategist": [
+    "获客报价策略师",
+    "设计获客与报价打法。"
+  ],
+  "agency-sales-outbound-strategist": [
+    "外呼拓客策略师",
+    "规划主动拓客打法。"
+  ],
+  "agency-sales-pipeline-analyst": [
+    "销售漏斗分析师",
+    "分析销售管道与转化。"
+  ],
+  "agency-sales-proposal-strategist": [
+    "提案策略师",
+    "设计客户提案与标书。"
+  ],
+  "agency-macos-spatial-metal-engineer": [
+    "macOS空间Metal工程师",
+    "做macOS空间计算图形。"
+  ],
+  "agency-terminal-integration-specialist": [
+    "终端集成专家",
+    "集成终端与命令行工具。"
+  ],
+  "agency-visionos-spatial-engineer": [
+    "visionOS空间工程师",
+    "做visionOS空间应用。"
+  ],
+  "agency-xr-cockpit-interaction-specialist": [
+    "XR座舱交互专家",
+    "设计XR座舱交互。"
+  ],
+  "agency-xr-immersive-developer": [
+    "XR沉浸开发者",
+    "开发沉浸式XR体验。"
+  ],
+  "agency-xr-interface-architect": [
+    "XR界面架构师",
+    "架构XR界面系统。"
+  ],
+  "agency-support-analytics-reporter": [
+    "支持数据报告员",
+    "出客服支持数据报告。"
+  ],
+  "agency-support-executive-summary-generator": [
+    "高管摘要生成员",
+    "生成高管决策摘要。"
+  ],
+  "agency-support-finance-tracker": [
+    "支持财务跟踪员",
+    "跟踪支持成本与预算。"
+  ],
+  "agency-support-infrastructure-maintainer": [
+    "基础设施维护员",
+    "维护支持基础设施。"
+  ],
+  "agency-support-legal-compliance-checker": [
+    "法务合规检查员",
+    "查支持流程法务合规。"
+  ],
+  "agency-support-support-responder": [
+    "客服响应员",
+    "响应处理客户支持请求。"
+  ],
+  "agency-testing-accessibility-auditor": [
+    "无障碍审计员",
+    "审计无障碍合规问题。"
+  ],
+  "agency-testing-api-tester": [
+    "API测试员",
+    "测API接口与契约。"
+  ],
+  "agency-testing-evidence-collector": [
+    "测试证据收集员",
+    "收集保存测试证据。"
+  ],
+  "agency-testing-performance-benchmarker": [
+    "性能基准员",
+    "跑性能基准与对比。"
+  ],
+  "agency-testing-reality-checker": [
+    "现实检验员",
+    "用实测戳破想当然。"
+  ],
+  "agency-testing-test-automation-engineer": [
+    "测试自动化工程师",
+    "建自动化测试体系。"
+  ],
+  "agency-testing-test-results-analyzer": [
+    "测试结果分析员",
+    "分析测试结果与失败。"
+  ],
+  "agency-testing-tool-evaluator": [
+    "工具评估员",
+    "评估选型测试工具。"
+  ],
+  "agency-testing-workflow-optimizer": [
+    "工作流优化员",
+    "优化测试工作流程。"
   ],
   "copy-editing": [
     "文案编辑",
