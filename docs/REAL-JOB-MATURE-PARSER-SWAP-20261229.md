@@ -267,3 +267,19 @@ ti/ar 不露破契约; pyiges 0.4.0 MIT 样例严格崩; ezdxf recover
 oss-registry/uv.lock/requirements/LICENSE-INVENTORY/SBOM再生
 --check 绿。手写剩约11面逐批换。半成品标欠账:未推公开/CI未绿/
 真后端未切换,不销账。
+
+## wiring141 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| pod | 手写正则结构计数 | tree-sitter-pod 1.1.0 grammar AST 节点计数 | Artistic-2.0 |
+
+LICENSE 原文 Artistic-2.0 (PyPI metadata 误标 MIT 如实登记),
+tree-sitter 0.25.2 运行时已在锁。审计拒绝: meshio 5.3.5 MIT
+OFF 只认 OFF 拒 COFF 破 has_color; lrc-tools 0.3.0 MIT 丢空
+定时行/多时间戳/分钟>99 破契约; CueParser 1.3.3 标题先行丢
+performer; Pygments perl 把 POD 整段当注释。配套同批
+pyproject/NOTICE/oss-registry/uv.lock/requirements/
+LICENSE-INVENTORY(398项未登记0)/SBOM再生 --check 绿。
+手写剩约10面逐批换。半成品标欠账:未推公开/CI未绿/真后端
+未切换,不销账。

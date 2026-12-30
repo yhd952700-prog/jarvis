@@ -1,6 +1,8 @@
 """Real job: export a folder of .pod (Perl POD) files to CSV.
 
-Wiring, not a new parser: structure counting with stdlib only (PSF).
+Wiring, not a new parser: structure counting via tree-sitter-pod
+1.1.0 (Artistic-2.0 LICENSE original; PyPI metadata says MIT)
+grammar AST, tree-sitter runtime already in lock.
 Counts only: =head levels, =item, =over, =begin, =for, L<>/B<>/C<>
 inline codes, has =pod/=cut.
 Heading/paragraph/link/code/comment/body text is never exported.
@@ -12,7 +14,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
@@ -43,30 +44,79 @@ def _sha256(data: bytes) -> str:
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
-    text = raw.decode("utf-8", errors="strict")
+    raw.decode("utf-8", errors="strict")
+    import tree_sitter_pod
+    from tree_sitter import Language, Parser
 
-    def count(pat: str) -> str:
-        return str(len(re.findall(pat, text, re.M)))
+    tree = Parser(Language(tree_sitter_pod.language())).parse(raw)
+    counts = {"head1": 0, "head2": 0, "head3plus": 0, "item": 0,
+              "over": 0, "begin": 0, "for": 0, "L": 0, "B": 0, "C": 0}
+    has_pod = has_cut = False
 
-    h1 = count(r"^=head1\s+\S")
-    h2 = count(r"^=head2\s+\S")
-    h3 = count(r"^=head[3-9]\s+\S")
-    has_pod = "1" if re.search(r"^=pod\s*$", text, re.M) else "0"
-    if not (int(h1) or int(h2) or int(h3) or int(has_pod)):
+    def node_text(node: Any) -> str:
+        return raw[node.start_byte:node.end_byte].decode("utf-8", "replace")
+
+    def walk(node: Any) -> None:
+        nonlocal has_pod, has_cut
+        if node.type == "command_paragraph":
+            cmd = ""
+            content = ""
+            for child in node.children:
+                if child.type == "command":
+                    cmd = node_text(child)
+                elif child.type == "content":
+                    content = node_text(child).strip()
+            if cmd in ("=head1", "=head2") and content:
+                counts[cmd[1:]] += 1
+            elif cmd.startswith("=head") and cmd[5:].isdigit() and content:
+                if int(cmd[5:]) >= 3:
+                    counts["head3plus"] += 1
+            elif cmd == "=item" and content:
+                counts["item"] += 1
+            elif cmd == "=over" and (not content or content.isdigit()):
+                counts["over"] += 1
+        elif node.type == "begin_paragraph":
+            if any(c.type == "format_name" for c in node.children):
+                counts["begin"] += 1
+        elif node.type == "for_paragraph":
+            if any(c.type == "format_name" for c in node.children):
+                counts["for"] += 1
+        elif node.type == "pod_paragraph":
+            if node_text(node).strip() == "=pod":
+                has_pod = True
+        elif node.type == "cut_paragraph":
+            if node_text(node).strip() == "=cut":
+                has_cut = True
+        elif node.type == "interior_sequence":
+            letter = ""
+            has_content = False
+            for child in node.children:
+                if child.type == "sequence_letter":
+                    letter = node_text(child)
+                elif child.type in ("content", "interior_sequence"):
+                    has_content = True
+            if letter in counts and has_content:
+                counts[letter] += 1
+        for child in node.children:
+            walk(child)
+
+    walk(tree.root_node)
+    if not (counts["head1"] or counts["head2"] or counts["head3plus"]
+            or has_pod):
         raise ValueError("not pod")
     return {
-        "head1_count": h1,
-        "head2_count": h2,
-        "head3plus_count": h3,
-        "item_count": count(r"^=item\s+\S"),
-        "over_count": count(r"^=over(?:\s+\d+)?\s*$"),
-        "begin_count": count(r"^=begin\s+\S"),
-        "for_count": count(r"^=for\s+\S"),
-        "link_count": count(r"L<[^>\n]+>"),
-        "bold_count": count(r"B<[^>\n]+>"),
-        "code_count": count(r"C<[^>\n]+>"),
-        "has_pod": has_pod,
-        "has_cut": "1" if re.search(r"^=cut\s*$", text, re.M) else "0",
+        "head1_count": str(counts["head1"]),
+        "head2_count": str(counts["head2"]),
+        "head3plus_count": str(counts["head3plus"]),
+        "item_count": str(counts["item"]),
+        "over_count": str(counts["over"]),
+        "begin_count": str(counts["begin"]),
+        "for_count": str(counts["for"]),
+        "link_count": str(counts["L"]),
+        "bold_count": str(counts["B"]),
+        "code_count": str(counts["C"]),
+        "has_pod": "1" if has_pod else "0",
+        "has_cut": "1" if has_cut else "0",
     }
 
 

@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 397 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 398 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -365,6 +365,7 @@
 | tree-sitter-lua | 0.5.0 | MIT | low |
 | tree-sitter-objc | 3.0.2 | MIT | low |
 | tree-sitter-php | 0.24.1 | MIT | low |
+| tree-sitter-pod | 1.1.0 | Artistic-2.0 | low |
 | tree-sitter-powershell | 0.26.4 | MIT | low |
 | tree-sitter-python | 0.25.0 | MIT | low |
 | tree-sitter-ruby | 0.23.1 | MIT | low |

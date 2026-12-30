@@ -3065,6 +3065,8 @@ dependencies = [
     { name = "tldextract" },
     { name = "torrent-parser" },
     { name = "trafilatura" },
+    { name = "tree-sitter" },
+    { name = "tree-sitter-pod" },
     { name = "typing-extensions" },
     { name = "uiautomation", marker = "sys_platform == 'win32'" },
     { name = "unidiff" },
@@ -3412,6 +3414,8 @@ requires-dist = [
     { name = "tomlkit", marker = "extra == 'context-compression'", specifier = ">=0.15.2,<1.0" },
     { name = "torrent-parser", specifier = ">=0.4" },
     { name = "trafilatura", specifier = ">=2.4.0,<3.0.0" },
+    { name = "tree-sitter", specifier = ">=0.25.2" },
+    { name = "tree-sitter-pod", specifier = ">=1.1.0" },
     { name = "truststore", marker = "extra == 'context-compression'", specifier = ">=0.10.0" },
     { name = "typing-extensions", specifier = "==4.16.0" },
     { name = "uiautomation", marker = "sys_platform == 'win32'", specifier = ">=2.0.0" },
@@ -8281,6 +8285,20 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/48/ed/aace12f30c4f5474a9ad0e9da85c060174e3764342c9860974bb0feb02fc/tree_sitter_php-0.24.1-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:3e96f61462a960c78e5389c7ba6c16c25e66b465c763b8e63ad66423326c2fa7", size = 305905, upload-time = "2025-08-16T22:14:35.846Z" },
     { url = "https://files.pythonhosted.org/packages/4e/c4/6c690c33b1ae9cae9505c0a2896f046fda174d72c46bdafce6aab3b2f2e7/tree_sitter_php-0.24.1-cp310-abi3-win_amd64.whl", hash = "sha256:1a1b65b72a8410d421f914ee13d38fd546a94d01cb834f69b27c78ba7589a5b5", size = 208014, upload-time = "2025-08-16T22:14:37.206Z" },
     { url = "https://files.pythonhosted.org/packages/7b/69/54c670d725c092b89e76ca6984582b6a768b128ac1859ed48141b124da1d/tree_sitter_php-0.24.1-cp310-abi3-win_arm64.whl", hash = "sha256:56a70c5ef1bddb15f220a479b2f2edf3042c764b6c443921fbd7ca9174d664e3", size = 206033, upload-time = "2025-08-16T22:14:38.632Z" },
+]
+
+[[package]]
+name = "tree-sitter-pod"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/32/74/1c1997bac4c9b983acd927ccf7a2330e20c3d8271afa01971777c3002713/tree_sitter_pod-1.1.0.tar.gz", hash = "sha256:4feb192872dcaf00061a1bfe97688b2aa1591901b9b715771125912842b7b463", size = 15728, upload-time = "2026-05-31T20:46:50.456Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/36/20/6ed5cad1a1711be1353d31ffd4261d3f5935ef793532bf671d2491c57da3/tree_sitter_pod-1.1.0-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:53b5b4dd9d7727b8c57b279044872f876c6b2b71e2ddbbf2acb08bf73a3253aa", size = 13638, upload-time = "2026-05-31T20:46:44.371Z" },
+    { url = "https://files.pythonhosted.org/packages/64/f9/5966da159c96004d51fde1d65bdcfed9c5b0a5985eb46644a426e02feb8f/tree_sitter_pod-1.1.0-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:e877d24ecc42280e5e1b734ae2992b294e05423160ca3f6376cdd43bd1afb81b", size = 25758, upload-time = "2026-05-31T20:46:45.587Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/3f/d203a00e5cbd2ab028bb705fcf3b29cbb61eaf04feca30d3db9b0f945d94/tree_sitter_pod-1.1.0-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:a228956b4658908f64df5143ab4802b6943bc15316b5454944b4a95546d45263", size = 25226, upload-time = "2026-05-31T20:46:46.491Z" },
+    { url = "https://files.pythonhosted.org/packages/01/d8/da151980fbcd698bd43c4c70bb593056e775f137cda73ccf3d8e8ef92f15/tree_sitter_pod-1.1.0-cp39-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:d2bce8bafb8ae3c3a5ad32c30cccd7b2e6e2875f2557530b54ce179ec74c652c", size = 24688, upload-time = "2026-05-31T20:46:47.431Z" },
+    { url = "https://files.pythonhosted.org/packages/41/f4/9cdd3c6f8fcf22ce64870e4da0cf4df1d9a3805f52e389957ac64f097e1c/tree_sitter_pod-1.1.0-cp39-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:2e2b9bb43aadae405e33f006ef99c40253caf6eb741bc26989cea7fe910eea21", size = 24047, upload-time = "2026-05-31T20:46:48.513Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/09/e8491d58a8c894d50f5f47cafcf83b29d1adab3eae95185cce949f930fab/tree_sitter_pod-1.1.0-cp39-abi3-win_amd64.whl", hash = "sha256:90d633852a0646f63b8e18299b301a389651f09b5e8e148fd9e3c5d9d8fabab0", size = 15735, upload-time = "2026-05-31T20:46:49.539Z" },
 ]
 
 [[package]]

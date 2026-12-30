@@ -852,6 +852,13 @@ dependencies = [
     # text2tags 上游 tag 解析, recover 严格拒残缺 LWPOLYLINE 破契约;
     # 同批配套再生)。
     "ezdxf>=1.4.5",
+    # tree-sitter-pod: real-job pod 面解析唯一权威 (2026-12-30 线4
+    # wiring141; LICENSE 原文 Artistic-2.0, PyPI metadata 误标 MIT
+    # 如实登记, tree-sitter 运行时已在锁; 手写正则结构计数已删,
+    # grammar AST 节点计数; meshio OFF 拒 COFF/lrc-tools 丢空定时行
+    # 拒绝; 同批配套再生)。
+    "tree-sitter-pod>=1.1.0",
+    "tree-sitter>=0.25.2",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

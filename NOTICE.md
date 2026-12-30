@@ -901,3 +901,7 @@ unmodified as a library; declared in pyproject.toml.
 ezdxf (MIT, Copyright (c) 2020 Manfred Moitzi): DXF tag parsing
 for `src/documents/dxf_job.py`, used unmodified as a library;
 declared in pyproject.toml.
+tree-sitter-pod (Artistic-2.0, Copyright (c) 2000-2006, The Perl
+Foundation; PyPI metadata says MIT, LICENSE file is Artistic-2.0):
+POD grammar parsing for `src/documents/pod_job.py`, used unmodified
+as a library; declared in pyproject.toml.

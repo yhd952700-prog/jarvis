@@ -186,3 +186,11 @@ def test_wiring140_faces_use_mature_parser():
     assert "splitlines" not in dxf
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"ezdxf>=' in text
+
+
+def test_wiring141_faces_use_mature_parser():
+    pod = (ROOT / "src/documents/pod_job.py").read_text(encoding="utf-8")
+    assert "import tree_sitter_pod" in pod
+    assert "import re" not in pod and "re.findall" not in pod
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"tree-sitter-pod>=' in text

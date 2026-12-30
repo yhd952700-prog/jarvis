@@ -1512,7 +1512,9 @@ ezdxf==1.4.5 \
     --hash=sha256:e9953e6fdcac99dfa516a2ae95bc40382f2bf577658c7c0dff89d07def807969 \
     --hash=sha256:ed8386ca7369db27fccacd1bfef7b89839617004fdfc2632b1295e2471f92386 \
     --hash=sha256:ff7e9fe0e7367e6f07c99b894d03e362c5e3b94dea0760f1f1ecb5bfd8cccb5d
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 face==26.0.1 \
     --hash=sha256:8183d94bc248baaea855a9f8445f97a22a9988908e60abddccc6e251da77c4c6 \
     --hash=sha256:ab0a83c37c9789dce658a67a9a80eafaa113c9ec37c5a9d950ff5480542a062d
@@ -2519,7 +2521,9 @@ json-rpc==1.15.3 \
 json5==0.18.0 \
     --hash=sha256:56bce625b9ca9d43e11ca661161e0ef692103e8eb777dba1afb4779d951bad3c \
     --hash=sha256:7f79a2e2a37c4745dda5441f3b5fdee4eab6b127535a77878948921717c594ce
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 jsonlines==4.0.0 \
     --hash=sha256:0c6d2c09117550c089995247f605ae4cf77dd1533041d366351f6f298822ea74 \
     --hash=sha256:185b334ff2ca5a91362993f42e83588a360cf95ce4b71a73548502bda52a7c55
@@ -4063,6 +4067,12 @@ posthog==7.91.0 \
     #   -c requirements.txt
     #   graphiti-core
     #   mem0ai
+price-parser==0.5.1 \
+    --hash=sha256:6861919270cba24a21c70f30e1444338eb2b03ca2bf2d2ddaaa3287176cfab4c \
+    --hash=sha256:d401fb2a866e86103a19383396bee5ac7f72408a9db6bf3c6edf3210e4212910
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 primp==2.0.2 \
     --hash=sha256:044709698aa3eff94d8d35d1c048b4ee00110aa5921b06fb32f3f787d2d3175b \
     --hash=sha256:187af992b2e19c5a6d4f69da9aadde1a2bb2ee8dbc19af7c6049b6fd5521a79c \
@@ -4104,10 +4114,6 @@ proces==0.1.7 \
     # via
     #   -c requirements.txt
     #   cn2an
-price-parser==0.5.1 \
-    --hash=sha256:6861919270cba24a21c70f30e1444338eb2b03ca2bf2d2ddaaa3287176cfab4c \
-    --hash=sha256:d401fb2a866e86103a19383396bee5ac7f72408a9db6bf3c6edf3210e4212910
-    # via jarvis-ai-os (pyproject.toml)
 prometheus-client==0.26.0 \
     --hash=sha256:04a91bcf94e2cf74a44a1a874d651a2e853ed354b6e822f3b7487751465d5c2b \
     --hash=sha256:fa93d06737aa02bacd05794768508bb97d2fbee28cb3bca04eaae92f0ca953d6
@@ -4782,7 +4788,9 @@ pyotp==2.10.0 \
 pyparsing==3.3.4 \
     --hash=sha256:908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac \
     --hash=sha256:dc235457bb2f8ec8dd7c902195634c4287a65c7a8cd616570a530538299fc260
-    # via ezdxf
+    # via
+    #   -c requirements.txt
+    #   ezdxf
 pypdf==7.4.2 \
     --hash=sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7 \
     --hash=sha256:f1051628b0743fbbb547b7d2a2cfac8a66dafd038605502b8a0f5fd815ce9f59
@@ -6126,6 +6134,7 @@ tree-sitter==0.25.2 \
     --hash=sha256:fe43c158555da46723b28b52e058ad444195afd1db3ca7720c59a254544e9c20
     # via
     #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
     #   graphifyy
     #   opik
 tree-sitter-bash==0.25.1 \
@@ -6328,6 +6337,15 @@ tree-sitter-php==0.24.1 \
     # via
     #   -c requirements.txt
     #   graphifyy
+tree-sitter-pod==1.1.0 \
+    --hash=sha256:2e2b9bb43aadae405e33f006ef99c40253caf6eb741bc26989cea7fe910eea21 \
+    --hash=sha256:4feb192872dcaf00061a1bfe97688b2aa1591901b9b715771125912842b7b463 \
+    --hash=sha256:53b5b4dd9d7727b8c57b279044872f876c6b2b71e2ddbbf2acb08bf73a3253aa \
+    --hash=sha256:90d633852a0646f63b8e18299b301a389651f09b5e8e148fd9e3c5d9d8fabab0 \
+    --hash=sha256:a228956b4658908f64df5143ab4802b6943bc15316b5454944b4a95546d45263 \
+    --hash=sha256:d2bce8bafb8ae3c3a5ad32c30cccd7b2e6e2875f2557530b54ce179ec74c652c \
+    --hash=sha256:e877d24ecc42280e5e1b734ae2992b294e05423160ca3f6376cdd43bd1afb81b
+    # via jarvis-ai-os (pyproject.toml)
 tree-sitter-powershell==0.26.4 \
     --hash=sha256:0bf8beac7ed4501d1c52456f8ae9728ab2a5a079325548b06b1bc9746655524e \
     --hash=sha256:1170665958ed29abe015ad294408f15b1f76e5d52e0b96e7718ffbf340b9670c \
