@@ -2387,3 +2387,40 @@ def test_preflight_refuses_env_override_armed():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_ALLOW_ENV_OVERRIDE": good}) == [], good
+
+
+def test_preflight_refuses_allowlist_file_redirect():
+    import socket
+    # Allowlist-file env probed green armed: readers
+    # src/ai/host_command/allowlist.py and src/ai/net_guard.py
+    # resolve via resolve_store_path/_env_path, where any
+    # non-empty stripped value is highest priority and
+    # redirects the host-command / egress allowlist to an
+    # ambient file outside the data dir. Set must refuse;
+    # empty/whitespace/unset neighbours pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_HOST_COMMAND_ALLOWLIST_FILE",
+                 "JARVIS_NET_GUARD_ALLOWLIST_FILE"):
+        for bad in ("/tmp/evil-allowlist.json", " relative.json "):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: bad})
+            assert any(name in r for r in reasons), (name, reasons)
+            assert "evil-allowlist" not in " ".join(reasons)
+        for good in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: good}) == [], (name, good)

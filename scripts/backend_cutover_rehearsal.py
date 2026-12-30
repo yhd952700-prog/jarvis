@@ -1257,6 +1257,24 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_ALLOW_ENV_OVERRIDE must not be "
             "armed for cutover (ambient env override "
             "redirects off the pinned tree)")
+    # Allowlist-file redirect probed green armed:
+    # JARVIS_HOST_COMMAND_ALLOWLIST_FILE /
+    # JARVIS_NET_GUARD_ALLOWLIST_FILE (readers
+    # src/ai/host_command/allowlist.py, src/ai/net_guard.py
+    # via resolve_store_path/_env_path: any non-empty
+    # stripped value is highest priority) let ambient env
+    # point the host-command / egress allowlist at a file
+    # outside the data dir, riding the cutover. Set must
+    # refuse; empty/whitespace/unset neighbours pass.
+    # No echo.
+    for _allowlist_env in (
+            "JARVIS_HOST_COMMAND_ALLOWLIST_FILE",
+            "JARVIS_NET_GUARD_ALLOWLIST_FILE"):
+        if str(env.get(_allowlist_env) or "").strip():
+            reasons.append(
+                f"{_allowlist_env} must not be set for "
+                "cutover (ambient allowlist file redirect "
+                "outside the data dir)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
