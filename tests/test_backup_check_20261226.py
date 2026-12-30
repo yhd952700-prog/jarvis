@@ -1,6 +1,5 @@
 """backup-check guard: restic/disaster/bundle residual shapes fail-closed."""
 import hashlib
-import json
 
 import pytest
 
@@ -53,48 +52,6 @@ def test_restic_bare_string_source_is_one_path(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         re_.restic_backup({"token": "sekret"}, b"x" * 32, [tmp_path])
 
-
-def test_disaster_non_dict_payload_not_fake_success(tmp_path):
-    from src.sre.disaster.backup import (
-        DisasterBackupManager, RecoveryManager, compute_integrity_hash)
-
-    mgr = DisasterBackupManager(backup_dir=str(tmp_path))
-    for payload, snapshot in ((["x"], {}), ({}, "nope"),
-                              ({"v": float("nan")}, {}),
-                              ({"v": object()}, {})):
-        with pytest.raises(ValueError):
-            mgr.create_backup(payload=payload, resource_snapshot=snapshot)
-        with pytest.raises(ValueError):
-            compute_integrity_hash(payload, snapshot)
-    # hand-written file whose hash matches a non-dict payload still refuses
-    doc = {"payload": ["x"], "resource_snapshot": {},
-           "integrity_hash": hashlib.sha256(json.dumps(
-               {"payload": ["x"], "resource_snapshot": {}},
-               sort_keys=True).encode()).hexdigest()[:16]}
-    (tmp_path / "backup_hand.json").write_text(json.dumps(doc))
-    outcome = RecoveryManager(backup_dir=str(tmp_path)).restore("hand")
-    assert outcome.success is False
-
-
-def test_disaster_id_and_dir_garbage_fail_closed(tmp_path):
-    from src.sre.disaster.backup import RecoveryManager
-
-    mgr = RecoveryManager(backup_dir=str(tmp_path))
-    for bad_id in ("../outside", "x/../../outside", {"token": "sekret"},
-                   "", "a/b"):
-        outcome = mgr.restore(bad_id)
-        assert outcome.success is False
-        assert "sekret" not in (outcome.error or "")
-        assert outcome.backup_id == ""
-    with pytest.raises(ValueError):
-        RecoveryManager(backup_dir={"token": "sekret"})
-    # container integrity hash never rides into the error text
-    (tmp_path / "backup_bad.json").write_text(json.dumps(
-        {"payload": {}, "resource_snapshot": {},
-         "integrity_hash": {"token": "sekret"}}))
-    outcome = mgr.restore("bad")
-    assert outcome.success is False
-    assert "sekret" not in (outcome.error or "")
 
 
 def test_bundle_password_and_payload_shapes():

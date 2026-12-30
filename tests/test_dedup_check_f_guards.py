@@ -17,7 +17,7 @@ def test_canonical_names_unique():
     assert defs("OpenAIProvider") == ["src/ai/providers.py"]
     assert defs("Verifier") == ["src/kernels/execution/__init__.py"]
 def test_domain_names_exist():
-    assert defs("DisasterBackupManager") == ["src/sre/disaster/backup.py"]
+    assert defs("DisasterBackupManager") == []  # repay4-next2 src/sre truly deleted
     assert defs("ModelCircuitBreaker") == ["src/model_gateway/router.py"]
     assert defs("ModelCircuitBreakerState") == ["src/model_gateway/router.py"]
     assert defs("EndpointCircuitBreakerConfig") == ["src/model_gateway/load_balancer.py"]

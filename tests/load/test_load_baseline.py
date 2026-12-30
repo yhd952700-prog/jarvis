@@ -2,50 +2,13 @@
 
 import sys
 import os
-import time
 
 # Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src', 'sre'))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src', 'cost'))
 
-from sre.scaling.scaling import ScalingPolicy, ScalingDecision, ResourceSample, ScalingResourceType
 from cost.cost_manager import CostManager, UsageRecord, CostBudgetPolicy, Provider
 
-
-def test_scaling_policy_decide():
-    """Test ScalingPolicy decide method."""
-    policy = ScalingPolicy(cpu_threshold=80.0, memory_threshold=80.0)
-    
-    # Test scale up on high CPU
-    decision = policy.decide({ScalingResourceType.CPU: 90.0})
-    assert decision == ScalingDecision.SCALE_UP
-    
-    # Test maintain on normal CPU
-    decision = policy.decide({ScalingResourceType.CPU: 50.0})
-    assert decision == ScalingDecision.MAINTAIN
-
-
-def test_scaling_capacity_planner():
-    """Test CapacityPlanner plan method."""
-    from sre.scaling.scaling import CapacityPlanner
-    
-    planner = CapacityPlanner(policy=ScalingPolicy(cpu_threshold=80.0))
-    result = planner.plan({ScalingResourceType.CPU: 90.0})
-    
-    assert "decision" in result
-    assert "policy_name" in result
-    assert result["decision"] == "scale_up"
-
-
-def test_resource_sample():
-    """Test ResourceSample creation."""
-    sample = ResourceSample(
-        resource_type=ScalingResourceType.CPU,
-        value=75.0,
-    )
-    assert sample.resource_type == ScalingResourceType.CPU
-    assert sample.value == 75.0
 
 
 def test_cost_manager_track():

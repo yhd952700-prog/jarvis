@@ -9,7 +9,7 @@ def defs(name):
     return sorted(out)
 def test_canonical_names_unique():
     assert defs("AgentStatus") == ["src/ai/employee.py"]
-    assert defs("BackupRecord") == ["src/sre/disaster/backup.py"]
+    assert defs("BackupRecord") == []  # repay4-next2 src/sre truly deleted
     assert defs("CacheEntry") == ["src/performance/cache_models.py"]
     assert defs("CacheStats") == ["src/performance/cache_models.py"]
     assert defs("CaseStatus") == []

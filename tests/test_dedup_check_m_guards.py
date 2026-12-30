@@ -9,7 +9,7 @@ def defs(name):
     return sorted(out)
 def test_canonical_names_unique():
     assert defs("SandboxResult") == ["src/plugins/sandbox/models.py"]
-    assert defs("StorageEntry") == ["src/storage/backends.py"]
+    assert defs("StorageEntry") == []  # repay4 src/storage truly deleted
     assert defs("VerificationResult") == ["src/kernels/execution/__init__.py"]
     assert defs("TimestampToken") == ["src/kernels/audit/trusted_timestamp.py"]
     assert defs("ScanResult") == ["src/security/upload_scan.py"]
@@ -32,5 +32,5 @@ def test_domain_names_exist():
     assert defs("OrmRBACRole") == ["src/integrations/orm_models.py"]
     assert defs("MarketIntelError") == ["src/data_ops/market_intel.py"]
     assert defs("KnowledgeMessageStatus") == ["src/knowledge/models.py"]
-    assert defs("ScalingResourceType") == ["src/sre/scaling/scaling.py"]
+    assert defs("ScalingResourceType") == []  # repay4-next2 src/sre truly deleted
     assert defs("EvolutionRiskTier") == ["src/ai/evolution.py"]
