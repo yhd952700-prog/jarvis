@@ -38,6 +38,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+from src.common.atomic_write import atomic_write_bytes, atomic_write_text
 from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src.common.pagination import clamp_page
 from src.common.file_hash import sha256_file as _sha256_file
@@ -596,7 +597,7 @@ class BackupCommandManager:
         }
         sealed_bytes = _seal_archive(raw, password=password, header=header)
         sealed_path = plain_path.parent / f"{meta.backup_id}{_ENCRYPTED_SUFFIX}"
-        sealed_path.write_bytes(sealed_bytes)
+        atomic_write_bytes(sealed_path, sealed_bytes)
         plain_path.unlink(missing_ok=True)
         meta.file_path = str(sealed_path)
         meta.size_bytes = sealed_path.stat().st_size
@@ -1480,7 +1481,7 @@ def handle_backup_command(
             if args.backup_command == "recovery-export":
                 text = export_recovery_key(manager._data_dir, passphrase)
                 if getattr(args, "output", None):
-                    Path(args.output).write_text(text, encoding="utf-8")
+                    atomic_write_text(args.output, text)
                     result = {"status": "exported", "output": args.output,
                               "custody": "机主手写保管，勿存云端/聊天"}
                 else:
