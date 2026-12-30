@@ -46,6 +46,8 @@ Batch 14 (audit-monetise wiring11) adds Chinese word segmentation
 and TF-IDF keywords (jieba, MIT) through its existing single exit.
 Batch 15 (audit-monetise wiring12) adds terminal display width
 (wcwidth, MIT) through its existing single exit.
+Batch 16 (audit-monetise wiring14) adds barcode SVG generation
+(python-barcode, MIT) through its existing single exit.
 Remaining patrol libraries still have no daily entry: owed, stated in
 docs/CLOSURE-NEXT29-20261229.md, not hidden by this batch.
 
@@ -107,6 +109,7 @@ _CATALOG = [
     ("yaml-edit", "YAML 配置保注释改值", "ruamel.yaml", "MIT"),
     ("zh-segment", "中文分词与关键词", "jieba", "MIT"),
     ("display-width", "文字显示宽度", "wcwidth", "MIT"),
+    ("barcode-generate", "条码生成（SVG）", "python-barcode", "MIT"),
 ]
 
 
@@ -165,6 +168,8 @@ _EXAMPLES: Dict[str, Any] = {
                   {"keys": ["name"], "value": "new"}),
     "zh-segment": ("输入中文句子", "智能员工平台帮助 Hughes 干活", {}),
     "display-width": ("输入要量宽度的文字", "中文a", {}),
+    "barcode-generate": ("输入条码内容", "Jarvis-123",
+                         {"format": "code128"}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -789,6 +794,17 @@ def _run_display_width(text: str,
     return {"width": width, "chars": len(text), "per_char": per_char}
 
 
+def _run_barcode_generate(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.barcode_generate import generate_barcode_svg
+
+    fmt = options.get("format", "code128")
+    result = generate_barcode_svg(fmt, text.strip())
+    if result is None:
+        raise _bad("invalid barcode format or code for that format")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -828,6 +844,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "yaml-edit": _run_yaml_edit,
     "zh-segment": _run_zh_segment,
     "display-width": _run_display_width,
+    "barcode-generate": _run_barcode_generate,
 }
 
 
