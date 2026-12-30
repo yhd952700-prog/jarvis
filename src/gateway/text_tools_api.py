@@ -217,6 +217,8 @@ _CATALOG = [
     ("email-check", "邮箱格式校验（粘贴买家邮箱，查格式对不对并规范化，"
      "只验语法不查 DNS、不发邮件）",
      "email-validator", "Unlicense"),
+    ("sandbox-check", "云沙箱状态（E2B 是否已配置，只查状态不执行代码，"
+     "不回显密钥）", "e2b", "MIT"),
 ]
 
 
@@ -428,6 +430,7 @@ _EXAMPLES: Dict[str, Any] = {
                  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
                  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
                  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", {}),
+    "sandbox-check": ("输入 status 查云沙箱配置状态", "status", {}),
     "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
                   '<html><head><meta property="article:published_time" '
                   'content="2026-12-01T10:00:00+08:00"></head>'
@@ -2485,6 +2488,21 @@ def _run_email_check(text: str,
         raise _bad("not a valid email address")
     return info
 
+def _run_sandbox_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.e2b_sandbox import sandbox_status
+
+    if options:
+        raise _bad("sandbox-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("sandbox-check text must be: status")
+    import e2b  # noqa: F401  (absent -> honest 503 upstream)
+    status = sandbox_status()
+    if status is None:
+        raise _bad("e2b SDK unavailable")
+    return status
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2574,6 +2592,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "header-check": _run_header_check,
     "pe-check": _run_pe_check,
     "html-date": _run_html_date,
+    "sandbox-check": _run_sandbox_check,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,

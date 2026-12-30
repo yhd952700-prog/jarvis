@@ -1129,6 +1129,72 @@ components:
       web_extract 全文与 date_natural 自然语言各归其出口
       不双权威, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: e2b
+    import_name: e2b
+    license: MIT
+    category: sandbox
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 Hughes 语音/文档/观测/沙箱堆拍板直接依赖 (Python SDK
+      2.68.1 wheel METADATA License-Expression MIT, 仓 Apache-2.0);
+      单出口 src/common/e2b_sandbox.py 云沙箱状态唯一权威, 只查状态
+      不执行不回显密钥, 创建沙箱需 Hughes 密钥+审批未接; 同批
+      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: connectrpc
+    import_name: connectrpc
+    license: Apache-2.0
+    category: sandbox
+    used: "no"
+    risk: low
+    action: >-
+      e2b 2.68.1 传递依赖 (2026-12-30 同批登记, PyPI license
+      实查 Apache-2.0); 不直 import, 随 e2b 单出口。
+  - name: e2b-dockerfile-utils
+    import_name: e2b_dockerfile_utils
+    license: Apache-2.0
+    category: sandbox
+    used: "no"
+    risk: low
+    action: >-
+      e2b 2.68.1 传递依赖 (2026-12-30 同批登记, PyPI license
+      实查 Apache-2.0); 不直 import, 随 e2b 单出口。
+  - name: protobuf-py
+    import_name: protobuf
+    license: Apache-2.0
+    category: sandbox
+    used: "no"
+    risk: low
+    action: >-
+      e2b 2.68.1 传递依赖 (2026-12-30 同批登记, PyPI license
+      实查 Apache-2.0); 不直 import, 随 e2b 单出口。
+  - name: protobuf-py-ext
+    import_name: protobuf
+    license: Apache-2.0
+    category: sandbox
+    used: "no"
+    risk: low
+    action: >-
+      e2b 2.68.1 传递依赖 (2026-12-30 同批登记, PyPI license
+      实查 Apache-2.0); 不直 import, 随 e2b 单出口。
+  - name: protobuf-py-pure
+    import_name: protobuf
+    license: Apache-2.0
+    category: sandbox
+    used: "no"
+    risk: low
+    action: >-
+      e2b 2.68.1 传递依赖 (2026-12-30 同批登记, PyPI license
+      实查 Apache-2.0); 不直 import, 随 e2b 单出口。
+  - name: pyqwest
+    import_name: pyqwest
+    license: MIT
+    category: sandbox
+    used: "no"
+    risk: low
+    action: >-
+      e2b 2.68.1 传递依赖 (2026-12-30 同批登记, PyPI license
+      实查 MIT); 不直 import, 随 e2b 单出口。
   - name: pefile
     import_name: pefile
     license: MIT

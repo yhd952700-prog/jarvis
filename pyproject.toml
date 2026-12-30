@@ -817,6 +817,13 @@ dependencies = [
     # exits, no dual authority; same-batch lock/requirements/
     # NOTICE/registry/SBOM).
     "pefile>=2024.8.26",
+    # e2b: cloud sandbox sole authority (2026-12-30 Hughes voice/doc/
+    # obs/sandbox batch direct use; Python SDK 2.68.1 MIT
+    # License-Expression in wheel METADATA, repo Apache-2.0);
+    # single exit src/common/e2b_sandbox.py status-only, creation
+    # needs Hughes key + approval; same-batch lock/requirements/
+    # NOTICE/registry/SBOM).
+    "e2b>=2.68.1",
     # tzfpy: offline lat/lon -> IANA timezone sole authority
     # (2026-12-30 patrol takeover110 direct use; MIT LICENSE
     # original read Copyright 2022 ringsaturn, 2.2.0 zero runtime

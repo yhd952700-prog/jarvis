@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 405 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 412 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -55,6 +55,7 @@
 | cn2an | 0.5.24 | MIT | low |
 | colorama | 0.4.6 | BSD License | low |
 | comtypes | 1.5.0 | MIT | low |
+| connectrpc | 0.14.0 | Apache-2.0 | low |
 | courlan | 1.5.0 | Apache-2.0 | low |
 | cramjam | 2.15.1 | MIT | low |
 | creoleparser | 0.7.5 | MIT | low |
@@ -75,6 +76,8 @@
 | dnspython | 2.9.2 | ISC | low |
 | docstring-parser | 0.18.0 | MIT License | low |
 | docutils | 0.23.2 | BSD-0-Clause | low |
+| e2b | 2.68.1 | MIT | low |
+| e2b-dockerfile-utils | 0.1.2 | Apache-2.0 | low |
 | email-validator | 2.3.0 | Unlicense | low |
 | emoji | 2.16.0 | BSD-3-Clause | low |
 | et-xmlfile | 2.0.0 | MIT | low |
@@ -236,6 +239,9 @@
 | propcache | 0.5.4 | Apache Software License | low |
 | proto-plus | 1.29.0 | Apache-2.0 | low |
 | protobuf | 6.33.6 | 3-Clause BSD License | low |
+| protobuf-py | 0.7.0 | Apache-2.0 | low |
+| protobuf-py-ext | 0.7.0 | Apache-2.0 | low |
+| protobuf-py-pure | 0.7.0 | Apache-2.0 | low |
 | proxy-tools | 0.1.0 | MIT License | low |
 | psutil | 7.2.2 | BSD-3-Clause | low |
 | py-key-value-aio | 0.4.6 | Apache-2.0 | low |
@@ -269,6 +275,7 @@
 | pypdfium2 | 5.15.2 | BSD-3-Clause AND Apache-2.0 | low |
 | pyperclip | 1.11.0 | BSD License | low |
 | pypinyin | 0.56.0 | MIT | low |
+| pyqwest | 0.15.0 | MIT | low |
 | pyrage | 1.3.0 | MIT | low |
 | pysubs2 | 1.9.1 | MIT | low |
 | pytest | 9.2.0 | MIT | low |

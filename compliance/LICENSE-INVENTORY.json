@@ -1,5 +1,5 @@
 {
-  "count": 405,
+  "count": 412,
   "items": [
     {
       "license": "Apache-2.0",
@@ -339,6 +339,13 @@
     },
     {
       "license": "Apache-2.0",
+      "name": "connectrpc",
+      "registered": true,
+      "risk": "low",
+      "version": "0.14.0"
+    },
+    {
+      "license": "Apache-2.0",
       "name": "courlan",
       "registered": true,
       "risk": "low",
@@ -476,6 +483,20 @@
       "registered": true,
       "risk": "low",
       "version": "0.23.2"
+    },
+    {
+      "license": "MIT",
+      "name": "e2b",
+      "registered": true,
+      "risk": "low",
+      "version": "2.68.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "e2b-dockerfile-utils",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.2"
     },
     {
       "license": "Unlicense",
@@ -1605,6 +1626,27 @@
       "version": "6.33.6"
     },
     {
+      "license": "Apache-2.0",
+      "name": "protobuf-py",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "protobuf-py-ext",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "protobuf-py-pure",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.0"
+    },
+    {
       "license": "MIT License",
       "name": "proxy-tools",
       "registered": true,
@@ -1834,6 +1876,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.56.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyqwest",
+      "registered": true,
+      "risk": "low",
+      "version": "0.15.0"
     },
     {
       "license": "MIT",
