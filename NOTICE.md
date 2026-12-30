@@ -895,3 +895,6 @@ as a library; declared in pyproject.toml.
 price-parser (BSD-3-Clause, Copyright (c) Scrapinghub): raw-text
 price extraction for `src/common/price_extract.py`, used unmodified
 as a library; declared in pyproject.toml.
+ezdxf (MIT, Copyright (c) 2020 Manfred Moitzi): DXF tag parsing
+for `src/documents/dxf_job.py`, used unmodified as a library;
+declared in pyproject.toml.

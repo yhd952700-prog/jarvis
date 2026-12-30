@@ -1,6 +1,8 @@
 """Real job: export a folder of .dxf (ASCII CAD drawing) files to CSV.
 
-Wiring, not a new parser: group-code pair counts via stdlib (PSF).
+Wiring140: hand group-code pair counting replaced by ezdxf 1.4.5
+(MIT) lldxf.tags.text2tags upstream tag parsing; recover.read is
+strict on incomplete LWPOLYLINE and breaks the counting contract.
 Counts only: entities, lines, circles, polylines, texts. Layer names,
 text values and coordinates are never exported. Bad file recorded
 failed, never aborts. Local only.
@@ -30,23 +32,24 @@ def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
-    lines = text.splitlines()
-    if len(lines) < 4 or len(lines) % 2 != 0:
-        raise ValueError("not dxf")
-    pairs = [(lines[i].strip(), lines[i + 1].strip())
-             for i in range(0, len(lines), 2)]
-    if pairs[0] != ("0", "SECTION") or pairs[-1] != ("0", "EOF"):
+    from ezdxf.lldxf.tags import text2tags
+    try:
+        tags = [(tag.code, str(tag.value).strip())
+                for tag in text2tags(text)]
+    except Exception as exc:
+        raise ValueError("not dxf") from exc
+    if len(tags) < 2 or tags[0] != (0, "SECTION") or tags[-1] != (0, "EOF"):
         raise ValueError("not dxf")
     in_entities = False
     entities = line_c = circle_c = polyline_c = text_c = 0
-    for idx, (code, value) in enumerate(pairs):
-        if code == "2" and value == "ENTITIES" and idx > 0 and pairs[idx - 1] == ("0", "SECTION"):
+    for idx, (code, value) in enumerate(tags):
+        if code == 2 and value == "ENTITIES" and idx > 0 and tags[idx - 1] == (0, "SECTION"):
             in_entities = True
             continue
-        if in_entities and (code, value) == ("0", "ENDSEC"):
+        if in_entities and (code, value) == (0, "ENDSEC"):
             in_entities = False
             continue
-        if in_entities and code == "0" and value in _ENTITY_TYPES:
+        if in_entities and code == 0 and value in _ENTITY_TYPES:
             entities += 1
             if value == "LINE":
                 line_c += 1

@@ -837,6 +837,12 @@ dependencies = [
     # 手写实体正则已删, StepFileLexer token 计数; ply-parser 不露
     # format/property_count、cuetools 不支持 REM 拒绝; 同批配套再生)。
     "pygments-step>=0.3",
+    # ezdxf: real-job dxf 面解析唯一权威 (2026-12-30 线4 wiring140;
+    # MIT LICENSE 原文已读, 传递 pyparsing/typing-extensions/numpy/
+    # fonttools 已在锁; 手写 group-code pair 计数已删, lldxf.tags.
+    # text2tags 上游 tag 解析, recover 严格拒残缺 LWPOLYLINE 破契约;
+    # 同批配套再生)。
+    "ezdxf>=1.4.5",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

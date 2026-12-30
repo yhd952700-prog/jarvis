@@ -1,5 +1,5 @@
 {
-  "count": 395,
+  "count": 397,
   "items": [
     {
       "license": "Apache-2.0",
@@ -497,6 +497,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.3.2"
+    },
+    {
+      "license": "MIT",
+      "name": "ezdxf",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.5"
     },
     {
       "license": "BSD-3-Clause",
@@ -1764,6 +1771,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.10.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyparsing",
+      "registered": true,
+      "risk": "low",
+      "version": "3.3.4"
     },
     {
       "license": "BSD-3-Clause",

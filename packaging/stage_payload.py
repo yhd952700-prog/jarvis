@@ -1121,6 +1121,7 @@ import deepdiff  # noqa: F401
 import distro  # noqa: F401
 import dns  # noqa: F401
 import emoji  # noqa: F401
+import ezdxf  # noqa: F401
 import filetype  # noqa: F401
 import fontTools  # noqa: F401
 import fountain_parser  # noqa: F401

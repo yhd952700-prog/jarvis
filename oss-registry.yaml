@@ -400,6 +400,16 @@ components:
       2026-12-30 线4 wiring139 直接依赖入锁 (MIT LICENSE 原文已读,
       传递 Pygments 已在锁); src/documents/step_job.py 单出口 STEP
       Part 21 解析唯一权威, 手写实体正则已删; 同批配套再生。
+  - name: ezdxf
+    import_name: ezdxf
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring140 直接依赖入锁 (MIT LICENSE 原文已读,
+      传递已在锁); src/documents/dxf_job.py 单出口 DXF tag 解析
+      唯一权威, 手写 group-code pair 计数已删; 同批配套再生。
   - name: python-barcode
     import_name: barcode
     license: MIT

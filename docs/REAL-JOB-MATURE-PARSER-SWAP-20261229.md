@@ -252,3 +252,18 @@ cuetools 不支持 REM; ezdxf recover 严格。配套同批
 pyproject/NOTICE/oss-registry/uv.lock/requirements/
 LICENSE-INVENTORY/SBOM再生 --check 绿。手写剩约12面逐批换。
 半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。
+
+## wiring140 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| dxf | 手写 group-code pair 计数 | ezdxf 1.4.5 lldxf.tags.text2tags 上游 tag 解析 | MIT |
+
+LICENSE 原文已读, 传递 pyparsing/typing-extensions/numpy/fonttools
+已在锁。审计拒绝: plyfile GPLv3; m3u8 6.0.0 MIT 裸行 0 段破契约;
+cuetools 1.1.2 MIT REM 仍拒; lrclib-synced 0.4.0 MIT 丢空定时行/
+ti/ar 不露破契约; pyiges 0.4.0 MIT 样例严格崩; ezdxf recover
+严格拒残缺 LWPOLYLINE 故用 tag 层。配套同批 pyproject/NOTICE/
+oss-registry/uv.lock/requirements/LICENSE-INVENTORY/SBOM再生
+--check 绿。手写剩约11面逐批换。半成品标欠账:未推公开/CI未绿/
+真后端未切换,不销账。

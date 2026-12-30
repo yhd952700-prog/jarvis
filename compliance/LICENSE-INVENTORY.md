@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 395 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 397 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -78,6 +78,7 @@
 | emoji | 2.16.0 | BSD-3-Clause | low |
 | et-xmlfile | 2.0.0 | MIT | low |
 | exceptiongroup | 1.3.2 | MIT License | low |
+| ezdxf | 1.4.5 | MIT | low |
 | face | 26.0.1 | BSD-3-Clause | low |
 | fastapi | 0.162.5 | MIT | low |
 | fastjsonschema | 2.22.3 | BSD-3-Clause | low |
@@ -259,6 +260,7 @@
 | pyobjc-framework-uniformtypeidentifiers | 13.0 | MIT | low |
 | pyobjc-framework-webkit | 13.0 | MIT | low |
 | pyotp | 2.10.0 | MIT | low |
+| pyparsing | 3.3.4 | MIT | low |
 | pypdf | 7.4.2 | BSD-3-Clause | low |
 | pypdfium2 | 5.15.2 | BSD-3-Clause AND Apache-2.0 | low |
 | pyperclip | 1.11.0 | BSD License | low |

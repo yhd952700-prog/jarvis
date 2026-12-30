@@ -178,3 +178,11 @@ def test_wiring139_faces_use_mature_parser():
     assert "import re" not in step and "re.findall" not in step
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"pygments-step>=' in text
+
+
+def test_wiring140_faces_use_mature_parser():
+    dxf = (ROOT / "src/documents/dxf_job.py").read_text(encoding="utf-8")
+    assert "from ezdxf.lldxf.tags import text2tags" in dxf
+    assert "splitlines" not in dxf
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"ezdxf>=' in text
