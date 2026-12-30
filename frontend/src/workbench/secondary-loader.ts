@@ -69,6 +69,7 @@ export const mountUsageIsland = proxyMount("mountUsageIsland");
 export const mountApprovalTierIsland = proxyMount("mountApprovalTierIsland");
 export const mountMemoryIsland = proxyMount("mountMemoryIsland");
 export const mountChannelsIsland = proxyMount("mountChannelsIsland");
+export const mountSkillRunIsland = proxyMount("mountSkillRunIsland");
 // Calendar (FullCalendar) ships as its own chunk so opening
 // settings/org/etc. never pays for it; latest render per target
 // container wins (desktop work page + phone container both mount).

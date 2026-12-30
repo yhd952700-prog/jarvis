@@ -28,6 +28,7 @@ import {
   mountUsageIsland, mountApprovalTierIsland, renderCalendarIsland,
   renderFilesIsland, renderTaskIsland, renderEvidenceIsland,
   mountGlobalSearch, mountMemoryIsland, mountChannelsIsland,
+  mountSkillRunIsland,
 } from "./secondary-loader";
 initI18n();
 (window as any).JarvisIslandsBoot = {
@@ -43,4 +44,5 @@ initI18n();
   mountBotMenu, mountAppsPop, mountVoiceIsland, mountSplitPrintIsland,
   mountGlobalSearchButton, renderCalendarIsland,
   mountLiveBanner, mountShortcuts, mountMemoryIsland, mountChannelsIsland,
+  mountSkillRunIsland,
 };
