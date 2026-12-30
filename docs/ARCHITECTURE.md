@@ -37,7 +37,7 @@ HUMAN
             ├→ INTELLIGENCE  (Perception/Reasoning/Memory/Context/Analysis/WorldModel)
             ├→ AGENCY        (Runtime/Planning/Execution/Spawning/Scheduling/Orchestration)
             └→ SOVEREIGNTY   (Identity/Permission/Policy/Security/Trust/Governance)
-       └→ AGENT FACTORY（§47-48）→ SPECIALIZED AGENTS
+       └→ AGENT RUNTIME（活权威 `src/ai/agent_runtime.py`；旧 agent_factory.py 已真删 tombstone）→ SPECIALIZED AGENTS
        └→ AGENT ORGANIZATION（§61-64）→ AGENT NETWORK（§68-69）
        └→ WORLD INTERFACE（§36-37）→ DIGITAL / INTERNET / PHYSICAL
 ```
@@ -78,7 +78,7 @@ HUMAN
 | B | Data & Storage | COMPLETE | PostgreSQL 15, alembic 31 表 |
 | C | Product & UI | IN PROGRESS | PM PRD, UIUX, Console |
 | D | Intelligence & Reasoning | COMPLETE | RAG, Memory, Knowledge（21 Phase 已全 IMPLEMENTED） |
-| E | Agent Runtime | COMPLETE | `src/ai/runtime_loop.py` + `agent_factory.py`（Phase 3，原标记 BLOCKED 已过时） |
+| E | Agent Runtime | COMPLETE | 活权威 `src/ai/agent_runtime.py`；`src/ai/runtime_loop.py` 已真删 (tombstone)、`src/ai/agent_factory.py` 已真删 (tombstone)，不冒充活等价 |
 | F | Network & Protocol | COMPLETE | `src/ai/network_gateway.py` + `kernels/network`（Phase 14，原标记 BLOCKED 已过时） |
 | G | Platform & Tooling | COMPLETE | 工具链, CI/CD |
 | H | Operations & Security | COMPLETE | 监控, 审计, 权限（Phase 16 + Hardening，CI 真实全绿） |
@@ -133,7 +133,7 @@ HUMAN
 
 | DNA | 能力定位 | 最终模块映射 |
 |-----|----------|-------------|
-| ULTRON | Agency / Scale / Parallel | AgentRuntime, Scheduler, AgentFactory |
+| ULTRON | Agency / Scale / Parallel | AgentRuntime, Scheduler（AgentFactory 已真删 tombstone） |
 | VISION | Perception / World Understanding | Perception, Observation, WorldModel |
 | ADA | Computation / Analysis | DataEngine, Python, SQL, Statistics |
 | EDITH | World Access / External | WorldInterface, Browser, Filesystem, Cloud |
