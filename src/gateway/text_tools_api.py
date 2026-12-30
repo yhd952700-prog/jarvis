@@ -147,6 +147,8 @@ _CATALOG = [
      "BSD-3-Clause"),
     ("plus-code", "Plus Code 位置码（经纬度与位置码互转）",
      "openlocationcode", "Apache-2.0"),
+    ("lunar-calendar", "农历公历互转（含闰月、生肖、干支）",
+     "borax", "MIT"),
 ]
 
 
@@ -257,6 +259,9 @@ _EXAMPLES: Dict[str, Any] = {
                    "贾维斯 zstd 入口 " * 5, {}),
     "plus-code": ("输入纬度,经度，如 22.5431,114.0577；options mode=decode 反转",
                   "22.5431,114.0577", {}),
+    "lunar-calendar": ("输入公历日期，如 1996-06-11 转农历；"
+                       "options mode=lunar 农历转公历、leap=true 闰月",
+                       "1996-06-11", {}),
 }
 
 
@@ -1473,6 +1478,37 @@ def _run_plus_code(text: str,
     return {"plus_code": code, "lat": lat, "lng": lng}
 
 
+def _run_lunar_calendar(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.lunar_calendar import lunar_to_solar, solar_to_lunar
+
+    if not text.strip():
+        raise _bad("text must not be empty")
+    mode = options.get("mode", "solar")
+    if mode not in ("solar", "lunar"):
+        raise _bad("options.mode must be solar or lunar")
+    leap = options.get("leap", False)
+    if type(leap) is not bool:
+        raise _bad("options.leap must be true or false")
+    parts = text.strip().split("-")
+    if len(parts) != 3:
+        raise _bad("text must be YYYY-MM-DD")
+    try:
+        year, month, day = (int(part) for part in parts)
+    except ValueError:
+        raise _bad("text must be YYYY-MM-DD numbers")
+    if mode == "lunar":
+        solar = lunar_to_solar(year, month, day, leap)
+        if solar is None:
+            raise _bad("lunar date out of range or invalid")
+        return {"solar": "%04d-%02d-%02d" % solar,
+                "lunar": text.strip(), "leap": leap}
+    lunar = solar_to_lunar(year, month, day)
+    if lunar is None:
+        raise _bad("solar date out of range or invalid")
+    return lunar
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1535,6 +1571,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "chinese-script": _run_chinese_script,
     "zstd-codec": _run_zstd_codec,
     "plus-code": _run_plus_code,
+    "lunar-calendar": _run_lunar_calendar,
 }
 
 
