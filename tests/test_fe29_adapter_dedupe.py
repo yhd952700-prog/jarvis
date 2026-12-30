@@ -301,7 +301,7 @@ def test_delegation_and_differentiation_markers_present():
     assert '{ method: "DELETE", body: body }' in segment
     assert '"/invalidate"' in segment
     # Export channels stay distinct: JSON vs blob zip.
-    assert 'request("/v1/a3m/me/export")' in segment
+    assert 'request("/v1/me/export")' in segment
     assert 'requestBlob("/v1/owner/export/all"' in segment
     # Internal raw search feed is not exported; the exported
     # channel is the fixed-limit shape-mapping one.

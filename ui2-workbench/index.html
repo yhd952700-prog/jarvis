@@ -5365,7 +5365,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     if (spaceId) q.push("space_id=" + encodeURIComponent(spaceId));
     return request("/v1/usage/by-task?" + q.join("&"));
   }
-  function myUsagePolicy() { return request("/v1/a3m/me/usage-policy"); }
+  function myUsagePolicy() { return request("/v1/me/usage-policy"); }
   function employeeBudget(name) {
     return request("/v1/employees/" + encodeURIComponent(name) + "/budget");
   }
@@ -6299,7 +6299,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     return request("/v1/support/tickets/" + enc(needId(ticketId, "工单 ID")) + "/close",
       { method: "POST", body: {} });
   }
-  function myDataExport() { return request("/v1/a3m/me/export"); }
+  function myDataExport() { return request("/v1/me/export"); }
   function deleteMyDataPreview() {
     return request("/v1/accounts/delete-my-data",
       { method: "POST", body: { confirm: true, dry_run: true } });

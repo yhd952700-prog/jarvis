@@ -17058,109 +17058,6 @@ paths:
       summary: Put Settings
       tags:
       - a2a
-  /v1/a3m/me/export:
-    get:
-      deprecated: true
-      description: 一键导出自己的东西（第 11 条）：通用格式，不带 Key、不含别人的数据。
-      operationId: http_my_export_v1_a3m_me_export_get
-      parameters:
-      - in: query
-        name: types
-        required: false
-        schema:
-          default: chat,tasks,memory,files
-          title: Types
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Http My Export V1 A3M Me Export Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Http My Export
-      tags:
-      - a3m
-  /v1/a3m/me/usage-policy:
-    get:
-      deprecated: true
-      description: 用量策略（第 10 条）：子账号不设任何上限；主账号看自己的总上限。
-      operationId: http_my_usage_policy_v1_a3m_me_usage_policy_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Http My Usage Policy V1 A3M Me Usage Policy Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Http My Usage Policy
-      tags:
-      - a3m
   /v1/about:
     get:
       description: '控制台「关于与隐私」页数据：版本、目录、许可证与第三方声明（只读、离线）。
@@ -44461,6 +44358,107 @@ paths:
       summary: Mcp Status
       tags:
       - mcp
+  /v1/me/export:
+    get:
+      description: 一键导出自己的东西（第 11 条）：通用格式，不带 Key、不含别人的数据。
+      operationId: http_my_export_v1_me_export_get
+      parameters:
+      - in: query
+        name: types
+        required: false
+        schema:
+          default: chat,tasks,memory,files
+          title: Types
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Http My Export V1 Me Export Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Http My Export
+      tags:
+      - me
+  /v1/me/usage-policy:
+    get:
+      description: 用量策略（第 10 条）：子账号不设任何上限；主账号看自己的总上限。
+      operationId: http_my_usage_policy_v1_me_usage_policy_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Http My Usage Policy V1 Me Usage Policy Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Http My Usage Policy
+      tags:
+      - me
   /v1/meetings:
     get:
       description: 会议从日历来：本机日历里的日程（含 Meet/Teams/Zoom 链接识别）。

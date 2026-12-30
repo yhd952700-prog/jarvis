@@ -5006,9 +5006,11 @@ def get_app() -> FastAPI:
         # 与技能单向吸取、主账号操控子账号 Bot、等你确认收件箱归属、助手改名、
         # 回收站 30 天。端点内部都要人类登录（_require_human）；Owner 专属接口
         # 再由模块内的 _require_owner 收口，子账号调一律 403。
+        from .a3m import me_router as a3m_me_router
         from .a3m import router as a3m_router
 
         app.include_router(a3m_router, dependencies=[Depends(_require_human)])
+        app.include_router(a3m_me_router, dependencies=[Depends(_require_human)])
         _startup_mark("路由：a3m（主/子账号规矩后端能力）完成")
 
         # 数据可携带性：一键导出「我的全部数据」（人可读 ZIP）、会话 Markdown 导出，

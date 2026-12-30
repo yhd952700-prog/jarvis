@@ -506,7 +506,7 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
         ("GET", "/v1/support/tickets"), ("GET", "/v1/support/tickets/tk1"),
         ("PATCH", "/v1/support/tickets/tk1/status"),
         ("POST", "/v1/support/tickets/tk1/close"),
-        ("GET", "/v1/a3m/me/export"), ("GET", "/v1/a3m/me/usage-policy"),
+        ("GET", "/v1/me/export"), ("GET", "/v1/me/usage-policy"),
         ("POST", "/v1/chat/export"),
         ("POST", "/v1/owner/delete-my-data"),
         ("GET", "/v1/dashboard/summary"), ("GET", "/v1/dashboard/analytics"),

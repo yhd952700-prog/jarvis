@@ -112,6 +112,8 @@ from src._time import utc_now_iso_aware as _now_iso
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/a3m", tags=["a3m"], deprecated=True)
+# proof38: formal self surface (replaces deprecated /v1/a3m/me/*)
+me_router = APIRouter(prefix="/v1/me", tags=["me"])
 
 _STATE_ENV = "JARVIS_A3M_STATE_FILE"
 _state_lock = threading.Lock()
@@ -1465,7 +1467,7 @@ class DecideBody(BaseModel):
 # -- 自己（子账号与主账号都可用，只作用于自己）------------------------------- #
 
 
-@router.get("/me/export")
+@me_router.get("/export")
 def http_my_export(
     types: str = Query("chat,tasks,memory,files"),
     context: AccountContext = Depends(_principal),
@@ -1475,7 +1477,7 @@ def http_my_export(
                        [item.casefold() for item in split_filter_list(types)])
 
 
-@router.get("/me/usage-policy")
+@me_router.get("/usage-policy")
 def http_my_usage_policy(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
     """用量策略（第 10 条）：子账号不设任何上限；主账号看自己的总上限。"""
     return usage_policy(context)
