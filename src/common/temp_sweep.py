@@ -70,7 +70,6 @@ staging、提醒脚本都不会走到 ``finally`` 清理，于是永久留在 ``
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 import os
 import re
@@ -79,6 +78,7 @@ import tempfile
 import time
 from typing import Iterator, Optional, Tuple
 
+from src.common.atomic_write import atomic_write_json
 from src.common.env_compat import platform_data_dir
 from src.common.env_parse import env_flag, env_positive_float
 from src.common.pid_probe import pid_is_alive
@@ -470,22 +470,12 @@ def _read_stamp(path: str) -> Optional[dict]:
 
 def _write_stamp(path: str, directory: str, mtime_ns: int) -> None:
     payload = {"temp_dir": directory, "mtime_ns": mtime_ns, "swept_at": time.time()}
-    tmp = None
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        # prune-check: predictable tmp name followed a planted
-        # symlink; mkstemp creates an unpredictable exclusive file.
-        fd, tmp = tempfile.mkstemp(
-            dir=os.path.dirname(path), prefix=".temp-sweep-", suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle)
-        os.replace(tmp, path)
-        tmp = None
+        # 唯一权威 atomic_write_json：建目录、mkstemp 不可预测临时文件
+        # （预置符号链接绝不跟随）、fsync+目录 fsync、replace 重试。
+        atomic_write_json(path, payload)
     except OSError as exc:
         logger.debug("清扫缓存写入失败（%s）：%s", path, exc)
-        if tmp is not None:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
 
 
 def _sweep_is_redundant(directory: str, mtime_ns: Optional[int]) -> bool:
