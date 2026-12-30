@@ -471,6 +471,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of nbib files to CSV + manifest")
     p_nbibtocsv.add_argument("--src", required=True, help="source folder")
     p_nbibtocsv.add_argument("--out", required=True, help="output csv file")
+    p_ciw = sub.add_parser("ciw", help="ciw endnote import files (real export)")
+    p_ciw_sub = p_ciw.add_subparsers(dest="ciw_command", required=True)
+    p_ciwtocsv = p_ciw_sub.add_parser(
+        "to-csv", help="export a folder of ciw files to CSV + manifest")
+    p_ciwtocsv.add_argument("--src", required=True, help="source folder")
+    p_ciwtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1347,6 +1353,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.ris_job import export_ris_csv
         try:
             manifest = export_ris_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "ciw" and getattr(args, "ciw_command", None) == "to-csv":
+        from src.documents.ciw_job import export_ciw_csv
+        try:
+            manifest = export_ciw_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
