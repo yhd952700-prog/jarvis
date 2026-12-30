@@ -4133,3 +4133,55 @@ def test_preflight_refuses_selfupgrade_binary_redirect_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_skill_draft_shadow_env():
+    import socket
+    # Skill-draft shadow env probed green armed
+    # (next116): JARVIS_SKILL_DRAFT_AUTO_ENABLED=1
+    # auto-produces drafts + approval cards (default
+    # off, truthy_in 1/true/yes/on) and
+    # JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0/off drops
+    # Hermes validation / safety scan (default on,
+    # env_flag). Launcher/installer pin neither.
+    # Garbage reads reader defaults, never
+    # false-refuse. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("1", " true ", "YES", "on", "1.0", "+1"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SKILL_DRAFT_AUTO_ENABLED": value})
+        assert any("JARVIS_SKILL_DRAFT_AUTO_ENABLED" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "0", "off", "garbage", "enable"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SKILL_DRAFT_AUTO_ENABLED": ok}) == []
+    for value in ("0", " false ", "NO", "off", "disabled",
+                  "0.0", "-0"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SKILL_DRAFT_CHAIN_ENABLED": value})
+        assert any("JARVIS_SKILL_DRAFT_CHAIN_ENABLED" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "1", "on", "garbage"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SKILL_DRAFT_CHAIN_ENABLED": ok}) == []

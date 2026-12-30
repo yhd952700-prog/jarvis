@@ -2303,6 +2303,51 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient self-upgrade "
                 "binary redirect rides the "
                 "cutover unpinned)")
+    # Skill-draft shadow env probed green armed
+    # (next116): JARVIS_SKILL_DRAFT_AUTO_ENABLED=1
+    # (gateway/skill_draft_auto.py auto_enabled,
+    # truthy_in 1/true/yes/on, default off) makes real
+    # completions auto-produce skill drafts + approval
+    # cards Hughes never switched on, and
+    # JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0/off
+    # (gateway/skill_draft_chain.py chain_enabled via
+    # env_flag, default on) drops Hermes validation /
+    # safety scan and returns drafts to admin direct
+    # approval. Launcher/installer pin neither at
+    # runtime. Garbage neighbours read the reader
+    # defaults (auto off, chain on), never
+    # false-refuse. No echo.
+    auto_raw = str(env.get(
+        "JARVIS_SKILL_DRAFT_AUTO_ENABLED") or "") \
+        .strip().lower()
+    auto_on = auto_raw in ("1", "true", "yes", "on")
+    if not auto_on and auto_raw:
+        try:
+            auto_on = float(auto_raw) == 1.0 and all(
+                c in "+-0123456789.e" for c in auto_raw)
+        except ValueError:
+            auto_on = False
+    if auto_on:
+        reasons.append(
+            "JARVIS_SKILL_DRAFT_AUTO_ENABLED must be "
+            "off for cutover (ambient auto skill-draft "
+            "production rides the cutover unpinned)")
+    chain_raw = str(env.get(
+        "JARVIS_SKILL_DRAFT_CHAIN_ENABLED") or "") \
+        .strip().lower()
+    chain_off = chain_raw in (
+        "0", "false", "no", "off", "disabled", "disable")
+    if not chain_off and chain_raw:
+        try:
+            chain_off = float(chain_raw) == 0.0 and all(
+                c in "+-0123456789.e" for c in chain_raw)
+        except ValueError:
+            chain_off = False
+    if chain_off:
+        reasons.append(
+            "JARVIS_SKILL_DRAFT_CHAIN_ENABLED must not "
+            "be off for cutover (skill-draft validation "
+            "and safety scan disarmed)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
