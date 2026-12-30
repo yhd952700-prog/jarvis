@@ -16252,7 +16252,7 @@ window.jcAppsPop=function(anchorEl,mob){
    (typeof view!=="undefined"?view:""),onPick:function(k){
   jcCloseAppsPop();if(mob)phShow(k);else show(k)},onClose:jcCloseAppsPop});
  var r=anchorEl.getBoundingClientRect();
- appsPop.style.left="12px";
+ appsPop.style.left=Math.max(12,r.right-appsPop.offsetWidth)+"px";
  var foot=anchorEl.closest(".side-foot,.ph-foot");var ft=foot?foot.getBoundingClientRect().top:r.top;appsPop.style.bottom=(innerHeight-ft+8)+"px";
 };
 JarvisClean.onClick(function(ev){
