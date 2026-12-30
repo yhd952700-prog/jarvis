@@ -162,6 +162,8 @@ _CATALOG = [
      "chinese-calendar", "MIT"),
     ("idna-host", "国际域名转 punycode 并查假 A-label/不可见字符拼写",
      "idna", "BSD-3-Clause"),
+    ("rtf-to-text", "RTF 富文本转纯文本（粘贴 RTF 文档）",
+     "striprtf", "BSD-3-Clause"),
 ]
 
 
@@ -292,6 +294,10 @@ _EXAMPLES: Dict[str, Any] = {
     "idna-host": ("粘贴主机名/国际域名，转 ASCII punycode 形式，"
                   "并查假 xn-- 标签与不可见字符第二拼写",
                   "例子.测试", {}),
+    "rtf-to-text": ("粘贴 RTF 文档（Word/TextEdit 富文本源码），"
+                    "转成纯文本",
+                    r"{\rtf1\ansi Hello \b World\b0\par Second line}",
+                    {}),
 }
 
 
@@ -1732,6 +1738,25 @@ def _run_idna_host(text: str,
     }
 
 
+def _run_rtf_to_text(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.rtf_text import rtf_to_plain_text
+
+    if options:
+        raise _bad("rtf-to-text takes no options")
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    import striprtf  # noqa: F401  (absent -> honest 503 upstream)
+    plain = rtf_to_plain_text(text)
+    if plain is None:
+        raise _bad("text must be an RTF document")
+    return {
+        "text": plain,
+        "chars": len(plain),
+        "lines": plain.count("\n") + 1 if plain else 0,
+    }
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1802,6 +1827,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "dns-name": _run_dns_name,
     "china-workday": _run_china_workday,
     "idna-host": _run_idna_host,
+    "rtf-to-text": _run_rtf_to_text,
 }
 
 
