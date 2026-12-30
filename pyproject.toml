@@ -791,6 +791,15 @@ dependencies = [
     # embedded data ends 2026-11-23, no-date latest-rate masquerade
     # refused; same-batch lock/requirements/NOTICE/registry/SBOM).
     "CurrencyConverter>=0.18.24",
+    # jinja2: sandboxed text-template rendering sole authority
+    # (2026-12-30 patrol takeover107 direct use; BSD-3-Clause
+    # Copyright 2007 Pallets, LICENSE original read, lock 3.1.6
+    # already transitive via rich/llama-cpp, src zero direct
+    # import; single exit src/common/template_render.py
+    # SandboxedEnvironment+StrictUndefined+no loader+globals
+    # cleared, template_parse extraction not dual authority;
+    # same-batch uv.lock/requirements/NOTICE/registry/SBOM).
+    "jinja2>=3.1.6",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

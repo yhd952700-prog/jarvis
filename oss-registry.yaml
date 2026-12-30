@@ -2389,11 +2389,21 @@ components:
 
   - name: jinja2
     import_name: jinja2
-    license: BSD License
-    category: runtime-transitive
-    used: "no"
+    license: BSD-3-Clause
+    category: document-parsing
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 3.1.6，传递依赖。
+    action: >-
+      2026-12-30 线6巡逻接管107 直接依赖 (隔离 target 3.1.6
+      LICENSE 原文已读 BSD-3-Clause Copyright 2007 Pallets,
+      此前传递依赖锁内已有 src 零直接 import; 传递 markupsafe
+      BSD-3-Clause 已登记); 单出口
+      src/common/template_render.py 沙箱文本模板渲染唯一权威
+      (SandboxedEnvironment+StrictUndefined+无 loader+globals
+      清空+纯数据 context, 报价信/消息草稿真用得上),
+      template_parse 字段抽取仍各归其出口不双权威,
+      原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
 
   - name: jmespath
     import_name: jmespath

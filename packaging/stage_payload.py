@@ -1075,6 +1075,7 @@ import price_parser  # noqa: F401
 import dateparser  # noqa: F401
 import validators  # noqa: F401
 import currency_converter  # noqa: F401
+import jinja2  # noqa: F401
 import pptx  # noqa: F401
 import py_vapid  # noqa: F401
 import pyasn1  # noqa: F401

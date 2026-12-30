@@ -140,7 +140,7 @@
 | jeepney | 0.9.0 | MIT | low |
 | jellyfish | 1.3.0 | MIT | low |
 | jieba | 0.42.1 | MIT | low |
-| jinja2 | 3.1.6 | BSD License | low |
+| jinja2 | 3.1.6 | BSD-3-Clause | low |
 | jiter | 0.19.0 | MIT | low |
 | jmespath | 1.1.0 | MIT License | low |
 | joblib | 1.6.0 | BSD-3-Clause | low |
