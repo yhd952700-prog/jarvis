@@ -573,6 +573,15 @@ _ast_register(["pydoc.render_doc", "pydoc.writedoc"],
 # 实查 help(request=...)；实跑 pydoc.help(request=
 # 'json.decoder') 后 sys.modules 有该模块。
 _ast_register(["pydoc.help"], "module", 0, ("request",))
+# pydoc doc/writedocs 按名导入面（registry76）：pydoc.doc
+# 的 thing 经 render_doc/locate 真导入模块、pydoc.writedocs
+# 的 pkgpath 是包名前缀字面量（walk_packages 前缀），是
+# pydoc.locate/render_doc/help 同族，只登记 locate/resolve/
+# safeimport/render_doc/writedoc/help 漏认假绿。签名 inspect
+# 实查 doc(thing, ...)、writedocs(dir, pkgpath='')；实跑
+# pydoc.doc('json.decoder') 后 sys.modules 有该模块。
+_ast_register(["pydoc.doc"], "module", 0, ("thing",))
+_ast_register(["pydoc.writedocs"], "module", 1, ("pkgpath",))
 # doctest 按名导入面（registry73）：doctest.DocTestSuite
 # 的 module 参传字符串时内部 __import__ 该模块，是
 # unittest 按名加载/pydoc.locate 同族，漏认假绿。签名
@@ -2577,3 +2586,27 @@ def test_scanner_detects_pydoc_help_name_literals():
         "e = pydoc.help(request=modname)\n"
     )
     assert _roots_from_text(text) == {"probepkg", "secondpkg"}
+
+def test_scanner_detects_pydoc_doc_name_literals():
+    # pydoc.doc/writedocs 按点分名字面量真导入模块
+    # （registry76）：doc 的 thing 经 render_doc/locate
+    # 导入、writedocs 的 pkgpath 是包名前缀，是 pydoc.
+    # locate/render_doc/help 同族，只登记 locate/resolve/
+    # safeimport/render_doc/writedoc/help 时 used:no 只被
+    # 这样引用会假绿。签名 inspect 实查 doc(thing, ...)、
+    # writedocs(dir, pkgpath='')；实跑 pydoc.doc(
+    # 'json.decoder') 后 sys.modules 有该模块。普通对象
+    # 同名方法与变量参数不认。src/scripts 内此形零命中
+    # （git grep 核）。
+    text = (
+        "a = pydoc.doc('probepkg.sub')\n"
+        "b = pydoc.doc(thing='secondpkg')\n"
+        "c = pydoc.writedocs('docs', 'thirdpkg')\n"
+        "d = pydoc.writedocs('docs', pkgpath='fourthpkg.sub')\n"
+        "e = cache.doc('not_a_module')\n"
+        "f = pydoc.doc(modname)\n"
+        "g = pydoc.writedocs('docs', pkgpath=modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+    }
