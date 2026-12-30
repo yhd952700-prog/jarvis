@@ -2264,6 +2264,26 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient upgrade "
                 "source redirect rides the "
                 "cutover unpinned)")
+    # Cloud-backup snapshot redirect probed green armed
+    # (next113): JARVIS_CLOUD_BACKUP_DIR is read first by
+    # src/gateway/cloud_backup.py snapshots_dir (env wins
+    # over <data>/cloud-backups, so encrypted core-data
+    # snapshots and their settings land in an ambient
+    # attacker directory) and JARVIS_CLOUD_BACKUP_RETENTION
+    # overrides the settings file in effective_retention
+    # (ambient 1 shrinks rolling retention and older
+    # snapshots are pruned). Launcher/installer pin
+    # neither at runtime. Empty/whitespace/unset pass.
+    # No echo.
+    for cloud_backup_name in (
+            "JARVIS_CLOUD_BACKUP_DIR",
+            "JARVIS_CLOUD_BACKUP_RETENTION"):
+        if str(env.get(cloud_backup_name) or "").strip():
+            reasons.append(
+                cloud_backup_name + " must not be set "
+                "for cutover (ambient cloud "
+                "backup redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

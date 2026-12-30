@@ -4061,3 +4061,39 @@ def test_preflight_refuses_upgrade_source_redirect_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+def test_preflight_refuses_cloud_backup_redirect_env():
+    import socket
+    # Cloud-backup redirect probed green armed (next113):
+    # JARVIS_CLOUD_BACKUP_DIR (cloud_backup.py
+    # snapshots_dir, env wins over <data>/cloud-backups)
+    # + JARVIS_CLOUD_BACKUP_RETENTION (effective_retention,
+    # env overrides settings, ambient 1 prunes older
+    # snapshots). Launcher/installer pin neither.
+    # Empty/whitespace pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_CLOUD_BACKUP_DIR",
+                 "JARVIS_CLOUD_BACKUP_RETENTION"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " attacker-value "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert all("attacker" not in r for r in reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []
+
