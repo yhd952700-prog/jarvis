@@ -348,6 +348,11 @@ dependencies = [
     # BSD-2-Clause，LICENSE 原文已读，NOTICE 在册；加密哈希仍
     # Go SHA-256 不双权威；锁文件再生归合并协调员）。
     "xxhash>=3.5.0",
+    # striprtf：RTF 转纯文本唯一权威（2026-12-29 线6巡逻
+    # 接管18b 真装真跑 0.0.35，src/common/rtf_text.py 单出口；
+    # BSD-3-Clause，LICENSE 原文已读，NOTICE 在册；日常入口
+    # 欠账未接，锁/SBOM/requirements 闭环归下一批清半成品）。
+    "striprtf>=0.0.35",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

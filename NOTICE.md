@@ -582,3 +582,7 @@ used unmodified as a library; declared in pyproject.toml.
 xxhash (BSD-2-Clause, Copyright (c) 2014-2026, Yue Du):
 fast non-cryptographic hashing for `src/common/fast_hash.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+striprtf (BSD-3-Clause, Copyright (c) 2018, Joshy Cyriac):
+RTF to plain text conversion for `src/common/rtf_text.py`,
+used unmodified as a library; declared in pyproject.toml.
