@@ -11,7 +11,7 @@ def test_canonical_names_unique():
     assert defs("ActionResult") == ["src/kernels/execution/__init__.py"]
     assert defs("AuditEvent") == ["src/kernels/audit/__init__.py"]
     assert defs("AuditEventType") == ["src/kernels/audit/__init__.py"]
-    assert defs("Budget") == ["src/cost/cost_tracker.py"]
+    assert defs("Budget") == []  # repay4-next57: cost_tracker deleted, metering live
     assert defs("MemoryTier") == ["src/kernels/memory/__init__.py"]
     assert defs("Metric") == ["src/observability/models.py"]
     assert defs("Span") == ["src/observability/models.py"]

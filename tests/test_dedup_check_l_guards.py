@@ -9,8 +9,8 @@ def defs(name):
     return sorted(out)
 def test_canonical_names_unique():
     assert defs("CheckResult") == ["src/upgrade/models.py"]
-    assert defs("ControlStatus") == ["src/compliance/registry.py"]
-    assert defs("EvidenceRecord") == ["src/compliance/registry.py"]
+    assert defs("ControlStatus") == []  # repay4-next57: compliance deleted
+    assert defs("EvidenceRecord") == []  # repay4-next57: compliance deleted
     assert defs("Finding") == ["src/selfmod/generator.py"]
     assert defs("GateResult") == ["src/selfmod/gates.py"]
     assert defs("LeaseView") == ["src/distribution/coordination.py"]

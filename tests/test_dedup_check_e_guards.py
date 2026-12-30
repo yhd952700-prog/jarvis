@@ -12,9 +12,9 @@ def test_canonical_names_unique():
  assert defs("TeamStore")==["src/ai/team_store.py"]
  assert defs("ModelRegistry")==["src/models/registry.py"]
 def test_domain_names_exist():
- assert defs("LegacyJsonAuditStore")==["src/audit/store.py"]
+ assert defs("LegacyJsonAuditStore")==[]  # repay4-next57: src/audit deleted
  assert defs("AuditTrailStore")==["src/security/audit_trail.py"]
- assert defs("ArchivedIdentityManager")==["src/identity/__init__.py"]
+ assert defs("ArchivedIdentityManager")==[]  # repay4-next57: src/identity deleted
  assert defs("SquadTaskStore")==["src/team/store.py"]
  assert defs("GatewayModelRegistry")==["src/model_gateway/model_registry.py"]
  assert defs("GatewayRegisteredModel")==["src/model_gateway/model_registry.py"]
