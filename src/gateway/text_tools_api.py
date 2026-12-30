@@ -38,6 +38,8 @@ Batch 11 (closure next29) adds word stemming (snowballstemmer,
 BSD-3-Clause), physical unit conversion (pint, BSD-3-Clause) and
 structural data diff (deepdiff, MIT) through their existing single
 exits.
+Batch 12 (audit-monetise wiring9) adds phone number parsing
+(phonenumberslite, Apache-2.0) through its existing single exit.
 Remaining patrol libraries still have no daily entry: owed, stated in
 docs/CLOSURE-NEXT29-20261229.md, not hidden by this batch.
 
@@ -95,6 +97,7 @@ _CATALOG = [
     ("word-stem", "多语言词干提取", "snowballstemmer", "BSD-3-Clause"),
     ("unit-convert", "物理单位换算", "pint", "BSD-3-Clause"),
     ("data-diff", "嵌套数据结构差异", "deepdiff", "MIT"),
+    ("phone-parse", "电话号码解析与校验", "phonenumberslite", "Apache-2.0"),
 ]
 
 
@@ -148,6 +151,7 @@ _EXAMPLES: Dict[str, Any] = {
     "unit-convert": ("输入数值", "100",
                      {"from": "centimeter", "to": "meter"}),
     "data-diff": ("输入 JSON", '{"a": 1}', {"other": {"a": 2}}),
+    "phone-parse": ("输入带国家码的电话号码", "+852 9871 8421", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -721,6 +725,16 @@ def _run_data_diff(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     return {"equal": diff == {}, "diff": diff}
 
 
+def _run_phone_parse(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.phone_number import parse_phone_number
+
+    result = parse_phone_number(text.strip(), options.get("region"))
+    if result is None:
+        raise _bad("invalid phone number or region")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -756,6 +770,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "word-stem": _run_word_stem,
     "unit-convert": _run_unit_convert,
     "data-diff": _run_data_diff,
+    "phone-parse": _run_phone_parse,
 }
 
 
