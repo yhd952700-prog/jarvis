@@ -4750,3 +4750,46 @@ def test_preflight_refuses_poll_draft_shadow_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_identity_retention_shadow_env():
+    import socket
+    # Identity/retention shadow env probed armed []
+    # (next130): JARVIS_IDENTITY_BACKFILL=0
+    # (src/workbench/identity_startup.py _enabled,
+    # env_flag default True) skips the startup identity
+    # backfills so employee/skill/ledger/org identities
+    # stay un-backfilled after cutover, and
+    # JARVIS_BACKFILL_BACKUP_RETENTION=0
+    # (backfill_backup_retention_enabled, env_flag
+    # default True) stops pruning backfill backups so
+    # they pile up unbounded against the disk quota;
+    # both ride cutover unpinned. Garbage reads reader
+    # defaults (both on), never false-refuse. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_IDENTITY_BACKFILL",
+                 "JARVIS_BACKFILL_BACKUP_RETENTION"):
+        for value in ("0", " false ", "NO", "off",
+                      "disabled", "0.0", "-0"):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), \
+                (name, value, reasons)
+        for ok in ("", "   ", "1", "on", "garbage"):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []

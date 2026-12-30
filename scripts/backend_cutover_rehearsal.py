@@ -2825,6 +2825,42 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient poll/"
                 "draft switch disarmed rides "
                 "the cutover unpinned)")
+    # Identity/retention shadow env probed armed []
+    # (next130): JARVIS_IDENTITY_BACKFILL=0
+    # (src/workbench/identity_startup.py _enabled,
+    # env_flag default True) skips the startup
+    # identity backfills so employee/skill/ledger/
+    # org identities stay un-backfilled after
+    # cutover, and JARVIS_BACKFILL_BACKUP_RETENTION=0
+    # (backfill_backup_retention_enabled, env_flag
+    # default True) stops pruning backfill backups
+    # so they pile up unbounded against the disk
+    # quota; ambient off rides the cutover unpinned.
+    # Launcher/installer pin neither at runtime.
+    # Garbage neighbours read the reader defaults
+    # (both on), never false-refuse. No echo.
+    for ident_name in (
+            "JARVIS_IDENTITY_BACKFILL",
+            "JARVIS_BACKFILL_BACKUP_RETENTION"):
+        ident_raw = str(env.get(
+            ident_name) or "").strip().lower()
+        ident_off = ident_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not ident_off and ident_raw:
+            try:
+                ident_off = float(
+                    ident_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in ident_raw)
+            except ValueError:
+                ident_off = False
+        if ident_off:
+            reasons.append(
+                ident_name + " must not be off "
+                "for cutover (ambient identity/"
+                "retention switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
