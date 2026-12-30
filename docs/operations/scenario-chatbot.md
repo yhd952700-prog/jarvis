@@ -77,7 +77,7 @@ store.register(knowledge_plugin)
 
 ```python
 # 权威审计实现：src.kernels.audit（SQLite + 哈希链，设计为防篡改；但运行时链完整性当前 UNVERIFIED——链存在分叉，待 F1–F6 修复+独立验证；是 L10K / dashboard
-# 的真实数据源）。旧路径 src.audit 仍可 import，但其事件写入 JSON 文件、不具防篡改链。
+# 的真实数据源）。旧路径 src.audit 已真删，不可再 import。
 from src.kernels.audit import AuditStore, AuditEventType, AuditScope, log_event
 from src.observability import Span, ObservabilityStore
 
@@ -119,23 +119,13 @@ obs_store.emit_span(span)
 #### 3. 性能监控
 
 ```python
-from src.performance import create_lru_cache
+from functools import lru_cache
 
-# 缓存常见查询结果
-query_cache = create_lru_cache(max_size=500)
-
-# 缓存命中提升性能
+# 缓存常见查询结果（标准库现成，不手写缓存；旧 src.performance 已真删）
+@lru_cache(maxsize=500)
 def search_knowledge(query):
-    cached = query_cache.get(query)
-    if cached:
-        return cached  # 缓存命中，直接返回
-    
     # 实际查询知识库...
-    result = perform_knowledge_search(query)
-    
-    # 缓存结果 (TTL 30分钟)
-    query_cache.put(query, result, ttl=1800)
-    return result
+    return perform_knowledge_search(query)
 ```
 
 ### 部署与运维
@@ -178,8 +168,7 @@ async def metrics():
 #### 日志分析
 
 ```python
-# 权威审计实现：src.kernels.audit（设计为防篡改；但运行时链完整性当前 UNVERIFIED——链存在分叉，待修复）。旧路径 src.audit 仍可 import，
-# 但不具防篡改链。
+# 权威审计实现：src.kernels.audit（设计为防篡改；但运行时链完整性当前 UNVERIFIED——链存在分叉，待修复）。旧路径 src.audit 已真删。
 from src.kernels.audit import AuditStore
 
 # 查询错误率（outcome=deny 视为失败/高危；链自带完整性）
