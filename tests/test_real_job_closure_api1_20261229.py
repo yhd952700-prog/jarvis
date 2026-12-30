@@ -1,4 +1,4 @@
-"""Closure API1: 64 real jobs catalog + first-batch run via backend API.
+"""Closure API1: 65 real jobs catalog + first-batch run via backend API.
 
 Half-finished honesty: API connected != frontend clickable. Catalog marks
 api_connected per job; unconnected jobs must say so (501), never fake.
@@ -18,17 +18,17 @@ def _client():
     return TestClient(app)
 
 
-def test_catalog_lists_all_64_with_connected_flags():
+def test_catalog_lists_all_65_with_connected_flags():
     r = _client().get("/v1/real-jobs/catalog")
     assert r.status_code == 200
     body = r.json()
-    assert body["total"] == 64
-    assert len(body["jobs"]) == 64
+    assert body["total"] == 65
+    assert len(body["jobs"]) == 65
     ids = [j["id"] for j in body["jobs"]]
-    assert len(set(ids)) == 64
+    assert len(set(ids)) == 65
     connected = [j for j in body["jobs"] if j["api_connected"]]
     assert body["api_connected"] == len(connected) >= 10
-    assert body["api_pending"] == 64 - len(connected)
+    assert body["api_pending"] == 65 - len(connected)
     for j in body["jobs"]:
         assert j["cli"] and j["title"] and j["src_kind"] and j["out_kind"]
 

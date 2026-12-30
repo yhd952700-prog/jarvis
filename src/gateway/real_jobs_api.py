@@ -86,6 +86,7 @@ _CATALOG = [
     ("xmp-to-csv", "xmp to-csv", "照片元数据边车清单导出 CSV", "folder", "file"),
     ("fb2-to-csv", "fb2 to-csv", "电子书清单导出 CSV", "folder", "file"),
     ("osm-to-csv", "osm to-csv", "地图文件清单导出 CSV", "folder", "file"),
+    ("tmx-to-csv", "tmx to-csv", "Tiled 地图清单导出 CSV", "folder", "file"),
 ]
 
 
