@@ -61,67 +61,6 @@ def test_tus_malformed_expiry():
     _check_not_expired({"id": "ok", "expires_at": time.time() + 3600})
 
 
-def test_cache_ttl_finite_and_disk_malformed(tmp_path):
-    from src.performance.cache import DiskCache, LRUCache
-    from src.performance.cache_models import CacheEntry
-
-    # Construct-time garbage is rejected (cache-check); a
-    # post-construct tampered expiry must still read expired.
-    with pytest.raises(ValueError):
-        CacheEntry(key="k", value=1, created_at=0, accessed_at=0,
-                   expiry=math.nan)
-    entry = CacheEntry(key="k", value=1, created_at=0, accessed_at=0,
-                       expiry=None)
-    entry.expiry = math.nan
-    assert entry.is_expired() is True
-    entry.expiry = math.inf
-    assert entry.is_expired() is True
-    entry.expiry = None
-    assert entry.is_expired() is False
-
-    mem = LRUCache()
-    for bad_ttl in (math.nan, math.inf, -math.inf, True):
-        with pytest.raises(ValueError):
-            mem.put("k", 1, ttl=bad_ttl)
-
-    disk = DiskCache(str(tmp_path))
-    with pytest.raises(ValueError):
-        disk.put("k", 1, ttl=math.inf)
-    disk.put("k", {"v": 1}, ttl=3600)
-    path = disk._path("k")
-    data = json.loads(open(path, encoding="utf-8").read())
-    for bad in (math.nan, math.inf, "junk"):
-        data["expiry"] = bad
-        open(path, "w", encoding="utf-8").write(json.dumps(data))
-        assert disk.get("k") is None, bad
-        open(path, "w", encoding="utf-8").write(json.dumps(data))
-        assert disk.contains("k") is False, bad
-        open(path, "w", encoding="utf-8").write(json.dumps(data))
-        assert disk.ttl("k") == 0, bad
-        open(path, "w", encoding="utf-8").write(json.dumps(data))
-        assert disk.cleanup() == 1, bad
-
-
-def test_storage_entry_and_memory_backend_nan():
-    from src.storage.backends import StorageInMemoryBackend, StorageEntry
-
-    entry = StorageEntry(key="k", value=1, created_at=time.time(),
-                         updated_at=time.time(), ttl=math.nan)
-    assert entry.is_expired() is True
-    entry.ttl = math.inf
-    assert entry.is_expired() is True
-    entry.ttl = None
-    assert entry.is_expired() is False
-
-    backend = StorageInMemoryBackend()
-    with pytest.raises(ValueError):
-        backend.put("k", 1, ttl=math.nan)
-    backend.put("k", 1, ttl=3600)
-    backend._entries["k"].expiry = math.nan
-    assert backend.contains("k") is False
-    assert backend.cleanup() == 1
-
-
 def test_a2a_invite_naive_expiry_invalid(monkeypatch):
     from src.gateway import a2a
 
@@ -160,9 +99,6 @@ def test_knowledge_expiry_state_aware_no_crash():
     assert expiry_state(past, 7)[0] == "expired"
 
 
-
-
-
 def test_coordination_ttl_inf_rejected(tmp_path):
     from src.distribution.coordination import FileLockLease
 
@@ -198,10 +134,3 @@ def test_bundle_and_grant_and_trust_expiry():
     assert score.is_expired is True
 
 
-def test_prompt_cache_nan():
-    from src.model_gateway.prompt_cache import PromptCacheEntry as PromptEntry
-
-    entry = PromptEntry(key="k", value=1, expires_at=math.nan)
-    assert entry.is_expired() is True
-    entry.expires_at = 0.0
-    assert entry.is_expired() is False

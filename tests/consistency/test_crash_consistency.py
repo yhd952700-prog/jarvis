@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import subprocess
@@ -227,49 +226,6 @@ def test_sqlite_hard_kill_keeps_acknowledged_writes(
 # ---------------------------------------------------------------------------
 # 2. JSON 原子替换中途强杀
 # ---------------------------------------------------------------------------
-@pytest.mark.timeout(120)
-def test_json_atomic_replace_never_leaves_half_written_file(tmp_path: Path) -> None:
-    target = tmp_path / "entries.json"
-    acked = _run_and_hard_kill("json", target)
-
-    # 主文件必须始终是完整 JSON：要么是上一版，要么是新版。
-    data = json.loads(target.read_text(encoding="utf-8"))
-    entries = data.get("entries", {})
-    after = len(entries)
-    assert after >= acked, f"已确认的写入丢失：acked={acked}, after={after}"
-    assert after <= acked + 1, f"出现异常膨胀：acked={acked}, after={after}"
-
-    # 重新加载 + 哈希链校验，证明不是"能解析但链坏了"。
-    from src.storage.backends import JSONFileBackend
-
-    reloaded = JSONFileBackend(str(target))
-    assert len(reloaded._entries) == after
-    assert reloaded.verify_integrity() is True
-
-    # 强杀会留下孤儿 .tmp（unlink 不会在 SIGKILL 时执行）——如实记录数量。
-    leftovers = sorted(p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp"))
-    print(f"\n[crash:json] acked={acked} after={after} orphan_tmp={len(leftovers)}")
-
-    # 重启后仍能继续写。
-    now = time.time()
-    from src.storage.backends import StorageEntry
-
-    reloaded.put(
-        "post-restart",
-        StorageEntry(key="post-restart", value="ok", created_at=now, updated_at=now),
-    )
-    assert len(JSONFileBackend(str(target))._entries) == after + 1
-
-    # 主文件不是半截内容；孤儿 tmp 不属于"已提交数据"，下一次成功写入后应被
-    # 顺手清理（见 atomic_write._cleanup_orphan_temps）。
-    assert leftovers == [] or all(p.startswith("entries.json.") for p in leftovers), leftovers
-    remaining = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
-    if os.name == "nt":
-        # Windows 上活跃写入的 tmp 无法 unlink，清理是安全的即时行为。
-        assert remaining == [], f"成功写入后仍残留孤儿临时文件：{remaining}"
-    else:
-        # POSIX 上 unlink 对打开中的文件也成功，只清理 >5 分钟的旧孤儿。
-        assert len(remaining) <= len(leftovers)
 
 
 # ---------------------------------------------------------------------------

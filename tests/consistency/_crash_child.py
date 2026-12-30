@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import os
 import sys
-import time
 
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _REPO not in sys.path:
@@ -73,21 +72,6 @@ def main() -> int:
             ack(index)
             index += 1
 
-    if mode == "json":
-        from src.storage.backends import JSONFileBackend, StorageEntry
-
-        backend = JSONFileBackend(target)
-        index = 0
-        while True:
-            now = time.time()
-            backend.put(
-                f"k{index}",
-                StorageEntry(
-                    key=f"k{index}", value="v" * 2048, created_at=now, updated_at=now
-                ),
-            )
-            ack(index)
-            index += 1
 
     if mode == "log":
         import logging

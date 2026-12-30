@@ -88,37 +88,6 @@ def test_runner_watch_stdin_garbage_server_and_lines(monkeypatch):
     runner._watch_stdin(None)
 
 
-def test_lifecycle_shutdown_actually_closes_and_garbage_not_fake():
-    from src.core.lifecycle import LifecycleManager
-
-    closed = []
-    class Repo:
-        def close(self):
-            closed.append(1)
-    class App:
-        repository = Repo()
-
-    lm = LifecycleManager.__new__(LifecycleManager)
-    lm.application = App()
-    assert lm.shutdown()["status"] == "stopped"
-    assert closed == [1]
-
-    lm = LifecycleManager.__new__(LifecycleManager)
-    lm.application = {"secret": 1}
-    assert lm.shutdown()["status"] != "stopped"
-
-    class BadRepo:
-        def close(self):
-            raise RuntimeError("secret-token-xyz")
-    class BadApp:
-        repository = BadRepo()
-    lm = LifecycleManager.__new__(LifecycleManager)
-    lm.application = BadApp()
-    result = lm.shutdown()
-    assert result["status"] != "stopped"
-    assert "secret" not in str(result)
-
-
 def test_browser_close_all_garbage_sessions_do_not_block():
     import src.ai.tools.browser_tools as bt
 

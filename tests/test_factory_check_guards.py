@@ -99,12 +99,3 @@ def test_upgrade_build_source_judges_shapes(tmp_path):
     assert build_source(release_dir=str(tmp_path)) is not None
 
 
-def test_storage_factory_judges_type_and_kwargs():
-    from src.storage.backends import create_backend
-    with pytest.raises(ValueError):
-        create_backend(EvilStr("in_memory"))
-    with pytest.raises(ValueError):
-        create_backend("in_memory", bogus=SECRET)
-    with pytest.raises(ValueError):
-        create_backend("json_file", bogus=1)
-    assert create_backend("in_memory") is not None

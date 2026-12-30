@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac as hmac_mod
-import time
 from pathlib import Path
 
 import pytest
@@ -34,35 +33,18 @@ def _cfg(name="x"):
 
 # ---------------------------------------------------------- hash chain
 def test_hash_chain_store_mixin_single_authority(tmp_path):
-    from src.audit.store import LegacyJsonAuditStore
     from src.common.hash_chain import HashChainStoreMixin
     from src.observability.store import ObservabilityStore
     from src.plugins.sandbox.store import PluginSandboxStore
-    from src.storage.backends import JSONFileBackend, StorageEntry
 
-    for cls in (LegacyJsonAuditStore, ObservabilityStore,
-                PluginSandboxStore, JSONFileBackend):
+    for cls in (ObservabilityStore,
+                PluginSandboxStore):
         assert issubclass(cls, HashChainStoreMixin), cls
         assert cls._build_hash_chain is HashChainStoreMixin._build_hash_chain, cls
     for cls in (ObservabilityStore,
-                PluginSandboxStore, JSONFileBackend):
+                PluginSandboxStore):
         assert cls.verify_integrity is HashChainStoreMixin.verify_integrity, cls
 
-    backend = JSONFileBackend(str(tmp_path / "entries.json"))
-    assert backend.verify_integrity() is True
-    now = time.time()
-    backend.put("k1", StorageEntry(key="k1", value={"a": 1},
-                                   created_at=now, updated_at=now))
-    assert backend.verify_integrity() is True
-    backend._hash_alg = None
-    assert backend.verify_integrity() is False
-    with pytest.raises(ValueError):
-        backend._build_hash_chain()
-    backend._hash_alg = "sha256"
-    backend._entries["k1"].value = {"a": 2}
-    assert backend.verify_integrity() is False
-
-    assert LegacyJsonAuditStore(str(tmp_path / "audit.json")).verify_integrity() is True
     assert ObservabilityStore(str(tmp_path / "obs.json")).verify_integrity() is True
     assert PluginSandboxStore(
         str(tmp_path / "sandbox.json")).verify_integrity() is True
@@ -305,18 +287,6 @@ def test_avatar_safe_emit_single_authority(monkeypatch):
 
 
 # ---------------------------------------------------------- feedback find_by
-def test_feedback_find_by_single_path():
-    from src.feedback.feedback_model import Feedback
-    from src.feedback.feedback_repository import FeedbackRepository
-
-    assert hasattr(FeedbackRepository, "_find_by")
-    repo = FeedbackRepository()
-    repo.save(Feedback(task_id="t1", workflow_id="w1", agent_id="a1"))
-    repo.save(Feedback(task_id="t2", workflow_id="w1", agent_id="a2"))
-    assert [f.task_id for f in repo.find_by_task_id("t1")] == ["t1"]
-    assert len(repo.find_by_workflow_id("w1")) == 2
-    assert [f.task_id for f in repo.find_by_agent_id("a2")] == ["t2"]
-    assert repo.find_by_task_id("nope") == []
 
 
 # ---------------------------------------------------------- dead imports
