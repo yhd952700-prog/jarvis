@@ -1516,6 +1516,32 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_secret_dir_env} must not be set "
                 "for cutover (ambient secret-store "
                 "directory redirects stored secrets)")
+    # Identity integrity key probed green armed:
+    # JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY (readers
+    # src/common/integrity_key.py ensure_integrity_key
+    # and src/gateway/__main__.py
+    # _ensure_identity_integrity_key) -- a judged
+    # ambient key wins over the data-dir
+    # config/integrity.key, and is even persisted
+    # into the data dir when the file is missing, so
+    # cutover would silently re-key the human
+    # identity registry to an environment-supplied
+    # signing key (planted rows signed with it would
+    # verify; the owner's rows would be refused).
+    # The launcher never pins it; the data-dir key
+    # file is the pinned source. Any non-empty
+    # stripped value must refuse (weak values are
+    # ignored by the reader, but an ambient attempt
+    # must not ride the recipe); empty/whitespace/
+    # unset pass. No echo.
+    if str(env.get(
+            "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY")
+            or "").strip():
+        reasons.append(
+            "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY "
+            "must not be set for cutover (ambient "
+            "identity signing key overrides the "
+            "data-dir integrity key)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py

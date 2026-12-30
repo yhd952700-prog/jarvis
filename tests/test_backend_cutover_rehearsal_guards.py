@@ -2861,3 +2861,42 @@ def test_preflight_refuses_secret_store_dir_redirect():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, name: ""}) == [], name
+
+
+def test_preflight_refuses_identity_integrity_key_env():
+    import socket
+    # Identity integrity key probed green armed:
+    # JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY wins
+    # over the data-dir config/integrity.key (and
+    # is persisted there when missing), so cutover
+    # would silently re-key the human identity
+    # registry to an ambient signing key. Non-empty
+    # stripped value must refuse; empty/whitespace/
+    # unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    name = "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"
+    for bad in ("ambient-integrity-key-0123456789",
+                "  ambient-integrity-key-0123456789  ",
+                "weak"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: bad})
+        assert any(name in r for r in reasons), (bad, reasons)
+        assert "ambient-integrity" not in " ".join(reasons)
+    for ok in ("", " "):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: ok}) == [], ok
