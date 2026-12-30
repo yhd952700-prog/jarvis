@@ -1,9 +1,9 @@
 """Real-jobs backend API for the workbench frontend (closure batch 1).
 
-46 daily jobs already run via CLI (``src.documents.*_job``). This router is
+67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs. API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3 connects a second batch (24 total). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -166,6 +166,78 @@ def _run_text_merge(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return merge_texts(src, out)
 
 
+def _run_images_contact_sheet(src: str, out: str, o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.image_job import contact_sheet_images
+
+    return contact_sheet_images(src, out, _bounded(o, "cols", 4, 1, 12))
+
+
+def _run_images_to_pdf(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.image_job import images_to_pdf
+
+    return images_to_pdf(src, out)
+
+
+def _run_images_strip_metadata(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.image_job import strip_images_metadata
+
+    return strip_images_metadata(src, out)
+
+
+def _run_pdf_split(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.pdf_job import split_pdfs
+
+    return split_pdfs(src, out)
+
+
+def _run_sheets_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.sheets_job import export_sheets_csv
+
+    return export_sheets_csv(src, out)
+
+
+def _run_contacts_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.contacts_job import export_contacts_csv
+
+    return export_contacts_csv(src, out)
+
+
+def _run_contacts_merge(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.contacts_merge_job import merge_contacts
+
+    return merge_contacts(src, out)
+
+
+def _run_calendar_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.calendar_job import export_calendar_csv
+
+    return export_calendar_csv(src, out)
+
+
+def _run_calendar_merge(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.calendar_merge_job import merge_calendars
+
+    return merge_calendars(src, out)
+
+
+def _run_mail_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.mail_job import export_mail_csv
+
+    return export_mail_csv(src, out)
+
+
+def _run_plist_to_json(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.plist_job import convert_plist_folder
+
+    return convert_plist_folder(src, out)
+
+
+def _run_json_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.json_job import export_json_csv
+
+    return export_json_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -179,6 +251,18 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "archive-unzip": _run_archive_unzip,
     "files-duplicates": _run_files_duplicates,
     "text-merge": _run_text_merge,
+    "images-contact-sheet": _run_images_contact_sheet,
+    "images-to-pdf": _run_images_to_pdf,
+    "images-strip-metadata": _run_images_strip_metadata,
+    "pdf-split": _run_pdf_split,
+    "sheets-to-csv": _run_sheets_to_csv,
+    "contacts-to-csv": _run_contacts_to_csv,
+    "contacts-merge": _run_contacts_merge,
+    "calendar-to-csv": _run_calendar_to_csv,
+    "calendar-merge": _run_calendar_merge,
+    "mail-to-csv": _run_mail_to_csv,
+    "plist-to-json": _run_plist_to_json,
+    "json-to-csv": _run_json_to_csv,
 }
 
 
