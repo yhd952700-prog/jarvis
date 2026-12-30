@@ -58,3 +58,26 @@ def test_install3_wiring_truth():
     assert "postinstall" in by["corsair"]["risk"]
     for name in ("langbot", "dsh-im", "cognee"):
         assert by[name]["wiring"] == "pending", name
+
+
+def test_install4_alternatives_truly_wired():
+    status = five_pages_status()
+    by = {h["name"]: h for p in status["pages"] for h in p["houses"]}
+    # Each pending house names its truly-wired in-repo alternative;
+    # the house itself stays honestly pending, never fake-installed.
+    expect = {
+        "corsair": ("google-workspace-cli", "github-mcp-server"),
+        "langbot": ("gateway/channels",),
+        "dsh-im": ("discord_adapter", "slack_adapter"),
+        "cognee": ("mem0", "graphiti", "hindsight"),
+    }
+    for name, needles in expect.items():
+        assert by[name]["wiring"] == "pending", name
+        alt = by[name].get("alternative", "")
+        assert alt, name
+        for needle in needles:
+            assert needle in alt, (name, needle, alt)
+    # Named alternative houses are truly wired, not pending.
+    for name in ("google-workspace-cli", "github-mcp-server",
+                 "mem0", "graphiti", "hindsight"):
+        assert by[name]["wiring"] != "pending", name

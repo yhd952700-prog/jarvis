@@ -54,6 +54,19 @@ _RISK = {
     "github-mcp-server": "令牌走保险库，未装 Docker 不可用",
 }
 
+# Pending houses: truly-wired in-repo alternative per house (verified
+# 2026-12-30 install4).  The house itself stays pending honestly;
+# the alternative is what Hughes can actually use today.
+_ALTERNATIVE = {
+    "corsair": "google-workspace-cli (gws binary) + github-mcp-server "
+               "(mcp-preset) + src/integrations/connect_apps.py",
+    "langbot": "src/gateway/channels.py (/v1/channels, telegram/"
+               "whatsapp webhook, whitelist, pause)",
+    "dsh-im": "src/integrations/discord_adapter.py + "
+              "src/integrations/slack_adapter.py",
+    "cognee": "mem0 + graphiti + hindsight (declared dependencies)",
+}
+
 
 def _installed(probe: Tuple[str, Optional[str]]) -> bool:
     kind, target = probe
@@ -80,6 +93,7 @@ def five_pages_status() -> Dict[str, Any]:
             "wiring": wiring,
             "default_enabled": name != "wechat-bot",
             "risk": _RISK.get(name, ""),
+            "alternative": _ALTERNATIVE.get(name, ""),
         })
     return {
         "pages": [{"page": page, "houses": houses}
