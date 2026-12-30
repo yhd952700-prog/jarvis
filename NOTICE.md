@@ -703,3 +703,8 @@ sqlparse (BSD-3-Clause, Copyright (c) 2016, Andi Albrecht): SQL
 text splitting/classification summary for
 `src/common/sql_summary.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+langcodes (MIT, Copyright (C) 2021 Robyn Speer): BCP 47
+language-tag parsing/standardization for
+`src/common/language_tag.py`, used unmodified as a library;
+declared in pyproject.toml.
