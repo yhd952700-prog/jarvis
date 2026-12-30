@@ -2787,6 +2787,44 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             " must not be off for cutover (ambient"
             " plugin/admin switch disarmed rides"
             " the cutover unpinned)")
+    # Poll/draft shadow env probed armed []
+    # (next129):
+    # JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED=0
+    # (src/integrations/openmausbot/adaptive_poll.py
+    # adaptive_poll_enabled, env_flag default True)
+    # drops the preview idle watchdog back to the
+    # legacy fixed-interval loop, and
+    # JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED=0
+    # (src/integrations/openmausbot/creation_draft.py
+    # creation_draft_enabled, env_flag default True)
+    # refuses Bot creation draft staging so the
+    # creation flow breaks after cutover; ambient
+    # off rides the cutover unpinned.
+    # Launcher/installer pin neither at runtime.
+    # Garbage neighbours read the reader defaults
+    # (both on), never false-refuse. No echo.
+    for poll_name in (
+            "JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED",
+            "JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED"):
+        poll_raw = str(env.get(
+            poll_name) or "").strip().lower()
+        poll_off = poll_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not poll_off and poll_raw:
+            try:
+                poll_off = float(
+                    poll_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in poll_raw)
+            except ValueError:
+                poll_off = False
+        if poll_off:
+            reasons.append(
+                poll_name + " must not be off "
+                "for cutover (ambient poll/"
+                "draft switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
