@@ -89,3 +89,14 @@ def test_preflight_fail_closed_on_missing_module_and_busy_port():
             modules=["json"], port=sock.getsockname()[1],
             env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
     assert any("port" in r for r in busy)
+
+
+def test_verify_fail_closed_root_and_catalog():
+    # root must serve workbench (200 + non-trivial body), catalog
+    # route must exist (200 authed or 401 gate); 404 = route missing.
+    assert MOD.assess_verify(200, 2898336, 401) == []
+    assert MOD.assess_verify(200, 2898336, 200) == []
+    assert MOD.assess_verify(404, 0, 401)
+    assert MOD.assess_verify(200, 10, 401)
+    assert MOD.assess_verify(200, 2898336, 404)
+    assert MOD.assess_verify(0, 0, 0)

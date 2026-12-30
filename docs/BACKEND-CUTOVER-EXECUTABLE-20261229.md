@@ -73,3 +73,14 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   守卫先红1后绿4 passed(--noconftest)；盲抽 seed20261229
   200 组零不一致；ruff F,E9 净。常驻19052探针000未碰。
   半成品不算还账：欠 CI 全绿→pin→preflight 绿→真切换。
+
+## 切换后表面核查 verify（2026-12-29 cutover-next3）
+- `scripts/backend_cutover_rehearsal.py verify --base-url URL`：
+  根路径须200且工作台体>=100000B（防health绿而根404
+  CONSOLE_NOT_BUILT、Hughes点不到）、/v1/real-jobs/catalog
+  须200或401认证闸门（404=路由缺失），任一不满足rc1列
+  回滚理由fail-closed。切换三查现为health+verify+逐键点。
+- 实证：隔离stdlib服务根200/200000B/catalog401 rc0；
+  死端口rc1两条理由；守卫先红1后绿5 passed(--noconftest)；
+  盲抽seed20261229 200组零不一致；ruff F,E9净。常驻19052
+  探针000未碰。半成品不算还账：欠CI全绿→pin→真切换。

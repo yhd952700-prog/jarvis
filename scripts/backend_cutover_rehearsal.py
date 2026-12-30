@@ -18,6 +18,7 @@ import socket
 import json
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -112,6 +113,43 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
     return reasons
 
 
+def assess_verify(root_status: int, root_bytes: int,
+                  catalog_status: int) -> list[str]:
+    """Post-cutover surface checks; empty list means pass.
+
+    Health alone once passed while root 404'd (console not built)
+    and Hughes could not click anything. Root must serve the
+    workbench body; real-jobs catalog route must exist (200 when
+    authed, 401 behind the human gate; 404 means route missing).
+    """
+    reasons: list[str] = []
+    if root_status != 200:
+        reasons.append(f"root status {root_status} != 200")
+    elif root_bytes < 100_000:
+        reasons.append(f"root body {root_bytes}B too small for workbench")
+    if catalog_status not in (200, 401):
+        reasons.append(f"catalog status {catalog_status} not in (200, 401)")
+    return reasons
+
+
+def fetch_verify(base_url: str, timeout: float = 30.0):
+    base = base_url.rstrip("/")
+    try:
+        with urllib.request.urlopen(base + "/", timeout=timeout) as r:
+            root_status, root_bytes = r.status, len(r.read())
+    except Exception:
+        root_status, root_bytes = 0, 0
+    try:
+        with urllib.request.urlopen(
+                base + "/v1/real-jobs/catalog", timeout=timeout) as r:
+            catalog_status = r.status
+    except urllib.error.HTTPError as exc:
+        catalog_status = exc.code
+    except Exception:
+        catalog_status = 0
+    return root_status, root_bytes, catalog_status
+
+
 def fetch_health(base_url: str, timeout: float = 10.0):
     url = base_url.rstrip("/") + "/v1/health"
     try:
@@ -138,11 +176,23 @@ def main(argv: list[str] | None = None) -> int:
     preflight = sub.add_parser("preflight")
     preflight.add_argument("--port", type=int, default=19052)
     preflight.add_argument("--module", action="append", dest="modules")
+    verify = sub.add_parser("verify")
+    verify.add_argument("--base-url", required=True)
     args = parser.parse_args(argv)
     if args.command == "health":
         code, payload = fetch_health(args.base_url)
         reasons = assess_health(code, payload, args.expected_commit)
         print(json.dumps({"status": code, "payload": payload,
+                          "rollback_reasons": reasons},
+                         ensure_ascii=False))
+        return 1 if reasons else 0
+    if args.command == "verify":
+        root_status, root_bytes, catalog_status = fetch_verify(
+            args.base_url)
+        reasons = assess_verify(root_status, root_bytes, catalog_status)
+        print(json.dumps({"root_status": root_status,
+                          "root_bytes": root_bytes,
+                          "catalog_status": catalog_status,
                           "rollback_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0
