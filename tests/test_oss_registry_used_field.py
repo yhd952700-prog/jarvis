@@ -31,7 +31,25 @@ _REGISTRY = _REPO_ROOT / "oss-registry.yaml"
 #: 允许任意缩进 —— 初版扫描漏掉 try 块内导入的根因就是只匹配了行首 import。
 _IMPORT_RE = re.compile(r"^\s*(?:import|from)\s+([A-Za-z_][\w.]*)")
 
+#: 动态导入同样是真引用：importlib.import_module("win32api")（tray.py）
+#: 只扫 import/from 行看不见，used: no 若只被动态引用会假绿。
+_DYNAMIC_IMPORT_RE = re.compile(
+    r"""(?:import_module|__import__)\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
+
+
+def _roots_from_text(text):
+    """从一段源码里提取被导入的顶层模块名（含受保护与动态导入）。"""
+    roots = set()
+    for line in text.splitlines():
+        m = _IMPORT_RE.match(line)
+        if m:
+            roots.add(m.group(1).split(".")[0])
+    for m in _DYNAMIC_IMPORT_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
+    return roots
 
 
 def _src_import_roots():
@@ -39,10 +57,7 @@ def _src_import_roots():
     roots = set()
     for path in _SRC.rglob("*.py"):
         text = path.read_text(encoding="utf-8", errors="replace")
-        for line in text.splitlines():
-            m = _IMPORT_RE.match(line)
-            if m:
-                roots.add(m.group(1).split(".")[0])
+        roots |= _roots_from_text(text)
     return roots
 
 
@@ -89,3 +104,20 @@ def test_scanner_detects_guarded_imports():
     assert "mem0" in roots, "扫描器看不到 src/knowledge/memory.py 里的受保护导入"
     assert "langfuse" not in roots, "langfuse 已于 2026-12-17 P0-2 删除，src/ 不应再有其导入"
     assert "phoenix" not in roots, "phoenix guarded import 随遗留包删除，src/ 不应再有其导入"
+    assert "win32api" in roots, "扫描器看不到 win32api 的受保护/动态导入"
+
+
+def test_scanner_detects_dynamic_imports():
+    """元护栏：动态导入同样是真引用。
+
+    只扫 import/from 行会漏掉 ``importlib.import_module("win32api")``
+    （src/desktop/tray.py）这类引用；某个 ``used: no`` 组件若只被
+    动态引用，上面那条零引用断言就会假绿。用合成文本钉死扫描器
+    必须认 import_module / __import__ 的字符串字面量。
+    """
+    text = (
+        'importlib.import_module("dynpkg.sub")\n'
+        "__import__('otherpkg')\n"
+        'x = "not_a_module"\n'
+    )
+    assert _roots_from_text(text) == {"dynpkg", "otherpkg"}
