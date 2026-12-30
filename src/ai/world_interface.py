@@ -31,11 +31,8 @@ GENUINE enforcement (as of p36-wi-safety)
 
 from __future__ import annotations
 
-import glob
 import os
 import stat
-import time
-import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
@@ -49,6 +46,7 @@ from ..common.shell_value import (
     capabilities_or_none, command_or_none, max_seconds_or_none,
     metadata_or_none, optional_id_or_none, secret_names_judged,
     shell_flag)
+from ..common.atomic_write import atomic_write_text
 from ..common.text_decode import TextDecodeError, decode_text_bytes
 from ..kernels.execution import ActionResult
 from .observability import observe as _observe
@@ -318,61 +316,26 @@ class FilesystemAdapter(WorldAdapter):
             # replace with the temp path echoed; the existing
             # mode is preserved (0600 secret / 0755 script used
             # to reset to the umask mode, filesystem-check-b).
-            existing_mode = None
             try:
                 existing = os.lstat(path)
             except FileNotFoundError:
                 existing = None
-            if existing is not None:
-                if not stat.S_ISREG(existing.st_mode):
-                    raise ValueError(
-                        "filesystem write target is not a file")
-                existing_mode = stat.S_IMODE(existing.st_mode)
-            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            # A crashed process may leave ``<path>.<...>.tmp`` siblings behind.
-            # A fresh write supersedes them: clean best-effort so a retry does
-            # not accumulate orphan half-written files next to the target.
+            if existing is not None and not stat.S_ISREG(existing.st_mode):
+                raise ValueError(
+                    "filesystem write target is not a file")
+            # Sole atomic authority (selfbuilt-swap shard50): the
+            # hand-rolled uuid-temp/fsync/replace copy lacked directory
+            # fsync, Windows sharing-violation replace retry and orphan
+            # cleanup; atomic_write_text does all three and preserves
+            # an existing file mode (new files land 0600).
+            atomic_write_text(path, content)
+            # A crashed earlier write may leave the exact
+            # ``<path>.partial.tmp`` marker behind; this fresh
+            # publish supersedes it, so clear it best-effort.
             try:
-                directory = os.path.dirname(path) or "."
-                base = os.path.basename(path)
-                for stale in glob.glob(
-                    os.path.join(glob.escape(directory), f"{glob.escape(base)}.*.tmp")
-                ):
-                    # Only long-dead orphans: a fresh sibling temp
-                    # is another writer in flight, never delete it.
-                    info = os.lstat(stale)
-                    if stat.S_ISREG(info.st_mode) and \
-                            time.time() - info.st_mtime > 3600:
-                        os.unlink(stale)
+                os.unlink(path + ".partial.tmp")
             except OSError:
                 pass
-            # Atomic publish: write to a sibling temp file, fsync, then os.replace.
-            # A process killed mid-write must never leave a half-written target
-            # that could later be mistaken for a successful artifact.
-            tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
-            try:
-                with open(tmp_path, "w", encoding="utf-8") as f:
-                    if existing_mode is not None:
-                        os.chmod(tmp_path, existing_mode)
-                    f.write(content)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp_path, path)
-                # A crashed earlier write may leave the exact
-                # ``<path>.partial.tmp`` marker behind; this fresh
-                # publish supersedes it, so clear it best-effort
-                # (uuid sibling temps of live writers are untouched).
-                try:
-                    os.unlink(path + ".partial.tmp")
-                except OSError:
-                    pass
-            except BaseException:
-                try:
-                    if os.path.exists(tmp_path):
-                        os.unlink(tmp_path)
-                except OSError:
-                    pass
-                raise
             return {"written": path}
         raise ValueError(f"filesystem has no execute action {action!r}")
 
