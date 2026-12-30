@@ -28,7 +28,7 @@ left as history.
 
 Guard `tests/test_repay4_legacy_audit_delete_guard.py` first red 2,
 then green 3 (`--noconftest` labelled): package gone and not
-importable, no runtime references, authoritative chain importable.
+importable, no runtime references, kernels audit chain importable (designed tamper-evident; runtime integrity currently UNVERIFIED — forked chain, pending independent verification).
 `scripts/verify_p08_hash_chain_sig_alg.py` real run 20/20 passed
 (remaining HC-03/04/06/07 chains). Ruff F,E9 clean.
 
