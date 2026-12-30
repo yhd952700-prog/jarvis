@@ -120,6 +120,7 @@ _CATALOG = [
     ("jsonl-codec", "JSON Lines 解析与生成", "jsonlines", "BSD-3-Clause"),
     ("frozen-mapping", "只读映射快照（JSON 对象）", "immutabledict", "MIT"),
     ("dead-code-scan", "Python 死代码扫描（未用函数/变量）", "vulture", "MIT"),
+    ("file-type-sniff", "文件真实类型识别（粘贴 base64）", "filetype", "MIT"),
 ]
 
 
@@ -186,6 +187,8 @@ _EXAMPLES: Dict[str, Any] = {
                        '{"name": "jarvis", "count": 3}', {}),
     "dead-code-scan": ("粘贴 Python 代码，找出没人用的函数/变量",
                        "def used():\n    return 1\n\ndef unused_xyz():\n    return 2\n\nprint(used())\n", {}),
+    "file-type-sniff": ("粘贴文件内容的 base64，按魔数识别真实类型",
+                        "iVBORw0KGgoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -897,6 +900,24 @@ def _run_dead_code_scan(text: str,
     return {"findings": findings, "count": len(findings)}
 
 
+def _run_file_type_sniff(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.base64_codec import b64_decode
+    from src.common.file_sniff import sniff_file_type
+
+    if not text.strip():
+        raise _bad("text must be non-empty base64 file content")
+    try:
+        raw = b64_decode(text.strip())
+    except Exception:
+        raise _bad("text must be valid base64")
+    kind = sniff_file_type(raw)
+    if kind is None:
+        raise _bad("no known file type matches the content")
+    return {"extension": kind["extension"], "mime": kind["mime"],
+            "bytes": len(raw)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -941,6 +962,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "jsonl-codec": _run_jsonl_codec,
     "frozen-mapping": _run_frozen_mapping,
     "dead-code-scan": _run_dead_code_scan,
+    "file-type-sniff": _run_file_type_sniff,
 }
 
 
