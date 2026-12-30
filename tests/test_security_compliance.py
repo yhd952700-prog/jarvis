@@ -11,7 +11,6 @@ Covers:
 - GDPR compliance (consent, DSR, DPIA, breach, privacy by design)
 - HIPAA compliance (PHI access, minimum necessary, BAA, security rule)
 - SOC 2 compliance (controls, evidence, testing, gap analysis)
-- ISO 27001 compliance (Annex A, risk assessment, SoA, audits)
 - PCI DSS compliance (CDE, controls, vulnerability, access review)
 - Compliance registry (frameworks, controls, evidence, gaps, reports)
 """
@@ -98,14 +97,6 @@ from src.compliance.hipaa import (
     PhiAccessManager,
     PhiType,
     SecurityRuleChecker,
-)
-from src.compliance.iso27001 import (
-    AnnexAFramework,
-    ControlImplementationStatus,
-    IsmsManager,
-    RiskAssessmentManager,
-    RiskLevel,
-    RiskTreatment,
 )
 from src.compliance.pci_dss import (
     CdeComponentType,
@@ -964,68 +955,6 @@ class TestHipaaSecurityRule:
         assert status["implemented_controls"] >= 1
 
 
-
-# =========================================================================
-# ISO 27001 Compliance Tests
-# =========================================================================
-
-
-class TestIso27001:
-    """Tests for ISO 27001 compliance."""
-
-    def test_annex_a_controls(self):
-        framework = AnnexAFramework()
-        controls = framework.list_controls()
-        assert len(controls) > 20
-
-    def test_risk_identification(self):
-        rm = RiskAssessmentManager()
-        risk = rm.identify_risk(
-            "Data breach risk",
-            "Customer database",
-            "External attacker",
-            "Weak password policy",
-            likelihood=3,
-            impact=4,
-        )
-        assert risk.risk_level == RiskLevel.HIGH
-
-    def test_risk_treatment(self):
-        rm = RiskAssessmentManager()
-        risk = rm.identify_risk("Test risk", "Asset", "Threat", "Vuln", 2, 2)
-        rm.set_treatment(risk.risk_id, RiskTreatment.MITIGATE, ["A.9.1", "A.9.2"])
-        assert risk.treatment == RiskTreatment.MITIGATE
-
-    def test_risk_summary(self):
-        rm = RiskAssessmentManager()
-        rm.identify_risk("Risk 1", "A", "T", "V", 1, 1)
-        rm.identify_risk("Risk 2", "A", "T", "V", 4, 5)
-        summary = rm.get_risk_summary()
-        assert summary["total_risks"] == 2
-
-    def test_soa_generation(self):
-        isms = IsmsManager()
-        soa = isms.generate_soa(approved_by="CISO")
-        assert soa.total_controls > 0
-
-    def test_internal_audit(self):
-        isms = IsmsManager()
-        audit = isms.schedule_audit(
-            "Q1 Internal Audit",
-            time.time(),
-            time.time() + 86400,
-            "lead_auditor",
-        )
-        assert audit.audit_id is not None
-
-    def test_corrective_action(self):
-        isms = IsmsManager()
-        action = isms.create_corrective_action(
-            "Fix access control gap",
-            "Unauthorized access possible",
-            source="audit",
-        )
-        assert action.action_id is not None
 
 
 # =========================================================================

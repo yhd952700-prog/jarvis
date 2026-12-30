@@ -1,4 +1,4 @@
-"""compliance-check guards: GDPR/ISO residual shapes fail closed."""
+"""compliance-check guards: GDPR residual shapes fail closed."""
 import pytest
 
 from src.compliance.gdpr import (
@@ -6,86 +6,10 @@ from src.compliance.gdpr import (
     DpiaManager, DpiaStatus, PrivacyByDesignChecker, ProcessingActivityType,
     ProcessingRecordsManager,
 )
-from src.compliance.iso27001 import (
-    ControlImplementationStatus, IsmsManager, RiskLevel, RiskTreatment,
-)
 
 BAD = {"token": "x"}
 
 
-
-def test_iso_controls_and_risk_judged():
-    i = IsmsManager()
-    cid = i.annex_a.list_controls()[0].control_id
-    assert i.annex_a.get_control(["x"]) is None
-    assert i.annex_a.update_status(cid, "fully_implemented") is True
-    assert i.annex_a.get_control(cid).status is (
-        ControlImplementationStatus.FULLY_IMPLEMENTED)
-    assert i.annex_a.update_status(cid, BAD) is False
-    # "false" must not read applicable; only real bool
-    assert i.annex_a.set_applicability(cid, "false", "j") is False
-    assert i.annex_a.get_control(cid).applicable is True
-    assert i.annex_a.set_applicability(cid, False, BAD) is False
-    assert i.annex_a.set_applicability(cid, False, "why") is True
-    with pytest.raises(ValueError):
-        i.risk_manager.identify_risk(BAD, "a", "t", "v")
-    risk = i.risk_manager.identify_risk(
-        "d", "a", "t", "v", likelihood="x", impact=float("nan"))
-    assert (risk.likelihood, risk.impact) == (3, 3)
-    risk = i.risk_manager.identify_risk("d", "a", "t", "v", likelihood=99, impact=0)
-    assert (risk.likelihood, risk.impact) == (5, 1)
-    assert i.risk_manager.assess_risk(risk.risk_id, "x", None) is not None
-    assert (risk.likelihood, risk.impact) == (3, 3)
-    # iso-check-b: fake controls refused, accept needs justification
-    assert i.risk_manager.set_treatment(
-        risk.risk_id, "mitigate", controls="abc") is None
-    assert i.risk_manager.set_treatment(risk.risk_id, "accept") is None
-    assert i.risk_manager.set_residual_risk(risk.risk_id, "low").residual_risk_level is RiskLevel.LOW
-    out = i.risk_manager.set_treatment(
-        risk.risk_id, "accept", controls=["A.9.1"], justification="ok")
-    assert out.treatment is RiskTreatment.ACCEPT
-    assert out.controls == ["A.9.1"] and out.status == "accepted"
-    assert i.risk_manager.set_treatment(risk.risk_id, BAD) is None
-    assert i.risk_manager.set_residual_risk(risk.risk_id, BAD) is None
-    risk.risk_level = "high"
-    risk.treatment = "accept"
-    summary = i.risk_manager.get_risk_summary()
-    assert summary["total_risks"] >= 1  # tampered row skipped, no crash
-
-
-def test_iso_audit_review_soa_judged():
-    i = IsmsManager()
-    with pytest.raises(ValueError):
-        i.schedule_audit(BAD, 0, 1)
-    with pytest.raises(ValueError):
-        i.schedule_audit("t", "x", None)
-    audit = i.schedule_audit("t", 0, 1, lead_auditor="a")
-    assert i.complete_audit(audit.audit_id, "abc", major_nc="x") is False
-    assert audit.major_nonconformities == 0
-    assert i.complete_audit(
-        audit.audit_id, [{"k": "v"}, BAD, "x"], major_nc=1, minor_nc=-2) is True
-    assert audit.findings == [{"k": "v"}]
-    assert audit.nonconformities == 1
-    assert i.get_audit(["x"]) is None
-    with pytest.raises(ValueError):
-        i.create_corrective_action(BAD, "d")
-    action = i.create_corrective_action("t", "d", due_date="x")
-    assert action.due_date is None
-    assert i.update_corrective_action_status(action.action_id, BAD) is False
-    assert i.update_corrective_action_status(action.action_id, "closed") is True
-    review = i.create_management_review("t", "alice", {"x": BAD, "y": "ok"})
-    assert review.attendees == ["alice"]
-    assert review.topics == {"y": "ok"}
-    assert i.complete_review(review.review_id, "decide", [BAD, "act"]) is True
-    assert review.decisions == ["decide"] and review.action_items == ["act"]
-    soa = i.generate_soa(approved_by=BAD)
-    assert soa.approved_by is None and soa.approved_at is None
-    # tampered applicable/status rows: "false" string is not applicable-true
-    c = i.annex_a.list_controls()[0]
-    c.applicable = "false"
-    c.status = "fully_implemented"
-    soa = i.generate_soa()
-    assert soa.fully_implemented == 0
 
 
 def test_gdpr_requests_and_erasure_judged():

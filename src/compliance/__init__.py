@@ -4,7 +4,6 @@ Compliance module for Jarvis AI OS.
 Provides comprehensive compliance framework support including:
 - GDPR (gdpr.py) - EU General Data Protection Regulation
 - HIPAA (hipaa.py) - Health Insurance Portability and Accountability Act
-- ISO 27001 (iso27001.py) - ISO/IEC 27001 ISMS
 - PCI DSS (pci_dss.py) - Payment Card Industry Data Security Standard
 - Compliance Registry (registry.py) - Unified framework registry
 """
@@ -45,24 +44,6 @@ from .hipaa import (
     SecurityRuleChecker,
     SecurityRuleStandard,
 )
-from .iso27001 import (
-    AnnexAControl,
-    AnnexAFramework,
-    CorrectiveAction,
-    CorrectiveActionStatus,
-    InternalAudit,
-    AuditStatus,
-    IsmsManager,
-    ManagementReview,
-    ManagementReviewTopic,
-    Risk,
-    RiskAssessment,
-    RiskAssessmentManager,
-    RiskLevel,
-    RiskTreatment,
-    StatementOfApplicability,
-)
-from .iso27001 import ControlImplementationStatus  # noqa: F401 - public re-export
 from .pci_dss import (
     AccessReviewRecord,
     CdeComponent,
@@ -130,23 +111,6 @@ __all__ = [
     "PhiType",
     "SecurityRuleChecker",
     "SecurityRuleStandard",
-    # ISO 27001
-    "AnnexAControl",
-    "AnnexAFramework",
-    "CorrectiveAction",
-    "CorrectiveActionStatus",
-    "InternalAudit",
-    "AuditStatus",
-    "IsmsManager",
-    "ManagementReview",
-    "ManagementReviewTopic",
-    "Risk",
-    "RiskAssessment",
-    "RiskAssessmentManager",
-    "RiskLevel",
-    "RiskTreatment",
-    "StatementOfApplicability",
-    "ControlImplementationStatus",
     # PCI DSS
     "AccessReviewRecord",
     "CdeComponent",
