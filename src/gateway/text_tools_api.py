@@ -188,6 +188,9 @@ _CATALOG = [
      " a.b.*.c 抽字段，供应商接口数据用）", "glom", "BSD-3-Clause"),
     ("url-check", "网址校验与拆解（粘贴供应商/买家链接，查真假域名、"
      "端口与路径，防假冒链接）", "yarl", "Apache-2.0"),
+    ("template-render", "模板文字渲染（粘贴报价信/消息模板，"
+     "options context 填 {{ name }} 占位的值，沙箱渲染防乱执行）",
+     "jinja2", "BSD-3-Clause"),
 ]
 
 
@@ -364,6 +367,11 @@ _EXAMPLES: Dict[str, Any] = {
                          "2026-11-23，不冒充实时汇率）",
                          "100", {"from": "USD", "to": "CNY",
                                  "date": "2026-11-20"}),
+    "template-render": ("粘贴模板文字，占位写 {{ name }}；"
+                        "options context 填占位的值，如报价信填客户名/数量",
+                        "Dear {{ name }}, your order of {{ qty }} pcs "
+                        "is ready.",
+                        {"context": {"name": "King", "qty": 500}}),
 }
 
 
@@ -2161,6 +2169,26 @@ def _run_url_check(text: str,
         "is_ip": parsed.is_ip,
     }
 
+def _run_template_render(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.template_render import render_template
+
+    if set(options) - {"context"}:
+        raise _bad("template-render options only accept context")
+    context = options.get("context", {})
+    if not isinstance(context, dict):
+        raise _bad("template-render needs options.context as an object "
+                   "of placeholder values")
+    if not text.strip():
+        raise _bad("text must be a non-empty template")
+    import jinja2  # noqa: F401  (absent -> honest 503 upstream)
+    rendered = render_template(text, context)
+    if rendered is None:
+        raise _bad("cannot render template: undefined placeholder, "
+                   "non-plain context value or sandbox violation")
+    return {"text": rendered}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2244,6 +2272,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "currency-convert": _run_currency_convert,
     "nested-extract": _run_nested_extract,
     "url-check": _run_url_check,
+    "template-render": _run_template_render,
 }
 
 
