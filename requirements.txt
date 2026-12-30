@@ -2076,6 +2076,7 @@ htmldate==1.11.0 \
     --hash=sha256:e099a58143d5ff32471f2aa8770247e12f0f5bdff62f2df74f833277fd0071b6
     # via
     #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
     #   trafilatura
 http-ece==1.2.3 \
     --hash=sha256:1c4ea1a0cdaf443a7eee581d6cf433731fefb7eb1124b4d06e865fa090522198 \

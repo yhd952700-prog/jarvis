@@ -800,6 +800,13 @@ dependencies = [
     # cleared, template_parse extraction not dual authority;
     # same-batch uv.lock/requirements/NOTICE/registry/SBOM).
     "jinja2>=3.1.6",
+    # htmldate: webpage publication-date sole authority (2026-12-30
+    # patrol takeover108 direct use; Apache-2.0 LICENSE original
+    # read, lock 1.11.0 already transitive via trafilatura, src
+    # zero direct import; single exit src/common/html_date.py,
+    # web_extract full article / date_natural not dual authority;
+    # same-batch uv.lock/requirements/NOTICE/registry/SBOM).
+    "htmldate>=1.11.0",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

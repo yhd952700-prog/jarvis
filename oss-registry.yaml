@@ -1096,9 +1096,17 @@ components:
     import_name: htmldate
     license: Apache-2.0
     category: document-parsing
-    used: "no"
+    used: "yes"
     risk: low
-    action: "trafilatura 2.4.0 传递依赖（实测 1.11.0 Apache-2.0，网页日期提取；src 不直接 import）。锁/SBOM 再生归合并协调员。"
+    action: >-
+      2026-12-30 线6巡逻接管108 直接依赖 (隔离 target 1.11.0
+      LICENSE 原文已读 Apache-2.0, 此前 trafilatura 传递依赖
+      锁内已有 src 零直接 import); 单出口
+      src/common/html_date.py 网页发表日期提取唯一权威
+      (meta/JSON-LD/可见文本, 新闻/供应商页面日期真用得上),
+      web_extract 全文与 date_natural 自然语言各归其出口
+      不双权威, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: dateparser
     import_name: dateparser
     license: BSD-3-Clause
