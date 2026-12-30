@@ -4880,3 +4880,64 @@ def test_preflight_refuses_knowledge_shingle_shadow_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_scheduler_startup_shadow_env():
+    import socket
+    # Scheduler/startup shadow env probed armed []
+    # (next133): JARVIS_LOCAL_SCHEDULER=0
+    # (src/tasks/local_scheduler.py
+    # local_scheduler_enabled, default on, unknown
+    # values raise) stops the local scheduler, so
+    # scheduled jobs silently never run after
+    # cutover; JARVIS_STARTUP_STATUS=0
+    # (src/gateway/startup.py _endpoint_enabled,
+    # default on) 404s the loopback startup endpoint
+    # the launcher uses to judge ready. Ambient off
+    # rides the cutover unpinned. Reader semantics
+    # differ: scheduler garbage raises in the reader
+    # so preflight refuses it; startup garbage and
+    # numeric-zero read ON, never false-refuse.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("0", " false ", "NO", "off",
+                  "disabled", "0.0", "-0", "garbage",
+                  "   "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LOCAL_SCHEDULER": value})
+        assert any("JARVIS_LOCAL_SCHEDULER" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "1", "1.0", "on", "enabled",
+               "true", "yes"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LOCAL_SCHEDULER": ok}) == []
+    for value in ("0", " false ", "NO", "off",
+                  "disabled"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_STARTUP_STATUS": value})
+        assert any("JARVIS_STARTUP_STATUS" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "1", "on", "garbage",
+               "0.0", "-0", "enabled", "disable"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_STARTUP_STATUS": ok}) == []

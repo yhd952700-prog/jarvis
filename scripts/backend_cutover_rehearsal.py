@@ -2933,6 +2933,49 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient knowledge/"
                 "shingle switch disarmed rides "
                 "the cutover unpinned)")
+    # Scheduler/startup shadow env probed armed []
+    # (next133): JARVIS_LOCAL_SCHEDULER=0
+    # (src/tasks/local_scheduler.py
+    # local_scheduler_enabled, default on, unknown
+    # values raise) stops the local scheduler, so
+    # scheduled jobs silently never run after
+    # cutover, and JARVIS_STARTUP_STATUS=0
+    # (src/gateway/startup.py _endpoint_enabled,
+    # default on) 404s the loopback startup endpoint
+    # the launcher uses to judge ready; ambient off
+    # rides the cutover unpinned. Launcher/installer
+    # pin neither at runtime. Reader semantics
+    # differ and are mirrored: scheduler garbage
+    # raises in the reader, so preflight refuses
+    # it; startup garbage/numeric-zero read ON in
+    # the reader, never false-refuse. No echo.
+    ls_value = env.get("JARVIS_LOCAL_SCHEDULER")
+    ls_raw = str(ls_value or "").strip().lower()
+    ls_bad = bool(ls_value) and not ls_raw
+    if ls_raw and ls_raw not in (
+            "1", "true", "yes", "on", "enabled"):
+        ls_bad = True
+        try:
+            if float(ls_raw) == 1.0 and all(
+                    c in "+-0123456789.e"
+                    for c in ls_raw):
+                ls_bad = False
+        except ValueError:
+            pass
+    if ls_bad:
+        reasons.append(
+            "JARVIS_LOCAL_SCHEDULER must not be off "
+            "for cutover (ambient scheduler switch "
+            "disarmed rides the cutover unpinned)")
+    st_raw = str(env.get(
+        "JARVIS_STARTUP_STATUS") or "").strip().lower()
+    if st_raw in ("0", "false", "off", "no",
+                  "disabled"):
+        reasons.append(
+            "JARVIS_STARTUP_STATUS must not be off "
+            "for cutover (ambient startup-status "
+            "switch disarmed rides the cutover "
+            "unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
