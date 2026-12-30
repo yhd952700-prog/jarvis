@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 436 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 440 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -66,6 +66,8 @@
 | cron-descriptor | 2.3.27 | MIT | low |
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
+| cua-computer | 0.5.19 | MIT | medium |
+| cua-core | 0.3.2 | MIT | medium |
 | culsans | 0.11.0 | ISC | low |
 | currencyconverter | 0.18.24 | Apache-2.0 | low |
 | cyclopts | 5.4.2 | Apache-2.0 | low |
@@ -194,6 +196,7 @@
 | more-itertools | 11.2.1 | MIT | low |
 | mpmath | 1.3.0 | BSD | low |
 | msgpack | 1.2.4 | Apache-2.0 | low |
+| mslex | 1.3.0 | Apache-2.0 | low |
 | multidict | 7.2.1 | Apache License 2.0 | low |
 | mwparserfromhell | 0.7.3 | MIT | low |
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
@@ -436,6 +439,7 @@
 | wcwidth | 0.9.6 | MIT | low |
 | webcolors | 26.12.1 | BSD-3-Clause | low |
 | webencodings | 0.6.1 | BSD-3-Clause | low |
+| websocket-client | 1.9.2 | Apache-2.0 | low |
 | websockets | 17.4 | BSD-3-Clause | low |
 | wrapt | 2.5.2 | BSD-2-Clause | low |
 | xlsxwriter | 3.3.7 | BSD-2-Clause | low |

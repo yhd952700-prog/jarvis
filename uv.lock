@@ -3341,6 +3341,9 @@ security = [
 speckit = [
     { name = "specify-cli" },
 ]
+cua = [
+    { name = "cua-computer" },
+]
 tests = [
     { name = "fakeredis" },
     { name = "lupa" },
@@ -3607,6 +3610,7 @@ requires-dist = [
     { name = "sortedcontainers", specifier = ">=2.4.0" },
     { name = "sounddevice", marker = "extra == 'voice'", specifier = ">=0.4.6" },
     { name = "specify-cli", marker = "extra == 'speckit'", specifier = ">=1.5.1" },
+    { name = "cua-computer", marker = "extra == 'cua'", specifier = ">=0.5.19" },
     { name = "sqids", specifier = ">=0.5.0" },
     { name = "sqlalchemy", specifier = ">=2.1.10" },
     { name = "sqlglot", specifier = ">=30.0" },
@@ -3654,7 +3658,7 @@ requires-dist = [
     { name = "zstandard", specifier = ">=0.26.0" },
     { name = "zxing-cpp", specifier = ">=3.0.0,<4.0.0" },
 ]
-provides-extras = ["tests", "dev", "deploy-closure", "ops", "security", "translate", "tools-oss", "codegraph", "speckit", "context-compression", "google", "migrations", "postgres", "dbos", "pydantic-ai", "voice", "ocr", "calendar", "knowledge", "local-model", "analytics"]
+provides-extras = ["tests", "dev", "deploy-closure", "ops", "security", "translate", "tools-oss", "codegraph", "speckit", "cua", "context-compression", "google", "migrations", "postgres", "dbos", "pydantic-ai", "voice", "ocr", "calendar", "knowledge", "local-model", "analytics"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -9788,4 +9792,52 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/3d/f5/5f6f882237cea275cda607fbb2b7d794a6817f5bb61fa81bdda01de09854/zxing_cpp-3.2.2-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:740147d018fabcbe586a5ab12c15de705f978d9f125137c4b49666334275facb", size = 1118245, upload-time = "2026-12-10T08:44:40.495Z" },
     { url = "https://files.pythonhosted.org/packages/08/bc/f930c742065499736022bcd7946b2ee72da49709c4ed1f6110ff512aceb1/zxing_cpp-3.2.2-cp312-abi3-win_amd64.whl", hash = "sha256:54788ed1f06d6f9aedbd2bc43c3b1d49aba368248c02e3b769b4281e7b1def37", size = 1209176, upload-time = "2026-12-10T08:44:42.042Z" },
     { url = "https://files.pythonhosted.org/packages/df/66/b4eb2942bb07651ffe0d93629422b32f7cf83dd134d576659841d7f2924b/zxing_cpp-3.2.2-cp312-abi3-win_arm64.whl", hash = "sha256:90c9c43b053b8a9d2fb646be464ff69c3f57a86ba27e68aeb6f73227b003e13c", size = 1333480, upload-time = "2026-12-10T08:44:43.417Z" },
+]
+
+[[package]]
+name = "cua-computer"
+version = "0.5.19"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "cua-core" },
+    { name = "mslex" },
+    { name = "pillow" },
+    { name = "pydantic" },
+    { name = "websocket-client" },
+    { name = "websockets" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a6/63/13ff0e18380201ae696376c0a8dfaadac0f73e35babf3be38a1b044ea35d/cua_computer-0.5.19.tar.gz", hash = "sha256:943e422fcce0292cf84d83829a3ef4d348f4a1aa43a7a7fedb3710b2711c967c", size = 105241, upload-time = "2026-06-18T05:26:13.786Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c7/54/8df17d66ec9b622ce6dee1f01b85f7aa6851a6b65bf352449e5720c2a4b0/cua_computer-0.5.19-py3-none-any.whl", hash = "sha256:aa3171710e9b8b0eb5af1287798cfc81f0404fc0c7d8053d35f25047bd11ed87", size = 119793, upload-time = "2026-06-18T05:26:12.649Z" },
+]
+
+[[package]]
+name = "cua-core"
+version = "0.3.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "posthog" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/30/f6/0903d29b0b4cfd3b980cffadc983dbddf63825f541bffe23a805b1c6d9c2/cua_core-0.3.2.tar.gz", hash = "sha256:db7d8a9ae2603535eca8d467b8d105eeb985b64b723afd6ccf8de036bde3b986", size = 14762, upload-time = "2026-10-01T17:20:13.413Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1d/b6/679fe5f32b8a43bf9262a5f508f4ad2b26d951ee5e7a7fe3a298b78f24fd/cua_core-0.3.2-py3-none-any.whl", hash = "sha256:33486eb396fb37792f5ee2936ffa83dc08220ce4baebe3211ab1f545ae3613eb", size = 12800, upload-time = "2026-10-01T17:20:12.545Z" },
+]
+
+[[package]]
+name = "mslex"
+version = "1.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e0/97/7022667073c99a0fe028f2e34b9bf76b49a611afd21b02527fbfd92d4cd5/mslex-1.3.0.tar.gz", hash = "sha256:641c887d1d3db610eee2af37a8e5abda3f70b3006cdfd2d0d29dc0d1ae28a85d", size = 11583, upload-time = "2024-10-16T13:16:18.523Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/64/f2/66bd65ca0139675a0d7b18f0bada6e12b51a984e41a76dbe44761bf1b3ee/mslex-1.3.0-py3-none-any.whl", hash = "sha256:c7074b347201b3466fc077c5692fbce9b5f62a63a51f537a53fbbd02eff2eea4", size = 7820, upload-time = "2024-10-16T13:16:17.566Z" },
+]
+
+[[package]]
+name = "websocket-client"
+version = "1.9.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d8/cb/a5abcc2891249f393827c650c6296660ce40374ac22d99ab9aea41f9d2a2/websocket_client-1.9.2.tar.gz", hash = "sha256:0fcb57545848be86992e128218fd96dd87a6769ffdb1a968dff79632b85604d0", size = 84110, upload-time = "2026-08-31T14:08:40.964Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d5/d2/cc4dc1271e464942db7ee278baae2daa99ee77cb2af744025c04da585a3e/websocket_client-1.9.2-py3-none-any.whl", hash = "sha256:e1a673830a9c7bfa47b1cd3d5e4178f4c9651d80a4eab02c9c23a1c3ec6250ce", size = 95786, upload-time = "2026-08-31T14:08:39.899Z" },
 ]

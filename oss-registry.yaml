@@ -1383,6 +1383,46 @@ components:
       not taken); single exit src/common/cdp_protocol.py offline
       CDP method check, entry cdp-method-check, never connects;
       same-batch uv.lock/requirements/NOTICE/inventory/SBOM.
+  - name: cua-computer
+    import_name: computer
+    license: MIT
+    category: desktop-automation
+    used: "yes"
+    risk: medium
+    action: >-
+      2026-12-30 hot-2026 batch4 Hughes order cua-computer direct
+      use (trycua/cua 37458 stars MIT; native wheel 63-68MB quota,
+      light core 0.5.19 119793-byte wheel isolated metadata read;
+      cua-core posthog telemetry hard-off DO_NOT_TRACK /
+      CUA_TELEMETRY=0, single exit src/common/cua_status.py never
+      imports computer, entry cua-check status only, live desktop
+      control approval-gated not enabled; HyperFrames puppeteer-
+      heavy, cc-switch desktop, freefall advisory, REA own/
+      authorized gated not taken); same-batch pyproject extra cua/
+      uv.lock/requirements/NOTICE/inventory/SBOM.
+  - name: cua-core
+    import_name: cua_core
+    license: MIT
+    category: desktop-automation
+    used: "yes"
+    risk: medium
+    action: >-
+      transitive of cua-computer extra; posthog telemetry never
+      imported by Jarvis single exit, hard-off env documented.
+  - name: mslex
+    import_name: mslex
+    license: Apache-2.0
+    category: desktop-automation
+    used: "yes"
+    risk: low
+    action: transitive of cua-computer extra, LICENSE original read.
+  - name: websocket-client
+    import_name: websocket
+    license: Apache-2.0
+    category: network
+    used: "yes"
+    risk: low
+    action: transitive of cua-computer extra, LICENSE original read.
   - name: magika
     import_name: magika
     license: Apache-2.0

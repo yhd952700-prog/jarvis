@@ -260,6 +260,9 @@ _CATALOG = [
     ("cdp-method-check", "浏览器协议方法查（填 Page.navigate 这类"
      " Chrome DevTools 方法名，查它要哪些参数；只查协议不连浏览器"
      "不控真 Chrome）", "cdp-use", "MIT"),
+    ("cua-check", "电脑操作状态（Cua 电脑使用接口钉版与遥测硬关"
+     "开关，只查状态不控制桌面、不启动虚拟机）",
+     "cua-computer", "MIT"),
     ("chrome-devtools-check", "Chrome 调试状态（Google 官方 "
      "Chrome DevTools MCP 钉版与硬化开关，只查状态不启动浏览器"
      "不连 Chrome，网络头脱敏、用量统计关）",
@@ -557,6 +560,8 @@ _EXAMPLES: Dict[str, Any] = {
         "Content-Length: 5\n\nhello", {}),
     "cdp-method-check": ("填 CDP 方法名，如 Page.navigate",
                          "Page.navigate", {}),
+    "cua-check": ("输入 status 查 Cua 钉版与遥测硬关开关",
+                  "status", {}),
     "chrome-devtools-check": ("输入 status 查 Chrome 调试钉版与硬化开关",
                               "status", {}),
     "platform-dirs-check": ("粘贴应用名，如 Jarvis", "Jarvis", {}),
@@ -2672,6 +2677,17 @@ def _run_docling_doc(text: str,
     return out
 
 
+def _run_cua_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.cua_status import cua_status
+
+    if options:
+        raise _bad("cua-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("cua-check text must be: status")
+    return cua_status()
+
+
 def _run_chrome_devtools_check(text: str,
                                options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.chrome_devtools_mcp import chrome_devtools_status
@@ -3150,6 +3166,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "oid-check": _run_oid_check,
     "http-response-check": _run_http_response_check,
     "cdp-method-check": _run_cdp_method_check,
+    "cua-check": _run_cua_check,
     "chrome-devtools-check": _run_chrome_devtools_check,
     "platform-dirs-check": _run_platform_dirs_check,
     "instance-lock-check": _run_instance_lock_check,

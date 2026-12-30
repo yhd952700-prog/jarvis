@@ -1601,6 +1601,17 @@ codegraph = [
 speckit = [
     "specify-cli>=1.5.1",
 ]
+# cua (cua-computer): 2026-12-30 hot-2026 batch4 Hughes order;
+# trycua/cua 37458 stars MIT, native wheel 63-68MB quota-heavy,
+# light core cua-computer 0.5.19 MIT 119793-byte wheel isolated
+# metadata read. Optional extra; cua-core hard-depends posthog and
+# import computer records telemetry unless DO_NOT_TRACK /
+# CUA_TELEMETRY=0, so single exit src/common/cua_status.py never
+# imports computer (find_spec + metadata only), entry cua-check,
+# live desktop control approval-gated not enabled.
+cua = [
+    "cua-computer>=0.5.19",
+]
 # 工具输出上下文压缩 headroom（2026-12-20 POC 真跑通过裁剪式集成）：
 # headroom-ai==0.46.0（Apache-2.0）声明硬依赖 litellm，全量解析
 # 69 包，compress 管线实测不需要 litellm/ast-grep-cli/hf-xet。

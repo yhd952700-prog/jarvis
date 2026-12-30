@@ -533,6 +533,12 @@ optional MCP preset run via the official Docker image
 ghcr.io/github/github-mcp-server on the user's own machine;
 not bundled or redistributed.
 
+Cua computer-use interface (cua-computer 0.5.19, MIT, TryCua;
+transitive cua-core MIT, mslex Apache-2.0, websocket-client
+Apache-2.0): optional extra, status entry only, telemetry
+hard-off env required before any import, live desktop control
+approval-gated and not enabled.
+
 Chrome DevTools MCP (chrome-devtools-mcp 1.17.0, BSD-3-Clause,
 Copyright 2026 The Chromium Authors): optional MCP preset invoked
 via npx, pinned, with usage statistics and CrUX disabled, network
