@@ -634,6 +634,13 @@ dependencies = [
     # control chars blocked at exit; same-batch lock/requirements
     # regen, daily entry owed half-finished).
     "wcwidth>=0.9",
+    # textile/fountain-parser: real-job textile/fountain 两面解析唯一
+    # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
+    # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则
+    # 计数已删; cueparser 上游递归 bug 拒绝, creoleparser 仅老 sdist
+    # 拒绝; 同批配套再生)。
+    "textile>=4.0",
+    "fountain-parser>=0.1",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

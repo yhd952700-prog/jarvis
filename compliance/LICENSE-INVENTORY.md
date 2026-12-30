@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 351 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 353 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -80,6 +80,7 @@
 | flexcache | 0.3 | BSD-3-Clause | low |
 | flexparser | 0.4 | BSD-3-Clause | low |
 | fonttools | 4.69.1 | MIT | low |
+| fountain-parser | 0.1.1 | MIT | low |
 | frozenlist | 1.8.0 | Apache-2.0 | low |
 | ftfy | 6.3.1 | Apache-2.0 | low |
 | geographiclib | 2.2 | MIT | low |
@@ -297,6 +298,7 @@
 | tantivy | 0.27.0 | MIT | low |
 | tenacity | 9.1.4 | Apache-2.0 | low |
 | text-unidecode | 1.3 | Artistic-1.0 OR GPL-2.0-or-later | review |
+| textile | 4.0.8 | BSD-3-Clause | low |
 | tiktoken | 0.14.0 | MIT | low |
 | tinycss2 | 1.5.1 | BSD-3-Clause | low |
 | tldextract | 5.4.0 | BSD-3-Clause | low |

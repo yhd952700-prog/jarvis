@@ -195,6 +195,26 @@ components:
       2026-12-30 线4 wiring119 直接依赖入锁 (wheel LICENSE 原文已读);
       src/documents/mediawiki_job.py 单出口 wikitext 解析唯一权威,
       手写正则已删; 同批 uv.lock/requirements/NOTICE/SBOM/清单再生。
+  - name: textile
+    import_name: textile
+    license: BSD-3-Clause
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring123 直接依赖入锁 (wheel LICENSE 原文已读,
+      传递 nh3 已在锁 MIT); src/documents/textile_job.py 单出口
+      Textile 解析唯一权威, 手写正则已删; 同批配套再生。
+  - name: fountain-parser
+    import_name: fountain_parser
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring123 直接依赖入锁 (wheel LICENSE 原文已读);
+      src/documents/fountain_job.py 单出口 Fountain 解析唯一权威,
+      手写正则已删; 同批配套再生。
   - name: python-barcode
     import_name: barcode
     license: MIT

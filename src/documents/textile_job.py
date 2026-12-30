@@ -1,6 +1,6 @@
 """Real job: export a folder of .textile (Textile markup) files to CSV.
 
-Wiring, not a new parser: structure counting with stdlib only (PSF).
+Wiring, not a new parser: structure counting via textile 4.0.8 (BSD-3-Clause), sole authority.
 Counts only: headings by level, paragraphs, blockquotes, code blocks,
 list items, table headers, links, images, footnotes.
 Heading/paragraph/link/image/code/body text is never exported.
@@ -12,7 +12,9 @@ import csv
 import hashlib
 import io
 import json
-import re
+from html.parser import HTMLParser
+
+import textile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -41,34 +43,58 @@ def _sha256(data: bytes) -> str:
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
+class _Counter(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags = []
+        self.stack = []
+        self.para = self.footnote = self.header_rows = 0
+        self._row_has_th = False
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append(tag)
+        if tag == "p" and "blockquote" not in self.stack:
+            if dict(attrs).get("class") == "footnote":
+                self.footnote += 1
+            else:
+                self.para += 1
+        if tag == "tr":
+            self._row_has_th = False
+        if tag == "th":
+            self._row_has_th = True
+        self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        if tag == "tr" and self._row_has_th:
+            self.header_rows += 1
+        if tag in self.stack:
+            while self.stack and self.stack.pop() != tag:
+                pass
+
+
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
-
-    def count(pat: str) -> str:
-        return str(len(re.findall(pat, text, re.M)))
-
-    h1 = count(r"^h1(?:\([^)]*\)|\{[^}]*\}|\[[^\]]*\])?\.\s+\S")
-    h2 = count(r"^h2(?:\([^)]*\)|\{[^}]*\}|\[[^\]]*\])?\.\s+\S")
-    h3 = count(r"^h[3-6](?:\([^)]*\)|\{[^}]*\}|\[[^\]]*\])?\.\s+\S")
-    para = count(r"^p(?:\([^)]*\)|\{[^}]*\}|\[[^\]]*\])?\.\s+\S")
-    if not (int(h1) or int(h2) or int(h3) or int(para)):
+    markers = ("h1.", "h2.", "h3.", "h4.", "h5.", "h6.", "p.", "bq.", "bc.")
+    if not any(line.startswith(markers) for line in text.splitlines()):
         raise ValueError("not textile")
+    counter = _Counter()
+    counter.feed(textile.textile(text))
+    t = counter.tags
     return {
-        "heading1_count": h1,
-        "heading2_count": h2,
-        "heading3plus_count": h3,
-        "paragraph_count": para,
-        "blockquote_count": count(r"^bq(?:\([^)]*\)|\{[^}]*\})?\.\s+\S"),
-        "code_block_count": count(r"^(?:bc|pre)(?:\([^)]*\)|\{[^}]*\})?\.\s+\S"),
-        "list_item_count": count(r"^[*#]+\s+\S"),
-        "table_header_count": count(r"^\|_\."),
-        "link_count": count(r'"[^"\n]+":\S+'),
-        "image_count": count(r"!\S+?(?:\([^)\n]*\))?!"),
-        "footnote_count": count(r"^fn\d+\.\s+\S"),
+        "heading1_count": str(t.count("h1")),
+        "heading2_count": str(t.count("h2")),
+        "heading3plus_count": str(sum(t.count(f"h{i}") for i in range(3, 7))),
+        "paragraph_count": str(counter.para),
+        "blockquote_count": str(t.count("blockquote")),
+        "code_block_count": str(t.count("pre")),
+        "list_item_count": str(t.count("li")),
+        "table_header_count": str(counter.header_rows),
+        "link_count": str(t.count("a")),
+        "image_count": str(t.count("img")),
+        "footnote_count": str(counter.footnote),
     }
-
 
 def export_textile_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     src = Path(src_dir).resolve()

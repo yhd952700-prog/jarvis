@@ -52,3 +52,17 @@ pyproject/NOTICE/oss-registry/uv.lock/requirements/
 LICENSE-INVENTORY(349项未登记0)/SBOM 再生 --check 绿。
 手写剩约31面逐批换。半成品标欠账:未推公开/CI未绿/真后端未切换,
 98+34 入口真后端点通欠线1 CI绿+线3切换,不销账。
+
+## wiring123 再换2面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| textile | 手写 block/link/image 正则计数 | textile 4.0.8 渲染+结构计数 | BSD-3-Clause |
+| fountain | 手写行型状态机 | fountain-parser 0.1.1 parse | MIT |
+
+审计拒绝:cueparser 1.3.3 MIT 实测 parse 递归 bug+track 无
+INDEX 崩,不硬换;creoleparser 0.7.5 MIT 仅老 sdist 不入锁。
+配套同批 pyproject/NOTICE/oss-registry/uv.lock/requirements/
+LICENSE-INVENTORY(353项未登记0)/SBOM再生再生 --check 绿。
+手写剩约29面逐批换。半成品标欠账:未推公开/CI未绿/真后端
+未切换,98+34 入口真后端点通欠线1 CI绿+线3切换,不销账。

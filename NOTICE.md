@@ -770,3 +770,11 @@ declared in pyproject.toml.
 mwparserfromhell (MIT, Copyright (C) 2012-2025 Ben Kurtovic):
 MediaWiki wikitext parsing for `src/documents/mediawiki_job.py`, used
 unmodified as a library; declared in pyproject.toml.
+
+textile (BSD-3-Clause): Textile markup parsing for
+`src/documents/textile_job.py`, used unmodified as a library;
+declared in pyproject.toml.
+
+fountain-parser (MIT, Copyright (c) 2026 Prevue Studios, Inc.):
+Fountain screenplay parsing for `src/documents/fountain_job.py`,
+used unmodified as a library; declared in pyproject.toml.

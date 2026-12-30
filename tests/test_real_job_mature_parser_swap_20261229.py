@@ -53,3 +53,15 @@ def test_wiring119_faces_use_mature_parser():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     for dep in ('"croniter>=', '"orgparse>=', '"mwparserfromhell>='):
         assert dep in text, dep
+
+
+def test_wiring123_faces_use_mature_parser():
+    textile = (ROOT / "src/documents/textile_job.py").read_text(encoding="utf-8")
+    fountain = (ROOT / "src/documents/fountain_job.py").read_text(encoding="utf-8")
+    assert "import textile" in textile and "textile.textile" in textile
+    assert "from fountain_parser import" in fountain and "parse(" in fountain
+    for src in (textile, fountain):
+        assert "import re" not in src and "re.findall" not in src
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    for dep in ('"textile>=', '"fountain-parser>='):
+        assert dep in text, dep

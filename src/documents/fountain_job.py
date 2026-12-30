@@ -1,6 +1,6 @@
 """Real job: export a folder of .fountain (screenplay) files to CSV.
 
-Wiring, not a new parser: line-type counting with stdlib only (PSF).
+Wiring, not a new parser: element counting via fountain-parser 0.1.1 (MIT), sole authority.
 Counts only: INT./EXT. scene headings, character cues, dialogue lines,
 parentheticals, transitions, # sections, = synopses, [[notes]],
 >centered< lines, === page breaks, title-page key lines. Title/author/
@@ -14,9 +14,10 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
+
+from fountain_parser import parse as _fountain_parse
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -34,10 +35,6 @@ FIELDS = [
     "page_break_count",
     "titlepage_count",
 ]
-_SCENE = re.compile(r"^(INT\.|EXT\.|EST\.|INT/EXT\.|I/E\.)\s", re.I)
-_TITLEKEY = re.compile(
-    r"^(Title|Author|Authors|Credit|Source|Draft date|Contact|Copyright|Notes):", re.I
-)
 
 
 def _sha256(data: bytes) -> str:
@@ -51,60 +48,34 @@ def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
+    screenplay = _fountain_parse(text)
     counts = {k: 0 for k in FIELDS[1:]}
-    lines = text.splitlines()
-    in_dialogue = False
-    prev_blank = True
-    for i, line in enumerate(lines):
-        stripped = line.strip()
-        counts["note_count"] += len(re.findall(r"\[\[.*?\]\]", line))
-        if not stripped:
-            in_dialogue = False
-            prev_blank = True
-            continue
-        if i < 12 and _TITLEKEY.match(stripped) and not counts["scene_count"]:
-            counts["titlepage_count"] += 1
-        elif _SCENE.match(stripped) or (
-            stripped.startswith(".") and len(stripped) > 1 and stripped[1].isalnum()
-        ):
+    counts["titlepage_count"] = len(screenplay.title_page or {})
+    for el in screenplay.elements:
+        kind = type(el).__name__
+        if kind == "SceneHeading":
             counts["scene_count"] += 1
-            in_dialogue = False
-        elif re.match(r"^#{1,6}\s", stripped):
-            counts["section_count"] += 1
-            in_dialogue = False
-        elif re.match(r"^=\s", stripped):
-            counts["synopsis_count"] += 1
-            in_dialogue = False
-        elif stripped == "===":
-            counts["page_break_count"] += 1
-            in_dialogue = False
-        elif stripped.startswith(">") and stripped.endswith("<") and len(stripped) > 2:
-            counts["centered_count"] += 1
-            in_dialogue = False
-        elif stripped.startswith(">") or re.match(r"^[A-Z][A-Z ]+TO:$", stripped):
-            counts["transition_count"] += 1
-            in_dialogue = False
-        elif in_dialogue and stripped.startswith("(") and stripped.endswith(")"):
-            counts["parenthetical_count"] += 1
-        elif (
-            prev_blank
-            and not in_dialogue
-            and len(stripped) <= 60
-            and any(c.isalpha() for c in stripped)
-            and stripped == stripped.upper()
-            and not stripped.endswith((".", "!", "?", ":"))
-            and i + 1 < len(lines)
-            and lines[i + 1].strip()
-        ):
+        elif kind == "Character":
             counts["character_count"] += 1
-            in_dialogue = True
-        elif in_dialogue:
+        elif kind == "Dialogue":
             counts["dialogue_count"] += 1
-        prev_blank = False
+        elif kind == "Parenthetical":
+            counts["parenthetical_count"] += 1
+        elif kind == "Transition":
+            counts["transition_count"] += 1
+        elif kind == "SectionHeading":
+            counts["section_count"] += 1
+        elif kind == "Synopsis":
+            counts["synopsis_count"] += 1
+        elif kind == "PageBreak":
+            counts["page_break_count"] += 1
+        elif kind == "Action":
+            if getattr(el, "is_centered", False):
+                counts["centered_count"] += 1
+            counts["note_count"] += el.text.count("[[")
     if not counts["scene_count"]:
         raise ValueError("not fountain")
     return {k: str(v) for k, v in counts.items()}
-
 
 def export_fountain_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     src = Path(src_dir).resolve()
