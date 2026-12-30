@@ -44,3 +44,17 @@ def test_doc_registers_comparison_batch():
     assert "five-pages-comparison-20261230.html" in doc
     assert "five_pages_screenshots.py" in doc
     assert "Hughes" in doc and "点头" in doc
+
+
+def test_batch8_system_chrome_and_real_shots_honest():
+    src = SCRIPT.read_text(encoding="utf-8")
+    # system Chrome instead of downloading a browser (quota lesson)
+    assert "--executable" in src
+    assert "executable_path" in src
+    html = PAGE.read_text(encoding="utf-8")
+    # honest: still no real shots, comparison-page is not host
+    assert "未截图" in html
+    assert "非宿主实机" in html
+    assert "data-jc-five-page" in html
+    doc = DOC.read_text(encoding="utf-8")
+    assert "batch8" in doc

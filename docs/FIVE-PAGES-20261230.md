@@ -17,3 +17,5 @@
 五页外壳（batch6）：五岛统一挂 five-pages-shell，吉祥物家族读注册表唯一权威（件数不写死）、标题与诚实说明在加载/空/错/未连接/就绪全状态都在；深色跟宿主变量、手机窄屏家族换行。宿主页面切换仍待 Hughes 点头，定版不动；对照看：定版工作台形状不变，五页只进现有入口体系，点头后才合入宿主切换。
 
 双端截图对照（batch7）：对照页 docs/five-pages-comparison-20261230.html（桌面/手机、浅/深、五页，定版不动、宿主切换等 Hughes 点头）；真截图脚本 scripts/five_pages_screenshots.py（--check 列 20 张计划、--url/--out 真拍，无浏览器 fail-closed 不假截图）。本批实测浏览器二进制装不上（磁盘配额/ENOSPC），对照页诚实标未截图，截图目检仍欠。
+
+双端真截图（batch8）：脚本加 --executable 支持系统浏览器（不下载避配额）、对照页五节加 data-jc-five-page 标记；实测系统 Chrome 需 Hatch WebGL 策略 headless 起不来、Playwright headless shell 下载失败且 /tmp 约 33M，真截图仍 0 张如实欠。即使拍成也是对照页截图非宿主实机，宿主五岛实机截图待 Hughes 点头合入切换+真后端切换后真拍。

@@ -14,6 +14,8 @@ writes nothing -- it never invents or reuses a screenshot.
 Usage:
   five_pages_screenshots.py --check
   five_pages_screenshots.py --url http://127.0.0.1:19052/ --out DIR
+  five_pages_screenshots.py --url file:///path/comparison.html \
+      --out DIR --executable /opt/meta-chromium/chrome
 """
 import argparse
 import sys
@@ -33,7 +35,7 @@ def planned_shots():
     ]
 
 
-def capture(url: str, out: Path) -> list:
+def capture(url: str, out: Path, executable: str = "") -> list:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -42,7 +44,9 @@ def capture(url: str, out: Path) -> list:
     written = []
     with sync_playwright() as pw:
         try:
-            browser = pw.chromium.launch()
+            browser = pw.chromium.launch(
+                executable_path=executable or None,
+                args=["--no-sandbox"])
         except Exception as exc:  # browser binary missing/quota
             raise SystemExit(
                 f"no usable chromium ({exc}); "
@@ -79,6 +83,9 @@ def main(argv=None) -> int:
     ap.add_argument("--url", help="running host URL to capture")
     ap.add_argument("--out", default="five-pages-shots",
                     help="output directory for PNG shots")
+    ap.add_argument("--executable", default="",
+                    help="system Chrome/Chromium binary; "
+                    "avoids downloading a browser")
     ap.add_argument("--check", action="store_true",
                     help="list planned shots, launch no browser")
     args = ap.parse_args(argv)
@@ -89,7 +96,7 @@ def main(argv=None) -> int:
         return 0
     if not args.url:
         ap.error("--url is required unless --check")
-    written = capture(args.url, Path(args.out))
+    written = capture(args.url, Path(args.out), args.executable)
     print(f"{len(written)} screenshots -> {args.out}")
     return 0
 
