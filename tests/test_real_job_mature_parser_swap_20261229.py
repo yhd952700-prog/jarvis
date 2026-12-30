@@ -130,3 +130,11 @@ def test_wiring129_faces_use_mature_parser():
         assert "import re" not in src and "re.findall" not in src
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"pygments>=' in text
+
+
+def test_wiring131_faces_use_mature_parser():
+    creole = (ROOT / "src/documents/creole_job.py").read_text(encoding="utf-8")
+    assert "from creoleparser import text2html" in creole
+    assert "import re" not in creole and "re.findall" not in creole
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"creoleparser>=' in text

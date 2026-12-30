@@ -161,3 +161,20 @@ cuesheet/LRC 同名异物 (LLM 回放/局域网遥控); srdedupe 0.1 不成熟;
 pysubs2 不支持 LRC。零新依赖, 配套已在册 (pyproject/NOTICE/
 oss-registry/uv.lock/requirements/SBOM 无变更)。手写剩约18面逐批换。
 半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。
+
+## wiring131 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| creole | 手写正则结构计数 | creoleparser 0.7.5 text2html + lxml.html 计数 (已声明) | MIT / BSD-3-Clause |
+
+传递 Genshi BSD-3-Clause、six MIT 逐家读 LICENSE (six 已在册不
+重复登记)。审计拒绝: cueparser 1.3.3 MIT 标题先行丢 performer
+且多 FILE 只记首文件破 file_count; ezdxf 1.4.5 MIT recover 仍拒
+缺 AcDbPolyline 子类; meshio 5.3.5 MIT obj 的 vt 数 != v 数崩且
+ply 不露 format/property_count; m3u8 6.0.0 MIT 裸行条目 0 段;
+lrcparser 0.2.0 MIT 多时间戳行展开丢 timed_line/timestamp 区分
+破契约。配套同批 pyproject/NOTICE/oss-registry/uv.lock/
+requirements/LICENSE-INVENTORY(379项未登记0)/SBOM再生 --check
+绿。手写剩约17面逐批换。半成品标欠账:未推公开/CI未绿/真后端
+未切换,不销账。

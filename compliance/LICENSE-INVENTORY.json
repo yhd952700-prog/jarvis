@@ -1,5 +1,5 @@
 {
-  "count": 377,
+  "count": 379,
   "items": [
     {
       "license": "Apache-2.0",
@@ -318,6 +318,13 @@
     },
     {
       "license": "MIT",
+      "name": "creoleparser",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.5"
+    },
+    {
+      "license": "MIT",
       "name": "cron-descriptor",
       "registered": true,
       "risk": "low",
@@ -574,6 +581,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.1.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "genshi",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.12"
     },
     {
       "license": "MIT",

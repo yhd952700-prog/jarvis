@@ -844,3 +844,8 @@ sympy (BSD-3-Clause, Copyright 2006-2023 SymPy Development Team):
 exact polynomial solving/factoring for
 `src/common/symbolic_math.py`, used unmodified as a library;
 declared in pyproject.toml.
+creoleparser (MIT, Copyright Stephen Day): WikiCreole parsing for
+`src/documents/creole_job.py`, used unmodified as a library;
+declared in pyproject.toml. Its transitive dependencies Genshi
+(BSD, Copyright 2006-2010 Edgewall Software) and six (MIT,
+Copyright 2010-2024 Benjamin Peterson) are used unmodified.

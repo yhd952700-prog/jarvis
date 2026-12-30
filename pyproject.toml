@@ -739,6 +739,12 @@ dependencies = [
     # 行型计数已删; m3u8 普通播放单空/meshio off 四边面崩/pyiges
     # 样本崩/creole build 失败/pylrc+pycue 老 sdist 拒绝; 同批配套再生)。
     "gemtext>=1.1",
+    # creoleparser: real-job creole 面解析唯一权威 (2026-12-30 线4
+    # wiring131; MIT LICENSE 原文已读, 传递 Genshi BSD/six MIT 逐家
+    # 读 LICENSE; 手写正则计数已删, 渲染后 lxml.html 计数; cueparser
+    # 多 FILE 破契约/ezdxf recover 仍严格/meshio obj vt 崩/m3u8 裸行
+    # 空/lrcparser 多戳展开破契约拒绝; 同批配套再生)。
+    "creoleparser>=0.7",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

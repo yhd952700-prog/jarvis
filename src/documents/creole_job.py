@@ -1,8 +1,9 @@
 """Real job: export a folder of .creole (WikiCreole) files to CSV.
 
-Wiring, not a new parser: structure counting with stdlib only (PSF).
-Counts only: = headings, bullet/numbered items, table rows, bold/italic,
-links, images, nowiki blocks, horizontal rules.
+Wiring, not a new parser: creoleparser (MIT, declared in pyproject)
+renders the document and lxml.html (BSD-3-Clause, already declared)
+counts the rendered structure. Counts only: headings, bullet/numbered
+items, table rows, bold/italic, links, images, nowiki blocks, rules.
 Heading/paragraph/link/image/code/body text is never exported.
 Bad file recorded failed, never aborts. Local only.
 """
@@ -12,7 +13,8 @@ import csv
 import hashlib
 import io
 import json
-import re
+from creoleparser import text2html
+from lxml import html as lxml_html
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -46,28 +48,29 @@ def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
+    doc = lxml_html.fromstring(text2html(text))
 
-    def count(pat: str) -> str:
-        return str(len(re.findall(pat, text, re.M)))
+    def count(xpath: str) -> int:
+        return len(doc.xpath(xpath))
 
-    h1 = count(r"^=\s+\S")
-    h2 = count(r"^==\s+\S")
-    h3 = count(r"^={3,}\s+\S")
-    if not (int(h1) or int(h2) or int(h3)):
+    h1 = count("//h1")
+    h2 = count("//h2")
+    h3 = sum(count(f"//h{level}") for level in range(3, 7))
+    if not (h1 or h2 or h3):
         raise ValueError("not creole")
     return {
-        "heading1_count": h1,
-        "heading2_count": h2,
-        "heading3plus_count": h3,
-        "bullet_count": count(r"^\*+\s+\S"),
-        "numbered_count": count(r"^#+\s+\S"),
-        "table_row_count": count(r"^\|.*\|\s*$"),
-        "bold_count": count(r"\*\*[^*\n]+\*\*"),
-        "italic_count": count(r"//[^/\n]+//"),
-        "link_count": count(r"\[\[[^\]\n]+\]\]"),
-        "image_count": count(r"\{\{(?!\{)[^}\n]+\}\}"),
-        "nowiki_count": count(r"\{\{\{"),
-        "rule_count": count(r"^-{4,}\s*$"),
+        "heading1_count": str(h1),
+        "heading2_count": str(h2),
+        "heading3plus_count": str(h3),
+        "bullet_count": str(count("//ul/li")),
+        "numbered_count": str(count("//ol/li")),
+        "table_row_count": str(count("//tr")),
+        "bold_count": str(count("//strong")),
+        "italic_count": str(count("//em")),
+        "link_count": str(count("//a")),
+        "image_count": str(count("//img")),
+        "nowiki_count": str(count("//pre")),
+        "rule_count": str(count("//hr")),
     }
 
 

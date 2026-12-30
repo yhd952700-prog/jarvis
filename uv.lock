@@ -1041,6 +1041,16 @@ wheels = [
 ]
 
 [[package]]
+name = "creoleparser"
+version = "0.7.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "genshi" },
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/77/2f/95024ce71189a1f6ff9a847bd7e0ba4dec3b2f51c7ab4ca423830e517711/Creoleparser-0.7.5.tar.gz", hash = "sha256:62999c115f3ece801ff31cdde7cab8f41df4ed95c189e1c6f02e7a036733a641", size = 36898, upload-time = "2019-06-10T21:29:24.674Z" }
+
+[[package]]
 name = "cron-descriptor"
 version = "2.3.27"
 source = { registry = "https://pypi.org/simple" }
@@ -1938,6 +1948,15 @@ wheels = [
 ]
 
 [[package]]
+name = "genshi"
+version = "0.7.12"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/75/07/66dcb3df7b3995b692ada621ef3cb8cca98da74bd7a1f1758e8fa0fff706/genshi-0.7.12.tar.gz", hash = "sha256:4bca21a5a2515dabf985176be897a5b3b624626b4a9fcb648720b7c5fab71627", size = 238399, upload-time = "2026-10-26T17:00:08.389Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/03/49/af26aa9b8fbeec9d0aea2142320f1282009090b56bd6b4053629fd0c63e4/genshi-0.7.12-py3-none-any.whl", hash = "sha256:81a7852f935eaa317d4c55a15c12286e995c94f1ce9d1088bbce8690ac76c61b", size = 180011, upload-time = "2026-10-26T17:00:06.948Z" },
+]
+
+[[package]]
 name = "geographiclib"
 version = "2.2"
 source = { registry = "https://pypi.org/simple" }
@@ -2792,6 +2811,7 @@ dependencies = [
     { name = "cbor2" },
     { name = "charset-normalizer" },
     { name = "clr-loader", marker = "sys_platform == 'win32'" },
+    { name = "creoleparser" },
     { name = "cron-descriptor" },
     { name = "croniter" },
     { name = "cryptography" },
@@ -3093,6 +3113,7 @@ requires-dist = [
     { name = "charset-normalizer", specifier = ">=3.0.0" },
     { name = "click", marker = "extra == 'context-compression'", specifier = ">=8.5.0" },
     { name = "clr-loader", marker = "sys_platform == 'win32'", specifier = "==0.3.1" },
+    { name = "creoleparser", specifier = ">=0.7" },
     { name = "cron-descriptor", specifier = ">=2.3.0" },
     { name = "croniter", specifier = ">=7.0.0" },
     { name = "cryptography", specifier = ">=42.0.0" },

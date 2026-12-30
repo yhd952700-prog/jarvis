@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 377 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 379 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -52,6 +52,7 @@
 | comtypes | 1.5.0 | MIT | low |
 | courlan | 1.5.0 | Apache-2.0 | low |
 | cramjam | 2.15.1 | MIT | low |
+| creoleparser | 0.7.5 | MIT | low |
 | cron-descriptor | 2.3.27 | MIT | low |
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
@@ -89,6 +90,7 @@
 | ftfy | 6.3.1 | Apache-2.0 | low |
 | gedcom7 | 1.4.0 | MIT | low |
 | gemtext | 1.1.0 | MIT | low |
+| genshi | 0.7.12 | BSD-3-Clause | low |
 | geographiclib | 2.2 | MIT | low |
 | glom | 25.12.0 | BSD-3-Clause | low |
 | google-api-core | 2.46.2 | Apache Software License | low |
