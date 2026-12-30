@@ -1613,6 +1613,25 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_AUDIT_SYNCHRONOUS must not "
             "downgrade audit durability below "
             "FULL for cutover")
+    # Confirm-file redirect probed green armed
+    # (next80): JARVIS_HOST_COMMAND_CONFIRM_FILE
+    # (reader src/ai/host_command/confirm.py
+    # _settings_path via resolve_store_path: any
+    # non-empty stripped value wins) points the
+    # dangerous-command confirmation settings
+    # file -- whose stored switch can disable
+    # confirmation -- at an ambient file,
+    # bypassing the JARVIS_HOST_COMMAND_CONFIRM
+    # refusal above. Launcher/installer never
+    # pin it. Empty/whitespace/unset pass.
+    # No echo.
+    if str(env.get("JARVIS_HOST_COMMAND_CONFIRM_FILE")
+           or "").strip():
+        reasons.append(
+            "JARVIS_HOST_COMMAND_CONFIRM_FILE must "
+            "not be set for cutover (ambient "
+            "confirmation settings file redirect "
+            "outside the data dir)")
     # Licence gate probed green armed:
     # JARVIS_LICENSE_REQUIRED=1 arms the licence
     # middleware (src/licensing/license.py
