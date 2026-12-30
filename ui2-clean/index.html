@@ -19281,4 +19281,9 @@ body.mobile #jcAppsPop{left:12px!important;width:calc(100vw - 24px)}
 @media(min-width:641px) and (max-width:831px){#channelsWrap .cards{grid-template-columns:repeat(2,1fr)}}
 @media (prefers-reduced-motion:reduce){#channelsWrap .cards{transition:none}}
 </style>
+<style>/*beauty6-b339 jc-appsgrid: connect-apps advanced form grid2 declares grid-template-columns:1fr 1fr but never display:grid (only .mh .grid2 has it), so fields stack full width at every width, 944px long inputs at 1280, 432 at 768, 305 at 641; restore intended two columns on desktop, single column at max-width:760 so narrow fields stay usable, mobile body.mobile single-column rule untouched, shape/names/positions unchanged, no new manager*/
+#appsExtra .grid2,#phAppsExtra .grid2{display:grid}
+@media(max-width:760px){#appsExtra .grid2{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){#appsExtra .grid2,#phAppsExtra .grid2{transition:none}}
+</style>
 </body></html>
