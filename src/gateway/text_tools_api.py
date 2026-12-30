@@ -139,6 +139,8 @@ _CATALOG = [
      "BSD-3-Clause"),
     ("msgpack-codec", "MessagePack 二进制编解码（JSON 与 base64 互转）",
      "msgpack", "Apache-2.0"),
+    ("chinese-numerals", "中文数字与人民币大写（数字与中文互转）",
+     "cn2an", "MIT"),
 ]
 
 
@@ -241,6 +243,8 @@ _EXAMPLES: Dict[str, Any] = {
                    "1, 0, -4", {}),
     "msgpack-codec": ("粘贴 JSON 转 MessagePack base64；options mode=decode 反转",
                       '{"name": "jarvis", "n": 3}', {}),
+    "chinese-numerals": ("输入数字转中文；options mode=rmb 人民币大写、"
+                         "mode=parse 中文转数字", "1234567", {}),
 }
 
 
@@ -1356,6 +1360,27 @@ def _run_msgpack_codec(text: str,
     return {"value": _jsonable(value), "bytes": len(raw)}
 
 
+def _run_chinese_numerals(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.chinese_numerals import (
+        arabic_to_chinese, chinese_to_arabic)
+
+    mode = options.get("mode", "low")
+    if mode not in ("low", "up", "rmb", "parse"):
+        raise _bad("mode must be low, up, rmb or parse")
+    if not text.strip():
+        raise _bad("text must not be empty")
+    if mode == "parse":
+        value = chinese_to_arabic(text.strip())
+        if value is None:
+            raise _bad("cannot parse Chinese numerals")
+        return {"value": value, "mode": mode}
+    chinese = arabic_to_chinese(text.strip(), mode)
+    if chinese is None:
+        raise _bad("text must be a plain decimal number in range")
+    return {"chinese": chinese, "mode": mode}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1414,6 +1439,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "short-id": _run_short_id,
     "poly-solve": _run_poly_solve,
     "msgpack-codec": _run_msgpack_codec,
+    "chinese-numerals": _run_chinese_numerals,
 }
 
 
