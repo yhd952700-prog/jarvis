@@ -721,6 +721,14 @@ dependencies = [
     # lunardate rejected GPL-3.0; same-batch lock/requirements/
     # NOTICE/registry/SBOM regen).
     "openlocationcode>=1.0.1",
+    # borax: Chinese lunar calendar conversion sole authority
+    # (2026-12-30 patrol takeover96, 4.1.3 MIT LICENSE original
+    # read, zero runtime deps; single exit
+    # src/common/lunar_calendar.py fail-closed blocks upstream
+    # bespoke exception leak; fills takeover94 gap where
+    # zhdate/lunardate rejected GPL-3.0; same-batch lock/
+    # requirements/NOTICE/registry/SBOM regen).
+    "borax>=4.1.3",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

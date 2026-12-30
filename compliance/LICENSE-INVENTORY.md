@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 386 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 387 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -35,6 +35,7 @@
 | bibtexparser | 2.1.1 | MIT | low |
 | biopython | 1.89 | LicenseRef-Biopython-License-Agreement | low |
 | boltons | 26.2.0 | BSD-3-Clause | low |
+| borax | 4.1.3 | MIT | low |
 | boto3-stubs | 1.44.23 | MIT | low |
 | botocore-stubs | 1.43.126 | MIT | low |
 | bottle | 0.13.5 | MIT License | low |

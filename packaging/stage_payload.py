@@ -1107,6 +1107,7 @@ import astral  # noqa: F401
 import barcode  # noqa: F401
 import base58  # noqa: F401
 import bibtexparser  # noqa: F401
+import borax  # noqa: F401
 import brotli  # noqa: F401
 import cbor2  # noqa: F401
 import cn2an  # noqa: F401

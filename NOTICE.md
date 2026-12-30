@@ -867,3 +867,6 @@ all2md (MIT, Copyright (c) 2025 Tom Villani, Ph.D.): AsciiDoc parsing for
 declared in pyproject.toml. Its transitive dependencies mistune
 (BSD-3-Clause, Copyright (c) 2014 Hsiaoming Yang) and tomli-w
 (MIT) are used unmodified.
+borax (MIT, Copyright (c) 2015-2025 kinegratii): Chinese lunar
+calendar conversion for `src/common/lunar_calendar.py`, used
+unmodified as a library; declared in pyproject.toml.

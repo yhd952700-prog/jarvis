@@ -3710,6 +3710,19 @@ components:
       编解码唯一权威, 范围/有限性校验挡上游静默裁剪与
       NaN 编码, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: borax
+    import_name: borax
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管96 新入锁 (隔离 target 4.1.3
+      LICENSE 原文已读 MIT, 零运行时依赖; 补接管94
+      zhdate/lunardate GPL-3.0 受限拒绝留下的农历缺口);
+      src/common/lunar_calendar.py 单出口农历转换唯一权威,
+      类型/范围校验挡上游自有异常泄漏, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: cramjam
     import_name: cramjam
     license: MIT
