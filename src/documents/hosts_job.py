@@ -1,7 +1,9 @@
 """Real job: export a folder of hosts files to a CSV address inventory.
 
-Wiring, not a resolver: stdlib ``ipaddress`` (PSF licence) validates
-addresses only. Comments are stripped and never exported, so notes or
+Wiring, not a resolver: python-hosts (MIT, declared dependency) is
+the single hosts-file parsing authority; hand line splitting deleted.
+python-hosts silently drops invalid lines, so a fail-closed line
+count check rejects any file it could not fully parse. Comments are stripped and never exported, so notes or
 tokens in a comment cannot reach the CSV or manifest. A bad file is
 recorded failed (exception class only); never aborts. Local only.
 """
@@ -9,11 +11,14 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-import ipaddress
+import os
+import tempfile
 import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List
+
+from python_hosts import Hosts
 
 MAX_FILES = 500
 FIELDS = ["source", "address", "family", "hostnames", "hostname_count"]
@@ -29,20 +34,25 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 def _rows(raw: bytes) -> List[Dict[str, str]]:
     text = raw.decode("utf-8-sig")
+    expected = sum(1 for ln in text.splitlines()
+                   if ln.split("#", 1)[0].strip())
+    fd, tmp = tempfile.mkstemp(prefix="jarvis-hosts-", suffix=".hosts")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+        entries = [e for e in Hosts(path=tmp).entries
+                   if e.entry_type in ("ipv4", "ipv6")]
+    finally:
+        os.unlink(tmp)
+    if len(entries) != expected:
+        raise ValueError("hosts file has unparseable lines")
     rows: List[Dict[str, str]] = []
-    for raw_line in text.replace("\r\n", "\n").split("\n"):
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        parts = line.split()
-        if len(parts) < 2:
-            raise ValueError("hosts line needs address and hostname")
-        addr = ipaddress.ip_address(parts[0])
-        names = parts[1:]
-        if not all(_HOST.match(n) for n in names):
+    for entry in entries:
+        names = list(entry.names or [])
+        if not names or not all(_HOST.match(n) for n in names):
             raise ValueError("invalid hostname")
-        rows.append({"address": str(addr),
-                     "family": "ipv4" if addr.version == 4 else "ipv6",
+        rows.append({"address": str(entry.address),
+                     "family": entry.entry_type,
                      "hostnames": " ".join(names),
                      "hostname_count": str(len(names))})
     if not rows:

@@ -596,6 +596,15 @@ dependencies = [
     "bibtexparser>=2.1",
     "rispy>=0.10",
     "nbformat>=5.11",
+    # unidiff/python-hosts/pylatexenc: real-job patch/hosts/tex 三面
+    # 解析唯一权威 (2026-12-30 线4 wiring118 逐面换自研, 真装真跑
+    # unidiff 1.0.1 MIT / python-hosts 2.0.2 MIT / pylatexenc 2.12
+    # MIT, LICENSE 原文已读、NOTICE 在册; 手写状态机/行拆/正则计数
+    # 已删不留 fallback; ged4py MIT 传递 pymeeus LGPLv3 拒绝不加;
+    # 同批 uv.lock/requirements 再生不漏锁)。
+    "unidiff>=1.0",
+    "python-hosts>=2.0",
+    "pylatexenc>=2.12",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

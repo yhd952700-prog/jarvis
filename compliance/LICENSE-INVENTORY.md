@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 345 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 347 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -236,6 +236,7 @@
 | python-docx | 1.2.0 | MIT | low |
 | python-dotenv | 1.2.4 | BSD-3-Clause | low |
 | python-frontmatter | 1.3.0 | MIT | low |
+| python-hosts | 2.0.2 | MIT | low |
 | python-multipart | 0.0.37 | Apache-2.0 | low |
 | python-pptx | 1.0.2 | MIT | low |
 | python-slugify | 10.0.1 | MIT | low |
@@ -334,6 +335,7 @@
 | tzlocal | 5.4.5 | MIT | low |
 | uiautomation | 2.0.29 | Apache-2.0 | low |
 | uncalled-for | 0.6.1 | MIT License | low |
+| unidiff | 1.0.1 | MIT | low |
 | uniseg | 0.10.1 | MIT | low |
 | urllib3 | 2.8.1 | MIT | low |
 | utm | 0.9.0 | MIT | low |

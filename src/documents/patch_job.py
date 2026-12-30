@@ -1,7 +1,8 @@
 """Real job: export a folder of .patch/.diff files to a CSV inventory.
 
-Wiring, not an applier: stdlib ``re`` (PSF licence) counts files, hunks
-and added/removed lines only. Diff body lines are never exported, so
+Wiring, not an applier: unidiff (MIT, declared dependency) is the
+single parsing authority counting files, hunks and added/removed
+lines only; the hand-rolled regex/state machine is deleted. Diff body lines are never exported, so
 code or secrets inside a patch cannot reach the CSV or manifest; only
 the old/new paths from ---/+++ headers are listed. A bad file is
 recorded failed (exception class only); never aborts. Local only.
@@ -11,14 +12,14 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
+
+from unidiff import PatchSet
 
 MAX_FILES = 500
 FIELDS = ["source", "old_path", "new_path", "change", "hunks",
           "added_lines", "removed_lines"]
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
 
 
 def _sha256(data: bytes) -> str:
@@ -40,56 +41,26 @@ def _clean_path(raw: str) -> str:
 
 def _rows(raw: bytes) -> List[Dict[str, str]]:
     text = raw.decode("utf-8-sig", errors="strict")
-    rows: List[Dict[str, str]] = []
-    cur: Optional[Dict[str, Any]] = None
-    in_hunk = False
-    for line in text.replace("\r\n", "\n").split("\n"):
-        if line.startswith("diff --git "):
-            if cur is not None:
-                rows.append(cur)
-            cur = {"old_path": "", "new_path": "", "hunks": 0,
-                   "added_lines": 0, "removed_lines": 0}
-            in_hunk = False
-        elif line.startswith("--- "):
-            if cur is None:
-                cur = {"old_path": "", "new_path": "", "hunks": 0,
-                       "added_lines": 0, "removed_lines": 0}
-            cur["old_path"] = _clean_path(line[4:])
-            in_hunk = False
-        elif line.startswith("+++ "):
-            if cur is None:
-                raise ValueError("patch +++ without ---")
-            cur["new_path"] = _clean_path(line[4:])
-            in_hunk = False
-        elif _HUNK.match(line):
-            if cur is None:
-                raise ValueError("patch hunk without file header")
-            cur["hunks"] += 1
-            in_hunk = True
-        elif in_hunk and cur is not None:
-            if line.startswith("+"):
-                cur["added_lines"] += 1
-            elif line.startswith("-"):
-                cur["removed_lines"] += 1
-    if cur is not None:
-        rows.append(cur)
-    rows = [r for r in rows if r["hunks"] > 0]
-    if not rows:
-        raise ValueError("no patch hunks")
+    patch = PatchSet(text)
     out: List[Dict[str, str]] = []
-    for r in rows:
-        if not r["old_path"] and r["new_path"]:
-            change = "added"
-        elif r["old_path"] and not r["new_path"]:
-            change = "deleted"
-        elif r["old_path"] != r["new_path"]:
+    for f in patch:
+        if len(f) == 0:
+            continue
+        old = _clean_path(f.source_file or "")
+        new = _clean_path(f.target_file or "")
+        if f.is_added_file or (not old and new):
+            change, old = "added", ""
+        elif f.is_removed_file or (old and not new):
+            change, new = "deleted", ""
+        elif old != new:
             change = "renamed"
         else:
             change = "modified"
-        out.append({"old_path": r["old_path"], "new_path": r["new_path"],
-                    "change": change, "hunks": str(r["hunks"]),
-                    "added_lines": str(r["added_lines"]),
-                    "removed_lines": str(r["removed_lines"])})
+        out.append({"old_path": old, "new_path": new, "change": change,
+                    "hunks": str(len(f)), "added_lines": str(f.added),
+                    "removed_lines": str(f.removed)})
+    if not out:
+        raise ValueError("no patch hunks")
     return out
 
 

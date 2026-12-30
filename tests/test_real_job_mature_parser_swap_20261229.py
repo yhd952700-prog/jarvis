@@ -25,3 +25,17 @@ def test_deps_declared_in_pyproject():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     for dep in ('"bibtexparser>=', '"rispy>=', '"nbformat>='):
         assert dep in text, dep
+
+
+def test_wiring118_faces_use_mature_parser():
+    patch = (ROOT / "src/documents/patch_job.py").read_text(encoding="utf-8")
+    hosts = (ROOT / "src/documents/hosts_job.py").read_text(encoding="utf-8")
+    tex = (ROOT / "src/documents/tex_job.py").read_text(encoding="utf-8")
+    assert "from unidiff import PatchSet" in patch
+    assert "from python_hosts import Hosts" in hosts
+    assert "LatexWalker" in tex
+    for src in (patch, tex):
+        assert "import re" not in src and "re.findall" not in src
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    for dep in ('"unidiff>=', '"python-hosts>=', '"pylatexenc>='):
+        assert dep in text, dep

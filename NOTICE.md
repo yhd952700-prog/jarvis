@@ -741,3 +741,15 @@ nbformat (BSD-3-Clause, Copyright (c) 2001-2015 IPython Development
 Team; Copyright (c) 2015- Jupyter Development Team): Jupyter
 notebook parsing/validation for `src/documents/ipynb_job.py`, used
 unmodified as a library; declared in pyproject.toml.
+
+unidiff (MIT, Copyright (c) 2013 Matias Bordese): unified diff
+parsing for `src/documents/patch_job.py`, used unmodified as a
+library; declared in pyproject.toml.
+
+python-hosts (MIT, Copyright (c) 2016-2023 Jon Hadfield): hosts
+file parsing for `src/documents/hosts_job.py`, used unmodified as
+a library; declared in pyproject.toml.
+
+pylatexenc (MIT, Copyright (c) 2016 Philippe Faist): LaTeX parsing
+for `src/documents/tex_job.py`, used unmodified as a library;
+declared in pyproject.toml.

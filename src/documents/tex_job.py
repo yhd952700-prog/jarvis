@@ -1,6 +1,7 @@
 """Real job: export a folder of .tex (LaTeX) files to CSV.
 
-Wiring, not a new parser: structure counting with stdlib only (PSF).
+Wiring, not a new parser: structure counting via pylatexenc (MIT, declared dependency),
+the single LaTeX parsing authority; hand regex counting deleted.
 Counts only: sections, subsections, figure/table/equation environments,
 citations, title/author presence. Titles, authors, section headings,
 citation keys and body text are never exported. Comments are stripped
@@ -12,9 +13,11 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
+
+from pylatexenc.latexwalker import (LatexEnvironmentNode, LatexMacroNode,
+                                    LatexWalker)
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -38,37 +41,40 @@ def _sha256(data: bytes) -> str:
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
-def _strip_comments(text: str) -> str:
-    out = []
-    for line in text.splitlines():
-        cut = len(line)
-        for m in re.finditer(r"%", line):
-            if m.start() == 0 or line[m.start() - 1] != "\\":
-                cut = m.start()
-                break
-        out.append(line[:cut])
-    return "\n".join(out)
-
-
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
-    text = _strip_comments(raw.decode("utf-8", errors="strict"))
-    if "\\documentclass" not in text and "\\begin{document}" not in text:
+    text = raw.decode("utf-8", errors="strict")
+    nodes, _pos, _len = LatexWalker(text).get_latex_nodes()
+    macros: List[str] = []
+    envs: List[str] = []
+
+    def walk(ns: Any) -> None:
+        for node in ns or []:
+            if node is None:
+                continue
+            if isinstance(node, LatexMacroNode):
+                macros.append(node.macroname)
+            elif isinstance(node, LatexEnvironmentNode):
+                envs.append(node.environmentname.rstrip("*"))
+            walk(getattr(node, "nodelist", None))
+            argd = getattr(node, "nodeargd", None)
+            if argd is not None:
+                walk(argd.argnlist)
+
+    walk(nodes)
+    if "documentclass" not in macros and "document" not in envs:
         raise ValueError("not tex")
-
-    def count(pat: str) -> str:
-        return str(len(re.findall(pat, text)))
-
     return {
-        "section_count": count(r"\\section\*?\s*\{"),
-        "subsection_count": count(r"\\subsection\*?\s*\{"),
-        "figure_count": count(r"\\begin\{figure\*?\}"),
-        "table_count": count(r"\\begin\{table\*?\}"),
-        "equation_count": count(r"\\begin\{equation\*?\}"),
-        "citation_count": count(r"\\cite[a-zA-Z]*\s*(?:\[[^\]]*\])?\s*\{"),
-        "has_title": "true" if re.search(r"\\title\s*\{", text) else "false",
-        "has_author": "true" if re.search(r"\\author\s*\{", text) else "false",
+        "section_count": str(macros.count("section")),
+        "subsection_count": str(macros.count("subsection")),
+        "figure_count": str(envs.count("figure")),
+        "table_count": str(envs.count("table")),
+        "equation_count": str(envs.count("equation")),
+        "citation_count": str(sum(1 for m in macros
+                                  if m.startswith("cite"))),
+        "has_title": "true" if "title" in macros else "false",
+        "has_author": "true" if "author" in macros else "false",
     }
 
 

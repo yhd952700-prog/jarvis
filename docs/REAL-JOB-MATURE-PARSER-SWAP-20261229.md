@@ -24,3 +24,16 @@ lrc/m3u/mediawiki/nbib/org/patch/pod/reg/ris已换/rst/service/step/
 tex/textile/torrent/typst/wrl + dxf/iges/obj/off/ply/stl/gltf/
 bookmarks等),逐批换,不打包报完成。半成品标欠账:未推公开/CI未绿/
 真后端未切换,Hughes在真后端点不到,不销账。
+
+## wiring118 再换3面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| patch | 手写 diff 状态机+hunk正则 | unidiff 1.0.1 PatchSet | MIT |
+| hosts | 手写行拆+ipaddress校验 | python-hosts 2.0.2 Hosts | MIT |
+| tex | 手写注释剥+正则计数 | pylatexenc 2.12 LatexWalker | MIT |
+
+python-hosts 静默丢无效行, 加 fail-closed 行数核对整文件拒绝。
+审计拒绝:ged4py 0.5.5 MIT 但传递 pymeeus LGPLv3, 不加, ged面
+待找无受限传递的替代。手写剩约34面逐批换。半成品标欠账:
+未推公开/CI未绿/真后端未切换,不销账。
