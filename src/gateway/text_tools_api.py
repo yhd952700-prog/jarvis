@@ -123,6 +123,7 @@ _CATALOG = [
     ("file-type-sniff", "文件真实类型识别（粘贴 base64）", "filetype", "MIT"),
     ("graph-path", "关系图最短路径（每行一条边）", "networkx", "BSD-3-Clause"),
     ("cbor-codec", "CBOR 二进制编解码（JSON 与 base64 互转）", "cbor2", "MIT"),
+    ("code-complexity", "Python 函数圈复杂度（分支越多越难维护）", "radon", "MIT"),
 ]
 
 
@@ -196,6 +197,10 @@ _EXAMPLES: Dict[str, Any] = {
                    {"source": "A", "target": "D"}),
     "cbor-codec": ("粘贴 JSON 转 CBOR base64；options mode=decode 反转",
                    '{"name": "jarvis", "n": 3}', {}),
+    "code-complexity": ("粘贴 Python 代码，看每个函数分支复杂度与等级",
+                        "def check(x):\n    if x > 0:\n        return 1\n"
+                        "    elif x < 0:\n        return -1\n    return 0\n",
+                        {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1000,6 +1005,20 @@ def _run_cbor_codec(text: str,
     return {"value": _jsonable(value), "bytes": len(raw)}
 
 
+def _run_code_complexity(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.code_complexity import scan_complexity
+
+    if not text.strip():
+        raise _bad("text must be non-empty Python source")
+    findings = scan_complexity({"input.py": text})
+    if findings is None:
+        raise _bad("text must be valid Python source")
+    return {"findings": findings, "count": len(findings),
+            "max_complexity": max(
+                (f["complexity"] for f in findings), default=0)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1047,6 +1066,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "file-type-sniff": _run_file_type_sniff,
     "graph-path": _run_graph_path,
     "cbor-codec": _run_cbor_codec,
+    "code-complexity": _run_code_complexity,
 }
 
 
