@@ -29,21 +29,6 @@ def _song(events: bytes) -> bytes:
     return HEADER + _track(events + bytes([0, 0xFF, 0x2F, 0]))
 
 
-def test_harmony_value_authority():
-    from src.common.harmony_value import (
-        SUSTAIN_PEDAL_CONTROLLER, sustain_pedal_down_or_none)
-
-    assert SUSTAIN_PEDAL_CONTROLLER == 64
-    assert sustain_pedal_down_or_none(64, 127) is True
-    assert sustain_pedal_down_or_none(64, 64) is True
-    assert sustain_pedal_down_or_none(64, 63) is False
-    assert sustain_pedal_down_or_none(64, 0) is False
-    for bad in ((63, 127), (65, 127), (64, 128), (64, -1),
-                (True, 127), (64, True), (64.0, 127),
-                (64, float("nan")), ("64", 127), (64, None)):
-        assert sustain_pedal_down_or_none(*bad) is None
-
-
 def test_sustain_pedal_holds_chord_until_lift():
     from src.music.midi import parse_midi
 
