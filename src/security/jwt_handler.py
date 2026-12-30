@@ -43,7 +43,7 @@ from .encryption import (
 from .secret_store import SecretBackendUnavailable
 from .posture import is_production  # unified posture source of truth
 from .._time import stable_now_epoch
-from ..common.atomic_write import exclusive_file_lock
+from ..common.atomic_write import atomic_write_text, exclusive_file_lock
 from ..common.duration_value import bounded_duration
 from ..common.env_file import parse_env_line
 from ..common.redaction import log_fingerprint
@@ -1676,24 +1676,21 @@ def _migrate_app_env_secret(name: str, plain: str) -> bool:
                     break
             if target is None:
                 continue
-            tmp = None
             try:
                 wrapped = wrap_machine_bound(
                     plain.encode("utf-8"), purpose=JWT_SECRET_DPAPI_PURPOSE
                 ).decode("ascii")
                 lines[target] = prefix + wrapped + newline
-                tmp = path.with_name(
-                    f".{path.name}.migrate-{os.getpid()}-{secrets.token_hex(4)}.tmp"
-                )
-                tmp.write_text("".join(lines), encoding="utf-8", newline="")
+                # 唯一权威原子写（fsync+目录fsync+Windows共享冲突重试）；
+                # 落盘内容已是 DPAPI 包裹形态非明文，ACL 收紧在替换后
+                # best-effort 追上即可，不再手写 tmp+os.replace 弱副本。
+                atomic_write_text(path, "".join(lines))
                 try:
                     from ..common.windows_acl import tighten_current_user_only
 
-                    tighten_current_user_only(tmp)
+                    tighten_current_user_only(path)
                 except Exception:  # noqa: BLE001 - ACL 加固失败不阻断迁移
                     pass
-                os.replace(tmp, path)
-                tmp = None
                 logger.info("JWT 签名密钥已迁移为 DPAPI 机器绑定格式：%s", log_fingerprint(path))
                 return True
             except Exception as exc:  # noqa: BLE001 - 迁移失败不得阻断启动
@@ -1704,12 +1701,6 @@ def _migrate_app_env_secret(name: str, plain: str) -> bool:
                     type(exc).__name__,
                 )
                 return False
-            finally:
-                if tmp is not None:
-                    try:
-                        tmp.unlink(missing_ok=True)
-                    except OSError:
-                        pass
         finally:
             lock_ctx.__exit__(None, None, None)
     return False
