@@ -4915,10 +4915,8 @@ def get_app() -> FastAPI:
         # 其余端点在 router 内逐个依赖 ``require_account_principal``（令牌 → 主体），
         # 未鉴权即 401，越权一律中性 404/403。挂载顺序必须早于静态驾驶舱的 404 兜底。
         from .owner_data import owner_router as owner_data_router
-        from .owner_data import router as accounts_router
 
         app.include_router(owner_data_router)
-        app.include_router(accounts_router)
         _startup_mark("路由：accounts（账号树）完成")
 
         # 已有账号合并导入外部备份（/v1/owner/backup/import-existing）：

@@ -1,8 +1,7 @@
 """主人数据面（遗留清理批3）：备份/导入/恢复/用量。
 
-新面 /v1/owner/* 为唯一权威入口；/v1/accounts/* 旧名保留至界面
-Adapter 切换验收后删除（界面单一负责人排队），同一 handler 双挂、
-不双写逻辑。accounts.py 已整文件清零，死代码（注册/成员/权限面
+新面 /v1/owner/* 为唯一权威入口；/v1/accounts/* 旧面 proof39 已删，
+成员详情/用量迁 /v1/owner/members/{principal}[/usage] 同 handler。accounts.py 已整文件清零，死代码（注册/成员/权限面
 残留）随搬迁删除。备份导入本机收紧保持不变。
 """
 from __future__ import annotations
@@ -34,7 +33,6 @@ from .auth import (
 )
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 owner_router = APIRouter(prefix="/v1/owner", tags=["owner"])
 
 
@@ -651,7 +649,7 @@ def recovery_local_handoff(request: Request) -> Dict[str, Any]:
 # 成员管理
 # --------------------------------------------------------------------------- #
 
-@router.get("/{principal}")
+@owner_router.get("/members/{principal}")
 def get_account(
     principal: str, context: AccountContext = Depends(require_account_principal)
 ) -> Dict[str, Any]:
@@ -662,7 +660,7 @@ def get_account(
     return {"account": _public_member(node)}
 
 
-@router.get("/{principal}/usage")
+@owner_router.get("/members/{principal}/usage")
 def account_usage(
     principal: str, context: AccountContext = Depends(require_account_principal)
 ) -> Dict[str, Any]:
@@ -764,7 +762,7 @@ def account_usage_events(
 
 @owner_router.get("/usage")
 def owner_usage(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
-    """主人用量汇总（等效旧 /v1/accounts/{principal}/usage 查自己）。"""
+    """主人用量汇总（等效 /v1/owner/members/{principal}/usage 查自己）。"""
     return account_usage(context.principal, context)
 
 
@@ -787,4 +785,4 @@ def owner_usage_events(
         offset=offset, context=context)
 
 
-__all__ = ["owner_router", "request_is_local", "router"]
+__all__ = ["owner_router", "request_is_local"]

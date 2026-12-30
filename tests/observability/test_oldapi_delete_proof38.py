@@ -21,5 +21,5 @@ def test_old_a3m_faces_deleted():
     for rel in ["ui2-workbench/index.html","ui2-clean/index.html"]:
         t=(ROOT/rel).read_text(encoding="utf-8"); assert t.strip()
         assert "/v1/a3m/me/" not in t and "/v1/me/export" in t and "/v1/me/usage-policy" in t
-def test_deprecated_total_is_20():
-    assert len(_ops()[1])==20
+def test_deprecated_total_is_18():
+    assert len(_ops()[1])==18

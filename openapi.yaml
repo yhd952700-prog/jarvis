@@ -17110,113 +17110,6 @@ paths:
       summary: About
       tags:
       - diagnostics
-  /v1/accounts/{principal}:
-    get:
-      deprecated: true
-      operationId: get_account_v1_accounts__principal__get
-      parameters:
-      - in: path
-        name: principal
-        required: true
-        schema:
-          title: Principal
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Account V1 Accounts  Principal  Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Account
-      tags:
-      - accounts
-  /v1/accounts/{principal}/usage:
-    get:
-      deprecated: true
-      description: 用量按 Key 归属记账、按实际调用者展示；成员只见自己。
-      operationId: account_usage_v1_accounts__principal__usage_get
-      parameters:
-      - in: path
-        name: principal
-        required: true
-        schema:
-          title: Principal
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Account Usage V1 Accounts  Principal  Usage Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Account Usage
-      tags:
-      - accounts
   /v1/alerts:
     get:
       description: '列出告警（只读）。返回 firing 告警与最近告警；库为空时 count=0，不是错误。
@@ -52384,9 +52277,114 @@ paths:
       summary: Owner Tasks
       tags:
       - owner
+  /v1/owner/members/{principal}:
+    get:
+      operationId: get_account_v1_owner_members__principal__get
+      parameters:
+      - in: path
+        name: principal
+        required: true
+        schema:
+          title: Principal
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Account V1 Owner Members  Principal  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Account
+      tags:
+      - owner
+  /v1/owner/members/{principal}/usage:
+    get:
+      description: 用量按 Key 归属记账、按实际调用者展示；成员只见自己。
+      operationId: account_usage_v1_owner_members__principal__usage_get
+      parameters:
+      - in: path
+        name: principal
+        required: true
+        schema:
+          title: Principal
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Account Usage V1 Owner Members  Principal  Usage Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Account Usage
+      tags:
+      - owner
   /v1/owner/usage:
     get:
-      description: 主人用量汇总（等效旧 /v1/accounts/{principal}/usage 查自己）。
+      description: 主人用量汇总（等效 /v1/owner/members/{principal}/usage 查自己）。
       operationId: owner_usage_v1_owner_usage_get
       parameters:
       - in: header
