@@ -6,12 +6,11 @@ import os
 
 from src.api.app import MetricsApplication
 from src.api.providers_metrics import default_metrics_database_url
-from src.core.lifecycle import LifecycleManager
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Jarvis-AI-OS metrics runtime")
-    parser.add_argument("command", choices=["health", "ready", "startup", "record"], help="Command to execute")
+    parser.add_argument("command", choices=["health", "ready", "record"], help="Command to execute")
     parser.add_argument(
         "--database-url",
         default=(os.environ.get("DATABASE_URL") or "").strip() or None,
@@ -37,11 +36,6 @@ def main() -> int:
     if args.command == "ready":
         app = MetricsApplication(database_url=database_url)
         print(json.dumps(app.ready(), indent=2, sort_keys=True))
-        return 0
-
-    if args.command == "startup":
-        manager = LifecycleManager(database_url=database_url)
-        print(json.dumps(manager.startup(), indent=2, sort_keys=True))
         return 0
 
     app = MetricsApplication(database_url=database_url)

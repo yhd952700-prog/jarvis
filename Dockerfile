@@ -92,7 +92,7 @@ COPY --chown=app:app config/ ./config/
 COPY --chown=app:app scripts/ ./scripts/
 
 # 仓库根入口与源码目录（此前缺失，容器里只有空目录/根本没有）：
-# - main.py：度量运行时 CLI（`python main.py health|ready|startup|record`），
+# - main.py：度量运行时 CLI（`python main.py health|ready|record`），
 #   仓库根入口点；不进镜像它在容器里就不存在。
 # - plugins/：旧版工具插件源码（anagram/barcode/…）与插件注册表
 #   （plugins/registry.py）。src/ 里的新插件面（src/plugins、
