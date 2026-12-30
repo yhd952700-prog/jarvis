@@ -696,3 +696,58 @@ def test_backup_atomic_and_member_names_and_restore_space(tmp_path,
     with pytest.raises(ValueError, match="free space"):
         MOD.restore_backup(archive, dst, digest)
     assert not dst.exists() or not any(dst.iterdir())
+
+
+def test_archive_inside_source_dotdot_and_windows_names(tmp_path,
+                                                         monkeypatch):
+    import io
+    import os
+
+    import pytest
+    # Archive path through a not-yet-existing dir + ".." landed
+    # INSIDE the source: _resolve_partial kept the ".." lexically,
+    # so the inside-source refusal never fired and the backup
+    # wrote itself into the data dir it was packing.
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "state.db").write_bytes(b"real")
+    sneaky = tmp_path / "nope" / ".." / "data" / "backup.tgz"
+    with pytest.raises(ValueError, match="inside source"):
+        MOD.create_backup(src, sneaky)
+    assert not (src / "backup.tgz").exists()
+    # Windows strips trailing dots/spaces per component:
+    # "state.db" + "state.db." passed assess (gate-pre green)
+    # and the empty second copy overwrites real data on a
+    # Windows rollback target. Reserved device names and
+    # drive-relative "C:evil" likewise passed as harmless.
+    for names in (("state.db", "state.db."),
+                  ("state.db", "state.db "),
+                  ("a/b.txt", "a /b.txt"),
+                  ("CON",), ("aux.txt",), ("a/NUL",),
+                  ("C:evil.txt",)):
+        evil = tmp_path / "evil.tar.gz"
+        with tarfile.open(evil, "w:gz") as tar:
+            for name in names:
+                data = b"real" if name == "state.db" else b""
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        assert MOD.assess_backup(evil, MOD.sha256_file(evil)), names
+        with pytest.raises(ValueError):
+            MOD.restore_backup(evil, tmp_path / "out",
+                               MOD.sha256_file(evil))
+    # Atomic publish fsynced the temp file but not the parent
+    # directory: a crash after os.replace could lose the rename
+    # and with it the only verified rollback archive.
+    fsynced = []
+    real_fsync = os.fsync
+
+    def spy_fsync(fd):
+        fsynced.append(fd)
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", spy_fsync)
+    archive = tmp_path / "backup.tar.gz"
+    MOD.create_backup(src, archive)
+    monkeypatch.undo()
+    assert len(fsynced) >= 2

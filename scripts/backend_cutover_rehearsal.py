@@ -45,17 +45,36 @@ def _member_key(name: str) -> str:
     # Backslash is a separator on Windows rollback targets:
     # "a/b.txt" + "a\\b.txt" is one file there, and
     # "..\\evil" traverses while Linux sees one harmless name.
-    return unicodedata.normalize(
-        "NFC", posixpath.normpath(
-            name.replace("\\", "/"))).casefold()
+    # Windows strips trailing dots/spaces per component:
+    # "state.db" + "state.db." (or "a /b.txt") passed assess
+    # and the empty second copy overwrites real data on a
+    # Windows rollback target.
+    normalised = posixpath.normpath(name.replace("\\", "/"))
+    stripped = "/".join(
+        part.rstrip(" .") for part in normalised.split("/"))
+    return unicodedata.normalize("NFC", stripped).casefold()
+
+
+_WINDOWS_RESERVED = (
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)})
 
 
 def _member_unsafe(member) -> bool:
     parts = member.name.replace("\\", "/").split("/")
     if member.name.startswith(("/", "\\")) or ".." in parts:
         return True
-    if len(parts[0]) == 2 and parts[0][1] == ":":
+    # Drive-absolute "C:/evil" and drive-relative "C:evil"
+    # (current dir on that drive) both escape on Windows.
+    if len(parts[0]) >= 2 and parts[0][1] == ":":
         return True
+    # Reserved device names pass as harmless on Linux but
+    # restore on Windows opens a device / fails at rollback.
+    for part in parts:
+        stem = part.rstrip(" .").split(".")[0].upper()
+        if stem in _WINDOWS_RESERVED:
+            return True
     # File member "." / "a/." passed assess (gate-pre green)
     # but restore crashed IsADirectoryError at rollback.
     return bool(member.isfile() and (
@@ -74,8 +93,18 @@ def _resolve_partial(path: Path) -> Path:
         remainder.append(existing.name)
         existing = existing.parent
     resolved = existing.resolve()
+    # Remainder may contain ".." through a not-yet-existing dir
+    # ("nope/../data/backup.tgz"): keeping it lexically let an
+    # archive inside the source slip the inside-source refusal
+    # and write itself into the data dir it was packing. The
+    # remainder does not exist yet, so lexical folding is exact.
     for part in reversed(remainder):
-        resolved = resolved / part
+        if part in ("", "."):
+            continue
+        if part == "..":
+            resolved = resolved.parent
+        else:
+            resolved = resolved / part
     return resolved
 
 
@@ -148,6 +177,14 @@ def create_backup(source: Path, archive: Path) -> str:
                 "case/NFC-colliding member in backup source "
                 f"refused: {item.relative_to(source)}")
         seen_keys.add(key)
+        for part in item.relative_to(source).parts:
+            if part.rstrip(" .").split(".")[0].upper() \
+                    in _WINDOWS_RESERVED:
+                # assess_backup refuses reserved device names;
+                # packing one defers failure to gate-pre/rollback.
+                raise ValueError(
+                    "reserved device name in backup source "
+                    f"refused: {item.relative_to(source)}")
     archive.parent.mkdir(parents=True, exist_ok=True)
     # Atomic publish: writing in place meant a disk-full /
     # unreadable failure mid-backup destroyed the previous
@@ -168,6 +205,18 @@ def create_backup(source: Path, archive: Path) -> str:
         with tmp.open("rb") as handle:
             os.fsync(handle.fileno())
         os.replace(tmp, archive)
+        # Fsync the parent too: without it a crash after the
+        # rename can lose the directory entry, and with it the
+        # only verified rollback archive. Best-effort where the
+        # platform refuses directory fsync (Windows).
+        try:
+            dir_fd = os.open(archive.parent, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

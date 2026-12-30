@@ -370,3 +370,29 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   requests_toolbelt五件，pin venv须装齐。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+源内备份绕过/Windows名真缺陷（2026-12-29 cutover-next22，integration 491ca2643）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=491ca2643全sha，路由补齐loading=false/failed=false，
+  根200/2908577B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 aecdad66…bc13、restore diff全对。常驻19052
+  探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：档案路径经不存在目录+".."（nope/../data/）
+  落进源内，_resolve_partial保留".."字面、源内拒绝不触发，
+  备份把自己写进正在打包的数据目录。现余段字面折叠。
+- 真缺陷二：Windows逐段剥尾点/尾空格，"state.db"+"state.db."
+  过assess（gate-pre绿）、空第二份在Windows回滚覆盖真数据；
+  保留设备名CON/aux.txt/a/NUL与驱动相对"C:evil"同样放行。
+  现_member_key逐段剥尾、_member_unsafe双拒，create_backup
+  源内保留名同拒不延后。
+- 真缺陷三：原子发布只fsync临时文件不fsync父目录，rename
+  后崩溃可丢目录项、连同唯一已验证回滚档案。现父目录
+  fsync（平台拒绝时best-effort）。
+- 守卫先红1后绿23 passed（--noconftest标注），盲抽
+  seed20261229 200组assess/restore一致零不一致，ruff
+  F,E9净。gate-pre诚实rc1：dirty2（本批改动）+tools-venv
+  缺tenacity/rouge_score/sacrebleu/tantivy/
+  requests_toolbelt五件，pin venv须装齐。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。
