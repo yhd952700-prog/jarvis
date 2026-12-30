@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # wired in-repo (mem0/graphiti) | ("pending", None) not yet installed.
 # wiring: declared=real dependency in pyproject/lock,
 # mcp-preset=in-repo MCP preset entry, binary=host binary,
+# skills=skill docs in catalog (runtime not installed),
 # pending=not yet installed honestly.
 _HOUSES: List[Tuple[str, str, str, Tuple[str, Optional[str]], str]] = [
     ("connect-apps", "corsair", "Apache-2.0", ("pending", None), "pending"),
@@ -28,13 +29,13 @@ _HOUSES: List[Tuple[str, str, str, Tuple[str, Optional[str]], str]] = [
      ("binary", "gws"), "binary"),
     ("connect-apps", "github-mcp-server", "MIT",
      ("binary", "docker"), "mcp-preset"),
-    ("skills", "hot-skills-fourteen", "MIT/Apache-2.0", ("pending", None), "pending"),
+    ("skills", "hot-skills-fourteen", "MIT/Apache-2.0", ("pending", None), "skills"),
     ("tools", "graphify", "Apache-2.0 AND MIT", ("module", "graphify"), "declared"),
     ("tools", "spec-kit", "MIT", ("module", "specify_cli"), "declared"),
     ("chat-channels", "langbot", "Apache-2.0", ("module", "langbot"), "pending"),
     ("chat-channels", "dsh-im", "MIT", ("pending", None), "pending"),
     ("chat-channels", "wechat-bot", "MIT", ("pending", None), "pending"),
-    ("memory-knowledge", "claude-mem", "Apache-2.0", ("pending", None), "pending"),
+    ("memory-knowledge", "claude-mem", "Apache-2.0", ("pending", None), "skills"),
     ("memory-knowledge", "hindsight", "MIT",
      ("module", "hindsight_client"), "declared"),
     ("memory-knowledge", "mem0", "Apache-2.0", ("module", "mem0"), "declared"),
@@ -46,9 +47,9 @@ _HOUSES: List[Tuple[str, str, str, Tuple[str, Optional[str]], str]] = [
 _RISK = {
     "wechat-bot": "个人微信非官方桥封号风险，默认不启用，启用须 Hughes 批",
     "langbot": "遥测默认开须关、非官方桥默认关、对外回复走审批门",
-    "corsair": "1000+ 应用令牌面大，逐应用授权不全开",
+    "corsair": "npm postinstall 下载 frpc 二进制+2000+ 应用令牌面大，未装，逐应用授权不全开",
     "dsh-im": "仅 DeepSeek Harness 插件非独立运行，贾维斯无 DSH 宿主",
-    "claude-mem": "hooks 自动捕获+托管登录默认不学，装须关捕获走审批",
+    "claude-mem": "mem-* 技能已入目录，hooks 自动捕获+托管登录/worker 未装默认不学",
     "cognee": "52 直依赖/structlog 冲突实测排除见 oss-registry",
     "github-mcp-server": "令牌走保险库，未装 Docker 不可用",
 }

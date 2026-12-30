@@ -41,5 +41,20 @@ def test_install2_wiring_truth():
     # github-mcp entry is the in-repo MCP preset (docker + vault).
     assert by["github-mcp-server"]["wiring"] == "mcp-preset"
     # not-yet houses stay honestly pending, never fake-installed.
-    for name in ("corsair", "langbot", "dsh-im", "claude-mem", "cognee"):
+    for name in ("corsair", "langbot", "dsh-im", "cognee"):
+        assert by[name]["wiring"] == "pending", name
+
+
+def test_install3_wiring_truth():
+    status = five_pages_status()
+    by = {h["name"]: h for p in status["pages"] for h in p["houses"]}
+    # claude-mem skills (mem-*) already in skill catalog; hooks/worker
+    # not installed, so wiring=skills and installed stays honest.
+    assert by["claude-mem"]["wiring"] == "skills"
+    assert by["hot-skills-fourteen"]["wiring"] == "skills"
+    # corsair npm postinstall downloads frpc binary: not installed,
+    # risk must name it, never silently enable token surface.
+    assert by["corsair"]["wiring"] == "pending"
+    assert "postinstall" in by["corsair"]["risk"]
+    for name in ("langbot", "dsh-im", "cognee"):
         assert by[name]["wiring"] == "pending", name
