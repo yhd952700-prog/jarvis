@@ -3340,3 +3340,44 @@ def test_preflight_refuses_audit_group_commit_hang_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == [], (name, ok)
+
+
+def test_preflight_refuses_audit_retention_reclamation_disable_env():
+    import socket
+    # Audit retention/reclamation disable probed
+    # green armed (next88): retention/reclamation
+    # on by default (_retention_settings/
+    # _storage_settings, env_flag default True);
+    # master switch off + migration blocked + WAL
+    # never truncated grows the audit DB unbounded
+    # after cutover. Launcher/installer never pin
+    # these. Empty/whitespace pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    names = ("JARVIS_AUDIT_RETENTION_ENABLED",
+             "JARVIS_AUDIT_AUTO_VACUUM_MIGRATE",
+             "JARVIS_AUDIT_AUTO_VACUUM_RETRY_SEC",
+             "JARVIS_AUDIT_AUTO_VACUUM_MAX_MIGRATE_BYTES",
+             "JARVIS_AUDIT_WAL_TRUNCATE_MIN_BYTES")
+    for name in names:
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " 999999999 "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert "999999999" not in " ".join(reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == [], (name, ok)

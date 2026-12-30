@@ -1832,6 +1832,35 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient audit "
                 "group-commit window can hang every "
                 "audit append after cutover)")
+    # Audit retention/reclamation disable probed
+    # green armed (next88): retention and storage
+    # reclamation are on by default
+    # (src/kernels/audit/__init__.py
+    # _retention_settings/_storage_settings,
+    # env_flag default True); RETENTION_ENABLED=0
+    # stops pruning, AUTO_VACUUM_MIGRATE=0 /
+    # RETRY_SEC=huge / MAX_MIGRATE_BYTES=1 block
+    # the legacy auto_vacuum migration, and
+    # WAL_TRUNCATE_MIN_BYTES=huge leaves the WAL
+    # untruncated -- the audit database then grows
+    # unbounded after cutover until disk quota
+    # kills the gateway. next85 refused the
+    # retention thresholds but missed the master
+    # switch and the reclamation family beside
+    # them. Launcher/installer never pin these.
+    # Empty/whitespace/unset pass. No echo.
+    for reclaim_name in (
+            "JARVIS_AUDIT_RETENTION_ENABLED",
+            "JARVIS_AUDIT_AUTO_VACUUM_MIGRATE",
+            "JARVIS_AUDIT_AUTO_VACUUM_RETRY_SEC",
+            "JARVIS_AUDIT_AUTO_VACUUM_MAX_MIGRATE_BYTES",
+            "JARVIS_AUDIT_WAL_TRUNCATE_MIN_BYTES"):
+        if str(env.get(reclaim_name) or "").strip():
+            reasons.append(
+                reclaim_name + " must not be set "
+                "for cutover (ambient audit "
+                "retention/reclamation disable lets "
+                "the audit database grow unbounded)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
