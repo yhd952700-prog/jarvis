@@ -814,6 +814,10 @@ numpy (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0):
 numeric computing and cosine similarity for `src/common/cosine.py`,
 used unmodified as a library; declared in pyproject.toml.
 
+wcmatch (MIT, Copyright (c) 2018 - 2026 Isaac Muse):
+Protected-path glob matching for `src/common/path_glob.py`,
+used unmodified as a library; declared in pyproject.toml.
+
 numpy-stl (BSD-3-Clause, Copyright (c) 2016 Rick van Hattem):
 STL mesh parsing for `src/documents/stl_job.py`, used unmodified as
 a library; declared in pyproject.toml.

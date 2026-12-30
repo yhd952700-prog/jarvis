@@ -233,6 +233,9 @@ _CATALOG = [
     ("disk-cache-check", "磁盘缓存校验（粘贴 JSON 对象，临时缓存写入再读回"
      "验完整性，查供应商数据能不能安全缓存用，只用临时目录不留数据）",
      "diskcache", "Apache-2.0"),
+    ("path-glob-check", "受保护路径检查（粘贴 JSON 路径与保护模式，"
+     "删文件/移动文件前查会不会碰到受保护文件）",
+     "wcmatch", "MIT"),
 ]
 
 
@@ -487,6 +490,11 @@ _EXAMPLES: Dict[str, Any] = {
                           "1, 0\n1, 1", {}),
     "disk-cache-check": ("粘贴 JSON 对象；临时缓存往返校验，不留数据",
                     '{"supplier": "ABC", "price": 7.5, "qty": 500}', {}),
+    "path-glob-check": (
+        '粘贴 JSON，如 {"path": "data/state.db", '
+        '"patterns": ["data/**", "*.pem"]}',
+        '{"path": "data/state.db", "patterns": ["data/**", "*.pem"]}',
+        {}),
 }
 
 
@@ -2631,6 +2639,36 @@ def _run_disk_cache_check(text: str,
     }
 
 
+def _run_path_glob_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    """Relative path vs protected glob patterns (wiring74, wcmatch)."""
+    import json
+    import re
+
+    from src.common.path_glob import protected_path_match
+
+    if options:
+        raise _bad("path-glob-check takes no options")
+    try:
+        payload = json.loads(text)
+    except (TypeError, ValueError) as exc:
+        raise _bad("text must be JSON with path/patterns") from exc
+    if not isinstance(payload, dict) or set(payload) != {"path", "patterns"}:
+        raise _bad("text must be JSON with path/patterns")
+    path, patterns = payload["path"], payload["patterns"]
+    if (not isinstance(path, str) or not path.strip()
+            or path.strip().startswith(("/", "\\", "~"))
+            or re.match(r"[A-Za-z]:", path.strip())):
+        raise _bad("path must be a non-empty relative path")
+    if (not isinstance(patterns, list) or not patterns
+            or any(not isinstance(pat, str) or not pat.strip()
+                   for pat in patterns)):
+        raise _bad("patterns must be a non-empty list of strings")
+    import wcmatch  # noqa: F401  (absent -> honest 503 upstream)
+    return {"path": path, "patterns": len(patterns),
+            "protected": protected_path_match(path, patterns)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2729,6 +2767,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "doc-to-markdown": _run_doc_to_markdown,
     "cosine-similarity": _run_cosine_similarity,
     "disk-cache-check": _run_disk_cache_check,
+    "path-glob-check": _run_path_glob_check,
 }
 
 
