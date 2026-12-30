@@ -4,7 +4,6 @@ Provides MLOps capabilities including:
 - Experiment tracking and management
 - Model registry with staging and approval workflows
 - Model monitoring with drift detection
-- Feature store with online/offline serving
 
 Note: This module extends the existing MLOps module with
 enhanced production-grade features.
@@ -46,17 +45,6 @@ from .monitoring import (
     chi_square_test,
 )
 
-from .feature_store import (
-    FeatureType,
-    FeatureSource,
-    ServingMode,
-    FeatureDefinition,
-    FeatureValue,
-    FeatureView,
-    FeatureLineage,
-    FeatureStore,
-)
-
 __all__ = [
     # Experiment tracking
     "RunStatus",
@@ -87,13 +75,4 @@ __all__ = [
     "psi",
     "wasserstein_distance",
     "chi_square_test",
-    # Feature store
-    "FeatureType",
-    "FeatureSource",
-    "ServingMode",
-    "FeatureDefinition",
-    "FeatureValue",
-    "FeatureView",
-    "FeatureLineage",
-    "FeatureStore",
 ]

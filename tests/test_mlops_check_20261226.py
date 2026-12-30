@@ -3,12 +3,6 @@ import math
 import pytest
 
 from src.mlops.experiment_tracker import ExperimentTracker, RunStatus
-from src.mlops.feature_store import (
-    FeatureDefinition,
-    FeatureStore,
-    FeatureType,
-    FeatureValue,
-)
 from src.mlops.model_registry_mlops import MLOpsModelRegistry, ModelStage
 
 
@@ -86,53 +80,8 @@ def test_tracker_end_status_and_hierarchy_cycle():
     assert t.get_run_hierarchy({"x": 1}) == {}
 
 
-def test_feature_definition_and_validate_judged():
-    with pytest.raises((TypeError, ValueError)):
-        FeatureDefinition({"token": 1})
-    d = FeatureDefinition("age", feature_type="numeric",
-                          valid_range=(120, 0), ttl_seconds="x",
-                          tags="core", owners="ops")
-    assert d.feature_type is FeatureType.NUMERIC
-    assert d.valid_range == (0.0, 120.0)
-    assert d.ttl_seconds == 3600 and d.tags == ["core"]
-    assert d.owners == ["ops"]
-    ranged = FeatureDefinition("n", valid_range=(0, 1))
-    for bad in [float("nan"), float("inf"), True, "0.5", {"x": 1}]:
-        ok, errors = ranged.validate(bad)
-        assert not ok and "token" not in str(errors)
-    cat = FeatureDefinition("c", FeatureType.CATEGORICAL,
-                            valid_categories=["a", {"token": 1}])
-    ok, errors = cat.validate({"token": 1})
-    assert not ok and "token" not in str(errors)
-    assert cat.valid_categories == ["a"]
 
 
-def test_feature_store_shapes_fail_closed():
-    store = FeatureStore(cache_max_entries="x")
-    with pytest.raises(TypeError):
-        store.register_feature("nope")
-    store.register_feature(FeatureDefinition("age", default_value=3))
-    with pytest.raises(TypeError):
-        store.register_feature(FeatureDefinition("z"), computer=123)
-    assert store.get_feature({"x": 1}, "u") is None
-    assert store.get_feature("age", {"x": 1}) is None
-    assert list(store.get_features("age", "u")) == ["age"]
-    assert store.get_offline_features("age", "u1") == {"u1": {"age": None}}
-    with pytest.raises(TypeError):
-        store.write_offline_features([1], ["age"])
-    assert store.write_offline_features(
-        {"u": {"age": float("nan")}, ("x",): {"age": 1}}, "age") == 0
-    view = store.create_view("v", "age", tags="core")
-    assert view.feature_names == ["age"] and view.tags == ["core"]
-    with pytest.raises(TypeError):
-        store.validate_features([("age", 1)])
-    assert store.validate_features({("k",): 1}) == {}
-    store._online_store["u:age"] = FeatureValue(
-        "age", "u", 1, expires_at={"x": 1})
-    got = store.get_feature("age", "u")
-    assert got is not None and got.value == 3  # garbage cache dropped, recomputed
-    assert store.invalidate_feature({"x": 1}) == 0
-    assert store.get_lineage_graph({"x": 1}) == {}
 
 
 def test_registry_shapes_stage_metrics_approval_judged():

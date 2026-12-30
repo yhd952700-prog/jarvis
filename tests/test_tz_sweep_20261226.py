@@ -73,18 +73,6 @@ def test_storage_soft_delete_uses_naive_utc():
     assert before - timedelta(seconds=5) <= entity.deleted_at <= after
 
 
-def test_feature_store_naive_expiry_does_not_crash():
-    from src.mlops.feature_store import FeatureStore, FeatureValue
-
-    store = FeatureStore.__new__(FeatureStore)
-    future = (datetime.now(UTC) + timedelta(hours=1)).replace(
-        tzinfo=None).isoformat()
-    store._online_store = {"e:f": FeatureValue(
-        feature_name="f", entity_key="e", value=1, expires_at=future)}
-    store._cache_hits = 0
-    store._cache_misses = 0
-    got = store.get_feature("f", "e", compute_if_missing=False)
-    assert got is not None and got.value == 1
 
 
 def test_vault_rotation_aware_created_at():

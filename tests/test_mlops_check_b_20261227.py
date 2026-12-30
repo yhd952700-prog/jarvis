@@ -6,12 +6,6 @@ experiment-check-b, monitor/latency not redone.
 import pytest
 
 from src.mlops.experiment_tracker import ExperimentTracker, RunStatus
-from src.mlops.feature_store import (
-    FeatureDefinition,
-    FeatureStore,
-    FeatureType,
-    FeatureValue,
-)
 from src.mlops.model_registry_mlops import (
     MLOpsModelRegistry,
     MlopsApprovalStatus,
@@ -135,69 +129,5 @@ def test_run_terminal_log_and_delete_cascade():
     assert tracker.get_stats()["active_run"] is None
 
 
-def test_feature_type_validation_shapes():
-    cases = [
-        (FeatureType.TEXT, {"api_key": SECRET}, False),
-        (FeatureType.TEXT, SECRET, False),
-        (FeatureType.TEXT, "hello", True),
-        (FeatureType.EMBEDDING, [0.1, float("nan")], False),
-        (FeatureType.EMBEDDING, [0.1, 0.2], True),
-        (FeatureType.EMBEDDING, "abc", False),
-        (FeatureType.LIST, {"api_key": SECRET}, False),
-        (FeatureType.LIST, [1, SECRET], False),
-        (FeatureType.LIST, [1, "ok"], True),
-        (FeatureType.MAP, {"api_key": SECRET}, False),
-        (FeatureType.MAP, {"k": 1}, True),
-        (FeatureType.DATETIME, "not-a-date", False),
-        (FeatureType.DATETIME, "2026-12-27T00:00:00+00:00", True),
-        (FeatureType.BOOLEAN, "false", False),
-    ]
-    for ftype, value, expected in cases:
-        definition = FeatureDefinition(feature_name="g", feature_type=ftype)
-        valid, _errors = definition.validate(value)
-        assert valid is expected, (ftype, value)
 
 
-def test_feature_store_tampered_and_offline_bounds():
-    store = FeatureStore(cache_max_entries=2)
-    store.register_feature(
-        FeatureDefinition(feature_name="f1",
-                          feature_type=FeatureType.NUMERIC))
-    # duplicate registration never silently retypes the feature
-    store.register_feature(
-        FeatureDefinition(feature_name="f1", feature_type=FeatureType.TEXT))
-    assert store.get_feature_definition("f1").feature_type \
-        is FeatureType.NUMERIC
-    # subclass definition with property hooks is not a definition
-    class EvilDef(FeatureDefinition):
-        @property
-        def feature_name(self):  # type: ignore[override]
-            return SECRET
-
-    with pytest.raises(TypeError):
-        store.register_feature(object.__new__(EvilDef))
-    # tampered rows never list/count
-    store._features["junk"] = object()
-    assert [f.feature_name for f in store.list_features()] == ["f1"]
-    assert store.get_stats()["features_defined"] == 1
-    # offline write respects the cache bound and exact shapes
-    written = store.write_offline_features(
-        {f"e{i}": {"f1": float(i)} for i in range(10)}, ["f1"])
-    assert written == 10
-    assert len(store._online_store) <= 2
-    # tampered cached secret value never serves offline
-    store._online_store["e0:f1"] = FeatureValue(
-        feature_name="f1", entity_key="e0", value=SECRET)
-    store._online_store["e0:f1"].value = {"api_key": SECRET}
-    offline = store.get_offline_features(["f1"], ["e0"])
-    assert SECRET not in repr(offline)
-    # deep lineage graph does not recurse
-    prev = None
-    for i in range(3000):
-        name = f"chain{i}"
-        store.register_feature(
-            FeatureDefinition(feature_name=name),
-            input_features=[prev] if prev else None)
-        prev = name
-    graph = store.get_lineage_graph(prev)
-    assert graph["feature_name"] == prev

@@ -64,27 +64,6 @@ def test_sovereignty_grant_far_future_refused():
     assert grant.remaining_seconds() == 0.0
 
 
-def test_feature_cache_far_future_expired():
-    from src.mlops.feature_store import FeatureStore, FeatureValue
-
-    store = FeatureStore()
-    store._online_store["e1:f1"] = FeatureValue(
-        feature_name="f1", entity_key="e1", value=42, expires_at=FAR)
-    assert store.get_feature(
-        "f1", "e1", compute_if_missing=False) is None
-    store._online_store["e1:f1"] = FeatureValue(
-        feature_name="f1", entity_key="e1", value=43, expires_at=FAR)
-    assert store.get_offline_features(["f1"], ["e1"]) == {"e1": {"f1": None}}
-    # Legit near expiry and no-expiry (ttl=0 contract) stay live.
-    near = (NOW + timedelta(hours=1)).isoformat()
-    store._online_store["e1:f1"] = FeatureValue(
-        feature_name="f1", entity_key="e1", value=44, expires_at=near)
-    got = store.get_feature("f1", "e1", compute_if_missing=False)
-    assert got is not None and got.value == 44
-    store._online_store["e1:f1"] = FeatureValue(
-        feature_name="f1", entity_key="e1", value=45, expires_at=None)
-    got = store.get_feature("f1", "e1", compute_if_missing=False)
-    assert got is not None and got.value == 45
 
 
 def test_skill_always_approval_empty_or_far_expiry_dead():

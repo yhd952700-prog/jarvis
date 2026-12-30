@@ -4,7 +4,6 @@ Covers:
 - ExperimentTracker: experiments, runs, params, metrics, hierarchy
 - MLOpsModelRegistry: versions, staging, approval workflow, rollback, lineage
 - ModelMonitor: statistical drift functions, drift detection, SLA, alerts
-- FeatureStore: definitions, computation, caching, views, validation, lineage
 """
 
 import pytest
@@ -27,11 +26,6 @@ from src.mlops.monitoring import (
     ks_test_statistic,
     psi,
     wasserstein_distance,
-)
-from src.mlops.feature_store import (
-    FeatureDefinition,
-    FeatureStore,
-    FeatureType,
 )
 
 
@@ -383,118 +377,3 @@ def age_computer(entity_key: str, context):
     return context.get("age", 0.0)
 
 
-class TestFeatureStore:
-    def make_store(self) -> FeatureStore:
-        store = FeatureStore()
-        store.register_feature(
-            FeatureDefinition(feature_name="age", feature_type=FeatureType.NUMERIC, valid_range=(0, 120)),
-            computer=age_computer,
-        )
-        return store
-
-    def test_register_and_get_definition(self):
-        store = self.make_store()
-        definition = store.get_feature_definition("age")
-        assert definition.feature_name == "age"
-        assert len(store.list_features()) == 1
-
-    def test_list_features_filters(self):
-        store = self.make_store()
-        store.register_feature(FeatureDefinition(
-            feature_name="city", feature_type=FeatureType.CATEGORICAL,
-            valid_categories=["SF", "NYC"], tags=["geo"],
-        ))
-        assert len(store.list_features(feature_type=FeatureType.CATEGORICAL)) == 1
-        assert len(store.list_features(tags=["geo"])) == 1
-
-    def test_compute_feature(self):
-        store = self.make_store()
-        value = store.compute_feature("age", "user-1", context={"age": 33.0})
-        assert value.value == 33.0
-        assert value.is_valid
-        assert value.entity_key == "user-1"
-
-    def test_get_feature_caches_result(self):
-        store = self.make_store()
-        first = store.get_feature("age", "user-1", context={"age": 33.0})
-        second = store.get_feature("age", "user-1", context={"age": 99.0})
-        assert first.value == 33.0
-        assert second.value == 33.0  # cached
-        assert store.get_stats()["cache_hits"] >= 1
-
-    def test_get_features_multiple(self):
-        store = self.make_store()
-        store.register_feature(
-            FeatureDefinition(feature_name="score", feature_type=FeatureType.NUMERIC),
-            computer=lambda ek, ctx: 0.5,
-        )
-        values = store.get_features(["age", "score"], "user-1", context={"age": 25.0})
-        assert values["age"].value == 25.0
-        assert values["score"].value == 0.5
-
-    def test_feature_view(self):
-        store = self.make_store()
-        store.register_feature(
-            FeatureDefinition(feature_name="score", feature_type=FeatureType.NUMERIC),
-            computer=lambda ek, ctx: 0.5,
-        )
-        store.create_view("profile", ["age", "score"], entity_key="user_id")
-        view = store.get_view("profile", "user-1", context={"age": 40.0})
-        assert set(view.keys()) == {"age", "score"}
-
-    def test_validation_range_failure(self):
-        store = self.make_store()
-        value = store.compute_feature("age", "user-2", context={"age": 500.0})
-        assert not value.is_valid
-        assert len(value.validation_errors) >= 1
-        assert store.get_stats()["validation_failures"] >= 1
-
-    def test_categorical_validation(self):
-        store = FeatureStore()
-        store.register_feature(
-            FeatureDefinition(feature_name="city", feature_type=FeatureType.CATEGORICAL, valid_categories=["SF", "NYC"]),
-            computer=lambda ek, ctx: ctx.get("city"),
-        )
-        bad = store.compute_feature("city", "u1", context={"city": "LA"})
-        assert not bad.is_valid
-        good = store.compute_feature("city", "u2", context={"city": "SF"})
-        assert good.is_valid
-
-    def test_definition_validate_default(self):
-        definition = FeatureDefinition(feature_name="f", default_value=7.0)
-        assert definition.validate(None) == (True, [])
-
-    def test_invalidate_feature_and_entity(self):
-        store = self.make_store()
-        store.get_feature("age", "user-1", context={"age": 33.0})
-        store.invalidate_entity("user-1")
-        fresh = store.get_feature("age", "user-1", context={"age": 44.0})
-        assert fresh.value == 44.0
-
-    def test_clear_cache(self):
-        store = self.make_store()
-        store.get_feature("age", "user-1", context={"age": 33.0})
-        store.clear_cache()
-        assert store.get_stats()["online_cache_size"] == 0
-
-    def test_lineage_tracking(self):
-        store = FeatureStore()
-        store.register_feature(
-            FeatureDefinition(feature_name="base", feature_type=FeatureType.NUMERIC),
-            computer=lambda ek, ctx: 1.0,
-        )
-        store.register_feature(
-            FeatureDefinition(feature_name="derived", feature_type=FeatureType.NUMERIC),
-            computer=lambda ek, ctx: 2.0,
-            input_features=["base"],
-        )
-        lineage = store.get_lineage("derived")
-        assert lineage is not None
-        assert "base" in lineage.input_features
-
-    def test_get_stats(self):
-        store = self.make_store()
-        store.compute_feature("age", "u1", context={"age": 10.0})
-        stats = store.get_stats()
-        assert stats["features_defined"] == 1
-        assert stats["total_computations"] >= 1
