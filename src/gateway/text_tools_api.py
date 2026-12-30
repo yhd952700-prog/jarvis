@@ -180,6 +180,8 @@ _CATALOG = [
      "validators", "MIT"),
     ("safe-calc", "安全计算器（输入算式算结果，报价算账用）",
      "simpleeval", "MIT"),
+    ("sorted-list", "清单排序（每行一项，供应商名/价格表排序用）",
+     "sortedcontainers", "Apache-2.0"),
 ]
 
 
@@ -341,6 +343,9 @@ _EXAMPLES: Dict[str, Any] = {
     "safe-calc": ("输入算式，如 7.19 * 500 + 98（只算加减乘除、"
                   "括号和幂，不执行代码）",
                   "7.19 * 500 + 98", {}),
+    "sorted-list": ("每行一项粘贴清单；options mode=numeric 按数字排"
+                    "（默认按文字排）",
+                    "banana\napple\ncherry", {}),
 }
 
 
@@ -2000,6 +2005,44 @@ def _run_safe_calc(text: str,
             "result_text": repr(value)}
 
 
+def _run_sorted_list(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.sorted_container import sorted_list
+
+    if set(options) - {"mode"}:
+        raise _bad("sorted-list options only accept mode")
+    mode = options.get("mode", "text")
+    if mode not in ("text", "numeric"):
+        raise _bad("sorted-list mode must be text or numeric")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        raise _bad("text must be non-empty")
+    if len(lines) > 10000:
+        raise _bad("too many lines")
+    import sortedcontainers  # noqa: F401  (absent -> honest 503 upstream)
+    if mode == "numeric":
+        import math
+
+        values = []
+        for line in lines:
+            try:
+                value = int(line)
+            except ValueError:
+                try:
+                    value = float(line)
+                except ValueError:
+                    raise _bad("numeric mode needs one number per line")
+            if isinstance(value, float) and not math.isfinite(value):
+                raise _bad("numeric mode needs finite numbers")
+            values.append(value)
+    else:
+        values = lines
+    result = sorted_list(values)
+    if result is None:
+        raise _bad("cannot sort these items")
+    return {"mode": mode, "count": len(result), "sorted": result}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2079,6 +2122,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "fast-fingerprint": _run_fast_fingerprint,
     "payment-check": _run_payment_check,
     "safe-calc": _run_safe_calc,
+    "sorted-list": _run_sorted_list,
 }
 
 
