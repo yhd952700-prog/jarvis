@@ -14,14 +14,14 @@
 | **K02 智能路由** | `src/providers/registry.py` | openai/mock 注册 | 负载均衡 | 自适应路由 | P2 | 8-10 |
 | **K03 LLM 适配** | `src/providers/{llm_base,openai,mock,self_host}.py` | 4 个 Provider | 流式输出 | 异步并发控制 | P1 | 4-5 |
 | **K04 记忆存储** | `src/knowledge/memory.py` + `integrations/orm_models.py` | 内存 + DB | Mem0 集成（graceful fallback） | 向量检索 | **P0** | 4-6 |
-| **K05 工作流** | `src/ai/langgraph_workflow.py` + `src/workflow/{workflow,state_machine}.py` | StateGraph 集成 | checkpoint | 分布式执行 | P1 | 5-7 |
+| **K05 工作流** | `src/ai/langgraph_workflow.py` truly deleted (tombstone)；活权威 `src/workflow/{workflow,state_machine}.py` | 工作流引擎 | checkpoint | 分布式执行 | P1 | 5-7 |
 | **K06 任务图** | `src/ai/goal_task_graph.py` | Goal→Task CRUD | 依赖图 | 重规划 | **P0** | 6-8 |
 | **K07 插件沙箱** | `src/plugins/sandbox/backends/{base,subprocess,docker,gvisor}.py` | 4 后端 | 资源限制 | gVisor 实际执行 | P1 | 9-11 |
 | **K08 RBAC + ABAC** | `src/security/{rbac,rbac_store,abac}.py` | 角色 + 权限 | ABAC 策略 | 分布式同步 | P1 | 12-13 |
-| **K09 审计** | `src/kernels/audit/`（权威，SQLite+哈希链，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证） + `src/audit/`（遗留兼容层，仅 import 可用、不具防篡改链） + `src/security/audit_logger.py`（内存态，非持久、非权威） | AuditStore / log_event / CryptoAuditLogger | 不可篡改链（仅权威内核 src/kernels/audit；audit_logger.py 为内存态、非持久、非权威） | 异地备份 | P2 | 13-14 |
-| **K10 可观测性** | `src/observability/{tracing,metrics}.py` + `libs/jarvis-core/metrics.py` | Prometheus + OTel | Arize-Phoenix 集成 | 全链路追踪 | P1 | 14-15 |
-| **K11 灾备** | `src/sre/disaster/` | 基础备份 | 异地容灾 | 自动演练 | P2 | 16-17 |
-| **K12 弹性扩展** | `src/sre/scaling/` | 配置 | — | 实际扩缩容 | P2 | 18-19 |
+| **K09 审计** | `src/kernels/audit/`（权威，SQLite+哈希链，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证） + `src/audit/`（truly deleted (tombstone)，无活等价兼容层） + `src/security/audit_logger.py`（内存态，非持久、非权威） | AuditStore / log_event / CryptoAuditLogger | 不可篡改链（仅权威内核 src/kernels/audit；audit_logger.py 为内存态、非持久、非权威） | 异地备份 | P2 | 13-14 |
+| **K10 可观测性** | `src/observability/{tracing,metrics}.py` + `libs/jarvis-core/metrics.py` truly deleted (tombstone) | Prometheus + OTel | Arize-Phoenix 集成 | 全链路追踪 | P1 | 14-15 |
+| **K11 灾备** | `src/sre/disaster/` truly deleted (tombstone)；活权威 `src/backup/` + `scripts/ops/backup.py` | 备份工具（未接生产调用方） | 异地容灾 | 自动演练 | P2 | 16-17 |
+| **K12 弹性扩展** | `src/sre/scaling/` truly deleted (tombstone)，无活等价 | 无 | — | 实际扩缩容 | P2 | 18-19 |
 
 **总计**: 12 Kernels（覆盖 100%）/ 平均实现度 ~46%
 
@@ -39,8 +39,8 @@
 | **JARVIS** | 任务 / 计划 | `ai/goal_task_graph.py` | `tasks/` |
 | **JOCaSTA** | 沙箱 / 隔离 | `plugins/sandbox/` | —（plugins/dependencies 死面已删 2026-12-19） |
 | **KAREN** | 权限 / 治理 | `security/{rbac,abac}.py` | `security/rbac_store.py` |
-| **ENOCH** | 审计 / 不可篡改 | security/audit_logger.py（内存态、非持久、非权威） + kernels/audit/（权威，设计为防篡改；但运行时完整性当前 UNVERIFIED：链存在分叉，待修复；src/audit/ 为遗留兼容层，不具防篡改链） | `security/rotation.py` |
-| **ZOON** | 可观测性 / 反馈 | `observability/` + `libs/jarvis-core/metrics.py` | `feedback/` |
+| **ENOCH** | 审计 / 不可篡改 | security/audit_logger.py（内存态、非持久、非权威） + kernels/audit/（权威，设计为防篡改；但运行时完整性当前 UNVERIFIED：链存在分叉，待修复；src/audit/ truly deleted (tombstone)，无活等价兼容层） | `security/rotation.py` |
+| **ZOON** | 可观测性 / 反馈 | `observability/`（`libs/jarvis-core/metrics.py` truly deleted (tombstone)） | `feedback/` |
 
 **总计**: 10/10 DNA（覆盖 100%）/ 平均实现度 ~35%
 
@@ -53,10 +53,10 @@
 | 模块 | 实跑证据 | 行数 (approx) |
 |------|----------|---------------|
 | `src/ai/providers.py` | 读盘验证 + LANGGRAPH_AVAILABLE 检测 | ~150 |
-| `src/ai/langgraph_workflow.py` | StateGraph + START/END + add_messages 全部 import | ~200 |
+| `src/ai/langgraph_workflow.py` truly deleted (tombstone) | 无活等价 StateGraph 面 | 0 |
 | `src/ai/goal_task_graph.py` | mem0ai 集成 + Goal/Task CRUD | ~300 |
 | `src/knowledge/memory.py` | Mem0Memory + 10 层内存抽象 | ~250 |
-| `src/knowledge/rag_pipeline.py` | chunker + embedding + retriever + vector_store | ~400 |
+| `src/knowledge/rag_pipeline.py` truly deleted (tombstone)；活件 `src/knowledge/{chunker,embedding,vector_store}.py` | chunker + embedding + vector_store | — |
 | `src/providers/{openai,mock,self_host}.py` | 3 个 LLM Provider | ~600 |
 
 ### 3.2 关键依赖版本（实跑 `pip` 验证）
