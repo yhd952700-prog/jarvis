@@ -5716,6 +5716,13 @@ non_python_components:
     shipped: false
     source: https://github.com/PaddlePaddle/PaddleOCR
     evidence: PyPI paddleocr 3.8.0 wheel 147595 bytes 16 declared deps core paddlex[ocr-core] heavy transitive tree, LICENSE Apache-2.0 read from wheel, no telemetry/posthog/analytics code in shipped Python sources; pinned dev preset single exit src/common/paddleocr_status.py, status entry paddleocr-check only, never imports paddleocr, not bundled, RapidOCR stays sole shipped OCR authority, OCR runs need Hughes approval own/authorised documents.
+  - name: funasr
+    version: 1.5.0
+    license: MIT
+    category: speech-recognition
+    shipped: false
+    source: https://github.com/modelscope/FunASR
+    evidence: PyPI funasr 1.5.0 wheel 1050748 bytes 76 declared deps, LICENSE MIT Copyright (c) 2025 FunASR read from wheel, no telemetry/posthog/analytics code in shipped Python sources; pinned dev preset single exit src/common/funasr_status.py, status entry funasr-check only, never imports funasr, not bundled, faster-whisper stays sole shipped STT authority, ASR runs need Hughes approval own/authorised audio.
   - name: hyperframes-parsers
     version: 0.10.83
     license: Apache-2.0

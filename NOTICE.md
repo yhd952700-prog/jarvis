@@ -572,6 +572,12 @@ bundled or redistributed, RapidOCR stays sole shipped OCR
 authority, running OCR needs Hughes approval and
 own/authorised documents only.
 
+FunASR (funasr 1.5.0, MIT, Copyright (c) 2025 FunASR):
+optional dev-time ASR preset, pinned, status entry only; not
+bundled or redistributed, faster-whisper stays sole shipped
+STT authority, running ASR needs Hughes approval and
+own/authorised audio only.
+
 HyperFrames parsers (@hyperframes/parsers 0.10.83, Apache-2.0,
 HeyGen): optional composition HTML validator invoked via node
 when installed, pinned; full CLI/render (puppeteer) not bundled
