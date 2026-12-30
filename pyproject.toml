@@ -873,6 +873,14 @@ dependencies = [
     # src/common/fake_data.py, entry text-tools fake-data; same-batch
     # lock/requirements/NOTICE/registry/SBOM.
     "Faker>=40.83.0",
+    # latex2mathml: LaTeX math to MathML sole authority
+    # (2026-12-30 patrol-entry-wiring11; MIT, locked 3.81.1,
+    # formerly only a docling-core transitive dependency with
+    # zero src import and no daily entry); single exit
+    # src/common/latex_mathml.py, entry text-tools latex-mathml;
+    # same-batch lock/NOTICE/registry (requirements/SBOM/
+    # LICENSE-INVENTORY already carry 3.81.1).
+    "latex2mathml>=3.81.1",
     # tzfpy: offline lat/lon -> IANA timezone sole authority
     # (2026-12-30 patrol takeover110 direct use; MIT LICENSE
     # original read Copyright 2022 ringsaturn, 2.2.0 zero runtime

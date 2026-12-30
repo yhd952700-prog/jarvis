@@ -826,11 +826,15 @@ components:
     import_name: latex2mathml
     license: MIT
     category: file
-    used: "no"
+    used: "yes"
     risk: low
     action: >-
-      docling-core 2.110.0 传递依赖 3.81.1，MIT 实读；src 零直
-      import，同批配套对齐。
+      LaTeX 公式转 MathML 唯一权威（2026-12-30
+      patrol-entry-wiring11：此前仅 docling-core 传递依赖
+      3.81.1、src 零直 import 无日常入口；单出口
+      src/common/latex_mathml.py + text-tools latex-mathml
+      入口，pyproject 直声明，MIT 实读，锁/requirements/
+      NOTICE/SBOM/清单同批对齐）。
   - name: opik
     import_name: opik
     license: Apache-2.0

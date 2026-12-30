@@ -323,6 +323,10 @@ _CATALOG = [
      "主机/进程指标采样器装没装、版本多少，只查状态不采样"
      "CPU/内存、不读任何进程）",
      "psutil", "BSD-3-Clause"),
+    ("latex-mathml", "LaTeX 公式转 MathML（粘贴 LaTeX 数学公式如 "
+     "x^2 + \\frac{1}{2}，转成网页可渲染的 MathML，"
+     "公式写错如实报错不猜）",
+     "latex2mathml", "MIT"),
 ]
 
 
@@ -631,6 +635,8 @@ _EXAMPLES: Dict[str, Any] = {
                   "locale 地区，如 zh_CN",
                   "42", {"count": 3, "locale": "zh_CN"}),
     "psutil-check": ("填 status 查主机指标采样状态", "status", {}),
+    "latex-mathml": ("粘贴 LaTeX 公式，如 x^2 + \\frac{1}{2}",
+                     r"x^2 + \frac{1}{2}", {}),
 }
 
 
@@ -3291,6 +3297,26 @@ def _run_psutil_check(text: str,
     return system_metrics_status()
 
 
+def _run_latex_mathml(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    """LaTeX math -> MathML (patrol-entry-wiring11, latex2mathml).
+
+    latex2mathml was a docling-core transitive dependency with
+    zero src import and no daily entry; single exit
+    src.common.latex_mathml converts, garbage fails closed.
+    """
+    from src.common.latex_mathml import convert_latex_to_mathml
+
+    if options:
+        raise _bad("latex-mathml takes no options")
+    import latex2mathml  # noqa: F401  (absent -> honest 503 upstream)
+    mathml = convert_latex_to_mathml(text)
+    if mathml is None:
+        raise _bad("need a bounded valid LaTeX math expression, "
+                   "e.g. x^2 + \\frac{1}{2}")
+    return {"mathml": mathml, "chars": len(mathml)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3415,6 +3441,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "fulltext-check": _run_fulltext_check,
     "fake-data": _run_fake_data,
     "psutil-check": _run_psutil_check,
+    "latex-mathml": _run_latex_mathml,
 }
 
 
