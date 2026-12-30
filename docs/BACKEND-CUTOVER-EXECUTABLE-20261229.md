@@ -590,3 +590,26 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   五件，pin venv须装齐、切换树须完整检出。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+HOST/PORT环境/截断restore/备份空间真缺陷（2026-12-29 cutover-next32，integration c4469d419）
+- 不再加门。19053 lazy+隔离数据+tools-venv，health200
+  commit=c4469d419全sha，路由补齐loading=false/failed=false，
+  根200/2912509B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded。停网关backup sha256 9ac89313…a416d、
+  restore diff全对（仅残留socket按设计跳过）。常驻19052
+  探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：preflight完全不查HOST/PORT环境——HOST垃圾
+  网关开机SystemExit、PORT与探针口不一致绑错口、
+  HOST=0.0.0.0时LAN-only监听过回环探针而wildcard bind
+  失败。现校验HOST/PORT并按绑定地址探针（不回显HOST值）。
+- 真缺陷二：截断成员备份restore抛tarfile.ReadError
+  traceback而非fail-closed拒收。现统一ValueError拒收。
+- 真缺陷三：assess_backup不比解压总量与空闲空间，
+  gate-pre绿、回滚extract才ENOSPC。现assess即拒。
+- 守卫先红1后绿33 passed（--noconftest标注），盲抽
+  seed20261229 200组assess/restore零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+sparse3683+tools-venv
+  缺tenacity/rouge_score/sacrebleu/tantivy/requests_toolbelt
+  五件，pin venv须装齐、切换树须完整检出。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

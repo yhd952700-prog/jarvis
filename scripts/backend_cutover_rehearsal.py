@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import ipaddress
 import importlib
 import importlib.util
 import os
@@ -373,6 +374,22 @@ def restore_backup(archive: Path, destination: Path,
             sha256_file(archive) != expected_sha256:
         raise ValueError("backup sha256 mismatch; refusing restore")
     root = _resolve_partial(destination)
+    try:
+        _restore_members(archive, destination, root)
+    except ValueError:
+        raise
+    except (tarfile.TarError, EOFError, OSError) as exc:
+        # A truncated member (header size beyond the stream)
+        # died here as a tarfile.ReadError traceback instead
+        # of the fail-closed refusal every other restore
+        # check uses; rollback must name a reason, not crash.
+        raise ValueError(
+            "backup archive corrupt/unreadable; refusing "
+            f"restore ({type(exc).__name__})") from exc
+
+
+def _restore_members(archive: Path, destination: Path,
+                     root: Path) -> None:
     with tarfile.open(archive, "r:gz") as tar:
         seen: set[str] = set()
         members = tar.getmembers()
@@ -650,6 +667,44 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
     if str(env.get("JARVIS_LAZY_ROUTES", "")).strip().lower() not in (
             "1", "true", "yes", "on"):
         reasons.append("JARVIS_LAZY_ROUTES not enabled")
+    # HOST/PORT were never checked: garbage HOST makes the
+    # gateway SystemExit on start, a PORT env different from
+    # the probed port binds elsewhere, and HOST=0.0.0.0 with
+    # a LAN-only listener passed the loopback probe while
+    # the wildcard bind fails after the resident is stopped.
+    # Never echo the HOST value (it may be secret-shaped).
+    probe_addresses = [(socket.AF_INET, "127.0.0.1"),
+                       (socket.AF_INET6, "::1")]
+    host_raw = str(env.get("HOST") or "").strip()
+    if host_raw:
+        inner = host_raw[1:-1] if host_raw.startswith("[") \
+            and host_raw.endswith("]") else host_raw
+        try:
+            host_ip = ipaddress.ip_address(inner)
+        except ValueError:
+            host_ip = None
+        if host_ip is not None:
+            family = socket.AF_INET6 if host_ip.version == 6 \
+                else socket.AF_INET
+            if host_ip.is_unspecified or not host_ip.is_loopback:
+                probe_addresses.append((family, inner))
+        elif not all(
+                label and len(label) <= 63
+                and label.replace("-", "").isalnum()
+                and not label.startswith("-")
+                and not label.endswith("-")
+                for label in inner.rstrip(".").split(".")):
+            reasons.append(
+                "HOST env invalid (gateway would refuse to start)")
+    port_raw = str(env.get("PORT") or "").strip()
+    if port_raw:
+        try:
+            env_port = int(port_raw)
+        except ValueError:
+            env_port = -1
+        if env_port != port:
+            reasons.append(
+                "PORT env does not match the probed cutover port")
     # Port 0 once skipped the bind probe entirely: gate-pre
     # --port 0 passed without checking the cutover port.
     if not 1 <= port <= 65535:
@@ -659,8 +714,7 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
         # preflight green, then the new gateway fails to bind
         # after the resident is stopped. Probe both loopbacks;
         # a family the host lacks is not "busy".
-        for family, address in ((socket.AF_INET, "127.0.0.1"),
-                                (socket.AF_INET6, "::1")):
+        for family, address in probe_addresses:
             with socket.socket(family) as sock:
                 # Match uvicorn bind semantics: a just-stopped
                 # resident leaves TIME_WAIT sockets; without
@@ -673,6 +727,15 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 except OSError as exc:
                     if exc.errno in (98, 10048):  # EADDRINUSE
                         reasons.append(f"port {port} busy")
+                        break
+                    if exc.errno in (99, 10049):  # EADDRNOTAVAIL
+                        reasons.append(
+                            "HOST address not available on "
+                            "this machine")
+                        break
+                    if exc.errno in (13, 10013):  # EACCES
+                        reasons.append(
+                            f"port {port} bind permission denied")
                         break
     free_mb = shutil.disk_usage(Path.home()).free // (1024 * 1024)
     if free_mb < min_free_mb:
@@ -801,6 +864,21 @@ def assess_backup(archive: Path | None,
             for name in _member_conflicts(members):
                 reasons.append(
                     f"backup parent-file conflict member: {name}")
+            # Gate-pre green must mean rollback can land: the
+            # uncompressed total was never compared to free
+            # space here, so extract died ENOSPC mid-rollback
+            # (restore checks its destination, but by then the
+            # resident is already stopped).
+            total = sum(m.size for m in members if m.isfile())
+            try:
+                free = shutil.disk_usage(Path.home()).free
+            except OSError:
+                reasons.append("free space check failed")
+            else:
+                if total > free:
+                    reasons.append(
+                        f"backup restore needs {total}B > "
+                        f"free space {free}B")
             _verify_gzip_stream(archive)
     except Exception:
         reasons.append("backup archive unreadable")

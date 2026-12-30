@@ -1186,3 +1186,88 @@ def test_hardlink_ignored_ext_module_and_socket_symlink(tmp_path):
             pass
     finally:
         sock.close()
+
+
+def test_host_port_env_truncated_restore_and_backup_space(
+        tmp_path, monkeypatch):
+    import gzip
+    import shutil
+    import socket
+    from collections import namedtuple
+
+    import pytest
+    # Preflight never looked at HOST/PORT: garbage HOST makes
+    # the gateway SystemExit on start, a PORT env different
+    # from the probed port binds elsewhere, and with
+    # HOST=0.0.0.0 a LAN-only listener passed the loopback
+    # probe while the wildcard bind fails after the resident
+    # is stopped. Gate-pre green must mean the new gateway
+    # can actually bind where it will listen.
+    base_env = {"JARVIS_LAZY_ROUTES": "1"}
+    reasons = MOD.assess_preflight(
+        modules=(), port=19099, min_free_mb=0,
+        env={**base_env, "HOST": "not a host!!"})
+    assert any("HOST" in r for r in reasons), reasons
+    reasons = MOD.assess_preflight(
+        modules=(), port=19099, min_free_mb=0,
+        env={**base_env, "PORT": "19098"})
+    assert any("PORT" in r for r in reasons), reasons
+    reasons = MOD.assess_preflight(
+        modules=(), port=19099, min_free_mb=0,
+        env={**base_env, "PORT": "garbage"})
+    assert any("PORT" in r for r in reasons), reasons
+    # A HOST address not assigned to this machine cannot bind.
+    reasons = MOD.assess_preflight(
+        modules=(), port=19099, min_free_mb=0,
+        env={**base_env, "HOST": "192.0.2.1"})
+    assert any("HOST" in r or "busy" in r for r in reasons), reasons
+    # LAN-only listener vs HOST=0.0.0.0 wildcard bind.
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    lan = None
+    try:
+        probe.connect(("8.8.8.8", 80))
+        lan = probe.getsockname()[0]
+    except OSError:
+        lan = None
+    finally:
+        probe.close()
+    if lan and not lan.startswith("127."):
+        listener = socket.socket()
+        listener.setsockopt(socket.SOL_SOCKET,
+                            socket.SO_REUSEADDR, 1)
+        listener.bind((lan, 19099))
+        listener.listen(1)
+        try:
+            reasons = MOD.assess_preflight(
+                modules=(), port=19099, min_free_mb=0,
+                env={**base_env, "HOST": "0.0.0.0"})
+            assert any("busy" in r for r in reasons), reasons
+        finally:
+            listener.close()
+    # Truncated member data: assess refuses, but restore died
+    # with a tarfile.ReadError traceback instead of the
+    # fail-closed ValueError every other refusal uses.
+    info = tarfile.TarInfo("state.db")
+    info.size = 100000
+    crafted = (info.tobuf(tarfile.USTAR_FORMAT)
+               + b"0123456789" + b"\0" * 502 + b"\0" * 1024)
+    trunc = tmp_path / "trunc.tgz"
+    with gzip.open(trunc, "wb") as handle:
+        handle.write(crafted)
+    assert MOD.assess_backup(trunc, MOD.sha256_file(trunc))
+    with pytest.raises(ValueError):
+        MOD.restore_backup(trunc, tmp_path / "out",
+                           MOD.sha256_file(trunc))
+    assert not (tmp_path / "out").exists()
+    # Assess never compared uncompressed total to free space:
+    # gate-pre green, then rollback extract dies ENOSPC.
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "state.db").write_bytes(b"x" * 10000)
+    archive = tmp_path / "b.tgz"
+    digest = MOD.create_backup(src, archive)
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage",
+                        lambda p: usage(100, 99, 1))
+    reasons = MOD.assess_backup(archive, digest)
+    assert any("free" in r or "space" in r for r in reasons), reasons
