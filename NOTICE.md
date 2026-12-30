@@ -627,3 +627,7 @@ python-ulid (MIT, Copyright (c) 2017 Martin Domke):
 Time-sortable ULID generation/parsing for
 `src/common/sortable_id.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+uniseg (MIT, Copyright (c) 2013-2024 Masaaki Shibata):
+Grapheme-cluster segmentation for `src/common/grapheme_text.py`,
+used unmodified as a library; declared in pyproject.toml.

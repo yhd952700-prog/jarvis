@@ -2701,6 +2701,7 @@ dependencies = [
     { name = "trafilatura" },
     { name = "typing-extensions" },
     { name = "uiautomation", marker = "sys_platform == 'win32'" },
+    { name = "uniseg" },
     { name = "uvicorn" },
     { name = "vobject" },
     { name = "watchfiles" },
@@ -2982,6 +2983,7 @@ requires-dist = [
     { name = "truststore", marker = "extra == 'context-compression'", specifier = ">=0.10.0" },
     { name = "typing-extensions", specifier = "==4.16.0" },
     { name = "uiautomation", marker = "sys_platform == 'win32'", specifier = ">=2.0.0" },
+    { name = "uniseg", specifier = ">=0.10.0" },
     { name = "uvicorn", specifier = ">=0.29.0" },
     { name = "vobject", specifier = ">=0.9.9,<1.0.0" },
     { name = "vosk", marker = "extra == 'voice'", specifier = ">=0.3.45" },
@@ -7727,6 +7729,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/9c/e9/056b74ca4559f93cd38080c110696ae9a8f6d1976b162eb3638895f829e7/uncalled_for-0.6.1.tar.gz", hash = "sha256:49d9a55a806529dbb844f64a2e3adc8f44ad0b0802f5d91381a09c088c44e144", size = 71850, upload-time = "2026-11-10T21:53:02.565Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0c/d0/2db6b2299a07ddc6c6f49a39351a6faab1eb04f1c1b248a8270f1380276a/uncalled_for-0.6.1-py3-none-any.whl", hash = "sha256:1e8f86f972684db50f2888f07caa87d81a431584fa77856660e0c5e89f1cc778", size = 18957, upload-time = "2026-11-10T21:53:01.489Z" },
+]
+
+[[package]]
+name = "uniseg"
+version = "0.10.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/fc/5e/fc5b1c370dc523a580cb214ee7753c8631a2d4be8fc51283785415b62d92/uniseg-0.10.1.tar.gz", hash = "sha256:5224267916fc01132cb2f7bf60882402dde72ab52c6977184827e4d9d6676de6", size = 8151423, upload-time = "2026-01-09T12:53:03.45Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/80/6c/9eb6d93ad8b9ac96cba13e6d2f419c316d8fdb91013e12dd478a99501699/uniseg-0.10.1-py3-none-any.whl", hash = "sha256:74fe3f7b4ee46bbd703a70ea1e5cd28e04f63eee5af9a10388d93316c554e358", size = 8179942, upload-time = "2026-01-09T12:53:00.64Z" },
 ]
 
 [[package]]

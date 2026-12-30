@@ -4050,7 +4050,9 @@ python-slugify==10.0.1 \
 python-ulid==4.2.0 \
     --hash=sha256:3411984a53c5f80d75784153b9ea0f116bd2b719423104ca9e948d08c3abcaaf \
     --hash=sha256:b935122d37ccb12afc45314019a0c0a59dba46a9e7ac722764c9be2540378c58
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pythonnet==3.2.1 ; sys_platform == 'win32' \
     --hash=sha256:c86e8dd31268f6e0c48fcc4d6030041316d49ed2764a1cb6ea8c37876e07c572 \
     --hash=sha256:dd5668b74b0c903d9a24e1ba86f728fc490f8e919d56b3c24bf06739b9ee2b7f
@@ -5553,6 +5555,10 @@ uncalled-for==0.6.1 \
     # via
     #   -c requirements.txt
     #   fastmcp-slim
+uniseg==0.10.1 \
+    --hash=sha256:5224267916fc01132cb2f7bf60882402dde72ab52c6977184827e4d9d6676de6 \
+    --hash=sha256:74fe3f7b4ee46bbd703a70ea1e5cd28e04f63eee5af9a10388d93316c554e358
+    # via jarvis-ai-os (pyproject.toml)
 urllib3==2.8.1 \
     --hash=sha256:12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435 \
     --hash=sha256:e7d3300530d62cdca7358781619e2d9ec169098e948ec0a2c5bef45b652f6b95
