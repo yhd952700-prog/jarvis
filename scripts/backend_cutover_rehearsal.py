@@ -1623,6 +1623,23 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "cutover (ambient licence gate/key/"
                 "file arms environment-supplied "
                 "licensing or locks the owner out)")
+    # OS-keyring opt-out probed green armed:
+    # JARVIS_OS_KEYRING=off/0/false/no/disabled
+    # (reader src/common/os_keyring.py _opted_out)
+    # silently downgrades the generated KEK from
+    # the OS keyring to a master.key file beside
+    # the ciphertext, so whoever copies the data
+    # dir copies the secret-store key too. The
+    # launcher/installer never pin it; ambient
+    # must not decide the KEK home either way.
+    # Any non-empty stripped value must refuse;
+    # empty/whitespace/unset pass. No echo.
+    if str(env.get("JARVIS_OS_KEYRING") or "").strip():
+        reasons.append(
+            "JARVIS_OS_KEYRING must not be set for "
+            "cutover (ambient opt-out downgrades "
+            "the KEK to a master.key file beside "
+            "the ciphertext)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py

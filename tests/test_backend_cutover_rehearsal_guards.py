@@ -3030,3 +3030,39 @@ def test_preflight_refuses_audit_chain_key_mode_env():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_AUDIT_CHAIN_KEY_MODE": ok}) == [], ok
+
+
+def test_preflight_refuses_os_keyring_optout_env():
+    import socket
+    # OS-keyring opt-out probed green armed:
+    # JARVIS_OS_KEYRING=off downgrades the KEK
+    # from the OS keyring to master.key beside
+    # the ciphertext (reader os_keyring).
+    # Any non-empty stripped value must refuse;
+    # empty/whitespace/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for bad in ("off", "0", "disabled", "on",
+                "evil-keyring-marker"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_OS_KEYRING": bad})
+        assert any("JARVIS_OS_KEYRING" in r
+                   for r in reasons), (bad, reasons)
+        assert "evil-" not in " ".join(reasons)
+    for ok in ("", " "):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_OS_KEYRING": ok}) == [], ok
