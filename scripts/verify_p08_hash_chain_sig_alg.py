@@ -6,7 +6,7 @@ Ground-truth proof (not prose) for the JARVIS hash-chain integrity containment:
   * The shared registry (src/common/hash_chain.py) dispatches on a *declared*
     algorithm name and is fail-closed: an unknown algorithm returns
     (False, "unknown") and is NEVER silently recomputed with a default.
-  * Every on-disk JSON hash chain (HC-02..HC-04/HC-06/HC-07; HC-05 plugin dependencies store and HC-08 marketplace store deleted 2026-12-19, skill share is the sole authority) now persists an explicit
+  * Every on-disk JSON hash chain (HC-03/HC-04/HC-06/HC-07; HC-02 legacy src.audit deleted 2026-12-29, kernels/audit is the sole authority; HC-05/HC-08 deleted 2026-12-19) now persists an explicit
     ``hash_alg`` envelope and verifies through that registry.
   * For EACH chain we perform a real round-trip against the filesystem with a
     freshly constructed store instance (independent disk read), then:
@@ -38,7 +38,6 @@ from src.common.hash_chain import (  # noqa: E402
 )
 
 # Chain implementations
-from src.audit.store import LegacyJsonAuditStore  # noqa: E402
 from src.observability.store import ObservabilityStore  # noqa: E402
 from src.observability.alerts.store import AlertStore  # noqa: E402
 from src.plugins.sandbox.store import PluginSandboxStore  # noqa: E402
@@ -100,13 +99,6 @@ def test_shared_registry() -> None:
 # Per-chain configuration: how to build one valid record, where records live
 # in the persisted JSON, and which field to flip for the tamper test.
 CHAIN_CONFIGS = [
-    {
-        "hc": "HC-02",
-        "cls": LegacyJsonAuditStore,
-        "records_key": "events",
-        "tamper_field": "event_type",
-        "factory": lambda s: s.emit_simple("system_action", "verify_p08", message="p08"),
-    },
     {
         "hc": "HC-03",
         "cls": ObservabilityStore,

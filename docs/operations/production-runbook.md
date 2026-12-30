@@ -169,7 +169,7 @@ export JARVIS_JWT_SECRET="$(python -c 'import secrets;print(secrets.token_urlsaf
 - **事件总线**：带 `correlation_id`，可追因果链。
 - **trace**：`src/observability/tracing`（网关实际使用）。
 - **进程日志**：标准输出（JSON 风格行）；启动行会打印端口与 provider。
-- ⚠️ `src/audit/` 是**遗留并行实现**（非运行时链路），保留仅为兼容 `docs/quickstart.md` 的自检命令。
+- 旧 `src/audit/` 遗留并行实现已于 2026-12-29 真删，审计唯一权威 `src/kernels/audit/`。
 
 ---
 
