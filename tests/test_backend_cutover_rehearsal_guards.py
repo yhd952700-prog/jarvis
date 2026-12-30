@@ -960,3 +960,46 @@ def test_assume_unchanged_ipv6_and_ignored_suffixes_refused(tmp_path):
         assert any("busy" in r for r in reasons), reasons
     finally:
         listener.close()
+
+
+def test_restore_special_member_and_preflight_real_import(tmp_path,
+                                                         monkeypatch):
+    # Restore validated links/unsafe names up front but not special
+    # members: a FIFO after a good file crashed mid-extract with
+    # SpecialFileError, leaving a partial destination the non-empty
+    # refusal then made unretryable at rollback. assess_backup
+    # already refused it; restore must refuse before writing.
+    # Preflight only find_spec'd modules: a namespace package (no
+    # loader) and a package whose __init__ raises both passed, so
+    # gate-pre could green a venv that boots degraded. And its
+    # JARVIS_LAZY_ROUTES parsing disagreed with the gateway
+    # (strip + "on"), false-refusing a correctly set env.
+    import io
+    import sys
+
+    import pytest
+    archive = tmp_path / "special.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        info = tarfile.TarInfo("good.txt")
+        info.size = 2
+        tar.addfile(info, io.BytesIO(b"hi"))
+        fifo = tarfile.TarInfo("pipe")
+        fifo.type = tarfile.FIFOTYPE
+        tar.addfile(fifo)
+    with pytest.raises(ValueError, match="special"):
+        MOD.restore_backup(archive, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+    ns_pkg = tmp_path / "cutover_ns_pkg"
+    ns_pkg.mkdir()
+    broken = tmp_path / "cutover_broken_pkg"
+    broken.mkdir()
+    (broken / "__init__.py").write_text(
+        "raise RuntimeError('boom')\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    for name in ("cutover_ns_pkg", "cutover_broken_pkg"):
+        reasons = MOD.assess_preflight(
+            modules=[name], port=19099,
+            env={"JARVIS_LAZY_ROUTES": " on "}, min_free_mb=1)
+        assert any(name in r for r in reasons), reasons
+        assert not any("LAZY" in r for r in reasons), reasons
+        sys.modules.pop(name, None)

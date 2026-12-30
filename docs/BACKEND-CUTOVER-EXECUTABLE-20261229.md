@@ -498,3 +498,26 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   requests_toolbelt五件，pin venv须装齐、切换树须完整检出。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+特殊成员/假模块/env口径真缺陷（2026-12-29 cutover-next27，integration ea1149f06）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=ea1149f06全sha，路由补齐loading=false/failed=false，
+  根200/2910975B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 2b349331…51cf2、restore diff全对。常驻19052
+  探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：restore只预检链接/不安全名，特殊成员（FIFO）
+  在好文件之后中途崩SpecialFileError，留半成品目录、
+  非空拒使重试不可能。现写前拒，与assess_backup一致。
+- 真缺陷二：preflight只find_spec，命名空间包（无loader）
+  与__init__抛错的包都过，gate-pre能绿一个开机降级的venv。
+  现loader为空判缺失、真import判不可导入。
+- 真缺陷三：preflight的JARVIS_LAZY_ROUTES解析与网关不一致
+  （不strip、无"on"），正确设置被误拒。现与网关同口径。
+- 守卫先红1后绿29 passed（--noconftest标注），盲抽
+  seed20261229 200组env判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+sparse11528+
+  tools-venv缺tenacity/rouge_score/sacrebleu/tantivy/
+  requests_toolbelt五件，pin venv须装齐、切换树须完整检出。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

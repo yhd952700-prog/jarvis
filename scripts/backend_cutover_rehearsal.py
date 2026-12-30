@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import importlib.util
 import os
 import posixpath
@@ -333,6 +334,14 @@ def restore_backup(archive: Path, destination: Path,
                 raise ValueError(f"unsafe path in backup: {member.name}")
             if member.issym() or member.islnk():
                 raise ValueError(f"link in backup refused: {member.name}")
+            if not (member.isfile() or member.isdir()):
+                # Special members (FIFO/device) were only refused
+                # by assess_backup: restore crashed mid-extract
+                # with SpecialFileError after writing earlier
+                # members, leaving a partial destination the
+                # non-empty refusal made unretryable at rollback.
+                raise ValueError(
+                    f"special member in backup refused: {member.name}")
             if _member_unsafe(member):
                 raise ValueError(
                     f"unsafe path in backup: {member.name}")
@@ -531,11 +540,26 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             # preflight/gate-pre crashed with a traceback and
             # listed no reasons at all.
             spec = None
-        if spec is None:
+        if spec is None or spec.loader is None:
+            # A namespace package (loader None, e.g. an empty dir
+            # shadowing the real package) satisfied find_spec but
+            # carries no code: the gateway import then fails or
+            # degrades after the switch.
             reasons.append(f"missing module {name}")
+            continue
+        try:
+            importlib.import_module(name)
+        except Exception:
+            # find_spec alone also passed a package whose
+            # __init__ raises (broken native dep): gate-pre green
+            # on a venv that boots degraded is the resident
+            # failure being replaced. Import is the real check.
+            reasons.append(f"unimportable module {name}")
     env = os.environ if env is None else env
-    if str(env.get("JARVIS_LAZY_ROUTES", "")).lower() not in (
-            "1", "true", "yes"):
+    # Match the gateway's own parsing (src/gateway/main.py strip
+    # + "on"): disagreeing here false-refused a correctly set env.
+    if str(env.get("JARVIS_LAZY_ROUTES", "")).strip().lower() not in (
+            "1", "true", "yes", "on"):
         reasons.append("JARVIS_LAZY_ROUTES not enabled")
     # Port 0 once skipped the bind probe entirely: gate-pre
     # --port 0 passed without checking the cutover port.
