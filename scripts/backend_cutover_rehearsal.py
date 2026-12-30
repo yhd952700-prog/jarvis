@@ -77,6 +77,15 @@ def restore_backup(archive: Path, destination: Path,
         tar.extractall(root, filter="data")
 
 
+def _commit_matches(actual: str, expected: str) -> bool:
+    # A one-char prefix ("f") once satisfied the pin; require at
+    # least a short-sha worth of agreement.
+    actual, expected = actual.strip(), expected.strip()
+    if min(len(actual), len(expected)) < 7:
+        return False
+    return actual.startswith(expected) or expected.startswith(actual)
+
+
 def assess_health(status_code: int, payload: dict | None,
                   expected_commit: str | None) -> list[str]:
     """Return rollback-trigger reasons; empty list means pass."""
@@ -92,8 +101,7 @@ def assess_health(status_code: int, payload: dict | None,
         reasons.append("routes_failed=true")
     if expected_commit:
         commit = str(payload.get("commit") or "")
-        if not commit or not expected_commit.startswith(commit) \
-                and not commit.startswith(expected_commit):
+        if not _commit_matches(commit, expected_commit):
             reasons.append(
                 f"commit {commit or 'missing'} != pin {expected_commit}")
     return reasons
@@ -174,8 +182,7 @@ def assess_pin(actual_commit: str, expected_commit: str,
         reasons.append("pin commit missing")
     elif not actual:
         reasons.append("actual commit missing")
-    elif not actual.startswith(expected) and \
-            not expected.startswith(actual):
+    elif not _commit_matches(actual, expected):
         reasons.append(f"commit {actual} != pin {expected}")
     if not requirements.is_file():
         reasons.append(f"requirements missing: {requirements}")
@@ -210,8 +217,23 @@ def assess_backup(archive: Path | None,
         reasons.append("backup sha256 != pin")
     try:
         with tarfile.open(archive, "r:gz") as tar:
-            if not tar.getmembers():
+            members = tar.getmembers()
+            if not members:
                 reasons.append("backup archive empty")
+            for member in members:
+                # Gate-pre green must mean restorable: restore
+                # refuses link/unsafe members, so an archive
+                # carrying them is not a rollback archive.
+                if member.issym() or member.islnk():
+                    reasons.append(
+                        f"backup link member refused: {member.name}")
+                elif not (member.isfile() or member.isdir()):
+                    reasons.append(
+                        f"backup special member refused: {member.name}")
+                parts = Path(member.name).parts
+                if Path(member.name).is_absolute() or ".." in parts:
+                    reasons.append(
+                        f"backup unsafe path member: {member.name}")
     except Exception:
         reasons.append("backup archive unreadable")
     return reasons
@@ -330,7 +352,9 @@ def main(argv: list[str] | None = None) -> int:
     gate_pre.add_argument("--module", action="append", dest="modules")
     gate_post = sub.add_parser("gate-post")
     gate_post.add_argument("--base-url", required=True)
-    gate_post.add_argument("--expected-commit")
+    # The post gate without a pin passes any tree that serves;
+    # the pin is the point of the gate.
+    gate_post.add_argument("--expected-commit", required=True)
     args = parser.parse_args(argv)
     if args.command == "health":
         code, payload = fetch_health(args.base_url)

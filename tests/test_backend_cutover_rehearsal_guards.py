@@ -20,14 +20,14 @@ SPEC.loader.exec_module(MOD)
 
 
 def test_health_ok_only_when_routes_complete_and_commit_matches():
-    ok = {"status": "degraded", "commit": "abc123",
+    ok = {"status": "degraded", "commit": "abc1234",
           "routes_loading": False, "routes_failed": False}
-    assert MOD.assess_health(200, ok, "abc123") == []
-    assert MOD.assess_health(200, {**ok, "routes_failed": True}, "abc123")
-    assert MOD.assess_health(200, {**ok, "routes_loading": True}, "abc123")
+    assert MOD.assess_health(200, ok, "abc1234") == []
+    assert MOD.assess_health(200, {**ok, "routes_failed": True}, "abc1234")
+    assert MOD.assess_health(200, {**ok, "routes_loading": True}, "abc1234")
     assert MOD.assess_health(200, ok, "other")
-    assert MOD.assess_health(503, ok, "abc123")
-    assert MOD.assess_health(200, None, "abc123")
+    assert MOD.assess_health(503, ok, "abc1234")
+    assert MOD.assess_health(200, None, "abc1234")
 
 
 def test_backup_restore_round_trip_with_sha256(tmp_path):
@@ -107,28 +107,28 @@ def test_pin_fail_closed_commit_requirements_python(tmp_path):
     req.write_text("fastapi==0.162.5\n", encoding="utf-8")
     digest = MOD.sha256_file(req)
     ok = MOD.assess_pin(
-        actual_commit="abc123def", expected_commit="abc123",
+        actual_commit="abc1234def", expected_commit="abc1234",
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3))
     assert ok == []
     assert MOD.assess_pin(
-        actual_commit="other", expected_commit="abc123",
+        actual_commit="other", expected_commit="abc1234",
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3))
     assert MOD.assess_pin(
-        actual_commit="abc123def", expected_commit="abc123",
+        actual_commit="abc1234def", expected_commit="abc1234",
         requirements=req, expected_sha256="0" * 64,
         python_version=(3, 12, 3))
     assert MOD.assess_pin(
-        actual_commit="abc123def", expected_commit="abc123",
+        actual_commit="abc1234def", expected_commit="abc1234",
         requirements=tmp_path / "missing.txt",
         expected_sha256=digest, python_version=(3, 12, 3))
     assert MOD.assess_pin(
-        actual_commit="abc123def", expected_commit="abc123",
+        actual_commit="abc1234def", expected_commit="abc1234",
         requirements=req, expected_sha256=digest,
         python_version=(3, 11, 0))
     assert MOD.assess_pin(
-        actual_commit="", expected_commit="abc123",
+        actual_commit="", expected_commit="abc1234",
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3))
 
@@ -142,7 +142,7 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
     archive = tmp_path / "backup.tar.gz"
     backup_digest = MOD.create_backup(src, archive)
     pre_ok = MOD.assess_gate_pre(
-        actual_commit="abc123def", expected_commit="abc123",
+        actual_commit="abc1234def", expected_commit="abc1234",
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3), modules=["json"], port=0,
         env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1,
@@ -151,19 +151,19 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
     assert pre_ok == []
     # pin wrong AND preflight wrong: both stages listed, none skipped
     pre_bad = MOD.assess_gate_pre(
-        actual_commit="other", expected_commit="abc123",
+        actual_commit="other", expected_commit="abc1234",
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3),
         modules=["no_such_module_xyz"], port=0, env={},
         min_free_mb=1)
     assert any(r.startswith("pin:") for r in pre_bad)
     assert any(r.startswith("preflight:") for r in pre_bad)
-    ok_payload = {"commit": "abc123", "routes_loading": False,
+    ok_payload = {"commit": "abc1234", "routes_loading": False,
                   "routes_failed": False}
     assert MOD.assess_gate_post(
-        200, ok_payload, "abc123", 200, 2898336, 401) == []
+        200, ok_payload, "abc1234", 200, 2898336, 401) == []
     post_bad = MOD.assess_gate_post(
-        200, {**ok_payload, "routes_failed": True}, "abc123",
+        200, {**ok_payload, "routes_failed": True}, "abc1234",
         404, 0, 404)
     assert any(r.startswith("health:") for r in post_bad)
     assert any(r.startswith("verify:") for r in post_bad)
@@ -178,7 +178,7 @@ def test_gate_pre_requires_verified_backup(tmp_path):
     (src / "a.txt").write_text("x", encoding="utf-8")
     archive = tmp_path / "backup.tar.gz"
     backup_digest = MOD.create_backup(src, archive)
-    base = dict(actual_commit="abc123def", expected_commit="abc123",
+    base = dict(actual_commit="abc1234def", expected_commit="abc1234",
                 requirements=req, expected_sha256=digest,
                 python_version=(3, 12, 3), modules=["json"], port=0,
                 env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
@@ -262,3 +262,46 @@ def test_preflight_required_modules_cover_route_imports():
     # when missing, but preflight never checked it -- gate-pre
     # could pass a venv that boots degraded.
     assert "requests_toolbelt" in MOD.REQUIRED_MODULES
+
+
+def test_gate_backup_must_be_restorable_and_commit_pin_not_trivial(tmp_path):
+    # assess_backup only checked non-empty: an archive carrying a
+    # symlink/traversal member passed gate-pre green, then restore
+    # refused it at rollback -- the worst moment to learn. And a
+    # one-char commit prefix ("f") satisfied health/pin, while
+    # gate-post let the operator omit the pin entirely.
+    import tarfile
+
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.txt").write_text("x", encoding="utf-8")
+    archive = tmp_path / "bad.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(src / "a.txt", arcname="a.txt")
+        info = tarfile.TarInfo("link")
+        info.type = tarfile.SYMTYPE
+        info.linkname = "/etc/passwd"
+        tar.addfile(info)
+        info = tarfile.TarInfo("../escape.txt")
+        info.size = 1
+        import io
+        tar.addfile(info, io.BytesIO(b"x"))
+    reasons = MOD.assess_backup(archive, MOD.sha256_file(archive))
+    assert any("link" in r for r in reasons), reasons
+    assert any("unsafe" in r for r in reasons), reasons
+    # clean archive still passes
+    good = tmp_path / "good.tar.gz"
+    digest = MOD.create_backup(src, good)
+    assert MOD.assess_backup(good, digest) == []
+    # trivial prefix is not a pin
+    assert MOD.assess_health(200, {"commit": "f"}, "fad6158a2")
+    assert MOD.assess_health(
+        200, {"commit": "fad6158a29aed"}, "fad6158a2") == []
+    req = tmp_path / "requirements.txt"
+    req.write_text("fastapi\n", encoding="utf-8")
+    assert MOD.assess_pin("f", "fad6158a2", req,
+                          MOD.sha256_file(req))
+    # gate-post CLI requires the pin
+    import pytest
+    with pytest.raises(SystemExit):
+        MOD.main(["gate-post", "--base-url", "http://127.0.0.1:1"])

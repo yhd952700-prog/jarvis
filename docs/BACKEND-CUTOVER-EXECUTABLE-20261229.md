@@ -165,3 +165,18 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   lazy/磁盘全过)，pin venv须装齐。
 - 半成品不算还账：欠CI全绿→pin→装齐五件→gate-pre绿→
   真切换19052→gate-post绿→Hughes点得到。
+
+## 当前头隔离真演练+gate真缺陷（2026-12-29 cutover-next10，integration fad6158a2）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=fad6158a2全sha routes_loading=false/failed=false，
+  gate-post rc0（根200/2900549B/catalog401）；停网关backup
+  sha256 abf2ca9a…c13、restore diff全对。常驻19052探针000未碰。
+- 真缺陷：assess_backup只查非空，带symlink/穿越成员的档案
+  gate-pre绿、restore在回滚时才拒；现gate逐成员核可恢复性
+  （链接/特殊/不安全路径全拒）。一字commit前缀「f」曾满足
+  health/pin，现最短7位；gate-post --expected-commit改必填，
+  无pin不许过门。守卫先红1后绿12 passed（--noconftest标注），
+  盲抽seed20261229 200组commit判定零不一致，ruff F,E9净。
+- gate-pre诚实rc1：系统python缺fastapi/uvicorn/rouge_score/
+  sacrebleu/tantivy/requests_toolbelt六件（pin/backup/端口/
+  lazy/磁盘全过），pin venv须装齐。CI绿才切换，半成品标欠账。
