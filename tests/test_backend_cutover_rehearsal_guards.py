@@ -1439,3 +1439,47 @@ def test_cutover_shadow_env_must_not_rebind_or_reject(tmp_path):
     assert MOD.assess_preflight(
         modules=(), port=port, min_free_mb=0,
         env={**recipe, "JARVIS_DATA_DIR": str(tmp_path)}) == []
+
+
+def test_cutover_shadow_env_must_not_seed_demo_or_open_docs():
+    import socket
+    # Shadow env the recipe never named: JARVIS_DEMO_SEED=1
+    # (exact "1" only, src/common/env_parse.demo_seed_enabled)
+    # seeds demo/fake data into the real backend Hughes
+    # clicks; APP_ENV=development/testing loads the dev/test
+    # config overlay and opens /docs+/redoc+/openapi.json
+    # (gateway main http_docs); JARVIS_HTTP_DOCS truthy opens
+    # the same route-recon surface on its own. Gate-pre green
+    # must mean none of these ride the cutover. Values are
+    # never echoed.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for extra, marker in (
+            ({"JARVIS_DEMO_SEED": "1"}, "DEMO_SEED"),
+            ({"APP_ENV": "development"}, "APP_ENV"),
+            ({"APP_ENV": " Testing "}, "APP_ENV"),
+            ({"JARVIS_HTTP_DOCS": "1"}, "HTTP_DOCS"),
+            ({"JARVIS_HTTP_DOCS": "true"}, "HTTP_DOCS")):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, **extra})
+        assert any(marker in r for r in reasons), (extra, reasons)
+    # Exact-shape neighbours the gateway itself reads as off
+    # must not false-refuse the recipe: demo seed is exact
+    # "1" only, docs switch off-words stay off, and a
+    # production APP_ENV is the real-backend shape.
+    for extra in ({"JARVIS_DEMO_SEED": "true"},
+                  {"JARVIS_DEMO_SEED": " 1"},
+                  {"JARVIS_HTTP_DOCS": "0"},
+                  {"JARVIS_HTTP_DOCS": "off"},
+                  {"APP_ENV": "production"}):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, **extra}) == [], extra

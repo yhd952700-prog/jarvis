@@ -800,6 +800,30 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             reasons.append(
                 "JARVIS_DATA_DIR must be an absolute existing "
                 "directory for cutover")
+    # More shadow env the recipe never named, all probed
+    # green before this check: JARVIS_DEMO_SEED=1 (exact
+    # "1" only, env_parse.demo_seed_enabled) seeds demo /
+    # fake data into the real backend Hughes clicks;
+    # APP_ENV=development/testing loads that config overlay
+    # and opens /docs+/redoc+/openapi.json (gateway main
+    # http_docs); JARVIS_HTTP_DOCS truthy opens the same
+    # route-recon surface alone. Mirror the gateway's own
+    # parsing so off-shape neighbours (" 1", "true" seed,
+    # docs off-words, APP_ENV=production) never false-refuse.
+    if str(env.get("JARVIS_DEMO_SEED") or "") == "1":
+        reasons.append(
+            "JARVIS_DEMO_SEED=1 would seed demo data into "
+            "the real backend for cutover")
+    if str(env.get("APP_ENV") or "").strip().lower() in (
+            "development", "testing"):
+        reasons.append(
+            "APP_ENV development/testing must not ride "
+            "cutover (dev config overlay + HTTP docs open)")
+    if str(env.get("JARVIS_HTTP_DOCS") or "") \
+            .strip().lower() in ("1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_HTTP_DOCS must be off for cutover "
+            "(/docs route-recon surface)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

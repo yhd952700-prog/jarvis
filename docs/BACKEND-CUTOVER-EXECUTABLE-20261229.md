@@ -691,3 +691,29 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   才算。CI绿后pin→备份→真切换→工作台真同步，
   localStorage586不再数据老家、Hughes点得到真数据，
   估计2026-12-31至2027-01-02（估计）。半成品标欠账。
+
+## 当前头隔离真演练+影子env真缺陷（2026-12-29 cutover-next36，integration 061819ba5）
+- 不再加门，先清库存。19053 lazy+隔离数据+tools-venv，
+  定式env（HOST=127.0.0.1 PORT=19053 AUTO_SWITCH=0
+  REMOTE_MODE=off DATA_DIR绝对隔离目录），health200
+  commit=061819ba5全sha，路由补齐loading=false/
+  failed=false，根200/2914355B/catalog401/docs404；
+  status=degraded，gate-post诚实rc1唯一理由degraded。
+  停网关backup sha256 f4fb8608…491e、restore diff全对。
+  常驻19052探针200未碰，Hughes数据未碰。
+- 真缺陷一：JARVIS_DEMO_SEED=1 preflight全绿，演示/
+  假数据种子混入真后端。现精确"1"拒绝（" 1"/"true"
+  网关本身读作关，不误拒）。
+- 真缺陷二：APP_ENV=development/testing preflight全绿，
+  加载开发/测试配置覆盖且开/docs+/redoc+/openapi.json。
+  现拒绝；APP_ENV=production不误拒。
+- 真缺陷三：JARVIS_HTTP_DOCS真值preflight全绿，单独开
+  路由侦察面。现真值拒绝、关词不误拒。
+- 守卫先红1后绿37 passed（--noconftest标注，短
+  basetemp避AF_UNIX路径过长），盲抽seed20261229 200组
+  影子env判定零不一致，ruff F,E9净。pin venv须装齐
+  缺件（degraded根因）、切换树须完整检出。
+- 还账第2条真后端没接：判定/计划/演练不算还，真切换
+  才算。CI绿后pin→备份→真切换→工作台真同步，
+  localStorage586不再数据老家、Hughes点得到真数据，
+  估计2026-12-31至2027-01-02（估计）。半成品标欠账。
