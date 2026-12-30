@@ -73,15 +73,15 @@ def test_restore_refuses_traversal_and_bad_digest(tmp_path):
 def test_preflight_fail_closed_on_missing_module_and_busy_port():
     import socket
     ok = MOD.assess_preflight(
-        modules=["json", "hashlib"], port=0,
+        modules=["json", "hashlib"], port=19053,
         env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
     assert ok == []
     missing = MOD.assess_preflight(
-        modules=["no_such_module_xyz"], port=0,
+        modules=["no_such_module_xyz"], port=19053,
         env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
     assert any("no_such_module_xyz" in r for r in missing)
     no_lazy = MOD.assess_preflight(
-        modules=["json"], port=0, env={}, min_free_mb=1)
+        modules=["json"], port=19053, env={}, min_free_mb=1)
     assert any("JARVIS_LAZY_ROUTES" in r for r in no_lazy)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -144,7 +144,7 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
     pre_ok = MOD.assess_gate_pre(
         actual_commit="abc1234def", expected_commit="abc1234",
         requirements=req, expected_sha256=digest,
-        python_version=(3, 12, 3), modules=["json"], port=0,
+        python_version=(3, 12, 3), modules=["json"], port=19053,
         env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1,
         backup_archive=archive,
         expected_backup_sha256=backup_digest)
@@ -154,7 +154,7 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
         actual_commit="other", expected_commit="abc1234",
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3),
-        modules=["no_such_module_xyz"], port=0, env={},
+        modules=["no_such_module_xyz"], port=19053, env={},
         min_free_mb=1)
     assert any(r.startswith("pin:") for r in pre_bad)
     assert any(r.startswith("preflight:") for r in pre_bad)
@@ -181,7 +181,7 @@ def test_gate_pre_requires_verified_backup(tmp_path):
     backup_digest = MOD.create_backup(src, archive)
     base = dict(actual_commit="abc1234def", expected_commit="abc1234",
                 requirements=req, expected_sha256=digest,
-                python_version=(3, 12, 3), modules=["json"], port=0,
+                python_version=(3, 12, 3), modules=["json"], port=19053,
                 env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
     assert MOD.assess_gate_pre(
         **base, backup_archive=archive,
@@ -515,5 +515,46 @@ def test_dir_only_source_duplicate_members_health_status(tmp_path,
     # instead of a fail-closed reason.
     reasons = MOD.assess_preflight(
         modules=["json"], port=99999,
+        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+    assert any("port" in r for r in reasons)
+
+
+def test_normalized_dup_archive_symlink_port_zero(tmp_path):
+    # Fail-open found next18 rehearsal: duplicate detection used
+    # raw member names, so "state.db" + "./state.db" (or
+    # "a//state.db") passed assess_backup and restore let the
+    # empty second copy overwrite real data at rollback.
+    import io
+    import pytest
+    for names in (("state.db", "./state.db"),
+                  ("a/state.db", "a//state.db")):
+        dup = tmp_path / "dup.tar.gz"
+        with tarfile.open(dup, "w:gz") as tar:
+            for name, payload in zip(names, (b"real-data", b"")):
+                info = tarfile.TarInfo(name)
+                info.size = len(payload)
+                tar.addfile(info, io.BytesIO(payload))
+        digest = MOD.sha256_file(dup)
+        assert any("duplicate" in r
+                   for r in MOD.assess_backup(dup, digest)), names
+        with pytest.raises(ValueError, match="duplicate"):
+            MOD.restore_backup(dup, tmp_path / "out", digest)
+    # A backup archive path that is a symlink into the source
+    # truncated the source file it pointed at: tarfile.open
+    # follows the link, so "backing up" state.db overwrote it
+    # with gzip bytes before packing anything.
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "state.db").write_bytes(b"real-data")
+    link = tmp_path / "link.tar.gz"
+    link.symlink_to(src / "state.db")
+    with pytest.raises(ValueError, match="symlink|link|inside"):
+        MOD.create_backup(src, link)
+    assert (src / "state.db").read_bytes() == b"real-data"
+    # Port 0 skipped the bind probe entirely: gate-pre --port 0
+    # passed preflight without checking the cutover port at all,
+    # same shape as the empty pin fixed in next15.
+    reasons = MOD.assess_preflight(
+        modules=["json"], port=0,
         env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
     assert any("port" in r for r in reasons)

@@ -277,3 +277,25 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+规范化重复/备份链接/port0真缺陷（2026-12-29 cutover-next18，integration e8c2e2503）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=e8c2e2503全sha，路由补齐loading=false/failed=false，
+  根200/2905547B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 6b78d8e9…f24、restore diff全对。常驻19052
+  探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：重复成员判定用原始名，"state.db"+"./state.db"
+  （或"a//state.db"）过assess_backup，restore空第二份覆盖
+  真数据，gate-pre绿、回滚恢复空。现规范化后双拒。
+- 真缺陷二：备份档案路径是链进源目录的symlink时，
+  tarfile.open跟链截断源文件，"备份"把state.db写成gzip。
+  现写前拒symlink、硬链接同文件、别名内路径。
+- 真缺陷三：port=0整段跳过bind探针，gate-pre --port 0
+  不查切换端口就过preflight（旧夹具还拿它当跳过用）。
+  现0即out of range，夹具改真空闲端口19053。
+- 守卫先红1后绿19 passed（--noconftest标注），盲抽
+  seed20261229 200组规范化重复判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

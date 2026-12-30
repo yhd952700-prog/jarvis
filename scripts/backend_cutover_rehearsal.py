@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import importlib.util
 import os
+import posixpath
 import shutil
 import subprocess
 import socket
@@ -32,12 +33,41 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _member_key(name: str) -> str:
+    # Duplicate detection on raw names let "state.db" +
+    # "./state.db" (or "a//state.db") through assess_backup,
+    # and restore let the empty second copy overwrite real
+    # data at rollback. Compare normalised member paths.
+    return posixpath.normpath(name)
+
+
+def _resolve_partial(path: Path) -> Path:
+    # Resolve the existing ancestor chain (symlinks included)
+    # and re-attach the not-yet-existing remainder, so an
+    # archive under a symlinked alias of the source is still
+    # recognised as inside it before anything is created.
+    absolute = path.absolute()
+    existing = absolute
+    remainder: list[str] = []
+    while not existing.exists() and existing.parent != existing:
+        remainder.append(existing.name)
+        existing = existing.parent
+    resolved = existing.resolve()
+    for part in reversed(remainder):
+        resolved = resolved / part
+    return resolved
+
+
 def create_backup(source: Path, archive: Path) -> str:
     if not source.is_dir():
         raise ValueError(f"backup source not a directory: {source}")
+    if archive.is_symlink():
+        # tarfile.open follows the link: an archive symlink
+        # into the source truncated the very file it pointed
+        # at, overwriting state.db with gzip bytes.
+        raise ValueError(f"backup archive symlink refused: {archive}")
     source_root = source.resolve()
-    archive_abs = archive.parent.resolve() / archive.name \
-        if archive.parent.exists() else archive.absolute()
+    archive_abs = _resolve_partial(archive)
     if archive_abs == source_root or \
             source_root in archive_abs.parents:
         raise ValueError(
@@ -69,6 +99,16 @@ def create_backup(source: Path, archive: Path) -> str:
             raise ValueError(
                 f"special file in backup source refused: "
                 f"{item.relative_to(source)}")
+    if archive.exists() and archive.is_file():
+        # A hardlink to a source file lives outside the source
+        # path but shares its inode: opening it for writing
+        # truncates the source file all the same.
+        for item in items:
+            if item.is_file() and not item.is_symlink() and \
+                    os.path.samefile(item, archive):
+                raise ValueError(
+                    "backup archive is the same file as source "
+                    f"member refused: {item.relative_to(source)}")
     archive.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "w:gz") as tar:
         for item in items:
@@ -89,10 +129,10 @@ def restore_backup(archive: Path, destination: Path,
         for member in tar.getmembers():
             # Last copy wins on extract: a duplicate member can
             # overwrite real data with an empty file at rollback.
-            if member.name in seen:
+            if _member_key(member.name) in seen:
                 raise ValueError(
                     f"duplicate member in backup: {member.name}")
-            seen.add(member.name)
+            seen.add(_member_key(member.name))
             target = (root / member.name).resolve()
             if root != target and root not in target.parents:
                 raise ValueError(f"unsafe path in backup: {member.name}")
@@ -200,9 +240,11 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
     if str(env.get("JARVIS_LAZY_ROUTES", "")).lower() not in (
             "1", "true", "yes"):
         reasons.append("JARVIS_LAZY_ROUTES not enabled")
-    if port and not 1 <= port <= 65535:
+    # Port 0 once skipped the bind probe entirely: gate-pre
+    # --port 0 passed without checking the cutover port.
+    if not 1 <= port <= 65535:
         reasons.append(f"port {port} out of range")
-    elif port:
+    else:
         with socket.socket() as sock:
             # Match uvicorn bind semantics: a just-stopped resident
             # leaves TIME_WAIT sockets; without SO_REUSEADDR the
@@ -308,10 +350,10 @@ def assess_backup(archive: Path | None,
                     "backup archive has no file members (no data)")
             seen_names: set[str] = set()
             for member in members:
-                if member.name in seen_names:
+                if _member_key(member.name) in seen_names:
                     reasons.append(
                         f"backup duplicate member: {member.name}")
-                seen_names.add(member.name)
+                seen_names.add(_member_key(member.name))
                 # Gate-pre green must mean restorable: restore
                 # refuses link/unsafe members, so an archive
                 # carrying them is not a rollback archive.
