@@ -1101,6 +1101,65 @@ import wcmatch  # noqa: F401
 import yaml  # noqa: F401
 import yarl  # noqa: F401
 import zxingcpp  # noqa: F401
+# 巡逻/真活新主依赖补齐（2026-12-30 ci-cluster-shard6）：单出口/真活硬导入
+# 但不在启动链，测量图漏带会静默漏包；与 test_stage_payload_lazy_deps 同批。
+import astral  # noqa: F401
+import barcode  # noqa: F401
+import base58  # noqa: F401
+import bibtexparser  # noqa: F401
+import brotli  # noqa: F401
+import cbor2  # noqa: F401
+import cron_descriptor  # noqa: F401
+import deepdiff  # noqa: F401
+import distro  # noqa: F401
+import dns  # noqa: F401
+import emoji  # noqa: F401
+import filetype  # noqa: F401
+import fontTools  # noqa: F401
+import fountain_parser  # noqa: F401
+import gedcom7  # noqa: F401
+import geographiclib  # noqa: F401
+import glom  # noqa: F401
+import hijridate  # noqa: F401
+import icalendar  # noqa: F401
+import inflect  # noqa: F401
+import jaconv  # noqa: F401
+import jellyfish  # noqa: F401
+import jmespath  # noqa: F401
+import jsonpatch  # noqa: F401
+import langcodes  # noqa: F401
+import lz4  # noqa: F401
+import msgpack  # noqa: F401
+import mwparserfromhell  # noqa: F401
+import nbformat  # noqa: F401
+import orgparse  # noqa: F401
+import phonenumbers  # noqa: F401
+import pint  # noqa: F401
+import py3langid  # noqa: F401
+import pygltflib  # noqa: F401
+import pygments  # noqa: F401
+import pylatexenc  # noqa: F401
+import python_hosts  # noqa: F401
+import qrcode  # noqa: F401
+import rispy  # noqa: F401
+import ruamel  # noqa: F401
+import slugify  # noqa: F401
+import snappy  # noqa: F401
+import snowballstemmer  # noqa: F401
+import sqids  # noqa: F401
+import sqlparse  # noqa: F401
+import stl  # noqa: F401
+import striprtf  # noqa: F401
+import textile  # noqa: F401
+import tinycss2  # noqa: F401
+import tldextract  # noqa: F401
+import ulid  # noqa: F401
+import unidiff  # noqa: F401
+import uniseg  # noqa: F401
+import utm  # noqa: F401
+import webcolors  # noqa: F401
+import xxhash  # noqa: F401
+import zstandard  # noqa: F401
 
 stdlib = set(sys.stdlib_module_names)
 pseudo = set(%(pseudo)r)

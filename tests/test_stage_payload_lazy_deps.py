@@ -76,6 +76,13 @@ MODULE_TO_DIST = {
     "zxingcpp": "zxing-cpp",
     "charset_normalizer": "charset-normalizer",
     "json_repair": "json-repair",
+    "barcode": "python-barcode",
+    "dns": "dnspython",
+    "ruamel": "ruamel.yaml",
+    "slugify": "python-slugify",
+    "snappy": "python-snappy",
+    "stl": "numpy-stl",
+    "ulid": "python-ulid",
 }
 
 #: pywin32 的顶层模块（发行包统一 pywin32，EXPLICIT_DISTS 整包兜底）。
@@ -92,7 +99,6 @@ DEGRADE_ALLOWLIST = {
     "hvac": "Vault 集成可选，缺失只告警禁用",
     "keyring": "OS 钥匙串可选，缺失返回 None 走文件存储",
     "mem0": "记忆引擎可选，缺失 _mem0_class=None 走自研记忆",
-    "phonenumbers": "屏幕隐私脱敏可选，缺失返回原文不脱敏",
     "pydantic_monty": "沙箱后端可选，缺失返回错误结果不崩",
     "segno": "TOTP 二维码可选，缺失提示手动输入密钥",
     "trafilatura": "网页提取有 _fallback 降级路径",
