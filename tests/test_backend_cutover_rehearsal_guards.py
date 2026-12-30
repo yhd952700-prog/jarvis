@@ -78,7 +78,10 @@ def test_preflight_fail_closed_on_missing_module_and_busy_port():
              "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"},
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"},
         min_free_mb=1)
     assert ok == []
     missing = MOD.assess_preflight(
@@ -154,7 +157,10 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
              "PORT": "19053", "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"},
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"},
         min_free_mb=1,
         backup_archive=archive,
         expected_backup_sha256=backup_digest)
@@ -198,7 +204,10 @@ def test_gate_pre_requires_verified_backup(tmp_path):
                      "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"},
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"},
                 min_free_mb=1)
     assert MOD.assess_gate_pre(
         **base, backup_archive=archive,
@@ -235,7 +244,10 @@ def test_preflight_port_free_despite_time_wait():
              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"},
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"},
         min_free_mb=1)
     assert reasons == [], reasons
     # a truly listening socket still blocks
@@ -1374,7 +1386,10 @@ def test_cutover_env_must_match_start_recipe():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
              "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for drop in ("PORT", "JARVIS_PORT_AUTO_SWITCH"):
@@ -1422,7 +1437,10 @@ def test_cutover_shadow_env_must_not_rebind_or_reject(tmp_path):
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for extra in ({"JARVIS_REMOTE_MODE": "tailscale"}, {}):
@@ -1472,7 +1490,10 @@ def test_cutover_shadow_env_must_not_seed_demo_or_open_docs():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for extra, marker in (
@@ -1520,7 +1541,10 @@ def test_cutover_shadow_env_must_not_downgrade_secrets_or_signing():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for extra, marker in (
@@ -1574,7 +1598,10 @@ def test_cutover_shadow_env_must_not_declare_nonproduction():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name in ("JARVIS_ENV", "LIUHAO_ENV", "ENVIRONMENT",
@@ -1628,7 +1655,10 @@ def test_cutover_shadow_env_must_not_enable_mock_surfaces():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name, value in (
@@ -1675,7 +1705,10 @@ def test_preflight_refuses_fault_injection_and_armed_switches():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name, value in (
@@ -1723,7 +1756,10 @@ def test_preflight_refuses_simulated_downgrade_remote_recovery():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name, value in (
@@ -1772,7 +1808,10 @@ def test_preflight_refuses_remote_backup_export():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " True ", "yes", "ON",
@@ -1815,7 +1854,10 @@ def test_preflight_refuses_mcp_adapter_and_stdio_allowlist():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " True ", "yes", "ON",
@@ -1868,7 +1910,10 @@ def test_preflight_requires_trusted_launch():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " True ", "yes", "ON",
@@ -1915,7 +1960,10 @@ def test_preflight_refuses_nonloopback_cors_and_host_command():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("https://evil.example", "*",
@@ -1968,7 +2016,10 @@ def test_preflight_refuses_acp_enabled():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " 1 ", "１"):
@@ -2001,7 +2052,10 @@ def test_preflight_refuses_bot_terminal_and_shell():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name in ("JARVIS_BOT_TERMINAL_ENABLED",
@@ -2038,7 +2092,10 @@ def test_preflight_refuses_automation_and_upgrade_auto():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("1", " True ", "yes", "ON"):
@@ -2083,7 +2140,10 @@ def test_preflight_refuses_disarmed_permission_and_confirm():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for name, bad in (
@@ -2120,7 +2180,10 @@ def test_preflight_refuses_full_authority_and_sandbox_disarm():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("full", " Full ", "FULL"):
@@ -2165,7 +2228,10 @@ def test_preflight_refuses_ambient_network_grants():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     reasons = MOD.assess_preflight(
@@ -2209,7 +2275,10 @@ def test_preflight_requires_kernel_policy_armed():
               "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
               "JARVIS_REMOTE_MODE": "off",
               "JARVIS_TRUSTED_LAUNCH": "1",
-              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL"}
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
     assert MOD.assess_preflight(
         modules=(), port=port, env=recipe, min_free_mb=0) == []
     for value in ("HIGH,CRITICAL", "critical",
@@ -2232,3 +2301,53 @@ def test_preflight_requires_kernel_policy_armed():
         modules=(), port=port, env=env, min_free_mb=0)
     assert any("JARVIS_KERNEL_POLICY_ENFORCE" in r
                for r in reasons), reasons
+
+
+def test_preflight_requires_executor_fence_and_posture_armed():
+    import socket
+    # Executor fence probed green unarmed: JARVIS_EXECUTOR_FENCE
+    # unset means the default-deny gate never executes for
+    # non-listed actions (src/kernels/_crosscutting.py), unset
+    # JARVIS_REQUIRE_EXECUTOR_FENCE keeps fence-install failure
+    # fail-open (src/gateway/main.py), and unset
+    # JARVIS_POSTURE_STRICT lets posture fall back to
+    # non-production (src/security/posture.py). Recipe must arm
+    # all three explicitly; garbage refuses, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_EXECUTOR_FENCE",
+                 "JARVIS_REQUIRE_EXECUTOR_FENCE",
+                 "JARVIS_POSTURE_STRICT"):
+        env = {k: v for k, v in recipe.items() if k != name}
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, env=env, min_free_mb=0)
+        assert any(name in r for r in reasons), (name, reasons)
+        for bad in ("off", "0", "false", "garbage", ""):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: bad})
+            assert any(name in r for r in reasons), (name, bad)
+    # Reader tables: fence on/1/true/yes, require 1/true/yes/on,
+    # posture also enabled; case/space neighbours pass.
+    for name, good in (
+            ("JARVIS_EXECUTOR_FENCE", ("1", "true", "yes", " ON ")),
+            ("JARVIS_REQUIRE_EXECUTOR_FENCE",
+             ("true", "yes", "on", " 1 ")),
+            ("JARVIS_POSTURE_STRICT",
+             ("true", "yes", "on", "enabled"))):
+        for value in good:
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value}) == [], (name, value)

@@ -1266,6 +1266,32 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_KERNEL_POLICY_ENFORCE must arm "
             "CRITICAL for cutover (unset is record-only, "
             "garbage raises in the reader)")
+    # Executor fence + posture probed green unarmed:
+    # JARVIS_EXECUTOR_FENCE unset means the default-deny
+    # gate never executes for non-listed actions
+    # (src/kernels/_crosscutting.py truthy_in on/1/true/
+    # yes), unset JARVIS_REQUIRE_EXECUTOR_FENCE keeps a
+    # fence-install failure fail-open un-fenced
+    # (src/gateway/main.py 1/true/yes/on), and unset
+    # JARVIS_POSTURE_STRICT lets an undeterminable posture
+    # fall back to non-production (src/security/posture.py
+    # 1/true/yes/on/enabled; garbage enables there but a
+    # typo must not ride the recipe). Recipe arms all
+    # three explicitly. No echo.
+    for fence_name, fence_words in (
+            ("JARVIS_EXECUTOR_FENCE",
+             ("on", "1", "true", "yes")),
+            ("JARVIS_REQUIRE_EXECUTOR_FENCE",
+             ("1", "true", "yes", "on")),
+            ("JARVIS_POSTURE_STRICT",
+             ("1", "true", "yes", "on", "enabled"))):
+        fence_word = unicodedata.normalize(
+            "NFKC", str(env.get(fence_name) or "")
+        ).strip().lower()
+        if fence_word not in fence_words:
+            reasons.append(
+                fence_name + " must be armed for cutover "
+                "(unset is fail-open)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
