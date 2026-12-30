@@ -25,5 +25,5 @@ def test_old_a2a_settings_faces_deleted_and_callers_migrated():
         html=(ROOT/rel).read_text(encoding="utf-8"); assert html.strip()
         assert "/v1/a2a/settings" not in html
         assert 'request("/v1/me/settings")' in html
-def test_deprecated_total_is_16():
-    assert len(_ops()[1])==16
+def test_deprecated_total_is_11():
+    assert len(_ops()[1])==11

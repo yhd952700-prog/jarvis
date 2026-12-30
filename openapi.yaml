@@ -16698,267 +16698,6 @@ paths:
       summary: Get Backup Status
       tags:
       - a2a
-  /v1/a2a/notifications:
-    get:
-      deprecated: true
-      operationId: get_notifications_v1_a2a_notifications_get
-      parameters:
-      - in: query
-        name: only_unacked
-        required: false
-        schema:
-          default: false
-          title: Only Unacked
-          type: boolean
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Notifications V1 A2A Notifications Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Notifications
-      tags:
-      - a2a
-    post:
-      deprecated: true
-      operationId: post_notice_v1_a2a_notifications_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NoticeBody'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Post Notice V1 A2A Notifications Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Post Notice
-      tags:
-      - a2a
-  /v1/a2a/notifications/ack-all:
-    post:
-      deprecated: true
-      description: E6 569 通知全部已读（只确认自己的；root 另含无主，绝不抹他人）。
-      operationId: post_ack_all_notices_v1_a2a_notifications_ack_all_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Post Ack All Notices V1 A2A Notifications Ack All Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Post Ack All Notices
-      tags:
-      - a2a
-  /v1/a2a/notifications/{notice_id}:
-    delete:
-      deprecated: true
-      description: E6 568 通知删除（只能删自己的通知，口径同 ack）。
-      operationId: delete_notice_endpoint_v1_a2a_notifications__notice_id__delete
-      parameters:
-      - in: path
-        name: notice_id
-        required: true
-        schema:
-          title: Notice Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Delete Notice Endpoint V1 A2A Notifications  Notice Id  Delete
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Delete Notice Endpoint
-      tags:
-      - a2a
-  /v1/a2a/notifications/{notice_id}/ack:
-    post:
-      deprecated: true
-      operationId: post_ack_notice_v1_a2a_notifications__notice_id__ack_post
-      parameters:
-      - in: path
-        name: notice_id
-        required: true
-        schema:
-          title: Notice Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Post Ack Notice V1 A2A Notifications  Notice Id  Ack Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Post Ack Notice
-      tags:
-      - a2a
   /v1/about:
     get:
       description: '控制台「关于与隐私」页数据：版本、目录、许可证与第三方声明（只读、离线）。
@@ -44204,6 +43943,262 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Http My Export
+      tags:
+      - me
+  /v1/me/notifications:
+    get:
+      operationId: get_notifications_v1_me_notifications_get
+      parameters:
+      - in: query
+        name: only_unacked
+        required: false
+        schema:
+          default: false
+          title: Only Unacked
+          type: boolean
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Notifications V1 Me Notifications Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Notifications
+      tags:
+      - me
+    post:
+      operationId: post_notice_v1_me_notifications_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoticeBody'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Notice V1 Me Notifications Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Notice
+      tags:
+      - me
+  /v1/me/notifications/ack-all:
+    post:
+      description: E6 569 通知全部已读（只确认自己的；root 另含无主，绝不抹他人）。
+      operationId: post_ack_all_notices_v1_me_notifications_ack_all_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Ack All Notices V1 Me Notifications Ack All Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Ack All Notices
+      tags:
+      - me
+  /v1/me/notifications/{notice_id}:
+    delete:
+      description: E6 568 通知删除（只能删自己的通知，口径同 ack）。
+      operationId: delete_notice_endpoint_v1_me_notifications__notice_id__delete
+      parameters:
+      - in: path
+        name: notice_id
+        required: true
+        schema:
+          title: Notice Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete Notice Endpoint V1 Me Notifications  Notice Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Notice Endpoint
+      tags:
+      - me
+  /v1/me/notifications/{notice_id}/ack:
+    post:
+      operationId: post_ack_notice_v1_me_notifications__notice_id__ack_post
+      parameters:
+      - in: path
+        name: notice_id
+        required: true
+        schema:
+          title: Notice Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Ack Notice V1 Me Notifications  Notice Id  Ack Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Ack Notice
       tags:
       - me
   /v1/me/settings:

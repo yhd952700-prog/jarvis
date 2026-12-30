@@ -87,7 +87,7 @@ def main():
     return 0 if passed == len(results) else 1
 def run_s1(page, token):
     for kind, title in [("done", "E6B甲任务完成"), ("stuck", "E6B乙卡住"), ("needs_decision", "E6B丙拍板")]:
-        st, _ = api("POST", "/v1/a2a/notifications", token, {"kind": kind, "title": title, "body": "正文" + title})
+        st, _ = api("POST", "/v1/me/notifications", token, {"kind": kind, "title": title, "body": "正文" + title})
         assert st == 200, st
     goto(page, "p/Notifications"); t = text(page)
     check("566-list", all(x in t for x in ["E6B甲任务完成", "E6B乙卡住", "E6B丙拍板"]))
@@ -98,16 +98,16 @@ def run_s1(page, token):
     check("570-search-empty", "这个筛选下没有通知" in text(page))
     page.fill("[aria-label='搜索通知']", ""); page.wait_for_timeout(600)
     page.click("[aria-label='标为已读 E6B甲任务完成']"); page.wait_for_timeout(1500)
-    _, lst = api("GET", "/v1/a2a/notifications", token)
+    _, lst = api("GET", "/v1/me/notifications", token)
     acked = {n["title"]: n["acked"] for n in lst["notifications"]}
     check("567-ack", acked.get("E6B甲任务完成") is True, acked)
     page.click("button:has-text('全部已读')"); page.wait_for_timeout(1500)
-    _, lst = api("GET", "/v1/a2a/notifications?only_unacked=true", token)
+    _, lst = api("GET", "/v1/me/notifications?only_unacked=true", token)
     check("569-ack-all", len(lst["notifications"]) == 0, lst.get("counts"))
     page.click("[aria-label='删除通知 E6B乙卡住']"); page.wait_for_timeout(1500)
-    _, lst = api("GET", "/v1/a2a/notifications", token)
+    _, lst = api("GET", "/v1/me/notifications", token)
     check("568-delete", all(n["title"] != "E6B乙卡住" for n in lst["notifications"]))
-    st, r = api("DELETE", "/v1/a2a/notifications/nope-id", token)
+    st, r = api("DELETE", "/v1/me/notifications/nope-id", token)
     check("568-delete-missing-fault", st == 200 and r.get("deleted") is False, (st, r))
     page.check("[aria-label='通知声音']"); page.click("button:has-text('试听提示音')"); page.wait_for_timeout(500)
     check("571-sound", "已播放测试提示音" in text(page))
@@ -236,7 +236,7 @@ def run_s2(page, token, tmp):
     page.fill("[aria-label='截止日期 E6B甲任务']", today); page.wait_for_timeout(500)
     check("594-due", "截止日期已保存（仅本机" in text(page))
     page.click("[aria-label='截止提醒 E6B甲任务']"); page.wait_for_timeout(1800)
-    _, notes = api("GET", "/v1/a2a/notifications", token)
+    _, notes = api("GET", "/v1/me/notifications", token)
     check("595-remind", any("临近截止" in n["title"] for n in notes["notifications"]),
           [n["title"] for n in notes["notifications"]])
     page.fill("[aria-label='分配负责人']", "e6buser")

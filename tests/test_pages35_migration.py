@@ -175,7 +175,7 @@ console.log(JSON.stringify({ calls, validation }));
         ("GET", "/v1/inbox/messages?limit=10&offset=5"),
         ("GET", "/v1/inbox/summary"),
         ("POST", "/v1/inbox/messages/n1/read"),
-        ("POST", "/v1/a2a/notifications/ack-all"),
+        ("POST", "/v1/me/notifications/ack-all"),
         ("GET", "/v1/governance/control/status"),
         ("POST", "/v1/governance/control/emergency-stop"),
         ("POST", "/v1/governance/control/emergency-stop/clear"),

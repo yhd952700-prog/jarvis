@@ -5,7 +5,7 @@
 // here: the host subscribes once to the single live-updates layer
 // (Paperclip LiveUpdates, batch 2A) and re-renders this snapshot; this
 // island opens no SSE, WebSocket or poll loop of its own.
-// Backend contract (existing adapter channel): GET /v1/a2a/notifications,
+// Backend contract (existing adapter channel): GET /v1/me/notifications,
 // POST .../{id}/ack, POST .../ack-all, DELETE .../{id}; push/voice/ocr
 // status foot via pushStatus/voiceStatus/ocrStatus/voiceprintStatus
 // (multimodal health surface incl. wake word from the voiceStatus

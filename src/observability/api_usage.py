@@ -7,7 +7,7 @@ Hughes 批准；本模块只计数，不删、不改任何路由行为。
 
 安全口径（硬约束）：
 * 只记 (method, 路由模板, 状态类, 调用方类别) 四元组计数与首末次时间；
-  路由模板来自 scope["route"].path（如 /v1/a2a/notifications/{notice_id}），
+  路由模板来自 scope["route"].path（如 /v1/me/notifications/{notice_id}），
   绝不记原始路径（内嵌 id/token）、query、请求/响应体、请求头原文、
   凭证、principal、IP。调用方类别由 UA 粗分类得出，UA 原文不落盘。
 * 只观察登记面：196 候选剩余组前缀（2026-12-25 对账 integration

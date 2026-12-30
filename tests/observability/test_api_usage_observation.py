@@ -86,7 +86,7 @@ def test_record_counts_and_zero_call_snapshot(tmp_path):
     snap = store.snapshot(
         candidate_ops=[("GET", "/v1/a2a/settings"),
                        ("PUT", "/v1/a2a/settings"),
-                       ("GET", "/v1/a2a/notifications")] + epoch6,
+                       ("GET", "/v1/me/notifications")] + epoch6,
         legacy_ops=[("POST", "/v1/spaces"), ("GET", "/v1/spaces")],
     )
     assert snap["total_calls"] == 3
@@ -94,7 +94,7 @@ def test_record_counts_and_zero_call_snapshot(tmp_path):
     assert snap["candidate196"]["called_ops"] == 1
     assert snap["candidate196"]["total_calls"] == 2
     assert snap["candidate196"]["zero_call_ops"] == (
-        [{"method": "GET", "template": "/v1/a2a/notifications"}]
+        [{"method": "GET", "template": "/v1/me/notifications"}]
         + [{"method": m, "template": tpl} for m, tpl in epoch6]
         + [{"method": "PUT", "template": "/v1/a2a/settings"}])
     assert snap["legacy_surfaces"]["/v1/spaces"]["total_calls"] == 1
@@ -113,7 +113,7 @@ def test_no_sensitive_material_persisted(tmp_path):
     db = tmp_path / "usage.db"
     store = ApiUsageStore(str(db))
     store.record(
-        "GET", _scope("/v1/a2a/notifications/{notice_id}"), 200,
+        "GET", _scope("/v1/me/notifications/{notice_id}"), 200,
         {"authorization": "Bearer SECRET-TOKEN-XYZ",
          "user-agent": "Mozilla/5.0 SECRET-UA",
          "cookie": "session=SECRET-COOKIE"})

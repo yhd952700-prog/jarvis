@@ -2656,7 +2656,7 @@ MAINLINE = {
 # ---------------------------------------------------------------------------
 
 router = APIRouter(prefix="/v1/a2a", tags=["a2a"], deprecated=True)
-# proof40: account settings formal face /v1/me/settings (old /v1/a2a/settings deleted)
+# proof40/41: formal faces /v1/me/settings + /v1/me/notifications (old a2a faces deleted)
 settings_router = APIRouter(prefix="/v1/me", tags=["me"])
 
 
@@ -2947,7 +2947,7 @@ def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, in
     }
 
 
-@router.get("/notifications")
+@settings_router.get("/notifications")
 def get_notifications(request: Request, only_unacked: bool = Query(False),
                       context=Depends(_principal)) -> Dict[str, Any]:
     return {
@@ -2958,7 +2958,7 @@ def get_notifications(request: Request, only_unacked: bool = Query(False),
         "note": "只推三类：做完了 / 卡住了 / 要他拍板；过程流水不推。"}
 
 
-@router.post("/notifications")
+@settings_router.post("/notifications")
 def post_notice(body: NoticeBody, context=Depends(_principal)) -> Dict[str, Any]:
     try:
         return push_notice(body.kind, body.title, body.body, owner=context.principal)
@@ -2966,7 +2966,7 @@ def post_notice(body: NoticeBody, context=Depends(_principal)) -> Dict[str, Any]
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-@router.post("/notifications/{notice_id}/ack")
+@settings_router.post("/notifications/{notice_id}/ack")
 def post_ack_notice(notice_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
     # ack only one's own notice; owner-less legacy notices belong
     # to root only (not any write-capable account); root may ack any.
@@ -2982,14 +2982,14 @@ def post_ack_notice(notice_id: str, context=Depends(_write_principal)) -> Dict[s
     return {"acked": ack_notice(notice_id)}
 
 
-@router.post("/notifications/ack-all")
+@settings_router.post("/notifications/ack-all")
 def post_ack_all_notices(context=Depends(_write_principal)) -> Dict[str, Any]:
     """E6 569 通知全部已读（只确认自己的；root 另含无主，绝不抹他人）。"""
     return {"acked_count": ack_all_notices(
         context.principal, is_root=context.is_root is True)}
 
 
-@router.delete("/notifications/{notice_id}")
+@settings_router.delete("/notifications/{notice_id}")
 def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
     """E6 568 通知删除（只能删自己的通知，口径同 ack）。"""
     notice = next(

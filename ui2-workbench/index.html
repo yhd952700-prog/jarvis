@@ -5538,10 +5538,10 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   
   function listWorkflowApprovals(){
     return request("/v1/approvals?status=pending&limit=100")}
-  function listNotifications(onlyUnacked){return request("/v1/a2a/notifications"+(onlyUnacked?"?only_unacked=true":""))}
-  function ackNotification(id){return request("/v1/a2a/notifications/"+encodeURIComponent(id)+"/ack",{method:"POST",body:{}})}
-  function ackAllNotifications(){return request("/v1/a2a/notifications/ack-all",{method:"POST",body:{}})}
-  function deleteNotification(id){return request("/v1/a2a/notifications/"+encodeURIComponent(id),{method:"DELETE"})}
+  function listNotifications(onlyUnacked){return request("/v1/me/notifications"+(onlyUnacked?"?only_unacked=true":""))}
+  function ackNotification(id){return request("/v1/me/notifications/"+encodeURIComponent(id)+"/ack",{method:"POST",body:{}})}
+  function ackAllNotifications(){return request("/v1/me/notifications/ack-all",{method:"POST",body:{}})}
+  function deleteNotification(id){return request("/v1/me/notifications/"+encodeURIComponent(id),{method:"DELETE"})}
   function pushStatus(){return request("/v1/push/status").then(function(d){d=d||{};
     return {enabled:!!d.enabled,
       subscriptionsHere:Number(d.subscriptions_here||0),
@@ -8140,7 +8140,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     verifyLicenseI: function (p) { p = p || {}; return request("/v1/license/verify", { method: "POST", body: p.body || {} }); },
     applyUpgradeI: function (p) { p = p || {}; return request("/v1/upgrade/apply", { method: "POST", body: p.body || {} }); },
     rollbackUpgradeI: function (p) { p = p || {}; return request("/v1/upgrade/rollback", { method: "POST", body: p.body || {} }); },
-    createNotificationI: function (p) { p = p || {}; return request("/v1/a2a/notifications", { method: "POST", body: p.body || {} }); },
+    createNotificationI: function (p) { p = p || {}; return request("/v1/me/notifications", { method: "POST", body: p.body || {} }); },
     buildCodeGraphI: function (p) { p = p || {}; return request("/v1/code-graph/build", { method: "POST", body: p.body || {} }); },
     codeGraphCallersI: function (p) { p = p || {}; return request("/v1/code-graph/callers" + qsOf([["space_id",p.spaceId],["concept",p.concept]])); },
     codeGraphExplainI: function (p) { p = p || {}; return request("/v1/code-graph/explain" + qsOf([["space_id",p.spaceId],["concept",p.concept]])); },

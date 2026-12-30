@@ -513,7 +513,7 @@
   稳定性）、#32/#40（F7 向导回环修复）。逐项证据在仓库外
   `upgrade3-evidence/f1/`、`upgrade3-evidence/f5/`、`upgrade3-evidence/f7/`。
 - **变更**：仅主题叠加层与 i18n 字典——`jarvis-theme.js`（F1
-  `pollTodoCount` 改读 `/v1/a2a/notifications` 聚合 counts.total、
+  `pollTodoCount` 改读 `/v1/me/notifications` 聚合 counts.total、
   counts 缺失回退 approvals/summary；F5 `ensureBoss` boot 后 30 秒
   幂等重申 + `navTo` 有界等待；F7 新增 `fixWizardGate` 破环）；
   `jarvis-future-theme.js`（F5 `findNavItem` 多词反查修复 +

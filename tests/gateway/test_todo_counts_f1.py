@@ -6,7 +6,7 @@
    （status='active' AND run_at > now）；
 2. GET /v1/reminders/pending 保持 {"pending": ...} 旧形状，附加
    counts {pending_ack, upcoming}；
-3. GET /v1/a2a/notifications 附加 counts {reminders_pending_ack,
+3. GET /v1/me/notifications 附加 counts {reminders_pending_ack,
    approvals_pending, notifications_unacked, total}，三端点对账一致；
 4. 确认投递 / ack 通知 / 处理待批后计数回落到 0；
 5. overlay pollTodoCount 轮询聚合面 counts.total，counts 缺失时
@@ -216,7 +216,7 @@ def test_notifications_counts_and_total(client, env):
     _seed(env)
     summary = client.get("/v1/approvals/summary", headers=headers).json()
     assert summary["pending"] == 1
-    body = client.get("/v1/a2a/notifications", headers=headers).json()
+    body = client.get("/v1/me/notifications", headers=headers).json()
     assert body["counts"] == {
         "reminders_pending_ack": 2,
         "approvals_pending": 1,
@@ -250,7 +250,7 @@ def test_counts_fall_back_to_zero_after_handling(client, env):
     # ack 两条通知
     for notice_id in seeded["notice_ids"]:
         res = client.post(
-            f"/v1/a2a/notifications/{notice_id}/ack", headers=headers
+            f"/v1/me/notifications/{notice_id}/ack", headers=headers
         )
         assert res.status_code == 200, res.text
         assert res.json()["acked"] is True
@@ -263,7 +263,7 @@ def test_counts_fall_back_to_zero_after_handling(client, env):
     )
     assert decided.status_code == 200, decided.text
 
-    body = client.get("/v1/a2a/notifications", headers=headers).json()
+    body = client.get("/v1/me/notifications", headers=headers).json()
     assert body["counts"] == {
         "reminders_pending_ack": 0,
         "approvals_pending": 0,
@@ -275,7 +275,7 @@ def test_counts_fall_back_to_zero_after_handling(client, env):
 
 
 def test_counts_require_login(client):
-    assert client.get("/v1/a2a/notifications").status_code == 401
+    assert client.get("/v1/me/notifications").status_code == 401
     assert client.get("/v1/reminders/pending").status_code == 401
 
 

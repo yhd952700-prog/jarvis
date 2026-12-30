@@ -133,7 +133,7 @@ CLUSTERS = [
       ("GET", "/v1/inbox/summary"), ("GET", "/v1/projects")]),
     ("I升级备份示教通知办公室图谱对外",
      [("GET", "/v1/upgrade/rollback-records"), ("GET", "/v1/a2a/backup/status"),
-      ("GET", "/v1/a2a/notifications"), ("GET", "/v1/office-templates"),
+      ("GET", "/v1/me/notifications"), ("GET", "/v1/office-templates"),
       ("GET", "/v1/code-graph/status?space_id={sid_a}")]),
 ]
 
