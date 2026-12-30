@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next13 connect remaining batches; wiring85 adds nbib (80 total, 1 pending). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next15 connect remaining batches (80 total, pending 0). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -579,6 +579,12 @@ def _run_enw_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_enw_csv(src, out)
 
 
+def _run_nbib_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.nbib_job import export_nbib_csv
+
+    return export_nbib_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -659,6 +665,7 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "bib-to-csv": _run_bib_to_csv,
     "ris-to-csv": _run_ris_to_csv,
     "enw-to-csv": _run_enw_to_csv,
+    "nbib-to-csv": _run_nbib_to_csv,
 }
 
 
