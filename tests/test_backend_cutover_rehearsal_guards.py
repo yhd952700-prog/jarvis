@@ -2646,3 +2646,36 @@ def test_preflight_refuses_jwt_signing_key_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: good}) == [], (name, good)
+
+
+def test_preflight_refuses_model_config_key_env():
+    import socket
+    # Model-config raw key probed green armed:
+    # JARVIS_MODEL_CONFIG_KEY (reader truthy, no strip)
+    # overrides the data-dir key file the launcher pins.
+    # Any non-empty value incl. whitespace must refuse;
+    # empty/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for bad in ("evil-model-passphrase", " "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_MODEL_CONFIG_KEY": bad})
+        assert any("JARVIS_MODEL_CONFIG_KEY" in r
+                   for r in reasons), (bad, reasons)
+        assert "evil-model" not in " ".join(reasons)
+    assert MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe, "JARVIS_MODEL_CONFIG_KEY": ""}) == []

@@ -1393,6 +1393,24 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_jwt_env} must not be set for "
                 "cutover (ambient JWT signing key "
                 "overrides the data-dir app.env)")
+    # Model-config raw key env probed green armed:
+    # JARVIS_MODEL_CONFIG_KEY (reader
+    # src/ai/model_config.py _encryption_key: any
+    # truthy value, no strip, wins over the key file)
+    # lets the ambient environment supply the model
+    # config encryption passphrase itself, overriding
+    # the data-dir model_config.key the launcher pins
+    # via JARVIS_MODEL_CONFIG_KEY_FILE -- cutover
+    # would silently re-key saved model API keys to
+    # an ambient passphrase. The launcher never sets
+    # the raw key. Any non-empty value (whitespace
+    # included, mirroring the reader) must refuse;
+    # empty/unset pass. No echo.
+    if env.get("JARVIS_MODEL_CONFIG_KEY"):
+        reasons.append(
+            "JARVIS_MODEL_CONFIG_KEY must not be set "
+            "for cutover (ambient model-config key "
+            "overrides the data-dir key file)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
