@@ -4306,3 +4306,45 @@ def test_preflight_refuses_sanitize_session_shadow_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_memory_dispatch_shadow_env():
+    import socket
+    # Memory/dispatch shadow env probed armed []
+    # (next120): JARVIS_HERMES_MEMORY_ENABLED=0
+    # (integrations/hermes/bounded_memory.py, default
+    # on via env_flag) kills bounded-memory injection
+    # scan + char-bounded recall and
+    # JARVIS_PAPERCLIP_DISPATCH_ENABLED=0
+    # (integrations/paperclip/task_dispatch.py,
+    # default on) kills idempotent wake/execution
+    # claim + approval refusal; both ride cutover
+    # unpinned. Garbage reads reader defaults,
+    # never false-refuse. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_HERMES_MEMORY_ENABLED",
+                 "JARVIS_PAPERCLIP_DISPATCH_ENABLED"):
+        for value in ("0", " false ", "NO", "off",
+                      "disabled", "0.0", "-0"):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), \
+                (name, value, reasons)
+        for ok in ("", "   ", "1", "on", "garbage"):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []

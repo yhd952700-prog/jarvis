@@ -2449,6 +2449,41 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient sanitize/"
                 "session switch disarmed rides "
                 "the cutover unpinned)")
+    # Memory/dispatch shadow env probed armed []
+    # (next120): JARVIS_HERMES_MEMORY_ENABLED=0
+    # (integrations/hermes/bounded_memory.py, default
+    # on via env_flag) kills bounded-memory injection
+    # scan + char-bounded recall and
+    # JARVIS_PAPERCLIP_DISPATCH_ENABLED=0
+    # (integrations/paperclip/task_dispatch.py,
+    # default on) kills idempotent wake/execution
+    # claim + approval refusal; ambient off rides
+    # the cutover unpinned. Launcher/installer pin
+    # neither at runtime. Garbage neighbours read
+    # the reader defaults (both on), never
+    # false-refuse. No echo.
+    for memory_name in (
+            "JARVIS_HERMES_MEMORY_ENABLED",
+            "JARVIS_PAPERCLIP_DISPATCH_ENABLED"):
+        memory_raw = str(env.get(
+            memory_name) or "").strip().lower()
+        memory_off = memory_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not memory_off and memory_raw:
+            try:
+                memory_off = float(
+                    memory_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in memory_raw)
+            except ValueError:
+                memory_off = False
+        if memory_off:
+            reasons.append(
+                memory_name + " must not be off "
+                "for cutover (ambient memory/"
+                "dispatch switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
