@@ -872,6 +872,30 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
         reasons.append(
             "JARVIS_API_DEBUG_ALLOWLIST must be empty "
             "for cutover (api-debug surface disarmed)")
+    # Mock shadow env, all probed green before this
+    # check: JARVIS_MOCK_METERING=1 (exact "1",
+    # src/cost/metering.py) lets fake usage write into
+    # the real cost ledger; JARVIS_EMBEDDING_PROVIDER=
+    # mock (strip+lower, src/knowledge/embedding.py)
+    # builds the mock embedder or leaves knowledge
+    # degraded; JARVIS_KNOWLEDGE_ALLOW_MOCK truthy
+    # (1/true/yes/on) is the second key to that mock.
+    # Mirror each reader's parsing so off-shape
+    # neighbours never false-refuse. Never echo values.
+    if str(env.get("JARVIS_MOCK_METERING") or "") == "1":
+        reasons.append(
+            "JARVIS_MOCK_METERING=1 would write fake "
+            "usage into the real cost ledger for cutover")
+    if str(env.get("JARVIS_EMBEDDING_PROVIDER") or "") \
+            .strip().lower() == "mock":
+        reasons.append(
+            "JARVIS_EMBEDDING_PROVIDER=mock must not ride "
+            "cutover (mock embedder / degraded knowledge)")
+    if str(env.get("JARVIS_KNOWLEDGE_ALLOW_MOCK") or "") \
+            .strip().lower() in ("1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_KNOWLEDGE_ALLOW_MOCK must be off for "
+            "cutover (mock embedding second key)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

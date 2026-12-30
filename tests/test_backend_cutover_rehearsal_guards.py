@@ -1586,3 +1586,49 @@ def test_cutover_shadow_env_must_not_declare_nonproduction():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: value}) == [], (name, value)
+
+
+def test_cutover_shadow_env_must_not_enable_mock_surfaces():
+    import socket
+    # Mock shadow env the recipe never named, all probed
+    # green before this check: JARVIS_MOCK_METERING=1
+    # (exact "1", src/cost/metering.py) lets fake usage
+    # write into the real cost ledger Hughes reads;
+    # JARVIS_EMBEDDING_PROVIDER=mock (strip+lower,
+    # src/knowledge/embedding.py) builds the mock
+    # embedder or fails knowledge degraded;
+    # JARVIS_KNOWLEDGE_ALLOW_MOCK truthy (1/true/yes/on)
+    # is the second key to that mock. Gate-pre green
+    # must mean no mock surface rides cutover. Mirror
+    # each reader's parsing so off-shape neighbours
+    # never false-refuse. Values are never echoed.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name, value in (
+            ("JARVIS_MOCK_METERING", "1"),
+            ("JARVIS_EMBEDDING_PROVIDER", "mock"),
+            ("JARVIS_EMBEDDING_PROVIDER", " Mock "),
+            ("JARVIS_KNOWLEDGE_ALLOW_MOCK", "1"),
+            ("JARVIS_KNOWLEDGE_ALLOW_MOCK", "TRUE")):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: value})
+        assert any(name in r for r in reasons), (
+            name, value, reasons)
+    for extra in ({"JARVIS_MOCK_METERING": "true"},
+                  {"JARVIS_MOCK_METERING": " 1"},
+                  {"JARVIS_MOCK_METERING": "0"},
+                  {"JARVIS_EMBEDDING_PROVIDER": "auto"},
+                  {"JARVIS_EMBEDDING_PROVIDER": "local"},
+                  {"JARVIS_KNOWLEDGE_ALLOW_MOCK": "0"},
+                  {"JARVIS_KNOWLEDGE_ALLOW_MOCK": "enabled"}):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, **extra}) == [], extra

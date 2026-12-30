@@ -753,3 +753,19 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   常驻19052探针200未碰，Hughes数据未碰。
 - 还账第2条未还：CI绿才切换，pin→备份→真切换→
   工作台真同步，估计2026-12-31至2027-01-02（估计）。
+
+## next39 mock影子env（2026-12-29）
+- 真缺陷：JARVIS_MOCK_METERING=1（精确"1"，
+  src/cost/metering.py）preflight全绿，假用量可写进
+  真成本账本；JARVIS_EMBEDDING_PROVIDER=mock
+  （strip+lower，src/knowledge/embedding.py）建mock
+  向量或知识降级；JARVIS_KNOWLEDGE_ALLOW_MOCK真值
+  （1/true/yes/on）是mock第二把钥匙。
+- 现三者全拒，照各读者解析镜像，off-shape邻居
+  （"true"/" 1"计量、auto/local向量、"enabled"）
+  不误拒。值永不回显。
+- 守卫先红1后绿40 passed（--noconftest标注），
+  盲抽seed20261229 200组零不一致，ruff新增0
+  （存量19旧行）。常驻19052未碰，Hughes数据未碰。
+- 还账第2条未还：CI绿才切换，pin→备份→真切换→
+  工作台真同步，估计2026-12-31至2027-01-02（估计）。
