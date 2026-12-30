@@ -19300,4 +19300,8 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 .jc-crumb-path a{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-2)}
 @media (prefers-reduced-motion:reduce){.jc-crumb-path a{transition:none}}
 </style>
+<style>/*beauty6-b343 jc-nclosefit: notification/approval panel header close button measured 32x32 at 390/641/700/768/900/1280, the only tap target under 36 in both dimensions across six panels at six widths; an early layer already set .jc-npanel .hd button to var(--ctl) but a later layer pressed the same selector back to fixed 32px, overriding the 44 control height used everywhere else; restore min-width/width/height/min-height var(--ctl), shape/names/positions unchanged, no new manager*/
+.jc-npanel .hd button{min-width:var(--ctl);width:var(--ctl);height:var(--ctl);min-height:var(--ctl)}
+@media (prefers-reduced-motion:reduce){.jc-npanel .hd button{transition:none}}
+</style>
 </body></html>
