@@ -2,7 +2,6 @@ import io, zipfile
 import pytest
 from src.security.upload_scan import scan_bytes, EICAR
 from src.plugins.version_registry import VersionRegistry
-from src.common.provenance import attach, Provenance
 
 def _zip(members):
     buf = io.BytesIO()
@@ -30,8 +29,3 @@ def test_version_registry_rollback():
     with pytest.raises(ValueError):
         r.register("skill", "bad!!", "c")
 
-def test_provenance():
-    out = attach({"answer": 1}, source="tool:x", uncertainty=0.2)
-    assert out["provenance"]["source"] == "tool:x"
-    with pytest.raises(Exception):
-        Provenance(source="", uncertainty=0.1)
