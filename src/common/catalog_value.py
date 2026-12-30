@@ -332,7 +332,11 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
                 "sk", "ghp", "gho", "ghu", "ghs", "ghr",
                 "github_pat", "akia", "aiza", "xox", "xoxb",
                 "xoxp", "xoxa", "xoxr", "xoxs", "glpat", "gsk",
-                "hf", "npm", "pypi", "eyj"):
+                "hf", "npm", "pypi", "eyj",
+                # ci-cluster-shard31 compound stems
+                "sk_ant", "sk_proj", "sk_live", "sk_test",
+                "rk_live", "whsec", "xoxe", "xapp", "asia",
+                "aizasy", "dop_v1", "shpat", "sq0atp", "ya29"):
             _channel_id = None
         from src.common.distill_value import secret_shaped as _ss
         _segs = text.split(":")

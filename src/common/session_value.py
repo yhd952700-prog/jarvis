@@ -271,11 +271,17 @@ def _split_secret(text: str) -> bool:
     # glpat, gsk, hf, npm, pypi, eyJ colon spellings and
     # sk/ghp/xoxb + space + value rode label while the
     # listed stems refused; whitespace is a separator too.
+    # ci-cluster-shard31: compound credential prefixes
+    # (sk-ant/sk_live/whsec/xoxe/ASIA/AIzaSy/...) missed
+    # every stem table, and spaced/repeated separators
+    # (akia - <30>, eyJ....<30>) exceeded the 3-char cap.
     if re.search(
             r"(?i)(?:^|[\s\"'(\[])"
-            r"(?:sk|ghp|gho|ghu|ghs|ghr|github[_-]?pat"
-            r"|xox[baprs]?|akia|aiza|glpat|gsk|hf|npm|pypi|eyj)"
-            r"(?:[^A-Za-z0-9\s]{1,3}|\s+)[A-Za-z0-9]{16,}",
+            r"(?:sk(?:[-_](?:ant|proj|live|test))?|rk[-_]live"
+            r"|ghp|gho|ghu|ghs|ghr|github[_-]?pat"
+            r"|xox[baprse]?|xapp|akia|asia|aiza(?:sy)?|glpat|gsk"
+            r"|hf|npm|pypi|eyj|whsec|dop[_-]v1|shpat|sq0atp|ya29)"
+            r"(?:\s*[^A-Za-z0-9\s]{1,6}\s*|\s+)[A-Za-z0-9]{16,}",
             text):
         return True
     # Cheap gate: no prefix/marker/fragment anywhere means no
@@ -418,9 +424,27 @@ def _secret_shaped(text: str) -> bool:
             or (re.fullmatch(
                 r"[A-Z][A-Z0-9_]{2,63}",
                 token.strip("`'\"(),;，。；：、"))
+                # ci-cluster-shard31: the stem token itself
+                # (ASIA <mixed30>) is not an enum to mask;
+                # masking it hid the split secret whole.
+                and token.strip(
+                    "`'\"(),;，。；：、").casefold() not in (
+                    "akia", "asia", "aiza", "aizasy", "eyj",
+                    "whsec", "xoxe", "xapp", "shpat", "sq0atp")
                 and not (index and (
                     _tokens[index - 1].rstrip(
                         "`'\"(),;，。；、").endswith((":", "="))
+                    or (index >= 2 and not any(
+                        ch.isalnum()
+                        for ch in _tokens[index - 1])
+                        and _tokens[index - 2].strip(
+                            "`'\"(),;，。；：、").casefold() in (
+                            "sk", "ghp", "gho", "ghu", "ghs",
+                            "ghr", "xox", "xoxb", "xoxp", "xoxa",
+                            "xoxr", "xoxs", "xoxe", "xapp", "akia",
+                            "asia", "aiza", "aizasy", "glpat",
+                            "gsk", "hf", "npm", "pypi", "eyj",
+                            "whsec", "shpat", "sq0atp", "ya29"))
                     or _tokens[index - 1].strip(
                         "`'\"(),;，。；：、").casefold() in (
                         "id", "code", "number", "no",
@@ -431,7 +455,12 @@ def _secret_shaped(text: str) -> bool:
                         "ghr", "github_pat", "github-pat",
                         "xox", "xoxb", "xoxp", "xoxa", "xoxr",
                         "xoxs", "akia", "aiza", "glpat", "gsk",
-                        "hf", "npm", "pypi", "eyj"))))
+                        "hf", "npm", "pypi", "eyj",
+                        # ci-cluster-shard31 compound stems
+                        "sk-ant", "sk-proj", "sk_live", "sk_test",
+                        "rk_live", "whsec", "xoxe", "xapp", "asia",
+                        "aizasy", "dop_v1", "shpat", "sq0atp",
+                        "ya29"))))
             else token
             for index, token in enumerate(_tokens))
         cleaned = re.sub(
