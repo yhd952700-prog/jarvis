@@ -2087,6 +2087,25 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient TLS proxy "
                 "identity/exposure rides the cutover "
                 "unpinned)")
+    # Memory backend/DSN probed green armed (next101):
+    # MEMORY_BACKEND selects the kernel memory backend
+    # and JARVIS_POSTGRES_URL / DATABASE_URL supply its
+    # PostgreSQL DSN (src/kernels/memory/backends.py
+    # get_memory_backend/postgres_url_from_env); factory
+    # default is local sqlite, ambient values ride the
+    # cutover and can send Hughes memory entries to an
+    # attacker PostgreSQL. Launcher/installer never pin
+    # these. Empty/whitespace/unset pass. No echo (DSN
+    # carries credentials).
+    for memory_name in (
+            "MEMORY_BACKEND",
+            "JARVIS_POSTGRES_URL",
+            "DATABASE_URL"):
+        if str(env.get(memory_name) or "").strip():
+            reasons.append(
+                memory_name + " must not be set "
+                "for cutover (ambient memory backend/DSN "
+                "redirect rides the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
