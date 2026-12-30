@@ -435,6 +435,19 @@ _DUNDER_IMPORT_KWARG_RE = re.compile(
 )
 
 
+#: ``shutil.which(cmd="ffmpeg")`` 关键字形外部工具探活同样是
+#: 真引用：与位置形 ``shutil.which("ffmpeg")`` 同族，可执行名
+#: 只出现在 cmd= 字面量里，不写 import 行；扫描器只认位置形
+#: 时，non_python 的 used: no 若只被这样探活会假绿。只认
+#: shutil/_shutil 前缀的 cmd= 字面量可执行名（路径取末段、
+#: .exe 取点前段、连字符归一、小写），变量参数与普通对象
+#: 同名方法不认。
+_WHICH_KWARG_RE = re.compile(
+    r"""(?:shutil|_shutil)\s*\.\s*which\s*\(\s*cmd\s*=\s*[rR]?["']"""
+    r"""(?:[A-Za-z]:)?[\\/]?(?:[\w.-]+[\\/])*([A-Za-z_][\w.-]*)["']"""
+)
+
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -531,6 +544,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0])
     for m in _DUNDER_IMPORT_KWARG_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
+    for m in _WHICH_KWARG_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     return roots
 
 
@@ -1556,4 +1571,29 @@ def test_scanner_detects_dunder_import_name_kwarg_literals():
     assert _roots_from_text(text) == {
         "probepkg",
         "barepkg",
+    }
+
+
+def test_scanner_detects_shutil_which_cmd_kwarg_literals():
+    """元护栏：shutil.which 关键字形外部工具探活同样是真引用。
+
+    ``shutil.which(cmd="ffmpeg")`` 与位置形
+    ``shutil.which("ffmpeg")`` 同族，可执行名只出现在 cmd=
+    字面量里，不写 import 行；扫描器只认位置形时，
+    non_python 的 used: no 若只被这样探活，零引用断言就会
+    假绿。合成文本钉死扫描器必须认 shutil/_shutil 前缀
+    cmd= 字面量可执行名（路径取末段、.exe 取点前段、连字符
+    归一、小写），且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = shutil.which(cmd='probepkg')\n"
+        'b = _shutil.which(cmd="/usr/bin/probe-tool")\n'
+        "c = shutil.which(cmd=r'C:\\Tools\\bare-tool.exe')\n"
+        "d = shutil.which(cmd=toolname)\n"
+        "e = cache.which(cmd='not_a_tool')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "probe_tool",
+        "bare_tool",
     }
