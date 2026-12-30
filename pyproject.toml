@@ -1591,6 +1591,16 @@ tools-oss = [
 codegraph = [
     "graphifyy>=0.9.132,<1.0.0",
 ]
+# spec-kit (specify-cli): tools page hot house (2026-12-30 five-pages
+# install2; MIT Copyright GitHub, Inc. wheel LICENSE original read,
+# 1.5.1 isolated import verified). Optional extra like codegraph
+# because typer>=0.24 conflicts dev-only skillspector typer<0.24
+# (tool.uv.conflicts below); bundled in release lock via
+# requirements compile --extra speckit. Single exit
+# src/common/five_pages_hot.py + text-tools five-pages-check.
+speckit = [
+    "specify-cli>=1.5.1",
+]
 # 工具输出上下文压缩 headroom（2026-12-20 POC 真跑通过裁剪式集成）：
 # headroom-ai==0.46.0（Apache-2.0）声明硬依赖 litellm，全量解析
 # 69 包，compress 管线实测不需要 litellm/ast-grep-cli/hf-xet。
@@ -1816,6 +1826,11 @@ select = ["E", "F", "I", "W", "UP", "B", "C4", "PT", "T20", "SIM", "PIE", "ICN"]
 ignore = ["E501", "SIM102", "SIM103", "SIM113", "SIM115", "T201", "T203", "B008", "B009", "C408", "ICN001"]
 
 [tool.uv]
+# dev skillspector pins typer<0.24, speckit specify-cli needs
+# typer>=0.24: never installed together (dev gate vs shipped CLI).
+conflicts = [
+    [{ extra = "dev" }, { extra = "speckit" }],
+]
 dev-dependencies = [
     "pytest-cov>=4.1.0",
     "ruff>=0.5.0",

@@ -1249,6 +1249,74 @@ components:
       PyPI 1.4.1 隔离 target 真装 import 成功; 单出口
       src/common/five_pages_hot.py + five-pages-check 入口;
       客户端 only, 服务端不随包默认关; 配套同批对齐。
+  - name: specify-cli
+    import_name: specify_cli
+    license: MIT
+    category: dev-tool
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 五页热门续装 spec-kit 真装: MIT Copyright GitHub,
+      Inc. wheel LICENSE 原文已读, 1.5.1 隔离 import 成功; speckit
+      optional extra 随发行锁 (typer>=0.24 与 dev skillspector
+      冲突声明 tool.uv.conflicts); 单出口 five_pages_hot +
+      five-pages-check; 配套同批对齐。
+  - name: typer
+    import_name: typer
+    license: MIT
+    category: dev-tool
+    used: "no"
+    risk: low
+    action: >-
+      specify-cli 传递依赖 0.34.0 (License-Expression MIT wheel
+      原文已读), src 零直接 import, 配套同批入锁登记。
+  - name: readchar
+    import_name: readchar
+    license: MIT
+    category: dev-tool
+    used: "no"
+    risk: low
+    action: >-
+      specify-cli 传递依赖 4.2.2 (METADATA MIT Licence), src 零
+      直接 import, 配套同批入锁登记。
+  - name: pathspec
+    import_name: pathspec
+    license: MPL-2.0
+    category: dev-tool
+    used: "no"
+    risk: review
+    action: >-
+      specify-cli 传递依赖 1.1.1 (wheel LICENSE Mozilla Public
+      License 2.0 原文已读); 仅未修改 PyPI 轮子随包, 不改其源码,
+      src 零直接 import, 配套同批入锁登记。
+  - name: shellingham
+    import_name: shellingham
+    license: ISC
+    category: dev-tool
+    used: "no"
+    risk: low
+    action: >-
+      typer 传递依赖 1.5.4 (METADATA ISC License), src 零直接
+      import, 配套同批入锁登记。
+  - name: python-xlib
+    import_name: Xlib
+    license: LGPL-2.1-or-later
+    category: dev-tool
+    used: "no"
+    risk: review
+    action: >-
+      uv.lock 平台传递依赖 0.33 (METADATA LGPLv2+), 不在发行
+      requirements, src 零直接 import, 登记对齐。
+  - name: flatbuffers
+    import_name: flatbuffers
+    license: Apache-2.0
+    category: ai
+    used: "no"
+    risk: low
+    action: >-
+      onnxruntime (magika 传递) 传递依赖 26.12.11 (METADATA
+      Apache 2.0, wheel LICENSE 在位), requirements 再生补入,
+      src 零直接 import, 配套同批登记。
   - name: aiohttp-retry
     import_name: aiohttp_retry
     license: Apache-2.0

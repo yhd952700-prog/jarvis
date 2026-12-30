@@ -27,3 +27,19 @@ def test_status_counts_add_up():
     total = sum(len(p["houses"]) for p in status["pages"])
     assert status["house_count"] == total
     assert 0 <= status["installed_count"] <= total
+
+
+def test_install2_wiring_truth():
+    status = five_pages_status()
+    by = {h["name"]: h for p in status["pages"] for h in p["houses"]}
+    # graphify already declared (codegraph extra + release lock):
+    # licence is Apache-2.0 AND MIT, wiring must not say pending.
+    assert by["graphify"]["licence"] == "Apache-2.0 AND MIT"
+    assert by["graphify"]["wiring"] == "declared"
+    # spec-kit truly declared dependency this batch.
+    assert by["spec-kit"]["wiring"] == "declared"
+    # github-mcp entry is the in-repo MCP preset (docker + vault).
+    assert by["github-mcp-server"]["wiring"] == "mcp-preset"
+    # not-yet houses stay honestly pending, never fake-installed.
+    for name in ("corsair", "langbot", "dsh-im", "claude-mem", "cognee"):
+        assert by[name]["wiring"] == "pending", name

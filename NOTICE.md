@@ -942,6 +942,12 @@ extras taken; declared in pyproject.toml.
 hindsight-client (MIT, vectorize-io/hindsight): memory/knowledge
 client for `src/common/five_pages_hot.py`, used unmodified as a
 library; declared in pyproject.toml.
+specify-cli / spec-kit (MIT, Copyright GitHub, Inc.): spec-driven
+scaffolding CLI for the tools page, used unmodified; declared in
+pyproject.toml speckit extra and bundled in the release lock. Its
+transitive libraries typer (MIT), readchar (MIT), pathspec
+(MPL-2.0, unmodified wheel), shellingham (ISC) and flatbuffers
+(Apache-2.0, via onnxruntime) are used unmodified through it.
 pefile (MIT, Copyright (c) 2004-2024 Ero Carrera): Windows PE
 inspection for `src/common/pe_inspect.py`, used unmodified as a
 library; declared in pyproject.toml.

@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 429 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 436 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -99,6 +99,7 @@
 | filelock | 4.3.3 | MIT | low |
 | filetype | 1.2.0 | MIT | low |
 | flashtext | 2.7 | MIT | low |
+| flatbuffers | 26.12.11 | Apache-2.0 | low |
 | flexcache | 0.3 | BSD-3-Clause | low |
 | flexparser | 0.4 | BSD-3-Clause | low |
 | fonttools | 4.69.1 | MIT | low |
@@ -208,6 +209,7 @@
 | oauthlib | 4.0.1 | BSD-3-Clause | low |
 | odfpy | 1.4.1 | Apache-2.0 | review |
 | olefile | 0.47 | BSD-2-Clause | low |
+| onnxruntime | 1.32.0 | MIT | low |
 | openai | 2.54.0 | Apache-2.0 | low |
 | openapi-pydantic | 0.6.0 | MIT License | low |
 | opencc-python-reimplemented | 0.1.7 | Apache-2.0 | low |
@@ -236,6 +238,7 @@
 | pangu | 7.0.0 | MIT | low |
 | parse | 1.22.4 | MIT | low |
 | pathable | 0.6.0 | Apache Software License | low |
+| pathspec | 1.1.1 | MPL-2.0 | review |
 | pathvalidate | 3.3.1 | MIT | low |
 | pdfminer-six | 20260107 | MIT | low |
 | pdfplumber | 0.11.11 | MIT | low |
@@ -322,6 +325,7 @@
 | qtpy | 2.4.3 | MIT | low |
 | radon | 6.0.1 | MIT | low |
 | rapidfuzz | 3.14.7 | MIT | low |
+| readchar | 4.2.2 | MIT | low |
 | redis | 8.1.0 | MIT | review |
 | referencing | 0.37.0 | MIT | low |
 | regex | 2026.5.9 | Apache-2.0 AND CNRI-Python | low |
@@ -344,6 +348,7 @@
 | semver | 3.2.2 | BSD-3-Clause | low |
 | send2trash | 2.2.0 | BSD-3-Clause | low |
 | sentry-sdk | 3.1.0 | MIT | low |
+| shellingham | 1.5.4 | ISC | low |
 | sherpa-onnx | 2.0.4 | Apache-2.0 | low |
 | sherpa-onnx-core | 2.0.4 | Apache-2.0 | low |
 | simpleeval | 1.0.8 | MIT | low |
@@ -352,6 +357,7 @@
 | snowballstemmer | 3.2.1 | BSD-3-Clause | low |
 | sortedcontainers | 2.4.0 | Apache Software License | low |
 | soupsieve | 4.1.6 | MIT | low |
+| specify-cli | 1.5.1 | MIT | low |
 | sqids | 0.5.2 | MIT | low |
 | sqlalchemy | 2.1.10 | MIT | low |
 | sqlglot | 30.41.0 | MIT | low |
@@ -406,6 +412,7 @@
 | tree-sitter-zig | 1.1.2 | MIT | low |
 | truststore | 0.10.5 | MIT | low |
 | typeguard | 4.8.0 | MIT | low |
+| typer | 0.34.0 | MIT | low |
 | types-s3transfer | 0.19.3 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |
 | typing-inspect | 0.9.0 | MIT | low |

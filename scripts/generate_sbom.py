@@ -825,9 +825,9 @@ def parse_uv_lock(path: Path) -> dict:
                     or judged_sbom_text(version.group(1)) is None:
                 raise ValueError(f"{path}: unjudgeable uv.lock entry")
             key = _norm(name.group(1))
-            if key in out and out[key] != version.group(1):
-                raise ValueError(f"{path}: duplicate uv.lock package")
-            out[key] = version.group(1)
+            # Conflicting extras (dev vs speckit typer) legitimately
+            # lock two versions of one package; keep every version.
+            out.setdefault(key, set()).add(version.group(1))
     return out
 
 
@@ -1253,9 +1253,9 @@ def verify(sbom_path: Path) -> int:
         lock = parse_uv_lock(UV_LOCK)
         lock_missing = sorted(set(lock) - set(sbom) - set(native) - set(dual))
         lock_diff = sorted(
-            (name, lock[name], sbom[name])
+            (name, sorted(lock[name]), sbom[name])
             for name in set(lock) & set(sbom)
-            if lock[name] != sbom[name]
+            if sbom[name] not in lock[name]
         )
         print(f"uv.lock packages: {len(lock)} "
               f"({len(lock_missing)} extras/dev/transitive only in lock, "

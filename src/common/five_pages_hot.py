@@ -19,31 +19,38 @@ from typing import Any, Dict, List, Optional, Tuple
 # (page, name, licence, probe) probe = ("module", import_name) |
 # ("binary", exe) | ("declared", None) already a declared dependency
 # wired in-repo (mem0/graphiti) | ("pending", None) not yet installed.
-_HOUSES: List[Tuple[str, str, str, Tuple[str, Optional[str]]]] = [
-    ("connect-apps", "corsair", "Apache-2.0", ("pending", None)),
+# wiring: declared=real dependency in pyproject/lock,
+# mcp-preset=in-repo MCP preset entry, binary=host binary,
+# pending=not yet installed honestly.
+_HOUSES: List[Tuple[str, str, str, Tuple[str, Optional[str]], str]] = [
+    ("connect-apps", "corsair", "Apache-2.0", ("pending", None), "pending"),
     ("connect-apps", "google-workspace-cli", "Apache-2.0",
-     ("binary", "gws")),
+     ("binary", "gws"), "binary"),
     ("connect-apps", "github-mcp-server", "MIT",
-     ("binary", "github-mcp-server")),
-    ("skills", "hot-skills-fourteen", "MIT/Apache-2.0", ("pending", None)),
-    ("tools", "graphify", "MIT", ("pending", None)),
-    ("tools", "spec-kit", "MIT", ("module", "specify_cli")),
-    ("chat-channels", "langbot", "Apache-2.0", ("module", "langbot")),
-    ("chat-channels", "dsh-im", "MIT", ("pending", None)),
-    ("chat-channels", "wechat-bot", "MIT", ("pending", None)),
-    ("memory-knowledge", "claude-mem", "Apache-2.0", ("pending", None)),
+     ("binary", "docker"), "mcp-preset"),
+    ("skills", "hot-skills-fourteen", "MIT/Apache-2.0", ("pending", None), "pending"),
+    ("tools", "graphify", "Apache-2.0 AND MIT", ("module", "graphify"), "declared"),
+    ("tools", "spec-kit", "MIT", ("module", "specify_cli"), "declared"),
+    ("chat-channels", "langbot", "Apache-2.0", ("module", "langbot"), "pending"),
+    ("chat-channels", "dsh-im", "MIT", ("pending", None), "pending"),
+    ("chat-channels", "wechat-bot", "MIT", ("pending", None), "pending"),
+    ("memory-knowledge", "claude-mem", "Apache-2.0", ("pending", None), "pending"),
     ("memory-knowledge", "hindsight", "MIT",
-     ("module", "hindsight_client")),
-    ("memory-knowledge", "mem0", "Apache-2.0", ("module", "mem0")),
-    ("memory-knowledge", "cognee", "Apache-2.0", ("module", "cognee")),
+     ("module", "hindsight_client"), "declared"),
+    ("memory-knowledge", "mem0", "Apache-2.0", ("module", "mem0"), "declared"),
+    ("memory-knowledge", "cognee", "Apache-2.0", ("module", "cognee"), "pending"),
     ("memory-knowledge", "graphiti", "Apache-2.0",
-     ("module", "graphiti_core")),
+     ("module", "graphiti_core"), "declared"),
 ]
 
 _RISK = {
     "wechat-bot": "个人微信非官方桥封号风险，默认不启用，启用须 Hughes 批",
     "langbot": "遥测默认开须关、非官方桥默认关、对外回复走审批门",
     "corsair": "1000+ 应用令牌面大，逐应用授权不全开",
+    "dsh-im": "仅 DeepSeek Harness 插件非独立运行，贾维斯无 DSH 宿主",
+    "claude-mem": "hooks 自动捕获+托管登录默认不学，装须关捕获走审批",
+    "cognee": "52 直依赖/structlog 冲突实测排除见 oss-registry",
+    "github-mcp-server": "令牌走保险库，未装 Docker 不可用",
 }
 
 
@@ -62,13 +69,14 @@ def _installed(probe: Tuple[str, Optional[str]]) -> bool:
 def five_pages_status() -> Dict[str, Any]:
     pages: Dict[str, List[Dict[str, Any]]] = {}
     installed = 0
-    for page, name, licence, probe in _HOUSES:
+    for page, name, licence, probe, wiring in _HOUSES:
         is_in = _installed(probe)
         installed += int(is_in)
         pages.setdefault(page, []).append({
             "name": name,
             "licence": licence,
             "installed": is_in,
+            "wiring": wiring,
             "default_enabled": name != "wechat-bot",
             "risk": _RISK.get(name, ""),
         })

@@ -1,5 +1,5 @@
 {
-  "count": 429,
+  "count": 436,
   "items": [
     {
       "license": "Apache-2.0",
@@ -644,6 +644,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.7"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "flatbuffers",
+      "registered": true,
+      "risk": "low",
+      "version": "26.12.11"
     },
     {
       "license": "BSD-3-Clause",
@@ -1409,6 +1416,13 @@
       "version": "0.47"
     },
     {
+      "license": "MIT",
+      "name": "onnxruntime",
+      "registered": true,
+      "risk": "low",
+      "version": "1.32.0"
+    },
+    {
       "license": "Apache-2.0",
       "name": "openai",
       "registered": true,
@@ -1603,6 +1617,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.6.0"
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "pathspec",
+      "registered": true,
+      "risk": "review",
+      "version": "1.1.1"
     },
     {
       "license": "MIT",
@@ -2208,6 +2229,13 @@
     },
     {
       "license": "MIT",
+      "name": "readchar",
+      "registered": true,
+      "risk": "low",
+      "version": "4.2.2"
+    },
+    {
+      "license": "MIT",
       "name": "redis",
       "registered": true,
       "risk": "review",
@@ -2361,6 +2389,13 @@
       "version": "3.1.0"
     },
     {
+      "license": "ISC",
+      "name": "shellingham",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.4"
+    },
+    {
       "license": "Apache-2.0",
       "name": "sherpa-onnx",
       "registered": true,
@@ -2415,6 +2450,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.1.6"
+    },
+    {
+      "license": "MIT",
+      "name": "specify-cli",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.1"
     },
     {
       "license": "MIT",
@@ -2793,6 +2835,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "typer",
+      "registered": true,
+      "risk": "low",
+      "version": "0.34.0"
     },
     {
       "license": "MIT",
