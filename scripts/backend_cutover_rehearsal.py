@@ -56,9 +56,18 @@ def _member_key(name: str) -> str:
 
 
 _WINDOWS_RESERVED = (
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)})
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{i}" for i in range(10)}
+    | {f"LPT{i}" for i in range(10)})
+# Windows also treats superscript COM\u00b9/COM\u00b2/COM\u00b3
+# (and LPT equivalents) as the same device names.
+_SUPERSCRIPT_DIGITS = {"\u00b9": "1", "\u00b2": "2", "\u00b3": "3"}
+
+
+def _part_reserved(part: str) -> bool:
+    stem = part.rstrip(" .").split(".")[0].upper()
+    stem = "".join(_SUPERSCRIPT_DIGITS.get(c, c) for c in stem)
+    return stem in _WINDOWS_RESERVED
 
 
 def _member_unsafe(member) -> bool:
@@ -72,8 +81,7 @@ def _member_unsafe(member) -> bool:
     # Reserved device names pass as harmless on Linux but
     # restore on Windows opens a device / fails at rollback.
     for part in parts:
-        stem = part.rstrip(" .").split(".")[0].upper()
-        if stem in _WINDOWS_RESERVED:
+        if _part_reserved(part):
             return True
         # "state.db:evil" is an NTFS alternate data stream on a
         # Windows rollback target (data lands in a stream, not
@@ -85,6 +93,16 @@ def _member_unsafe(member) -> bool:
         # NTFS: assess passed it, restore died ENAMETOOLONG.
         if len(part.encode("utf-8", "surrogateescape")) > 255:
             return True
+    # Lone-surrogate names (invalid UTF-8 bytes in the tar)
+    # restore on Linux under a mangled name the gateway never
+    # finds, and cannot be created on Windows at all.
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in member.name):
+        return True
+    # A member path over 240 chars leaves no room for any real
+    # destination under Windows MAX_PATH (260): assess passed
+    # it, rollback extract dies ENAMETOOLONG there.
+    if len(member.name.replace("\\", "/")) > 240:
+        return True
     # File member "." / "a/." passed assess (gate-pre green)
     # but restore crashed IsADirectoryError at rollback.
     return bool(member.isfile() and (
@@ -156,7 +174,13 @@ def create_backup(source: Path, archive: Path) -> str:
             source_root in archive_abs.parents:
         raise ValueError(
             f"backup archive inside source refused: {archive}")
-    items = sorted(source.rglob("*"))
+    # A stopped gateway leaves stale socket files in its data
+    # dir (config/local_proof.sock): runtime artifacts with no
+    # persistent data, recreated on start. Refusing the whole
+    # backup over one blocks the rollback copy; skip sockets
+    # (restore still refuses socket members in an archive).
+    items = [item for item in sorted(source.rglob("*"))
+             if not item.is_socket()]
     if not items:
         # assess_backup rejects an empty archive; creating one
         # here only defers the failure to gate-pre / rollback.
@@ -203,20 +227,18 @@ def create_backup(source: Path, archive: Path) -> str:
                 "case/NFC-colliding member in backup source "
                 f"refused: {item.relative_to(source)}")
         seen_keys.add(key)
-        for part in item.relative_to(source).parts:
-            if part.rstrip(" .").split(".")[0].upper() \
-                    in _WINDOWS_RESERVED:
-                # assess_backup refuses reserved device names;
-                # packing one defers failure to gate-pre/rollback.
-                raise ValueError(
-                    "reserved device name in backup source "
-                    f"refused: {item.relative_to(source)}")
-            if any(c in '<>:"|?*' or ord(c) < 32 for c in part):
-                # Same deferral for Windows-invalid / ADS names
-                # Linux stores happily ("state.db:evil").
-                raise ValueError(
-                    "windows-invalid name in backup source "
-                    f"refused: {item.relative_to(source)}")
+        rel = item.relative_to(source)
+        # assess_backup refuses reserved / Windows-invalid /
+        # surrogate / over-long names; packing one defers the
+        # failure to gate-pre/rollback. Share the exact check
+        # (a hand-copied subset here is how COM\u00b9 slipped).
+        probe = tarfile.TarInfo(str(rel))
+        probe.type = tarfile.DIRTYPE if item.is_dir() \
+            else tarfile.REGTYPE
+        if _member_unsafe(probe):
+            raise ValueError(
+                "windows-invalid/unsafe name in backup source "
+                f"refused: {rel}")
     archive.parent.mkdir(parents=True, exist_ok=True)
     # Atomic publish: writing in place meant a disk-full /
     # unreadable failure mid-backup destroyed the previous

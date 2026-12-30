@@ -421,3 +421,29 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   requests_toolbelt五件，pin venv须装齐。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+保留名变体/孤代理/长路径/残留socket真缺陷（2026-12-29 cutover-next24，integration f8fbbc9d7）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=f8fbbc9d7全sha，路由补齐loading=false/failed=false，
+  根200/2909343B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 a6d7cdd8…b48f、restore diff全对（除残留
+  socket）。常驻19052探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：COM0/LPT0、CONIN$/CONOUT$、上标COM¹/LPT²等
+  Windows设备名变体过assess（gate-pre绿），Windows回滚
+  建不出/落设备。现_part_reserved双拒，create_backup改走
+  同一_member_unsafe检查（手抄子集正是漏项根因）。
+- 真缺陷二：孤代理（非法UTF-8）成员名过assess，Linux恢复
+  成网关找不到的乱名、Windows建不出；>240字符成员路径
+  过assess，Windows MAX_PATH下回滚ENAMETOOLONG。现双拒。
+- 真缺陷三：停掉的隔离网关在数据目录留
+  config/local_proof.sock，create_backup把整份备份拒掉，
+  回滚副本根本造不出。socket是无持久数据的运行时残留、
+  启动重建，现打包跳过（档案内socket成员restore仍拒）。
+- 守卫先红2后绿26 passed（--noconftest标注），盲抽
+  seed20261229 200组assess/restore一致零不一致，ruff
+  F,E9净。gate-pre诚实rc1：dirty2（本批改动）+tools-venv
+  缺tenacity/rouge_score/sacrebleu/tantivy/
+  requests_toolbelt五件，pin venv须装齐。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

@@ -790,3 +790,59 @@ def test_parent_file_conflict_and_windows_invalid_names(tmp_path):
     with pytest.raises(ValueError, match="invalid|unsafe|windows"):
         MOD.create_backup(src, archive)
     assert not archive.exists()
+
+
+def test_reserved_variants_surrogate_and_long_path_refused(tmp_path):
+    import io
+
+    import pytest
+    # next24 rehearsal: COM0/LPT0, CONIN$/CONOUT$ and superscript
+    # COM/LPT variants are Windows device names too; lone-surrogate
+    # (invalid UTF-8) names and >240-char member paths likewise
+    # passed assess (gate-pre green) and only fail / land wrong on
+    # a Windows rollback target.
+    long_name = "/".join(["a" * 80] * 3) + "/state.db"
+    for names in (("COM0.txt",), ("LPT0",), ("CONIN$",),
+                  ("a/COM\u00b9.txt",), ("state\udcff.db",),
+                  (long_name,)):
+        evil = tmp_path / "evil.tar.gz"
+        with tarfile.open(evil, "w:gz") as tar:
+            for name in names:
+                info = tarfile.TarInfo(name)
+                info.size = 1
+                tar.addfile(info, io.BytesIO(b"x"))
+        assert MOD.assess_backup(evil, MOD.sha256_file(evil)), names
+        with pytest.raises(ValueError):
+            MOD.restore_backup(evil, tmp_path / "out",
+                               MOD.sha256_file(evil))
+        assert not (tmp_path / "out").exists() or \
+            not any((tmp_path / "out").iterdir())
+    # create_backup must not pack them either.
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "COM\u00b9.txt").write_bytes(b"x")
+    archive = tmp_path / "backup.tar.gz"
+    with pytest.raises(ValueError, match="invalid|unsafe|windows"):
+        MOD.create_backup(src, archive)
+    assert not archive.exists()
+
+
+def test_stale_socket_in_source_does_not_block_backup(tmp_path):
+    import socket as socket_mod
+    # next24 rehearsal: the stopped isolated gateway left
+    # config/local_proof.sock in its data dir and create_backup
+    # refused the whole backup as a special file. A socket is a
+    # runtime artifact with no persistent data (recreated on
+    # start); it must be skipped, not block the rollback backup.
+    src = tmp_path / "data"
+    (src / "config").mkdir(parents=True)
+    (src / "state.db").write_bytes(b"real")
+    sock = socket_mod.socket(socket_mod.AF_UNIX)
+    sock.bind(str(src / "config" / "local_proof.sock"))
+    sock.close()
+    archive = tmp_path / "backup.tar.gz"
+    MOD.create_backup(src, archive)
+    out = tmp_path / "out"
+    MOD.restore_backup(archive, out, MOD.sha256_file(archive))
+    assert (out / "state.db").read_bytes() == b"real"
+    assert not (out / "config" / "local_proof.sock").exists()
