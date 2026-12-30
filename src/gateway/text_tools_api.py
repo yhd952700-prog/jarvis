@@ -125,6 +125,7 @@ _CATALOG = [
     ("cbor-codec", "CBOR 二进制编解码（JSON 与 base64 互转）", "cbor2", "MIT"),
     ("code-complexity", "Python 函数圈复杂度（分支越多越难维护）", "radon", "MIT"),
     ("json-patch", "JSON Patch 制作与应用（RFC 6902）", "jsonpatch", "BSD-3-Clause"),
+    ("grammar-parse", "EBNF 语法解析（粘贴文字+options.grammar）", "lark", "MIT"),
 ]
 
 
@@ -205,6 +206,11 @@ _EXAMPLES: Dict[str, Any] = {
     "json-patch": ("粘贴源 JSON，options target 生成补丁；options patch 应用补丁",
                    '{"name": "jarvis", "count": 3}',
                    {"target": {"name": "jarvis", "count": 4}}),
+    "grammar-parse": ("粘贴要解析的文字，options grammar 写 EBNF 语法",
+                      "1 + 2 - 3",
+                      {"grammar": "start: expr\n?expr: term ((\"+\"|\"-\") term)*\n"
+                                  "?term: NUMBER\n%import common.NUMBER\n"
+                                  "%import common.WS\n%ignore WS\n"}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1048,6 +1054,21 @@ def _run_json_patch(text: str,
     return {"patch": patch, "ops": len(patch)}
 
 
+def _run_grammar_parse(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.grammar_parse import parse_with_grammar
+
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    grammar = options.get("grammar")
+    if not isinstance(grammar, str) or not grammar.strip():
+        raise _bad("options.grammar (EBNF) is required")
+    tree = parse_with_grammar(grammar, text)
+    if tree is None:
+        raise _bad("text does not parse under this grammar")
+    return {"tree": tree}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1097,6 +1118,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "cbor-codec": _run_cbor_codec,
     "code-complexity": _run_code_complexity,
     "json-patch": _run_json_patch,
+    "grammar-parse": _run_grammar_parse,
 }
 
 
