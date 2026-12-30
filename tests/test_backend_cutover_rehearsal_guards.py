@@ -3627,3 +3627,38 @@ def test_preflight_refuses_alert_exfil_channel_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_metrics_scrape_secret_env():
+    import socket
+    # Metrics scrape secret probed green armed
+    # (next96): JARVIS_METRICS_TOKEN is ambient-only
+    # (src/gateway/observability.py); unconfigured
+    # ships scrape disabled fail-closed, but an
+    # ambient attacker-known token enables scrape
+    # of internals. Launcher/installer never pin
+    # it. Empty/whitespace pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    name = "JARVIS_METRICS_TOKEN"
+    reasons = MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe, name: " attacker-known-token-123 "})
+    assert any(name in r for r in reasons), reasons
+    assert all("attacker-known" not in r for r in reasons)
+    for ok in ("", "   "):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: ok}) == []

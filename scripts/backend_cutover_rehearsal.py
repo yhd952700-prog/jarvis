@@ -2011,6 +2011,20 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 notify_name + " must not be set "
                 "for cutover (ambient alert exfil "
                 "channel rides the cutover unpinned)")
+    # Metrics scrape secret probed green armed
+    # (next96): JARVIS_METRICS_TOKEN is read only
+    # from ambient env (src/gateway/observability.py);
+    # unconfigured ships scrape disabled fail-closed,
+    # but an ambient attacker-known token rides the
+    # cutover and enables Prometheus scrape of
+    # internals with a secret Hughes never chose.
+    # Launcher/installer never pin it.
+    # Empty/whitespace/unset pass. No echo.
+    if str(env.get("JARVIS_METRICS_TOKEN") or "").strip():
+        reasons.append(
+            "JARVIS_METRICS_TOKEN must not be set "
+            "for cutover (ambient metrics scrape "
+            "secret rides the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
