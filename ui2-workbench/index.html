@@ -19253,4 +19253,8 @@ body:not(.mobile) #orgWrap{min-height:calc(100dvh - 146px)}
 body.mobile #menuPop{left:12px;width:calc(100vw - 24px)}
 @media (prefers-reduced-motion:reduce){body.mobile #menuPop{transition:none}}
 </style>
+<style>/*beauty6-b332 jc-mobileapps: mobile apps panel left53 width320 right gap17 bottom764 at 390x844 both themes, while mobile menu/notification panels sit left12 width366 gaps12/12 same bottom; same bottom popover family with mismatched edges, root is jcAppsPop mobile anchoring left=anchor.right-panelWidth (373-320=53) plus width:min(320px,calc(100vw - 28px)), menu aligned in b331 and apps missed; align mobile apps to left12 full width calc(100vw - 24px) matching menu/notification panels, desktop untouched, shape/names/positions unchanged, no new manager*/
+body.mobile #jcAppsPop{left:12px!important;width:calc(100vw - 24px)}
+@media (prefers-reduced-motion:reduce){body.mobile #jcAppsPop{transition:none}}
+</style>
 </body></html>
