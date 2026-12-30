@@ -904,7 +904,9 @@ courlan==1.5.0 \
 cron-descriptor==2.3.27 \
     --hash=sha256:26bdf3981835cf8f342f68259c0a2c8ba219a0d8bc83bea7dd553aa2d59ba0cc \
     --hash=sha256:f6d7a4df2f891f34ea4a673ce98794622e55d2c8407688294c347df20fe39a73
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 croniter==7.0.0 \
     --hash=sha256:92090bce3cef195a037a46b78430c4cdd6250e90671d9d7dcd9e486147daaca4 \
     --hash=sha256:a0b2568303c774f6a4ea2d4ce2e72b1ee911029c7070d64a1befe05cdb107f5a
@@ -3849,6 +3851,7 @@ pygments==2.21.1 \
     --hash=sha256:53c6f74de0141a082ac434e208b3f467b4698804b75b40e5e1570f331b04243d
     # via
     #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
     #   pytest
     #   rich
     #   rich-rst

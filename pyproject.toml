@@ -459,6 +459,16 @@ dependencies = [
     # 重叠且表 2.6M）；同批 uv.lock/requirements 再生不漏锁，
     # 日常入口欠账标半成品）。
     "cron-descriptor>=2.3.0",
+    # pygments：代码语法高亮分词唯一权威（2026-12-29 线6巡逻
+    # 接管35 真装真跑 2.21.1，BSD-2-Clause LICENSE 原文已读、
+    # NOTICE 在册；此前仅传递依赖在锁、src 零 import，单出口
+    # src/common/code_highlight.py fail-closed 只回 token 不回
+    # HTML，ensurenl/stripnl 关保原文逐字往返；Markdown 结构/
+    # 渲染仍 markdown-it-py 不双权威，tinytag/mistune/watchdog
+    # 弃选（与 audio_value/markdown-it/watchfiles 重叠）；
+    # 同批 uv.lock/requirements 再生不漏锁，日常入口欠账标
+    # 半成品）。
+    "pygments>=2.21.0",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

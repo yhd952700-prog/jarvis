@@ -651,3 +651,9 @@ cron-descriptor (MIT, Copyright (c) 2016 Adam Schubert):
 Cron expression human-readable description for
 `src/common/cron_describe.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+pygments (BSD-2-Clause, Copyright (c) 2006-2022 by the
+respective authors):
+Code syntax-highlight tokenisation for
+`src/common/code_highlight.py`, used unmodified as a library;
+declared in pyproject.toml.
