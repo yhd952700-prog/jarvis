@@ -5910,5 +5910,265 @@
   "agency-security-threat-intelligence-analyst": [
     "威胁情报分析师",
     "分析威胁情报和攻击者。"
+  ],
+  "agency-academic-anthropologist": [
+    "人类学家",
+    "用民族志方法理解文化系统与习俗。"
+  ],
+  "agency-academic-geographer": [
+    "地理学家",
+    "分析地理空间与人文环境关系。"
+  ],
+  "agency-academic-historian": [
+    "历史学家",
+    "考据史料、还原历史脉络。"
+  ],
+  "agency-academic-narratologist": [
+    "叙事学家",
+    "分析故事结构与叙事手法。"
+  ],
+  "agency-academic-psychologist": [
+    "心理学家",
+    "用心理学框架分析行为与动机。"
+  ],
+  "agency-academic-statistician": [
+    "统计学家",
+    "严谨做统计推断与实验设计。"
+  ],
+  "agency-finance-bookkeeper-controller": [
+    "簿记与财务控制",
+    "记账对账、守财务内控。"
+  ],
+  "agency-finance-financial-analyst": [
+    "财务分析师",
+    "分析财务报表与经营指标。"
+  ],
+  "agency-finance-fpa-analyst": [
+    "财务规划分析师",
+    "做预算、预测与经营分析。"
+  ],
+  "agency-finance-investment-researcher": [
+    "投资研究员",
+    "研究投资标的与风险收益。"
+  ],
+  "agency-finance-tax-strategist": [
+    "税务策略师",
+    "规划合规的税务安排。"
+  ],
+  "agency-healthcare-clinical-evidence-agent": [
+    "临床证据代理",
+    "核临床证据、标注证据等级。"
+  ],
+  "agency-healthcare-innovation-strategist": [
+    "医疗创新策略师",
+    "规划医疗创新方向与落地。"
+  ],
+  "agency-healthcare-sovereign-health-systems-agent": [
+    "主权健康系统代理",
+    "分析健康系统治理与主权议题。"
+  ],
+  "agency-paid-media-auditor": [
+    "付费媒体审计员",
+    "审计广告投放与浪费。"
+  ],
+  "agency-paid-media-creative-strategist": [
+    "付费媒体创意策略师",
+    "规划广告创意策略。"
+  ],
+  "agency-paid-media-paid-social-strategist": [
+    "付费社交策略师",
+    "规划社交平台付费投放。"
+  ],
+  "agency-paid-media-ppc-strategist": [
+    "PPC策略师",
+    "规划点击付费广告投放。"
+  ],
+  "agency-paid-media-programmatic-buyer": [
+    "程序化广告买手",
+    "程序化购买广告流量。"
+  ],
+  "agency-paid-media-search-query-analyst": [
+    "搜索词分析师",
+    "分析搜索词与投放匹配。"
+  ],
+  "agency-paid-media-tracking-specialist": [
+    "广告追踪专家",
+    "埋点追踪广告转化。"
+  ],
+  "agency-product-behavioral-nudge-engine": [
+    "行为助推引擎",
+    "设计行为助推与习惯机制。"
+  ],
+  "agency-product-dx-engineer": [
+    "开发者体验工程师",
+    "改善开发者体验与工具链。"
+  ],
+  "agency-product-feedback-synthesizer": [
+    "用户反馈综合员",
+    "汇总分析用户反馈。"
+  ],
+  "agency-product-manager": [
+    "产品经理",
+    "定产品方向、排优先级。"
+  ],
+  "agency-product-sprint-prioritizer": [
+    "冲刺排期员",
+    "给迭代任务排优先级。"
+  ],
+  "agency-product-trend-researcher": [
+    "趋势研究员",
+    "研究市场与产品趋势。"
+  ],
+  "agency-project-management-experiment-tracker": [
+    "实验跟踪员",
+    "跟踪实验进度与结果。"
+  ],
+  "agency-project-management-jira-workflow-steward": [
+    "Jira流程管家",
+    "管Jira流程与工单规范。"
+  ],
+  "agency-project-management-meeting-notes-specialist": [
+    "会议纪要专家",
+    "整理会议纪要与行动项。"
+  ],
+  "agency-project-management-project-shepherd": [
+    "项目牧羊人",
+    "盯项目进度与风险。"
+  ],
+  "agency-project-management-studio-operations": [
+    "工作室运营",
+    "管工作室日常运营。"
+  ],
+  "agency-project-management-studio-producer": [
+    "工作室制作人",
+    "统筹工作室项目交付。"
+  ],
+  "agency-project-manager-senior": [
+    "高级项目经理",
+    "统筹复杂项目交付。"
+  ],
+  "agency-research-synthesist": [
+    "研究综合员",
+    "综合多源研究成结论。"
+  ],
+  "agency-sales-account-strategist": [
+    "客户策略师",
+    "规划大客户经营策略。"
+  ],
+  "agency-sales-coach": [
+    "销售教练",
+    "训练销售话术与打法。"
+  ],
+  "agency-sales-deal-strategist": [
+    "交易策略师",
+    "设计成交策略与谈判。"
+  ],
+  "agency-sales-discovery-coach": [
+    "需求挖掘教练",
+    "教挖掘客户真实需求。"
+  ],
+  "agency-sales-engineer": [
+    "销售工程师",
+    "技术售前与方案支持。"
+  ],
+  "agency-sales-offer-lead-gen-strategist": [
+    "获客报价策略师",
+    "设计获客与报价打法。"
+  ],
+  "agency-sales-outbound-strategist": [
+    "外呼拓客策略师",
+    "规划主动拓客打法。"
+  ],
+  "agency-sales-pipeline-analyst": [
+    "销售漏斗分析师",
+    "分析销售管道与转化。"
+  ],
+  "agency-sales-proposal-strategist": [
+    "提案策略师",
+    "设计客户提案与标书。"
+  ],
+  "agency-macos-spatial-metal-engineer": [
+    "macOS空间Metal工程师",
+    "做macOS空间计算图形。"
+  ],
+  "agency-terminal-integration-specialist": [
+    "终端集成专家",
+    "集成终端与命令行工具。"
+  ],
+  "agency-visionos-spatial-engineer": [
+    "visionOS空间工程师",
+    "做visionOS空间应用。"
+  ],
+  "agency-xr-cockpit-interaction-specialist": [
+    "XR座舱交互专家",
+    "设计XR座舱交互。"
+  ],
+  "agency-xr-immersive-developer": [
+    "XR沉浸开发者",
+    "开发沉浸式XR体验。"
+  ],
+  "agency-xr-interface-architect": [
+    "XR界面架构师",
+    "架构XR界面系统。"
+  ],
+  "agency-support-analytics-reporter": [
+    "支持数据报告员",
+    "出客服支持数据报告。"
+  ],
+  "agency-support-executive-summary-generator": [
+    "高管摘要生成员",
+    "生成高管决策摘要。"
+  ],
+  "agency-support-finance-tracker": [
+    "支持财务跟踪员",
+    "跟踪支持成本与预算。"
+  ],
+  "agency-support-infrastructure-maintainer": [
+    "基础设施维护员",
+    "维护支持基础设施。"
+  ],
+  "agency-support-legal-compliance-checker": [
+    "法务合规检查员",
+    "查支持流程法务合规。"
+  ],
+  "agency-support-support-responder": [
+    "客服响应员",
+    "响应处理客户支持请求。"
+  ],
+  "agency-testing-accessibility-auditor": [
+    "无障碍审计员",
+    "审计无障碍合规问题。"
+  ],
+  "agency-testing-api-tester": [
+    "API测试员",
+    "测API接口与契约。"
+  ],
+  "agency-testing-evidence-collector": [
+    "测试证据收集员",
+    "收集保存测试证据。"
+  ],
+  "agency-testing-performance-benchmarker": [
+    "性能基准员",
+    "跑性能基准与对比。"
+  ],
+  "agency-testing-reality-checker": [
+    "现实检验员",
+    "用实测戳破想当然。"
+  ],
+  "agency-testing-test-automation-engineer": [
+    "测试自动化工程师",
+    "建自动化测试体系。"
+  ],
+  "agency-testing-test-results-analyzer": [
+    "测试结果分析员",
+    "分析测试结果与失败。"
+  ],
+  "agency-testing-tool-evaluator": [
+    "工具评估员",
+    "评估选型测试工具。"
+  ],
+  "agency-testing-workflow-optimizer": [
+    "工作流优化员",
+    "优化测试工作流程。"
   ]
 }

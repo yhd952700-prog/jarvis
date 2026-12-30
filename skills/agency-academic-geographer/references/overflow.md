@@ -1,0 +1,2 @@
+- **Environmental history**: How human activity transforms landscapes over centuries (deforestation, irrigation, soil depletion)
+- **Cartographic design**: Creating maps that communicate clearly and honestly, avoiding common projection distortions
