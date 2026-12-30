@@ -52,6 +52,8 @@ Batch 17 (audit-monetise wiring15) adds order-preserving dedupe
 (ordered-set, MIT) through its existing single exit.
 Batch 18 (audit-monetise wiring16) adds JSON Lines parse/dump
 (jsonlines, BSD-3-Clause) through its existing single exit.
+Batch 19 (audit-monetise wiring17) adds immutable mapping
+snapshots (immutabledict, MIT) through its existing single exit.
 Remaining patrol libraries still have no daily entry: owed, stated in
 docs/CLOSURE-NEXT29-20261229.md, not hidden by this batch.
 
@@ -116,6 +118,7 @@ _CATALOG = [
     ("barcode-generate", "条码生成（SVG）", "python-barcode", "MIT"),
     ("ordered-unique", "保序去重（每行一项）", "ordered-set", "MIT"),
     ("jsonl-codec", "JSON Lines 解析与生成", "jsonlines", "BSD-3-Clause"),
+    ("frozen-mapping", "只读映射快照（JSON 对象）", "immutabledict", "MIT"),
 ]
 
 
@@ -178,6 +181,8 @@ _EXAMPLES: Dict[str, Any] = {
                          {"format": "code128"}),
     "ordered-unique": ("每行一项，重复行只留第一次出现", "b\na\nb\nc\na", {}),
     "jsonl-codec": ("每行一条 JSON，如 {\"a\": 1}", '{"a": 1}\n{"b": 2}', {}),
+    "frozen-mapping": ("输入 JSON 对象，值只能是文字/数字/布尔/null",
+                       '{"name": "jarvis", "count": 3}', {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -849,6 +854,33 @@ def _run_jsonl_codec(text: str,
     raise _bad("mode must be parse or dump")
 
 
+
+def _run_frozen_mapping(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    import json
+
+    from src.common.frozen_mapping import freeze_mapping, is_frozen
+
+    if not text.strip().startswith("{"):
+        raise _bad("text must be a non-empty JSON object "
+                   "with scalar values, no duplicate keys")
+    try:
+        pairs = json.loads(
+            text, object_pairs_hook=lambda p: p,
+            parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+    except Exception:
+        raise _bad("text must be a JSON object with scalar values")
+    if not isinstance(pairs, list) or not pairs:
+        raise _bad("text must be a non-empty JSON object "
+                   "with scalar values, no duplicate keys")
+    frozen = freeze_mapping(pairs)
+    if frozen is None or not is_frozen(frozen):
+        raise _bad("text must be a non-empty JSON object "
+                   "with scalar values, no duplicate keys")
+    return {"mapping": dict(frozen), "count": len(frozen),
+            "hashable": True}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -891,6 +923,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "barcode-generate": _run_barcode_generate,
     "ordered-unique": _run_ordered_unique,
     "jsonl-codec": _run_jsonl_codec,
+    "frozen-mapping": _run_frozen_mapping,
 }
 
 
