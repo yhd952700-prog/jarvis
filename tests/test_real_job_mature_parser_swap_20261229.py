@@ -39,3 +39,17 @@ def test_wiring118_faces_use_mature_parser():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     for dep in ('"unidiff>=', '"python-hosts>=', '"pylatexenc>='):
         assert dep in text, dep
+
+
+def test_wiring119_faces_use_mature_parser():
+    cron = (ROOT / "src/documents/cron_job.py").read_text(encoding="utf-8")
+    org = (ROOT / "src/documents/org_job.py").read_text(encoding="utf-8")
+    mw = (ROOT / "src/documents/mediawiki_job.py").read_text(encoding="utf-8")
+    assert "from croniter import croniter" in cron and "croniter.is_valid" in cron
+    assert "import orgparse" in org and "orgparse.loads" in org
+    assert "import mwparserfromhell" in mw and "mwparserfromhell.parse" in mw
+    for src in (cron, org, mw):
+        assert "import re" not in src and "re.findall" not in src
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    for dep in ('"croniter>=', '"orgparse>=', '"mwparserfromhell>='):
+        assert dep in text, dep

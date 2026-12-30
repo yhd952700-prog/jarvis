@@ -1,6 +1,6 @@
 """Real job: export a folder of .mediawiki (MediaWiki wikitext) files to CSV.
 
-Wiring, not a new parser: structure counting with stdlib only (PSF).
+Wiring, not a new parser: structure by mwparserfromhell (MIT); hand regex deleted.
 Counts only: = headings =, bullet/numbered items, tables, bold/italic,
 internal/file/external links, templates, refs, categories, rules, TOC flag.
 Heading/paragraph/link/template/ref/category/body text is never exported.
@@ -12,7 +12,7 @@ import csv
 import hashlib
 import io
 import json
-import re
+import mwparserfromhell
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -50,33 +50,36 @@ def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
-
-    def count(pat: str) -> str:
-        return str(len(re.findall(pat, text, re.M)))
-
-    h1 = count(r"^=\s*[^=\n]+=\s*$")
-    h2 = count(r"^==\s*[^=\n]+==\s*$")
-    h3 = count(r"^={3,}\s*[^=\n]+={3,}\s*$")
-    if not (int(h1) or int(h2) or int(h3)):
+    wiki = mwparserfromhell.parse(text)
+    headings = wiki.filter_headings()
+    h1 = sum(1 for h in headings if h.level == 1)
+    h2 = sum(1 for h in headings if h.level == 2)
+    h3 = sum(1 for h in headings if h.level >= 3)
+    if not (h1 or h2 or h3):
         raise ValueError("not mediawiki")
-    bold = re.findall(r"'''[^'\n]+'''", text)
-    no_bold = re.sub(r"'''[^'\n]+'''", "", text)
+    tags = [str(t.tag) for t in wiki.filter_tags()]
+    links = wiki.filter_wikilinks()
+    def link_kind(prefixes) -> int:
+        return sum(1 for link in links if str(link.title).strip().lower().startswith(prefixes))
+    file_count = link_kind(("file:", "image:", "media:"))
+    category_count = link_kind(("category:",))
+    lines = text.splitlines()
     return {
-        "heading1_count": h1,
-        "heading2_count": h2,
-        "heading3plus_count": h3,
-        "bullet_count": count(r"^\*+\s*\S"),
-        "numbered_count": count(r"^#+\s*\S"),
-        "table_count": count(r"^\{\|"),
-        "bold_count": str(len(bold)),
-        "italic_count": str(len(re.findall(r"''[^'\n]+''", no_bold))),
-        "link_count": count(r"\[\[(?!(?:File|Image|Category|Media):)[^\]\n]+\]\]"),
-        "file_count": count(r"\[\[(?:File|Image|Media):[^\]\n]+\]\]"),
-        "external_link_count": count(r"(?<!\[)\[https?://[^\]\s]+"),
-        "template_count": count(r"\{\{(?!\{)[^}\n]+\}\}"),
-        "ref_count": count(r"<ref[\s>]"),
-        "category_count": count(r"\[\[Category:[^\]\n]+\]\]"),
-        "rule_count": count(r"^-{4,}\s*$"),
+        "heading1_count": str(h1),
+        "heading2_count": str(h2),
+        "heading3plus_count": str(h3),
+        "bullet_count": str(sum(1 for ln in lines if ln.startswith("*") and ln.lstrip("*").strip())),
+        "numbered_count": str(sum(1 for ln in lines if ln.startswith("#") and ln.lstrip("#").strip())),
+        "table_count": str(sum(1 for ln in lines if ln.startswith("{|"))),
+        "bold_count": str(tags.count("b")),
+        "italic_count": str(tags.count("i")),
+        "link_count": str(len(links) - file_count - category_count),
+        "file_count": str(file_count),
+        "external_link_count": str(len(wiki.filter_external_links())),
+        "template_count": str(len(wiki.filter_templates())),
+        "ref_count": str(tags.count("ref")),
+        "category_count": str(category_count),
+        "rule_count": str(tags.count("hr")),
         "has_toc": str("__TOC__" in text),
     }
 

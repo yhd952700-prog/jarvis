@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 348 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 350 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -150,6 +150,7 @@
 | more-itertools | 11.2.1 | MIT | low |
 | msgpack | 1.2.4 | Apache-2.0 | low |
 | multidict | 7.2.1 | Apache License 2.0 | low |
+| mwparserfromhell | 0.7.3 | MIT | low |
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | natsort | 8.4.0 | MIT | low |
 | nbformat | 5.11.1 | BSD-3-Clause | low |
@@ -180,6 +181,7 @@
 | opentelemetry-util-http | 0.66b2 | Apache-2.0 | low |
 | opik | 2.5.16 | Apache-2.0 | low |
 | orderly-set | 5.5.0 | MIT | low |
+| orgparse | 0.5.20260926 | BSD-2-Clause | low |
 | orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
 | parse | 1.22.4 | MIT | low |

@@ -756,3 +756,11 @@ ruamel.yaml (MIT, Copyright (c) 2014-2026 Anthon van der Neut,
 Ruamel bvba): round-trip YAML config editing for
 `src/common/yaml_edit.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+orgparse (BSD-2-Clause, Copyright (c) 2012, Takafumi Arakaki): Org-mode
+parsing for `src/documents/org_job.py`, used unmodified as a library;
+declared in pyproject.toml.
+
+mwparserfromhell (MIT, Copyright (C) 2012-2025 Ben Kurtovic):
+MediaWiki wikitext parsing for `src/documents/mediawiki_job.py`, used
+unmodified as a library; declared in pyproject.toml.

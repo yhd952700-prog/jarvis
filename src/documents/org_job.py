@@ -1,6 +1,6 @@
 """Real job: export a folder of .org (Org-mode) files to CSV.
 
-Wiring, not a new parser: structure counting with stdlib only (PSF).
+Wiring, not a new parser: headlines/TODO/dates by orgparse (BSD-2-Clause); hand regex deleted.
 Counts only: headlines by level, TODO/DONE, SCHEDULED/DEADLINE lines,
 list items, tables, src blocks, links, title/author presence.
 Headline text, tags, dates, link targets, code and body text are never
@@ -13,7 +13,7 @@ import csv
 import hashlib
 import io
 import json
-import re
+import orgparse
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -46,20 +46,19 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 def _strip_comments(lines: List[str]) -> List[str]:
     out: List[str] = []
-    i = 0
-    while i < len(lines):
-        ln = lines[i]
-        if re.match(r"^#\+BEGIN_COMMENT\b", ln, re.I):
-            i += 1
-            while i < len(lines) and not re.match(r"^#\+END_COMMENT\b", lines[i], re.I):
-                i += 1
-            i += 1
+    in_comment = False
+    for ln in lines:
+        up = ln.strip().upper()
+        if up.startswith("#+BEGIN_COMMENT"):
+            in_comment = True
             continue
-        if re.match(r"^#(\s|$)", ln):
-            i += 1
+        if in_comment:
+            if up.startswith("#+END_COMMENT"):
+                in_comment = False
+            continue
+        if ln.startswith("# ") or ln.strip() == "#":
             continue
         out.append(ln)
-        i += 1
     return out
 
 
@@ -69,30 +68,30 @@ def _row(raw: bytes) -> Dict[str, str]:
     text = raw.decode("utf-8", errors="strict")
     lines = _strip_comments(text.splitlines())
     body = "\n".join(lines)
-
-    def count(pat: str) -> str:
-        return str(len(re.findall(pat, body, re.M | re.I)))
-
-    h1 = count(r"^\*\s+\S")
-    h2 = count(r"^\*\*\s+\S")
-    h3 = count(r"^\*{3,}\s+\S")
-    has_title = bool(re.search(r"^#\+TITLE:", body, re.M | re.I))
-    if not (int(h1) or int(h2) or int(h3) or has_title):
+    root = orgparse.loads(body)
+    nodes = list(root[1:])
+    h1 = sum(1 for n in nodes if n.level == 1)
+    h2 = sum(1 for n in nodes if n.level == 2)
+    h3 = sum(1 for n in nodes if n.level >= 3)
+    has_title = any(ln.upper().startswith("#+TITLE:") for ln in lines)
+    if not (h1 or h2 or h3 or has_title):
         raise ValueError("not org")
+    def line_count(pred) -> str:
+        return str(sum(1 for ln in lines if pred(ln)))
     return {
-        "headline1_count": h1,
-        "headline2_count": h2,
-        "headline3plus_count": h3,
-        "todo_count": count(r"^\*+\s+TODO\b"),
-        "done_count": count(r"^\*+\s+DONE\b"),
-        "scheduled_count": count(r"^\s*SCHEDULED:"),
-        "deadline_count": count(r"^\s*DEADLINE:"),
-        "list_item_count": count(r"^\s*(?:[-+]|\d+[.)])\s+\S"),
-        "table_count": count(r"^\s*\|[-+]+\|\s*$"),
-        "src_block_count": count(r"^#\+BEGIN_SRC\b"),
-        "link_count": count(r"\[\[[^\]]+\](?:\[[^\]]*\])?\]"),
+        "headline1_count": str(h1),
+        "headline2_count": str(h2),
+        "headline3plus_count": str(h3),
+        "todo_count": str(sum(1 for n in nodes if n.todo == "TODO")),
+        "done_count": str(sum(1 for n in nodes if n.todo == "DONE")),
+        "scheduled_count": str(sum(1 for n in nodes if n.scheduled and n.scheduled.start)),
+        "deadline_count": str(sum(1 for n in nodes if n.deadline and n.deadline.start)),
+        "list_item_count": line_count(lambda ln: ln.lstrip().startswith(("- ", "+ ")) or (ln.lstrip()[:1].isdigit() and ". " in ln.lstrip()[:5])),
+        "table_count": line_count(lambda ln: ln.strip().startswith("|-") and ln.strip().endswith("-|")),
+        "src_block_count": line_count(lambda ln: ln.upper().startswith("#+BEGIN_SRC")),
+        "link_count": str(body.count("[[") ),
         "has_title": "true" if has_title else "false",
-        "has_author": "true" if re.search(r"^#\+AUTHOR:", body, re.M | re.I) else "false",
+        "has_author": "true" if any(ln.upper().startswith("#+AUTHOR:") for ln in lines) else "false",
     }
 
 

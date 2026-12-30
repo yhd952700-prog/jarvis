@@ -1,5 +1,5 @@
 {
-  "count": 348,
+  "count": 350,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1004,6 +1004,13 @@
     },
     {
       "license": "MIT",
+      "name": "mwparserfromhell",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.3"
+    },
+    {
+      "license": "MIT",
       "name": "mypy-boto3-bedrock-runtime",
       "registered": true,
       "risk": "low",
@@ -1211,6 +1218,13 @@
       "registered": true,
       "risk": "low",
       "version": "5.5.0"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "orgparse",
+      "registered": true,
+      "risk": "low",
+      "version": "0.5.20260926"
     },
     {
       "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",

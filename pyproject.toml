@@ -613,6 +613,12 @@ dependencies = [
     # 坑实测后在出口节点树拦; 同批 uv.lock/requirements 再生不漏锁,
     # 日常入口欠账标半成品)。
     "ruamel.yaml>=0.19",
+    # orgparse/mwparserfromhell: real-job org/mediawiki 两面解析唯一
+    # 权威 (2026-12-30 线4 wiring119, cron 面用已在锁 croniter MIT;
+    # orgparse BSD-2-Clause / mwparserfromhell MIT, LICENSE 已读;
+    # 手写正则计数已删; pylrc 仅老 sdist 拒绝; 同批配套再生)。
+    "orgparse>=0.5",
+    "mwparserfromhell>=0.7",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

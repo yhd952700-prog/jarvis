@@ -37,3 +37,18 @@ python-hosts 静默丢无效行, 加 fail-closed 行数核对整文件拒绝。
 审计拒绝:ged4py 0.5.5 MIT 但传递 pymeeus LGPLv3, 不加, ged面
 待找无受限传递的替代。手写剩约34面逐批换。半成品标欠账:
 未推公开/CI未绿/真后端未切换,不销账。
+
+## wiring119 再换3面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| cron | 手写 schedule 正则(61分照收) | croniter is_valid(已在锁) | MIT |
+| org | 手写 headline/TODO/日期正则 | orgparse loads | BSD-2-Clause |
+| mediawiki | 手写 heading/link/template 正则 | mwparserfromhell parse | MIT |
+
+审计拒绝:pylrc 仅 0.1.2 老 sdist 不入锁,lrc 面待替代;service 面
+configparser strict=False 静默丢重复键,不硬换。配套同批
+pyproject/NOTICE/oss-registry/uv.lock/requirements/
+LICENSE-INVENTORY(349项未登记0)/SBOM 再生 --check 绿。
+手写剩约31面逐批换。半成品标欠账:未推公开/CI未绿/真后端未切换,
+98+34 入口真后端点通欠线1 CI绿+线3切换,不销账。

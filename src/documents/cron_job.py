@@ -1,7 +1,7 @@
 """Real job: export a folder of crontab files to a CSV schedule inventory.
 
-Wiring, not a cron engine: stdlib ``re`` (PSF licence) reads schedule
-fields only. Command text is never exported, so tokens in a job line
+Schedule validation by croniter (MIT, already in lock); hand regex
+deleted. Command text is never exported, so tokens in a job line
 cannot reach the CSV or manifest. Env assignments are skipped. A bad
 file is recorded failed (exception class only); never aborts. Local only.
 """
@@ -10,16 +10,13 @@ import csv
 import hashlib
 import io
 import json
-import re
+from croniter import croniter
 from pathlib import Path
 from typing import Any, Dict, List
 
 MAX_FILES = 500
 FIELDS = ["source", "schedule", "kind", "has_command"]
-_FIELD = r"[0-9*,/-]+"
-_SCHED = re.compile(rf"^({_FIELD} {_FIELD} {_FIELD} {_FIELD} {_FIELD})\s+(.+)$")
-_SHORT = re.compile(r"^(@(?:reboot|yearly|annually|monthly|weekly|daily|midnight|hourly))\s+(.+)$")
-_ENV = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\s*=")
+_SHORTCUTS = {"@reboot","@yearly","@annually","@monthly","@weekly","@daily","@midnight","@hourly"}
 
 
 def _sha256(data: bytes) -> str:
@@ -32,17 +29,22 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 def _rows(raw: bytes) -> List[Dict[str, str]]:
     text = raw.decode("utf-8-sig")
     rows: List[Dict[str, str]] = []
-    for raw_line in text.replace("\r\n", "\n").split("\n"):
+    for raw_line in text.splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("#") or _ENV.match(line):
+        if not line or line.startswith("#"):
             continue
-        m = _SHORT.match(line)
-        if m:
-            rows.append({"schedule": m.group(1), "kind": "shortcut", "has_command": "true"})
+        head, _, rest = line.partition(" ")
+        if head in _SHORTCUTS and rest.strip():
+            if croniter.is_valid(head):
+                rows.append({"schedule": head, "kind": "shortcut", "has_command": "true"})
             continue
-        m = _SCHED.match(line)
-        if m:
-            rows.append({"schedule": m.group(1), "kind": "fields", "has_command": "true"})
+        if "=" in head and head.split("=", 1)[0].replace("_", "").isalnum():
+            continue  # env assignment
+        parts = line.split(None, 5)
+        if len(parts) == 6:
+            schedule = " ".join(parts[:5])
+            if croniter.is_valid(schedule):
+                rows.append({"schedule": schedule, "kind": "fields", "has_command": "true"})
     if not rows:
         raise ValueError("no cron entries")
     return rows
