@@ -19269,4 +19269,8 @@ body.mobile #jcAppsPop{left:12px!important;width:calc(100vw - 24px)}
 @media(max-width:700px){.avgrid>.avopt:nth-child(13):nth-last-child(2){grid-column:2}}
 @media (prefers-reduced-motion:reduce){.avgrid>.avopt{transition:none}}
 </style>
+<style>/*beauty6-b336 jc-stepstack: narrow desktop 641-760 welcome three steps squeezed in 3 columns, at 641 each capsule 72 wide while content scrollWidth 78/74/90 all overflow, at 700 each 91 third content 100 clipped, 768 barely fits 114; mobile under 640 already single column and desktop 1280 each 263 hid the middle band; root is empty-steps desktop repeat(3,1fr) plus nowrap while card shrinks with viewport and text does not; stack single column 641-760 matching mobile, 768+ three columns untouched, mobile untouched, shape/names/positions unchanged, no new manager*/
+@media(min-width:641px) and (max-width:760px){body.no-emp:not(.mobile) .empty-create .empty-steps.empty-steps{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.empty-steps li{transition:none}}
+</style>
 </body></html>
