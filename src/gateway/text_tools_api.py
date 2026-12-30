@@ -40,6 +40,8 @@ structural data diff (deepdiff, MIT) through their existing single
 exits.
 Batch 12 (audit-monetise wiring9) adds phone number parsing
 (phonenumberslite, Apache-2.0) through its existing single exit.
+Batch 13 (audit-monetise wiring10) adds comment-preserving YAML
+config editing (ruamel.yaml, MIT) through its existing single exit.
 Remaining patrol libraries still have no daily entry: owed, stated in
 docs/CLOSURE-NEXT29-20261229.md, not hidden by this batch.
 
@@ -98,6 +100,7 @@ _CATALOG = [
     ("unit-convert", "物理单位换算", "pint", "BSD-3-Clause"),
     ("data-diff", "嵌套数据结构差异", "deepdiff", "MIT"),
     ("phone-parse", "电话号码解析与校验", "phonenumberslite", "Apache-2.0"),
+    ("yaml-edit", "YAML 配置保注释改值", "ruamel.yaml", "MIT"),
 ]
 
 
@@ -152,6 +155,8 @@ _EXAMPLES: Dict[str, Any] = {
                      {"from": "centimeter", "to": "meter"}),
     "data-diff": ("输入 JSON", '{"a": 1}', {"other": {"a": 2}}),
     "phone-parse": ("输入带国家码的电话号码", "+852 9871 8421", {}),
+    "yaml-edit": ("输入 YAML 配置（注释会保留）", "# 名字\nname: old\n",
+                  {"keys": ["name"], "value": "new"}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -735,6 +740,19 @@ def _run_phone_parse(text: str,
     return result
 
 
+def _run_yaml_edit(text: str,
+                   options: dict[str, Any]) -> dict[str, Any]:
+    from src.common.yaml_edit import edit_yaml_mapping_value
+
+    if "keys" not in options or "value" not in options:
+        raise _bad("yaml-edit needs options.keys and options.value")
+    result = edit_yaml_mapping_value(text, options["keys"],
+                                     options["value"])
+    if result is None:
+        raise _bad("cannot edit this YAML at that key path")
+    return {"yaml": result}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -771,6 +789,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "unit-convert": _run_unit_convert,
     "data-diff": _run_data_diff,
     "phone-parse": _run_phone_parse,
+    "yaml-edit": _run_yaml_edit,
 }
 
 
