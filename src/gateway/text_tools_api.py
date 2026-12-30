@@ -17,8 +17,12 @@ and phonetic encoding (jellyfish, MIT) through their existing single
 exits. Batch 5 (closure next23) adds natural sorting (natsort, MIT),
 safe filename generation (pathvalidate, MIT) and human duration
 parsing (pytimeparse2, MIT) through their existing single exits.
+Batch 6 (closure next24) adds human-readable size formatting
+(humanize, MIT), keyword extraction/replacement (flashtext, MIT)
+and template field extraction (parse, MIT) through their existing
+single exits.
 Remaining patrol libraries still have no daily entry: owed, stated in
-docs/CLOSURE-NEXT23-20261229.md, not hidden by this batch.
+docs/CLOSURE-NEXT24-20261229.md, not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -56,6 +60,9 @@ _CATALOG = [
     ("natural-sort", "自然排序", "natsort", "MIT"),
     ("safe-filename", "安全文件名", "pathvalidate", "MIT"),
     ("duration-parse", "时长文字解析", "pytimeparse2", "MIT"),
+    ("human-format", "文件大小说人话", "humanize", "MIT"),
+    ("keyword-extract", "关键词提取与替换", "flashtext", "MIT"),
+    ("template-extract", "模板字段提取", "parse", "MIT"),
 ]
 
 
@@ -291,6 +298,51 @@ def _run_duration_parse(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return {"seconds": result}
 
 
+def _run_human_format(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.human_format import human_size
+
+    try:
+        number = float(text.strip())
+    except (ValueError, AttributeError):
+        raise _bad("human-format needs a byte count")
+    result = human_size(number)
+    if result is None:
+        raise _bad("cannot format this byte count")
+    return {"text": result}
+
+
+def _run_keyword_extract(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.keyword_extract import (
+        extract_keywords,
+        replace_keywords,
+    )
+
+    keywords = options.get("keywords")
+    mode = options.get("mode", "extract")
+    if mode == "replace":
+        replaced = replace_keywords(text, keywords)
+        if replaced is None:
+            raise _bad("cannot replace keywords in this text")
+        return {"text": replaced}
+    if mode != "extract":
+        raise _bad("unknown keyword-extract mode")
+    found = extract_keywords(text, keywords)
+    if found is None:
+        raise _bad("cannot extract keywords from this text")
+    return {"keywords": found}
+
+
+def _run_template_extract(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.template_parse import extract_fields
+
+    fields = extract_fields(options.get("template"), text)
+    if fields is None:
+        raise _bad("text does not match this template")
+    return {"fields": fields}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -308,6 +360,9 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "natural-sort": _run_natural_sort,
     "safe-filename": _run_safe_filename,
     "duration-parse": _run_duration_parse,
+    "human-format": _run_human_format,
+    "keyword-extract": _run_keyword_extract,
+    "template-extract": _run_template_extract,
 }
 
 
