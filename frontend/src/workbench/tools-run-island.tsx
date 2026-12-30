@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { renderInto } from "./islands";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { FivePageShell } from "./five-pages-shell";
 
 export interface TextTool {
   id: string; title: string; library: string; licence: string;
@@ -183,5 +184,5 @@ function ToolsRunPage() {
 }
 
 export function mountToolsRunIsland(id: string): boolean {
-  return renderInto(id, <ToolsRunPage />);
+  return renderInto(id, <FivePageShell page="tools" title="工具" note="真运行工具，结果是后端原文，算不了不假装。"><ToolsRunPage /></FivePageShell>);
 }

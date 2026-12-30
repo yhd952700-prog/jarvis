@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { renderInto } from "./islands";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { FivePageShell } from "./five-pages-shell";
 
 export interface MemoryEntry {
   id: string; text: string; source: string; tags: string[];
@@ -145,5 +146,5 @@ function MemoryPage() {
 }
 
 export function mountMemoryIsland(id: string): boolean {
-  return renderInto(id, <MemoryPage />);
+  return renderInto(id, <FivePageShell page="memory" title="记忆·知识" note="贾维斯真正记住你的事，可改可删；记错了随时纠正。"><MemoryPage /></FivePageShell>);
 }

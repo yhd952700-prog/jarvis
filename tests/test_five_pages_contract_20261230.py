@@ -11,7 +11,7 @@ def test_five_pages_doc_honest_states():
     doc = (ROOT / "docs/FIVE-PAGES-20261230.md").read_text(encoding="utf-8")
     for page in ["连接应用", "技能", "工具", "聊天渠道", "记忆/知识"]:
         assert page in doc, page
-    for honest in ["真账号未连", "调用未通真后端", "未真收发", "claude-mem/graphify/hindsight 未真接"]:
+    for honest in ["真账号未连", "真后端未切换", "真收发待真后端切换", "claude-mem/graphify/hindsight 未真接"]:
         assert honest in doc, honest
     assert "三区四入口不动" in doc
 

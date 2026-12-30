@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { renderInto } from "./islands";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { FivePageShell } from "./five-pages-shell";
 
 export interface ChannelItem {
   name: string; display_name: string; note: string;
@@ -162,5 +163,5 @@ function ChannelsPage() {
 }
 
 export function mountChannelsIsland(id: string): boolean {
-  return renderInto(id, <ChannelsPage />);
+  return renderInto(id, <FivePageShell page="channels" title="聊天渠道" note="进来的消息你都看得见，自动回复只按你的规则。"><ChannelsPage /></FivePageShell>);
 }

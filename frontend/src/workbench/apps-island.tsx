@@ -30,6 +30,7 @@ import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
 import { EmptyState, ErrorRetry } from "./state-island";
+import { FivePageShell } from "./five-pages-shell";
 import { COPY } from "./copy";
 
 export interface AppRow {
@@ -328,7 +329,7 @@ function AppsPage({ snap, bridge }:
 
 export function mountAppsIsland(id: string, snap: AppsSnapshot,
   bridge: AppsBridge): boolean {
-  return renderInto(id, <AppsPage snap={snap} bridge={bridge} />);
+  return renderInto(id, <FivePageShell page="apps" title="连接应用" note="连接你的应用账号，已连接只认验证通过的。"><AppsPage snap={snap} bridge={bridge} /></FivePageShell>);
 }
 export function mountAppsError(id: string, bridge: AppsBridge): boolean {
   return renderInto(id, (

@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { renderInto } from "./islands";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { FivePageShell } from "./five-pages-shell";
 
 export interface SkillEntrypoint {
   id: string; label: string; interpreter: string; script: string;
@@ -224,5 +225,5 @@ function SkillRunPage() {
 }
 
 export function mountSkillRunIsland(id: string): boolean {
-  return renderInto(id, <SkillRunPage />);
+  return renderInto(id, <FivePageShell page="skills" title="技能" note="真调用技能，首次运行要你确认后才启动。"><SkillRunPage /></FivePageShell>);
 }
