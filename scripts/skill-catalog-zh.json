@@ -135,6 +135,74 @@
     "智能体自检排错",
     "用结构化流程记录、诊断并安全恢复 AI 智能体的运行故障。"
   ],
+  "agent-platform-access-audit": [
+    "智能体平台访问审计",
+    "按 Google 官方技能处理智能体平台访问审计相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-agent-registry": [
+    "智能体平台智能体注册表",
+    "按 Google 官方技能处理智能体平台智能体注册表相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-alert-configuration": [
+    "智能体平台告警配置",
+    "按 Google 官方技能处理智能体平台告警配置相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-architecture": [
+    "智能体平台架构",
+    "按 Google 官方技能处理智能体平台架构相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-autorater-customization": [
+    "智能体平台自动评分定制",
+    "按 Google 官方技能处理智能体平台自动评分定制相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-deploy": [
+    "智能体平台部署",
+    "按 Google 官方技能处理智能体平台部署相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-endpoint-management": [
+    "智能体平台端点管理",
+    "按 Google 官方技能处理智能体平台端点管理相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-eval-flywheel": [
+    "智能体平台评测飞轮",
+    "按 Google 官方技能处理智能体平台评测飞轮相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-inference": [
+    "智能体平台推理",
+    "按 Google 官方技能处理智能体平台推理相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-migrate-from-ai-studio": [
+    "智能体平台迁移自AI工作室",
+    "按 Google 官方技能处理智能体平台迁移自AI工作室相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-model-registry": [
+    "智能体平台模型注册表",
+    "按 Google 官方技能处理智能体平台模型注册表相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-prompt-management": [
+    "智能体平台提示词管理",
+    "按 Google 官方技能处理智能体平台提示词管理相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-rag-engine-management": [
+    "智能体平台RAG引擎管理",
+    "按 Google 官方技能处理智能体平台RAG引擎管理相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-skill-registry": [
+    "智能体平台技能注册表",
+    "按 Google 官方技能处理智能体平台技能注册表相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-troubleshooting": [
+    "智能体平台排障",
+    "按 Google 官方技能处理智能体平台排障相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-tuning": [
+    "智能体平台调优",
+    "按 Google 官方技能处理智能体平台调优相关任务，照上游流程真跑验货。"
+  ],
+  "agent-platform-tuning-management": [
+    "智能体平台调优管理",
+    "按 Google 官方技能处理智能体平台调优管理相关任务，照上游流程真跑验货。"
+  ],
   "agent-runtime-gateway-smoke-test": [
     "智能体网关冒烟测试",
     "验证本地智能体接口、临时网关隧道和远程沙箱回调是否通。"
@@ -211,6 +279,10 @@
     "算法艺术",
     "用算法生成艺术作品。"
   ],
+  "alloydb-basics": [
+    "AlloyDB基础",
+    "按 Google 官方技能处理AlloyDB基础相关任务，照上游流程真跑验货。"
+  ],
   "analytical-method-validation": [
     "分析方法验证",
     "按标准设计准确度、精密度和检测限验证，不编测量值。"
@@ -263,6 +335,42 @@
     "接口设计",
     "设计 REST 接口，包括资源命名、状态码、分页、筛选与报错格式。"
   ],
+  "api-gateway-backend-security-and-rate-limiting": [
+    "API网关后端安全与限流限制",
+    "按 Google 官方技能处理API网关后端安全与限流限制相关任务，照上游流程真跑验货。"
+  ],
+  "api-gateway-mcp-server": [
+    "API网关MCP服务器",
+    "按 Google 官方技能处理API网关MCP服务器相关任务，照上游流程真跑验货。"
+  ],
+  "api-gateway-openapi-spec-authoring": [
+    "API网关OpenAPI规范编写",
+    "按 Google 官方技能处理API网关OpenAPI规范编写相关任务，照上游流程真跑验货。"
+  ],
+  "api-gateway-troubleshooting": [
+    "API网关排障",
+    "按 Google 官方技能处理API网关排障相关任务，照上游流程真跑验货。"
+  ],
+  "apigee-agent-gateway-governance": [
+    "Apigee智能体网关治理",
+    "按 Google 官方技能处理Apigee智能体网关治理相关任务，照上游流程真跑验货。"
+  ],
+  "application-design-center-design-deploy": [
+    "应用设计中心设计部署",
+    "按 Google 官方技能处理应用设计中心设计部署相关任务，照上游流程真跑验货。"
+  ],
+  "application-integration-authoring": [
+    "应用集成编写",
+    "按 Google 官方技能处理应用集成编写相关任务，照上游流程真跑验货。"
+  ],
+  "application-integration-basics": [
+    "应用集成基础",
+    "按 Google 官方技能处理应用集成基础相关任务，照上游流程真跑验货。"
+  ],
+  "application-integration-troubleshooting": [
+    "应用集成排障",
+    "按 Google 官方技能处理应用集成排障相关任务，照上游流程真跑验货。"
+  ],
   "archify": [
     "架构图绘制",
     "把需求和代码画成架构、流程、时序等清楚的图。"
@@ -283,6 +391,10 @@
     "文章写作",
     "撰写文章、指南、博客、教程和简报等长篇内容。"
   ],
+  "artifact-registry-troubleshooting": [
+    "制品注册表排障",
+    "按 Google 官方技能处理制品注册表排障相关任务，照上游流程真跑验货。"
+  ],
   "ask-matt": [
     "问 Matt 路由",
     "不知道用哪个技能时先路由到对的那件。"
@@ -298,6 +410,30 @@
   "aspnet-core": [
     "ASP.NET Core开发",
     "按官方最新指引搭建、审查、重构ASP.NET Core网站应用。"
+  ],
+  "assured-workloads-basics": [
+    "保障工作负载基础",
+    "按 Google 官方技能处理保障工作负载基础相关任务，照上游流程真跑验货。"
+  ],
+  "assuredworkloads-environment-assessor": [
+    "assuredworkloads环境评估",
+    "按 Google 官方技能处理assuredworkloads环境评估相关任务，照上游流程真跑验货。"
+  ],
+  "assuredworkloads-frameworks-author": [
+    "assuredworkloads框架author",
+    "按 Google 官方技能处理assuredworkloads框架author相关任务，照上游流程真跑验货。"
+  ],
+  "assuredworkloads-frameworks-navigator": [
+    "assuredworkloads框架导航",
+    "按 Google 官方技能处理assuredworkloads框架导航相关任务，照上游流程真跑验货。"
+  ],
+  "assuredworkloads-violation-assessor": [
+    "assuredworkloads违规评估",
+    "按 Google 官方技能处理assuredworkloads违规评估相关任务，照上游流程真跑验货。"
+  ],
+  "assuredworkloads-violation-remediation": [
+    "assuredworkloads违规修复",
+    "按 Google 官方技能处理assuredworkloads违规修复相关任务，照上游流程真跑验货。"
   ],
   "async-python-patterns": [
     "Python 异步编程",
@@ -378,6 +514,62 @@
   "better-typography": [
     "排版优化",
     "设置和审查文字渲染：字阶、间距、字体特性、换行与标点。"
+  ],
+  "bigquery-ai-ml": [
+    "BigQueryAI机器学习",
+    "按 Google 官方技能处理BigQueryAI机器学习相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-basics": [
+    "BigQuery基础",
+    "按 Google 官方技能处理BigQuery基础相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-bigframes": [
+    "BigQueryBigFrames",
+    "按 Google 官方技能处理BigQueryBigFrames相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-migration-data-exporter": [
+    "BigQuery迁移数据导出",
+    "按 Google 官方技能处理BigQuery迁移数据导出相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-migration-data-loader": [
+    "BigQuery迁移数据加载",
+    "按 Google 官方技能处理BigQuery迁移数据加载相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-migration-metadata-extractor": [
+    "BigQuery迁移元数据抽取",
+    "按 Google 官方技能处理BigQuery迁移元数据抽取相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-migration-sql-translator": [
+    "BigQuery迁移SQL翻译",
+    "按 Google 官方技能处理BigQuery迁移SQL翻译相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-migration-validator": [
+    "BigQuery迁移校验",
+    "按 Google 官方技能处理BigQuery迁移校验相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-observability": [
+    "BigQuery可观测",
+    "按 Google 官方技能处理BigQuery可观测相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-optimization": [
+    "BigQuery优化",
+    "按 Google 官方技能处理BigQuery优化相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-search": [
+    "BigQuery搜索",
+    "按 Google 官方技能处理BigQuery搜索相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-troubleshooting": [
+    "BigQuery排障",
+    "按 Google 官方技能处理BigQuery排障相关任务，照上游流程真跑验货。"
+  ],
+  "bigquery-udfs": [
+    "BigQuery自定义函数",
+    "按 Google 官方技能处理BigQuery自定义函数相关任务，照上游流程真跑验货。"
+  ],
+  "bigtable-basics": [
+    "BigTable基础",
+    "按 Google 官方技能处理BigTable基础相关任务，照上游流程真跑验货。"
   ],
   "blast-radius": [
     "改动爆炸半径",
@@ -698,6 +890,46 @@
   "clickhouse-io": [
     "ClickHouse 数据库",
     "ClickHouse 的建模、查询优化、分析与数据工程最佳实践。"
+  ],
+  "cloud-armor-crs-rule-upgrader": [
+    "云防护CRS规则升级",
+    "按 Google 官方技能处理云防护CRS规则升级相关任务，照上游流程真跑验货。"
+  ],
+  "cloud-build-basics": [
+    "云构建基础",
+    "按 Google 官方技能处理云构建基础相关任务，照上游流程真跑验货。"
+  ],
+  "cloud-databases-onboarding": [
+    "云数据库入门",
+    "按 Google 官方技能处理云数据库入门相关任务，照上游流程真跑验货。"
+  ],
+  "cloud-logging-configuration-basics": [
+    "云日志配置基础",
+    "按 Google 官方技能处理云日志配置基础相关任务，照上游流程真跑验货。"
+  ],
+  "cloud-logging-cross-project-configuration": [
+    "云日志跨项目配置",
+    "按 Google 官方技能处理云日志跨项目配置相关任务，照上游流程真跑验货。"
+  ],
+  "cloud-logging-finops": [
+    "云日志成本运营",
+    "按 Google 官方技能处理云日志成本运营相关任务，照上游流程真跑验货。"
+  ],
+  "cloud-logging-query-generation": [
+    "云日志查询生成",
+    "按 Google 官方技能处理云日志查询生成相关任务，照上游流程真跑验货。"
+  ],
+  "cloud-monitoring-alert-configuration": [
+    "云监控告警配置",
+    "按 Google 官方技能处理云监控告警配置相关任务，照上游流程真跑验货。"
+  ],
+  "cloud-monitoring-chart-generation": [
+    "云监控图表生成",
+    "按 Google 官方技能处理云监控图表生成相关任务，照上游流程真跑验货。"
+  ],
+  "cloud-monitoring-list-time-series-request": [
+    "云监控列表时间序列请求",
+    "按 Google 官方技能处理云监控列表时间序列请求相关任务，照上游流程真跑验货。"
   ],
   "cloudflare-security-audit": [
     "Cloudflare 安全审计",
@@ -1658,6 +1890,10 @@
   "guard": [
     "危险操作守卫",
     "破坏性操作先拦下确认再放行。"
+  ],
+  "hallmark": [
+    "设计防俗套",
+    "做不像 AI 生成的网页设计，先过硬性底线。"
   ],
   "handoff": [
     "交接文档",
@@ -3074,6 +3310,10 @@
   "security-and-hardening": [
     "安全加固清单",
     "输入、登录、会话、数据和第三方接入逐项防漏洞。"
+  ],
+  "security-audit": [
+    "安全审计",
+    "多阶段审计自有代码，独立复核每个发现。"
   ],
   "security-bounty-hunter": [
     "安全赏金猎手",
