@@ -3261,3 +3261,43 @@ def test_preflight_refuses_audit_retention_shrink_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == [], (name, ok)
+
+
+def test_preflight_refuses_audit_backup_shrink_env():
+    import socket
+    # Audit-backup shrink probed green armed (next86):
+    # periodic audit backup on by default
+    # (_backup_settings, env_flag default True);
+    # ENABLED=0/KEEP=1/INTERVAL_SEC=huge/
+    # MAX_AGE_DAYS=1 stops or shrinks generation of
+    # the <db>.backup corruption-recovery source
+    # after cutover. Launcher/installer never pin
+    # these. Empty/whitespace pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    names = ("JARVIS_AUDIT_BACKUP_ENABLED",
+             "JARVIS_AUDIT_BACKUP_INTERVAL_SEC",
+             "JARVIS_AUDIT_BACKUP_KEEP",
+             "JARVIS_AUDIT_BACKUP_MAX_AGE_DAYS")
+    for name in names:
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " 0 "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert " 0 " not in " ".join(reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == [], (name, ok)

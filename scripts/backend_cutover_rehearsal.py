@@ -1787,6 +1787,30 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient audit-retention "
                 "shrink can prune the audit chain to "
                 "one event)")
+    # Audit-backup shrink probed green armed
+    # (next86): periodic audit backup is on by
+    # default (src/kernels/audit/__init__.py
+    # _backup_settings, env_flag default True)
+    # and generates the <db>.backup file that
+    # corruption recovery restores from;
+    # ENABLED=0/KEEP=1/INTERVAL_SEC=huge/
+    # MAX_AGE_DAYS=1 ambient values stop or
+    # shrink that generation right after
+    # cutover, leaving recovery with a stale or
+    # missing restore source. Launcher/installer
+    # never pin these. Empty/whitespace/unset
+    # pass. No echo.
+    for backup_name in (
+            "JARVIS_AUDIT_BACKUP_ENABLED",
+            "JARVIS_AUDIT_BACKUP_INTERVAL_SEC",
+            "JARVIS_AUDIT_BACKUP_KEEP",
+            "JARVIS_AUDIT_BACKUP_MAX_AGE_DAYS"):
+        if str(env.get(backup_name) or "").strip():
+            reasons.append(
+                backup_name + " must not be set "
+                "for cutover (ambient audit-backup "
+                "shrink stops generation of the "
+                "corruption-recovery restore source)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
