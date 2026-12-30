@@ -17,7 +17,7 @@ ROWS = [
     {"example_id": "b", "category": "other", "question": "q2",
      "answer": "ans", "classification": "internal"},
     {"example_id": "ab", "category": "other", "question": "q3",
-     "answer": "ans", "classification": "public"},
+     "answer": "ans three", "classification": "public"},
 ]
 
 
@@ -58,6 +58,21 @@ def test_garbage_example_rows_skipped_secret_never_rides():
     snap = export_dataset(_Store(rows))
     assert snap["count"] == 3
     assert "SECRET" not in snap["jsonl"]
+
+
+def test_duplicate_answer_deduped_across_exam_wall():
+    # training-check-e semantics, pinned here so the fixture
+    # above stays distinct-answer on purpose: the same answer
+    # under a second id/question must not ride both sides.
+    rows = ROWS + [
+        {"example_id": "twin", "category": "other", "question": "q9",
+         "answer": "ans", "classification": "public"},
+    ]
+    snap = export_dataset(_Store(rows))
+    assert snap["count"] == 3
+    split = split_train_heldout(_Store(rows), heldout_every=2)
+    ids = [r["example_id"] for r in split["train"] + split["heldout"]]
+    assert "twin" not in ids
 
 
 def test_split_garbage_step_defaults_and_rows_judged():
