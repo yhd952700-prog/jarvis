@@ -495,6 +495,10 @@ for _pre in ("pkg_resources", "_pkg_resources"):
     _ast_register([f"{_pre}.require"], "dist", 0, ("requirements",))
     _ast_register([f"{_pre}.load_entry_point", f"{_pre}.get_entry_info"],
                   "dist", 0, ("dist",))
+_ast_register(["Requirement", "pkg_resources.Requirement",
+               "_pkg_resources.Requirement",
+               "packaging.requirements.Requirement"],
+              "dist", 0, ("requirement_string",))
 _ast_register(["shutil.which", "_shutil.which"], "exe", 0, ("cmd",))
 _ast_register(["find_library", "ctypes.util.find_library"], "exe", 0, ("name",))
 for _fn in ("CDLL", "WinDLL", "PyDLL", "OleDLL"):
@@ -563,7 +567,7 @@ def _roots_from_ast(text):
             spec = _AST_CALLS.get(chain) if chain else None
             if spec is None and chain and chain.startswith(
                     ("pkg_resources.resource_", "_pkg_resources.resource_")):
-                spec = ("module", 0, ("package",))
+                spec = ("module", 0, ("package", "package_or_requirement"))
             if spec is None and chain and re.fullmatch(
                     r"_?os\.(exec[lvpe]*|spawn[lvpe]*)", chain):
                 spec = ("exe", 1 if ".spawn" in chain else 0, ("path",))
@@ -1814,3 +1818,21 @@ def test_scanner_detects_importlib_backport_literals():
     assert "probepkg" not in _roots_from_text("x = cache.files('probepkg')\n")
     assert "probepkg" not in _roots_from_text(
         "import importlib_resources\nx = importlib_resources.files(pkg)\n")
+
+
+def test_scanner_detects_requirement_and_resource_kwarg_literals():
+    # Requirement("dist>=1") 按发行名字面量探活、pkg_resources
+    # resource_* 的真关键字名是 package_or_requirement=：两族表外
+    # 漏认会让只被这样引用的 used: no 假绿；普通对象同名不认。
+    text = (
+        "a = pkg_resources.Requirement('probepkg>=1')\n"
+        "b = packaging.requirements.Requirement('bare-pkg')\n"
+        "c = Requirement('thirdpkg[extra]')\n"
+        "d = pkg_resources.resource_filename("
+        "package_or_requirement='fourthpkg', resource_name='x')\n"
+        "e = pkg_resources.Requirement(reqname)\n"
+        "f = cache.Requirement('not_a_dist')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "bare_pkg", "thirdpkg", "fourthpkg",
+    }
