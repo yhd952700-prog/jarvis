@@ -32,7 +32,6 @@ import gzip
 import hashlib
 import json
 import logging
-import os
 import tempfile
 import time
 import uuid
@@ -49,6 +48,7 @@ from src.common.sqlite_store import is_sqlite_file as _is_sqlite_file
 from src.common.env_file import parse_env_line
 from src.common.pagination import clamp_limit
 from src.kernels.audit.durability import vacuum_into
+from src.common.atomic_write import atomic_write_bytes
 from src.common.base64_codec import b64_decode
 from src.common.backup_value import (
     clean_backup_metadata,
@@ -2070,24 +2070,16 @@ class BackupManager:
     ) -> int:
         """Write restored bytes atomically and return the byte count.
 
-        ``os.replace`` means a restore interrupted halfway leaves the old file
-        intact rather than a truncated one. For SQLite, stale sidecars are
-        removed *after* the main file is in place: a leftover ``-wal`` from the
-        pre-restore DB would be replayed against the restored file and corrupt
-        it, which is exactly the failure a backup is supposed to undo.
+        The sole authority ``atomic_write_bytes`` means a restore interrupted
+        halfway leaves the old file intact rather than a truncated one (and
+        its unpredictable temp name cannot be pre-planted as a symlink). For
+        SQLite, stale sidecars are removed *after* the main file is in place:
+        a leftover ``-wal`` from the pre-restore DB would be replayed against
+        the restored file and corrupt it, which is exactly the failure a
+        backup is supposed to undo.
         """
         raw = BackupManager._validate_file_entry(entry)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(target.name + ".restore-tmp")
-        try:
-            with open(tmp, "wb") as fh:
-                fh.write(raw)
-                fh.flush()
-                os.fsync(fh.fileno())
-            os.replace(tmp, target)
-        finally:
-            if tmp.exists():
-                tmp.unlink(missing_ok=True)
+        atomic_write_bytes(target, raw)
         if is_sqlite:
             for suffix in _SQLITE_SIDECAR_SUFFIXES:
                 sidecar = target.with_name(target.name + suffix)
