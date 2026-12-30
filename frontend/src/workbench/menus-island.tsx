@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { menuKeyDown, focusFirstMenuItem, menuFocusRestore } from "./a11y";
-import { GridIcon, ReplyIcon, SearchIcon, SkillIcon, ToolIcon } from "./icons";
+import { GridIcon, LogIcon, ReplyIcon, SearchIcon, SkillIcon, ToolIcon } from "./icons";
 
 export interface BotMenuSnap {
   employeeCount: number;
@@ -173,12 +173,13 @@ export function mountAppsPop(el: HTMLElement,
     ["apps", "连接应用", <GridIcon key="i" />],
     ["skills", "技能", <SkillIcon key="i" />],
     ["tools", "工具", <ToolIcon key="i" />],
-    ["channels", "聊天渠道", <ReplyIcon key="i" />]];
+    ["channels", "聊天渠道", <ReplyIcon key="i" />],
+    ["memory", "记忆·知识", <LogIcon key="i" />]];
   function View() {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => { focusFirstMenuItem(ref.current); }, []);
     return (
-      <div ref={ref} role="menu" aria-label="连接应用、技能、工具与聊天渠道"
+      <div ref={ref} role="menu" aria-label="连接应用、技能、工具、聊天渠道与记忆知识"
         onKeyDown={(e) => menuKeyDown(e, bridge.onClose)}>
         {entries.map(([key, label, icon]) => (
           <button key={key} type="button" role="menuitem"
