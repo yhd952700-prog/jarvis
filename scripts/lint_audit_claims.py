@@ -13,13 +13,15 @@ Two red lines govern how we may describe the audit subsystems in docs:
     independent verification; see GOVERNANCE.md §7). A doc may call it
     "designed tamper-evident" ONLY when paired with the UNVERIFIED / fork caveat.
 
-  * HC-09 (src/security/audit_logger.py — CryptoAuditLogger) and
-    HC-10 (src/security/audit_policy.py — AuditKernel) are **VOLATILE /
-    IN-MEMORY ONLY / NON-AUTHORITATIVE** by the D19/D20 decision. Their in-memory
-    hash chains are NOT persisted and NOT audit-grade; the high-water-mark /
+  * HC-09 (src/security/audit_logger.py — CryptoAuditLogger) is **VOLATILE /
+    IN-MEMORY ONLY / NON-AUTHORITATIVE** by the D19/D20 decision. Its in-memory
+    hash chain is NOT persisted and NOT audit-grade; the high-water-mark /
     dropped-count counters are telemetry, not evidence. A doc may never describe
-    them as durable / persistent / authoritative / evidence-grade WITHOUT the
-    VOLATILE / NON-AUTHORITATIVE / IN-MEMORY-ONLY caveat.
+    it as durable / persistent / authoritative / evidence-grade WITHOUT the
+    VOLATILE / NON-AUTHORITATIVE / IN-MEMORY-ONLY caveat. HC-10
+    (src/security/audit_policy.py — AuditKernel) was truly deleted
+    (repay4-next12, tombstone): no live equivalent; its ref patterns below
+    are retained only so resurrected claims stay blocked.
 
 This script FAILS (exit 1) when a scanned markdown file contains a claim that
 violates a red line — i.e. an HC-01 tamper/evidence-source claim, an

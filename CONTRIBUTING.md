@@ -39,17 +39,21 @@ Never assert it is tamper-proof / a verified true evidence source / authoritativ
   forked chain, pending F1–F6 + independent verification"*
 - ❌ Bad: *"tamper-proof audit"* / *"the true evidence source"*
 
-### HC-09 — `src/security/audit_logger.py` (CryptoAuditLogger) and
-### HC-10 — `src/security/audit_policy.py` (AuditKernel)
-Both are **VOLATILE / IN-MEMORY ONLY / NON-AUTHORITATIVE** by the D19/D20 decision.
-Their in-memory hash chains are not persisted and not audit-grade; the high-water
-/ dropped-count counters are telemetry, not evidence. Never describe them as
+### HC-09 — `src/security/audit_logger.py` (CryptoAuditLogger)
+HC-09 is **VOLATILE / IN-MEMORY ONLY / NON-AUTHORITATIVE** by the D19/D20 decision.
+Its in-memory hash chain is not persisted and not audit-grade; the high-water
+/ dropped-count counters are telemetry, not evidence. Never describe it as
 durable / persistent / authoritative / evidence-grade **without** the
 `VOLATILE` / `NON-AUTHORITATIVE` / `IN-MEMORY ONLY` caveat.
 
 - ✅ Good: *"CryptoAuditLogger is in-memory only, VOLATILE / NON-AUTHORITATIVE —
   not persisted, not audit-grade; telemetry, not evidence"*
 - ❌ Bad: *"durable crypto audit"* / *"authoritative audit evidence"*
+
+### HC-10 — `src/security/audit_policy.py` (AuditKernel) — truly deleted (tombstone)
+The HC-10 module was truly deleted (repay4-next12); there is no live
+equivalent and nothing to describe. The lint guard keeps the HC-10
+tombstone patterns only so a resurrected claim stays blocked.
 
 ## Running the lint manually
 
