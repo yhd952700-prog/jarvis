@@ -100,3 +100,34 @@ def test_verify_fail_closed_root_and_catalog():
     assert MOD.assess_verify(200, 10, 401)
     assert MOD.assess_verify(200, 2898336, 404)
     assert MOD.assess_verify(0, 0, 0)
+
+
+def test_pin_fail_closed_commit_requirements_python(tmp_path):
+    req = tmp_path / "requirements.txt"
+    req.write_text("fastapi==0.162.5\n", encoding="utf-8")
+    digest = MOD.sha256_file(req)
+    ok = MOD.assess_pin(
+        actual_commit="abc123def", expected_commit="abc123",
+        requirements=req, expected_sha256=digest,
+        python_version=(3, 12, 3))
+    assert ok == []
+    assert MOD.assess_pin(
+        actual_commit="other", expected_commit="abc123",
+        requirements=req, expected_sha256=digest,
+        python_version=(3, 12, 3))
+    assert MOD.assess_pin(
+        actual_commit="abc123def", expected_commit="abc123",
+        requirements=req, expected_sha256="0" * 64,
+        python_version=(3, 12, 3))
+    assert MOD.assess_pin(
+        actual_commit="abc123def", expected_commit="abc123",
+        requirements=tmp_path / "missing.txt",
+        expected_sha256=digest, python_version=(3, 12, 3))
+    assert MOD.assess_pin(
+        actual_commit="abc123def", expected_commit="abc123",
+        requirements=req, expected_sha256=digest,
+        python_version=(3, 11, 0))
+    assert MOD.assess_pin(
+        actual_commit="", expected_commit="abc123",
+        requirements=req, expected_sha256=digest,
+        python_version=(3, 12, 3))

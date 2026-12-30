@@ -14,6 +14,7 @@ import hashlib
 import importlib.util
 import os
 import shutil
+import subprocess
 import socket
 import json
 import sys
@@ -132,6 +133,50 @@ def assess_verify(root_status: int, root_bytes: int,
     return reasons
 
 
+def assess_pin(actual_commit: str, expected_commit: str,
+               requirements: Path, expected_sha256: str,
+               python_version: tuple[int, ...] = sys.version_info[:3],
+               required_python: tuple[int, int] = (3, 12)) -> list[str]:
+    """Fail-closed pin checks; empty list means pass.
+
+    The executable checklist pins the CI-green head, requirements
+    sha256 and Python 3.12, but nothing verified them: a wrong
+    tree or drifted requirements would only surface after the
+    resident switch. Verify before stopping anything.
+    """
+    reasons: list[str] = []
+    actual = (actual_commit or "").strip()
+    expected = (expected_commit or "").strip()
+    if not expected:
+        reasons.append("pin commit missing")
+    elif not actual:
+        reasons.append("actual commit missing")
+    elif not actual.startswith(expected) and \
+            not expected.startswith(actual):
+        reasons.append(f"commit {actual} != pin {expected}")
+    if not requirements.is_file():
+        reasons.append(f"requirements missing: {requirements}")
+    elif not expected_sha256:
+        reasons.append("requirements sha256 pin missing")
+    elif sha256_file(requirements) != expected_sha256:
+        reasons.append("requirements sha256 != pin")
+    if tuple(python_version[:2]) != required_python:
+        reasons.append(
+            f"python {'.'.join(map(str, python_version[:3]))} "
+            f"!= {required_python[0]}.{required_python[1]}")
+    return reasons
+
+
+def git_head(repo: Path) -> str:
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=30)
+    except Exception:
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
 def fetch_verify(base_url: str, timeout: float = 30.0):
     base = base_url.rstrip("/")
     try:
@@ -178,6 +223,11 @@ def main(argv: list[str] | None = None) -> int:
     preflight.add_argument("--module", action="append", dest="modules")
     verify = sub.add_parser("verify")
     verify.add_argument("--base-url", required=True)
+    pin = sub.add_parser("pin")
+    pin.add_argument("--repo", required=True, type=Path)
+    pin.add_argument("--expected-commit", required=True)
+    pin.add_argument("--requirements", required=True, type=Path)
+    pin.add_argument("--expected-sha256", required=True)
     args = parser.parse_args(argv)
     if args.command == "health":
         code, payload = fetch_health(args.base_url)
@@ -194,6 +244,15 @@ def main(argv: list[str] | None = None) -> int:
                           "root_bytes": root_bytes,
                           "catalog_status": catalog_status,
                           "rollback_reasons": reasons},
+                         ensure_ascii=False))
+        return 1 if reasons else 0
+    if args.command == "pin":
+        reasons = assess_pin(
+            actual_commit=git_head(args.repo),
+            expected_commit=args.expected_commit,
+            requirements=args.requirements,
+            expected_sha256=args.expected_sha256)
+        print(json.dumps({"pin_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0
     if args.command == "preflight":

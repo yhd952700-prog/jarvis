@@ -84,3 +84,14 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   死端口rc1两条理由；守卫先红1后绿5 passed(--noconftest)；
   盲抽seed20261229 200组零不一致；ruff F,E9净。常驻19052
   探针000未碰。半成品不算还账：欠CI全绿→pin→真切换。
+
+## pin 核查工具（2026-12-29 cutover-next4）
+- `scripts/backend_cutover_rehearsal.py pin --repo DIR
+  --expected-commit SHA --requirements FILE --expected-sha256 HEX`：
+  实际 git HEAD 与 pin commit、requirements sha256、Python 3.12
+  任一不符 rc1 列理由 fail-closed，停常驻前与 preflight 同跑，
+  切错树/requirements 漂移不再切完才发现。
+- 实证：本树 HEAD+requirements 真 sha rc0；错 commit rc1；
+  错 sha rc1；守卫先红1后绿6 passed(--noconftest)；盲抽
+  seed20261229 200组零不一致；ruff F,E9 净。常驻19052探针
+  000未碰。半成品不算还账：欠CI全绿→pin→真切换Hughes点得到。
