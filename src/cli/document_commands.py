@@ -555,6 +555,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of fountain files to CSV + manifest")
     p_fountaintocsv.add_argument("--src", required=True, help="source folder")
     p_fountaintocsv.add_argument("--out", required=True, help="output csv file")
+    p_fdx = sub.add_parser("fdx", help="fdx files (real export)")
+    p_fdx_sub = p_fdx.add_subparsers(dest="fdx_command", required=True)
+    p_fdxtocsv = p_fdx_sub.add_parser(
+        "to-csv", help="export a folder of fdx files to CSV + manifest")
+    p_fdxtocsv.add_argument("--src", required=True, help="source folder")
+    p_fdxtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1522,6 +1528,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.typst_job import export_typst_csv
         try:
             manifest = export_typst_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "fdx" and getattr(args, "fdx_command", None) == "to-csv":
+        from src.documents.fdx_job import export_fdx_csv
+        try:
+            manifest = export_fdx_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

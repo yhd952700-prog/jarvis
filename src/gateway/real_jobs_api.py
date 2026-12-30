@@ -116,6 +116,7 @@ _CATALOG = [
     ("gemtext-to-csv", "gemtext to-csv", "Gemtext 文稿清单导出 CSV", "folder", "file"),
     ("typst-to-csv", "typst to-csv", "Typst 文稿清单导出 CSV", "folder", "file"),
     ("fountain-to-csv", "fountain to-csv", "Fountain 剧本清单导出 CSV", "folder", "file"),
+    ("fdx-to-csv", "fdx to-csv", "Final Draft 剧本清单导出 CSV", "folder", "file"),
 ]
 
 
@@ -675,6 +676,13 @@ def _run_typst_to_csv(src: str, out: str,
     return export_typst_csv(src, out)
 
 
+def _run_fdx_to_csv(src: str, out: str,
+                    _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.fdx_job import export_fdx_csv
+
+    return export_fdx_csv(src, out)
+
+
 def _run_fountain_to_csv(src: str, out: str,
                          _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.fountain_job import export_fountain_csv
@@ -784,6 +792,7 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "gemtext-to-csv": _run_gemtext_to_csv,
     "typst-to-csv": _run_typst_to_csv,
     "fountain-to-csv": _run_fountain_to_csv,
+    "fdx-to-csv": _run_fdx_to_csv,
 }
 
 

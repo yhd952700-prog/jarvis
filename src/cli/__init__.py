@@ -248,7 +248,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return handle_shell_command(args, ShellSession())
     if args.command == "status":
         return handle_status_command(args)
-    if args.command in ("docs", "images", "pdf", "sheets", "qr", "archive", "files", "contacts", "calendar", "mail", "json", "yaml", "toml", "xml", "ini", "csv", "sqlite", "text", "bookmarks", "feeds", "subtitles", "gpx", "geojson", "har", "opml", "mbox", "plist", "tsv", "epub", "wav", "tar", "zip", "cert", "shortcut", "env", "desktop", "reg", "service", "cron", "hosts", "patch", "log", "torrent", "cue", "m3u", "kml", "svg", "tcx", "musicxml", "xspf", "xmp", "fb2", "osm", "tmx", "dae", "gltf", "obj", "stl", "ply", "dxf", "step", "iges", "off", "x3d", "wrl", "bib", "ris", "enw", "nbib", "ciw", "ged", "lrc", "tex", "adoc", "rst", "orgmode", "textile", "pod", "creole", "mediawiki", "gemtext", "typst", "fountain"):
+    if args.command in ("docs", "images", "pdf", "sheets", "qr", "archive", "files", "contacts", "calendar", "mail", "json", "yaml", "toml", "xml", "ini", "csv", "sqlite", "text", "bookmarks", "feeds", "subtitles", "gpx", "geojson", "har", "opml", "mbox", "plist", "tsv", "epub", "wav", "tar", "zip", "cert", "shortcut", "env", "desktop", "reg", "service", "cron", "hosts", "patch", "log", "torrent", "cue", "m3u", "kml", "svg", "tcx", "musicxml", "xspf", "xmp", "fb2", "osm", "tmx", "dae", "gltf", "obj", "stl", "ply", "dxf", "step", "iges", "off", "x3d", "wrl", "bib", "ris", "enw", "nbib", "ciw", "ged", "lrc", "tex", "adoc", "rst", "orgmode", "textile", "pod", "creole", "mediawiki", "gemtext", "typst", "fountain", "fdx"):
         return handle_document_command(args)
 
     parser.print_help()
