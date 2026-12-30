@@ -1494,6 +1494,28 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient identity/"
                 "credential store redirects "
                 "authentication)")
+    # Secret-store directory probed green armed:
+    # JARVIS_SECRET_STORE_DIR (+ LIUHAO_ legacy
+    # fallback via env_compat get_env; readers
+    # src/security/secret_store.py
+    # resolve_secret_store_dir, explicit value fully
+    # trusted with no migration, and the key-file
+    # branch `get_env(...) or _default_store_dir()`)
+    # lets the ambient environment point the whole
+    # encrypted secret store outside the data dir --
+    # cutover would silently read/write an ambient
+    # store instead of the owner's data-dir secrets.
+    # The launcher never pins it. Any non-empty
+    # value (whitespace included, mirroring the
+    # key-file reader) must refuse; empty/unset
+    # pass. No echo.
+    for _secret_dir_env in ("JARVIS_SECRET_STORE_DIR",
+                            "LIUHAO_SECRET_STORE_DIR"):
+        if env.get(_secret_dir_env):
+            reasons.append(
+                f"{_secret_dir_env} must not be set "
+                "for cutover (ambient secret-store "
+                "directory redirects stored secrets)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py

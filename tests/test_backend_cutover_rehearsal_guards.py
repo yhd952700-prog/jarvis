@@ -2822,3 +2822,42 @@ def test_preflight_refuses_identity_credential_store_redirect():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == [], (name, ok)
+
+
+def test_preflight_refuses_secret_store_dir_redirect():
+    import socket
+    # Secret-store directory probed green armed:
+    # JARVIS_SECRET_STORE_DIR (+ LIUHAO_ legacy)
+    # redirects the whole encrypted secret store
+    # outside the data dir (explicit value fully
+    # trusted, no migration; launcher never pins
+    # it), so cutover would silently use an ambient
+    # store. Any non-empty value (whitespace
+    # included, mirroring the key-file reader) must
+    # refuse; empty/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_SECRET_STORE_DIR",
+                 "LIUHAO_SECRET_STORE_DIR"):
+        for bad in ("/tmp/evil-secrets", " "):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: bad})
+            assert any(name in r for r in reasons), (
+                name, bad, reasons)
+            assert "evil-secrets" not in " ".join(reasons)
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: ""}) == [], name
