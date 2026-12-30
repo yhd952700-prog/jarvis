@@ -595,6 +595,10 @@ distro (Apache-2.0, Copyright 2015-2023 Nir Soffer and contributors):
 Linux distribution identification for `src/common/os_distro.py`,
 used unmodified as a library; declared in pyproject.toml.
 
+email-validator (Unlicense): email syntax validation for
+`src/common/email_check.py`, used unmodified as a library;
+declared in pyproject.toml.
+
 jmespath (MIT, Copyright (c) 2013 Amazon.com, Inc. or its affiliates):
 JMESPath JSON querying for `src/common/json_query.py`,
 used unmodified as a library; declared in pyproject.toml.

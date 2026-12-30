@@ -214,6 +214,9 @@ _CATALOG = [
      "distro", "Apache-2.0"),
     ("tz-lookup", "经纬度查时区（输入 纬度, 经度，离线查 IANA 时区名）",
      "tzfpy", "MIT"),
+    ("email-check", "邮箱格式校验（粘贴买家邮箱，查格式对不对并规范化，"
+     "只验语法不查 DNS、不发邮件）",
+     "email-validator", "Unlicense"),
 ]
 
 
@@ -455,6 +458,8 @@ _EXAMPLES: Dict[str, Any] = {
                      "ID_LIKE=debian\nVERSION_CODENAME=noble", {}),
     "tz-lookup": ("输入纬度, 经度，如北京 39.9042, 116.4074",
                   "39.9042, 116.4074", {}),
+    "email-check": ("粘贴买家邮箱，如 info@liuhaoglobal.com",
+                    "info@liuhaoglobal.com", {}),
 }
 
 
@@ -2466,6 +2471,20 @@ def _run_distro_check(text: str,
     }
 
 
+def _run_email_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.email_check import check_email
+
+    if options:
+        raise _bad("email-check takes no options")
+    if not text.strip():
+        raise _bad("text must be a non-empty email address")
+    import email_validator  # noqa: F401  (absent -> honest 503 upstream)
+    info = check_email(text.strip())
+    if info is None:
+        raise _bad("not a valid email address")
+    return info
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2558,6 +2577,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,
+    "email-check": _run_email_check,
 }
 
 

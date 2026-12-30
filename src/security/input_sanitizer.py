@@ -16,8 +16,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
-from email_validator import EmailNotValidError
-from email_validator import validate_email as validate_email_address
+from src.common.email_check import is_valid_email
 
 from src.common.sanitize_value import judged_text, windows_reserved
 from src.common.url_parse import UrlParseError, parse_absolute_url
@@ -768,9 +767,7 @@ class InputValidator:
         if not result.is_valid:
             return result
 
-        try:
-            validate_email_address(email, check_deliverability=False)
-        except EmailNotValidError:
+        if not is_valid_email(email):
             result.is_valid = False
             result.status = ValidationStatus.INVALID
             result.errors.append("Invalid email format")

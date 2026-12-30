@@ -110,6 +110,9 @@ def test_no_deliverability_dns(validator):
 def test_email_validator_is_the_authority():
     # 权威钉：手写正则已删，判定走 email_validator 库
     assert not hasattr(InputValidator, "_EMAIL_PATTERN")
+    import src.common.email_check as exit_module
     import src.security.input_sanitizer as module
 
-    assert module.validate_email_address.__module__.startswith("email_validator")
+    # 单出口收敛 (wiring146): sanitizer 不再直引库, 判定走 email_check
+    assert not hasattr(module, "validate_email_address")
+    assert exit_module.validate_email.__module__.startswith("email_validator")
