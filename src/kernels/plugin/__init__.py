@@ -38,6 +38,7 @@ from src.kernels._crosscutting import kernel_action, mark_action_denied
 from src.plugins.base import Plugin as PluginInterface, PluginMetadata
 from src.common.data_paths import legacy_plugins_dir, resolve_store_path
 from src.common.atomic_write import atomic_write_json as _atomic_write_json
+from src.common.atomic_write import atomic_write_text
 from src.common.redaction import redact_log_text
 from src.common.plugin_value import (
     capabilities_or_empty, capabilities_or_none, dict_or_empty,
@@ -793,8 +794,8 @@ class PluginRegistry(Kernel):
             "active_plugins": len(self.list_active_plugins()),
             "plugins": [info.__dict__ for info in self._plugins.values()],
         }
-        with open(index_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False, default=_json_default)
+        atomic_write_text(index_path, json.dumps(
+            data, indent=2, ensure_ascii=False, default=_json_default))
 
 
 # Global plugin registry instance
