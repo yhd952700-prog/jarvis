@@ -750,8 +750,7 @@ _EXAMPLES: Dict[str, Any] = {
                                     "minimum": 1}}}}),
     "bib-check": ("粘贴 BibTeX，如 @article{doe2024, title={...}}",
                   "@article{doe2024, title={Hello World}, "
-                  "year={2024}
-", {}),
+                  "year={2024}\n", {}),
 }
 
 
