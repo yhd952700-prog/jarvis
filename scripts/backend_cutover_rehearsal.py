@@ -20,6 +20,7 @@ import socket
 import json
 import sys
 import tarfile
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -38,7 +39,11 @@ def _member_key(name: str) -> str:
     # "./state.db" (or "a//state.db") through assess_backup,
     # and restore let the empty second copy overwrite real
     # data at rollback. Compare normalised member paths.
-    return posixpath.normpath(name)
+    # Case/NFC variants ("State.db"+"state.db", composed vs
+    # decomposed accents) are distinct on Linux but one file
+    # on Windows/macOS rollback targets: same overwrite.
+    return unicodedata.normalize(
+        "NFC", posixpath.normpath(name)).casefold()
 
 
 def _resolve_partial(path: Path) -> Path:
@@ -117,6 +122,16 @@ def create_backup(source: Path, archive: Path) -> str:
                 raise ValueError(
                     "backup archive is the same file as source "
                     f"member refused: {item.relative_to(source)}")
+    seen_keys: set[str] = set()
+    for item in items:
+        key = _member_key(str(item.relative_to(source)))
+        if key in seen_keys:
+            # assess_backup refuses case/NFC-colliding members;
+            # packing them defers failure to gate-pre/rollback.
+            raise ValueError(
+                "case/NFC-colliding member in backup source "
+                f"refused: {item.relative_to(source)}")
+        seen_keys.add(key)
     archive.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "w:gz") as tar:
         for item in items:
@@ -135,6 +150,12 @@ def restore_backup(archive: Path, destination: Path,
     if destination.exists() and not destination.is_dir():
         raise ValueError(
             f"restore destination not a directory: {destination}")
+    if destination.is_dir() and any(destination.iterdir()):
+        # Stale files survive extract: a failed cutover's
+        # state.db-wal beside the restored state.db replays
+        # new-tree writes onto the old DB at rollback.
+        raise ValueError(
+            f"restore destination not empty refused: {destination}")
     if expected_sha256 is not None and \
             sha256_file(archive) != expected_sha256:
         raise ValueError("backup sha256 mismatch; refusing restore")
@@ -449,11 +470,24 @@ def git_head(repo: Path) -> str:
     return out.stdout.strip() if out.returncode == 0 else ""
 
 
+def _read_capped(response, cap: int) -> bytes:
+    # Unbounded read(): a broken/huge gateway body OOMs the
+    # gate instead of failing closed with a reason.
+    chunks, total = [], 0
+    while total <= cap:
+        chunk = response.read(min(1024 * 1024, cap + 1 - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
 def fetch_verify(base_url: str, timeout: float = 30.0):
     base = base_url.rstrip("/")
     try:
         with urllib.request.urlopen(base + "/", timeout=timeout) as r:
-            root_status, root_bytes = r.status, len(r.read())
+            root_status, root_bytes = r.status, len(_read_capped(r, 64 * 1024 * 1024))
     except urllib.error.HTTPError as exc:
         # Report the real code (404 console-not-built), not a
         # fake 0: rollback reasons must name what happened.
@@ -476,12 +510,12 @@ def fetch_health(base_url: str, timeout: float = 10.0):
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
             return response.status, json.loads(
-                response.read().decode("utf-8"))
+                _read_capped(response, 1024 * 1024).decode("utf-8"))
     except urllib.error.HTTPError as exc:
         # A 503 degraded gateway is not "status 0": rollback
         # reasons must name the real code (and payload if JSON).
         try:
-            payload = json.loads(exc.read().decode("utf-8"))
+            payload = json.loads(_read_capped(exc, 1024 * 1024).decode("utf-8"))
         except Exception:
             payload = {"error": "HTTPError"}
         return exc.code, payload if isinstance(payload, dict) \

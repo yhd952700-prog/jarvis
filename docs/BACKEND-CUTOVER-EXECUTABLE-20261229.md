@@ -320,3 +320,27 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+非空恢复/大小写碰撞真缺陷（2026-12-29 cutover-next20，integration ed8e3f53b）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=ed8e3f53b全sha，路由补齐loading=false/failed=false，
+  根200/2906954B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 b6fe6b88…f81、restore diff全对。常驻19052
+  探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：restore进非空目录，旧文件残留——失败切换的
+  state.db-wal挨着恢复的state.db，回滚时新树写重演到旧库。
+  现非空目标写前拒。
+- 真缺陷二：成员重复判定认大小写/NFC原样，"State.db"+
+  "state.db"、组合/分解重音在Linux是两文件、Windows/macOS
+  回滚目标是同一文件，空第二份覆盖真数据。现_member_key
+  NFC+casefold，assess/restore双拒，create_backup源内碰撞
+  同拒不延后。
+- 真缺陷三：fetch_health/fetch_verify无界read()，坏网关
+  巨型响应把gate OOM而非fail-closed列理由。现封顶读
+  （health 1MB、根64MB）。
+- 守卫先红1后绿21 passed（--noconftest标注），盲抽
+  seed20261229 200组碰撞判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+tools-venv缺五件。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。

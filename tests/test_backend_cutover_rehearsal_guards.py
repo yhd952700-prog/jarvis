@@ -595,3 +595,40 @@ def test_preflight_dotted_module_and_fifo_archive(tmp_path):
     dest_file.write_bytes(b"x")
     with pytest.raises(ValueError, match="not a directory"):
         MOD.restore_backup(good, dest_file, digest)
+
+
+def test_restore_nonempty_dest_and_case_collision_refused(tmp_path):
+    # next20 rehearsal: restore into a non-empty destination
+    # left stale files beside restored data -- a failed
+    # cutover's state.db-wal would replay onto the old DB at
+    # rollback. Rollback must land on an empty directory.
+    import io
+    import tarfile
+
+    import pytest
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "state.db").write_bytes(b"old-data")
+    archive = tmp_path / "b.tar.gz"
+    digest = MOD.create_backup(src, archive)
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    (dst / "state.db-wal").write_bytes(b"new-wal")
+    with pytest.raises(ValueError, match="not empty"):
+        MOD.restore_backup(archive, dst, digest)
+    # Case/NFC-colliding members are distinct on Linux but the
+    # same file on Windows/macOS rollback targets: the empty
+    # second copy overwrites real data, like exact duplicates.
+    for names in (("State.db", "state.db"),
+                  ("caf\u00e9.db", "cafe\u0301.db")):
+        evil = tmp_path / "evil.tar.gz"
+        with tarfile.open(evil, "w:gz") as tar:
+            for name, data in zip(names, (b"real", b"")):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        reasons = MOD.assess_backup(evil, MOD.sha256_file(evil))
+        assert any("duplicate" in r for r in reasons), names
+        with pytest.raises(ValueError, match="duplicate"):
+            MOD.restore_backup(evil, tmp_path / "out",
+                               MOD.sha256_file(evil))
