@@ -227,7 +227,9 @@ _CATALOG = [
      " base64，options format 填 pdf/docx/pptx/html/csv/json，"
      "转成 Markdown 喂给贾维斯读，不抓网址不上云）",
      "markitdown", "MIT"),
-
+    ("cosine-similarity", "向量相似度（两行各贴一个向量，逗号或空格分隔，"
+     "查两组数据方向有多像，-1 到 1，1 为完全同向）",
+     "numpy", "BSD-3-Clause"),
 ]
 
 
@@ -478,7 +480,8 @@ _EXAMPLES: Dict[str, Any] = {
                         " pdf/docx/pptx/html/csv/json/xml/txt",
                         "PGgxPlF1b3RlPC9oMT48cD41MDAgcGNzPC9wPg==",
                         {"format": "html"}),
-
+    "cosine-similarity": ("两行各贴一个向量，如第一行 1, 0 第二行 1, 1",
+                          "1, 0\n1, 1", {}),
 }
 
 
@@ -2558,6 +2561,37 @@ def _run_doc_to_markdown(text: str,
             "chars": len(markdown)}
 
 
+
+def _run_cosine_similarity(text: str,
+                           options: Dict[str, Any]) -> Dict[str, Any]:
+    import math
+
+    from src.common.cosine import cosine_similarity
+
+    if options:
+        raise _bad("cosine-similarity takes no options")
+    lines = [line.strip() for line in text.strip().splitlines()
+             if line.strip()]
+    if len(lines) != 2:
+        raise _bad("text must be exactly two vector lines")
+    vectors = []
+    for line in lines:
+        try:
+            vector = [float(token)
+                      for token in line.replace(",", " ").split()]
+        except ValueError:
+            raise _bad("vectors must be numbers only") from None
+        if (not vector or len(vector) > 10000
+                or not all(math.isfinite(v) for v in vector)
+                or all(v == 0.0 for v in vector)):
+            raise _bad("vectors must be finite and non-zero")
+        vectors.append(vector)
+    if len(vectors[0]) != len(vectors[1]):
+        raise _bad("vectors must have the same dimensions")
+    import numpy  # noqa: F401  (absent -> honest 503 upstream)
+    return {"similarity": cosine_similarity(vectors[0], vectors[1]),
+            "dimensions": len(vectors[0])}
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2654,6 +2688,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "email-check": _run_email_check,
     "five-pages-check": _run_five_pages_check,
     "doc-to-markdown": _run_doc_to_markdown,
+    "cosine-similarity": _run_cosine_similarity,
 }
 
 

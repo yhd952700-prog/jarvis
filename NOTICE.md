@@ -810,6 +810,10 @@ pygltflib (MIT, Copyright (c) 2018 Luke Miller):
 glTF parsing for `src/documents/gltf_job.py`, used unmodified as a
 library; declared in pyproject.toml.
 
+numpy (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0):
+numeric computing and cosine similarity for `src/common/cosine.py`,
+used unmodified as a library; declared in pyproject.toml.
+
 numpy-stl (BSD-3-Clause, Copyright (c) 2016 Rick van Hattem):
 STL mesh parsing for `src/documents/stl_job.py`, used unmodified as
 a library; declared in pyproject.toml.
@@ -919,19 +923,9 @@ library; declared in pyproject.toml.
 e2b (MIT, Python SDK 2.68.1; upstream repo Apache-2.0): cloud
 sandbox status for `src/common/e2b_sandbox.py`, used unmodified as a
 library; declared in pyproject.toml.
-hindsight-client (MIT, vectorize-io/hindsight): memory/knowledge
-client for `src/common/five_pages_hot.py`, used unmodified as a
-library; declared in pyproject.toml.
 pefile (MIT, Copyright (c) 2004-2024 Ero Carrera): Windows PE
 inspection for `src/common/pe_inspect.py`, used unmodified as a
 library; declared in pyproject.toml.
-markitdown (MIT, Microsoft): document-to-Markdown conversion for
-`src/common/markdown_convert.py`, used unmodified as a library
-with pdf/docx/pptx extras; declared in pyproject.toml. Its
-transitive libraries magika (Apache-2.0, Google), markdownify
-(MIT), beautifulsoup4 (MIT), soupsieve (MIT), mammoth
-(BSD-2-Clause), cobble (BSD), pdfminer-six (MIT) and pdfplumber
-(MIT) are used unmodified through it.
 
 tzfpy (MIT, Copyright (c) 2022 ringsaturn): offline lat/lon to IANA
 timezone lookup for `src/common/tz_lookup.py`, used unmodified as a
