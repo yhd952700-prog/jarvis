@@ -394,10 +394,23 @@ def _session_key(principal: Optional[str], session_id: str) -> str:
     judged_session = clean_key_part(session_id)
     if not judged_session:
         raise ValueError("invalid session id")
-    canonical = clean_key_part(normalize_principal(principal) or "")
-    if canonical:
-        return f"{canonical}{_SESSION_KEY_SEP}{judged_session}"
-    return judged_session
+    if principal is None:
+        return judged_session
+    if type(principal) is not str:
+        raise ValueError("invalid principal")
+    normalized = normalize_principal(principal)
+    if not normalized:
+        # Absent spelling (""/blank/"human:") keeps the bare-key
+        # compat path; only a present-but-garbage principal refuses.
+        return judged_session
+    canonical = clean_key_part(normalized)
+    if not canonical:
+        # ci-cluster shard36: a present principal that fails judging
+        # (NUL/secret/shadow spelling) used to fall back to the bare
+        # anonymous key, merging its session into the global one.
+        # Fail closed like _history_principal_candidates.
+        raise ValueError("invalid principal")
+    return f"{canonical}{_SESSION_KEY_SEP}{judged_session}"
 
 
 def _owner_of(key: str) -> Optional[str]:

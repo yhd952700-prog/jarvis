@@ -77,8 +77,13 @@ def test_prompt_and_goal_locks():
 
 def test_session_key_no_injection():
     from src.gateway.chat import _session_key
-    assert _session_key("alice", "x") != _session_key(None, "alice\x00x")
-    assert _session_key("alice\x00bob", "x") != _session_key("alice", "bob\x00x")
+    # NUL in either part refuses (fail-closed), never mints a key
+    # that could forge the owner segment or merge anonymous.
+    for principal, sid in ((None, "alice\x00x"), ("alice\x00bob", "x"),
+                           ("alice", "bob\x00x")):
+        with pytest.raises(ValueError):
+            _session_key(principal, sid)
+    assert _session_key("alice", "x") != _session_key(None, "x")
     for p, sid in (("alice", []), ("alice", None), ("alice", 123)):
         with pytest.raises(ValueError):
             _session_key(p, sid)
