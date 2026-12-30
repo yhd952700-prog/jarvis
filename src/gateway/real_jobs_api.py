@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next22 + wiring100/wiring103/wiring104 connect remaining batches (96 total, 0 pending). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next22 + wiring100/wiring103/wiring104 connect remaining batches (97 total, 0 pending). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -118,6 +118,7 @@ _CATALOG = [
     ("fountain-to-csv", "fountain to-csv", "Fountain 剧本清单导出 CSV", "folder", "file"),
     ("fdx-to-csv", "fdx to-csv", "Final Draft 剧本清单导出 CSV", "folder", "file"),
     ("ipynb-to-csv", "ipynb to-csv", "Jupyter 笔记本清单导出 CSV", "folder", "file"),
+    ("drawio-to-csv", "drawio to-csv", "drawio 图表清单导出 CSV", "folder", "file"),
 ]
 
 
@@ -691,6 +692,13 @@ def _run_ipynb_to_csv(src: str, out: str,
     return export_ipynb_csv(src, out)
 
 
+def _run_drawio_to_csv(src: str, out: str,
+                       _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.drawio_job import export_drawio_csv
+
+    return export_drawio_csv(src, out)
+
+
 def _run_fountain_to_csv(src: str, out: str,
                          _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.fountain_job import export_fountain_csv
@@ -802,6 +810,7 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "fountain-to-csv": _run_fountain_to_csv,
     "fdx-to-csv": _run_fdx_to_csv,
     "ipynb-to-csv": _run_ipynb_to_csv,
+    "drawio-to-csv": _run_drawio_to_csv,
 }
 
 
