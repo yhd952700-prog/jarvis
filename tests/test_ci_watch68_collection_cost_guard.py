@@ -13,6 +13,10 @@ def test_no_top_level_import_of_deleted_cost_modules():
         for node in tree.body:
             if isinstance(node, ast.ImportFrom) and node.module in DELETED:
                 offenders.append(f"{path.name}:{node.lineno}")
+            if isinstance(node, ast.ImportFrom) and node.module == "src.cost":
+                for alias in node.names:
+                    if alias.name in ("cost_manager", "cost_tracker"):
+                        offenders.append(f"{path.name}:{node.lineno}")
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.name in DELETED:

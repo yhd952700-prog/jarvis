@@ -3,7 +3,6 @@ shapes, distill savings fake-ok must fail closed."""
 import math
 
 from src.common import price_value as pv
-from src.cost import cost_manager as cm
 
 
 def test_verdict_tamper_rejected(monkeypatch):
@@ -42,29 +41,6 @@ def test_flat_table_tamper_rejected(monkeypatch):
     assert pv.provider_flat_price_or_none("openai") is None
     monkeypatch.setitem(pv.PROVIDER_FLAT_PRICE_PER_1K, "openai", -1.0)
     assert pv.provider_flat_price_or_none("openai") is None
-
-
-def test_unit_prices_tampered_table_unknown():
-    saved = cm._DEFAULT_PRICING[cm.Provider.OPENAI]["gpt-4"]
-    try:
-        for bad in [(-1.0, 0.06), (float("nan"), 0.06),
-                    (float("inf"), 0.06), (True, 0.06),
-                    ("x", 0.06), ({"api_key": "s"}, 0.06),
-                    (0.03,), "ab", [0.03, 0.06], None]:
-            cm._DEFAULT_PRICING[cm.Provider.OPENAI]["gpt-4"] = bad
-            assert cm.CostManager._unit_prices(
-                cm.Provider.OPENAI, "gpt-4") is None
-    finally:
-        cm._DEFAULT_PRICING[cm.Provider.OPENAI]["gpt-4"] = saved
-    assert cm.CostManager._unit_prices(
-        cm.Provider.OPENAI, "gpt-4") == (0.03, 0.06)
-    assert cm.CostManager._unit_prices(cm.Provider.MOCK, "x") == (0.0, 0.0)
-
-
-def test_unit_prices_unhashable_no_crash():
-    assert cm.CostManager._unit_prices([], "gpt-4") is None
-    assert cm.CostManager._unit_prices(cm.Provider.OPENAI, []) is None
-    assert cm.CostManager._unit_prices({"x": 1}, "gpt-4") is None
 
 
 def test_distill_savings_garbage_price_unknown():
