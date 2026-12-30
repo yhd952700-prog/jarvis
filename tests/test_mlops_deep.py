@@ -1,17 +1,12 @@
 """Deep tests for src.mlops.
 
 Covers:
-- ExperimentTracker: experiments, runs, params, metrics, hierarchy
 - MLOpsModelRegistry: versions, staging, approval workflow, rollback, lineage
 - ModelMonitor: statistical drift functions, drift detection, SLA, alerts
 """
 
 import pytest
 
-from src.mlops.experiment_tracker import (
-    ExperimentTracker,
-    RunStatus,
-)
 from src.mlops.model_registry_mlops import (
     MlopsApprovalStatus,
     MLOpsModelRegistry,
@@ -30,104 +25,6 @@ from src.mlops.monitoring import (
 
 
 # ----------------------------------------------------------------------
-# Experiment tracker
-# ----------------------------------------------------------------------
-
-
-class TestExperimentTracker:
-    def test_create_and_get_experiment(self):
-        tracker = ExperimentTracker()
-        exp = tracker.create_experiment("exp-1", description="test", tags=["nlp"])
-        assert exp.name == "exp-1"
-        assert tracker.get_experiment(exp.experiment_id) is exp
-        assert tracker.get_experiment_by_name("exp-1") is exp
-
-    def test_list_experiments_with_tag_filter(self):
-        tracker = ExperimentTracker()
-        tracker.create_experiment("e1", tags=["a"])
-        tracker.create_experiment("e2", tags=["b"])
-        assert len(tracker.list_experiments()) == 2
-        filtered = tracker.list_experiments(tags=["a"])
-        assert len(filtered) == 1
-        assert filtered[0].name == "e1"
-
-    def test_delete_experiment(self):
-        tracker = ExperimentTracker()
-        exp = tracker.create_experiment("bye")
-        tracker.delete_experiment(exp.experiment_id)
-        assert tracker.get_experiment_by_name("bye") is None
-
-    def test_start_run_creates_experiment_if_missing(self):
-        tracker = ExperimentTracker()
-        run = tracker.start_run("auto-exp", run_name="run-1")
-        assert run.is_running
-        assert tracker.get_experiment_by_name("auto-exp") is not None
-
-    def test_end_run_sets_status_and_duration(self):
-        tracker = ExperimentTracker()
-        run = tracker.start_run("exp")
-        ended = tracker.end_run(run.run_id, status=RunStatus.COMPLETED)
-        assert ended.status == RunStatus.COMPLETED
-        assert ended.is_finished
-        assert ended.duration_seconds is not None and ended.duration_seconds >= 0
-
-    def test_log_params(self):
-        tracker = ExperimentTracker()
-        run = tracker.start_run("exp")
-        tracker.log_params({"lr": 0.01, "epochs": 10}, run_id=run.run_id)
-        tracker.log_param("batch_size", 32, run_id=run.run_id)
-        fetched = tracker.get_run(run.run_id)
-        assert fetched.hyperparameters["lr"] == 0.01
-        assert fetched.hyperparameters["batch_size"] == 32
-
-    def test_log_metric_and_retrieval(self):
-        tracker = ExperimentTracker()
-        run = tracker.start_run("exp")
-        tracker.log_metric("loss", 0.5, step=1, run_id=run.run_id)
-        tracker.log_metric("loss", 0.3, step=2, run_id=run.run_id)
-        tracker.log_metrics({"acc": 0.9}, step=2, run_id=run.run_id)
-        fetched = tracker.get_run(run.run_id)
-        assert fetched.get_latest_metric("loss").value == 0.3
-        assert fetched.get_metric_values("loss") == [0.5, 0.3]
-        assert fetched.get_latest_metric("acc").value == 0.9
-
-    def test_list_runs_filters(self):
-        tracker = ExperimentTracker()
-        r1 = tracker.start_run("exp", tags=["tune"])
-        tracker.end_run(r1.run_id, status=RunStatus.COMPLETED)
-        tracker.start_run("exp")
-        running = tracker.list_runs(status=RunStatus.RUNNING)
-        assert len(running) == 1
-        completed = tracker.list_runs(status=RunStatus.COMPLETED)
-        assert len(completed) == 1
-        tagged = tracker.list_runs(tags=["tune"])
-        assert len(tagged) == 1
-
-    def test_child_run_hierarchy(self):
-        tracker = ExperimentTracker()
-        parent = tracker.start_run("exp")
-        child = tracker.start_child_run("child", parent_run_id=parent.run_id)
-        assert child.parent_run_id == parent.run_id
-        hierarchy = tracker.get_run_hierarchy(parent.run_id)
-        assert hierarchy is not None
-
-    def test_compare_runs(self):
-        tracker = ExperimentTracker()
-        r1 = tracker.start_run("exp")
-        tracker.log_metric("loss", 0.5, run_id=r1.run_id)
-        r2 = tracker.start_run("exp")
-        tracker.log_metric("loss", 0.3, run_id=r2.run_id)
-        comparison = tracker.compare_runs([r1.run_id, r2.run_id])
-        assert comparison is not None
-
-    def test_get_stats(self):
-        tracker = ExperimentTracker()
-        tracker.create_experiment("e")
-        run = tracker.start_run("e")
-        tracker.log_metric("m", 1.0, run_id=run.run_id)
-        stats = tracker.get_stats()
-        assert stats["experiments"] == 1
-        assert stats["total_runs"] == 1
 
 
 # ----------------------------------------------------------------------

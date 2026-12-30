@@ -2,7 +2,7 @@
 
 TrainingJob was self-declared simulated, MlopsEvaluator returned
 hard-coded metrics, zero production callers (git grep src/scripts).
-Real experiment authority stays src.mlops.experiment_tracker.
+Experiment tracker later deleted shard4; MLflow (Apache-2.0) is the mature trigger.
 """
 from pathlib import Path
 
@@ -21,5 +21,4 @@ def test_simulated_mlops_face_deleted():
 
 
 def test_real_mlops_authority_stays():
-    assert (ROOT / "src/mlops/experiment_tracker.py").exists()
     assert (ROOT / "src/mlops/model_registry_mlops.py").exists()

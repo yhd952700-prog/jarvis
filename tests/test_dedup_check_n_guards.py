@@ -11,7 +11,7 @@ def test_canonical_names_unique():
     assert defs("Alert") == ["src/observability/alerts/models.py"]
     assert defs("Goal") == ["src/kernels/execution/__init__.py"]
     assert defs("MemoryScope") == ["src/kernels/memory/__init__.py"]
-    assert defs("Experiment") == ["src/mlops/experiment_tracker.py"]
+    assert defs("Experiment") == []
     assert defs("ResourceLimits") == ["src/plugins/sandbox/models.py"]
     assert defs("Observation") == ["src/automation/contracts.py"]
     assert defs("AuditEntry") == ["src/kernels/identity/__init__.py"]

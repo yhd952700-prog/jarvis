@@ -5,7 +5,6 @@ experiment-check-b, monitor/latency not redone.
 """
 import pytest
 
-from src.mlops.experiment_tracker import ExperimentTracker, RunStatus
 from src.mlops.model_registry_mlops import (
     MLOpsModelRegistry,
     MlopsApprovalStatus,
@@ -98,36 +97,5 @@ def test_registry_tampered_rows_and_deep_lineage():
         prev = ver.version_id
     tree = reg.get_full_lineage_tree(first.version_id)  # no RecursionError
     assert tree["version_id"] == first.version_id
-
-
-def test_run_terminal_log_and_delete_cascade():
-    tracker = ExperimentTracker()
-    exp = tracker.create_experiment("exp")
-    run = tracker.start_run("exp")
-    tracker.end_run(run.run_id, status=RunStatus.COMPLETED)
-    # terminal run: no re-end flip, no late logging
-    tracker.end_run(run.run_id, status=RunStatus.FAILED)
-    assert run.status is RunStatus.COMPLETED
-    tracker.log_metric("acc", 0.5, run_id=run.run_id)
-    tracker.log_param("lr", 0.1, run_id=run.run_id)
-    with pytest.raises(ValueError):
-        tracker.log_artifact("a", "/tmp/a", run_id=run.run_id)
-    assert run.metrics == {} and run.hyperparameters == {}
-    assert run.artifacts == []
-    with pytest.raises(ValueError):
-        tracker.end_run(run.run_id, status=RunStatus.RUNNING)
-    run.status = Evil()
-    assert run.is_running is False
-    assert run.is_finished is False
-
-    tracker = ExperimentTracker()
-    exp = tracker.create_experiment("x")
-    run = tracker.start_run("x")
-    assert tracker.delete_experiment(exp.experiment_id) is True
-    assert tracker.get_run(run.run_id) is None
-    assert tracker.get_stats()["total_runs"] == 0
-    assert tracker.get_stats()["active_run"] is None
-
-
 
 

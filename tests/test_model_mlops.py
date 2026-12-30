@@ -1174,121 +1174,6 @@ class TestRedTeam:
 # ======================================================================
 
 
-class TestExperimentTracker:
-    """Tests for experiment tracking."""
-
-    def test_create_experiment(self):
-        from src.mlops.experiment_tracker import ExperimentTracker
-
-        tracker = ExperimentTracker()
-        exp = tracker.create_experiment("test-experiment", tags=["test"])
-        assert exp.name == "test-experiment"
-        assert "test" in exp.tags
-
-    def test_start_run(self):
-        from src.mlops.experiment_tracker import ExperimentTracker, RunStatus
-
-        tracker = ExperimentTracker()
-        run = tracker.start_run("test-experiment", run_name="run-1")
-
-        assert run.status == RunStatus.RUNNING
-        assert run.name == "run-1"
-
-    def test_log_params(self):
-        from src.mlops.experiment_tracker import ExperimentTracker
-
-        tracker = ExperimentTracker()
-        tracker.start_run("test")
-        tracker.log_params({"learning_rate": 0.001, "batch_size": 32})
-
-        run = tracker.list_runs()[0]
-        assert run.hyperparameters["learning_rate"] == 0.001
-        assert run.hyperparameters["batch_size"] == 32
-
-    def test_log_metric(self):
-        from src.mlops.experiment_tracker import ExperimentTracker
-
-        tracker = ExperimentTracker()
-        tracker.start_run("test")
-
-        for step in range(10):
-            tracker.log_metric("loss", 1.0 - step * 0.1, step=step)
-
-        run = tracker.list_runs()[0]
-        assert len(run.metrics["loss"]) == 10
-        assert abs(run.get_latest_metric("loss").value - 0.1) < 1e-9
-
-    def test_end_run(self):
-        from src.mlops.experiment_tracker import ExperimentTracker, RunStatus
-
-        tracker = ExperimentTracker()
-        tracker.start_run("test")
-        run = tracker.end_run(status=RunStatus.COMPLETED)
-
-        assert run.status == RunStatus.COMPLETED
-        assert run.duration_seconds >= 0
-
-    def test_nested_runs(self):
-        from src.mlops.experiment_tracker import ExperimentTracker
-
-        tracker = ExperimentTracker()
-        parent = tracker.start_run("test", run_name="parent")
-        child = tracker.start_child_run("child")
-
-        assert child.parent_run_id == parent.run_id
-        assert child.run_id in parent.child_run_ids
-
-    def test_compare_runs(self):
-        from src.mlops.experiment_tracker import ExperimentTracker
-
-        tracker = ExperimentTracker()
-
-        run1 = tracker.start_run("test", run_name="run1")
-        tracker.log_metric("accuracy", 0.85)
-        tracker.end_run()
-
-        run2 = tracker.start_run("test", run_name="run2")
-        tracker.log_metric("accuracy", 0.92)
-        tracker.end_run()
-
-        comparison = tracker.compare_runs([run1.run_id, run2.run_id])
-        assert len(comparison["runs"]) == 2
-        assert comparison["best_runs"]["accuracy"]["value"] == 0.92
-
-    def test_log_artifact(self):
-        from src.mlops.experiment_tracker import (
-            ExperimentTracker, ArtifactType,
-        )
-
-        tracker = ExperimentTracker()
-        tracker.start_run("test")
-
-        # Create a temp file for artifact
-        with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".txt") as f:
-            f.write("test data")
-            f.flush()
-            artifact = tracker.log_artifact(
-                "model-checkpoint", f.name,
-                artifact_type=ArtifactType.CHECKPOINT,
-            )
-
-        assert artifact.name == "model-checkpoint"
-        assert artifact.artifact_type == ArtifactType.CHECKPOINT
-
-        os.unlink(f.name)
-
-    def test_get_reproduction_config(self):
-        from src.mlops.experiment_tracker import ExperimentTracker
-
-        tracker = ExperimentTracker()
-        run = tracker.start_run("test")
-        tracker.log_params({"lr": 0.001})
-        tracker.end_run()
-
-        config = tracker.get_reproduction_config(run.run_id)
-        assert config["hyperparameters"]["lr"] == 0.001
-
-
 class TestMLOpsModelRegistry:
     """Tests for MLOps model registry."""
 
@@ -1539,8 +1424,6 @@ class TestModelMonitoring:
 
         # Normal value should not be anomalous
         assert not monitor.detect_anomalies("latency", 100.0)
-
-
 
 
 # ======================================================================
