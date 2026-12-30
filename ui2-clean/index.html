@@ -19241,4 +19241,8 @@ body.mobile .jc-npanel,body:not(.mobile) .jc-npanel{bottom:80px}
 .jc-foldmgr.jc-fold-head[aria-expanded="true"] small{display:none}
 @media (prefers-reduced-motion:reduce){.jc-foldmgr.jc-fold-head{transition:none}}
 </style>
+<style>/*beauty6-b329 jc-rostercollapse: desktop collapsed roster keeps 248px grid column, welcome card x324 right gap76 left gap324 at 1280x900 (1440:404/156, 1920:644/396) both themes; root is .app.roster-off{grid-template-columns:0 minmax(0,1fr)} only inside @media(max-width:900px) so desktop collapse only visibility:hidden the side; reclaim the column on desktop so collapsed content centers (1280 card x200 gaps200/200), expanded and mobile untouched, shape/names/positions unchanged, no new manager*/
+body:not(.mobile) .app.roster-off{grid-template-columns:0 minmax(0,1fr)}
+@media (prefers-reduced-motion:reduce){body:not(.mobile) .app.roster-off{transition:none}}
+</style>
 </body></html>
