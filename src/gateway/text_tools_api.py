@@ -121,6 +121,7 @@ _CATALOG = [
     ("frozen-mapping", "只读映射快照（JSON 对象）", "immutabledict", "MIT"),
     ("dead-code-scan", "Python 死代码扫描（未用函数/变量）", "vulture", "MIT"),
     ("file-type-sniff", "文件真实类型识别（粘贴 base64）", "filetype", "MIT"),
+    ("graph-path", "关系图最短路径（每行一条边）", "networkx", "BSD-3-Clause"),
 ]
 
 
@@ -189,6 +190,9 @@ _EXAMPLES: Dict[str, Any] = {
                        "def used():\n    return 1\n\ndef unused_xyz():\n    return 2\n\nprint(used())\n", {}),
     "file-type-sniff": ("粘贴文件内容的 base64，按魔数识别真实类型",
                         "iVBORw0KGgoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", {}),
+    "graph-path": ("每行一条边：起点 终点 权重（权重可省）",
+                   "A B 1\nB D 1\nA C 5\nC D 5\n",
+                   {"source": "A", "target": "D"}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -918,6 +922,38 @@ def _run_file_type_sniff(text: str,
             "bytes": len(raw)}
 
 
+def _run_graph_path(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.graph_algo import connected_components, shortest_path
+
+    source, target = options.get("source"), options.get("target")
+    if type(source) is not str or not source.strip() or \
+            type(target) is not str or not target.strip():
+        raise _bad("options source and target are required")
+    edges = []
+    for line in text.splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        if len(parts) not in (2, 3):
+            raise _bad("each line must be: from to [weight]")
+        weight = 1.0
+        if len(parts) == 3:
+            try:
+                weight = float(parts[2])
+            except ValueError:
+                raise _bad("edge weight must be a number")
+        edges.append((parts[0], parts[1], weight))
+    if not edges:
+        raise _bad("text must contain at least one edge line")
+    path = shortest_path(edges, source.strip(), target.strip())
+    if path is None:
+        raise _bad("no path between source and target, or bad edges")
+    return {"path": path, "hops": len(path) - 1,
+            "components": connected_components(edges),
+            "edges": len(edges)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -963,6 +999,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "frozen-mapping": _run_frozen_mapping,
     "dead-code-scan": _run_dead_code_scan,
     "file-type-sniff": _run_file_type_sniff,
+    "graph-path": _run_graph_path,
 }
 
 
