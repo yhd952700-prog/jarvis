@@ -242,6 +242,9 @@ _CATALOG = [
      " 1.2.840.113549.1.1.11，查弧段合不合法并给出 DER 十六进制，"
      "验供应商证书标识用）",
      "pyasn1", "BSD-2-Clause"),
+    ("http-response-check", "HTTP 响应校验（粘贴原始 HTTP/1.1 响应，"
+     "查状态码/头名/正文字节数，头值与正文不回显，调供应商接口用）",
+     "h11", "MIT"),
 ]
 
 
@@ -504,6 +507,10 @@ _EXAMPLES: Dict[str, Any] = {
         {}),
     "oid-check": ("粘贴 OID，如 1.2.840.113549.1.1.11",
                   "1.2.840.113549.1.1.11", {}),
+    "http-response-check": (
+        "粘贴原始 HTTP/1.1 响应全文；只回状态码/头名/正文字节数",
+        "HTTP/1.1 200 OK\nContent-Type: text/plain\n"
+        "Content-Length: 5\n\nhello", {}),
 }
 
 
@@ -2718,6 +2725,39 @@ def _run_oid_check(text: str,
     }
 
 
+def _run_http_response_check(text: str,
+                             options: Dict[str, Any]) -> Dict[str, Any]:
+    """Raw HTTP/1.1 response -> status/header names/body size (wiring148).
+
+    h11 single exit src.common.http11_framing had no daily entry;
+    header values and body never echoed (may carry tokens).
+    """
+    from src.common.http11_framing import (
+        Http11Exchange,
+        Http11FramingError,
+    )
+
+    if options:
+        raise _bad("http-response-check takes no options")
+    if not text.strip():
+        raise _bad("text must be a raw HTTP/1.1 response")
+    import h11  # noqa: F401  (absent -> honest 503 upstream)
+    raw = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    exchange = Http11Exchange(
+        "GET", "/", [("Host", "localhost"),
+                     ("Content-Length", "0")], b"",
+        max_body_bytes=1_000_000)
+    try:
+        response = exchange.feed(raw.encode("latin-1", "strict"))
+        if response is None:
+            response = exchange.feed_eof()
+    except (Http11FramingError, UnicodeEncodeError):
+        raise _bad("not a valid complete HTTP/1.1 response") from None
+    return {"status": response.status,
+            "header_names": sorted(response.headers),
+            "body_bytes": len(response.body)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2819,6 +2859,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "disk-cache-check": _run_disk_cache_check,
     "path-glob-check": _run_path_glob_check,
     "oid-check": _run_oid_check,
+    "http-response-check": _run_http_response_check,
 }
 
 
