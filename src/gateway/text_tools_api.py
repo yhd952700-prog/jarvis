@@ -141,6 +141,8 @@ _CATALOG = [
      "msgpack", "Apache-2.0"),
     ("chinese-numerals", "中文数字与人民币大写（数字与中文互转）",
      "cn2an", "MIT"),
+    ("chinese-script", "简繁中文互转（含台湾/香港用词）",
+     "opencc-python-reimplemented", "Apache-2.0"),
 ]
 
 
@@ -245,6 +247,8 @@ _EXAMPLES: Dict[str, Any] = {
                       '{"name": "jarvis", "n": 3}', {}),
     "chinese-numerals": ("输入数字转中文；options mode=rmb 人民币大写、"
                          "mode=parse 中文转数字", "1234567", {}),
+    "chinese-script": ("粘贴简体转繁体；options direction=t2s 繁转简、"
+                       "direction=s2twp 台湾用词", "简体中文软件", {}),
 }
 
 
@@ -1381,6 +1385,22 @@ def _run_chinese_numerals(text: str,
     return {"chinese": chinese, "mode": mode}
 
 
+def _run_chinese_script(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.chinese_script import convert_chinese_script
+
+    direction = options.get("direction", "s2t")
+    if direction not in ("s2t", "t2s", "s2tw", "tw2s", "s2twp",
+                         "tw2sp", "s2hk", "hk2s", "t2tw", "t2hk"):
+        raise _bad("direction must be s2t, t2s, s2twp, s2hk or variant")
+    if not text.strip():
+        raise _bad("text must not be empty")
+    converted = convert_chinese_script(text, direction)
+    if converted is None:
+        raise _bad("cannot convert Chinese script")
+    return {"converted": converted, "direction": direction}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1440,6 +1460,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "poly-solve": _run_poly_solve,
     "msgpack-codec": _run_msgpack_codec,
     "chinese-numerals": _run_chinese_numerals,
+    "chinese-script": _run_chinese_script,
 }
 
 
