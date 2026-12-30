@@ -402,6 +402,9 @@ _CATALOG = [
     ("ipynb-check", "Jupyter 笔记本检查（粘贴 .ipynb 内容，查"
      "单元格/输出个数与内核信息，只回计数，代码与输出不回显）",
      "nbformat", "BSD-3-Clause"),
+    ("geojson-check", "GeoJSON 地图数据检查（粘贴 GeoJSON 内容，"
+     "查要素/几何个数与类型，只回计数，坐标与属性值不回显）",
+     "geojson", "BSD-3-Clause"),
 ]
 
 
@@ -783,6 +786,13 @@ _EXAMPLES: Dict[str, Any] = {
                     '"language_info": '
                     '{"name": "python"}}, "nbformat": 4, '
                     '"nbformat_minor": 5}', {}),
+    "geojson-check": ("粘贴 GeoJSON，如 {\"type\": "
+                      "\"FeatureCollection\", ...}",
+                      '{"type": "FeatureCollection", "features": '
+                      '[{"type": "Feature", "geometry": '
+                      '{"type": "Point", "coordinates": '
+                      '[121.5, 31.2]}, "properties": '
+                      '{"name": "depot"}}]}', {}),
 }
 
 
@@ -3792,6 +3802,25 @@ def _run_ipynb_check(text: str,
     return result
 
 
+def _run_geojson_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    """GeoJSON counts only (wiring18, geojson).
+
+    geojson is the declared GeoJSON parsing authority with no
+    daily entry; single exit src.common.geojson_summary counts
+    features/geometries, coordinates/property values never echo.
+    """
+    from src.common.geojson_summary import summarize_geojson
+
+    if options:
+        raise _bad("geojson-check takes no options")
+    import geojson  # noqa: F401  (absent -> honest 503)
+    result = summarize_geojson(text)
+    if result is None:
+        raise _bad("not valid GeoJSON")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3938,6 +3967,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "json-schema": _run_json_schema,
     "bib-check": _run_bib_check,
     "ipynb-check": _run_ipynb_check,
+    "geojson-check": _run_geojson_check,
 }
 
 
