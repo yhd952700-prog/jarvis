@@ -1965,3 +1965,37 @@ def test_preflight_refuses_acp_enabled():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_ACP_ENABLED": value}) == [], value
+
+
+def test_preflight_refuses_bot_terminal_and_shell():
+    # Shadow env probed green before this check:
+    # JARVIS_BOT_TERMINAL_ENABLED=1 and
+    # JARVIS_AUTOMATION_SHELL_ENABLED=true passed
+    # preflight -- per-bot terminal and owner shell
+    # channels (default off, table true/1/yes/on,
+    # src/computer/terminal/config.py) would ride
+    # the cutover armed. Off-shape neighbours pass.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_BOT_TERMINAL_ENABLED",
+                 "JARVIS_AUTOMATION_SHELL_ENABLED"):
+        for value in ("1", " True ", "yes", "ON"):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), \
+                (name, value, reasons)
+        for value in ("0", "off", "enabled", "2", ""):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value}) == [], \
+                (name, value)

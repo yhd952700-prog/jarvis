@@ -1117,6 +1117,25 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_ACP_ENABLED must be off for cutover "
             "(ACP external-agent driver default off, "
             "armed switch must not ride the switch)")
+    # Shadow env probed green before this check:
+    # JARVIS_BOT_TERMINAL_ENABLED=1 and
+    # JARVIS_AUTOMATION_SHELL_ENABLED=true passed
+    # preflight -- per-bot terminal and owner shell
+    # channels (default off, table true/1/yes/on,
+    # src/computer/terminal/config.py) would ride
+    # the cutover armed. Mirror that table so
+    # off-shape neighbours ("enabled", "0") never
+    # false-refuse. Never echo values.
+    for terminal_name in ("JARVIS_BOT_TERMINAL_ENABLED",
+                          "JARVIS_AUTOMATION_SHELL_ENABLED"):
+        if str(env.get(terminal_name) or "") \
+                .strip(" \t").lower() in (
+                "true", "1", "yes", "on"):
+            reasons.append(
+                f"{terminal_name} must be off for "
+                "cutover (terminal/shell channel "
+                "default off, armed switch must not "
+                "ride the switch)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
