@@ -48,7 +48,11 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 # Used to turn a produced file's absolute path into a workspace-relative,
 # honest artifact reference (never inventing a path that isn't real).
 from src.ai.workspace import workspace_root
-from src.common.atomic_write import describe_storage_failure, exclusive_file_lock
+from src.common.atomic_write import (
+    atomic_write_bytes,
+    describe_storage_failure,
+    exclusive_file_lock,
+)
 from src.common.data_paths import workspace_store_path
 from src.common.singleton import SingletonMixin
 from src.common.json_codec import json_safe_inputs
@@ -5140,27 +5144,18 @@ class AIStateManager(SingletonMixin):
                         kept.append(line)
                 if not dropped:
                     continue
-                tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
-                try:
-                    if path.endswith(".gz"):
-                        with gzip.open(tmp_path, "wt", encoding="utf-8") as fh:
-                            for line in kept:
-                                fh.write(line)
-                                fh.write("\n")
-                    else:
-                        with open(tmp_path, "w", encoding="utf-8") as fh:
-                            for line in kept:
-                                fh.write(line)
-                                fh.write("\n")
-                            fh.flush()
-                            os.fsync(fh.fileno())
-                    os.replace(tmp_path, path)
-                except Exception:
-                    try:
-                        os.unlink(tmp_path)
-                    except OSError:
-                        pass
-                    raise
+                # shard60: sole authority atomic_write_bytes (fsync +
+                # directory fsync + Windows replace retry + orphan-temp
+                # cleanup + existing mode preserved).  The hand-rolled
+                # tmp copy here had no directory fsync, a plain replace
+                # with no sharing-violation retry, and the .gz branch
+                # never fsynced at all.  kept lines are already fully in
+                # memory and shards are size-bounded, so building the
+                # payload bytes adds no new peak class.
+                payload = "".join(line + "\n" for line in kept).encode("utf-8")
+                if path.endswith(".gz"):
+                    payload = gzip.compress(payload)
+                atomic_write_bytes(path, payload)
                 if family == 0:
                     removed += dropped
         return removed
