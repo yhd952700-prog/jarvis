@@ -706,6 +706,13 @@ dependencies = [
     # float-truncation and RMB fen-truncation pitfalls blocked;
     # same-batch lock/requirements/NOTICE/registry/SBOM regen).
     "cn2an>=0.5.24",
+    # opencc-python-reimplemented: Simplified/Traditional Chinese
+    # conversion sole authority (2026-12-30 patrol takeover93,
+    # 0.1.7 Apache-2.0 LICENSE.txt read, zero runtime deps; single
+    # exit src/common/chinese_script.py direction whitelist blocks
+    # bogus-config path leak; zhconv rejected, data GPLv2+;
+    # same-batch lock/requirements/NOTICE/registry/SBOM regen).
+    "opencc-python-reimplemented>=0.1.7",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

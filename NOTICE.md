@@ -856,3 +856,6 @@ amount-in-words conversion for `src/common/chinese_numerals.py`,
 used unmodified as a library; declared in pyproject.toml.
 proces (MIT, Copyright (c) 2021 Ailln): cn2an transitive
 dependency, used unmodified as a library.
+opencc-python-reimplemented (Apache-2.0): Simplified/Traditional
+Chinese conversion for `src/common/chinese_script.py`, used
+unmodified as a library; declared in pyproject.toml.

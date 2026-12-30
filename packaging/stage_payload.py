@@ -1133,6 +1133,7 @@ import lz4  # noqa: F401
 import msgpack  # noqa: F401
 import mwparserfromhell  # noqa: F401
 import nbformat  # noqa: F401
+import opencc  # noqa: F401
 import orgparse  # noqa: F401
 import phonenumbers  # noqa: F401
 import pint  # noqa: F401

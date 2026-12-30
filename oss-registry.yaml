@@ -3663,6 +3663,19 @@ components:
       cn2an 0.5.24 传递依赖 (2026-12-30 线6巡逻接管92 同批登记,
       LICENSE 原文已读 MIT Copyright (c) 2021 Ailln);
       不作独立权威扩张。
+  - name: opencc-python-reimplemented
+    import_name: opencc
+    license: Apache-2.0
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管93 新入锁 (隔离 target 0.1.7
+      LICENSE.txt 原文已读 Apache-2.0, 零运行时依赖;
+      zhconv 代码 MIT 但数据 GPLv2+ 受限拒绝);
+      src/common/chinese_script.py 单出口简繁转换唯一权威,
+      方向白名单挡坏配置路径泄漏, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: cramjam
     import_name: cramjam
     license: MIT

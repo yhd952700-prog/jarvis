@@ -1,5 +1,5 @@
 {
-  "count": 381,
+  "count": 382,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1232,6 +1232,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.6.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opencc-python-reimplemented",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.7"
     },
     {
       "license": "MIT",
