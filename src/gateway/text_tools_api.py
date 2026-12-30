@@ -34,8 +34,12 @@ their existing single exits. Batch 10
 (closure next28) adds sun/moon times (astral, Apache-2.0), public
 holidays (holidays, MIT) and localized date/currency/decimal
 formatting (Babel, BSD-3-Clause) through their existing single exits.
+Batch 11 (closure next29) adds word stemming (snowballstemmer,
+BSD-3-Clause), physical unit conversion (pint, BSD-3-Clause) and
+structural data diff (deepdiff, MIT) through their existing single
+exits.
 Remaining patrol libraries still have no daily entry: owed, stated in
-docs/CLOSURE-NEXT28-20261229.md, not hidden by this batch.
+docs/CLOSURE-NEXT29-20261229.md, not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -88,6 +92,9 @@ _CATALOG = [
     ("sun-times", "日出日落与月相", "astral", "Apache-2.0"),
     ("holiday-calendar", "各国公共节假日", "holidays", "MIT"),
     ("locale-format", "本地化日期/货币/数字格式", "Babel", "BSD-3-Clause"),
+    ("word-stem", "多语言词干提取", "snowballstemmer", "BSD-3-Clause"),
+    ("unit-convert", "物理单位换算", "pint", "BSD-3-Clause"),
+    ("data-diff", "嵌套数据结构差异", "deepdiff", "MIT"),
 ]
 
 
@@ -616,6 +623,51 @@ def _run_locale_format(text: str,
     return {"text": result}
 
 
+def _run_word_stem(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.word_stem import stem_words
+
+    words = text.split()
+    result = stem_words(words, options.get("language", "english"))
+    if result is None:
+        raise _bad("unknown language or unstemmable words")
+    return result
+
+
+def _run_unit_convert(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.unit_convert import convert_unit
+
+    try:
+        number = float(text.strip())
+    except (ValueError, AttributeError):
+        raise _bad("unit-convert needs a numeric text")
+    result = convert_unit(number, options.get("from"), options.get("to"))
+    if result is None:
+        raise _bad("unknown or incompatible units")
+    return {"value": result, "from": options.get("from"),
+            "to": options.get("to")}
+
+
+def _run_data_diff(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    import json
+
+    from src.common.data_diff import diff_values
+
+    if "other" not in options:
+        raise _bad("data-diff needs options.other")
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        raise _bad("text is not valid JSON")
+    ignore_order = options.get("ignore_order", False)
+    if not isinstance(ignore_order, bool):
+        raise _bad("ignore_order must be a boolean")
+    diff = diff_values(document, options["other"],
+                       ignore_order=ignore_order)
+    if diff is None:
+        raise _bad("cannot diff these values")
+    return {"equal": diff == {}, "diff": diff}
+
 
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
@@ -649,6 +701,9 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "sun-times": _run_sun_times,
     "holiday-calendar": _run_holiday_calendar,
     "locale-format": _run_locale_format,
+    "word-stem": _run_word_stem,
+    "unit-convert": _run_unit_convert,
+    "data-diff": _run_data_diff,
 }
 
 
