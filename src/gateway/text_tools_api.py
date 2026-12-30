@@ -212,6 +212,8 @@ _CATALOG = [
     ("distro-check", "Linux 发行版识别（粘贴 /etc/os-release 内容，"
      "查发行版名/版本/家族，远程排查机器环境用）",
      "distro", "Apache-2.0"),
+    ("tz-lookup", "经纬度查时区（输入 纬度, 经度，离线查 IANA 时区名）",
+     "tzfpy", "MIT"),
 ]
 
 
@@ -451,6 +453,8 @@ _EXAMPLES: Dict[str, Any] = {
     "distro-check": ("粘贴 /etc/os-release 全文；只识别不执行",
                      'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n'
                      "ID_LIKE=debian\nVERSION_CODENAME=noble", {}),
+    "tz-lookup": ("输入纬度, 经度，如北京 39.9042, 116.4074",
+                  "39.9042, 116.4074", {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -2416,6 +2420,27 @@ def _run_font_check(text: str,
     if info is None:
         raise _bad("not a parseable font (.ttf/.otf/.woff) file")
     return {**info, "tables": list(info["tables"])}
+def _run_tz_lookup(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """Lat/lon -> IANA timezone entry (patrol110, tzfpy single exit)."""
+    from src.common.tz_lookup import timezone_at
+
+    if options:
+        raise _bad("tz-lookup takes no options")
+    parts = text.replace(";", ",").split(",")
+    if len(parts) != 2:
+        raise _bad("text must be 'latitude, longitude'")
+    try:
+        latitude = float(parts[0].strip())
+        longitude = float(parts[1].strip())
+    except ValueError as exc:
+        raise _bad("latitude/longitude must be numbers") from exc
+    import tzfpy  # noqa: F401  (absent -> honest 503 upstream)
+    name = timezone_at(latitude, longitude)
+    if name is None:
+        raise _bad("no timezone found for those coordinates")
+    return {"latitude": latitude, "longitude": longitude,
+            "timezone": name}
 
 
 
@@ -2530,6 +2555,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "html-date": _run_html_date,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
+    "tz-lookup": _run_tz_lookup,
 }
 
 

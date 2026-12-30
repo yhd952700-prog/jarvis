@@ -1,5 +1,5 @@
 {
-  "count": 404,
+  "count": 405,
   "items": [
     {
       "license": "Apache-2.0",
@@ -2660,6 +2660,13 @@
       "registered": true,
       "risk": "low",
       "version": "2026.6"
+    },
+    {
+      "license": "MIT",
+      "name": "tzfpy",
+      "registered": true,
+      "risk": "low",
+      "version": "2.2.0"
     },
     {
       "license": "MIT",

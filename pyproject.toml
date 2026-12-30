@@ -817,6 +817,17 @@ dependencies = [
     # exits, no dual authority; same-batch lock/requirements/
     # NOTICE/registry/SBOM).
     "pefile>=2024.8.26",
+    # tzfpy: offline lat/lon -> IANA timezone sole authority
+    # (2026-12-30 patrol takeover110 direct use; MIT LICENSE
+    # original read Copyright 2022 ringsaturn, 2.2.0 zero runtime
+    # deps, bundled boundary data, previously absent from lock;
+    # timezonefinder rejected: numpy/cffi/flatbuffers/data-package
+    # dependency chain for the same answer); single exit
+    # src/common/tz_lookup.py fail-closed range-checked, daily
+    # entry tz-lookup same batch; astral/holidays/Babel keep
+    # their faces, no dual authority; same-batch lock/
+    # requirements/NOTICE/registry/SBOM).
+    "tzfpy>=2.2.0",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

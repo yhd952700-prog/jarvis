@@ -1143,6 +1143,20 @@ components:
       导入 DLL, 正式包验货真用得上), 压缩包解析各归其出口
       不双权威, bytes-only 不读路径不执行, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: tzfpy
+    import_name: tzfpy
+    license: MIT
+    category: geo
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管110 直接依赖 (隔离 target 2.2.0
+      LICENSE 原文已读 MIT Copyright 2022 ringsaturn, 零运行
+      依赖, 此前不在锁内; timezonefinder 依赖链重弃选);
+      单出口 src/common/tz_lookup.py 离线经纬度查 IANA 时区
+      唯一权威, 日常入口 tz-lookup 同批接通, astral/holidays/
+      Babel 各归其出口不双权威, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: dateparser
     import_name: dateparser
     license: BSD-3-Clause

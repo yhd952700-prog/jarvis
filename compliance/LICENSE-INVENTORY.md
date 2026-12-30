@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 404 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 405 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -387,6 +387,7 @@
 | typing-inspect | 0.9.0 | MIT | low |
 | typing-inspection | 0.4.5 | MIT | low |
 | tzdata | 2026.6 | Apache-2.0 | low |
+| tzfpy | 2.2.0 | MIT | low |
 | tzlocal | 5.4.5 | MIT | low |
 | uiautomation | 2.0.29 | Apache-2.0 | low |
 | uncalled-for | 0.6.1 | MIT License | low |
