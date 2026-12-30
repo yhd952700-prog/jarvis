@@ -11,6 +11,7 @@ Auth: mounted in gateway main with ``Depends(_require_human)`` at the
 include_router layer, same gate as other owner surfaces. Jobs themselves
 enforce out-not-inside-src, caps, and never-export-secrets rules.
 """
+
 from __future__ import annotations
 
 from typing import Any, Callable, Dict, Optional
@@ -645,8 +646,7 @@ def _run_org_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_org_csv(src, out)
 
 
-def _run_textile_to_csv(src: str, out: str,
-                        _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_textile_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.textile_job import export_textile_csv
 
     return export_textile_csv(src, out)
@@ -658,64 +658,55 @@ def _run_pod_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_pod_csv(src, out)
 
 
-def _run_creole_to_csv(src: str, out: str,
-                       _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_creole_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.creole_job import export_creole_csv
 
     return export_creole_csv(src, out)
 
 
-def _run_mediawiki_to_csv(src: str, out: str,
-                          _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_mediawiki_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.mediawiki_job import export_mediawiki_csv
 
     return export_mediawiki_csv(src, out)
 
 
-def _run_typst_to_csv(src: str, out: str,
-                        _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_typst_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.typst_job import export_typst_csv
 
     return export_typst_csv(src, out)
 
 
-def _run_fdx_to_csv(src: str, out: str,
-                    _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_fdx_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.fdx_job import export_fdx_csv
 
     return export_fdx_csv(src, out)
 
 
-def _run_ipynb_to_csv(src: str, out: str,
-                      _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_ipynb_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.ipynb_job import export_ipynb_csv
 
     return export_ipynb_csv(src, out)
 
 
-def _run_drawio_to_csv(src: str, out: str,
-                       _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_drawio_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.drawio_job import export_drawio_csv
 
     return export_drawio_csv(src, out)
 
 
-def _run_freemind_to_csv(src: str, out: str,
-                         _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_freemind_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.freemind_job import export_freemind_csv
 
     return export_freemind_csv(src, out)
 
 
-def _run_fountain_to_csv(src: str, out: str,
-                         _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_fountain_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.fountain_job import export_fountain_csv
 
     return export_fountain_csv(src, out)
 
 
-def _run_gemtext_to_csv(src: str, out: str,
-                        _o: Dict[str, Any]) -> Dict[str, Any]:
+def _run_gemtext_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.gemtext_job import export_gemtext_csv
 
     return export_gemtext_csv(src, out)
@@ -823,8 +814,7 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
 }
 
 
-def _bounded(options: Dict[str, Any], key: str, default: int,
-             lo: int, hi: int) -> int:
+def _bounded(options: Dict[str, Any], key: str, default: int, lo: int, hi: int) -> int:
     value = options.get(key, default)
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"option {key} must be an integer")
@@ -890,7 +880,6 @@ def run_job(job_id: str, req: RealJobRunRequest) -> Dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     summary = {
-        k: v for k, v in manifest.items()
-        if isinstance(v, (str, int, float, bool)) or v is None
+        k: v for k, v in manifest.items() if isinstance(v, (str, int, float, bool)) or v is None
     }
     return {"ok": True, "job_id": job_id, "manifest": summary}

@@ -178,6 +178,7 @@ it); the stored row itself is never rewritten.
 from __future__ import annotations
 
 import math
+import re
 import time
 import unicodedata
 from typing import Any, Dict, Optional
@@ -950,6 +951,12 @@ def space_id_or_none(value: Any) -> Optional[str]:
     if not isinstance(value, str) \
             or str.__len__(value) > _RAW_ID_MAX:
         return None
+    # ci57: store-generated sp-/co- hex16 ids are canonical and
+    # hot (every Space resolve re-judges them); the full shadow/
+    # secret battery cost ~70ms/id and broke the 5ms decision
+    # budget. Exact generated shape only, no widening.
+    if type(value) is str and re.fullmatch(r"(?:sp|co)-[0-9a-f]{16}", value):
+        return value
     text = unicodedata.normalize("NFKC", str.__str__(value)).strip()
     ident = member_space_id_or_none(text)
     from .grant_value import (
