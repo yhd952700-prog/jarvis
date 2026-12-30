@@ -690,6 +690,22 @@ def _roots_from_ast(text):
                     if m:
                         roots.add(m.group(1))
                 continue
+            # exec/compile/codeop.compile_command 的代码字面量
+            # 里写的 import 是真引用（与 "-c" 内联同族，registry67）：
+            # 递归提取内层代码的根名，变量代码与普通对象不认。
+            if spec is None and chain in (
+                    "exec", "compile", "codeop.compile_command",
+                    "_codeop.compile_command"):
+                code_arg = node.args[0] if node.args else None
+                if code_arg is None:
+                    for kw in node.keywords:
+                        if kw.arg == "source":
+                            code_arg = kw.value
+                            break
+                if isinstance(code_arg, ast.Constant) and isinstance(
+                        code_arg.value, str):
+                    roots |= _roots_from_ast(code_arg.value)
+                continue
             if spec is None:
                 continue
             kind, arg_index, kwargs = spec
@@ -2224,6 +2240,30 @@ def test_scanner_detects_entry_point_module_literals():
         "h = cache.EntryPoint(name='x', value='not_a_pkg:main', group='g')\n"
         "i = EntryPoint(name='x', value=modname, group='g')\n"
         "j = cache.EntryPoint.parse('x = not_a_pkg2:main')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg",
+    }
+
+
+def test_scanner_detects_inline_code_literal_imports():
+    # exec/compile/codeop.compile_command 的代码字面量里写的
+    # import 同样是真引用：与子进程 "-c" 内联代码同族，模块名
+    # 只出现在字符串里，不写 import 行；扫描器只认 "-c" 形时，
+    # used: no 若只被这样导入会假绿。普通对象同名方法与变量
+    # 代码不认。src/scripts 内此形零命中（git grep 核）。
+    text = (
+        "a = exec('import probepkg')\n"
+        "b = compile('from secondpkg import x', '<s>', 'exec')\n"
+        "c = compile(source='import thirdpkg.sub', filename='<s>',"
+        " mode='exec')\n"
+        "d = codeop.compile_command('import fourthpkg')\n"
+        "e = _codeop.compile_command(source='from fifthpkg import y')\n"
+        "f = exec('import sixthpkg; import seventhpkg')\n"
+        "g = cache.exec('import not_a_pkg')\n"
+        "h = exec(code)\n"
+        "i = compile(code, '<s>', 'exec')\n"
     )
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
