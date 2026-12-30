@@ -54,6 +54,10 @@ def test_scan_reports_real_host_call_sites():
         assert by[page]["chunk_export"] is True, page
         assert by[page]["loader_proxy"] is True, page
         assert by[page]["source_chain_ready"] is True, page
+    # batch13: frontend chain is not enough -- each island's backend
+    # route must exist in gateway source or the nod switch clicks 404.
+    for page in MOUNTS:
+        assert by[page]["backend_route"] is True, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -86,6 +90,8 @@ def test_comparison_page_shows_host_switch_table():
     assert "等点头未调" in html
     assert "batch11" in html
     assert "batch12" in html
+    assert "batch13" in html
+    assert "后端路由齐" in html
     assert "源码链齐" in html
     assert "build:secondary" in html
     assert "不在宿主 bundle" in html
@@ -95,4 +101,5 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch10" in doc
     assert "batch11" in doc
     assert "batch12" in doc
+    assert "batch13" in doc
     assert "five_pages_host_switch.py" in doc

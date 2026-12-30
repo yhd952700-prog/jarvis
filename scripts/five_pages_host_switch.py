@@ -17,6 +17,11 @@ source. Rebuild is npm --prefix frontend run build:secondary
 (secondary chunk) plus build:islands (host boot injection);
 --require-all also demands the source chain, so a bundle built
 from broken source cannot fake green.
+Batch13: frontend chain alone still clicks 404 if the island's
+backend route is missing, so each page also checks its gateway
+route exists in source (memory composes prefix + /entries).
+Route in source is not a switched backend; Hughes still cannot
+click real data until cutover, labelled owed.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -28,12 +33,18 @@ import sys
 from pathlib import Path
 
 PAGES = (
-    ("apps", "连接应用", "mountAppsIsland", "apps-island.tsx"),
-    ("skills", "技能", "mountSkillRunIsland", "skill-run-island.tsx"),
-    ("tools", "工具", "mountToolsRunIsland", "tools-run-island.tsx"),
+    ("apps", "连接应用", "mountAppsIsland", "apps-island.tsx",
+     "src/gateway/connect_apps.py", ('"/v1/connect-apps"',)),
+    ("skills", "技能", "mountSkillRunIsland", "skill-run-island.tsx",
+     "src/gateway/skills.py", ('"/v1/skills"',)),
+    ("tools", "工具", "mountToolsRunIsland", "tools-run-island.tsx",
+     "src/gateway/text_tools_api.py", ('"/v1/text-tools"',)),
     ("channels", "聊天渠道", "mountChannelsIsland",
-     "channels-island.tsx"),
-    ("memory", "记忆·知识", "mountMemoryIsland", "memory-island.tsx"),
+     "channels-island.tsx", "src/gateway/channels.py",
+     ('"/v1/channels"',)),
+    ("memory", "记忆·知识", "mountMemoryIsland", "memory-island.tsx",
+     "src/gateway/account_memory.py",
+     ('prefix="/v1/memory"', '@router.get("/entries")')),
 )
 
 
@@ -49,7 +60,7 @@ def scan(root):
     loader = (wb / "secondary-loader.ts").read_text(encoding="utf-8")
     chunk = (wb / "secondary-chunk.tsx").read_text(encoding="utf-8")
     rows = []
-    for page, title, mount, island in PAGES:
+    for page, title, mount, island, route_file, needles in PAGES:
         island_src = (wb / island).read_text(encoding="utf-8")
         defined = (f"export function {mount}" in island_src
                    or f"export const {mount}" in island_src)
@@ -70,6 +81,9 @@ def scan(root):
             "in_host_bundle": bool(word.search(host)),
             "in_secondary_bundle": bool(word.search(secondary)),
             "host_called": ("." + mount + "(") in host,
+            "backend_route": all(
+                n in (root / route_file).read_text(encoding="utf-8")
+                for n in needles),
         })
     return rows
 
@@ -94,11 +108,13 @@ def main(argv=None):
                       and r["in_secondary_bundle"]
                       else "不在宿主 bundle")
             chain = "源码链齐" if r["source_chain_ready"] else "源码链缺"
+            route = "后端路由齐" if r["backend_route"] else "后端路由缺"
             print(f"{r['title']} {r['mount']} exported="
-                  f"{r['exported']} {chain} {bundle} {state}")
+                  f"{r['exported']} {chain} {route} {bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
                    if not r["source_chain_ready"]
+                   or not r["backend_route"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]
