@@ -2348,6 +2348,39 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_SKILL_DRAFT_CHAIN_ENABLED must not "
             "be off for cutover (skill-draft validation "
             "and safety scan disarmed)")
+    # Protection shadow env probed green armed
+    # (next117): JARVIS_DISK_PRESSURE_ENABLED=0
+    # (common/disk_pressure.py, default on) kills
+    # the disk-quota watcher and
+    # JARVIS_SHED_ENABLED=0 (gateway/load_shed.py,
+    # default on) kills load shedding; ambient off
+    # rides the cutover unpinned and the new
+    # gateway runs unprotected. Launcher/installer
+    # pin neither at runtime. Garbage neighbours
+    # read the reader defaults (both on), never
+    # false-refuse. No echo.
+    for protection_name in (
+            "JARVIS_DISK_PRESSURE_ENABLED",
+            "JARVIS_SHED_ENABLED"):
+        protection_raw = str(env.get(
+            protection_name) or "").strip().lower()
+        protection_off = protection_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not protection_off and protection_raw:
+            try:
+                protection_off = float(
+                    protection_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in protection_raw)
+            except ValueError:
+                protection_off = False
+        if protection_off:
+            reasons.append(
+                protection_name + " must not be off "
+                "for cutover (ambient protection "
+                "switch disarmed rides the cutover "
+                "unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

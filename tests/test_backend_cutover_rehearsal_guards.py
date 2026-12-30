@@ -4185,3 +4185,42 @@ def test_preflight_refuses_skill_draft_shadow_env():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_SKILL_DRAFT_CHAIN_ENABLED": ok}) == []
+
+
+def test_preflight_refuses_protection_shadow_env():
+    import socket
+    # Protection shadow env probed green armed
+    # (next117): JARVIS_DISK_PRESSURE_ENABLED=0
+    # (common/disk_pressure.py, default on) kills the
+    # disk-quota watcher and JARVIS_SHED_ENABLED=0
+    # (gateway/load_shed.py, default on) kills load
+    # shedding; both ride cutover unpinned.
+    # Garbage reads reader defaults, never
+    # false-refuse. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_DISK_PRESSURE_ENABLED",
+                 "JARVIS_SHED_ENABLED"):
+        for value in ("0", " false ", "NO", "off",
+                      "disabled", "0.0", "-0"):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), \
+                (name, value, reasons)
+        for ok in ("", "   ", "1", "on", "garbage"):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []
