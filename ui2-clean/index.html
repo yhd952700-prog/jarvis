@@ -19273,4 +19273,8 @@ body.mobile #jcAppsPop{left:12px!important;width:calc(100vw - 24px)}
 @media(min-width:641px) and (max-width:760px){body.no-emp:not(.mobile) .empty-create .empty-steps.empty-steps{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.empty-steps li{transition:none}}
 </style>
+<style>/*beauty6-b337 jc-worktabs: narrow desktop 641-760 work tabs squeezed equal flex, at 641 each chip 53 wide file tab wraps 3 lines height 61 vs others 44 and refresh wraps 2 lines, at 700 each 63 file tab still 61 tall; mobile auto-width nowrap and desktop 768+ 76 wide hid the middle band; root is #workWrap chip flex:1 equal split while text does not shrink; chips auto width nowrap and wrap rows 641-760, 768+ untouched, mobile untouched, shape/names/positions unchanged, no new manager*/
+@media(min-width:641px) and (max-width:760px){#workWrap .work-tabs{flex-wrap:wrap}#workWrap .work-tabs .chip{flex:none;width:auto;white-space:nowrap}#workWrap .work-tabs .chip:last-child{flex:none}}
+@media (prefers-reduced-motion:reduce){#workWrap .work-tabs .chip{transition:none}}
+</style>
 </body></html>
