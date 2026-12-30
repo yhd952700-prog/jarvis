@@ -30,6 +30,7 @@ from .release_record import ReleaseRecord, ReleaseRecordError, bump_kind
 from .selfcheck import SelfCheckConfig, run_self_check
 from .sources import build_source
 from .startup_probe import StartupCheckConfig
+from src.common.atomic_write import atomic_write_text
 from src.common.cli_value import argv_or_raise
 from src.common.release_value import (
     judged_record_json, judged_record_keys_ok)
@@ -368,7 +369,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     print(f"失败：snapshot 父目录不存在：{out_path.parent}",
                           file=sys.stderr)
                     return 1
-                out_path.write_text(snapshot, encoding="utf-8")
+                atomic_write_text(out_path, snapshot)
                 payload["out"] = str(out_path)
             _emit(args, payload)
             return 0
