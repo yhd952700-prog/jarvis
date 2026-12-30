@@ -52,6 +52,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional
 
+from src.common.atomic_write import atomic_write_text
 from src.common.download_value import (
     judged_content_length, judged_download_state, open_fresh_download_file)
 from src.common.engines import EngineUnavailableError, data_dir
@@ -528,7 +529,7 @@ def _ensure_keywords_file(model_dir: Optional[Path] = None) -> None:
     if current == KWS_KEYWORDS:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(KWS_KEYWORDS + "\n", encoding="utf-8")
+    atomic_write_text(path, KWS_KEYWORDS + "\n")
 
 
 def _require_numpy() -> Any:
