@@ -2025,6 +2025,25 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_METRICS_TOKEN must not be set "
             "for cutover (ambient metrics scrape "
             "secret rides the cutover unpinned)")
+    # Channel switch/whitelist store redirects probed
+    # green armed (next97): JARVIS_CHANNELS_FILE and
+    # JARVIS_CHANNELS_WHITELIST_FILE override where the
+    # channel enabled-switches and sender whitelist live
+    # (src/ai/channels.py _channels_path/_whitelist_path);
+    # ambient attacker files ride the cutover and can
+    # enable telegram/whatsapp and whitelist an attacker
+    # sender who may then command/approve. Launcher/
+    # installer never pin these. Empty/whitespace/unset
+    # pass. No echo.
+    for channel_name in (
+            "JARVIS_CHANNELS_FILE",
+            "JARVIS_CHANNELS_WHITELIST_FILE"):
+        if str(env.get(channel_name) or "").strip():
+            reasons.append(
+                channel_name + " must not be set "
+                "for cutover (ambient channel switch/"
+                "whitelist store redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
