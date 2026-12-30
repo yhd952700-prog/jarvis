@@ -1713,6 +1713,13 @@ pydantic-ai = [
 # 需手动下到 <数据目录>/voice/kokoro/；RapidOCR 模型首次识别自动下载。
 voice = [
     "faster-whisper>=1.2.1,<2.0",
+    # whisper.cpp 后路（Hughes 2026-12-30 语音堆第6批）：pywhispercpp
+    # MIT（Copyright (c) 2023 Abdeladim Sadiki，wheel LICENSE 原文
+    # 实读）是 whisper.cpp/ggml 的 Python 绑定，钉版 1.5.3 隔离装
+    # 实测；只作 faster-whisper 不可用时的 STT 后路（唯一 STT 权威
+    # 不变，见 src/voice/stt.py），模型权重不随包。依赖 numpy/
+    # requests/tqdm/platformdirs 均已在锁内，零新传递包。
+    "pywhispercpp==1.5.3",
     # PyAV 已升运行期依赖（解码唯一权威，见 dependencies 里 sherpa
     # 旁的注释），此处不再重复声明。
     "kokoro-onnx>=0.4.0",

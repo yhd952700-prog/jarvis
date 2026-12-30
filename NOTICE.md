@@ -937,6 +937,11 @@ langfuse (MIT, Copyright (c) 2022 Finto Technologies, Python SDK
 5.4.0): LLM observability status for `src/common/langfuse_status.py`,
 used unmodified as a library; server and ee/ enterprise code not
 taken; declared in pyproject.toml.
+pywhispercpp (MIT, Copyright (c) 2023 Abdeladim Sadiki, 1.5.3):
+whisper.cpp/ggml binding declared in the voice extra as the STT
+fallback behind faster-whisper, status probe in
+`src/common/whisper_cpp_status.py`, used unmodified as a library;
+model weights not bundled; declared in pyproject.toml.
 docling-slim (MIT, Copyright The Docling Contributors, 2.159.2):
 DoclingDocument validation/render for `src/common/docling_doc.py`,
 used unmodified as a library; slim base only, no torch/OCR/model

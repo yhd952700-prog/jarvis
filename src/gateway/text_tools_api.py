@@ -230,6 +230,9 @@ _CATALOG = [
     ("garak-check", "红队扫描状态（NVIDIA garak 开发期 LLM 红队"
      "装没装、版本多少，只查状态不运行扫描，只对自有/授权目标）",
      "garak", "Apache-2.0"),
+    ("whisper-cpp-check", "离线语音识别后路状态（whisper.cpp 绑定"
+     "pywhispercpp 装没装、版本多少，只查状态不加载原生库不录音，"
+     "faster-whisper 仍是首选）", "pywhispercpp", "MIT"),
     ("five-pages-check", "五页热门装没装（连接应用/技能/工具/"
      "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
      "风险与默认开关，微信桥封号风险默认关）",
@@ -492,6 +495,8 @@ _EXAMPLES: Dict[str, Any] = {
     "langfuse-check": ("输入 status 查 Langfuse 配置状态", "status", {}),
     "sherpa-check": ("输入 status 查语音引擎状态", "status", {}),
     "garak-check": ("输入 status 查红队扫描状态", "status", {}),
+    "whisper-cpp-check": ("输入 status 查 whisper.cpp 后路状态",
+                          "status", {}),
     "docling-doc": ("粘贴 DoclingDocument JSON 全文", '{"schema_name": "DoclingDocument", "version": "1.13.0", "name": "t", "origin": null, "furniture": {"self_ref": "#/furniture", "parent": null, "children": [], "content_layer": "furniture", "name": "_root_", "label": "unspecified"}, "body": {"self_ref": "#/body", "parent": null, "children": [{"cref": "#/texts/0"}], "content_layer": "body", "name": "_root_", "label": "unspecified"}, "groups": [], "texts": [{"self_ref": "#/texts/0", "parent": {"cref": "#/body"}, "children": [], "content_layer": "body", "label": "text", "prov": [], "orig": "hello jarvis", "text": "hello jarvis"}], "pictures": [], "tables": [], "key_value_items": [], "form_items": [], "pages": {}}', {}),
     "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
                   '<html><head><meta property="article:published_time" '
@@ -2633,6 +2638,17 @@ def _run_garak_check(text: str,
     return garak_status()
 
 
+def _run_whisper_cpp_check(text: str,
+                           options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.whisper_cpp_status import whisper_cpp_status
+
+    if options:
+        raise _bad("whisper-cpp-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("whisper-cpp-check text must be: status")
+    return whisper_cpp_status()
+
+
 def _run_docling_doc(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.docling_doc import docling_markdown
@@ -3082,6 +3098,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "docling-doc": _run_docling_doc,
     "sherpa-check": _run_sherpa_check,
     "garak-check": _run_garak_check,
+    "whisper-cpp-check": _run_whisper_cpp_check,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,
