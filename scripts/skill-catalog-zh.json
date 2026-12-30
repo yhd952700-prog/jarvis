@@ -1659,10 +1659,6 @@
     "工程蓝图规划",
     "把一句话目标拆成多轮、多智能体协作的逐步施工计划。"
   ],
-  "bmad": [
-    "BMAD总控",
-    "BMAD 方法总入口。"
-  ],
   "bmad-advanced-elicitation": [
     "高级 elicitation 盘问",
     "深挖需求与隐藏假设。"
@@ -1683,10 +1679,6 @@
     "产品经理代理",
     "定产品范围与优先级。"
   ],
-  "bmad-agent-po": [
-    "BMAD产品负责人",
-    "产品负责人角色。"
-  ],
   "bmad-agent-ux-designer": [
     "体验设计代理",
     "做体验与界面设计。"
@@ -1699,21 +1691,9 @@
     "构建实施",
     "按计划构建交付。"
   ],
-  "bmad-build-auto": [
-    "BMAD自动构建",
-    "自动推进构建流程。"
-  ],
   "bmad-code-review": [
     "代码审查",
     "审查代码改动。"
-  ],
-  "bmad-creative-agent-director": [
-    "BMAD创意总监",
-    "创意方向把关。"
-  ],
-  "bmad-customize": [
-    "BMAD定制",
-    "定制 BMAD 工作流。"
   ],
   "bmad-deep-recon": [
     "深度侦察",
@@ -1723,29 +1703,13 @@
     "蒸馏提炼",
     "把长材料蒸馏成精华。"
   ],
-  "bmad-eval": [
-    "BMAD评测",
-    "评测技能质量。"
-  ],
-  "bmad-facilitate": [
-    "BMAD主持",
-    "主持 BMAD 协作流程。"
-  ],
   "bmad-forge-idea": [
     "锻造想法",
     "把想法打磨成方案。"
   ],
-  "bmad-founder-agent-advisor": [
-    "BMAD创始人顾问",
-    "创始人视角顾问。"
-  ],
   "bmad-party-mode": [
     "多角色讨论",
     "多角色一起讨论决策。"
-  ],
-  "bmad-project-context": [
-    "BMAD项目上下文",
-    "整理项目背景上下文。"
   ],
   "bmad-retrospective": [
     "复盘回顾",
@@ -1754,30 +1718,6 @@
   "bmad-review": [
     "方案审查",
     "审查方案完整与风险。"
-  ],
-  "bmad-shard-pro": [
-    "BMAD分片",
-    "把大文档拆成小片。"
-  ],
-  "bmad-toolsmith": [
-    "BMAD造工具",
-    "打造新技能工具。"
-  ],
-  "bmad-walkthrough": [
-    "BMAD走查",
-    "逐步走查方案。"
-  ],
-  "bmod-core-tools": [
-    "BMAD核心工具包",
-    "BMAD 核心工具模块。"
-  ],
-  "bmod-method": [
-    "BMAD方法包",
-    "BMAD 方法模块。"
-  ],
-  "bmod-toolsmith": [
-    "BMAD工具包",
-    "BMAD 工具匠模块。"
   ],
   "board-setup": [
     "搭建 monday 看板",
@@ -2383,14 +2323,6 @@
     "Convex 功能验证",
     "播种数据并以多个模拟用户驱动，断言 Convex 功能真的可用。"
   ],
-  "copy-editing": [
-    "文案编辑",
-    "改顺、改准已有文案。"
-  ],
-  "copywriting": [
-    "营销文案",
-    "写落地页与产品页文案。"
-  ],
   "core-web-vitals": [
     "核心网页指标",
     "优化 LCP、INP、CLS 三项核心网页体验指标。"
@@ -2438,10 +2370,6 @@
   "create-verification-skill": [
     "建真用验证技能",
     "建一个像真用户一样驱动应用的验证技能，什么语言平台都行。"
-  ],
-  "cro": [
-    "转化率优化",
-    "找漏斗漏点并提转化。"
   ],
   "crosspost": [
     "多平台同步发布",
@@ -2695,10 +2623,6 @@
     "数字孪生测试",
     "不用真服务测外部 API 与支付。"
   ],
-  "directory-submissions": [
-    "目录提交",
-    "把产品提交到相关目录站。"
-  ],
   "discernment-nudge": [
     "辨别提醒",
     "提醒先辨真假再行动、别被带节奏。"
@@ -2879,10 +2803,6 @@
     "邮件运营",
     "以证据为准整理邮箱、起草邮件并核实发送与跟进。"
   ],
-  "emails": [
-    "邮件营销",
-    "写邮件序列与跟进。"
-  ],
   "energy-procurement": [
     "能源采购",
     "为工厂采购电力天然气并优化费率。"
@@ -2910,10 +2830,6 @@
   "evaluation": [
     "代理评测",
     "建代理评测套件与评分量规。"
-  ],
-  "events": [
-    "活动营销",
-    "策划线上线下活动获客。"
   ],
   "evidence-reconciliation": [
     "证据对账",
@@ -3050,10 +2966,6 @@
   "fps-shooter": [
     "FPS 射击游戏",
     "设计开发第一人称射击游戏。"
-  ],
-  "free-tools": [
-    "免费工具获客",
-    "用免费小工具引流。"
   ],
   "freeze": [
     "冻结范围",
@@ -3911,10 +3823,6 @@
     "ima-sdk-client-side技能",
     "按 Google 官方技能处理ima-sdk-client-side相关任务，照上游流程真跑验货。"
   ],
-  "image": [
-    "营销配图",
-    "做营销图片与视觉素材。"
-  ],
   "impeccable": [
     "前端设计打磨",
     "设计、改版、评审和打磨网站与应用界面，让它好看又好用。"
@@ -3942,10 +3850,6 @@
   "incremental-implementation": [
     "小步增量开发",
     "把改动拆成一小片一小片、每片都能验证地交付。"
-  ],
-  "influencer-marketing": [
-    "网红营销",
-    "找达人合作推广。"
   ],
   "inherit-legacy-style": [
     "继承旧代码风格",
@@ -4155,10 +4059,6 @@
     "潜在简报",
     "评测 KV 缓存压缩与轨迹重放。"
   ],
-  "launch": [
-    "产品发布",
-    "策划产品上线发布。"
-  ],
   "launchdarkly-experiment-hypothesis-builder": [
     "实验假设搭建",
     "把粗想法打磨成可检验的实验假设，或按三项标准给现有假设打分。"
@@ -4175,10 +4075,6 @@
     "线索情报",
     "收集核实销售线索情报。"
   ],
-  "lead-magnets": [
-    "引流诱饵",
-    "做资料包换线索。"
-  ],
   "lean-build": [
     "防过度建造",
     "防过度设计，小步真做。"
@@ -4194,10 +4090,6 @@
   "level-design": [
     "关卡设计",
     "按真控制器指标排关卡，查钥匙门锁和软锁。"
-  ],
-  "link-building": [
-    "外链建设",
-    "合规获取高质量外链。"
   ],
   "liquid-glass-design": [
     "液态玻璃设计",
@@ -4310,26 +4202,6 @@
   "marketing-campaign": [
     "营销活动策划",
     "从受众研究、定位到执行，端到端策划营销活动。"
-  ],
-  "marketing-council": [
-    "营销议会",
-    "多视角评审营销方案。"
-  ],
-  "marketing-ideas": [
-    "营销点子",
-    "批量想营销打法。"
-  ],
-  "marketing-loops": [
-    "营销闭环",
-    "设计自增长营销循环。"
-  ],
-  "marketing-plan": [
-    "营销计划",
-    "排一份可执行营销计划。"
-  ],
-  "marketing-psychology": [
-    "营销心理学",
-    "用心理原理提升说服力。"
   ],
   "master-agreement-generator": [
     "主协议生成",
@@ -4627,17 +4499,9 @@
     "Obsidian 笔记格式",
     "用双链、嵌入、提示框和属性写 Obsidian 风格的 Markdown 笔记。"
   ],
-  "offers": [
-    "报价设计",
-    "设计让人心动的报价包。"
-  ],
   "office-hours": [
     "答疑时间",
     "用答疑式盘问想清问题。"
-  ],
-  "onboarding": [
-    "用户激活",
-    "让新用户快速上手。"
   ],
   "open-design-critique": [
     "设计评审",
@@ -4702,10 +4566,6 @@
   "pathways-workload": [
     "pathways-workload技能",
     "按 Google 官方技能处理pathways-workload相关任务，照上游流程真跑验货。"
-  ],
-  "paywalls": [
-    "付费墙",
-    "设计付费转化墙。"
   ],
   "pdf": [
     "PDF 处理",
@@ -4830,10 +4690,6 @@
   "ponytail-task-to-pr": [
     "马尾任务到合并",
     "用最少代码把任务干到能合并。"
-  ],
-  "popups": [
-    "弹窗转化",
-    "设计不惹人烦的弹窗。"
   ],
   "port": [
     "移植技能",
@@ -5015,10 +4871,6 @@
     "生产排程",
     "作业排序、产线平衡与换型优化。"
   ],
-  "programmatic-seo": [
-    "程序化SEO",
-    "批量生成长尾页面。"
-  ],
   "project-development": [
     "LLM 项目开发",
     "决定 LLM 在流水线中的位置。"
@@ -5039,17 +4891,9 @@
     "提示词优化",
     "分析提示词草稿，找出意图与缺失背景并加以改进。"
   ],
-  "prospecting": [
-    "客户挖掘",
-    "找潜在客户名单。"
-  ],
   "prototype": [
     "原型验证",
     "做一个一次性原型，快速验证某个设计想法是否可行。"
-  ],
-  "public-relations": [
-    "公关传播",
-    "做媒体与品牌公关。"
   ],
   "pulumi-best-practices": [
     "Pulumi 最佳实践",
@@ -5219,10 +5063,6 @@
     "Redis安全加固",
     "给Redis配认证、加密连接和最小权限等安全设置。"
   ],
-  "referrals": [
-    "转介绍",
-    "设计老带新机制。"
-  ],
   "reflect": [
     "复盘沉淀",
     "从对话里挖出值得长期记住的教训，落到具体技能的修改上。"
@@ -5287,10 +5127,6 @@
     "退货逆向物流",
     "处理退货授权、收货检验、处置决定和退款等流程。"
   ],
-  "reverse-engineer-marketing": [
-    "逆向营销",
-    "拆解对手营销打法。"
-  ],
   "review": [
     "评审",
     "对改动做正式评审。"
@@ -5302,10 +5138,6 @@
   "review-mining": [
     "评论痛点挖掘",
     "从用户评论里挖痛点和口碑。"
-  ],
-  "revops": [
-    "收入运营",
-    "打通营销销售运营数据。"
   ],
   "roblox-characters": [
     "Roblox 角色",
@@ -5386,10 +5218,6 @@
   "scaffold-exercises": [
     "搭练习脚手架",
     "给练习或课程搭可直接填的架子。"
-  ],
-  "schema": [
-    "结构化数据",
-    "给页面加搜索标记。"
   ],
   "scientific-db-openalex-database": [
     "OpenAlex 文献库",
@@ -5511,10 +5339,6 @@
     "SEO 与 AEO 优化",
     "优化页面元信息、站点地图和结构化数据，提升搜索可见度。"
   ],
-  "seo-audit": [
-    "SEO审计",
-    "全面检查网站搜索表现。"
-  ],
   "servicehealth-incident-correlation": [
     "servicehealth-incident-correlation技能",
     "按 Google 官方技能处理servicehealth-incident-correlation相关任务，照上游流程真跑验货。"
@@ -5567,10 +5391,6 @@
     "sign-in-with-google-web技能",
     "按 Google 官方技能处理sign-in-with-google-web相关任务，照上游流程真跑验货。"
   ],
-  "signup": [
-    "注册转化",
-    "优化注册流程少流失。"
-  ],
   "simplify-codebase": [
     "代码库简化审计",
     "找出没必要的复杂代码，给出有证据的简化办法。"
@@ -5586,10 +5406,6 @@
   "sinch-number-lookup-api": [
     "Sinch 号码查询",
     "查询电话号码运营商与线路类型。"
-  ],
-  "site-architecture": [
-    "站点架构",
-    "规划网站结构与内链。"
   ],
   "skill-comply": [
     "技能遵循度测量",
@@ -5626,14 +5442,6 @@
   "slo-implementation": [
     "服务目标落地",
     "定义并落地服务水平指标与目标，含错误预算。"
-  ],
-  "sms": [
-    "短信营销",
-    "写合规短信触达。"
-  ],
-  "social": [
-    "社媒营销",
-    "做社交媒体内容。"
   ],
   "social-graph-ranker": [
     "社交图谱排序",
@@ -6203,10 +6011,6 @@
     "验完就停",
     "只证已做完的活达标，不扩范围。"
   ],
-  "video": [
-    "视频营销",
-    "做营销视频脚本与分发。"
-  ],
   "video-editing": [
     "视频剪辑",
     "剪辑视频的流程与检查。"
@@ -6366,5 +6170,201 @@
   "zoom-webhooks": [
     "Zoom Webhook 事件",
     "接收和验证 Zoom 实时事件通知，管理 webhook 订阅。"
+  ],
+  "copy-editing": [
+    "文案编辑",
+    "改顺、改准已有文案。"
+  ],
+  "copywriting": [
+    "营销文案",
+    "写落地页与产品页文案。"
+  ],
+  "cro": [
+    "转化率优化",
+    "找漏斗漏点并提转化。"
+  ],
+  "directory-submissions": [
+    "目录提交",
+    "把产品提交到相关目录站。"
+  ],
+  "emails": [
+    "邮件营销",
+    "写邮件序列与跟进。"
+  ],
+  "events": [
+    "活动营销",
+    "策划线上线下活动获客。"
+  ],
+  "free-tools": [
+    "免费工具获客",
+    "用免费小工具引流。"
+  ],
+  "image": [
+    "营销配图",
+    "做营销图片与视觉素材。"
+  ],
+  "influencer-marketing": [
+    "网红营销",
+    "找达人合作推广。"
+  ],
+  "launch": [
+    "产品发布",
+    "策划产品上线发布。"
+  ],
+  "lead-magnets": [
+    "引流诱饵",
+    "做资料包换线索。"
+  ],
+  "link-building": [
+    "外链建设",
+    "合规获取高质量外链。"
+  ],
+  "marketing-council": [
+    "营销议会",
+    "多视角评审营销方案。"
+  ],
+  "marketing-ideas": [
+    "营销点子",
+    "批量想营销打法。"
+  ],
+  "marketing-loops": [
+    "营销闭环",
+    "设计自增长营销循环。"
+  ],
+  "marketing-plan": [
+    "营销计划",
+    "排一份可执行营销计划。"
+  ],
+  "marketing-psychology": [
+    "营销心理学",
+    "用心理原理提升说服力。"
+  ],
+  "offers": [
+    "报价设计",
+    "设计让人心动的报价包。"
+  ],
+  "onboarding": [
+    "用户激活",
+    "让新用户快速上手。"
+  ],
+  "paywalls": [
+    "付费墙",
+    "设计付费转化墙。"
+  ],
+  "popups": [
+    "弹窗转化",
+    "设计不惹人烦的弹窗。"
+  ],
+  "programmatic-seo": [
+    "程序化SEO",
+    "批量生成长尾页面。"
+  ],
+  "prospecting": [
+    "客户挖掘",
+    "找潜在客户名单。"
+  ],
+  "public-relations": [
+    "公关传播",
+    "做媒体与品牌公关。"
+  ],
+  "referrals": [
+    "转介绍",
+    "设计老带新机制。"
+  ],
+  "reverse-engineer-marketing": [
+    "逆向营销",
+    "拆解对手营销打法。"
+  ],
+  "revops": [
+    "收入运营",
+    "打通营销销售运营数据。"
+  ],
+  "schema": [
+    "结构化数据",
+    "给页面加搜索标记。"
+  ],
+  "seo-audit": [
+    "SEO审计",
+    "全面检查网站搜索表现。"
+  ],
+  "signup": [
+    "注册转化",
+    "优化注册流程少流失。"
+  ],
+  "site-architecture": [
+    "站点架构",
+    "规划网站结构与内链。"
+  ],
+  "sms": [
+    "短信营销",
+    "写合规短信触达。"
+  ],
+  "social": [
+    "社媒营销",
+    "做社交媒体内容。"
+  ],
+  "video": [
+    "视频营销",
+    "做营销视频脚本与分发。"
+  ],
+  "bmad-customize": [
+    "BMAD定制",
+    "定制 BMAD 工作流。"
+  ],
+  "bmad-facilitate": [
+    "BMAD主持",
+    "主持 BMAD 协作流程。"
+  ],
+  "bmad-shard-pro": [
+    "BMAD分片",
+    "把大文档拆成小片。"
+  ],
+  "bmad": [
+    "BMAD总控",
+    "BMAD 方法总入口。"
+  ],
+  "bmod-core-tools": [
+    "BMAD核心工具包",
+    "BMAD 核心工具模块。"
+  ],
+  "bmad-creative-agent-director": [
+    "BMAD创意总监",
+    "创意方向把关。"
+  ],
+  "bmad-founder-agent-advisor": [
+    "BMAD创始人顾问",
+    "创始人视角顾问。"
+  ],
+  "bmad-agent-po": [
+    "BMAD产品负责人",
+    "产品负责人角色。"
+  ],
+  "bmad-build-auto": [
+    "BMAD自动构建",
+    "自动推进构建流程。"
+  ],
+  "bmad-project-context": [
+    "BMAD项目上下文",
+    "整理项目背景上下文。"
+  ],
+  "bmad-walkthrough": [
+    "BMAD走查",
+    "逐步走查方案。"
+  ],
+  "bmod-method": [
+    "BMAD方法包",
+    "BMAD 方法模块。"
+  ],
+  "bmad-eval": [
+    "BMAD评测",
+    "评测技能质量。"
+  ],
+  "bmad-toolsmith": [
+    "BMAD造工具",
+    "打造新技能工具。"
+  ],
+  "bmod-toolsmith": [
+    "BMAD工具包",
+    "BMAD 工具匠模块。"
   ]
 }
