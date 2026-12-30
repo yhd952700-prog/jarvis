@@ -168,6 +168,8 @@ _CATALOG = [
      "json5", "Apache-2.0"),
     ("html-sanitize", "HTML 安全清洗（去掉脚本/点击事件/危险链接）",
      "nh3", "MIT"),
+    ("price-extract", "报价文字抽价格（粘贴供应商报价抽金额与币种）",
+     "price-parser", "BSD-3-Clause"),
 ]
 
 
@@ -310,6 +312,8 @@ _EXAMPLES: Dict[str, Any] = {
                       "options mode=text 转纯文本、mode=escape 转义",
                       '<p onclick="evil()">你好 <b>Jarvis</b></p>'
                       "<script>alert(1)</script>", {}),
+    "price-extract": ("粘贴供应商报价文字，抽出金额与币种",
+                      "Supplier quote: US$7.19 / pc EXW, MOQ 500", {}),
 }
 
 
@@ -1817,6 +1821,21 @@ def _run_html_sanitize(text: str,
     return {"mode": mode, "result": result, "changed": result != text}
 
 
+def _run_price_extract(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.price_extract import extract_price
+
+    if options:
+        raise _bad("price-extract takes no options")
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    import price_parser  # noqa: F401  (absent -> honest 503 upstream)
+    result = extract_price(text)
+    if result is None:
+        raise _bad("no amount with currency found in this text")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1890,6 +1909,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "rtf-to-text": _run_rtf_to_text,
     "json5-parse": _run_json5_parse,
     "html-sanitize": _run_html_sanitize,
+    "price-extract": _run_price_extract,
 }
 
 
