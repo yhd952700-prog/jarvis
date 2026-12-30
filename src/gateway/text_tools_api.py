@@ -219,6 +219,10 @@ _CATALOG = [
      "email-validator", "Unlicense"),
     ("sandbox-check", "云沙箱状态（E2B 是否已配置，只查状态不执行代码，"
      "不回显密钥）", "e2b", "MIT"),
+    ("five-pages-check", "五页热门装没装（连接应用/技能/工具/"
+     "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
+     "风险与默认开关，微信桥封号风险默认关）",
+     "hindsight-client", "MIT"),
 ]
 
 
@@ -463,6 +467,8 @@ _EXAMPLES: Dict[str, Any] = {
                   "39.9042, 116.4074", {}),
     "email-check": ("粘贴买家邮箱，如 info@liuhaoglobal.com",
                     "info@liuhaoglobal.com", {}),
+    "five-pages-check": ("不用填，点运行看五页热门逐家装没装",
+                         "status", {}),
 }
 
 
@@ -2503,6 +2509,16 @@ def _run_sandbox_check(text: str,
     return status
 
 
+def _run_five_pages_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.five_pages_hot import five_pages_status
+
+    if options:
+        raise _bad("five-pages-check takes no options")
+    import hindsight_client  # noqa: F401  (absent -> honest 503)
+    return five_pages_status()
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2597,6 +2613,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,
     "email-check": _run_email_check,
+    "five-pages-check": _run_five_pages_check,
 }
 
 

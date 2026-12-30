@@ -817,6 +817,12 @@ dependencies = [
     # exits, no dual authority; same-batch lock/requirements/
     # NOTICE/registry/SBOM).
     "pefile>=2024.8.26",
+    # hindsight-client: memory/knowledge page hot house (2026-12-30
+    # five-pages install; MIT vectorize-io/hindsight, client only,
+    # server not bundled/default-off until Hughes connects; single
+    # exit src/common/five_pages_hot.py + text-tools five-pages-check;
+    # same-batch lock/requirements/NOTICE/registry/SBOM).
+    "hindsight-client>=1.4.1",
     # e2b: cloud sandbox sole authority (2026-12-30 Hughes voice/doc/
     # obs/sandbox batch direct use; Python SDK 2.68.1 MIT
     # License-Expression in wheel METADATA, repo Apache-2.0);

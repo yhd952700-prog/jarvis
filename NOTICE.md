@@ -919,6 +919,9 @@ library; declared in pyproject.toml.
 e2b (MIT, Python SDK 2.68.1; upstream repo Apache-2.0): cloud
 sandbox status for `src/common/e2b_sandbox.py`, used unmodified as a
 library; declared in pyproject.toml.
+hindsight-client (MIT, vectorize-io/hindsight): memory/knowledge
+client for `src/common/five_pages_hot.py`, used unmodified as a
+library; declared in pyproject.toml.
 pefile (MIT, Copyright (c) 2004-2024 Ero Carrera): Windows PE
 inspection for `src/common/pe_inspect.py`, used unmodified as a
 library; declared in pyproject.toml.

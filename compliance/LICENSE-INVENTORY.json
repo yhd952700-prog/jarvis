@@ -1,5 +1,5 @@
 {
-  "count": 412,
+  "count": 414,
   "items": [
     {
       "license": "Apache-2.0",
@@ -35,6 +35,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.14.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "aiohttp-retry",
+      "registered": true,
+      "risk": "low",
+      "version": "2.9.1"
     },
     {
       "license": "ISC",
@@ -763,6 +770,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.7.0"
+    },
+    {
+      "license": "MIT",
+      "name": "hindsight-client",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.1"
     },
     {
       "license": "MIT",

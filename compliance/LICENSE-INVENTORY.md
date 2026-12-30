@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 412 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 414 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -12,6 +12,7 @@
 | aiofile | 3.12.3 | Apache-2.0 | low |
 | aiohappyeyeballs | 2.7.1 | Python Software Foundation License | low |
 | aiohttp | 3.14.5 | Apache-2.0 AND MIT | low |
+| aiohttp-retry | 2.9.1 | Apache-2.0 | low |
 | aiologic | 0.17.1 | ISC | low |
 | aiosignal | 1.4.0 | Apache Software License | low |
 | aiosqlite | 0.22.1 | MIT License | low |
@@ -116,6 +117,7 @@
 | h11 | 0.16.0 | MIT License | low |
 | h2 | 4.4.1 | MIT | low |
 | hijridate | 2.7.0 | MIT | low |
+| hindsight-client | 1.4.1 | MIT | low |
 | holidays | 0.111 | MIT | low |
 | hpack | 4.2.0 | MIT | low |
 | htmldate | 1.11.0 | Apache-2.0 | low |

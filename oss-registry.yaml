@@ -1195,6 +1195,25 @@ components:
     action: >-
       e2b 2.68.1 传递依赖 (2026-12-30 同批登记, PyPI license
       实查 MIT); 不直 import, 随 e2b 单出口。
+  - name: hindsight-client
+    import_name: hindsight_client
+    license: MIT
+    category: ai-memory
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 五页热门真装: MIT 原文核实 vectorize-io/hindsight,
+      PyPI 1.4.1 隔离 target 真装 import 成功; 单出口
+      src/common/five_pages_hot.py + five-pages-check 入口;
+      客户端 only, 服务端不随包默认关; 配套同批对齐。
+  - name: aiohttp-retry
+    import_name: aiohttp_retry
+    license: Apache-2.0
+    category: ai-memory
+    used: "yes"
+    risk: low
+    action: >-
+      hindsight-client 传递依赖 2.9.1, 配套同批入锁登记。
   - name: pefile
     import_name: pefile
     license: MIT

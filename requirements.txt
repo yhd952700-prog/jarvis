@@ -189,6 +189,12 @@ aiohttp==3.14.5 \
     # via
     #   -c requirements.txt
     #   pywebpush
+aiohttp-retry==2.9.1 \
+    --hash=sha256:66d2759d1921838256a05a3f80ad7e724936f083e35be5abb5e16eed6be6dc54 \
+    --hash=sha256:8eb75e904ed4ee5c2ec242fefe85bf04240f685391c4879d8f541d6028ff01f1
+    # via
+    #   -c requirements.txt
+    #   hindsight-client
 aiologic==0.17.1 ; python_full_version < '3.13' \
     --hash=sha256:2e1b93b9e88ced318c2a63ad7b382688f40cbfe40e3d42258d49dc9c5aea179d \
     --hash=sha256:c66b319830fedb7ca3d2b2125fa6f5b653f89418c2a27ea76f259ec5f00943c0
@@ -2083,6 +2089,12 @@ hpack==4.2.0 \
     # via
     #   -c requirements.txt
     #   h2
+hindsight-client==1.4.1 \
+    --hash=sha256:4a2bc93cc5f84fef8c588e8b5a6a68ee8a10a56fdd8a0c39cd7abaa7c22fdf2f \
+    --hash=sha256:7cbea601e50f2383e46dc3840b5449c3b1b3cce9460cc3fa232ae91df3a943cd
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 htmldate==1.11.0 \
     --hash=sha256:2a5a0d80cce38d3f986a64bb9ab64ba03e5953159b38fd78a841492131ead348 \
     --hash=sha256:e099a58143d5ff32471f2aa8770247e12f0f5bdff62f2df74f833277fd0071b6
