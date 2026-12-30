@@ -573,6 +573,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of drawio files to CSV + manifest")
     p_drawiotocsv.add_argument("--src", required=True, help="source folder")
     p_drawiotocsv.add_argument("--out", required=True, help="output csv file")
+    p_freemind = sub.add_parser("freemind", help="freemind files (real export)")
+    p_freemind_sub = p_freemind.add_subparsers(dest="freemind_command", required=True)
+    p_freemindtocsv = p_freemind_sub.add_parser(
+        "to-csv", help="export a folder of freemind files to CSV + manifest")
+    p_freemindtocsv.add_argument("--src", required=True, help="source folder")
+    p_freemindtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1553,6 +1559,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.fdx_job import export_fdx_csv
         try:
             manifest = export_fdx_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "freemind" and getattr(args, "freemind_command", None) == "to-csv":
+        from src.documents.freemind_job import export_freemind_csv
+        try:
+            manifest = export_freemind_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
