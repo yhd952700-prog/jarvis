@@ -483,6 +483,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of ged files to CSV + manifest")
     p_gedtocsv.add_argument("--src", required=True, help="source folder")
     p_gedtocsv.add_argument("--out", required=True, help="output csv file")
+    p_lrc = sub.add_parser("lrc", help="lrc timed lyrics files (real export)")
+    p_lrc_sub = p_lrc.add_subparsers(dest="lrc_command", required=True)
+    p_lrctocsv = p_lrc_sub.add_parser(
+        "to-csv", help="export a folder of lrc files to CSV + manifest")
+    p_lrctocsv.add_argument("--src", required=True, help="source folder")
+    p_lrctocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1385,6 +1391,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.ged_job import export_ged_csv
         try:
             manifest = export_ged_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "lrc" and getattr(args, "lrc_command", None) == "to-csv":
+        from src.documents.lrc_job import export_lrc_csv
+        try:
+            manifest = export_lrc_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
