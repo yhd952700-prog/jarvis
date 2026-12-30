@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next10 connect remaining batches (75 total, pending 0). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next11 connect remaining batches (76 total, pending 0). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -551,6 +551,12 @@ def _run_x3d_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_x3d_csv(src, out)
 
 
+def _run_wrl_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.wrl_job import export_wrl_csv
+
+    return export_wrl_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -627,6 +633,7 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "iges-to-csv": _run_iges_to_csv,
     "off-to-csv": _run_off_to_csv,
     "x3d-to-csv": _run_x3d_to_csv,
+    "wrl-to-csv": _run_wrl_to_csv,
 }
 
 
