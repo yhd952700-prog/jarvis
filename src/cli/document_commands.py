@@ -495,6 +495,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of tex files to CSV + manifest")
     p_textocsv.add_argument("--src", required=True, help="source folder")
     p_textocsv.add_argument("--out", required=True, help="output csv file")
+    p_adoc = sub.add_parser("adoc", help="adoc asciidoc files (real export)")
+    p_adoc_sub = p_adoc.add_subparsers(dest="adoc_command", required=True)
+    p_adoctocsv = p_adoc_sub.add_parser(
+        "to-csv", help="export a folder of adoc files to CSV + manifest")
+    p_adoctocsv.add_argument("--src", required=True, help="source folder")
+    p_adoctocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1423,6 +1429,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.tex_job import export_tex_csv
         try:
             manifest = export_tex_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "adoc" and getattr(args, "adoc_command", None) == "to-csv":
+        from src.documents.adoc_job import export_adoc_csv
+        try:
+            manifest = export_adoc_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

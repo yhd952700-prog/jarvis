@@ -106,6 +106,7 @@ _CATALOG = [
     ("ged-to-csv", "ged to-csv", "GEDCOM 家谱清单导出 CSV", "folder", "file"),
     ("lrc-to-csv", "lrc to-csv", "LRC 歌词清单导出 CSV", "folder", "file"),
     ("tex-to-csv", "tex to-csv", "LaTeX 文稿清单导出 CSV", "folder", "file"),
+    ("adoc-to-csv", "adoc to-csv", "AsciiDoc 文稿清单导出 CSV", "folder", "file"),
 ]
 
 
