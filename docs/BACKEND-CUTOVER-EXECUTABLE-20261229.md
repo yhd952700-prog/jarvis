@@ -216,3 +216,22 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   （--noconftest标注），盲抽seed20261229 200组health判定零
   不一致，ruff F,E9净。常驻19052探针000全程未碰，Hughes数据
   未碰。CI绿才切换，半成品标欠账不算还账。
+
+## 当前头隔离真演练+模块清单/脏树真缺陷（2026-12-29 cutover-next14，integration a6f91f6f0）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=a6f91f6f0全sha，路由补齐loading=false/failed=false，
+  根200/2902701B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded（pin venv装齐后才可能绿）。停网关
+  backup sha256 54ee938d…1b00、restore diff全对。常驻19052
+  探针000全程未碰，Hughes数据未碰。宿主重启杀演练进程一次，
+  重起完成，如实记。
+- 真缺陷一：`preflight --module json`把必备模块清单整表替换，
+  缺五件的venv照样rc0——正是要换掉的降级常驻形态。现
+  --module只增不减（effective_modules并集），复探rc1列全五件。
+- 真缺陷二：pin只核HEAD，工作树脏改动骑绿pin进切换，网关
+  跑的是未pin代码。现pin/gate-pre查git status，脏树或git
+  无答即fail-closed。本树gate-pre实测报dirty 2条（本批改动，
+  提交后消）+缺五件，诚实rc1。
+- 守卫先红1后绿15 passed（--noconftest标注），盲抽
+  seed20261229 200组零不一致，ruff F,E9净。CI绿才切换，
+  半成品标欠账不算还账，估计2026-12-31至2027-01-02挂墙。

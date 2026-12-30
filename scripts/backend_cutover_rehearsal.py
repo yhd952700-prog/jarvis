@@ -138,6 +138,34 @@ REQUIRED_MODULES = ("fastapi", "uvicorn", "tenacity",
                     "requests_toolbelt")
 
 
+def effective_modules(extra=None) -> tuple[str, ...]:
+    # --module once REPLACED the required list: preflight
+    # --module json returned rc0 on a venv missing five required
+    # pieces, the exact degraded resident shape. Operator-added
+    # modules are additive only; the required set cannot shrink.
+    return tuple(dict.fromkeys(
+        (*REQUIRED_MODULES, *(extra or ()))))
+
+
+def repo_dirty_entries(repo: Path) -> list[str] | None:
+    """Porcelain status lines; None when git cannot answer."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "status", "--porcelain"],
+            capture_output=True, text=True, timeout=60)
+    except Exception:
+        return None
+    if out.returncode != 0:
+        return None
+    return [line for line in out.stdout.splitlines() if line.strip()]
+
+
+def _dirty_or_sentinel(repo: Path) -> list[str]:
+    entries = repo_dirty_entries(repo)
+    # Unknown is not clean: if git cannot answer, fail closed.
+    return ["<git status failed>"] if entries is None else entries
+
+
 def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                      env: dict | None = None,
                      min_free_mb: int = 1024) -> list[str]:
@@ -193,7 +221,8 @@ def assess_verify(root_status: int, root_bytes: int,
 def assess_pin(actual_commit: str, expected_commit: str,
                requirements: Path, expected_sha256: str,
                python_version: tuple[int, ...] = sys.version_info[:3],
-               required_python: tuple[int, int] = (3, 12)) -> list[str]:
+               required_python: tuple[int, int] = (3, 12),
+               dirty_entries: list[str] | None = None) -> list[str]:
     """Fail-closed pin checks; empty list means pass.
 
     The executable checklist pins the CI-green head, requirements
@@ -220,6 +249,12 @@ def assess_pin(actual_commit: str, expected_commit: str,
         reasons.append(
             f"python {'.'.join(map(str, python_version[:3]))} "
             f"!= {required_python[0]}.{required_python[1]}")
+    # The pin names HEAD, but the gateway runs the working tree:
+    # uncommitted edits ride a green pin into the cutover.
+    if dirty_entries:
+        reasons.append(
+            f"working tree dirty ({len(dirty_entries)} entries); "
+            "pin covers HEAD only, not uncommitted code")
     return reasons
 
 
@@ -271,7 +306,8 @@ def assess_gate_pre(actual_commit, expected_commit, requirements,
                     modules=REQUIRED_MODULES, port=19052,
                     env=None, min_free_mb=1024,
                     backup_archive=None,
-                    expected_backup_sha256=None):
+                    expected_backup_sha256=None,
+                    dirty_entries=None):
     """One pre-cutover gate: pin + preflight + backup, none skippable.
 
     The checks lived as separate commands; an operator could run
@@ -282,7 +318,8 @@ def assess_gate_pre(actual_commit, expected_commit, requirements,
     """
     reasons = ["pin: " + r for r in assess_pin(
         actual_commit, expected_commit, requirements,
-        expected_sha256, python_version)]
+        expected_sha256, python_version,
+        dirty_entries=dirty_entries)]
     reasons += ["preflight: " + r for r in assess_preflight(
         modules=modules, port=port, env=env,
         min_free_mb=min_free_mb)]
@@ -404,7 +441,8 @@ def main(argv: list[str] | None = None) -> int:
             actual_commit=git_head(args.repo),
             expected_commit=args.expected_commit,
             requirements=args.requirements,
-            expected_sha256=args.expected_sha256)
+            expected_sha256=args.expected_sha256,
+            dirty_entries=_dirty_or_sentinel(args.repo))
         print(json.dumps({"pin_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0
@@ -414,10 +452,11 @@ def main(argv: list[str] | None = None) -> int:
             expected_commit=args.expected_commit,
             requirements=args.requirements,
             expected_sha256=args.expected_sha256,
-            modules=tuple(args.modules) if args.modules
-            else REQUIRED_MODULES, port=args.port,
+            modules=effective_modules(args.modules),
+            port=args.port,
             backup_archive=args.backup_archive,
-            expected_backup_sha256=args.expected_backup_sha256)
+            expected_backup_sha256=args.expected_backup_sha256,
+            dirty_entries=_dirty_or_sentinel(args.repo))
         print(json.dumps({"gate_pre_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0
@@ -437,8 +476,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if reasons else 0
     if args.command == "preflight":
         reasons = assess_preflight(
-            modules=tuple(args.modules) if args.modules
-            else REQUIRED_MODULES, port=args.port)
+            modules=effective_modules(args.modules),
+            port=args.port)
         print(json.dumps({"preflight_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0

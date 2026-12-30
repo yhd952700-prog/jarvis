@@ -368,3 +368,42 @@ def test_health_degraded_and_garbage_pin_refused():
     assert MOD.assess_health(
         200, {**base, "status": "ok", "commit": "zzzzzzz"},
         "zzzzzzz")
+
+
+def test_module_flag_cannot_shrink_and_dirty_tree_pin_refused(tmp_path):
+    # Fail-open found next14: `preflight --module json` replaced
+    # REQUIRED_MODULES wholesale and returned rc0 on a venv
+    # missing tenacity/rouge_score/sacrebleu/tantivy/
+    # requests_toolbelt -- the exact degraded resident shape.
+    # Extra modules must be additive only.
+    eff = MOD.effective_modules(["json"])
+    assert set(MOD.REQUIRED_MODULES) <= set(eff)
+    assert "json" in eff
+    assert set(MOD.effective_modules()) == set(MOD.REQUIRED_MODULES)
+    # Pin verified HEAD only: a dirty working tree runs unpinned
+    # code under a green pin. Dirty entries must fail the pin.
+    req = tmp_path / "requirements.txt"
+    req.write_text("fastapi==0.162.5\n", encoding="utf-8")
+    digest = MOD.sha256_file(req)
+    base = dict(actual_commit="abc1234def",
+                expected_commit="abc1234",
+                requirements=req, expected_sha256=digest,
+                python_version=(3, 12, 3))
+    assert MOD.assess_pin(**base, dirty_entries=[]) == []
+    assert any("dirty" in r for r in MOD.assess_pin(
+        **base, dirty_entries=[" M src/gateway/main.py"]))
+    # Real git: clean repo reports no entries, edited file does.
+    import subprocess
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for cmd in (["init", "-q"], ["config", "user.email", "a@b"],
+                ["config", "user.name", "a"]):
+        subprocess.run(["git", "-C", str(repo), *cmd], check=True)
+    (repo / "f.txt").write_text("x", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "x"],
+                   check=True)
+    assert MOD.repo_dirty_entries(repo) == []
+    (repo / "f.txt").write_text("unpinned", encoding="utf-8")
+    assert MOD.repo_dirty_entries(repo)
+    assert MOD.repo_dirty_entries(tmp_path / "nope") is None
