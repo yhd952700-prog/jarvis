@@ -1399,6 +1399,12 @@ class GoalDecomposer:
             else masked_text)
         if compute_inputs is not None or mentions((
             "compute", "calculate", "calc", "transform", "run code",
+            # shard40: a determiner between verb and noun ("run some
+            # code") is still a stated code-run request; whole-phrase
+            # matching missed it and the vague goal silently mis-routed
+            # to the generic task instead of the honest-failure shape.
+            "run some code", "run the code", "execute code",
+            "execute some code", "execute the code",
             "run python", "execute python", "python code",
             "python script",
             "evaluate", "sum", "total", "difference", "product",
