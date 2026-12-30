@@ -89,6 +89,17 @@ _RUNPY_RE = re.compile(
     r"""runpy\s*\.\s*run_module\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
 )
 
+#: ``shutil.which("ffmpeg")`` 外部工具探活同样是真引用：
+#: src/ai/tools/oss_tools.py 以它探 tesseract/ffmpeg/yt-dlp/piper，
+#: src/backup/restic_engine.py 探 restic、src/gateway/remote_access.py
+#: 探 tailscale，都不写 import 行；non_python 的 used: no 若只被
+#: 这样引用会假绿。只认 shutil/_shutil 前缀的字面量可执行名，
+#: 连字符归一为下划线（yt-dlp -> yt_dlp）；变量参数与普通对象
+#: ``cache.which(...)`` 不认。
+_WHICH_RE = re.compile(
+    r"""(?:shutil|_shutil)\s*\.\s*which\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -131,6 +142,8 @@ def _roots_from_text(text):
             roots.add(im.group(1).split(".")[0])
     for m in _RUNPY_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
+    for m in _WHICH_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     return roots
 
 
@@ -425,3 +438,22 @@ def test_scanner_detects_runpy_run_module():
         'e = runpy.run_path("scripts/not_a_module.py")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "barepkg"}
+
+
+def test_scanner_detects_shutil_which_probes():
+    """元护栏：``shutil.which("tool")`` 外部工具探活同样是真引用。
+
+    src/ai/tools/oss_tools.py 以 ``shutil.which("yt-dlp")`` 等探活
+    外部工具、src/backup/restic_engine.py 探 ``"restic"``，不写
+    import 行；扫描器只认 import 行时，non_python 的 used: no 若
+    只被这样引用，零引用断言就会假绿。合成文本钉死扫描器必须认
+    shutil/_shutil 前缀字面量（连字符归一），且不误认变量参数与
+    普通对象同名方法。
+    """
+    text = (
+        'a = shutil.which("probepkg")\n'
+        "b = _shutil.which('bare-tool')\n"
+        "c = shutil.which(name)\n"
+        'd = cache.which("not_a_module")\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool"}
