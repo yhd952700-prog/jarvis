@@ -402,6 +402,9 @@ _CATALOG = [
     ("ipynb-check", "Jupyter 笔记本检查（粘贴 .ipynb 内容，查"
      "单元格/输出个数与内核信息，只回计数，代码与输出不回显）",
      "nbformat", "BSD-3-Clause"),
+    ("ris-check", "RIS 文献条目检查（粘贴 .ris 内容，查每条"
+     "类型/标题/年份，只回字段名，作者与 DOI 不回显）",
+     "rispy", "MIT"),
     ("geojson-check", "GeoJSON 地图数据检查（粘贴 GeoJSON 内容，"
      "查要素/几何个数与类型，只回计数，坐标与属性值不回显）",
      "geojson", "BSD-3-Clause"),
@@ -786,6 +789,9 @@ _EXAMPLES: Dict[str, Any] = {
                     '"language_info": '
                     '{"name": "python"}}, "nbformat": 4, '
                     '"nbformat_minor": 5}', {}),
+    "ris-check": ("粘贴 RIS，如 TY  - JOUR 后接 TI/PY/ER 行",
+                  "TY  - JOUR\nTI  - Hello World\n"
+                  "PY  - 2024\nER  - \n", {}),
     "geojson-check": ("粘贴 GeoJSON，如 {\"type\": "
                       "\"FeatureCollection\", ...}",
                       '{"type": "FeatureCollection", "features": '
@@ -3761,6 +3767,25 @@ def _run_bib_check(text: str,
     return result
 
 
+def _run_ris_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """RIS records only (wiring82, rispy).
+
+    rispy is the declared RIS parsing authority with no daily
+    entry; single exit src.common.ris_summary lists
+    type/title/year/field-names, author/DOI values never echo.
+    """
+    from src.common.ris_summary import summarize_ris
+
+    if options:
+        raise _bad("ris-check takes no options")
+    import rispy  # noqa: F401  (absent -> honest 503)
+    result = summarize_ris(text)
+    if result is None:
+        raise _bad("not valid RIS with records")
+    return result
+
+
 
 def _run_json_schema(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
@@ -3967,6 +3992,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "json-schema": _run_json_schema,
     "bib-check": _run_bib_check,
     "ipynb-check": _run_ipynb_check,
+    "ris-check": _run_ris_check,
     "geojson-check": _run_geojson_check,
 }
 
