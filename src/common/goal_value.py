@@ -22,7 +22,7 @@ import time
 import unicodedata
 from typing import Any, Dict, List, Optional
 
-from src.common.log_value import judged_jsonable
+from src.common.log_value import judged_jsonable, prune_judged_none
 from src.common.profile_value import judge_single_line
 from src.common.restart_value import judged_flag
 from src.common.session_value import secret_shaped_text
@@ -404,13 +404,19 @@ def goal_metadata(value: Any) -> Dict[str, Any]:
     """Metadata dict cleaned of secret keys / NaN / containers."""
     if type(value) is not dict:
         return {}
-    cleaned = _clean_goal_json(judged_jsonable(value))
+    # shard22: judged_jsonable nulls labelled/split-secret
+    # values before _clean_goal_json can drop the key, leaving
+    # {"note": None}; prune against the original (log_value
+    # sole authority), original None fields keep.
+    cleaned = _clean_goal_json(
+        prune_judged_none(value, judged_jsonable(value)))
     return cleaned if isinstance(cleaned, dict) else {}
 
 
 def goal_result(value: Any) -> Any:
     """Persistable result: bounded JSON-safe copy, secrets dropped."""
-    return _clean_goal_json(judged_jsonable(value))
+    return _clean_goal_json(
+        prune_judged_none(value, judged_jsonable(value)))
 
 
 def goal_epoch(value: Any, *, default_now: bool = True) -> Optional[float]:
