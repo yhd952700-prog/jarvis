@@ -4,7 +4,6 @@ Provides comprehensive evaluation capabilities:
 - Evaluation metrics across multiple domains (text, code, classification, retrieval, reasoning, safety, cost)
 - Golden-task regression (golden_regression; scoring via llm_eval)
 - Human evaluation interface with annotation management and quality control
-- Red teaming framework for adversarial testing and safety evaluation
 
 惰性包（PEP 562）：导入本包不导入任何子模块。旧版急导入
 metrics -> rouge_score -> nltk -> numpy，使网关启动链
@@ -53,17 +52,6 @@ _LAZY: dict[str, str] = {
     "krippendorffs_alpha": "human_eval",
     "majority_vote": "human_eval",
     "mean_aggregation": "human_eval",
-    "AttackType": "red_team",
-    "VulnerabilitySeverity": "red_team",
-    "AttackStatus": "red_team",
-    "AttackPrompt": "red_team",
-    "AttackResult": "red_team",
-    "VulnerabilityReport": "red_team",
-    "SafetyEvaluationPrompt": "red_team",
-    "AttackStrategies": "red_team",
-    "JailbreakDetector": "red_team",
-    "SafetyEvaluator": "red_team",
-    "RedTeamRunner": "red_team",
 }
 
 __all__ = list(_LAZY)
