@@ -162,6 +162,24 @@ _SUBPROCESS_STR_RE = re.compile(
     r"""\s*\(\s*["']\s*([A-Za-z_][\w.-]*)(?:\s|["'])"""
 )
 
+#: ``os.system("ffmpeg -version")`` / ``os.popen(...)`` 字符串命令与
+#: ``os.execv("tool", [...])`` / ``os.spawnl(mode, "tool", ...)`` 直跑
+#: 同样是真引用：可执行名就写在字面量里，不写 import 行也不经
+#: subprocess；扫描器只认 subprocess 两形时，non_python 的 used: no
+#: 若只被这样直跑会假绿。只认 os/_os 前缀字面量（路径取末段、
+#: .exe 取点前段、连字符归一、小写），变量命令与普通对象同名
+#: 方法不认。
+_OS_SYSTEM_RE = re.compile(
+    r"""(?<![\w.])(?:os|_os)\s*\.\s*(?:system|popen)"""
+    r"""\s*\(\s*["']\s*([A-Za-z_][\w.-]*)(?:\s|["'])"""
+)
+_OS_EXEC_RE = re.compile(
+    r"""(?<![\w.])(?:os|_os)\s*\.\s*exec[lvpe]*"""
+    r"""\s*\(\s*["']/?(?:[\w.-]+/)*([A-Za-z_][\w.-]*)["']"""
+    r"""|(?<![\w.])(?:os|_os)\s*\.\s*spawn[lvpe]*"""
+    r"""\s*\(\s*[^,]+,\s*["']/?(?:[\w.-]+/)*([A-Za-z_][\w.-]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -216,6 +234,11 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     for m in _SUBPROCESS_STR_RE.finditer(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
+    for m in _OS_SYSTEM_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
+    for m in _OS_EXEC_RE.finditer(text):
+        name = m.group(1) or m.group(2)
+        roots.add(name.split(".")[0].replace("-", "_").lower())
     return roots
 
 
@@ -240,7 +263,7 @@ def _components():
 def _used_no_entries():
     """used=no 全集：components + non_python_components 两截都要算。
 
-    总数口径（210 + 13 = 223）含 non_python 那一截；零引用断言若只扫
+    总数口径（211 + 13 = 224）含 non_python 那一截；零引用断言若只扫
     components，pyobjc/qtpy/tomlkit 等 13 项被真引用也假绿。
     """
     data = _registry()
@@ -625,3 +648,30 @@ def test_scanner_detects_subprocess_string_commands():
         'd = runner.run("not_a_module -x", shell=True)\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool"}
+
+
+def test_scanner_detects_os_system_and_exec_calls():
+    """元护栏：``os.system("tool -x")`` / ``os.execv`` 直跑同样是真引用。
+
+    可执行名写在字符串字面量首词或路径末段里，不写 import 行也
+    不经 subprocess；扫描器只认 subprocess 两形时，non_python 的
+    used: no 若只被这样直跑，零引用断言就会假绿。合成文本钉死
+    扫描器必须认 os 前缀 system/popen/exec*/spawn* 字面量
+    （路径取末段、.exe 取点前段、连字符归一），且不误认变量命令
+    与普通对象同名方法。
+    """
+    text = (
+        'a = os.system("probepkg -x")\n'
+        "b = os.popen('bare-tool.exe /c dir')\n"
+        'c = os.execv("/usr/bin/thirdpkg", ["thirdpkg"])\n'
+        'd = os.spawnl(os.P_WAIT, "fourth-pkg", "fourth-pkg")\n'
+        "e = os.system(cmd)\n"
+        'f = runner.system("not_a_module -x")\n'
+        "g = os.execv(path, argv)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "bare_tool",
+        "thirdpkg",
+        "fourth_pkg",
+    }
