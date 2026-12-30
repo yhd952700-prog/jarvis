@@ -2627,6 +2627,43 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient router/"
                 "scheduler switch disarmed rides "
                 "the cutover unpinned)")
+    # Evidence/avatar shadow env probed armed []
+    # (next125): JARVIS_EVIDENCE_SWEEP=0
+    # (src/common/temp_sweep.py
+    # evidence_sweep_enabled, env_flag default True)
+    # stops forensic-sandbox temp sweeping so
+    # evidence sandboxes linger, and
+    # JARVIS_AVATAR_STATE_PERSIST=0
+    # (src/avatar_state_adapters.py
+    # _persistence_enabled, env_flag default True)
+    # drops mascot state persistence across gateway
+    # restarts; ambient off rides the cutover
+    # unpinned. Launcher/installer pin neither at
+    # runtime. Garbage neighbours read the reader
+    # defaults (both on), never false-refuse.
+    # No echo.
+    for sweep_name in (
+            "JARVIS_EVIDENCE_SWEEP",
+            "JARVIS_AVATAR_STATE_PERSIST"):
+        sweep_raw = str(env.get(
+            sweep_name) or "").strip().lower()
+        sweep_off = sweep_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not sweep_off and sweep_raw:
+            try:
+                sweep_off = float(
+                    sweep_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in sweep_raw)
+            except ValueError:
+                sweep_off = False
+        if sweep_off:
+            reasons.append(
+                sweep_name + " must not be off "
+                "for cutover (ambient evidence/"
+                "avatar switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

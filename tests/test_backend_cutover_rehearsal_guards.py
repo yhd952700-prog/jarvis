@@ -4517,3 +4517,46 @@ def test_preflight_refuses_router_scheduler_shadow_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_evidence_avatar_shadow_env():
+    import socket
+    # Evidence/avatar shadow env probed armed []
+    # (next125): JARVIS_EVIDENCE_SWEEP=0
+    # (src/common/temp_sweep.py evidence_sweep_enabled,
+    # env_flag default True) stops forensic-sandbox
+    # temp sweeping so evidence sandboxes linger, and
+    # JARVIS_AVATAR_STATE_PERSIST=0
+    # (src/avatar_state_adapters.py
+    # _persistence_enabled, env_flag default True)
+    # drops mascot state persistence across gateway
+    # restarts; both ride cutover unpinned. Garbage
+    # reads reader defaults (both on), never
+    # false-refuse. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_EVIDENCE_SWEEP",
+                 "JARVIS_AVATAR_STATE_PERSIST"):
+        for value in ("0", " false ", "NO", "off",
+                      "disabled", "0.0", "-0"):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: value})
+            assert any(name in r for r in reasons), \
+                (name, value, reasons)
+        for ok in ("", "   ", "1", "on", "garbage"):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []
