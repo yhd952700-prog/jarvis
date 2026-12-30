@@ -4025,3 +4025,39 @@ def test_preflight_refuses_cloud_voice_redirect_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_upgrade_source_redirect_env():
+    import socket
+    # Upgrade source redirect probed green armed (next112):
+    # JARVIS_UPGRADE_RELEASE_DIR (update_check.py
+    # build_manager_from_env, local dir wins over the
+    # installer-pinned manifest URL/public key) +
+    # JARVIS_UPGRADE_MANIFEST_SHA256 (bootstrap pin).
+    # Installer pins neither. Empty/whitespace pass.
+    # No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_UPGRADE_RELEASE_DIR",
+                 "JARVIS_UPGRADE_MANIFEST_SHA256"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " attacker-value "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert all("attacker" not in r for r in reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []

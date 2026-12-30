@@ -2242,6 +2242,28 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient cloud "
                 "voice redirect rides the "
                 "cutover unpinned)")
+    # Upgrade source redirect probed green armed
+    # (next112): JARVIS_UPGRADE_RELEASE_DIR is read first
+    # by src/upgrade/update_check.py build_manager_from_env
+    # (local release dir wins over the manifest URL, so an
+    # ambient dir overrides the installer-pinned
+    # JARVIS_UPGRADE_MANIFEST_URL / PUBLIC_KEY trust anchor)
+    # and JARVIS_UPGRADE_MANIFEST_SHA256 supplies the
+    # optional bootstrap manifest pin. Installer pins
+    # neither at runtime (iss pins only PUBLIC_KEY /
+    # MANIFEST_URL / BACKUP_ROOT). Ambient values ride the
+    # cutover and the weekly check trusts an attacker
+    # release source instead of the pinned one.
+    # Empty/whitespace/unset pass. No echo.
+    for upgrade_name in (
+            "JARVIS_UPGRADE_RELEASE_DIR",
+            "JARVIS_UPGRADE_MANIFEST_SHA256"):
+        if str(env.get(upgrade_name) or "").strip():
+            reasons.append(
+                upgrade_name + " must not be set "
+                "for cutover (ambient upgrade "
+                "source redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
