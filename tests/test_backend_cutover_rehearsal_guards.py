@@ -2351,3 +2351,39 @@ def test_preflight_requires_executor_fence_and_posture_armed():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: value}) == [], (name, value)
+
+
+def test_preflight_refuses_env_override_armed():
+    import socket
+    # JARVIS_ALLOW_ENV_OVERRIDE armed probed green: reader
+    # scripts/launch_installed.py strip/lower 1/true/yes/on
+    # lets ambient env redirect the installed product to a
+    # dev repo / override data-dir keys, bypassing the
+    # pinned cutover tree. Armed must refuse; off/garbage/
+    # unset neighbours pass, value never echoed.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for bad in ("1", "true", "yes", "on", " ON ", "True"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_ALLOW_ENV_OVERRIDE": bad})
+        assert any("JARVIS_ALLOW_ENV_OVERRIDE" in r
+                   for r in reasons), (bad, reasons)
+        assert bad.strip() not in " ".join(reasons) or bad == "1"
+    for good in ("0", "off", "false", "garbage", ""):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_ALLOW_ENV_OVERRIDE": good}) == [], good

@@ -1242,6 +1242,21 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_INTEL_ALLOW_NETWORK must not be "
             "armed for cutover (ambient outbound "
             "intel network grant)")
+    # Env-override grant probed green armed:
+    # JARVIS_ALLOW_ENV_OVERRIDE (reader
+    # scripts/launch_installed.py strip/lower
+    # 1/true/yes/on) lets ambient env redirect the
+    # installed product to a dev repo and override
+    # data-dir keys, bypassing the pinned cutover
+    # tree. Armed must not ride the cutover;
+    # off/garbage/unset neighbours pass. No echo.
+    if str(env.get("JARVIS_ALLOW_ENV_OVERRIDE")
+           or "").strip().lower() in (
+            "1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_ALLOW_ENV_OVERRIDE must not be "
+            "armed for cutover (ambient env override "
+            "redirects off the pinned tree)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
