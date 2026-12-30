@@ -126,6 +126,7 @@ _CATALOG = [
     ("code-complexity", "Python 函数圈复杂度（分支越多越难维护）", "radon", "MIT"),
     ("json-patch", "JSON Patch 制作与应用（RFC 6902）", "jsonpatch", "BSD-3-Clause"),
     ("grammar-parse", "EBNF 语法解析（粘贴文字+options.grammar）", "lark", "MIT"),
+    ("brotli-codec", "Brotli 压缩（文字与 base64 互转）", "brotli", "MIT"),
 ]
 
 
@@ -211,6 +212,8 @@ _EXAMPLES: Dict[str, Any] = {
                       {"grammar": "start: expr\n?expr: term ((\"+\"|\"-\") term)*\n"
                                   "?term: NUMBER\n%import common.NUMBER\n"
                                   "%import common.WS\n%ignore WS\n"}),
+    "brotli-codec": ("粘贴文字压缩成 Brotli base64；options mode=decode 反转",
+                     "贾维斯 brotli 入口 " * 5, {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1069,6 +1072,43 @@ def _run_grammar_parse(text: str,
     return {"tree": tree}
 
 
+def _run_brotli_codec(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+    import binascii
+
+    from src.common.brotli_compress import brotli_compress, brotli_decompress
+
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    mode = options.get("mode", "encode")
+    if mode not in ("encode", "decode"):
+        raise _bad("options.mode must be encode or decode")
+    if mode == "decode":
+        try:
+            raw = base64.b64decode(text.strip(), validate=True)
+        except (binascii.Error, ValueError):
+            raise _bad("text must be valid base64 Brotli")
+        out = brotli_decompress(raw, max_output_size=1_000_000)
+        if out is None:
+            raise _bad("cannot decompress Brotli payload")
+        try:
+            return {"text": out.decode("utf-8"), "bytes_in": len(raw),
+                    "bytes_out": len(out)}
+        except UnicodeDecodeError:
+            raise _bad("decompressed payload is not UTF-8 text")
+    quality = options.get("quality", 5)
+    if isinstance(quality, bool) or not isinstance(quality, int) \
+            or not 0 <= quality <= 11:
+        raise _bad("options.quality must be an integer 0-11")
+    data = text.encode("utf-8")
+    packed = brotli_compress(data, quality=quality)
+    if packed is None:
+        raise _bad("cannot compress text with Brotli")
+    return {"base64": base64.b64encode(packed).decode("ascii"),
+            "bytes_in": len(data), "bytes_out": len(packed)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1119,6 +1159,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "code-complexity": _run_code_complexity,
     "json-patch": _run_json_patch,
     "grammar-parse": _run_grammar_parse,
+    "brotli-codec": _run_brotli_codec,
 }
 
 
