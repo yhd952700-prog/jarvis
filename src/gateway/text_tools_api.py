@@ -151,6 +151,7 @@ _CATALOG = [
      "borax", "MIT"),
     ("lz4-codec", "LZ4 压缩（文字与 base64 互转）", "lz4",
      "BSD-3-Clause"),
+    ("cjk-spacing", "中英混排加空格", "pangu", "MIT"),
 ]
 
 
@@ -266,6 +267,8 @@ _EXAMPLES: Dict[str, Any] = {
                        "1996-06-11", {}),
     "lz4-codec": ("粘贴文字压缩成 LZ4 base64；options mode=decode 反转",
                   "贾维斯 lz4 入口 " * 5, {}),
+    "cjk-spacing": ("粘贴中英混排文字，自动在中文与英文/数字之间加空格",
+                    "贾维斯Jarvis2026年真好用", {}),
 }
 
 
@@ -1550,6 +1553,22 @@ def _run_lz4_codec(text: str,
             "bytes_in": len(data), "bytes_out": len(packed)}
 
 
+def _run_cjk_spacing(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.cjk_spacing import has_proper_spacing, space_cjk_text
+
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    mode = options.get("mode", "space")
+    if mode != "space":
+        raise _bad("options.mode must be space")
+    out = space_cjk_text(text)
+    if out is None:
+        raise _bad("cannot space text (oversized or invalid)")
+    return {"text": out, "changed": out != text,
+            "proper_spacing": has_proper_spacing(out) is True}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1614,6 +1633,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "plus-code": _run_plus_code,
     "lunar-calendar": _run_lunar_calendar,
     "lz4-codec": _run_lz4_codec,
+    "cjk-spacing": _run_cjk_spacing,
 }
 
 
