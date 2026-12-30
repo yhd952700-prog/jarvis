@@ -1219,6 +1219,29 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_SANDBOX_ENFORCE must arm or stay "
             "unset for cutover (explicit non-arming "
             "value disarms isolation fail-closed)")
+    # Ambient network grants probed green:
+    # JARVIS_ALLOW_NETWORK=1 is the skill-sandbox
+    # runner grant (reader exact "1", no strip,
+    # src/gateway/skill_runtime.py; parents set it
+    # per skill, ambient armed would grant network
+    # beyond the per-skill decision) and
+    # JARVIS_INTEL_ALLOW_NETWORK armed opens outbound
+    # GitHub/OSV (src/intel/__main__.py exact "1",
+    # scheduling strip/lower). Neither ambient grant
+    # may ride the cutover; off/garbage neighbours
+    # pass. No echo.
+    if env.get("JARVIS_ALLOW_NETWORK") == "1":
+        reasons.append(
+            "JARVIS_ALLOW_NETWORK must not be armed "
+            "for cutover (ambient skill-sandbox "
+            "network grant)")
+    if str(env.get("JARVIS_INTEL_ALLOW_NETWORK")
+           or "").strip().lower() in (
+            "1", "true", "yes", "on"):
+        reasons.append(
+            "JARVIS_INTEL_ALLOW_NETWORK must not be "
+            "armed for cutover (ambient outbound "
+            "intel network grant)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

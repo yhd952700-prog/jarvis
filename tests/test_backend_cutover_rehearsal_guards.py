@@ -2125,3 +2125,46 @@ def test_preflight_refuses_full_authority_and_sandbox_disarm():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_SANDBOX_ENFORCE": value}) == [], value
+
+
+def test_preflight_refuses_ambient_network_grants():
+    # JARVIS_ALLOW_NETWORK=1 (skill sandbox runner
+    # reader: exact "1", src/gateway/skill_runtime.py)
+    # and JARVIS_INTEL_ALLOW_NETWORK=1 (outbound
+    # GitHub/OSV, src/intel/__main__.py exact "1";
+    # scheduling strip/lower) probed green: ambient
+    # network grants would ride cutover. Off/garbage
+    # neighbours pass. Values not echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    reasons = MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe, "JARVIS_ALLOW_NETWORK": "1"})
+    assert any("JARVIS_ALLOW_NETWORK" in r
+               for r in reasons), reasons
+    for value in ("0", "true", " 1", ""):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_ALLOW_NETWORK": value}) == [], value
+    for value in ("1", " 1 ", "TRUE", "yes", "on"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_INTEL_ALLOW_NETWORK": value})
+        assert any("JARVIS_INTEL_ALLOW_NETWORK" in r
+                   for r in reasons), (value, reasons)
+    for value in ("0", "off", "garbage", ""):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_INTEL_ALLOW_NETWORK": value}) == [], value
