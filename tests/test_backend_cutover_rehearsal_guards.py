@@ -3381,3 +3381,41 @@ def test_preflight_refuses_audit_retention_reclamation_disable_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == [], (name, ok)
+
+
+def test_preflight_refuses_audit_probe_and_lease_identity_env():
+    import socket
+    # Audit probe/lease-identity probed green
+    # armed (next89): probe bound ships 300s but
+    # ambient 86400 hangs recovery a day (near-
+    # zero aborts every probe transient); lease
+    # identity default pid, uuid is the ADR model
+    # unexercised in production. Launcher/
+    # installer never pin these. Empty/whitespace
+    # pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    names = ("JARVIS_AUDIT_PROBE_TIMEOUT_SEC",
+             "JARVIS_AUDIT_LEASE_IDENTITY")
+    for name in names:
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " 86400 "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert "86400" not in " ".join(reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == [], (name, ok)

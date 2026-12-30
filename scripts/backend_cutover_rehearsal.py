@@ -1861,6 +1861,31 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient audit "
                 "retention/reclamation disable lets "
                 "the audit database grow unbounded)")
+    # Audit probe/lease-identity probed green
+    # armed (next89): the integrity probe bound
+    # ships at 300s (src/kernels/audit/__init__.py
+    # _probe_timeout_seconds) but the judged cap
+    # is a day, so ambient
+    # JARVIS_AUDIT_PROBE_TIMEOUT_SEC=86400 hangs
+    # corruption recovery for a day after
+    # cutover (a near-zero value instead aborts
+    # every probe as transient); and
+    # JARVIS_AUDIT_LEASE_IDENTITY=uuid switches
+    # the writer lease to the ADR identity model
+    # (src/kernels/audit/fencing.py
+    # _lease_identity_mode, default pid) that the
+    # ADR itself records as unexercised in
+    # production. Launcher/installer never pin
+    # these. Empty/whitespace/unset pass. No echo.
+    for probe_name in (
+            "JARVIS_AUDIT_PROBE_TIMEOUT_SEC",
+            "JARVIS_AUDIT_LEASE_IDENTITY"):
+        if str(env.get(probe_name) or "").strip():
+            reasons.append(
+                probe_name + " must not be set "
+                "for cutover (ambient audit probe "
+                "bound / lease identity model rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
