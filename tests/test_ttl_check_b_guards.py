@@ -80,20 +80,3 @@ def test_workflow_approval_timeout_judged(tmp_path):
         assert "secret" not in str(exc.value)
 
 
-def test_toast_container_shapes_never_ride():
-    from src.common.toast_spec import make_toast
-
-    with pytest.raises(ValueError) as exc:
-        make_toast("info", {"token": "secret"})
-    assert "secret" not in str(exc.value)
-    with pytest.raises(ValueError) as exc:
-        make_toast(["info"], "t")
-    assert "info" not in str(exc.value)
-    toast = make_toast("info", "t", body={"token": "secret"},
-                       dedupe_key={"token": "secret"})
-    assert "secret" not in toast["body"]
-    assert toast["dedupe_key"] is None
-    with pytest.raises(ValueError):
-        make_toast("info", "t", now=1e308)
-    ok = make_toast("info", "t", now=1700000000)
-    assert ok["expires_at"] == 1700000005

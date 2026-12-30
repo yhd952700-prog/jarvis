@@ -109,31 +109,6 @@ def test_election_garbage_duration_never_leader():
     assert election.is_leader("node-1") is False
 
 
-def test_toast_garbage_now_and_rows_fail_closed():
-    from src.common.toast_spec import expire, make_toast, merge_stack
-
-    for now in (math.nan, math.inf, True, "5", [5]):
-        with pytest.raises(ValueError):
-            make_toast("info", "hi", now=now)
-    active, expired = expire(
-        [{"expires_at": math.nan, "title": "nan"},
-         {"expires_at": "9999", "title": "str"},
-         {"title": "missing"}, "junk",
-         {"expires_at": 50, "title": "old"},
-         {"expires_at": 500, "title": "live"}], now=100)
-    assert [t["title"] for t in active] == ["live"]
-    assert [t.get("title") for t in expired if isinstance(t, dict)] == ["nan", "str", "missing", "old"]
-    assert len(expired) == 5  # junk row goes to center, never silently dropped
-    with pytest.raises(ValueError):
-        expire([], now=math.nan)
-    stack, overflow = merge_stack(
-        ["junk", {"dedupe_key": "k", "count": "x", "expires_at": 1}],
-        {"dedupe_key": "k", "expires_at": 2})
-    assert overflow == []
-    merged = [t for t in stack if isinstance(t, dict)]
-    assert merged[0]["count"] == 2 and merged[0]["expires_at"] == 2
-
-
 def test_fence_garbage_ttl_never_installs_or_renews():
     from src.kernels.execution.fence import (
         InMemoryExecutorLease,

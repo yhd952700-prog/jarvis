@@ -41,7 +41,7 @@ def test_toast_avoids_bottom_controls_dynamically():
     # 点穿保留：pointer-events:none，JS 不得改回 auto
     assert "pointer-events:none;transition:opacity" in SRC
     assert 'el.style.pointerEvents="auto"' not in SRC
-    # 停留：普通 2600ms、错误类 12000ms（toast_spec error TTL）；
+    # 停留：普通 2600ms、错误类 12000ms（error TTL）；
     # 队列上限5、溢出进通知中心不静默丢、同文案 dedupe 计数
     assert 'dup.count++' in SRC
     assert 'jcNotifyToast({title:q.text,level:"info"})' in SRC

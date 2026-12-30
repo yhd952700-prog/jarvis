@@ -1,6 +1,6 @@
 """产品界面接后端规格守卫（2026-12-25）：长列表/toast/批量结果。
 
-后端规格 src/common/pagination.py、toast_spec.py、batch_result.py
+后端规格 src/common/pagination.py、batch_result.py（toast 前端单权威）
 的界面面：截断明示+加载更多、toast 堆叠上限5/溢出进通知中心/
 dedupe 计数/level TTL、批量部分成功面+失败逐项+重试失败项。
 """
@@ -33,7 +33,7 @@ def test_toast_stack_dedupe_overflow_center():
     # dedupe 合并计数
     assert "dup.count=(dup.count||1)+1" in HTML
     assert "dup.count++" in HTML
-    # level TTL 与 toast_spec 一致，error role=alert
+    # level TTL，error role=alert
     assert "{info:5000,success:5000,warning:8000,error:12000}" in HTML
     assert "bad?12000:2600" in HTML
 
