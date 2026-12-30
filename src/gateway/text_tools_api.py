@@ -145,6 +145,8 @@ _CATALOG = [
      "opencc-python-reimplemented", "Apache-2.0"),
     ("zstd-codec", "Zstandard 压缩（文字与 base64 互转）", "zstandard",
      "BSD-3-Clause"),
+    ("plus-code", "Plus Code 位置码（经纬度与位置码互转）",
+     "openlocationcode", "Apache-2.0"),
 ]
 
 
@@ -253,6 +255,8 @@ _EXAMPLES: Dict[str, Any] = {
                        "direction=s2twp 台湾用词", "简体中文软件", {}),
     "zstd-codec": ("粘贴文字压缩成 Zstandard base64；options mode=decode 反转",
                    "贾维斯 zstd 入口 " * 5, {}),
+    "plus-code": ("输入纬度,经度，如 22.5431,114.0577；options mode=decode 反转",
+                  "22.5431,114.0577", {}),
 }
 
 
@@ -1442,6 +1446,33 @@ def _run_zstd_codec(text: str,
             "bytes_in": len(data), "bytes_out": len(packed)}
 
 
+def _run_plus_code(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.plus_code import decode_plus_code, encode_plus_code
+
+    if not text.strip():
+        raise _bad("text must not be empty")
+    mode = options.get("mode", "encode")
+    if mode not in ("encode", "decode"):
+        raise _bad("options.mode must be encode or decode")
+    if mode == "decode":
+        decoded = decode_plus_code(text.strip())
+        if decoded is None:
+            raise _bad("text must be a full Plus Code")
+        return {"lat": decoded[0], "lng": decoded[1]}
+    parts = text.strip().split(",")
+    if len(parts) != 2:
+        raise _bad("text must be lat,lng")
+    try:
+        lat, lng = float(parts[0]), float(parts[1])
+    except ValueError:
+        raise _bad("text must be lat,lng numbers")
+    code = encode_plus_code(lat, lng)
+    if code is None:
+        raise _bad("lat must be -90..90 and lng -180..180")
+    return {"plus_code": code, "lat": lat, "lng": lng}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1503,6 +1534,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "chinese-numerals": _run_chinese_numerals,
     "chinese-script": _run_chinese_script,
     "zstd-codec": _run_zstd_codec,
+    "plus-code": _run_plus_code,
 }
 
 
