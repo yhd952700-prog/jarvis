@@ -1,0 +1,225 @@
+"""Real-jobs backend API for the workbench frontend (closure batch 1).
+
+46 daily jobs already run via CLI (``src.documents.*_job``). This router is
+the backend surface the frontend entry will call: a catalog that honestly
+marks which jobs are API-connected, and a run endpoint for the first batch
+of common jobs. API-connected is NOT frontend-clickable and NOT repayment:
+the workbench entry (beauty line, workbench-ui singleton) and the real
+backend cutover are still owed. Unconnected jobs return 501, never fake.
+
+Auth: mounted in gateway main with ``Depends(_require_human)`` at the
+include_router layer, same gate as other owner surfaces. Jobs themselves
+enforce out-not-inside-src, caps, and never-export-secrets rules.
+"""
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+router = APIRouter(prefix="/v1/real-jobs", tags=["real-jobs"])
+
+# (id, cli, title, src_kind, out_kind)
+_CATALOG = [
+    ("docs-convert", "docs convert", "文档批量转 Markdown", "folder", "folder"),
+    ("docs-html", "docs html", "Markdown 批量转 HTML", "folder", "folder"),
+    ("images-webp", "images webp", "图片批量转 WebP", "folder", "folder"),
+    ("images-resize", "images resize", "图片批量缩放", "folder", "folder"),
+    ("images-contact-sheet", "images contact-sheet", "图片拼预览图", "folder", "file"),
+    ("images-to-pdf", "images to-pdf", "图片合成 PDF", "folder", "file"),
+    ("images-strip-metadata", "images strip-metadata", "图片去隐私元数据", "folder", "folder"),
+    ("pdf-merge", "pdf merge", "PDF 合并", "folder", "file"),
+    ("pdf-split", "pdf split", "PDF 按页拆分", "folder", "folder"),
+    ("pdf-extract", "pdf extract", "PDF 提取文字", "folder", "folder"),
+    ("sheets-merge", "sheets merge", "表格合并成工作簿", "folder", "file"),
+    ("sheets-to-csv", "sheets to-csv", "表格逐表导出 CSV", "folder", "folder"),
+    ("qr-batch", "qr batch", "名单批量生成二维码", "file", "folder"),
+    ("archive-zip", "archive zip", "文件夹打包 ZIP", "folder", "file"),
+    ("archive-unzip", "archive unzip", "ZIP 安全解压", "file", "folder"),
+    ("files-duplicates", "files duplicates", "重复文件扫描", "folder", "file"),
+    ("contacts-to-csv", "contacts to-csv", "通讯录导出 CSV", "folder", "file"),
+    ("contacts-merge", "contacts merge", "通讯录合并", "folder", "file"),
+    ("calendar-to-csv", "calendar to-csv", "日历导出 CSV", "folder", "file"),
+    ("calendar-merge", "calendar merge", "日历合并", "folder", "file"),
+    ("mail-to-csv", "mail to-csv", "邮件清单导出 CSV", "folder", "file"),
+    ("plist-to-json", "plist to-json", "plist 转 JSON", "folder", "folder"),
+    ("json-to-csv", "json to-csv", "JSON 记录导出 CSV", "folder", "file"),
+    ("yaml-to-json", "yaml to-json", "YAML 转 JSON", "folder", "folder"),
+    ("toml-to-json", "toml to-json", "TOML 转 JSON", "folder", "folder"),
+    ("text-merge", "text merge", "笔记合并成一篇", "folder", "file"),
+    ("xml-to-json", "xml to-json", "XML 转 JSON", "folder", "folder"),
+    ("ini-to-json", "ini to-json", "INI 转 JSON", "folder", "folder"),
+    ("csv-to-json", "csv to-json", "CSV 转 JSON", "folder", "folder"),
+    ("sqlite-to-csv", "sqlite to-csv", "SQLite 逐表导出 CSV", "folder", "folder"),
+    ("bookmarks-to-csv", "bookmarks to-csv", "浏览器书签导出 CSV", "folder", "file"),
+    ("feeds-to-csv", "feeds to-csv", "订阅源清单导出 CSV", "folder", "file"),
+    ("subtitles-to-csv", "subtitles to-csv", "字幕导出 CSV", "folder", "file"),
+    ("gpx-to-csv", "gpx to-csv", "轨迹点导出 CSV", "folder", "file"),
+    ("geojson-to-csv", "geojson to-csv", "GeoJSON 导出 CSV", "folder", "file"),
+    ("har-to-csv", "har to-csv", "网络抓包清单导出 CSV", "folder", "file"),
+    ("opml-to-csv", "opml to-csv", "订阅大纲导出 CSV", "folder", "file"),
+    ("mbox-to-csv", "mbox to-csv", "邮箱归档清单导出 CSV", "folder", "file"),
+    ("tsv-to-csv", "tsv to-csv", "TSV 合并成 CSV", "folder", "file"),
+    ("epub-to-csv", "epub to-csv", "电子书清单导出 CSV", "folder", "file"),
+    ("wav-to-csv", "wav to-csv", "音频清单导出 CSV", "folder", "file"),
+    ("tar-to-csv", "tar to-csv", "tar 成员清单导出 CSV", "folder", "file"),
+    ("zip-to-csv", "zip to-csv", "ZIP 成员清单导出 CSV", "folder", "file"),
+    ("cert-to-csv", "cert to-csv", "证书清单导出 CSV", "folder", "file"),
+    ("shortcut-to-csv", "shortcut to-csv", "网址快捷方式导出 CSV", "folder", "file"),
+    ("env-to-csv", "env to-csv", "环境变量键清单导出 CSV", "folder", "file"),
+]
+
+
+def _run_docs_convert(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.convert_job import convert_folder
+
+    return convert_folder(src, out)
+
+
+def _run_docs_html(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.markdown_job import convert_markdown_folder
+
+    return convert_markdown_folder(src, out)
+
+
+def _run_images_webp(src: str, out: str, o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.image_job import convert_images_webp
+
+    return convert_images_webp(src, out, _bounded(o, "quality", 85, 1, 100))
+
+
+def _run_images_resize(src: str, out: str, o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.image_job import resize_images
+
+    return resize_images(src, out, _bounded(o, "max_width", 1600, 16, 20000))
+
+
+def _run_pdf_merge(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.pdf_job import merge_pdfs
+
+    return merge_pdfs(src, out)
+
+
+def _run_pdf_extract(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.pdf_job import extract_pdfs_text
+
+    return extract_pdfs_text(src, out)
+
+
+def _run_sheets_merge(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.sheets_job import merge_sheets
+
+    return merge_sheets(src, out)
+
+
+def _run_qr_batch(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.qr_job import batch_qr
+
+    return batch_qr(src, out)
+
+
+def _run_archive_zip(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.archive_job import zip_folder
+
+    return zip_folder(src, out)
+
+
+def _run_archive_unzip(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.archive_job import unzip_archive
+
+    return unzip_archive(src, out)
+
+
+def _run_files_duplicates(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.duplicates_job import scan_duplicates
+
+    return scan_duplicates(src, out)
+
+
+def _run_text_merge(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.text_job import merge_texts
+
+    return merge_texts(src, out)
+
+
+_RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
+    "docs-convert": _run_docs_convert,
+    "docs-html": _run_docs_html,
+    "images-webp": _run_images_webp,
+    "images-resize": _run_images_resize,
+    "pdf-merge": _run_pdf_merge,
+    "pdf-extract": _run_pdf_extract,
+    "sheets-merge": _run_sheets_merge,
+    "qr-batch": _run_qr_batch,
+    "archive-zip": _run_archive_zip,
+    "archive-unzip": _run_archive_unzip,
+    "files-duplicates": _run_files_duplicates,
+    "text-merge": _run_text_merge,
+}
+
+
+def _bounded(options: Dict[str, Any], key: str, default: int,
+             lo: int, hi: int) -> int:
+    value = options.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"option {key} must be an integer")
+    if not lo <= value <= hi:
+        raise ValueError(f"option {key} out of range {lo}..{hi}")
+    return value
+
+
+def catalog() -> Dict[str, Any]:
+    jobs = [
+        {
+            "id": job_id,
+            "cli": f"python -m src.cli {cli}",
+            "title": title,
+            "src_kind": src_kind,
+            "out_kind": out_kind,
+            "api_connected": job_id in _RUNNERS,
+            "frontend_connected": False,
+        }
+        for job_id, cli, title, src_kind, out_kind in _CATALOG
+    ]
+    connected = sum(1 for j in jobs if j["api_connected"])
+    return {
+        "total": len(jobs),
+        "api_connected": connected,
+        "api_pending": len(jobs) - connected,
+        "frontend_connected": 0,
+        "jobs": jobs,
+    }
+
+
+class RealJobRunRequest(BaseModel):
+    src: str = Field(min_length=1)
+    out: str = Field(min_length=1)
+    options: Optional[Dict[str, Any]] = None
+
+
+@router.get("/catalog")
+def get_catalog() -> Dict[str, Any]:
+    return catalog()
+
+
+@router.post("/run/{job_id}")
+def run_job(job_id: str, req: RealJobRunRequest) -> Dict[str, Any]:
+    known = {row[0] for row in _CATALOG}
+    if job_id not in known:
+        raise HTTPException(status_code=404, detail=f"unknown job: {job_id}")
+    runner = _RUNNERS.get(job_id)
+    if runner is None:
+        raise HTTPException(
+            status_code=501,
+            detail=f"job {job_id} not API-connected yet (closure batch pending)",
+        )
+    try:
+        manifest = runner(req.src, req.out, req.options or {})
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    summary = {
+        k: v for k, v in manifest.items()
+        if isinstance(v, (str, int, float, bool)) or v is None
+    }
+    return {"ok": True, "job_id": job_id, "manifest": summary}

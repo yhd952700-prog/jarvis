@@ -1265,6 +1265,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1275,6 +1276,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1285,6 +1287,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1299,6 +1302,7 @@ components:
           type: boolean
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
         space_id:
@@ -1321,6 +1325,7 @@ components:
           type: boolean
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1331,6 +1336,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1350,6 +1356,7 @@ components:
           title: Doc Id
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1369,6 +1376,7 @@ components:
           title: Doc Id
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1380,6 +1388,7 @@ components:
         files:
           items:
             contentMediaType: application/octet-stream
+            format: binary
             type: string
           title: Files
           type: array
@@ -1401,6 +1410,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1411,6 +1421,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1421,6 +1432,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1435,6 +1447,7 @@ components:
           type: boolean
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1445,6 +1458,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1485,6 +1499,7 @@ components:
           type: integer
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
         note:
@@ -1537,6 +1552,7 @@ components:
           title: Account
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
         path:
@@ -1552,6 +1568,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1562,6 +1579,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1572,6 +1590,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1583,6 +1602,7 @@ components:
         files:
           items:
             contentMediaType: application/octet-stream
+            format: binary
             type: string
           title: Files
           type: array
@@ -1594,6 +1614,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1604,6 +1625,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -3375,6 +3397,10 @@ components:
           maxLength: 100
           title: Approval Id
           type: string
+        dry_run:
+          default: false
+          title: Dry Run
+          type: boolean
         kind:
           maxLength: 40
           minLength: 1
@@ -8212,6 +8238,27 @@ components:
       - tier
       - tool
       title: RateLimitCheckRequest
+      type: object
+    RealJobRunRequest:
+      properties:
+        options:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Options
+        out:
+          minLength: 1
+          title: Out
+          type: string
+        src:
+          minLength: 1
+          title: Src
+          type: string
+      required:
+      - src
+      - out
+      title: RealJobRunRequest
       type: object
     RecommendIn:
       properties:
@@ -56025,6 +56072,110 @@ paths:
       summary: Radar Status
       tags:
       - radar
+  /v1/real-jobs/catalog:
+    get:
+      operationId: get_catalog_v1_real_jobs_catalog_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Catalog V1 Real Jobs Catalog Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Catalog
+      tags:
+      - real-jobs
+  /v1/real-jobs/run/{job_id}:
+    post:
+      operationId: run_job_v1_real_jobs_run__job_id__post
+      parameters:
+      - in: path
+        name: job_id
+        required: true
+        schema:
+          title: Job Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RealJobRunRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Run Job V1 Real Jobs Run  Job Id  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Run Job
+      tags:
+      - real-jobs
   /v1/reminders:
     get:
       operationId: list_reminders_v1_reminders_get

@@ -4545,6 +4545,11 @@ def get_app() -> FastAPI:
         # src.common.scenario_sim / src.ai.decision_twin。
         from .simulation_api import router as simulation_router
         app.include_router(simulation_router)
+        # 真活闭环 API（46 件日常活供前端入口，闭环第一批 12 件真跑、
+        # 其余 catalog 标未接 501 不造假）：主人面，require_human 闸门；
+        # 前端入口归工作台单例线，未接前 Hughes 还点不到，不算还账。
+        from .real_jobs_api import router as real_jobs_router
+        app.include_router(real_jobs_router, dependencies=[Depends(_require_human)])
         _startup_mark("路由：health / observability 完成")
 
         # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
