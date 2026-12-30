@@ -793,7 +793,7 @@ def judged_observation(text: Any, evidence: Any,
     anecdote could be injected as a standing belief. An observation
     now needs at least two distinct evidence ids, exact text and an
     exact confidence in [0, 1]; garbage reads None, never a belief.
-    Memory is still never a command (instinct_value policy=False)."""
+    Memory is still never a command, never policy."""
     clean = judged_text_or_none(text, cap=2000)
     if clean is None or type(evidence) not in (list, tuple):
         return None
