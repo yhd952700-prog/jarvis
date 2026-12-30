@@ -122,6 +122,7 @@ _CATALOG = [
     ("dead-code-scan", "Python 死代码扫描（未用函数/变量）", "vulture", "MIT"),
     ("file-type-sniff", "文件真实类型识别（粘贴 base64）", "filetype", "MIT"),
     ("graph-path", "关系图最短路径（每行一条边）", "networkx", "BSD-3-Clause"),
+    ("cbor-codec", "CBOR 二进制编解码（JSON 与 base64 互转）", "cbor2", "MIT"),
 ]
 
 
@@ -193,6 +194,8 @@ _EXAMPLES: Dict[str, Any] = {
     "graph-path": ("每行一条边：起点 终点 权重（权重可省）",
                    "A B 1\nB D 1\nA C 5\nC D 5\n",
                    {"source": "A", "target": "D"}),
+    "cbor-codec": ("粘贴 JSON 转 CBOR base64；options mode=decode 反转",
+                   '{"name": "jarvis", "n": 3}', {}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -954,6 +957,49 @@ def _run_graph_path(text: str,
             "edges": len(edges)}
 
 
+def _run_cbor_codec(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+    import json
+
+    from src.common.cbor_codec import cbor_pack, cbor_unpack
+
+    mode = options.get("mode", "encode")
+    if mode not in ("encode", "decode"):
+        raise _bad("mode must be encode or decode")
+    if not text.strip():
+        raise _bad("text must not be empty")
+    if mode == "encode":
+        try:
+            value = json.loads(text)
+        except ValueError:
+            raise _bad("text must be valid JSON")
+        packed = cbor_pack(value)
+        if packed is None:
+            raise _bad("value cannot be packed as CBOR")
+        return {"base64": base64.b64encode(packed).decode("ascii"),
+                "bytes": len(packed)}
+    try:
+        raw = base64.b64decode(text.strip(), validate=True)
+    except ValueError:
+        raise _bad("text must be valid base64 CBOR")
+    value = cbor_unpack(raw)
+    if value is None:
+        raise _bad("cannot unpack CBOR payload")
+
+    def _jsonable(item: Any) -> Any:
+        if isinstance(item, bytes):
+            return {"$bytes_base64":
+                    base64.b64encode(item).decode("ascii")}
+        if isinstance(item, list):
+            return [_jsonable(v) for v in item]
+        if isinstance(item, dict):
+            return {k: _jsonable(v) for k, v in item.items()}
+        return item
+
+    return {"value": _jsonable(value), "bytes": len(raw)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1000,6 +1046,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "dead-code-scan": _run_dead_code_scan,
     "file-type-sniff": _run_file_type_sniff,
     "graph-path": _run_graph_path,
+    "cbor-codec": _run_cbor_codec,
 }
 
 
