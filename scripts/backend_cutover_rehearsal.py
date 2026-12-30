@@ -35,9 +35,26 @@ def sha256_file(path: Path) -> str:
 def create_backup(source: Path, archive: Path) -> str:
     if not source.is_dir():
         raise ValueError(f"backup source not a directory: {source}")
+    source_root = source.resolve()
+    archive_abs = archive.parent.resolve() / archive.name \
+        if archive.parent.exists() else archive.absolute()
+    if archive_abs == source_root or \
+            source_root in archive_abs.parents:
+        raise ValueError(
+            f"backup archive inside source refused: {archive}")
+    items = sorted(source.rglob("*"))
+    for item in items:
+        # Restore refuses link members; packing one silently makes
+        # an unrestorable backup found only at rollback. Refuse
+        # before writing anything (dereferencing could pull files
+        # outside the data dir into the archive).
+        if item.is_symlink():
+            raise ValueError(
+                f"link in backup source refused: "
+                f"{item.relative_to(source)}")
     archive.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "w:gz") as tar:
-        for item in sorted(source.rglob("*")):
+        for item in items:
             tar.add(item, arcname=str(item.relative_to(source)),
                     recursive=False)
     return sha256_file(archive)
@@ -83,7 +100,8 @@ def assess_health(status_code: int, payload: dict | None,
 
 
 REQUIRED_MODULES = ("fastapi", "uvicorn", "tenacity",
-                    "rouge_score", "sacrebleu", "tantivy")
+                    "rouge_score", "sacrebleu", "tantivy",
+                    "requests_toolbelt")
 
 
 def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,

@@ -141,3 +141,27 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   tantivy三件诚实rc1（pin/backup/端口/lazy/磁盘全过）。
 - 半成品不算还账：欠CI全绿→pin→装齐三件或明示降级→
   gate-pre绿→真切换19052→gate-post绿→Hughes点得到。
+
+## 当前头隔离真演练+备份真缺陷（2026-12-29 cutover-next9，integration 144b57a5e）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，
+  常驻19052未监听未碰、Hughes数据未碰、CI未绿未切换。
+- 首启health200于20s(routes_loading=true)，路由补齐约51s
+  loading=false/failed=false/commit=144b57a5e全sha；
+  gate-post rc0(根200/2900555B/catalog401)。
+- 停网关→backup sha256 77d8f387…267e→restore diff全对→
+  恢复数据重启health200+路由补齐44s、gate-post rc0。
+  演练进程已杀19053下线。
+- 真缺陷一：restore拒链接成员，但create_backup静默打包
+  symlink，含链接的数据目录备份不可恢复、回滚时才发现；
+  且archive放源内会自打包。create_backup现写前fail-closed
+  拒链接与源内archive，不留半成品档案。守卫先红1后绿。
+- 真缺陷二：演练日志路由注册import requests_toolbelt缺失
+  降级，preflight必备清单没查它，gate-pre可放行降级venv；
+  REQUIRED_MODULES补requests_toolbelt。守卫先红1后绿
+  共11 passed(--noconftest)，盲抽seed20261229 200组
+  备份判定零不一致，ruff F,E9净。
+- gate-pre诚实rc1：tools-venv缺tenacity/rouge_score/
+  sacrebleu/tantivy/requests_toolbelt五件(pin/backup/端口/
+  lazy/磁盘全过)，pin venv须装齐。
+- 半成品不算还账：欠CI全绿→pin→装齐五件→gate-pre绿→
+  真切换19052→gate-post绿→Hughes点得到。

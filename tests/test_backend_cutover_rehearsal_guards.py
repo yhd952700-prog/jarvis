@@ -227,3 +227,38 @@ def test_preflight_port_free_despite_time_wait():
         assert any("port" in r for r in busy)
     finally:
         srv2.close()
+
+
+def test_backup_refuses_symlink_and_archive_inside_source(tmp_path):
+    # Restore refuses link members, so a backup that silently packs
+    # a symlink is unrestorable -- discovered only at rollback.
+    # create_backup must fail closed BEFORE writing the archive,
+    # and must not pack the archive into itself.
+    import os
+
+    import pytest
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "a.txt").write_text("hello", encoding="utf-8")
+    os.symlink("a.txt", src / "link.txt")
+    archive = tmp_path / "backup.tar.gz"
+    with pytest.raises(ValueError, match="link"):
+        MOD.create_backup(src, archive)
+    assert not archive.exists()
+    (src / "link.txt").unlink()
+    with pytest.raises(ValueError, match="inside"):
+        MOD.create_backup(src, src / "backup.tar.gz")
+    assert not (src / "backup.tar.gz").exists()
+    # clean tree still backs up and restores
+    digest = MOD.create_backup(src, archive)
+    dst = tmp_path / "restore"
+    MOD.restore_backup(archive, dst, digest)
+    assert (dst / "a.txt").read_text(encoding="utf-8") == "hello"
+
+
+def test_preflight_required_modules_cover_route_imports():
+    # 19053 rehearsal log: route registration imports
+    # requests_toolbelt (src/common/multipart_form) and degraded
+    # when missing, but preflight never checked it -- gate-pre
+    # could pass a venv that boots degraded.
+    assert "requests_toolbelt" in MOD.REQUIRED_MODULES
