@@ -399,6 +399,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of obj wavefront files to CSV + manifest")
     p_objtocsv.add_argument("--src", required=True, help="source folder")
     p_objtocsv.add_argument("--out", required=True, help="output csv file")
+    p_stl = sub.add_parser("stl", help="stl 3d mesh files (real export)")
+    p_stl_sub = p_stl.add_subparsers(dest="stl_command", required=True)
+    p_stltocsv = p_stl_sub.add_parser(
+        "to-csv", help="export a folder of stl files to CSV + manifest")
+    p_stltocsv.add_argument("--src", required=True, help="source folder")
+    p_stltocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1210,6 +1216,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.obj_job import export_obj_csv
         try:
             manifest = export_obj_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "stl" and getattr(args, "stl_command", None) == "to-csv":
+        from src.documents.stl_job import export_stl_csv
+        try:
+            manifest = export_stl_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
