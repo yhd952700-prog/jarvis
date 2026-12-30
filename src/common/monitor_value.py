@@ -3,7 +3,7 @@
 Covers residual monitor surfaces not judged by observability /
 metrics / tracing / latency / sla checks: ``src.ai.opinion_monitor``
 (space identity, stored watch rules, surge counts, entry evidence)
-and ``src.mlops.monitoring`` (drift statistics, baseline samples,
+and the deleted mlops monitoring face (drift statistics, baseline samples,
 drift/alert result shapes, anomaly/alert reads), plus (续批 b
 20261227) ``src.health.health_check`` (check/result/aggregate/
 registry/history shapes), plus (续批 d 20261228) shadow/evil/

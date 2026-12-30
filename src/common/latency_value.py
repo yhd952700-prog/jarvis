@@ -2,7 +2,7 @@
 
 Covers residual latency surfaces not judged by observability-check
 (http_latency window), loadbalance/failover (endpoint average) or
-provider/metrics checks: ``src.mlops.monitoring`` prediction
+provider/metrics checks: the deleted mlops monitoring face's prediction
 latency, metric recording and SLA evaluation. The millisecond
 judgement delegates to ``failover_value.latency_ms``; this module
 adds observation/average, window, text, finite-number and SLA

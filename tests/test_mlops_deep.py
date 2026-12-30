@@ -2,7 +2,6 @@
 
 Covers:
 - MLOpsModelRegistry: versions, staging, approval workflow, rollback, lineage
-- ModelMonitor: statistical drift functions, drift detection, SLA, alerts
 """
 
 import pytest
@@ -11,16 +10,6 @@ from src.mlops.model_registry_mlops import (
     MlopsApprovalStatus,
     MLOpsModelRegistry,
     ModelStage,
-)
-from src.mlops.monitoring import (
-    MlopsAlertLevel,
-    DriftSeverity,
-    ModelMonitor,
-    SLAConfig,
-    chi_square_test,
-    ks_test_statistic,
-    psi,
-    wasserstein_distance,
 )
 
 
@@ -139,138 +128,3 @@ class TestMLOpsModelRegistry:
 # ----------------------------------------------------------------------
 # Monitoring: statistical functions
 # ----------------------------------------------------------------------
-
-
-class TestDriftStatistics:
-    def test_ks_identical_distributions(self):
-        data = [1.0, 2.0, 3.0, 4.0, 5.0]
-        stat, p_value = ks_test_statistic(data, data)
-        assert stat == pytest.approx(0.0)
-        assert p_value > 0.5
-
-    def test_ks_different_distributions(self):
-        baseline = [1.0, 1.1, 0.9, 1.05, 0.95]
-        current = [10.0, 10.1, 9.9, 10.05, 9.95]
-        stat, p_value = ks_test_statistic(baseline, current)
-        assert stat == pytest.approx(1.0)
-        assert p_value < 0.05
-
-    def test_ks_empty_input(self):
-        assert ks_test_statistic([], [1.0]) == (0.0, 1.0)
-
-    def test_psi_identical(self):
-        counts = [10, 20, 30, 40]
-        assert psi(counts, counts) == pytest.approx(0.0)
-
-    def test_psi_shifted(self):
-        assert psi([40, 30, 20, 10], [10, 20, 30, 40]) > 0.1
-
-    def test_wasserstein(self):
-        assert wasserstein_distance([1.0, 2.0], [1.0, 2.0]) == pytest.approx(0.0)
-        assert wasserstein_distance([1.0, 2.0], [3.0, 4.0]) == pytest.approx(2.0)
-        assert wasserstein_distance([], [1.0]) == 0.0
-
-    def test_chi_square(self):
-        chi_sq, p_value = chi_square_test([50, 50], [50, 50])
-        assert chi_sq == pytest.approx(0.0)
-        chi_sq2, _ = chi_square_test([90, 10], [50, 50])
-        assert chi_sq2 > 0.0
-
-
-# ----------------------------------------------------------------------
-# Monitoring: ModelMonitor
-# ----------------------------------------------------------------------
-
-
-def build_monitor_with_baseline() -> ModelMonitor:
-    monitor = ModelMonitor(model_id="model-1")
-    monitor.set_baseline(
-        input_features={"age": [20.0, 25.0, 30.0, 35.0, 40.0]},
-        outputs=[0.1, 0.2, 0.15, 0.2, 0.1],
-        metrics={"accuracy": 0.9},
-    )
-    return monitor
-
-
-class TestModelMonitor:
-    def test_record_prediction(self):
-        monitor = build_monitor_with_baseline()
-        monitor.record_prediction({"age": 30.0}, 0.2, ground_truth=0.2, latency_ms=15.0)
-        stats = monitor.get_stats()
-        assert stats["predictions_recorded"] >= 1
-
-    def test_no_drift_on_similar_data(self):
-        monitor = build_monitor_with_baseline()
-        # Feed current data identical to the baseline distribution
-        for age in [20.0, 25.0, 30.0, 35.0, 40.0]:
-            monitor.record_prediction({"age": age}, 0.15)
-        results = monitor.detect_data_drift("age")
-        assert len(results) == 1
-        assert not results[0].is_drifted
-
-    def test_drift_detected_on_shifted_data(self):
-        monitor = build_monitor_with_baseline()
-        for age in [90.0, 91.0, 92.0, 93.0, 94.0]:
-            monitor.record_prediction({"age": age}, 0.9)
-        results = monitor.detect_data_drift("age")
-        assert len(results) == 1
-        assert results[0].is_drifted
-        assert results[0].severity != DriftSeverity.NONE
-
-    def test_prediction_drift(self):
-        monitor = build_monitor_with_baseline()
-        for _ in range(5):
-            monitor.record_prediction({"age": 30.0}, 0.95)
-        result = monitor.detect_prediction_drift()
-        assert result.drift_type.value == "prediction_drift"
-
-    def test_performance_drift(self):
-        monitor = build_monitor_with_baseline()
-        for _ in range(5):
-            monitor.record_metric("accuracy", 0.5)
-        result = monitor.detect_performance_drift("accuracy")
-        assert result.is_drifted
-
-    def test_detect_all_drift(self):
-        monitor = build_monitor_with_baseline()
-        monitor.record_prediction({"age": 30.0}, 0.2)
-        monitor.record_metric("accuracy", 0.88)
-        all_results = monitor.detect_all_drift()
-        assert set(all_results.keys()) >= {"data_drift", "prediction_drift", "performance_drift"}
-
-    def test_sla_met(self):
-        monitor = build_monitor_with_baseline()
-        sla = SLAConfig(name="acc-sla", model_id="model-1", metric="accuracy", target=0.8, threshold=0.7)
-        monitor.add_sla(sla)
-        for _ in range(3):
-            monitor.record_metric("accuracy", 0.9)
-        result = monitor.evaluate_sla(sla.sla_id)
-        assert result is not None
-        assert result.status in ("met", "warning", "breached")
-
-    def test_alerts_acknowledge(self):
-        monitor = build_monitor_with_baseline()
-        for age in [200.0, 210.0, 220.0, 230.0, 240.0]:
-            monitor.record_prediction({"age": age}, 0.99)
-        monitor.detect_data_drift("age")
-        alerts = monitor.get_alerts()
-        if alerts:
-            monitor.acknowledge_alert(alerts[0].alert_id, acknowledged_by="ops")
-            remaining = [a for a in monitor.get_alerts() if not a.acknowledged]
-            assert len(remaining) <= len(alerts)
-
-    def test_get_stats(self):
-        monitor = build_monitor_with_baseline()
-        stats = monitor.get_stats()
-        assert stats["model_id"] == "model-1"
-
-
-# ----------------------------------------------------------------------
-# Feature store
-# ----------------------------------------------------------------------
-
-
-def age_computer(entity_key: str, context):
-    return context.get("age", 0.0)
-
-
