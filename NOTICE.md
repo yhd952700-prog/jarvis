@@ -662,3 +662,8 @@ geographiclib (MIT, Copyright (c) 2012-2025, Charles Karney):
 WGS84 geodesic distance/bearing/destination for
 `src/common/geo_distance.py`, used unmodified as a library;
 declared in pyproject.toml.
+
+networkx (BSD-3-Clause, Copyright (c) 2004-2026, NetworkX
+Developers): Graph shortest path / topological order /
+connected components for `src/common/graph_algo.py`, used
+unmodified as a library; declared in pyproject.toml.
