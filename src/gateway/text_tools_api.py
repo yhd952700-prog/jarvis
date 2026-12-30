@@ -409,6 +409,9 @@ _CATALOG = [
     ("ris-check", "RIS 文献条目检查（粘贴 .ris 内容，查每条"
      "类型/标题/年份，只回字段名，作者与 DOI 不回显）",
      "rispy", "MIT"),
+    ("enw-check", "EndNote 文献条目检查（粘贴 .enw 内容，查每条"
+     "类型/标题/年份，只回字段标签，作者与 DOI 不回显）",
+     "bibliography-io", "MIT"),
     ("geojson-check", "GeoJSON 地图数据检查（粘贴 GeoJSON 内容，"
      "查要素/几何个数与类型，只回计数，坐标与属性值不回显）",
      "geojson", "BSD-3-Clause"),
@@ -798,6 +801,9 @@ _EXAMPLES: Dict[str, Any] = {
     "ris-check": ("粘贴 RIS，如 TY  - JOUR 后接 TI/PY/ER 行",
                   "TY  - JOUR\nTI  - Hello World\n"
                   "PY  - 2024\nER  - \n", {}),
+    "enw-check": ("粘贴 EndNote，如 %0 Journal Article 后接 %T/%D 行",
+                  "%0 Journal Article\n%T Hello World\n"
+                  "%D 2024\n", {}),
     "geojson-check": ("粘贴 GeoJSON，如 {\"type\": "
                       "\"FeatureCollection\", ...}",
                       '{"type": "FeatureCollection", "features": '
@@ -3804,6 +3810,26 @@ def _run_ris_check(text: str,
 
 
 
+
+def _run_enw_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """EndNote tagged records only (wiring83, bibliography-io).
+
+    bibliography-io is the declared EndNote parsing authority
+    with no daily entry; single exit src.common.enw_summary
+    lists type/title/year/field-tags, author/DOI never echo.
+    """
+    from src.common.enw_summary import summarize_enw
+
+    if options:
+        raise _bad("enw-check takes no options")
+    import bibliography_io  # noqa: F401  (absent -> honest 503)
+    result = summarize_enw(text)
+    if result is None:
+        raise _bad("not valid EndNote tagged records")
+    return result
+
+
 def _run_json_schema(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     """JSON Schema validation, paste-in only (wiring16).
@@ -4011,6 +4037,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "bib-check": _run_bib_check,
     "ipynb-check": _run_ipynb_check,
     "ris-check": _run_ris_check,
+    "enw-check": _run_enw_check,
     "geojson-check": _run_geojson_check,
 }
 
