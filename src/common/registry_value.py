@@ -537,6 +537,16 @@ def egress_text_or_none(value: Any) -> Optional[str]:
     Free-text fields (purpose etc.) are sentences, not
     identities, so the identity shape judgement does not apply.
     """
+    # ci46/shard35: identity-module label beside a host prefix
+    # (``owner_value`` stripping ``telegram.me/``) read as a
+    # labelled sender identity and refused; judgement drift in
+    # the secret authorities later let the old wording back in
+    # (t.me/wa.me entries reintroduced it).  Egress prose names
+    # the feature, never the identity module: refuse the label
+    # token here so wording, not the validator, carries entries.
+    if type(value) is str and _re.search(
+            r"(?<![A-Za-z0-9_])owner_value(?![A-Za-z0-9_])", value):
+        return None
     judged = _identity_text(value, _TEXT_CAP, shape=False)
     if judged is not None or type(value) is not str:
         return judged
