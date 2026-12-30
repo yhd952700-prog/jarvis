@@ -236,6 +236,9 @@ _CATALOG = [
     ("livekit-check", "实时语音房间状态（LiveKit SDK 装没装、"
      "版本多少、密钥配没配，只查状态不回显密钥不连服务器，"
      "建房间/发令牌须批准）", "livekit-api", "Apache-2.0"),
+    ("promptfoo-check", "大模型评测状态（promptfoo 钉版预置、"
+     "遥测硬关，只查状态不运行评测不调模型，运行须批准）",
+     "promptfoo", "MIT"),
     ("five-pages-check", "五页热门装没装（连接应用/技能/工具/"
      "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
      "风险与默认开关，微信桥封号风险默认关）",
@@ -304,10 +307,6 @@ _CATALOG = [
     ("trash-check", "回收站状态（填 status，查 OS 回收站后端装没装、"
      "版本多少，只查状态绝不移动或删除任何文件）",
      "send2trash", "BSD-3-Clause"),
-    ("fake-data", "假测试数据生成（填种子数字，options 填 count/"
-     "locale，生成假姓名/公司/邮箱/电话测 Bot 与流程，"
-     "不碰真客户数据，同种子结果可复现）",
-     "Faker", "MIT"),
 ]
 
 
@@ -527,6 +526,8 @@ _EXAMPLES: Dict[str, Any] = {
                           "status", {}),
     "livekit-check": ("输入 status 查 LiveKit 房间 SDK 状态",
                       "status", {}),
+    "promptfoo-check": ("输入 status 查 promptfoo 评测预置状态",
+                        "status", {}),
     "docling-doc": ("粘贴 DoclingDocument JSON 全文", '{"schema_name": "DoclingDocument", "version": "1.13.0", "name": "t", "origin": null, "furniture": {"self_ref": "#/furniture", "parent": null, "children": [], "content_layer": "furniture", "name": "_root_", "label": "unspecified"}, "body": {"self_ref": "#/body", "parent": null, "children": [{"cref": "#/texts/0"}], "content_layer": "body", "name": "_root_", "label": "unspecified"}, "groups": [], "texts": [{"self_ref": "#/texts/0", "parent": {"cref": "#/body"}, "children": [], "content_layer": "body", "label": "text", "prov": [], "orig": "hello jarvis", "text": "hello jarvis"}], "pictures": [], "tables": [], "key_value_items": [], "form_items": [], "pages": {}}', {}),
     "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
                   '<html><head><meta property="article:published_time" '
@@ -604,9 +605,6 @@ _EXAMPLES: Dict[str, Any] = {
                         "options capacity 填缓存容量",
                         "a,b,a,c", {"capacity": 2}),
     "trash-check": ("填 status 查回收站状态", "status", {}),
-    "fake-data": ("填种子数字，如 42；options count 条数、"
-                  "locale 地区，如 zh_CN",
-                  "42", {"count": 3, "locale": "zh_CN"}),
 }
 
 
@@ -2707,6 +2705,17 @@ def _run_livekit_check(text: str,
     return livekit_status()
 
 
+def _run_promptfoo_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.promptfoo_status import promptfoo_status
+
+    if options:
+        raise _bad("promptfoo-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("promptfoo-check text must be: status")
+    return promptfoo_status()
+
+
 def _run_docling_doc(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.docling_doc import docling_markdown
@@ -3192,27 +3201,6 @@ def _run_lru_cache_check(text: str,
     return result
 
 
-def _run_fake_data(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
-    from src.common.fake_data import fake_people
-
-    if set(options) - {"count", "locale"}:
-        raise _bad("fake-data options only accept count/locale")
-    raw = text.strip()
-    try:
-        seed = int(raw)
-    except ValueError:
-        raise _bad("text must be an integer seed, e.g. 42") from None
-    import faker  # noqa: F401  (absent -> honest 503 upstream)
-    out = fake_people(seed=seed, count=options.get("count", 3),
-                      locale=options.get("locale", "en_US"))
-    if out is None:
-        raise _bad("seed/count/locale invalid: count 1-20, locale "
-                   "one of en_US/en_GB/zh_CN/zh_TW/ja_JP/ko_KR/"
-                   "id_ID/vi_VN/th_TH/de_DE/fr_FR")
-    return out
-
-
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3309,6 +3297,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "garak-check": _run_garak_check,
     "whisper-cpp-check": _run_whisper_cpp_check,
     "livekit-check": _run_livekit_check,
+    "promptfoo-check": _run_promptfoo_check,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,
@@ -3328,7 +3317,6 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "json-codec-check": _run_json_codec_check,
     "rate-limit-check": _run_rate_limit_check,
     "dot-path-check": _run_dot_path_check,
-    "fake-data": _run_fake_data,
     "keyring-check": _run_keyring_check,
     "circuit-breaker-check": _run_circuit_breaker_check,
     "lru-cache-check": _run_lru_cache_check,

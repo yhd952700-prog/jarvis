@@ -771,21 +771,6 @@ components:
       需 Hughes 自有 host+密钥未接（欠账明说）；同批 uv.lock/
       requirements/NOTICE/许可证清单/SBOM 再生对齐。旧遗留包
       src/adapters/observability/ 已于 2026-12-17 整包删除不复活。
-  - name: Faker
-    import_name: faker
-    license: MIT
-    category: testing
-    used: "yes"
-    risk: low
-    acknowledged: >-
-      Faker 40.83.0 MIT LICENSE 原文 Copyright (c) 2012 Daniele
-      Faraglia 实读；全球巡逻漏万星补给，零运行依赖（tzdata 仅
-      Windows 已在锁）。
-    action: >-
-      2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
-      src/common/fake_data.py 种子化假姓名/公司/邮箱/电话，入口
-      text-tools fake-data，测 Bot/流程不碰真客户数据；同批
-      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: docling-slim
     import_name: docling
     license: MIT
@@ -5669,6 +5654,13 @@ non_python_components:
     shipped: false
     source: https://github.com/ChromeDevTools/chrome-devtools-mcp
     evidence: npm 1.17.0 unpacked 9905436 bytes zero deps, LICENSE BSD-3 Copyright 2026 The Chromium Authors read from package, --help/--version real run; npx preset pinned+hardened single exit src/common/chrome_devtools_mcp.py, default disabled, not bundled.
+  - name: promptfoo
+    version: 0.128.0
+    license: MIT
+    category: evaluation
+    shipped: false
+    source: https://github.com/promptfoo/promptfoo
+    evidence: npm promptfoo 0.128.0 unpacked 36522845 bytes 73 deps, LICENSE MIT Copyright (c) Promptfoo 2025 read from official tarball, PROMPTFOO_DISABLE_TELEMETRY verified in shipped telemetry bundle; pinned npx dev preset single exit src/common/promptfoo_status.py, status entry promptfoo-check only, not bundled, evaluation runs need Hughes approval own/authorised targets.
   - name: hyperframes-parsers
     version: 0.10.83
     license: Apache-2.0
