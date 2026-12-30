@@ -193,12 +193,15 @@ _OS_EXEC_RE = re.compile(
 #: 同步 API；扫描器只认 subprocess/os 两族时，non_python 的
 #: used: no 若只被这样直跑会假绿。只认 asyncio/_asyncio 前缀
 #: 字面量（路径取末段、.exe 取点前段、连字符归一、小写），
-#: 变量命令与普通对象同名方法不认。
+#: 变量命令与普通对象同名方法不认。首参/首词写成路径同理：
+#: 可执行名在路径末段，只认裸名/正斜杠会漏路径形异步直跑。
 _ASYNCIO_SUBPROCESS_RE = re.compile(
     r"""(?<![\w.])(?:asyncio|_asyncio)\s*\.\s*create_subprocess_exec"""
-    r"""\s*\(\s*["']/?(?:[\w.-]+/)*([A-Za-z_][\w.-]*)["']"""
+    r"""\s*\(\s*[rR]?["'](?:[A-Za-z]:)?[\\/]?(?:[\w.-]+[\\/])*"""
+    r"""([A-Za-z_][\w.-]*)["']"""
     r"""|(?<![\w.])(?:asyncio|_asyncio)\s*\.\s*create_subprocess_shell"""
-    r"""\s*\(\s*["']\s*([A-Za-z_][\w.-]*)(?:\s|["'])"""
+    r"""\s*\(\s*[rR]?["']\s*(?:[A-Za-z]:)?[\\/]?"""
+    r"""(?:[\w.-]+[\\/])*([A-Za-z_][\w.-]*)(?:\s|["'])"""
 )
 
 #: ``os.startfile("tool.exe")`` Windows 直开同样是真引用：
@@ -877,5 +880,26 @@ def test_scanner_detects_os_system_string_command_paths():
         'c = _os.system("./third-pkg -x")\n'
         "d = os.system(cmd)\n"
         'e = runner.system("/usr/bin/not_a_module -x")\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
+
+
+def test_scanner_detects_asyncio_subprocess_path_literals():
+    """元护栏：asyncio 异步直跑写成路径同样是真引用。
+
+    ``create_subprocess_exec(r"C:\\Tools\\tool.exe")`` 与
+    ``create_subprocess_shell("/usr/bin/tool -x")`` 可执行名在
+    路径末段里，不写 import 行；扫描器只认裸名/正斜杠形时，
+    non_python 的 used: no 若只被这样直跑，零引用断言就会假绿。
+    合成文本钉死扫描器必须认 asyncio 前缀路径形两式（正反斜杠
+    路径取末段、.exe 取点前段、连字符归一），且不误认变量命令
+    与普通对象同名方法。
+    """
+    text = (
+        "a = await asyncio.create_subprocess_exec(r'C:\\Tools\\probepkg.exe')\n"
+        'b = await asyncio.create_subprocess_shell("/usr/bin/bare-tool -x")\n'
+        "c = await _asyncio.create_subprocess_shell(r'C:\\Tools\\third-pkg.exe /c dir')\n"
+        "d = await asyncio.create_subprocess_exec(cmd, '-x')\n"
+        'e = await runner.create_subprocess_shell("/usr/bin/not_a_module -x")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
