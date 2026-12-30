@@ -46,6 +46,7 @@ DB 不存在、起点无值、计数 0 行属「观察从未启动」，不是�
 """
 from __future__ import annotations
 
+import hashlib
 import queue
 import sqlite3
 import threading
@@ -250,13 +251,17 @@ class ApiUsageStore:
         # 重启读回 >=1 即 gate 仍无效（精确总数以本进程内存为准，
         # 跨重启读数为下限，如实不冒充精确）。
         self._dropped_persisted = False
-        # 账本文件指纹（第三十一/三十二批）：连接缓存后文件被删/
+        # 账本文件指纹（第三十一至三十三批）：连接缓存后文件被删/
         # 被换，缓存连接仍读旧 inode，gate 照样有效、零调用照列；
         # 同一 inode 原地外部改写（删计数行、回拨观察起点）同样
-        # 洗白证据。建连时捕获 (st_dev, st_ino, st_size,
-        # st_mtime_ns)，自家每次 commit 后在锁内刷新，缓存连接
-        # 每次使用前核验指纹未变，缺失/被换/被改 fail-closed。
-        self._ledger_identity: Optional[Tuple[int, int, int, int]] = None
+        # 洗白证据；同 size 同 mtime_ns 等长改写 stat 指纹全同
+        # 照样漏检。建连时捕获 (st_dev, st_ino, st_size,
+        # st_mtime_ns, sha256 内容哈希)，自家每次 commit 后在锁内
+        # 刷新，缓存连接每次使用前核验指纹未变，缺失/被换/被改
+        # fail-closed。计数行数有界（登记面固定），全文件哈希
+        # 成本有界。
+        self._ledger_identity: Optional[
+            Tuple[int, int, int, int, str]] = None
         self._queue: "queue.Queue[Any]" = queue.Queue(
             maxsize=queue_maxsize_or_default(queue_maxsize))
         self._writer_thread: Optional[threading.Thread] = None
@@ -287,13 +292,24 @@ class ApiUsageStore:
         except Exception:  # noqa: BLE001 - 落盘失败不拖垮调用方
             pass
 
+    def _ledger_content_hash(self) -> str:
+        digest = hashlib.sha256()
+        try:
+            with open(self.db_path, "rb") as handle:
+                for chunk in iter(lambda: handle.read(65536), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            raise ValueError("api_usage ledger file missing") from exc
+        return digest.hexdigest()
+
     def _capture_ledger_identity(self) -> None:
         try:
             stat = Path(self.db_path).stat()
         except OSError as exc:
             raise ValueError("api_usage ledger file missing") from exc
         self._ledger_identity = (
-            stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+            stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns,
+            self._ledger_content_hash())
 
     def _verify_ledger_identity(self) -> None:
         if self._ledger_identity is None:
@@ -304,7 +320,11 @@ class ApiUsageStore:
             raise ValueError("api_usage ledger file missing") from exc
         if (stat.st_dev, stat.st_ino) != self._ledger_identity[:2]:
             raise ValueError("api_usage ledger file replaced")
-        if (stat.st_size, stat.st_mtime_ns) != self._ledger_identity[2:]:
+        if (stat.st_size, stat.st_mtime_ns) != self._ledger_identity[2:4]:
+            raise ValueError("api_usage ledger file modified externally")
+        # 同 size 同 mtime_ns 等长改写（第三十三批）：stat 全同
+        # 仍须核内容哈希，外部回拨起点/删行/改计数不得洗白。
+        if self._ledger_content_hash() != self._ledger_identity[4]:
             raise ValueError("api_usage ledger file modified externally")
 
     def _connect(self) -> sqlite3.Connection:

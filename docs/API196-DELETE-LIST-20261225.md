@@ -894,3 +894,23 @@ keep/删行/回拨/meta/自家写 20 次全对，ruff F,E9 净。
 待 FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
 运行时计数未积累（常驻旧树）如实标注；mtime 同粒度内
 外部改写且 size 不变仍可能漏检，如实标注。
+
+### 批 R36 删除门账本内容哈希核验（2026-12-29 线5第三十三批）
+
+认账：删除门证据完整性真接线层，非真删，证明不算完成
+不算还账。真发现：R35 指纹 (dev, ino, size, mtime_ns)
+同 size 同 mtime_ns 等长外部改写漏检——探针实证外部把
+observation_started_at 等长回拨 90 天并恢复 mtime_ns，
+snapshot 照样 gate 有效、零调用照列 6 面、观察天数虚增。
+本批 src/observability/api_usage.py：指纹扩 sha256 内容
+哈希，自家每次 commit 后锁内刷新，缓存连接使用前及
+snapshot 读后核验，外部改写 fail-closed gate 无效清单
+清空；自家写后与干净重启照常有效。守卫
+tests/observability/test_oldapi_delete_proof33.py 先红 3
+后绿 4，邻居 proof24-33+api_usage 观察 57 passed
+（--noconftest 标注），盲抽 seed20261229 随机
+keep/回拨/删行/改计数/自家写 20 次全对，ruff F,E9 净。
+安全批直接删：无。须 Hughes 一次批 6 面，export/recovery
+待 FILES 裁定 + Boss 重盖章，批前不删、不代盖章。
+运行时计数未积累（常驻旧树）如实标注；commit 与哈希
+捕获之间外部并发改写仍可能被捕获为自家指纹，如实标注。
