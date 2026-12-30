@@ -1132,6 +1132,22 @@ components:
       电话/身份证仍各归其出口不双权威, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
 
+  - name: CurrencyConverter
+    import_name: currency_converter
+    license: Apache-2.0
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管106 直接依赖 (隔离 target 0.18.24
+      LICENSE 原文已读 Apache-2.0 Alex Prengere, 零运行依赖;
+      forex-python 需实时 API 拒, 手写汇率表拒); 单出口
+      src/common/currency_convert.py ECB 历史汇率换算唯一权威
+      (显式日期必填, 内嵌数据止 2026-11-23, 无日期最新率冒充
+      现行率拒绝, 越界回 None), 报价抽取/收款校验仍各归其
+      出口不双权威, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+
   # ---------------- 安全 ----------------
   - name: hvac
     import_name: hvac

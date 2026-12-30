@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 400 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 401 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -62,6 +62,7 @@
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
 | culsans | 0.11.0 | ISC | low |
+| currencyconverter | 0.18.24 | Apache-2.0 | low |
 | cyclopts | 5.4.2 | Apache-2.0 | low |
 | dataclasses-json | 0.6.7 | MIT | low |
 | dateparser | 1.5.1 | BSD-3-Clause | low |

@@ -783,6 +783,14 @@ dependencies = [
     # stay with their exits, no dual authority; same-batch
     # lock/requirements/NOTICE/registry/SBOM regen).
     "validators>=0.36.0",
+    # CurrencyConverter: ECB historical FX sole authority (2026-12-30
+    # patrol takeover106, 0.18.24 Apache-2.0 LICENSE original read,
+    # zero runtime deps; forex-python needs live API/account-ish
+    # endpoints rejected, hand-rolled rate tables rejected; single
+    # exit src/common/currency_convert.py requires explicit date --
+    # embedded data ends 2026-11-23, no-date latest-rate masquerade
+    # refused; same-batch lock/requirements/NOTICE/registry/SBOM).
+    "CurrencyConverter>=0.18.24",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

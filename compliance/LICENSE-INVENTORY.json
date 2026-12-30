@@ -1,5 +1,5 @@
 {
-  "count": 400,
+  "count": 401,
   "items": [
     {
       "license": "Apache-2.0",
@@ -385,6 +385,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.11.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "currencyconverter",
+      "registered": true,
+      "risk": "low",
+      "version": "0.18.24"
     },
     {
       "license": "Apache-2.0",

@@ -898,6 +898,9 @@ as a library; declared in pyproject.toml.
 dateparser (BSD-3-Clause, Copyright (c) 2014 Scrapinghub):
 natural-language date parsing for `src/common/date_natural.py`, used
 unmodified as a library; declared in pyproject.toml.
+CurrencyConverter (Apache-2.0, Alex Prengere): ECB historical
+currency conversion for `src/common/currency_convert.py`, used
+unmodified as a library; declared in pyproject.toml.
 validators (MIT, Copyright (c) 2013-2026 Konsta Vesterinen):
 IBAN/card-number validation for `src/common/payment_id.py`, used
 unmodified as a library; declared in pyproject.toml.
