@@ -75,6 +75,17 @@ def _member_unsafe(member) -> bool:
     parts = member.name.replace("\\", "/").split("/")
     if member.name.startswith(("/", "\\")) or ".." in parts:
         return True
+    # A backslash is a plain filename character on Linux but a
+    # separator on a Windows rollback target: single member
+    # "a\\b.txt" passed assess and lands nested there, where
+    # the gateway never finds it. Same for a component with
+    # trailing dots/spaces ("state.db.", "a /b.txt"): Windows
+    # strips them, so the restored path is a different name.
+    if "\\" in member.name:
+        return True
+    for part in parts:
+        if part not in (".", "..") and part != part.rstrip(" ."):
+            return True
     # Drive-absolute "C:/evil" and drive-relative "C:evil"
     # (current dir on that drive) both escape on Windows.
     if len(parts[0]) >= 2 and parts[0][1] == ":":
@@ -466,7 +477,8 @@ def repo_skip_worktree_entries(repo: Path) -> list[str] | None:
             if line[:1] == "S" or line[:1].islower()]
 
 
-_CODE_SUFFIXES = {".py", ".so", ".pyd", ".dll", ".dylib",
+_CODE_SUFFIXES = {".py", ".pyc", ".pyo", ".so", ".pyd",
+                  ".dll", ".dylib",
                   ".pth", ".js", ".mjs", ".cjs", ".ts", ".tsx",
                   ".html", ".css", ".json", ".yaml", ".yml",
                   ".toml", ".ini", ".cfg", ".conf", ".env",
@@ -505,9 +517,23 @@ def repo_ignored_code_entries(repo: Path) -> list[str] | None:
             if path.startswith(".env") or \
                     Path(path).suffix.lower() in _CODE_SUFFIXES:
                 entries.append(path)
-        elif path.startswith(_CODE_ROOTS) and (
-                path.endswith("/")
-                or Path(path).suffix.lower() in _CODE_SUFFIXES):
+            elif path.endswith("/"):
+                # An ignored root package dir rides the pin the
+                # same way: importable from the repo root, yet
+                # porcelain hides it and the suffix check never
+                # sees the .py files inside the collapsed entry.
+                pkg = repo / path.rstrip("/")
+                try:
+                    if any(child.suffix.lower() in (".py", ".pyc")
+                           for child in pkg.iterdir()):
+                        entries.append(path)
+                except OSError:
+                    entries.append(path)
+        elif path.startswith(_CODE_ROOTS):
+            # Any ignored entry under a code root, not only
+            # known suffixes: src/evil.pyc (sourceless import),
+            # src/.env (loaded config) and a no-suffix binary
+            # all passed the suffix list and rode the pin.
             entries.append(path)
     return entries
 
@@ -534,7 +560,7 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
     for name in modules:
         try:
             spec = importlib.util.find_spec(name)
-        except Exception:
+        except (Exception, SystemExit):
             # find_spec("missing_pkg.sub") raises
             # ModuleNotFoundError instead of returning None:
             # preflight/gate-pre crashed with a traceback and
@@ -549,7 +575,10 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             continue
         try:
             importlib.import_module(name)
-        except Exception:
+        except (Exception, SystemExit):
+            # SystemExit is not an Exception: a module calling
+            # sys.exit on import crashed preflight with no
+            # reasons listed instead of failing closed.
             # find_spec alone also passed a package whose
             # __init__ raises (broken native dep): gate-pre green
             # on a venv that boots degraded is the resident

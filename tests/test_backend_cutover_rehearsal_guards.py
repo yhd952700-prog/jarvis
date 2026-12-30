@@ -1003,3 +1003,68 @@ def test_restore_special_member_and_preflight_real_import(tmp_path,
         assert any(name in r for r in reasons), reasons
         assert not any("LAZY" in r for r in reasons), reasons
         sys.modules.pop(name, None)
+
+
+def test_ignored_pyc_windows_mangled_and_systemexit_refused(
+        tmp_path, monkeypatch):
+    import io
+    import subprocess
+    import sys
+    # Ignored bytecode / .env / no-suffix binary under src and an
+    # ignored root package all ride the pin unseen: porcelain
+    # hides them, the gateway imports/loads them.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"],
+                   check=True)
+    subprocess.run(["git", "-C", str(repo), "config",
+                    "user.email", "a@b.c"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config",
+                    "user.name", "a"], check=True)
+    (repo / ".gitignore").write_text(
+        "*.pyc\nsrc/.env\nsrc/evilbin\nevil_pkg/\n",
+        encoding="utf-8")
+    (repo / "tracked.txt").write_text("x", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "."],
+                   check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm",
+                    "init"], check=True)
+    (repo / "src").mkdir()
+    (repo / "src" / "evil.pyc").write_bytes(b"x")
+    (repo / "src" / ".env").write_text("x", encoding="utf-8")
+    (repo / "src" / "evilbin").write_text("x", encoding="utf-8")
+    (repo / "evil_pkg").mkdir()
+    (repo / "evil_pkg" / "__init__.py").write_text(
+        "x", encoding="utf-8")
+    entries = MOD.repo_ignored_code_entries(repo)
+    assert entries is not None and len(entries) >= 4, entries
+    # Single Windows-mangled names passed assess: trailing
+    # dot/space components are stripped there and a backslash
+    # becomes a separator, so rollback lands a different path
+    # than the gateway expects.
+    for name in ("state.db.", "state.db ", "a\\b.txt",
+                 "a /b.txt"):
+        archive = tmp_path / "mangled.tgz"
+        with tarfile.open(archive, "w:gz") as tar:
+            info = tarfile.TarInfo(name)
+            info.size = 2
+            tar.addfile(info, io.BytesIO(b"hi"))
+        digest = MOD.sha256_file(archive)
+        assert MOD.assess_backup(archive, digest), name
+        try:
+            MOD.restore_backup(archive, tmp_path / "dest")
+            raise AssertionError(f"mangled name restored: {name!r}")
+        except ValueError:
+            pass
+    # A module raising SystemExit on import crashed preflight
+    # with no reasons at all instead of failing closed.
+    pkg = tmp_path / "exitpkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text(
+        "raise SystemExit(3)\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    sys.modules.pop("exitpkg", None)
+    reasons = MOD.assess_preflight(
+        modules=("exitpkg",), port=19099,
+        env={"JARVIS_LAZY_ROUTES": "1"}, min_free_mb=0)
+    assert any("exitpkg" in r for r in reasons), reasons

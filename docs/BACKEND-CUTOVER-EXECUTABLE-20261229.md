@@ -521,3 +521,28 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   requests_toolbelt五件，pin venv须装齐、切换树须完整检出。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+ignored字节码/Windows改名件/SystemExit真缺陷（2026-12-29 cutover-next29，integration 4cb70fcf5）
+- 不再加门。19053 lazy+隔离/tmp数据+tools-venv，health200
+  commit=4cb70fcf5全sha，路由补齐loading=false/failed=false，
+  根200/2911870B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded。停网关backup sha256 f2022c0a…86c5、
+  restore diff全对。常驻19052探针200全程未碰，Hughes数据未碰。
+- 真缺陷一：ignored代码漏检——src/evil.pyc（无源导入）、
+  src/.env、src无后缀二进制、根ignored包目录全过后缀清单，
+  pin照绿、网关照载。现代码根下ignored条目全计、根包目录
+  查.py/.pyc、.pyc/.pyo入后缀清单。
+- 真缺陷二：单个Windows改名件过assess——"state.db."/
+  "state.db "/"a\b.txt"/"a /b.txt"在Windows回滚目标被剥尾/
+  变分隔，落盘路径与网关预期不同。现反斜杠与尾点/尾空格
+  组件一律unsafe，create_backup同查不打包。
+- 真缺陷三：模块import抛SystemExit崩preflight无理由清单
+  （SystemExit非Exception）。现find_spec/import双捕获，
+  fail-closed列unimportable。
+- 守卫先红1后绿30 passed（--noconftest标注），盲抽
+  seed20261229 200组assess/restore零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+sparse3683+tools-venv
+  缺tenacity/rouge_score/sacrebleu/tantivy/requests_toolbelt
+  五件，pin venv须装齐、切换树须完整检出。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。
