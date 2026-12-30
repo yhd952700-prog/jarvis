@@ -605,6 +605,14 @@ dependencies = [
     "unidiff>=1.0",
     "python-hosts>=2.0",
     "pylatexenc>=2.12",
+    # ruamel.yaml: YAML 配置保注释编辑唯一权威 (2026-12-30 线6巡逻
+    # 接管69 真装真跑 0.19.1, MIT LICENSE 原文已读、NOTICE 在册;
+    # 此前零直接依赖、只读解析归 yaml_value (PyYAML) 无保注释编辑面,
+    # 单出口 src/common/yaml_edit.py fail-closed, 直接用上游成熟
+    # 代码不自研 YAML 解析/发射; 上游 !!python/object 标签静默降级
+    # 坑实测后在出口节点树拦; 同批 uv.lock/requirements 再生不漏锁,
+    # 日常入口欠账标半成品)。
+    "ruamel.yaml>=0.19",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

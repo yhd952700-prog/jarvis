@@ -62,6 +62,17 @@ restricted_licenses:
   - CC-BY-NC
 
 components:
+  - name: ruamel-yaml
+    import_name: ruamel.yaml
+    license: MIT
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管69 直接依赖入锁 (隔离 target wheel 内
+      LICENSE 原文已读); src/common/yaml_edit.py 单出口 YAML 配置
+      保注释编辑唯一权威, 原样使用不修改; 同批 uv.lock/requirements/
+      NOTICE/SBOM/许可证清单再生, 日常入口欠账标半成品。
   - name: pylatexenc
     import_name: pylatexenc
     license: MIT

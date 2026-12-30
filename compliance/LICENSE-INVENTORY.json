@@ -1,5 +1,5 @@
 {
-  "count": 347,
+  "count": 348,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1841,6 +1841,13 @@
       "registered": true,
       "risk": "low",
       "version": "2026.9.1"
+    },
+    {
+      "license": "MIT",
+      "name": "ruamel-yaml",
+      "registered": true,
+      "risk": "low",
+      "version": "0.19.1"
     },
     {
       "license": "Apache-2.0",

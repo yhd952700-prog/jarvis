@@ -752,4 +752,7 @@ a library; declared in pyproject.toml.
 
 pylatexenc (MIT, Copyright (c) 2016 Philippe Faist): LaTeX parsing
 for `src/documents/tex_job.py`, used unmodified as a library;
+ruamel.yaml (MIT, Copyright (c) 2014-2026 Anthon van der Neut,
+Ruamel bvba): round-trip YAML config editing for
+`src/common/yaml_edit.py`, used unmodified as a library;
 declared in pyproject.toml.
