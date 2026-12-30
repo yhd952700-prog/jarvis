@@ -200,6 +200,9 @@ _CATALOG = [
     ("header-check", "HTTP 头校验（粘贴请求/响应头，每行 名: 值，"
      "只列头名与重复/冲突，值不回显防令牌外泄）",
      "multidict", "Apache-2.0"),
+    ("pe-check", "Windows 程序校验（粘贴 .exe/.dll 的 base64，"
+     "查架构/DLL还是EXE/节表/导入DLL，验安装包用，绝不执行）",
+     "pefile", "MIT"),
 ]
 
 
@@ -390,6 +393,27 @@ _EXAMPLES: Dict[str, Any] = {
     "header-check": ("粘贴 HTTP 头，每行 名: 值；只列头名与重复/冲突，"
                      "值不回显",
                      "Host: example.com\nAccept: text/html", {}),
+    "pe-check": ("粘贴 .exe/.dll 文件的 base64；只查不执行",
+                     "TVoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQRQAAZIYBAICFdGcAAAAA"
+                     "AAAAAPAAIgALAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAudGV4dAAAAAABAAAAEAAAAAIAAAACAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", {}),
 }
 
 
@@ -2289,6 +2313,37 @@ def _run_header_check(text: str,
     }
 
 
+def _run_pe_check(text: str,
+                  options: Dict[str, Any]) -> Dict[str, Any]:
+    import base64
+    import binascii
+
+    from src.common.pe_inspect import inspect_pe
+
+    if options:
+        raise _bad("pe-check takes no options")
+    compact = "".join(text.split())
+    if not compact:
+        raise _bad("text must be non-empty base64 of a PE file")
+    try:
+        raw = base64.b64decode(compact, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise _bad("text must be valid base64") from exc
+    import pefile  # noqa: F401  (absent -> honest 503 upstream)
+    info = inspect_pe(raw)
+    if info is None:
+        raise _bad("not a parseable Windows PE (.exe/.dll) file")
+    return {
+        "machine": info.machine,
+        "machine_code": info.machine_code,
+        "is_dll": info.is_dll,
+        "is_64bit": info.is_64bit,
+        "timestamp": info.timestamp,
+        "sections": list(info.sections),
+        "imports": list(info.imports),
+    }
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -2376,6 +2431,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "xml-check": _run_xml_check,
     "env-check": _run_env_check,
     "header-check": _run_header_check,
+    "pe-check": _run_pe_check,
 }
 
 
