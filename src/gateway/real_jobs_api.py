@@ -75,6 +75,7 @@ _CATALOG = [
     ("hosts-to-csv", "hosts to-csv", "主机地址清单导出 CSV", "folder", "file"),
     ("patch-to-csv", "patch to-csv", "补丁清单导出 CSV", "folder", "file"),
     ("log-to-csv", "log to-csv", "日志清单导出 CSV", "folder", "file"),
+    ("torrent-to-csv", "torrent to-csv", "种子清单导出 CSV", "folder", "file"),
 ]
 
 
