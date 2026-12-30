@@ -1776,6 +1776,10 @@ h2==4.4.1 \
     # via
     #   -c requirements.txt
     #   httpx
+hijridate==2.7.0 \
+    --hash=sha256:6c02d02133084b627036ecdb3857f03de06bd437bc5717a41a3be148865db75e \
+    --hash=sha256:6fcf1a99f5894ef33f4a475cec765f3c41fd64535742673dad829740b5c1abee
+    # via jarvis-ai-os (pyproject.toml)
 holidays==0.111 \
     --hash=sha256:5c3efd8f343c786df333e65b38d98661d584207349ebaaa75426131067ebb504 \
     --hash=sha256:6e1708204b0abe0c919e6c71472f36abbcbb7aa2afbe895c31ecb041c2278b18
@@ -5962,7 +5966,9 @@ urllib3==2.8.1 \
 utm==0.9.0 \
     --hash=sha256:1c8ffa6032631379374ceef05e6fea0ad42e9f09be0c3f91f7cc1b23f27be8a7 \
     --hash=sha256:767592281e457dfacd71323ac69ff38e2f290d74526af91ca0924637de0e1d53
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 uuid6==2025.0.1 \
     --hash=sha256:80530ce4d02a93cdf82e7122ca0da3ebbbc269790ec1cb902481fa3e9cc9ff99 \
     --hash=sha256:cd0af94fa428675a44e32c5319ec5a3485225ba2179eefcf4c3f205ae30a81bd

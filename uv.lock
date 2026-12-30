@@ -2255,6 +2255,15 @@ wheels = [
 ]
 
 [[package]]
+name = "hijridate"
+version = "2.7.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/3c/b8/c779767ee92aaa0ff09125a8c13daef09fe36cf3bab12f503e0f8212354a/hijridate-2.7.0.tar.gz", hash = "sha256:6fcf1a99f5894ef33f4a475cec765f3c41fd64535742673dad829740b5c1abee", size = 36006, upload-time = "2026-12-26T07:18:32.436Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bd/38/4a7649d146ad91bbcf6b41b765c8508e4908c745bb686fced456b31a6472/hijridate-2.7.0-py3-none-any.whl", hash = "sha256:6c02d02133084b627036ecdb3857f03de06bd437bc5717a41a3be148865db75e", size = 14458, upload-time = "2026-12-26T07:18:31.263Z" },
+]
+
+[[package]]
 name = "holidays"
 version = "0.111"
 source = { registry = "https://pypi.org/simple" }
@@ -2677,6 +2686,7 @@ dependencies = [
     { name = "graphiti-core", extra = ["relate"] },
     { name = "greenlet" },
     { name = "h11" },
+    { name = "hijridate" },
     { name = "holidays" },
     { name = "http-ece" },
     { name = "httpx" },
@@ -2948,6 +2958,7 @@ requires-dist = [
     { name = "graphiti-core", extras = ["relate"], specifier = "==1.0.1" },
     { name = "greenlet", specifier = ">=3.0.0" },
     { name = "h11", specifier = ">=0.14.0" },
+    { name = "hijridate", specifier = ">=2.7" },
     { name = "holidays", specifier = ">=0.111" },
     { name = "http-ece", specifier = ">=1.2.0" },
     { name = "httpx", specifier = ">=0.27.0" },

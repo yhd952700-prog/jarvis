@@ -689,3 +689,8 @@ declared in pyproject.toml.
 utm (MIT, Copyright (c) 2012-2017 Tobias Bieniek): UTM/WGS84
 coordinate conversion for `src/common/utm_convert.py`, used
 unmodified as a library; declared in pyproject.toml.
+
+hijridate (MIT, Copyright (c) Mohammed Alshehri): Hijri
+(Umm al-Qura) / Gregorian date conversion for
+`src/common/hijri_calendar.py`, used unmodified as a library;
+declared in pyproject.toml.
