@@ -1886,6 +1886,34 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient audit probe "
                 "bound / lease identity model rides "
                 "the cutover unpinned)")
+    # Auth/session lifetimes probed green armed
+    # (next90): access TTL ships 15min and refresh
+    # 7d (src/gateway/auth.py DEFAULT_TTL_SECONDS /
+    # DEFAULT_REFRESH_TTL_SECONDS) but ambient
+    # JARVIS_AUTH_TTL_SECONDS=604800 stretches a
+    # leaked access token to 7d and
+    # JARVIS_AUTH_REFRESH_TTL_SECONDS=2592000 the
+    # refresh token to 30d after cutover;
+    # JARVIS_LOGIN_TIMEOUT_SECONDS=300 lets a login
+    # hang 10x the shipped 30s budget (near-minimum
+    # instead fails every loaded login);
+    # JARVIS_RECOVERY_HANDOFF_TTL_SECONDS=3600
+    # stretches the degraded recovery-code handoff
+    # fallback (src/gateway/recovery_handoff.py,
+    # ships 600s, cap 3600s) 6x. Launcher/installer
+    # never pin these. Empty/whitespace/unset
+    # pass. No echo.
+    for session_name in (
+            "JARVIS_AUTH_TTL_SECONDS",
+            "JARVIS_AUTH_REFRESH_TTL_SECONDS",
+            "JARVIS_LOGIN_TIMEOUT_SECONDS",
+            "JARVIS_RECOVERY_HANDOFF_TTL_SECONDS"):
+        if str(env.get(session_name) or "").strip():
+            reasons.append(
+                session_name + " must not be set "
+                "for cutover (ambient auth/session "
+                "lifetime rides the cutover "
+                "unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
