@@ -13,6 +13,7 @@ import json
 import time
 from datetime import datetime
 from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
+from src.common.atomic_write import atomic_write_text
 from typing import Dict, List, Optional, Any
 
 from .models import SandboxExecutionContext, SandboxResult
@@ -110,8 +111,7 @@ class PluginSandboxStore(HashChainStoreMixin):
             "contexts": {k: v.to_dict() for k, v in self._contexts.items()},
             "results": {k: v.to_dict() for k, v in self._results.items()},
         }
-        with open(self.storage_path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2)
+        atomic_write_text(self.storage_path, json.dumps(data, indent=2))
 
     # ==================== Context Operations ====================
 
