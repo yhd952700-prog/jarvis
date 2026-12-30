@@ -28,12 +28,12 @@
 | # | Existing Component | Current Behavior | Target v3.0 Domain | Migration Action | Dependencies | Security Impact | Data Impact | Runtime Impact | Test Plan | Rollback Plan | Acceptance Phase | Status |
 |---|-------------------|------------------|-------------------|------------------|--------------|-----------------|-------------|----------------|-----------|---------------|------------------|--------|
 | **CORE IDENTITY / AUTH** |
-| 1 | `src/identity/auth.py` | JWT auth, password hash, login/register | Identity Kernel | **KEEP** | None | Low | None | None | Existing tests | N/A | Phase 3 | PLANNED |
-| 2 | `src/identity/rbac.py` | Role-based access, 4-level hierarchy | Identity Kernel / Capability Kernel | **EXTEND** | 1 | Medium | Role tables | None | Existing 111 tests | N/A | Phase 3 | PLANNED |
-| 3 | `src/identity/abac.py` | Attribute-based access | Policy Kernel | **EXTEND** | 2 | Medium | Policy tables | None | Existing tests | N/A | Phase 7 | PLANNED |
-| 4 | `src/identity/governance.py` | Approval workflows | Approval Engine | **EXTEND** | 2,3 | High | Approval tables | None | Existing tests | N/A | Phase 7 | PLANNED |
-| 5 | `src/identity/audit.py` | Operation audit logs | Audit Kernel | **EXTEND** | None | High | Audit tables | Event Kernel | Existing tests | N/A | Phase 2 | PLANNED |
-| 6 | `src/identity/models.py` | User/Role/Permission ORM | Identity Kernel | **REFAC** | 1,2 | Medium | Schema changes | None | Migration test | Schema rollback | Phase 3 | PLANNED |
+| 1 | `src/identity/auth.py` | truly deleted (tombstone); live identity = src/kernels/identity, permission checks = src/permission_center | Identity Kernel | **REMOVE** | None | Low | None | None | Existing tests | N/A | Phase 3 | DELETED (tombstone) |
+| 2 | `src/identity/rbac.py` | truly deleted (tombstone); live identity = src/kernels/identity, permission checks = src/permission_center | Identity Kernel / Capability Kernel | **REMOVE** | 1 | Medium | Role tables | None | Existing 111 tests | N/A | Phase 3 | DELETED (tombstone) |
+| 3 | `src/identity/abac.py` | truly deleted (tombstone); no live ABAC equivalent, do not impersonate with src/kernels/identity scope | Policy Kernel | **REMOVE** | 2 | Medium | Policy tables | None | Existing tests | N/A | Phase 7 | DELETED (tombstone) |
+| 4 | `src/identity/governance.py` | truly deleted (tombstone); approval authority = src/permission_center | Approval Engine | **REMOVE** | 2,3 | High | Approval tables | None | Existing tests | N/A | Phase 7 | DELETED (tombstone) |
+| 5 | `src/identity/audit.py` | truly deleted (tombstone); live audit = src/kernels/audit | Audit Kernel | **REMOVE** | None | High | Audit tables | Event Kernel | Existing tests | N/A | Phase 2 | DELETED (tombstone) |
+| 6 | `src/identity/models.py` | truly deleted (tombstone); live identity = src/kernels/identity | Identity Kernel | **REMOVE** | 1,2 | Medium | Schema changes | None | Migration test | Schema rollback | Phase 3 | DELETED (tombstone) |
 | **AI AGENT / ORCHESTRATION** |
 | 7 | `src/ai/employee.py` (+ `src/ai/agent_factory.py`) | Agent registration, routing, basic lifecycle | Agent Runtime / Agent Factory | **EXTEND** | 6 | Medium | Agent tables | Runtime Kernel | Existing tests | N/A | Phase 3 | PLANNED |
 | 8 | `src/ai/orchestrator.py` | Sequential/parallel/hybrid orchestration | Execution Kernel | **EXTEND** | 7 | Medium | Execution tables | Runtime Kernel | Existing tests | N/A | Phase 8 | PLANNED |
@@ -56,7 +56,7 @@
 | **SECURITY / VAULT / SANDBOX** |
 | 23 | `src/security/secrets.py` | Vault (PBKDF2 + AES-256 + Merkle) | Security Kernel / Trust Kernel | **EXTEND** | 6 | Critical | Secret data | Vault | Existing tests | N/A | Phase 2 | PLANNED |
 | 24 | `src/security/policy.py` | Policy engine雏形 (allow/deny/approval) | Policy Kernel | **EXTEND** | 3 | Critical | Policy tables | Policy Engine | Existing tests | N/A | Phase 7 | PLANNED |
-| 25 | `src/security/audit_policy.py` | Audit strategy, integrity check | Audit Kernel | **EXTEND** | 5 | Critical | Audit tables | Audit Kernel | Existing tests | N/A | Phase 2 | PLANNED |
+| 25 | `src/security/audit_policy.py` | truly deleted (tombstone); no live equivalent, live audit = src/kernels/audit | Audit Kernel | **REMOVE** | 5 | Critical | Audit tables | Audit Kernel | Existing tests | N/A | Phase 2 | DELETED (tombstone) |
 | 26 | `src/security/sandbox/` | Sandbox execution (code/shell/browser) | Sandbox Kernel | **EXTEND** | 6 | Critical | Isolated FS | Sandbox Runtime | Existing tests | N/A | Phase 7/16 | PLANNED |
 | **INTEGRATIONS / WORLD INTERFACE** |
 | 27 | `src/integrations/providers.py` | WhatsApp/Facebook/LinkedIn/WeChat providers | World Interface (EDITH) | **EXTEND** | 6 | Medium | Credential tables | Network Kernel | Existing tests | N/A | Phase 16 | PLANNED |
@@ -65,9 +65,9 @@
 | 30 | `src/integrations/vault.py` | Vault client (HVAC) | Security Kernel | **KEEP** | 23 | Critical | Secret data | Vault | Existing tests | N/A | Phase 2 | PLANNED |
 | **OBSERVABILITY / EVENTS** |
 | 31 | `src/adapters/observability/` | OpenTelemetry adapter (traces/metrics/logs) | Event Kernel / Observability | **EXTEND** | 6 | Medium | Trace data | Event Kernel | Existing tests | N/A | Phase 2/14 | PLANNED |
-| 32 | `src/audit/` | Legacy audit compat layer (JSON file, NOT tamper-evident). Authoritative audit = `src/kernels/audit` (SQLite + hash chain). | Audit Kernel | **EXTEND** | 5 | High | Audit tables | Event Kernel | Existing tests | N/A | Phase 2 | DEPRECATED (legacy compat; authoritative = src/kernels/audit) |
+| 32 | `src/audit/` | truly deleted (tombstone); sole live audit = src/kernels/audit | Audit Kernel | **REMOVE** | 5 | High | Audit tables | Event Kernel | Existing tests | N/A | Phase 2 | DELETED (tombstone) |
 | **MLOps / ANALYSIS** |
-| 33 | `src/mlops/` | Experiments, training, eval, model registry, A/B | ADA Kernel / Evaluation Kernel | **EXTEND** | 6 | Medium | MLOps tables | ADA Runtime | Existing tests | N/A | Phase 11/19 | PLANNED |
+| 33 | `src/mlops/` | truly deleted (tombstone); no live equivalent | ADA Kernel / Evaluation Kernel | **REMOVE** | 6 | Medium | MLOps tables | ADA Runtime | Existing tests | N/A | Phase 11/19 | DELETED (tombstone) |
 | **BUSINESS / CRM** |
 | 34 | `src/business/` | Lead, supplier, quote, import/export | Organization / ZOON | **KEEP** | 6 | Low | Business tables | None | Existing tests | N/A | Phase 12 | PLANNED |
 | 35 | `src/crm/` | CRM engines (auto-prospecting) | Organization / ZOON | **KEEP** | 34 | Low | CRM tables | None | Existing tests | N/A | Phase 12 | PLANNED |
@@ -78,15 +78,15 @@
 | 39 | `frontend/` | React/Vite/TS console | Product / Frontend (Workstream H) | **EXTEND** | 36 | Low | None | L-Core UI | Existing vitest | N/A | Phase 9/13 | PLANNED |
 | **INFRASTRUCTURE / DATA** |
 | 40 | `src/models/` | New ORM location (post-migration) | Data Architecture | **KEEP** | 6 | Medium | 31+ tables | N/A | Migration test | Schema rollback | Phase 2 | PLANNED |
-| 41 | `src/storage/` | Repository pattern + StorageManager | Data Architecture | **KEEP** | 40 | Medium | Repo pattern | N/A | Existing tests | N/A | Phase 2 | PLANNED |
+| 41 | `src/storage/` | truly deleted (tombstone); no live equivalent | Data Architecture | **REMOVE** | 40 | Medium | Repo pattern | N/A | Existing tests | N/A | Phase 2 | DELETED (tombstone) |
 | 42 | `alembic/` + `migrations/` | Database migrations (1 version + old) | Data Architecture | **REFAC** | 6 | High | Schema changes | N/A | Migration test | Schema rollback | Phase 2 | PLANNED |
 | 43 | `docker-compose*.yml` | Infra configs (Postgres/Redis/Qdrant/Kafka/ETCD) | Infrastructure | **KEEP** | None | Medium | Volume data | All runtimes | Health checks | N/A | Phase 0 | PLANNED |
 | 44 | `infra/` | Per-service infra configs | Infrastructure | **KEEP** | 43 | Medium | Config data | All runtimes | N/A | N/A | Phase 0 | PLANNED |
 | 45 | `configs/` | Grafana, AlertManager, observability configs | Observability | **KEEP** | 31 | Low | Config data | Observability | N/A | N/A | Phase 14 | PLANNED |
 | **EVOLUTION / EXPERIENCE** |
 | 46 | `src/evolve/growth.py` | Meta-learning | Evolution Kernel | **EXTEND** | 6 | Low | Evolution data | Evolution Runtime | Existing tests | N/A | Phase 20 | PLANNED |
-| 47 | `src/feedback/` | Feedback collection | Experience Kernel | **EXTEND** | 46 | Low | Feedback data | Experience | Existing tests | N/A | Phase 19 | PLANNED |
-| 48 | `src/datasets/` | Dataset management | ADA / Memory | **KEEP** | 19 | Low | Dataset tables | None | Existing tests | N/A | Phase 11 | PLANNED |
+| 47 | `src/feedback/` | truly deleted (tombstone); no live equivalent | Experience Kernel | **REMOVE** | 46 | Low | Feedback data | Experience | Existing tests | N/A | Phase 19 | DELETED (tombstone) |
+| 48 | `src/datasets/` | truly deleted (tombstone); no live equivalent | ADA / Memory | **REMOVE** | 19 | Low | Dataset tables | None | Existing tests | N/A | Phase 11 | DELETED (tombstone) |
 | 49 | `src/deployment/` | Deployment configs | Infrastructure | **KEEP** | 43 | Low | Config data | N/A | N/A | N/A | Phase 0 | PLANNED |
 | 50 | `src/distribution/` | Distribution configs | Network Kernel | **KEEP** | 43 | Low | Config data | Network | N/A | N/A | Phase 15 | PLANNED |
 | **CORE / KERNEL PRIMITIVES (NEW - ADD)** |
