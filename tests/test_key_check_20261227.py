@@ -4,8 +4,8 @@ import os
 
 import pytest
 
+from src.common.atomic_write import atomic_write_text as _atomic_write
 from src.common.integrity_key import (
-    _atomic_write,
     _load_registry,
     _sign_untagged_rows,
     ensure_integrity_key,

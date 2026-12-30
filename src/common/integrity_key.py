@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from .atomic_write import atomic_write_text
 from .env_compat import get_env, platform_data_dir
 from .key_value import (
     integrity_tag_state,
@@ -84,24 +85,6 @@ def _tighten_permissions(path: Path) -> None:
     """
     if not restrict_to_current_user(path):
         logger.warning("收紧密钥文件权限失败（仍可能继承父目录 ACL）：%s", path)
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    """同目录临时文件 + ``os.replace``，避免读到写一半的密钥。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # O_EXCL + random name: a pre-planted symlink at a predictable tmp
-    # name must never redirect the write onto another file.
-    tmp = path.with_name(
-        f".{path.name}.{os.getpid()}-{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, stat.S_IRUSR | stat.S_IWUSR)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
-    _tighten_permissions(path)
 
 
 def _atomic_write_key_file(path: Path, key_text: str) -> None:
@@ -257,7 +240,10 @@ def _load_registry(path: Path) -> Tuple[Optional[Union[Dict[str, Any], List[Any]
 
 def _rewrite_registry(path: Path, payload: Union[Dict[str, Any], List[Any]]) -> None:
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-    _atomic_write(path, text)
+    # Atomic-write sole authority (fsync + dir fsync + replace retry);
+    # the hand-rolled copy here had none of those. Tighten after, as before.
+    atomic_write_text(path, text)
+    _tighten_permissions(path)
 
 
 def _sign_untagged_rows(path: Path, payload: Union[Dict[str, Any], List[Any]], key: str) -> int:
