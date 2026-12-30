@@ -964,6 +964,9 @@ livekit-api (Apache-2.0, 2.1.0) + livekit-protocol (Apache-2.0,
 SDK declared in the voice extra, status probe in
 `src/common/livekit_status.py`, used unmodified as libraries;
 LiveKit agents framework not bundled; declared in pyproject.toml.
+Faker (MIT, Copyright (c) 2012 Daniele Faraglia, 40.83.0): seeded
+fake test-data generation for `src/common/fake_data.py`, used
+unmodified as a library; declared in pyproject.toml.
 docling-slim (MIT, Copyright The Docling Contributors, 2.159.2):
 DoclingDocument validation/render for `src/common/docling_doc.py`,
 used unmodified as a library; slim base only, no torch/OCR/model
