@@ -24,11 +24,11 @@ import math
 import json
 import logging
 import os
-import tempfile
 import threading
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from src.common.atomic_write import atomic_write_text
 from src.common.name_clean import clean_required_name
 from src.common.data_paths import (
     effective_store_read_path,
@@ -544,8 +544,6 @@ class _Store:
                 (document.get("tasks") is not None
                  and type(document.get("tasks")) is not dict):
             raise BudgetStoreError("员工预算表格式不可识别，本次修改没有落盘。")
-        directory = os.path.dirname(os.path.abspath(self.path))
-        os.makedirs(directory, exist_ok=True)
         try:
             # Raw document must already be strict JSON: a
             # NaN row is rejected, not silently cleaned away
@@ -574,35 +572,12 @@ class _Store:
         except (TypeError, ValueError, RecursionError) as exc:
             raise BudgetStoreError(
                 "员工预算表写入失败，本次修改没有落盘。") from exc
-        handle = None
-        tmp_path = ""
         try:
-            fd, tmp_path = tempfile.mkstemp(
-                prefix=".employee-budgets-", suffix=".tmp", dir=directory
-            )
-            handle = os.fdopen(fd, "w", encoding="utf-8")
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-            handle.close()
-            handle = None
-            os.replace(tmp_path, self.path)
-            tmp_path = ""
+            atomic_write_text(self.path, payload)
         except OSError as exc:
             raise BudgetStoreError(
                 "员工预算表写入失败，本次修改没有落盘。"
             ) from exc
-        finally:
-            if handle is not None:
-                try:
-                    handle.close()
-                except OSError:  # pragma: no cover
-                    pass
-            if tmp_path and os.path.exists(tmp_path):
-                try:
-                    os.unlink(tmp_path)
-                except OSError:  # pragma: no cover
-                    pass
 
     # -- 公共读写 --------------------------------------------------
     @staticmethod
