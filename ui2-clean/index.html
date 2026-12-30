@@ -19308,4 +19308,9 @@ body.mobile #jcAppsPop{width:calc(100vw - 24px)}
 @media(max-width:640px){#phone input.set-sel.jc-ctl-h,.ph-page input.set-sel.jc-ctl-h,input.set-sel.jc-ctl-h{height:var(--ctl);min-height:var(--ctl)}}
 @media (prefers-reduced-motion:reduce){input.set-sel.jc-ctl-h{transition:none}}
 </style>
+<style>/*beauty6-b346 jc-leftfit: desktop left column measured the only sub-40 targets on the whole desktop UI - connect-local 80x36 (min-height var(--ctl-sm)) and left-guide acts create-employee/choose-space 78x38 (no min-height, 37.5 from padding) at 1280, while every other desktop target is at least 44 and the same connect-local button is 44 on phone; restore min-height var(--ctl) for both, shape/names/positions unchanged, no new manager*/
+.jc-connect-local{min-height:var(--ctl)}
+.jc-leftguide-acts button{min-height:var(--ctl)}
+@media (prefers-reduced-motion:reduce){.jc-connect-local,.jc-leftguide-acts button{transition:none}}
+</style>
 </body></html>
