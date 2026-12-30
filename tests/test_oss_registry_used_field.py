@@ -729,6 +729,43 @@ def _roots_from_ast(text):
                     if m:
                         roots.add(m.group(1))
                 continue
+            # unittest 按名加载面（registry72）：TestLoader.
+            # loadTestsFromName/loadTestsFromNames 与 unittest.
+            # main/TestProgram 的 module/defaultTest 按点分名
+            # 字面量真导入模块，是 runpy.run_module/pydoc.locate
+            # 同族，漏认假绿。签名 inspect 实查见元护栏注释；
+            # 普通对象同名方法与变量参数不认。
+            if spec is None and chain in (
+                    "TestLoader.loadTestsFromName",
+                    "unittest.TestLoader.loadTestsFromName",
+                    "unittest.loader.TestLoader.loadTestsFromName",
+                    "TestLoader.loadTestsFromNames",
+                    "unittest.TestLoader.loadTestsFromNames",
+                    "unittest.loader.TestLoader.loadTestsFromNames",
+                    "unittest.main", "TestProgram",
+                    "unittest.TestProgram",
+                    "unittest.main.TestProgram"):
+                if chain.endswith("loadTestsFromName"):
+                    name_nodes = list(node.args[:1]) or [
+                        kw.value for kw in node.keywords
+                        if kw.arg == "name"]
+                elif chain.endswith("loadTestsFromNames"):
+                    seq = node.args[0] if node.args else next(
+                        (kw.value for kw in node.keywords
+                         if kw.arg == "names"), None)
+                    name_nodes = list(seq.elts) if isinstance(
+                        seq, (ast.List, ast.Tuple)) else []
+                else:
+                    name_nodes = list(node.args[:2]) + [
+                        kw.value for kw in node.keywords
+                        if kw.arg in ("module", "defaultTest")]
+                for name_node in name_nodes:
+                    if isinstance(name_node, ast.Constant) and isinstance(
+                            name_node.value, str):
+                        root = _ast_root(name_node.value, "module")
+                        if root:
+                            roots.add(root)
+                continue
             # exec/eval/compile/codeop.compile_command 的代码
             # 字面量里写的 import 是真引用（与 "-c" 内联同族，
             # registry67/68）：递归提取内层代码的根名，变量代码
@@ -2423,4 +2460,35 @@ def test_scanner_detects_imp_frozen_builtin_name_literals():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
+    }
+
+
+def test_scanner_detects_unittest_name_load_literals():
+    # unittest 按点分名字面量真导入模块（registry72）：
+    # TestLoader.loadTestsFromName(name)/loadTestsFromNames
+    # (names 列表) 与 unittest.main/TestProgram 的 module/
+    # defaultTest 都是模块名，是 runpy.run_module/pydoc.locate
+    # 同族，只登记 import 行时 used:no 只被这样引用会假绿。
+    # 签名 inspect 实查：loadTestsFromName(name, module=None)、
+    # loadTestsFromNames(names, module=None)、TestProgram(
+    # module='__main__', defaultTest=None, ...)。普通对象
+    # 同名方法与变量参数不认。src/scripts 内此形零命中
+    # （git grep 核）。
+    text = (
+        "a = unittest.TestLoader.loadTestsFromName('probepkg.test_x')\n"
+        "b = TestLoader.loadTestsFromName(name='secondpkg.t')\n"
+        "c = unittest.loader.TestLoader.loadTestsFromNames("
+        "['thirdpkg.t', 'fourthpkg.t'])\n"
+        "d = TestLoader.loadTestsFromNames(names=('fifthpkg.t',))\n"
+        "e = unittest.main(module='sixthpkg')\n"
+        "f = unittest.main(defaultTest='seventhpkg.t')\n"
+        "g = TestProgram('eighthpkg', 'ninthpkg.t')\n"
+        "h = cache.loadTestsFromName('not_a_module')\n"
+        "i = unittest.TestLoader.loadTestsFromName(modname)\n"
+        "j = unittest.main(module=modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
+        "ninthpkg",
     }
