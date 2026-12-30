@@ -134,6 +134,22 @@ _CTYPES_ATTR_RE = re.compile(
     r"""\s*\.\s*([A-Za-z_][\w-]*)"""
 )
 
+#: ``subprocess.run(["git", ...])`` argv[0] 字面量可执行名同样是
+#: 真引用：src/build_info.py、src/desktop/about.py 以
+#: ``subprocess.run(["git", "-C", ...])`` 直跑 git，
+#: src/desktop/firewall.py 跑 ``"powershell.exe"``、
+#: src/selfupgrade/rescue.py 跑 ``["cmd", "/c", ...]``，都不写
+#: import 行也不经 shutil.which 探活；non_python 的 used: no 若
+#: 只被这样直跑会假绿。只认 subprocess/_subprocess 前缀
+#: run/Popen/call/check_output/check_call 的列表/元组首元素
+#: 字面量（取点前段、连字符归一、小写），变量 argv、变量首元素
+#: 与普通对象同名方法不认。
+_SUBPROCESS_ARGV0_RE = re.compile(
+    r"""(?:subprocess|_subprocess)\s*\.\s*"""
+    r"""(?:run|Popen|call|check_output|check_call)"""
+    r"""\s*\(\s*[\[(]\s*["']([A-Za-z_][\w.-]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -184,6 +200,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     for m in _CTYPES_ATTR_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").lower())
+    for m in _SUBPROCESS_ARGV0_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     return roots
 
 
@@ -554,3 +572,24 @@ def test_scanner_detects_ctypes_windll_attr_loads():
         "d = ctypes.windll\n"
     )
     assert _roots_from_text(text) == {"probepkg", "barelib"}
+
+
+def test_scanner_detects_subprocess_argv0_literals():
+    """元护栏：``subprocess.run(["tool", ...])`` 直跑同样是真引用。
+
+    src/build_info.py 以 ``subprocess.run(["git", "-C", ...])`` 直跑
+    git、src/desktop/firewall.py 跑 ``"powershell.exe"``，不写
+    import 行也不经 shutil.which 探活；扫描器只认 import/which 时，
+    non_python 的 used: no 若只被这样直跑，零引用断言就会假绿。
+    合成文本钉死扫描器必须认 subprocess 前缀 argv[0] 字面量
+    （.exe 取点前段、连字符归一），且不误认变量 argv、变量首元素
+    与普通对象同名方法。
+    """
+    text = (
+        'a = subprocess.run(["probepkg", "-x"])\n'
+        "b = subprocess.Popen(['bare-tool.exe', '/c', t])\n"
+        "c = subprocess.run(argv)\n"
+        'd = subprocess.run([exe, "-x"])\n'
+        'e = runner.run(["not_a_module", "-x"])\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool"}
