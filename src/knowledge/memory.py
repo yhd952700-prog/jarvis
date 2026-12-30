@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from abc import ABC, abstractmethod
 
+from ..common.atomic_write import atomic_write_json
 from ..common.memory_value import (
     judged_access_count, judged_embedding, judged_enum, judged_flag,
     judged_identity, judged_metadata, judged_recall_limit,
@@ -904,8 +905,7 @@ class InMemoryBackend(MemoryBackend):
                 'space_id': item.space_id,
             })
 
-        with open(persist_file, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        atomic_write_json(persist_file, data)
 
     def _load_from_file(self):
         """从JSON文件加载内存项（哈希文件名优先，旧安全文件名迁移读取）"""
