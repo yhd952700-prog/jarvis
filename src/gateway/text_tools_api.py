@@ -8,9 +8,12 @@ Japanese kana conversion (jaconv, MIT) and cron description
 (cron-descriptor, MIT) -- all reused through their existing single exits,
 zero new dependencies, no hand-rolled tables. Batch 2 (closure next19) adds grapheme splitting (uniseg, MIT), code
 highlight tokenising (pygments, BSD-2-Clause) and CSS parsing
-(tinycss2, BSD-3-Clause) through their existing single exits. Remaining
-patrol libraries still have no daily entry: owed, stated in
-docs/CLOSURE-NEXT19-20261229.md, not hidden by this batch.
+(tinycss2, BSD-3-Clause) through their existing single exits. Batch 3
+(closure next20) adds slug generation (python-slugify, MIT), Chinese
+pinyin conversion (pypinyin, MIT) and fuzzy matching (RapidFuzz, MIT)
+through their existing single exits. Remaining patrol libraries still
+have no daily entry: owed, stated in docs/CLOSURE-NEXT20-20261229.md,
+not hidden by this batch.
 
 API-connected is NOT frontend-clickable and NOT repayment: the workbench
 entry (beauty line, workbench-ui singleton) and the real backend cutover
@@ -39,6 +42,9 @@ _CATALOG = [
     ("grapheme-split", "用户感知字符切分", "uniseg", "MIT"),
     ("code-highlight", "代码高亮分词", "pygments", "BSD-2-Clause"),
     ("css-parse", "CSS 样式表解析", "tinycss2", "BSD-3-Clause"),
+    ("slug-text", "网址/文件名 Slug", "python-slugify", "MIT"),
+    ("pinyin-convert", "中文转拼音", "pypinyin", "MIT"),
+    ("fuzzy-match", "模糊匹配", "RapidFuzz", "MIT"),
 ]
 
 
@@ -145,6 +151,50 @@ def _run_css_parse(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return {"rules": rules}
 
 
+def _run_slug_text(text: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.slug_text import slug_text
+
+    slug = slug_text(text)
+    if slug is None:
+        raise _bad("cannot slugify this text")
+    return {"slug": slug}
+
+
+def _run_pinyin_convert(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.pinyin_convert import pinyin_initials, to_pinyin
+
+    mode = options.get("mode", "pinyin")
+    if mode == "initials":
+        initials = pinyin_initials(text)
+        if initials is None:
+            raise _bad("cannot convert this text to pinyin initials")
+        return {"initials": initials}
+    if mode not in ("pinyin", "tones"):
+        raise _bad("unknown pinyin mode")
+    pinyin = to_pinyin(text, tones=(mode == "tones"))
+    if pinyin is None:
+        raise _bad("cannot convert this text to pinyin")
+    return {"pinyin": pinyin}
+
+
+def _run_fuzzy_match(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.fuzzy_match import best_match, similarity
+
+    choices = options.get("choices")
+    if isinstance(choices, list) and choices:
+        hit = best_match(text, choices)
+        if hit is None:
+            raise _bad("cannot fuzzy-match this text")
+        return {"best": hit[0], "score": hit[1]}
+    other = options.get("other")
+    if isinstance(other, str):
+        score = similarity(text, other)
+        if score is None:
+            raise _bad("cannot fuzzy-match this text")
+        return {"similarity": score}
+    raise _bad("fuzzy-match needs options.choices or options.other")
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -153,6 +203,9 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "grapheme-split": _run_grapheme_split,
     "code-highlight": _run_code_highlight,
     "css-parse": _run_css_parse,
+    "slug-text": _run_slug_text,
+    "pinyin-convert": _run_pinyin_convert,
+    "fuzzy-match": _run_fuzzy_match,
 }
 
 

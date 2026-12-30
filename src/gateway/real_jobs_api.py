@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next19 connect remaining batches (87 total, 1 pending). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next20 connect remaining batches (87 total, 0 pending). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -628,6 +628,12 @@ def _run_rst_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_rst_csv(src, out)
 
 
+def _run_org_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.org_job import export_org_csv
+
+    return export_org_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -715,6 +721,7 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "tex-to-csv": _run_tex_to_csv,
     "adoc-to-csv": _run_adoc_to_csv,
     "rst-to-csv": _run_rst_to_csv,
+    "org-to-csv": _run_org_to_csv,
 }
 
 
