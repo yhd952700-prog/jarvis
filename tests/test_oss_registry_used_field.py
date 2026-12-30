@@ -194,6 +194,19 @@ _ASYNCIO_SUBPROCESS_RE = re.compile(
     r"""\s*\(\s*["']\s*([A-Za-z_][\w.-]*)(?:\s|["'])"""
 )
 
+#: ``os.startfile("tool.exe")`` Windows 直开同样是真引用：
+#: src/computer/backends/windows.py、src/desktop/app.py 已用它
+#: 打开固定目标；可执行名写在字面量路径末段里，不写 import 行
+#: 也不经 subprocess/os.system。扫描器只认前述直跑族时，
+#: non_python 的 used: no 若只被这样直开会假绿。只认 os/_os
+#: 前缀字面量（正反斜杠路径取末段、.exe 取点前段、连字符归一、
+#: 小写），变量目标与普通对象同名方法不认。
+_OS_STARTFILE_RE = re.compile(
+    r"""(?<![\w.])(?:os|_os)\s*\.\s*startfile"""
+    r"""\s*\(\s*[rR]?["'](?:[A-Za-z]:)?[\\/]?(?:[\w.-]+[\\/])*"""
+    r"""([A-Za-z_][\w.-]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -256,6 +269,8 @@ def _roots_from_text(text):
     for m in _ASYNCIO_SUBPROCESS_RE.finditer(text):
         name = m.group(1) or m.group(2)
         roots.add(name.split(".")[0].replace("-", "_").lower())
+    for m in _OS_STARTFILE_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0].replace("-", "_").lower())
     return roots
 
 
@@ -712,5 +727,24 @@ def test_scanner_detects_asyncio_subprocess_calls():
         "d = await asyncio.create_subprocess_exec(cmd, '-x')\n"
         'e = await runner.create_subprocess_exec("not_a_module")\n'
         "f = await asyncio.create_subprocess_shell(cmdline)\n"
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
+
+
+def test_scanner_detects_os_startfile_calls():
+    """元护栏：``os.startfile("tool.exe")`` Windows 直开同样是真引用。
+
+    可执行名写在字面量路径末段里，不写 import 行也不经
+    subprocess/os.system；扫描器只认前述直跑族时，non_python 的
+    used: no 若只被这样直开，零引用断言就会假绿。合成文本钉死
+    扫描器必须认 os 前缀字面量（正反斜杠路径取末段、.exe 取点
+    前段、连字符归一），且不误认变量目标与普通对象同名方法。
+    """
+    text = (
+        'a = os.startfile("probepkg.exe")\n'
+        "b = os.startfile(r'C:\\Tools\\bare-tool.exe')\n"
+        "c = _os.startfile('/usr/bin/third-pkg')\n"
+        "d = os.startfile(target)\n"
+        'e = runner.startfile("not_a_module.exe")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
