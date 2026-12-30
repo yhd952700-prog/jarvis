@@ -306,7 +306,7 @@ Promoted from Draft based on:
 
 ## 13. Appendix — 权限系统规范（Permission System Spec）
 
-> 本节由原独立文档 `docs/PERMISSION_SYSTEM.md` 于 2026-09-06 并入。权限执行归属 WS-F (Governance/Security)，实现位于 `src/identity/`（rbac.py / visibility.py / models.py / auth.py）。
+> 本节由原独立文档 `docs/PERMISSION_SYSTEM.md` 于 2026-09-06 并入。权限执行归属 WS-F (Governance/Security)，现行身份权威 `src/kernels/identity/`、权限权威 `src/permission_center/`；旧 `src/identity/` 已真删、无活等价数据范围过滤器，不冒充。
 
 ### 概述
 
@@ -561,11 +561,7 @@ sub.data_scope = "department"
 
 | 文件 | 作用 |
 |------|------|
-| src/identity/models.py (`src/identity/models.py`) | User 模型定义，含 account_type、business_role、data_scope 等字段 |
-| src/identity/rbac.py (`src/identity/rbac.py`) | 权限枚举、业务角色预设、has_permission 检查逻辑 |
-| src/identity/visibility.py (`src/identity/visibility.py`) | DataScopeFilter 数据范围过滤器 |
-| src/identity/auth.py (`src/identity/auth.py`) | 认证工具（密码哈希、Token 生成/验证） |
-| tests/identity/test_visibility_data_scope.py (`tests/identity/test_visibility_data_scope.py`) | 数据范围过滤单元测试 |
-| tests/identity/test_business_roles_permissions.py (`tests/identity/test_business_roles_permissions.py`) | 业务角色权限单元测试 |
-| tests/integration/test_account_system.py (`tests/integration/test_account_system.py`) | 账号系统集成测试 |
-| tests/integration/test_data_scope_permissions.py (`tests/integration/test_data_scope_permissions.py`) | 数据范围 + 权限集成测试 |
+| `src/kernels/identity/_accounts.py` | 现行账号/身份权威（旧 User 模型已真删） |
+| `src/permission_center/service.py` | 现行权限权威（旧 rbac 已真删） |
+| — | DataScopeFilter 已真删、无活等价，不冒充 |
+| `src/kernels/identity/__init__.py` | 现行身份入口（旧 auth 已真删） |
