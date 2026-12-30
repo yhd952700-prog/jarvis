@@ -366,6 +366,10 @@ _CATALOG = [
      "查改了哪些文件、增删多少行，只回路径与计数不回正文，"
      "审供应商/外包交付的补丁用）",
      "unidiff", "MIT"),
+    ("feed-parse", "订阅源解析（粘贴 RSS/Atom XML 内容，"
+     "查源标题与每条的标题/链接/发布时间，只解析粘贴内容"
+     "绝不联网抓取，核供应商/博客订阅源用）",
+     "feedparser", "BSD-2-Clause"),
 ]
 
 
@@ -702,6 +706,11 @@ _EXAMPLES: Dict[str, Any] = {
     "diff-summary": ("粘贴补丁内容，如 --- a/x.txt 开头的 diff",
                      "--- a/price.txt\n+++ b/price.txt\n"
                      "@@ -1 +1 @@\n-old\n+new\n", {}),
+    "feed-parse": ("粘贴 RSS/Atom XML，如 <rss> 开头的订阅源",
+                   '<rss version="2.0"><channel><title>动态</title>'
+                   "<item><title>新品</title>"
+                   "<link>https://example.com/a</link></item>"
+                   "</channel></rss>", {}),
 }
 
 
@@ -3546,6 +3555,26 @@ def _run_diff_summary(text: str,
     return result
 
 
+def _run_feed_parse(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    """RSS/Atom feed summary, paste-in only (patrol-entry-wiring15).
+
+    feedparser already parses feeds in src.ai.rss_monitor and
+    src.documents.feeds_job but had no daily entry; single
+    exit src.common.feed_parse summarises the pasted XML,
+    never fetches, garbage fails closed.
+    """
+    from src.common.feed_parse import parse_feed
+
+    if options:
+        raise _bad("feed-parse takes no options")
+    import feedparser  # noqa: F401  (absent -> honest 503 upstream)
+    result = parse_feed(text)
+    if result is None:
+        raise _bad("not an RSS/Atom feed with entries")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -3682,6 +3711,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "cron-next": _run_cron_next,
     "toml-edit": _run_toml_edit,
     "diff-summary": _run_diff_summary,
+    "feed-parse": _run_feed_parse,
 }
 
 
