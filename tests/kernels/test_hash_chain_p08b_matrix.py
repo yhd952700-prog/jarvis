@@ -26,7 +26,6 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from src.security.audit_logger import CryptoAuditLogger, CryptoOperation  # noqa: E402
-)
 from src.kernels.identity._persistence import (  # noqa: E402
     compute_row_tag,
     tag_matches,

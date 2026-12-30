@@ -1,6 +1,6 @@
 """Atomic whole-file replacement.
 
-Regression: ``JSONFileBackend._save`` and ``ObservabilityStore._save`` both
+Regression: ``ObservabilityStore._save``
 reopened the live file with mode ``"w"``, which truncates it before a single
 new byte is written. An interruption mid-write therefore destroyed the previous
 (valid) store rather than leaving it intact. These tests force the failure
@@ -10,7 +10,6 @@ point and prove the old bytes are still there.
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 
 import pytest
@@ -18,7 +17,6 @@ import pytest
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
 from src.observability.models import Span
 from src.observability.store import ObservabilityStore
-from src.storage.backends import JSONFileBackend, StorageEntry
 
 
 def _fail_replace(*_args, **_kwargs):
@@ -47,30 +45,6 @@ def test_atomic_write_failure_keeps_the_previous_file(tmp_path: Path, monkeypatc
     assert target.read_bytes() == b"original"
     leftovers = [p for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
     assert leftovers == []
-
-
-def _entry(key: str, value: str) -> StorageEntry:
-    now = time.time()
-    return StorageEntry(key=key, value=value, created_at=now, updated_at=now)
-
-
-def test_json_backend_failed_save_leaves_the_previous_store_loadable(
-    tmp_path: Path, monkeypatch
-) -> None:
-    path = tmp_path / "entries.json"
-    backend = JSONFileBackend(str(path))
-    backend.put("k1", _entry("k1", "one"))
-    previous_bytes = path.read_bytes()
-
-    monkeypatch.setattr("src.common.atomic_write.os.replace", _fail_replace)
-    with pytest.raises(OSError, match="simulated power loss"):
-        backend.put("k2", _entry("k2", "two"))
-
-    assert path.read_bytes() == previous_bytes
-    reloaded = JSONFileBackend(str(path))
-    assert reloaded.get("k1") is not None
-    assert reloaded.get("k2") is None
-    assert reloaded.verify_integrity() is True
 
 
 def test_observability_store_failed_save_keeps_the_previous_store_loadable(

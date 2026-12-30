@@ -1,5 +1,4 @@
 from src.api.app import MetricsApplication
-from src.core.lifecycle import LifecycleManager
 
 
 def test_health_and_ready_contracts(tmp_path) -> None:
@@ -17,10 +16,3 @@ def test_health_and_ready_contracts(tmp_path) -> None:
     assert "provider_samples" in ready
 
 
-def test_lifecycle_startup_includes_ready_signal(tmp_path) -> None:
-    url = f"sqlite:///{tmp_path.as_posix()}/verify_metrics.db"
-    manager = LifecycleManager(url)
-    startup = manager.startup()
-
-    assert startup["status"] == "started"
-    assert startup["ready"]["status"] == "ready"

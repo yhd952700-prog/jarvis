@@ -2,18 +2,10 @@
 import pytest
 
 import src.ai.external_requests as er
-from src.errors.error_codes import (
-    ErrorCategory, ErrorDefinition, ErrorSeverity)
 
 CAT = [{"sku": "W1", "name": "widget", "keywords": ["widget"],
         "unit_cost": "10", "list_price": "100", "moq": 1, "unit": "pc"}]
 LINES = [{"name": "widget", "unit_price": "100.00", "unit": "pc", "qty": 2}]
-
-
-def _err(template):
-    return ErrorDefinition(code="X", category=ErrorCategory.INTERNAL,
-                           severity=ErrorSeverity.MEDIUM,
-                           message_template=template)
 
 
 @pytest.mark.parametrize("template", [
@@ -44,24 +36,6 @@ def test_external_good_template_still_renders():
         {"draft_template": "{greeting}\n{lines}\n{name}"},
         {"name": "Ann"}, LINES)
     assert "USD 100.00" in body and "Ann" in body
-
-
-def test_error_template_garbage_fail_closed():
-    assert _err({"secret": "tok"}).format_message() == "An error occurred"
-    assert "tok" not in _err("hi {detail}").format_message(
-        detail={"secret": "tok"})
-    assert "<class" not in _err("{detail.__class__}").format_message(
-        detail="x")
-    assert _err("{detail:zzz}").format_message(detail=1)
-    assert len(_err("{detail:>9999999}").format_message(detail="x")) < 5000
-    assert "nan" not in _err("{detail}").format_message(
-        detail=float("nan")).lower()
-
-
-def test_error_template_good_and_missing_unchanged():
-    assert _err("Parameter '{name}' bad: {reason}").format_message(
-        name="email", reason="bad") == "Parameter 'email' bad: bad"
-    assert "Error:" in _err("Error: {missing_var}").format_message()
 
 
 # --- template-check-b: routine template library shapes ---

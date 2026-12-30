@@ -1,7 +1,7 @@
 """startup-check 20261227 守卫：启动残留面垃圾形状 fail-closed。
 
-范围：LifecycleManager.startup/ready + 启动临时清扫
-（temp_sweep）。已覆盖面（桌面启动门/profile//v1/startup、
+范围：启动临时清扫（temp_sweep）；LifecycleManager 面已删，
+其残留测随删面配套清除。已覆盖面（桌面启动门/profile//v1/startup、
 boot autostart、plugin auto-start）不重做。
 """
 from __future__ import annotations
@@ -11,48 +11,6 @@ import os
 import pytest
 
 from src.common import temp_sweep
-from src.core.lifecycle import LifecycleManager
-
-
-def _manager(application):
-    manager = LifecycleManager.__new__(LifecycleManager)
-    manager.application = application
-    return manager
-
-
-def test_lifecycle_garbage_application_never_started():
-    for garbage in ({"x": 1}, "false", ["x"], None, 1, True):
-        result = _manager(garbage).startup()
-        assert result["status"] != "started", garbage
-        assert "SECRET" not in repr(result)
-    assert _manager({"x": 1}).ready()["status"] != "ready"
-
-
-def test_lifecycle_fake_health_ready_sanitized():
-    class Fake:
-        def health(self):
-            return {"status": "ok", "token": "SECRET", "nested": {"password": "SECRET"}}
-
-        def ready(self):
-            return "false"
-
-    result = _manager(Fake()).startup()
-    assert "SECRET" not in repr(result)
-    assert result["ready"] != "false"
-    assert result["status"] != "started"
-
-
-def test_lifecycle_health_exception_type_only():
-    class Boom:
-        def health(self):
-            raise RuntimeError("SECRET-detail")
-
-        def ready(self):
-            return {"status": "ready"}
-
-    result = _manager(Boom()).startup()
-    assert result["status"] != "started"
-    assert "SECRET" not in repr(result)
 
 
 def _fresh_artifact(tmp_path):
