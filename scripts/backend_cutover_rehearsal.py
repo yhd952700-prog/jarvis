@@ -1640,6 +1640,33 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "cutover (ambient opt-out downgrades "
             "the KEK to a master.key file beside "
             "the ciphertext)")
+    # Trusted-timestamp authority probed green
+    # armed: JARVIS_AUDIT_TSA_CERT /
+    # JARVIS_AUDIT_TSA_URL (reader
+    # src/kernels/audit/trusted_timestamp.py
+    # from_env) point audit timestamp minting
+    # and verification at an environment-
+    # supplied TSA cert and RFC 3161 endpoint,
+    # so planted tokens from an ambient TSA
+    # verify as trusted time after cutover.
+    # The launcher/installer never pin either;
+    # ambient must not choose the timestamp
+    # authority. Cert reader does not strip
+    # (whitespace is a truthy path), URL reader
+    # fetches any non-blank value; mirror both.
+    # Empty/unset pass. No echo.
+    if str(env.get("JARVIS_AUDIT_TSA_CERT") or ""):
+        reasons.append(
+            "JARVIS_AUDIT_TSA_CERT must not be set "
+            "for cutover (ambient TSA cert arms "
+            "environment-supplied trusted time)")
+    if str(env.get("JARVIS_AUDIT_TSA_URL")
+           or "").strip():
+        reasons.append(
+            "JARVIS_AUDIT_TSA_URL must not be set "
+            "for cutover (ambient TSA endpoint "
+            "arms environment-supplied trusted "
+            "time)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py

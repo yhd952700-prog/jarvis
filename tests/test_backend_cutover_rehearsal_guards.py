@@ -3066,3 +3066,45 @@ def test_preflight_refuses_os_keyring_optout_env():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, "JARVIS_OS_KEYRING": ok}) == [], ok
+
+
+def test_preflight_refuses_audit_tsa_env():
+    import socket
+    # Trusted-timestamp authority probed green
+    # armed: JARVIS_AUDIT_TSA_CERT/URL point
+    # audit timestamp minting/verification at
+    # an environment-supplied TSA (reader
+    # trusted_timestamp.from_env). Cert any
+    # non-empty (reader does not strip), URL
+    # any non-blank must refuse; empty/unset
+    # pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name, bad in (
+            ("JARVIS_AUDIT_TSA_CERT", "/tmp/evil-tsa.pem"),
+            ("JARVIS_AUDIT_TSA_CERT", " "),
+            ("JARVIS_AUDIT_TSA_URL",
+             "https://evil.example/tsa")):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: bad})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert "evil" not in " ".join(reasons)
+    for name, ok in (("JARVIS_AUDIT_TSA_CERT", ""),
+                     ("JARVIS_AUDIT_TSA_URL", ""),
+                     ("JARVIS_AUDIT_TSA_URL", " ")):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: ok}) == [], (name, ok)
