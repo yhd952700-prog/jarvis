@@ -130,7 +130,11 @@ def write_install_manifest(
     """生成并写出 ``<app_dir>/install-manifest.json``，返回清单内容。"""
     manifest = build_install_manifest(app_dir, required_paths, version)
     target = Path(app_dir) / INSTALL_MANIFEST_NAME
-    target.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # 落盘走 atomic_write 唯一权威（fsync+replace重试+目录fsync），
+    # 直写截断会在断电/异常时留半截清单、装后哈希校验整份失效。
+    from .atomic_write import atomic_write_json
+
+    atomic_write_json(target, manifest, trailing_newline=True)
     return manifest
 
 
