@@ -1,13 +1,15 @@
 # Phase 8 — 缓存层诚实化 + 真实性能基线
 
-> 状态：**已实现并验证**（2026-09-14）。范围是 Phase 7 之后的「性能与安全收口」第一片：
-> `src/performance/cache.py` 的多层缓存。
+> 状态：**已真删 (truly deleted, tombstone)**。`src/performance/cache.py`（truly deleted）
+> 整包已删除，下文为历史记录、不是现行实现；现行缓存权威为
+> `src/common/disk_cache.py` / `src/common/ttl_cache.py`，多层缓存无活等价、不冒充。
+> 原范围是 Phase 7 之后的「性能与安全收口」第一片。
 > 纪律同前：**先实测再判断**、**附加式改动**、**默认零行为变化**、**禁止静默降级**。
 
 ## 1. 实测发现：`MultiTierCache` 是又一处"宣称三层、实际零层"的静默失败
 
-`src/performance/` 只有 3 个文件，`MultiTierCache` **零调用方**（实测：全仓库仅
-`src/performance/benchmarks.py:190,218` 用到 `LRUCache`，没有任何地方用 `MultiTierCache`；
+`src/performance/`（truly deleted）当时只有 3 个文件，`MultiTierCache` **零调用方**（实测：全仓库仅
+`src/performance/benchmarks.py:190,218`（truly deleted） 用到 `LRUCache`，没有任何地方用 `MultiTierCache`；
 `tests/framework/framework.py` 里的 `create_mock_performance_cache` 是个 Mock）。
 
 | # | 缺陷 | 证据 | 后果 |
@@ -26,7 +28,7 @@
 
 ## 2. 交付物
 
-### 2.1 扩展 `src/performance/cache.py`
+### 2.1 扩展 `src/performance/cache.py`（truly deleted，历史）
 
 | 符号 | 职责 |
 |------|------|
@@ -73,7 +75,7 @@
   `LRUCache._lock` 由 `threading.Lock` 改 `threading.RLock` —— 这是修 D6 死锁的**最小
   正确改动**（`put_batch` 的嵌套取锁在 RLock 下成立，其余路径语义不变）。
 - `MultiTierCache` 零调用方 ⇒ 回归面为零；但仍写测试锁死 memory 路径的旧语义。
-- 回滚 = `git checkout -- src/performance/cache.py` + 删新增测试文件。
+- 回滚（历史，truly deleted）：`src/performance/cache.py` 已真删、无回滚目标。
 
 ## 4. 诚实边界（明确不做）
 
