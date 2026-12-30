@@ -1,0 +1,35 @@
+# BACKEND-CUTOVER-EXECUTABLE 2026-12-29（真切换可执行清单）
+
+半成品不算还账：本文件是准备证据，不是切换完成。欠账到
+CI全绿→pin→备份→切换常驻→工作台真后端→Hughes点得到为止。
+
+## 触发（缺一不切）
+1. ci-watch单例报公开仓最新main CI全绿链接（小批cherry-pick，
+   永不merge integration、永不push --tags）。
+2. pin该全绿head（不写假sha）：记录head、requirements sha256、
+   Python3.12、venv依赖清单（缺tenacity/requests_toolbelt等
+   隔离实测缺件须装齐或明确降级，见health-next12b探针日志）。
+3. 低负载窗 + 告知Hughes。
+
+## 备份（切换前）
+- 停常驻前备份数据目录整包tar+sha256，校验可解包；
+  密钥文件只进备份不进日志/仓库。
+- 记录常驻旧树路径/HEAD/端口19052健康基线。
+
+## 演练（已隔离实证2026-12-29）
+- 19053 lazy开隔离数据health 200（11.25s盲抽）。
+- 备份tar sha256 7dc7475e…020b，恢复到新目录health 200
+  16.38s，回滚原数据health 200 16.79s。
+- 启动命令见 BACKEND-CUTOVER-PREP-20261229.md §3，
+  JARVIS_LAZY_ROUTES=true必开，查routes_loading=false且
+  routes_failed=false、根路径200、/v1/health 200。
+
+## 切换（CI绿后一次执行）
+1. 备份（上）→停旧常驻→pin树19052启动（lazy开）→health/
+   ready/routes三查→工作台连真后端逐键点→报Hughes。
+2. 任一查失败立即回滚：停新、恢复备份数据、旧树19052启动、
+   health复核，日志留证，不硬撑。
+
+## 回滚判据
+health非200超窗口、routes_failed=true、登录/对话/模型配置
+任一不可用、数据校验失败——任一触发回滚。

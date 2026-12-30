@@ -2682,31 +2682,50 @@ async def lifespan(app: FastAPI):
     # Plugin loader (Top-3 #2): register the built-in, loadable plugins so that
     # GET /v1/plugins and the Apps surface have at least one real, activatable
     # entry. Idempotent and fail-safe — never crash boot.
-    try:
-        from src.kernels.plugin import register_builtin_plugins
+    # health-next12b(2026-12-29真测): 内置插件注册段148ms同步堵就绪
+    # (发现同步、激活已后台; kernels.plugin隔离导入1.27s墙钟)。
+    # 插件只服务/v1/plugins与Apps面, 非登录/健康前置, 且本就fail-safe;
+    # lazy开时等就绪事件后台注册(注册完成前插件面如实为空/pending),
+    # 默认关同步不变。围栏/认证核心保持同步。
+    def _register_builtin_plugins() -> None:
+        try:
+            from src.kernels.plugin import register_builtin_plugins
 
-        # realfix2-A：发现同步、激活后台。60 个盘上插件同步激活实测占
-        # 冷启动 47.5s（240 次审计 fsync commit 串行堵在端口打开前）；
-        # 后台激活语义不变，就绪不再等它，状态见 plugin_auto_start_status。
-        # CA①：后台线程不再就绪前即起连跑——先等预热同款空闲窗
-        # （gate），再逐个激活、插件间让出（默认 0.3s，与预热步间
-        # 让出同口径）；延后期间 status=pending+deferred 如实暴露。
-        register_builtin_plugins(
-            auto_start_background=True,
-            auto_start_gate=lambda: _wait_background_idle_window(
-                _lifespan_stop, label="plugin auto-start"),
-            auto_start_yield_seconds=env_clamped_float(
-                "JARVIS_PLUGIN_AUTO_START_YIELD_S", 0.3, 0.0,
-                logger=logger),
-        )
-        logger.info("Built-in plugins registered (Apps surface enabled)")
-    except Exception as _plugin_exc:  # noqa: BLE001 - loud, never crash boot
-        logger.error(
-            "REGISTER BUILTIN PLUGINS FAILED -- /v1/plugins will be empty: %s",
-            _plugin_exc,
-            exc_info=True,
-        )
-    _startup_mark("内置插件注册完成")
+            # realfix2-A：发现同步、激活后台。60 个盘上插件同步激活实测占
+            # 冷启动 47.5s（240 次审计 fsync commit 串行堵在端口打开前）；
+            # 后台激活语义不变，就绪不再等它，状态见 plugin_auto_start_status。
+            # CA①：后台线程不再就绪前即起连跑——先等预热同款空闲窗
+            # （gate），再逐个激活、插件间让出（默认 0.3s，与预热步间
+            # 让出同口径）；延后期间 status=pending+deferred 如实暴露。
+            register_builtin_plugins(
+                auto_start_background=True,
+                auto_start_gate=lambda: _wait_background_idle_window(
+                    _lifespan_stop, label="plugin auto-start"),
+                auto_start_yield_seconds=env_clamped_float(
+                    "JARVIS_PLUGIN_AUTO_START_YIELD_S", 0.3, 0.0,
+                    logger=logger),
+            )
+            logger.info("Built-in plugins registered (Apps surface enabled)")
+            _startup_mark("内置插件注册完成")
+        except Exception as _plugin_exc:  # noqa: BLE001 - loud, never crash boot
+            logger.error(
+                "REGISTER BUILTIN PLUGINS FAILED -- /v1/plugins will be empty: %s",
+                _plugin_exc,
+                exc_info=True,
+            )
+
+    if _lazy_routes_enabled():
+        def _deferred_plugins() -> None:
+            _event = getattr(app.state, "routes_start_event", None)
+            if _event is not None:
+                _event.wait(timeout=60)
+            _register_builtin_plugins()
+
+        threading.Thread(target=_deferred_plugins,
+                         name="jarvis-lazy-plugins", daemon=True).start()
+        _startup_mark("内置插件注册延后后台（lazy）")
+    else:
+        _register_builtin_plugins()
 
     # OB / blocker #3: drive the REAL metrics -> alert evaluation loop.
     # install_production_rules() now registers *enabled* rules and
