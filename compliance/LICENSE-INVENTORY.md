@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 443 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 445 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -17,6 +17,7 @@
 | aiosignal | 1.4.0 | Apache Software License | low |
 | aiosqlite | 0.22.1 | MIT License | low |
 | all2md | 1.21.0 | MIT | low |
+| altair | 6.4.0 | BSD-3-Clause | low |
 | annotated-doc | 0.0.7 | MIT | low |
 | annotated-types | 0.8.0 | MIT | low |
 | anthropic | 0.125.0 | MIT | low |
@@ -203,6 +204,7 @@
 | mwparserfromhell | 0.7.3 | MIT | low |
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | mypy-extensions | 1.2.0 | MIT | low |
+| narwhals | 2.31.0 | MIT | low |
 | natsort | 8.4.0 | MIT | low |
 | nbformat | 5.11.1 | BSD-3-Clause | low |
 | neo4j | 6.4.1 | Apache-2.0 | low |

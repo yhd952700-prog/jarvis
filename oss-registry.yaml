@@ -800,6 +800,21 @@ components:
       src/common/postgres_dsn.py 解析连接串绝不回显凭据，入口
       text-tools postgres-dsn-check；同批 uv.lock/requirements/
       NOTICE/许可证清单/SBOM 再生对齐。
+  - name: altair
+    import_name: altair
+    license: BSD-3-Clause
+    category: visualisation
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      altair 6.4.0 BSD-3-Clause wheel LICENSE 原文实读；全球
+      巡逻补给，声明式图表规格器官此前缺失，plotly/matplotlib
+      体积延后。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
+      src/common/chart_spec.py 生成 Vega-Lite 规格，入口
+      text-tools chart-spec；同批 uv.lock/requirements/
+      NOTICE/许可证清单/SBOM 再生对齐。
   - name: Faker
     import_name: faker
     license: MIT
@@ -3119,9 +3134,9 @@ components:
     import_name: narwhals
     license: MIT
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 2.25.0，传递依赖。
+    action: 2026-12-30 全球热门巡逻随 altair 6.4.0 入锁 2.31.0，altair 传递依赖；同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
 
   - name: numpy
     import_name: numpy

@@ -1,5 +1,5 @@
 {
-  "count": 443,
+  "count": 445,
   "items": [
     {
       "license": "Apache-2.0",
@@ -70,6 +70,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.21.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "altair",
+      "registered": true,
+      "risk": "low",
+      "version": "6.4.0"
     },
     {
       "license": "MIT",
@@ -1372,6 +1379,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.2.0"
+    },
+    {
+      "license": "MIT",
+      "name": "narwhals",
+      "registered": true,
+      "risk": "low",
+      "version": "2.31.0"
     },
     {
       "license": "MIT",

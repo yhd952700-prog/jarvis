@@ -1036,6 +1036,12 @@ declared in pyproject.toml.
 asyncpg (Apache-2.0, 0.32.0): PostgreSQL DSN parsing for
 `src/common/postgres_dsn.py`, used unmodified as a library;
 declared in pyproject.toml.
+altair (BSD-3-Clause, Copyright (c) 2015-2025 Vega-Altair
+Developers, 6.4.0): Vega-Lite chart-spec generation for
+`src/common/chart_spec.py`, used unmodified as a library;
+declared in pyproject.toml.
+narwhals (MIT, Copyright (c) 2024 Marco Gorelli, 2.31.0):
+altair transitive dependency, used unmodified as a library.
 Faker (MIT, Copyright (c) 2012 Daniele Faraglia, 40.83.0): seeded
 fake test-data generation for `src/common/fake_data.py`, used
 unmodified as a library; declared in pyproject.toml.

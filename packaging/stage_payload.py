@@ -1086,6 +1086,7 @@ import docling_core  # noqa: F401
 import faker  # noqa: F401
 import pymongo  # noqa: F401
 import asyncpg  # noqa: F401
+import altair  # noqa: F401
 import tzfpy  # noqa: F401
 import pptx  # noqa: F401
 import py_vapid  # noqa: F401
