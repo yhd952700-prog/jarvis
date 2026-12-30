@@ -1411,6 +1411,27 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "JARVIS_MODEL_CONFIG_KEY must not be set "
             "for cutover (ambient model-config key "
             "overrides the data-dir key file)")
+    # Secret-store master passphrase probed green armed:
+    # JARVIS_SECRET_MASTER_PASSPHRASE (+ LIUHAO_ legacy
+    # alias via src/common/env_compat.py get_env; reader
+    # src/security/secret_store.py
+    # _env_secret_passphrase: any truthy value, no strip)
+    # derives the secret-store KEK from an ambient
+    # passphrase instead of the generated KEK in the OS
+    # keyring / data-dir master.key -- cutover would
+    # silently re-key every stored secret and old
+    # secrets would never decrypt. The launcher never
+    # sets it. Any non-empty value (whitespace included,
+    # mirroring the reader) must refuse; empty/unset
+    # pass. No echo.
+    for _secret_pass_env in (
+            "JARVIS_SECRET_MASTER_PASSPHRASE",
+            "LIUHAO_SECRET_MASTER_PASSPHRASE"):
+        if env.get(_secret_pass_env):
+            reasons.append(
+                f"{_secret_pass_env} must not be set "
+                "for cutover (ambient secret-store master "
+                "passphrase re-keys stored secrets)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py

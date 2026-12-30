@@ -2679,3 +2679,38 @@ def test_preflight_refuses_model_config_key_env():
     assert MOD.assess_preflight(
         modules=(), port=port, min_free_mb=0,
         env={**recipe, "JARVIS_MODEL_CONFIG_KEY": ""}) == []
+
+
+def test_preflight_refuses_secret_master_passphrase_env():
+    import socket
+    # Secret-store master passphrase probed green armed:
+    # JARVIS_SECRET_MASTER_PASSPHRASE (+ LIUHAO_ alias,
+    # reader truthy, no strip) derives the secret-store
+    # KEK from ambient env, re-keying stored secrets.
+    # Any non-empty value incl. whitespace must refuse;
+    # empty/unset pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_SECRET_MASTER_PASSPHRASE",
+                 "LIUHAO_SECRET_MASTER_PASSPHRASE"):
+        for bad in ("evil-secret-passphrase", " "):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: bad})
+            assert any(name in r for r in reasons), (name, bad, reasons)
+            assert "evil-secret" not in " ".join(reasons)
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: ""}) == []
