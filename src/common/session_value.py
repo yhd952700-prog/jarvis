@@ -267,10 +267,15 @@ def _split_secret(text: str) -> bool:
     # below never saw a split stem.  A known secret stem
     # plus 1-3 separator chars plus a 16+ alnum value is
     # the same credential; short prose (sk: intro) keeps.
+    # ci-cluster-shard29: stem table drift -- ghu/ghs/ghr,
+    # glpat, gsk, hf, npm, pypi, eyJ colon spellings and
+    # sk/ghp/xoxb + space + value rode label while the
+    # listed stems refused; whitespace is a separator too.
     if re.search(
             r"(?i)(?:^|[\s\"'(\[])"
-            r"(?:sk|ghp|gho|github[_-]?pat|xox[baprs]?"
-            r"|akia|aiza)[^A-Za-z0-9\s]{1,3}[A-Za-z0-9]{16,}",
+            r"(?:sk|ghp|gho|ghu|ghs|ghr|github[_-]?pat"
+            r"|xox[baprs]?|akia|aiza|glpat|gsk|hf|npm|pypi|eyj)"
+            r"(?:[^A-Za-z0-9\s]{1,3}|\s+)[A-Za-z0-9]{16,}",
             text):
         return True
     # Cheap gate: no prefix/marker/fragment anywhere means no
@@ -418,7 +423,15 @@ def _secret_shaped(text: str) -> bool:
                         "`'\"(),;，。；、").endswith((":", "="))
                     or _tokens[index - 1].strip(
                         "`'\"(),;，。；：、").casefold() in (
-                        "id", "code", "number", "no"))))
+                        "id", "code", "number", "no",
+                        # ci-cluster-shard29: a secret stem
+                        # before the code is its label, not
+                        # an enum (sk <30> masked to x).
+                        "sk", "ghp", "gho", "ghu", "ghs",
+                        "ghr", "github_pat", "github-pat",
+                        "xox", "xoxb", "xoxp", "xoxa", "xoxr",
+                        "xoxs", "akia", "aiza", "glpat", "gsk",
+                        "hf", "npm", "pypi", "eyj"))))
             else token
             for index, token in enumerate(_tokens))
         cleaned = re.sub(

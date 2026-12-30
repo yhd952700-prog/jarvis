@@ -325,9 +325,14 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
         # composite shape and rode the exemption whole while
         # sk-.<30> already refused.  Channel stems above and
         # ordinary composites (alice:1001) keep.
-        if text.split(":", 1)[0].strip("_-").casefold() in (
-                "sk", "ghp", "gho", "github_pat", "akia",
-                "aiza", "xox"):
+        # ci-cluster-shard29: xoxb/ghu/glpat/... stems missed
+        # this exemption table and rode it whole.
+        if text.split(":", 1)[0].strip("_-").casefold(
+                ).replace("-", "_") in (
+                "sk", "ghp", "gho", "ghu", "ghs", "ghr",
+                "github_pat", "akia", "aiza", "xox", "xoxb",
+                "xoxp", "xoxa", "xoxr", "xoxs", "glpat", "gsk",
+                "hf", "npm", "pypi", "eyj"):
             _channel_id = None
         from src.common.distill_value import secret_shaped as _ss
         _segs = text.split(":")
