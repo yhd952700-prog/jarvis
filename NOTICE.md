@@ -555,6 +555,12 @@ telemetry hard-off (PROMPTFOO_DISABLE_TELEMETRY=1), status entry
 only; not bundled or redistributed, running an evaluation needs
 Hughes approval and own/authorised targets only.
 
+DeepEval (deepeval 4.3.7, Apache-2.0, Confident AI): optional
+dev-time LLM evaluation preset, pinned, telemetry hard-off
+(DEEPEVAL_TELEMETRY_OPT_OUT=1), status entry only; not bundled
+or redistributed, running an evaluation needs Hughes approval
+and own/authorised targets only.
+
 HyperFrames parsers (@hyperframes/parsers 0.10.83, Apache-2.0,
 HeyGen): optional composition HTML validator invoked via node
 when installed, pinned; full CLI/render (puppeteer) not bundled

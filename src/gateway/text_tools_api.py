@@ -239,6 +239,9 @@ _CATALOG = [
     ("promptfoo-check", "大模型评测状态（promptfoo 钉版预置、"
      "遥测硬关，只查状态不运行评测不调模型，运行须批准）",
      "promptfoo", "MIT"),
+    ("deepeval-check", "大模型评测状态（DeepEval 钉版预置、"
+     "遥测硬关，只查状态不运行评测不调模型，运行须批准）",
+     "deepeval", "Apache-2.0"),
     ("five-pages-check", "五页热门装没装（连接应用/技能/工具/"
      "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
      "风险与默认开关，微信桥封号风险默认关）",
@@ -556,6 +559,8 @@ _EXAMPLES: Dict[str, Any] = {
                       "status", {}),
     "promptfoo-check": ("输入 status 查 promptfoo 评测预置状态",
                         "status", {}),
+    "deepeval-check": ("输入 status 查 DeepEval 评测预置状态",
+                       "status", {}),
     "docling-doc": ("粘贴 DoclingDocument JSON 全文", '{"schema_name": "DoclingDocument", "version": "1.13.0", "name": "t", "origin": null, "furniture": {"self_ref": "#/furniture", "parent": null, "children": [], "content_layer": "furniture", "name": "_root_", "label": "unspecified"}, "body": {"self_ref": "#/body", "parent": null, "children": [{"cref": "#/texts/0"}], "content_layer": "body", "name": "_root_", "label": "unspecified"}, "groups": [], "texts": [{"self_ref": "#/texts/0", "parent": {"cref": "#/body"}, "children": [], "content_layer": "body", "label": "text", "prov": [], "orig": "hello jarvis", "text": "hello jarvis"}], "pictures": [], "tables": [], "key_value_items": [], "form_items": [], "pages": {}}', {}),
     "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
                   '<html><head><meta property="article:published_time" '
@@ -2760,6 +2765,17 @@ def _run_promptfoo_check(text: str,
     return promptfoo_status()
 
 
+def _run_deepeval_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.deepeval_status import deepeval_status
+
+    if options:
+        raise _bad("deepeval-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("deepeval-check text must be: status")
+    return deepeval_status()
+
+
 def _run_docling_doc(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.docling_doc import docling_markdown
@@ -3458,6 +3474,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "whisper-cpp-check": _run_whisper_cpp_check,
     "livekit-check": _run_livekit_check,
     "promptfoo-check": _run_promptfoo_check,
+    "deepeval-check": _run_deepeval_check,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,
