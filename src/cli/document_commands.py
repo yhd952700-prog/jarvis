@@ -537,6 +537,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of mediawiki files to CSV + manifest")
     p_mediawikitocsv.add_argument("--src", required=True, help="source folder")
     p_mediawikitocsv.add_argument("--out", required=True, help="output csv file")
+    p_gemtext = sub.add_parser("gemtext", help="gemtext files (real export)")
+    p_gemtext_sub = p_gemtext.add_subparsers(dest="gemtext_command", required=True)
+    p_gemtexttocsv = p_gemtext_sub.add_parser(
+        "to-csv", help="export a folder of gemtext files to CSV + manifest")
+    p_gemtexttocsv.add_argument("--src", required=True, help="source folder")
+    p_gemtexttocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1491,6 +1497,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.org_job import export_org_csv
         try:
             manifest = export_org_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "gemtext" and getattr(args, "gemtext_command", None) == "to-csv":
+        from src.documents.gemtext_job import export_gemtext_csv
+        try:
+            manifest = export_gemtext_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
