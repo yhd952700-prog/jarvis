@@ -159,10 +159,13 @@ _SUBPROCESS_ARGV0_RE = re.compile(
 #: 这样直跑会假绿。``getoutput`` / ``getstatusoutput`` 只收字符串
 #: 命令，同理。只认 subprocess/_subprocess 前缀字符串字面量的首词
 #: （取点前段、连字符归一、小写），变量命令与普通对象同名方法不认。
+#: 首词写成路径 ``"/usr/bin/tool -x"`` 同理：可执行名在路径末段，
+#: 只认裸名首词会漏路径形字符串命令。
 _SUBPROCESS_STR_RE = re.compile(
     r"""(?:subprocess|_subprocess)\s*\.\s*"""
     r"""(?:run|Popen|call|check_output|check_call|getoutput|getstatusoutput)"""
-    r"""\s*\(\s*["']\s*([A-Za-z_][\w.-]*)(?:\s|["'])"""
+    r"""\s*\(\s*[rR]?["']\s*(?:[A-Za-z]:)?[\\/]?"""
+    r"""(?:[\w.-]+[\\/])*([A-Za-z_][\w.-]*)(?:\s|["'])"""
 )
 
 #: ``os.system("ffmpeg -version")`` / ``os.popen(...)`` 字符串命令与
@@ -835,5 +838,24 @@ def test_scanner_detects_subprocess_argv0_path_literals():
         'c = _subprocess.call(("./third-pkg", "-x"))\n'
         'd = subprocess.run([exe, "-x"])\n'
         'e = runner.run(["/usr/bin/not_a_module", "-x"])\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
+
+def test_scanner_detects_subprocess_string_command_paths():
+    """元护栏：字符串命令首词写成路径的直跑同样是真引用。
+
+    ``subprocess.run("/usr/bin/tool -x", shell=True)`` 可执行名在
+    路径末段里，不写 import 行；扫描器只认裸名首词时，
+    non_python 的 used: no 若只被这样直跑，零引用断言就会假绿。
+    合成文本钉死扫描器必须认 subprocess 前缀路径形字符串命令
+    （正反斜杠路径取末段、.exe 取点前段、连字符归一），且不误认
+    变量命令与普通对象同名方法。
+    """
+    text = (
+        'a = subprocess.run("/usr/bin/probepkg -x", shell=True)\n'
+        "b = subprocess.getoutput(r'C:\\Tools\\bare-tool.exe /c dir')\n"
+        'c = _subprocess.call("./third-pkg -x", shell=True)\n'
+        "d = subprocess.run(cmd, shell=True)\n"
+        'e = runner.run("/usr/bin/not_a_module -x", shell=True)\n'
     )
     assert _roots_from_text(text) == {"probepkg", "bare_tool", "third_pkg"}
