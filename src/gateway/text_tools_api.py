@@ -2507,6 +2507,7 @@ def _run_email_check(text: str,
         raise _bad("not a valid email address")
     return info
 
+
 def _run_sandbox_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.e2b_sandbox import sandbox_status
@@ -2530,7 +2531,6 @@ def _run_five_pages_check(text: str,
         raise _bad("five-pages-check takes no options")
     import hindsight_client  # noqa: F401  (absent -> honest 503)
     return five_pages_status()
-
 
 
 def _run_doc_to_markdown(text: str,
