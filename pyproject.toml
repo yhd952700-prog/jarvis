@@ -505,6 +505,13 @@ dependencies = [
     # pathspec 弃选（与 path_glob glob 权威重叠）；同批
     # uv.lock/requirements 再生不漏锁，日常入口欠账标半成品）。
     "lz4>=4.0",
+    # brotli：Brotli 压缩唯一权威（2026-12-29 线6巡逻接管41 真装
+    # 真跑 1.2.1，MIT LICENSE 原文已读、NOTICE 在册；此前零直接
+    # 依赖、src 零 brotli，单出口 src/common/brotli_compress.py
+    # fail-closed，解压增量有界块排空超封顶即拒不无界膨胀；
+    # LZ4/zstd 帧仍各自单出口不双权威；同批 uv.lock/requirements
+    # 再生不漏锁，日常入口欠账标半成品）。
+    "brotli>=1.1",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

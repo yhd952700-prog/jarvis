@@ -676,3 +676,7 @@ declared in pyproject.toml.
 lz4 (BSD-3-Clause, Copyright (c) 2012-2013, Steeve Morin):
 LZ4 frame compression for `src/common/lz4_compress.py`, used
 unmodified as a library; declared in pyproject.toml.
+
+brotli (MIT, Copyright (c) 2009, 2010, 2013-2016 by the Brotli
+Authors): Brotli compression for `src/common/brotli_compress.py`,
+used unmodified as a library; declared in pyproject.toml.
