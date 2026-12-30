@@ -2938,3 +2938,56 @@ def test_preflight_refuses_audit_rot_key_env():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, name: ""}) == [], name
+
+
+
+def test_preflight_refuses_licence_gate_env():
+    import socket
+    # Licence gate probed green armed:
+    # JARVIS_LICENSE_REQUIRED=1 arms the licence
+    # middleware (403 unless a licence verifies),
+    # JARVIS_LICENSE_PUBLIC_KEY_B64 overrides the
+    # built-in verification key, and the FILE /
+    # REVOCATIONS_FILE pair redirects verification
+    # and revocation to environment-supplied
+    # files. Any non-empty stripped value must
+    # refuse; empty/whitespace/unset pass, no
+    # echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    cases = (
+        ("JARVIS_LICENSE_REQUIRED", "1"),
+        ("JARVIS_LICENSE_REQUIRED", "0"),
+        ("JARVIS_LICENSE_PUBLIC_KEY_B64",
+         "evil-licence-key-marker"),
+        ("JARVIS_LICENSE_FILE", "/tmp/evil-licence.json"),
+        ("JARVIS_LICENSE_REVOCATIONS_FILE",
+         "/tmp/evil-revocations.json"),
+    )
+    for name, bad in cases:
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: bad})
+        assert any(name in r for r in reasons), (
+            name, bad, reasons)
+        assert "evil-" not in " ".join(reasons)
+    for name in ("JARVIS_LICENSE_REQUIRED",
+                 "JARVIS_LICENSE_PUBLIC_KEY_B64",
+                 "JARVIS_LICENSE_FILE",
+                 "JARVIS_LICENSE_REVOCATIONS_FILE"):
+        for ok in ("", " "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == [], (name, ok)

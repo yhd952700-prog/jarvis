@@ -1567,6 +1567,41 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "cutover (ambient audit root-of-trust "
                 "key path arms environment-supplied "
                 "attestation signing/verification)")
+    # Licence gate probed green armed:
+    # JARVIS_LICENSE_REQUIRED=1 arms the licence
+    # middleware (src/licensing/license.py
+    # licensing_enabled strip == "1";
+    # src/licensing/middleware.py 403s every
+    # non-exempt request unless the licence
+    # verifies), JARVIS_LICENSE_PUBLIC_KEY_B64
+    # overrides the built-in verification key
+    # (configured_public_key_b64 strip wins over
+    # the demo key), JARVIS_LICENSE_FILE points
+    # verification at an environment-supplied
+    # licence file instead of the data-dir
+    # license.json, and
+    # JARVIS_LICENSE_REVOCATIONS_FILE points the
+    # revocation list at an environment-supplied
+    # file (an empty planted list whitewashes
+    # revocations). Ambient values would either
+    # lock the owner out after cutover or let a
+    # planted licence verify under an
+    # environment-supplied key. The launcher and
+    # installer never pin any of the four;
+    # self-use runs with licensing off. Any
+    # non-empty stripped value must refuse;
+    # empty/whitespace/unset pass. No echo.
+    for _licence_env in (
+            "JARVIS_LICENSE_REQUIRED",
+            "JARVIS_LICENSE_PUBLIC_KEY_B64",
+            "JARVIS_LICENSE_FILE",
+            "JARVIS_LICENSE_REVOCATIONS_FILE"):
+        if str(env.get(_licence_env) or "").strip():
+            reasons.append(
+                f"{_licence_env} must not be set for "
+                "cutover (ambient licence gate/key/"
+                "file arms environment-supplied "
+                "licensing or locks the owner out)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
