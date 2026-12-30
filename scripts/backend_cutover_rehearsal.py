@@ -167,17 +167,47 @@ def assess_pin(actual_commit: str, expected_commit: str,
     return reasons
 
 
+def assess_backup(archive: Path | None,
+                  expected_sha256: str | None) -> list[str]:
+    """Fail-closed backup verification; empty list means pass.
+
+    Backup existed as a separate step outside the gate: a missing
+    or corrupt archive would only surface during rollback, when
+    it is too late. Verify existence, sha256 pin and tar
+    readability (member names only, never contents) beforehand.
+    """
+    reasons: list[str] = []
+    if archive is None:
+        return ["backup archive missing"]
+    if not archive.is_file():
+        return [f"backup archive not a file: {archive}"]
+    if not expected_sha256:
+        reasons.append("backup sha256 pin missing")
+    elif sha256_file(archive) != expected_sha256:
+        reasons.append("backup sha256 != pin")
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            if not tar.getmembers():
+                reasons.append("backup archive empty")
+    except Exception:
+        reasons.append("backup archive unreadable")
+    return reasons
+
+
 def assess_gate_pre(actual_commit, expected_commit, requirements,
                     expected_sha256,
                     python_version=sys.version_info[:3],
                     modules=REQUIRED_MODULES, port=19052,
-                    env=None, min_free_mb=1024):
-    """One pre-cutover gate: pin + preflight, neither skippable.
+                    env=None, min_free_mb=1024,
+                    backup_archive=None,
+                    expected_backup_sha256=None):
+    """One pre-cutover gate: pin + preflight + backup, none skippable.
 
-    The four checks lived as separate commands; an operator could
-    run pin, forget preflight, and stop the resident on a venv
-    missing pieces. Gate lists every stage's reasons prefixed,
-    fail-closed: empty list is the only pass.
+    The checks lived as separate commands; an operator could run
+    pin, forget preflight or backup, and stop the resident on a
+    venv missing pieces or with no verified rollback archive.
+    Gate lists every stage's reasons prefixed, fail-closed:
+    empty list is the only pass.
     """
     reasons = ["pin: " + r for r in assess_pin(
         actual_commit, expected_commit, requirements,
@@ -185,6 +215,8 @@ def assess_gate_pre(actual_commit, expected_commit, requirements,
     reasons += ["preflight: " + r for r in assess_preflight(
         modules=modules, port=port, env=env,
         min_free_mb=min_free_mb)]
+    reasons += ["backup: " + r for r in assess_backup(
+        backup_archive, expected_backup_sha256)]
     return reasons
 
 
@@ -269,6 +301,8 @@ def main(argv: list[str] | None = None) -> int:
     gate_pre.add_argument("--expected-commit", required=True)
     gate_pre.add_argument("--requirements", required=True, type=Path)
     gate_pre.add_argument("--expected-sha256", required=True)
+    gate_pre.add_argument("--backup-archive", required=True, type=Path)
+    gate_pre.add_argument("--expected-backup-sha256", required=True)
     gate_pre.add_argument("--port", type=int, default=19052)
     gate_pre.add_argument("--module", action="append", dest="modules")
     gate_post = sub.add_parser("gate-post")
@@ -308,7 +342,9 @@ def main(argv: list[str] | None = None) -> int:
             requirements=args.requirements,
             expected_sha256=args.expected_sha256,
             modules=tuple(args.modules) if args.modules
-            else REQUIRED_MODULES, port=args.port)
+            else REQUIRED_MODULES, port=args.port,
+            backup_archive=args.backup_archive,
+            expected_backup_sha256=args.expected_backup_sha256)
         print(json.dumps({"gate_pre_reasons": reasons},
                          ensure_ascii=False))
         return 1 if reasons else 0

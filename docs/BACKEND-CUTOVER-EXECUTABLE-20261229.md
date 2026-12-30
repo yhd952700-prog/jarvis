@@ -112,3 +112,14 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   盲抽 seed20261229 200组零不一致；ruff F,E9 净。
   常驻19052探针000未碰。半成品不算还账：欠CI全绿→
   gate-pre绿→真切换19052→gate-post绿→Hughes点得到。
+
+## 备份入 gate（2026-12-29 cutover-next6）
+- `gate-pre` 现串 pin+preflight+backup 三段，`--backup-archive
+  --expected-backup-sha256` 必填：备份存在、sha256 对 pin、
+  tar 可读非空，任一不满足 rc1 理由带 backup: 前缀
+  fail-closed。备份坏/缺不再等回滚时才发现。
+- 实证：守卫先红1后绿8 passed(--noconftest)；本树 HEAD+
+  requirements 真 sha+隔离备份 gate-pre rc0；缺备份 rc1
+  backup: 理由；盲抽 seed20261229 200组零不一致；ruff
+  F,E9 净。常驻19052探针000未碰。半成品不算还账：
+  欠CI全绿→gate-pre绿→真切换19052→gate-post绿→Hughes点得到。

@@ -137,11 +137,17 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
     req = tmp_path / "requirements.txt"
     req.write_text("fastapi==0.162.5\n", encoding="utf-8")
     digest = MOD.sha256_file(req)
+    src = tmp_path / "data"; src.mkdir()
+    (src / "a.txt").write_text("x", encoding="utf-8")
+    archive = tmp_path / "backup.tar.gz"
+    backup_digest = MOD.create_backup(src, archive)
     pre_ok = MOD.assess_gate_pre(
         actual_commit="abc123def", expected_commit="abc123",
         requirements=req, expected_sha256=digest,
         python_version=(3, 12, 3), modules=["json"], port=0,
-        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+        env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1,
+        backup_archive=archive,
+        expected_backup_sha256=backup_digest)
     assert pre_ok == []
     # pin wrong AND preflight wrong: both stages listed, none skipped
     pre_bad = MOD.assess_gate_pre(
@@ -161,3 +167,29 @@ def test_gate_chains_all_checks_fail_closed(tmp_path):
         404, 0, 404)
     assert any(r.startswith("health:") for r in post_bad)
     assert any(r.startswith("verify:") for r in post_bad)
+
+
+def test_gate_pre_requires_verified_backup(tmp_path):
+    req = tmp_path / "requirements.txt"
+    req.write_text("fastapi==0.162.5\n", encoding="utf-8")
+    digest = MOD.sha256_file(req)
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "a.txt").write_text("x", encoding="utf-8")
+    archive = tmp_path / "backup.tar.gz"
+    backup_digest = MOD.create_backup(src, archive)
+    base = dict(actual_commit="abc123def", expected_commit="abc123",
+                requirements=req, expected_sha256=digest,
+                python_version=(3, 12, 3), modules=["json"], port=0,
+                env={"JARVIS_LAZY_ROUTES": "true"}, min_free_mb=1)
+    assert MOD.assess_gate_pre(
+        **base, backup_archive=archive,
+        expected_backup_sha256=backup_digest) == []
+    # missing backup / wrong digest / no backup args: fail-closed
+    assert any(r.startswith("backup:") for r in MOD.assess_gate_pre(
+        **base, backup_archive=tmp_path / "nope.tar.gz",
+        expected_backup_sha256=backup_digest))
+    assert any(r.startswith("backup:") for r in MOD.assess_gate_pre(
+        **base, backup_archive=archive,
+        expected_backup_sha256="0" * 64))
+    assert any(r.startswith("backup:") for r in MOD.assess_gate_pre(**base))
