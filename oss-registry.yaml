@@ -5723,6 +5723,13 @@ non_python_components:
     shipped: false
     source: https://github.com/modelscope/FunASR
     evidence: PyPI funasr 1.5.0 wheel 1050748 bytes 76 declared deps, LICENSE MIT Copyright (c) 2025 FunASR read from wheel, no telemetry/posthog/analytics code in shipped Python sources; pinned dev preset single exit src/common/funasr_status.py, status entry funasr-check only, never imports funasr, not bundled, faster-whisper stays sole shipped STT authority, ASR runs need Hughes approval own/authorised audio.
+  - name: lightrag-hku
+    version: 1.5.8
+    license: MIT
+    category: graph-rag
+    shipped: false
+    source: https://github.com/HKUDS/LightRAG
+    evidence: PyPI lightrag-hku 1.5.8 wheel 5743825 bytes 105 declared deps, LICENSE MIT Copyright (c) 2025 LightRAG Team read from wheel, no posthog/analytics sending code in shipped Python sources (OpenTelemetry context comments and deprecated chroma anonymized_telemetry=False only); pinned dev preset single exit src/common/lightrag_status.py, status entry lightrag-check only, never imports lightrag, not bundled, src/knowledge stays sole shipped RAG authority, retrieval runs need Hughes approval own/authorised documents.
   - name: hyperframes-parsers
     version: 0.10.83
     license: Apache-2.0
