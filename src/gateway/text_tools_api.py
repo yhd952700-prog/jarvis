@@ -154,6 +154,8 @@ _CATALOG = [
     ("cjk-spacing", "中英混排加空格", "pangu", "MIT"),
     ("snappy-codec", "Snappy 压缩（文字与 base64 互转）", "python-snappy",
      "BSD-3-Clause"),
+    ("china-id-check", "身份证号码校验（只回地区/生日/性别，不回号码）",
+     "id-validator", "MIT"),
 ]
 
 
@@ -273,6 +275,8 @@ _EXAMPLES: Dict[str, Any] = {
                     "贾维斯Jarvis2026年真好用", {}),
     "snappy-codec": ("粘贴文字压缩成 Snappy base64；options mode=decode 反转",
                      "贾维斯 snappy 入口 " * 5, {}),
+    "china-id-check": ("粘贴 15/18 位身份证号码校验真伪与地区生日性别，"
+                       "结果不回显完整号码", "11010519491231002X", {}),
 }
 
 
@@ -1607,6 +1611,24 @@ def _run_snappy_codec(text: str,
             "bytes_in": len(data), "bytes_out": len(packed)}
 
 
+def _run_china_id_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.china_id import china_id_info, is_valid_china_id
+
+    if not text.strip():
+        raise _bad("text must be non-empty")
+    if options:
+        raise _bad("china-id-check takes no options")
+    import id_validator  # noqa: F401  (absent lib -> honest 503 upstream)
+    valid = is_valid_china_id(text)
+    if valid is None:
+        # Library present but upstream rejected the shape (e.g. X
+        # outside the check-bit position): that is an invalid ID.
+        valid = False
+    return {"valid": valid,
+            "info": china_id_info(text) if valid else None}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1673,6 +1695,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "lz4-codec": _run_lz4_codec,
     "cjk-spacing": _run_cjk_spacing,
     "snappy-codec": _run_snappy_codec,
+    "china-id-check": _run_china_id_check,
 }
 
 
