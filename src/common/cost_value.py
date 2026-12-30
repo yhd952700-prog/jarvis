@@ -516,13 +516,19 @@ def _prefilter_cost_metadata(value: Any, depth: int = 0) -> Any:
 
 def cost_metadata_or_empty(value: Any) -> dict:
     """Bounded JSON-safe metadata; secret-named keys drop."""
-    from .log_value import judged_jsonable
+    from .log_value import judged_jsonable, prune_judged_none
 
-    cleaned = judged_jsonable(_prefilter_cost_metadata(value))
+    prefiltered = _prefilter_cost_metadata(value)
+    cleaned = judged_jsonable(prefiltered)
     if not isinstance(cleaned, dict):
         return {}
     cleaned = _clean_cost_metadata(cleaned)
-    return cleaned if isinstance(cleaned, dict) else {}
+    if not isinstance(cleaned, dict):
+        return {}
+    # ci-cluster-shard21: split-secret values were nulled
+    # by judged_jsonable before _clean_cost_metadata could
+    # drop their keys (cost-check-i {"note": None}).
+    return prune_judged_none(prefiltered, cleaned)
 
 
 #: Anomaly adapter faces (cost-check-b 2026-12-27): the

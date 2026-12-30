@@ -578,26 +578,6 @@ def _record_value_clean(value: Any, depth: int = 0) -> Any:
     return value
 
 
-def _prune_judged_none(original: Any, cleaned: Any) -> Any:
-    """Drop dict fields the log authority judged to None
-    (ci-cluster-shard20): ``{"note": "my pin is 1234"}``
-    cleaned to ``{"note": None}`` because judged_jsonable
-    nulls the labelled value before _record_value_clean
-    can drop the key, and an original None is
-    indistinguishable downstream.  Original None fields
-    and list slots (count preserved) keep."""
-    if type(cleaned) is dict and type(original) is dict:
-        return {
-            key: _prune_judged_none(original.get(key), item)
-            for key, item in cleaned.items()
-            if not (item is None and key in original
-                    and original[key] is not None)}
-    if type(cleaned) is list and type(original) is list:
-        return [_prune_judged_none(
-            original[i] if i < len(original) else None, item)
-            for i, item in enumerate(cleaned)]
-    return cleaned
-
 
 def clean_record(value: Any) -> Optional[dict]:
     """Plain-dict record copy, secret-named keys dropped at any
@@ -605,7 +585,8 @@ def clean_record(value: Any) -> Optional[dict]:
     alias back into the caller's nested shapes."""
     if type(value) is not dict:
         return None
-    from src.common.log_value import judged_jsonable
+    from src.common.log_value import (
+        judged_jsonable, prune_judged_none)
     # Whole dict to the log authority: truncating to the first
     # 1000 raw rows let a secret-key prefix hide the real row
     # (agent-check-c); judged_jsonable scans past dropped rows.
@@ -614,7 +595,7 @@ def clean_record(value: Any) -> Optional[dict]:
         # Separator/entity-split secret rode the cleaned copy
         # live (agent-check-b); the whole record refuses.
         return None
-    return _prune_judged_none(
+    return prune_judged_none(
         value, _record_value_clean(cleaned))
 
 
@@ -835,13 +816,15 @@ def response_clean(value: Any) -> Any:
     if type(value) is dict:
         return clean_record(value)
     if type(value) is list:
-        from src.common.log_value import judged_jsonable
+        from src.common.log_value import (
+            judged_jsonable, prune_judged_none)
 
         cleaned = judged_jsonable(value)
         if not isinstance(cleaned, list) \
                 or _row_split_secret(cleaned):
             return None
-        return _record_value_clean(cleaned)
+        return prune_judged_none(
+            value, _record_value_clean(cleaned))
     if type(value) is bool or value is None:
         return value
     if type(value) is int:

@@ -339,10 +339,18 @@ def metadata_or_none(value: Any) -> Optional[dict]:
         return {}
     if type(value) is not dict or len(value) > 64:
         return None
-    from .log_value import judged_jsonable
+    from .log_value import judged_jsonable, prune_judged_none
 
     cleaned = judged_jsonable(value)
     if type(cleaned) is not dict:
+        return None
+    # ci-cluster-shard21: a split-secret/labelled value was
+    # nulled by judged_jsonable before _clean below could
+    # refuse it, so {"note": SPLIT} read {"note": None}
+    # instead of refusing whole (capability-check-e).
+    # Secret keys still drop ({SPLIT: "x"} == {}); only a
+    # judged-to-None value refuses.
+    if prune_judged_none(value, cleaned) != cleaned:
         return None
 
     def _bound(node):

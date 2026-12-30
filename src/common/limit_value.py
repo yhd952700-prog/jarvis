@@ -140,7 +140,7 @@ def judged_quota_metadata(value: Any) -> dict:
         if folded in seen:
             return {}
         seen.add(folded)
-    from .log_value import judged_jsonable
+    from .log_value import judged_jsonable, prune_judged_none
 
     cleaned = judged_jsonable(value)
     if not isinstance(cleaned, dict):
@@ -166,7 +166,10 @@ def judged_quota_metadata(value: Any) -> dict:
                         _split_secret(val) or _shadow_glyph(val)))]
         return item
 
-    return _clean(cleaned)
+    # ci-cluster-shard21: split-secret values were nulled
+    # by judged_jsonable before _clean could drop their
+    # keys (quota-check-d {"note": None}).
+    return prune_judged_none(value, _clean(cleaned))
 
 
 def judged_quota_purpose(value: Any) -> str:

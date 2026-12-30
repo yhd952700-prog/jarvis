@@ -401,6 +401,31 @@ def judged_jsonable(
     return None
 
 
+def prune_judged_none(original: Any, cleaned: Any) -> Any:
+    """Drop dict fields judged_jsonable nulled (shard20/21).
+
+    ``{"note": "my pin is 1234"}`` cleans to
+    ``{"note": None}`` because judged_jsonable nulls the
+    labelled/split-secret value before a caller's own
+    metadata clean can drop the key, and an original None
+    is indistinguishable downstream.  Comparing against
+    the original drops only judged-to-None fields;
+    original None fields and list slots (count preserved)
+    keep.  Exact containers only: subclass hooks never run.
+    """
+    if type(cleaned) is dict and type(original) is dict:
+        return {
+            key: prune_judged_none(original.get(key), item)
+            for key, item in cleaned.items()
+            if not (item is None and key in original
+                    and original[key] is not None)}
+    if type(cleaned) is list and type(original) is list:
+        return [prune_judged_none(
+            original[i] if i < len(original) else None, item)
+            for i, item in enumerate(cleaned)]
+    return cleaned
+
+
 _VARIANT_SEPARATORS = frozenset("•·⁄│┃‖❘|")
 
 
