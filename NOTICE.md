@@ -636,3 +636,9 @@ py3langid (BSD-3-Clause, Modifications Copyright (c) 2021 Adrien
 Barbaresi; Original code Copyright (c) 2011 Marco Lui):
 Text language identification for `src/common/language_detect.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+emoji (BSD-3-Clause, Copyright (c) 2014-2026 Taehoon Kim,
+Kevin Wurster):
+Emoji sequence identification and shortcode conversion for
+`src/common/emoji_text.py`, used unmodified as a library;
+declared in pyproject.toml.
