@@ -2500,3 +2500,39 @@ def test_preflight_refuses_totp_file_redirect():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: good}) == [], (name, good)
+
+def test_preflight_refuses_audit_chain_key_redirect():
+    import socket
+    # Audit-chain key env probed green armed:
+    # JARVIS_AUDIT_CHAIN_KEY_FILE / JARVIS_AUDIT_CHAIN_KEY
+    # redirect or supply the audit hash-chain HMAC key
+    # (src/kernels/audit/chain_key.py, non-empty stripped
+    # value highest priority) outside the data dir.
+    # Set must refuse; empty/whitespace/unset pass,
+    # no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_AUDIT_CHAIN_KEY_FILE",
+                 "JARVIS_AUDIT_CHAIN_KEY"):
+        for bad in ("/tmp/evil-audit.key", " relative.key "):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: bad})
+            assert any(name in r for r in reasons), (name, reasons)
+            assert "evil-audit" not in " ".join(reasons)
+        for good in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: good}) == [], (name, good)

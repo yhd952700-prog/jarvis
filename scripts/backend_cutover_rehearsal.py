@@ -1314,6 +1314,24 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_totp_env} must not be set for "
                 "cutover (ambient TOTP file redirect "
                 "outside the data dir)")
+    # Audit-chain key redirect probed green armed:
+    # JARVIS_AUDIT_CHAIN_KEY_FILE / JARVIS_AUDIT_CHAIN_KEY
+    # (reader src/kernels/audit/chain_key.py: any
+    # non-empty stripped value wins) point the audit
+    # hash-chain HMAC key at an ambient file, or supply
+    # the raw key itself from the environment, so
+    # cutover would silently re-key the audit chain
+    # and old events would never verify. Neither is
+    # set by the launcher. Set must refuse;
+    # empty/whitespace/unset pass. No echo.
+    for _audit_key_env in (
+            "JARVIS_AUDIT_CHAIN_KEY_FILE",
+            "JARVIS_AUDIT_CHAIN_KEY"):
+        if str(env.get(_audit_key_env) or "").strip():
+            reasons.append(
+                f"{_audit_key_env} must not be set for "
+                "cutover (ambient audit-chain key "
+                "redirect outside the data dir)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
