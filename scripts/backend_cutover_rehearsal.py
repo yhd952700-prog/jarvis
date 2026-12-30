@@ -1296,6 +1296,24 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_policy_env} must not be set for "
                 "cutover (ambient policy file redirect "
                 "outside the data dir)")
+    # TOTP-file redirect probed green armed:
+    # JARVIS_TOTP_STORE_FILE / JARVIS_TOTP_KEY_FILE
+    # (readers src/gateway/totp.py store_path/key_path:
+    # any non-empty stripped value wins over the data
+    # dir) point the 2FA record store and its AES-GCM
+    # key file at ambient files outside the data dir,
+    # so cutover would silently switch whose second
+    # factor counts. Neither is set by the launcher.
+    # Set must refuse; empty/whitespace/unset pass.
+    # No echo.
+    for _totp_env in (
+            "JARVIS_TOTP_STORE_FILE",
+            "JARVIS_TOTP_KEY_FILE"):
+        if str(env.get(_totp_env) or "").strip():
+            reasons.append(
+                f"{_totp_env} must not be set for "
+                "cutover (ambient TOTP file redirect "
+                "outside the data dir)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py
