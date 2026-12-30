@@ -526,6 +526,15 @@ wheels = [
 ]
 
 [[package]]
+name = "bibliography-io"
+version = "0.6.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/5a/82/2c318f671f17d96e83e783da7e6cde40ab8cfdebedcce47c27a38efe0482/bibliography_io-0.6.0.tar.gz", hash = "sha256:59565e54334ee7c2b9afca1bd33a398b0b5c3fdbb225e7ac6bd06d85a477b062", size = 602602, upload-time = "2026-12-21T08:10:06.971Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/8b/69ee6870c15d21284e7b58422990420dbb029748d2e97faffec166b40e9c/bibliography_io-0.6.0-py3-none-any.whl", hash = "sha256:5bf712d2fa9dc5c54ca832e028a0ab0a172ef54cb8c121c6d33b4978ec80328e", size = 49082, upload-time = "2026-12-21T08:10:05.313Z" },
+]
+
+[[package]]
 name = "bibtexparser"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2834,6 +2843,7 @@ dependencies = [
     { name = "babel" },
     { name = "base58" },
     { name = "bcrypt" },
+    { name = "bibliography-io" },
     { name = "bibtexparser" },
     { name = "biopython" },
     { name = "borax" },
@@ -3142,6 +3152,7 @@ requires-dist = [
     { name = "bandit", marker = "extra == 'dev'", specifier = "==1.9.4" },
     { name = "base58", specifier = ">=2.0.0" },
     { name = "bcrypt", specifier = ">=4.1.0" },
+    { name = "bibliography-io", specifier = ">=0.6" },
     { name = "bibtexparser", specifier = ">=2.1" },
     { name = "biopython", specifier = ">=1.83" },
     { name = "borax", specifier = ">=4.1.3" },

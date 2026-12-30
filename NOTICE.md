@@ -880,3 +880,6 @@ declared in pyproject.toml.
 id-validator (MIT, Copyright (c) 金小龙(jxlwqq)): China resident
 ID validation for `src/common/china_id.py`, used unmodified as a
 library; declared in pyproject.toml.
+bibliography-io (MIT, Copyright (c) 2026 Gerit Wagner and Julian
+Prester): EndNote tagged parsing for `src/documents/enw_job.py`,
+used unmodified as a library; declared in pyproject.toml.

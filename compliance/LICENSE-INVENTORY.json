@@ -1,5 +1,5 @@
 {
-  "count": 390,
+  "count": 391,
   "items": [
     {
       "license": "Apache-2.0",
@@ -175,6 +175,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.23.1"
+    },
+    {
+      "license": "MIT",
+      "name": "bibliography-io",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.0"
     },
     {
       "license": "MIT",

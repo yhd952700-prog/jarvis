@@ -804,6 +804,12 @@ dependencies = [
     # 裸单拒绝、bibliograpy 未知 %B 标签崩、pylibcue GPL 拒绝;
     # 同批配套再生)。
     "tinyobjloader>=2.0",
+    # bibliography-io: real-job enw 面解析唯一权威 (2026-12-30 线4
+    # wiring137; MIT LICENSE 原文已读, 零运行时依赖; 手写 %0/%R/%U
+    # 正则计数已删, load_enl(normalize=False) 保原始标签; srdedupe
+    # 传递 scipy 重、bibliograpy 未知标签崩、meshio 拒 COFF、pylrc
+    # 无 LICENSE 原文拒绝; 同批配套再生)。
+    "bibliography-io>=0.6",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写

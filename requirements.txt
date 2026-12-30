@@ -408,6 +408,10 @@ beartype==0.23.1 \
     #   -c requirements.txt
     #   fastmcp-slim
     #   py-key-value-aio
+bibliography-io==0.6.0 \
+    --hash=sha256:59565e54334ee7c2b9afca1bd33a398b0b5c3fdbb225e7ac6bd06d85a477b062 \
+    --hash=sha256:5bf712d2fa9dc5c54ca832e028a0ab0a172ef54cb8c121c6d33b4978ec80328e
+    # via jarvis-ai-os (pyproject.toml)
 bibtexparser==2.1.1 \
     --hash=sha256:0290265ee0039b669d8a68f2694505fdb8a863eb4b74a43093079f4cfefb8cbe \
     --hash=sha256:efc4b968be2a964b67fc18e752bde858aebf968aa49d62d4ded033cf7e0c0aaa

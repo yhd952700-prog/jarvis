@@ -212,3 +212,18 @@ ipytv 重依赖 pafy/youtube_dl。配套同批 pyproject/NOTICE/
 oss-registry/uv.lock/requirements/LICENSE-INVENTORY/SBOM再生
 --check 绿。手写剩约15面逐批换。半成品标欠账:未推公开/CI未绿/
 真后端未切换,不销账。
+
+## wiring137 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| enw | 手写 %0/%R/%U 正则计数 | bibliography-io 0.6 load_enl(normalize=False) | MIT |
+
+LICENSE 原文已读, 零运行时依赖。审计拒绝: srdedupe MIT 传递
+datasketch/scipy 重; bibliograpy 未知 %B 标签崩; meshio MIT 拒
+COFF 破 has_color; pylrc 无 LICENSE 原文且分钟上限破契约;
+m3u_parser ISC 重依赖; syncedlyrics 联网抓取; PyVRML97 触发
+执行风险检查弃用未碰。配套同批 pyproject/NOTICE/oss-registry/
+uv.lock/requirements/LICENSE-INVENTORY/SBOM再生 --check 绿。
+手写剩约14面逐批换。半成品标欠账:未推公开/CI未绿/真后端
+未切换,不销账。

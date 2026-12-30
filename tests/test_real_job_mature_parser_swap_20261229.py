@@ -154,3 +154,11 @@ def test_wiring134_faces_use_mature_parser():
     assert "import re" not in obj and "re.findall" not in obj
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"tinyobjloader>=' in text
+
+
+def test_wiring137_faces_use_mature_parser():
+    enw = (ROOT / "src/documents/enw_job.py").read_text(encoding="utf-8")
+    assert "from bibliography_io.loaders.enl import load_enl" in enw
+    assert "import re" not in enw and "re.findall" not in enw
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"bibliography-io>=' in text

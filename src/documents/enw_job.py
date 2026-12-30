@@ -1,10 +1,11 @@
 """Real job: export a folder of .enw (EndNote tagged) files to a CSV inventory.
 
-Wiring, not a new parser: record-type counting with stdlib only (PSF).
-Counts only: entries by %0 type (Journal Article/Book/Conference
-Proceedings), DOI (%R) / URL (%U) field presence. Authors, titles,
-venues and DOI/URL values are never exported. Bad file recorded
-failed, never aborts. Local only.
+Wiring, not a new parser: bibliography-io 0.6 (MIT, declared in
+pyproject) load_enl parses EndNote tagged records; counts only:
+entries by %0 type (Journal Article/Book/Conference Proceedings),
+DOI (%R) / URL (%U) field presence. Authors, titles, venues and
+DOI/URL values are never exported. Bad file recorded failed, never
+aborts. Local only.
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
@@ -37,8 +37,26 @@ def _sha256(data: bytes) -> str:
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
+    from bibliography_io.loaders.enl import load_enl
+
     text = raw.decode("utf-8", errors="strict")
-    types = [t.strip().lower() for t in re.findall(r"(?m)^%0\s+(.+?)\s*$", text)]
+    records = load_enl(text, normalize=False)
+    types: List[str] = []
+    has_doi = has_url = False
+    for record in records:
+        raw_types = record.get("0")
+        if raw_types is None:
+            raise ValueError("not enw")
+        values = raw_types if isinstance(raw_types, list) else [raw_types]
+        types.extend(str(v).strip().lower() for v in values)
+        for tag in ("R", "U"):
+            field = record.get(tag)
+            field_values = field if isinstance(field, list) else [field]
+            present = any(isinstance(v, str) and v.strip() for v in field_values)
+            if tag == "R":
+                has_doi = has_doi or present
+            else:
+                has_url = has_url or present
     if not types:
         raise ValueError("not enw")
     return {
@@ -46,8 +64,8 @@ def _row(raw: bytes) -> Dict[str, str]:
         "journal_count": str(types.count("journal article")),
         "book_count": str(types.count("book")),
         "conference_count": str(types.count("conference proceedings")),
-        "has_doi": "true" if re.search(r"(?m)^%R\s+\S", text) else "false",
-        "has_url": "true" if re.search(r"(?m)^%U\s+\S", text) else "false",
+        "has_doi": "true" if has_doi else "false",
+        "has_url": "true" if has_url else "false",
     }
 
 
