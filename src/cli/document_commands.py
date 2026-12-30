@@ -429,6 +429,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of iges files to CSV + manifest")
     p_igestocsv.add_argument("--src", required=True, help="source folder")
     p_igestocsv.add_argument("--out", required=True, help="output csv file")
+    p_off = sub.add_parser("off", help="off 3d files (real export)")
+    p_off_sub = p_off.add_subparsers(dest="off_command", required=True)
+    p_offtocsv = p_off_sub.add_parser(
+        "to-csv", help="export a folder of off files to CSV + manifest")
+    p_offtocsv.add_argument("--src", required=True, help="source folder")
+    p_offtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1292,6 +1298,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.iges_job import export_iges_csv
         try:
             manifest = export_iges_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "off" and getattr(args, "off_command", None) == "to-csv":
+        from src.documents.off_job import export_off_csv
+        try:
+            manifest = export_off_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
