@@ -60,7 +60,7 @@ Architecture follows **8 Workstreams** with defined module boundaries, data flow
 ## 3. Module Boundaries (8 Workstreams)
 
 ### WS-A: Core Runtime
-- **Modules**: `src/api/`, `src/gateway/`, `src/core/`, `src/observability/`, `src/infra/`
+- **Modules**: `src/api/`, `src/gateway/`, `src/observability/`（已真删/不存在：`src/core/`、`src/infra/`，不再列为现行模块）
 - **Files**: ~25
 - **Interface**: FastAPI main chain + Prometheus metrics + OTel trace
 - **Owns**: Gateway lifecycle, health endpoints, rate limiting, tracing
@@ -74,42 +74,42 @@ Architecture follows **8 Workstreams** with defined module boundaries, data flow
 - **Does NOT own**: HTTP entry (WS-A), multi-agent coordination (WS-C)
 
 ### WS-C: Agent Organization
-- **Modules**: `src/agents/` (Phase 2+), `src/ai/employee.py`, `src/ai/goal_task_graph.py`
+- **Modules**: `src/ai/employee.py`, `src/ai/goal_task_graph.py`（未建：`src/agents/`，Phase 2+ 规划不存在）
 - **Files**: 2 (Y1), expanding in Phase 2
 - **Interface**: Agent Mesh API, task distribution, delegation
 - **Owns**: Multi-agent coordination, organization hierarchy, agent lifecycle
 - **Does NOT own**: Single agent internals (WS-B)
 
 ### WS-D: Long-Horizon Planning
-- **Modules**: `src/planning/` (Phase 2+), `src/workflow/`, `src/tasks/`, `src/knowledge/memory.py`
+- **Modules**: `src/workflow/`, `src/tasks/`, `src/knowledge/memory.py`（未建：`src/planning/`，Phase 2+ 规划不存在）
 - **Files**: ~8
 - **Interface**: Planning API, long-term scheduler, checkpoint persistence
 - **Owns**: Long-horizon planning, strategic goal decomposition, state persistence
 - **Does NOT own**: Short-term task execution (WS-B)
 
 ### WS-E: Network / World
-- **Modules**: `src/deployment/`, `src/distribution/`, `src/plugins/marketplace/`
+- **Modules**: `src/distribution/`（不存在：`src/deployment/`、`src/plugins/marketplace/`，不再列为现行模块）
 - **Files**: ~10
 - **Interface**: Deployment API, gray release, rollback, plugin distribution
 - **Owns**: Inter-agent communication, world model, protocol adaptation, deployment orchestration
 - **Does NOT own**: K8s infrastructure (reuses WS-G)
 
 ### WS-F: Governance / Security
-- **Modules**: `src/security/`, `src/audit/`
+- **Modules**: `src/security/`, `src/kernels/audit/`, `src/permission_center/`（已真删：`src/audit/`，审计权威为 `src/kernels/audit/`）
 - **Files**: 12
 - **Interface**: Auth API, RBAC/ABAC evaluation, Audit query, Vault operations
 - **Owns**: Permission enforcement, trust management, audit authority, policy boundaries
 - **Does NOT own**: Business auth decisions (delegated to each module)
 
 ### WS-G: Data / Infrastructure
-- **Modules**: `src/integrations/orm_models.py`, `src/storage/`, `infra/`, `alembic/`
+- **Modules**: `src/integrations/orm_models.py`, `infra/`, `alembic/`（已真删：`src/storage/`，不再列为现行模块）
 - **Files**: 5 core + migrations
 - **Interface**: ORM models (30), Repository pattern, Alembic migrations, backup/restore
 - **Owns**: PostgreSQL 15 master+replica, SQLite fallback, vector store (pgvector), data contracts
 - **Does NOT own**: Business queries (delegated to each module)
 
 ### WS-H: Frontend / Console
-- **Modules**: `apps/console/console/`
+- **Modules**: `ui2-workbench/`（已退役：`apps/console/console/`，ui2 为唯一前端）
 - **Files**: ~40 TypeScript
 - **Interface**: REST API + WebSocket, design token system
 - **Owns**: 5 core pages (Dashboard, Workflows, Plugins, Memory, Settings), UI components
