@@ -2484,6 +2484,42 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient memory/"
                 "dispatch switch disarmed rides "
                 "the cutover unpinned)")
+    # Channel/utf16 shadow env probed armed []
+    # (next121): JARVIS_OPENCLAW_CHANNEL_ENABLED=0
+    # (integrations/openclaw/channel_envelope.py,
+    # default on via env_flag) kills inbound dedupe
+    # so a repeated external_message_id re-triggers
+    # the agent and re-requests approval, and
+    # JARVIS_OPENCLAW_UTF16_SLICE_ENABLED=0
+    # (integrations/openclaw/utf16_slice.py,
+    # default on) kills UTF-16-safe outbound
+    # slicing so surrogate pairs can split; ambient
+    # off rides the cutover unpinned. Launcher/
+    # installer pin neither at runtime. Garbage
+    # neighbours read the reader defaults (both
+    # on), never false-refuse. No echo.
+    for channel_name in (
+            "JARVIS_OPENCLAW_CHANNEL_ENABLED",
+            "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED"):
+        channel_raw = str(env.get(
+            channel_name) or "").strip().lower()
+        channel_off = channel_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not channel_off and channel_raw:
+            try:
+                channel_off = float(
+                    channel_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in channel_raw)
+            except ValueError:
+                channel_off = False
+        if channel_off:
+            reasons.append(
+                channel_name + " must not be off "
+                "for cutover (ambient channel/"
+                "utf16 switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
