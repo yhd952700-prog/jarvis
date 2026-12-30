@@ -124,6 +124,7 @@ _CATALOG = [
     ("graph-path", "关系图最短路径（每行一条边）", "networkx", "BSD-3-Clause"),
     ("cbor-codec", "CBOR 二进制编解码（JSON 与 base64 互转）", "cbor2", "MIT"),
     ("code-complexity", "Python 函数圈复杂度（分支越多越难维护）", "radon", "MIT"),
+    ("json-patch", "JSON Patch 制作与应用（RFC 6902）", "jsonpatch", "BSD-3-Clause"),
 ]
 
 
@@ -201,6 +202,9 @@ _EXAMPLES: Dict[str, Any] = {
                         "def check(x):\n    if x > 0:\n        return 1\n"
                         "    elif x < 0:\n        return -1\n    return 0\n",
                         {}),
+    "json-patch": ("粘贴源 JSON，options target 生成补丁；options patch 应用补丁",
+                   '{"name": "jarvis", "count": 3}',
+                   {"target": {"name": "jarvis", "count": 4}}),
 }
 
 class TextToolRunRequest(BaseModel):
@@ -1019,6 +1023,31 @@ def _run_code_complexity(text: str,
                 (f["complexity"] for f in findings), default=0)}
 
 
+def _run_json_patch(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    import json
+
+    from src.common.json_patch import apply_json_patch, make_json_patch
+
+    if not text.strip():
+        raise _bad("text must be non-empty JSON")
+    try:
+        document = json.loads(text)
+    except ValueError:
+        raise _bad("text must be valid JSON")
+    if "patch" in options:
+        value = apply_json_patch(document, options["patch"])
+        if value is None and document is not None:
+            raise _bad("patch cannot be applied to this JSON")
+        return {"value": value}
+    if "target" not in options:
+        raise _bad("options.target or options.patch is required")
+    patch = make_json_patch(document, options["target"])
+    if patch is None:
+        raise _bad("cannot make a JSON Patch for this target")
+    return {"patch": patch, "ops": len(patch)}
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -1067,6 +1096,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "graph-path": _run_graph_path,
     "cbor-codec": _run_cbor_codec,
     "code-complexity": _run_code_complexity,
+    "json-patch": _run_json_patch,
 }
 
 

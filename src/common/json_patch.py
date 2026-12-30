@@ -6,8 +6,8 @@ hand-roll patch application. deepdiff (data_diff) stays the diff
 *report* authority; this exit only makes/applies standard patches.
 Fail-closed: non-JSON-like input, malformed patch, failed test op or
 oversized patch returns None, never raises, never mutates the input.
-Daily entry (workbench) is still owed -- this exit alone is not a
-user-facing completion.
+Daily entry: text-tools json-patch (wiring26); real-backend
+click still owed until cutover.
 """
 from __future__ import annotations
 
