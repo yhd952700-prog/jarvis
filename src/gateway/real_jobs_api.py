@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next22 + wiring100/wiring103 connect remaining batches (92 total, 0 pending). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next22 + wiring100/wiring103/wiring104 connect remaining batches (93 total, 0 pending). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -114,6 +114,7 @@ _CATALOG = [
     ("creole-to-csv", "creole to-csv", "WikiCreole 文稿清单导出 CSV", "folder", "file"),
     ("mediawiki-to-csv", "mediawiki to-csv", "MediaWiki 文稿清单导出 CSV", "folder", "file"),
     ("gemtext-to-csv", "gemtext to-csv", "Gemtext 文稿清单导出 CSV", "folder", "file"),
+    ("typst-to-csv", "typst to-csv", "Typst 文稿清单导出 CSV", "folder", "file"),
 ]
 
 
@@ -666,6 +667,13 @@ def _run_mediawiki_to_csv(src: str, out: str,
     return export_mediawiki_csv(src, out)
 
 
+def _run_typst_to_csv(src: str, out: str,
+                        _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.typst_job import export_typst_csv
+
+    return export_typst_csv(src, out)
+
+
 def _run_gemtext_to_csv(src: str, out: str,
                         _o: Dict[str, Any]) -> Dict[str, Any]:
     from src.documents.gemtext_job import export_gemtext_csv
@@ -766,6 +774,7 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "creole-to-csv": _run_creole_to_csv,
     "mediawiki-to-csv": _run_mediawiki_to_csv,
     "gemtext-to-csv": _run_gemtext_to_csv,
+    "typst-to-csv": _run_typst_to_csv,
 }
 
 

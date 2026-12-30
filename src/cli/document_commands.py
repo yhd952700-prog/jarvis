@@ -543,6 +543,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of gemtext files to CSV + manifest")
     p_gemtexttocsv.add_argument("--src", required=True, help="source folder")
     p_gemtexttocsv.add_argument("--out", required=True, help="output csv file")
+    p_typst = sub.add_parser("typst", help="typst files (real export)")
+    p_typst_sub = p_typst.add_subparsers(dest="typst_command", required=True)
+    p_typsttocsv = p_typst_sub.add_parser(
+        "to-csv", help="export a folder of typst files to CSV + manifest")
+    p_typsttocsv.add_argument("--src", required=True, help="source folder")
+    p_typsttocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1497,6 +1503,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.org_job import export_org_csv
         try:
             manifest = export_org_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "typst" and getattr(args, "typst_command", None) == "to-csv":
+        from src.documents.typst_job import export_typst_csv
+        try:
+            manifest = export_typst_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
