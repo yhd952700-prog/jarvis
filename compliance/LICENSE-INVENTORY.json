@@ -1,5 +1,5 @@
 {
-  "count": 393,
+  "count": 394,
   "items": [
     {
       "license": "Apache-2.0",
@@ -959,6 +959,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.15.3"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "json5",
+      "registered": true,
+      "risk": "low",
+      "version": "0.18.0"
     },
     {
       "license": "BSD-3-Clause",

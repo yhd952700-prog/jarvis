@@ -750,6 +750,13 @@ dependencies = [
     # out-of-range years; same-batch lock/requirements/NOTICE/
     # registry/SBOM regen).
     "chinese-calendar>=1.12.1",
+    # json5: JSON5 config parsing sole authority
+    # (2026-12-30 patrol takeover101, 0.18.0 Apache-2.0 LICENSE
+    # original read, zero runtime deps; single exit
+    # src/common/json5_parse.py fail-closed blocks upstream
+    # TypeError leak on non-str and non-finite Infinity/NaN;
+    # same-batch lock/requirements/NOTICE/registry/SBOM regen).
+    "json5>=0.18.0",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

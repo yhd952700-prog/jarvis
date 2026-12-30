@@ -2469,6 +2469,10 @@ json-rpc==1.15.3 \
     # via
     #   -c requirements.txt
     #   a2a-sdk
+json5==0.18.0 \
+    --hash=sha256:56bce625b9ca9d43e11ca661161e0ef692103e8eb777dba1afb4779d951bad3c \
+    --hash=sha256:7f79a2e2a37c4745dda5441f3b5fdee4eab6b127535a77878948921717c594ce
+    # via jarvis-ai-os (pyproject.toml)
 jsonlines==4.0.0 \
     --hash=sha256:0c6d2c09117550c089995247f605ae4cf77dd1533041d366351f6f298822ea74 \
     --hash=sha256:185b334ff2ca5a91362993f42e83588a360cf95ce4b71a73548502bda52a7c55

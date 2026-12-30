@@ -889,3 +889,6 @@ used unmodified as a library; declared in pyproject.toml.
 pygments-step (MIT, Copyright (c) 2026 AECVerge): STEP Part 21
 lexing for `src/documents/step_job.py`, used unmodified as a
 library; declared in pyproject.toml.
+json5 (Apache-2.0, Copyright Dirk Pranke and contributors): JSON5
+config parsing for `src/common/json5_parse.py`, used unmodified
+as a library; declared in pyproject.toml.

@@ -3791,6 +3791,19 @@ components:
       类型校验挡上游 NotImplementedError 泄漏, 越界年份回 None,
       原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: json5
+    import_name: json5
+    license: Apache-2.0
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管101 新入锁 (隔离 target 0.18.0
+      LICENSE 原文已读 Apache-2.0, 零运行时依赖);
+      src/common/json5_parse.py 单出口 JSON5 配置解析唯一权威,
+      类型校验挡上游 TypeError 泄漏, Infinity/NaN 非有限值整档拒绝,
+      原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: cramjam
     import_name: cramjam
     license: MIT
