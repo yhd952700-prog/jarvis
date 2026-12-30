@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
+from src.common.atomic_write import atomic_write_bytes
 from src.common.engines import data_dir
 from src.common.env_parse import sanitize_no_proxy_env as _sanitize_no_proxy
 from src.common.image_value import (
@@ -247,7 +248,7 @@ def _pollinations_image(
               "GIF": ".gif"}.get((fmt or "").upper())
     if suffix and out_path.suffix.lower() != suffix:
         out_path = out_path.with_suffix(suffix)
-    out_path.write_bytes(data)
+    atomic_write_bytes(out_path, data)
     return MediaImage(
         path=out_path,
         engine="pollinations",
