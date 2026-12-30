@@ -39,6 +39,11 @@ _DYNAMIC_IMPORT_RE = re.compile(
     r"""(?:import_module|__import__|\bfind_spec)\s*\(\s*["']([A-Za-z_][\w.]*)["']"""
 )
 
+#: 子进程跑模块同样是真引用：``[sys.executable, "-m", "graphify"]``
+#: （src/ai/code_graph.py）、``"-m", "pytest"``（src/selfmod/）这类
+#: ``python -m pkg`` 调用不写 import 行，used: no 若只被这样跑会假绿。
+_MODULE_RUN_RE = re.compile(r"""["']-m["']\s*,\s*["']([A-Za-z_][\w.]*)["']""")
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -69,6 +74,8 @@ def _roots_from_text(text):
                     if re.fullmatch(r"[A-Za-z_][\w.]*", name):
                         roots.add(name.split(".")[0])
     for m in _DYNAMIC_IMPORT_RE.finditer(text):
+        roots.add(m.group(1).split(".")[0])
+    for m in _MODULE_RUN_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     return roots
 
@@ -212,5 +219,23 @@ def test_scanner_detects_find_spec_probes():
         'importlib.util.find_spec("probepkg.sub")\n'
         "find_spec('barepkg')\n"
         "def find_spec(self, fullname): pass\n"
+    )
+    assert _roots_from_text(text) == {"probepkg", "barepkg"}
+
+
+def test_scanner_detects_module_run_references():
+    """元护栏：``python -m pkg`` 子进程引用同样是真引用。
+
+    ``[sys.executable, "-m", "graphify"]``（src/ai/code_graph.py）
+    不写 import 行；某个 ``used: no`` 组件若只被这样跑，零引用
+    断言就会假绿。合成文本钉死扫描器必须认 ``"-m"`` 后紧跟的
+    模块名字面量，且不误认 docker 内存参数 ``"-m", str(limit)``
+    与 perl 选项集 ``"-m", "-x"``。
+    """
+    text = (
+        'cmd = [sys.executable, "-m", "probepkg.sub"]\n'
+        "cmd2 = (sys.executable, '-m', 'barepkg')\n"
+        'docker = ["-m", str(memory_limit)]\n'
+        'perl_opts = {"-m", "-x"}\n'
     )
     assert _roots_from_text(text) == {"probepkg", "barepkg"}
