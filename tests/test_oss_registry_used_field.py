@@ -325,6 +325,19 @@ _METADATA_DIST_FROM_NAME_RE = re.compile(
     r"""Distribution\s*\.\s*from_name\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
+#: ``pkg_resources.load_entry_point("dist", group, name)`` /
+#: ``get_entry_info("dist", group, name)`` 按发行名字面量加载
+#: 插件入口同样是真引用：与 get_distribution/require 同族，
+#: 发行名只出现在字面量首参里，不写 import 行；扫描器只认
+#: get_distribution/require 形时，used: no 若只被这样加载插件
+#: 会假绿。只认 pkg_resources/_pkg_resources 前缀的字面量
+#: 发行名（连字符归一、取点前段、小写），变量参数与普通对象
+#: 同名方法不认。
+_PKG_RESOURCES_ENTRY_POINT_RE = re.compile(
+    r"""(?<![\w.])(?:pkg_resources|_pkg_resources)\s*\.\s*"""
+    r"""(?:load_entry_point|get_entry_info)\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
+)
+
 
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
@@ -405,6 +418,8 @@ def _roots_from_text(text):
     for m in _PKGUTIL_RESOLVE_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
     for m in _METADATA_DIST_FROM_NAME_RE.finditer(text):
+        roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
+    for m in _PKG_RESOURCES_ENTRY_POINT_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     return roots
 
@@ -1231,5 +1246,30 @@ def test_scanner_detects_resources_legacy_package_data_literals():
     assert _roots_from_text(text) == {
         "probepkg",
         "barepkg",
+        "thirdpkg",
+    }
+
+
+def test_scanner_detects_pkg_resources_entry_point_literals():
+    """元护栏：pkg_resources 按发行名字面量加载插件入口同样是真引用。
+
+    ``pkg_resources.load_entry_point("dist", group, name)`` /
+    ``get_entry_info("dist", group, name)`` 与 get_distribution
+    同族，发行名只出现在字面量首参里，不写 import 行；扫描器
+    只认 get_distribution/require 形时，used: no 若只被这样
+    加载插件，零引用断言就会假绿。合成文本钉死扫描器必须认
+    pkg_resources/_pkg_resources 前缀字面量发行名（连字符归一、
+    取点前段、小写），且不误认变量参数与普通对象同名方法。
+    """
+    text = (
+        "a = pkg_resources.load_entry_point('probepkg', 'console_scripts', 'x')\n"
+        "b = pkg_resources.get_entry_info('bare-pkg', 'g', 'y')\n"
+        "c = _pkg_resources.load_entry_point('thirdpkg', 'g', 'z')\n"
+        "d = pkg_resources.load_entry_point(distname, 'g', 'w')\n"
+        "e = cache.load_entry_point('not_a_module', 'g', 'v')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg",
+        "bare_pkg",
         "thirdpkg",
     }
