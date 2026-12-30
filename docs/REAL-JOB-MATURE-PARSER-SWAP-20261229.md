@@ -227,3 +227,15 @@ m3u_parser ISC 重依赖; syncedlyrics 联网抓取; PyVRML97 触发
 uv.lock/requirements/LICENSE-INVENTORY/SBOM再生 --check 绿。
 手写剩约14面逐批换。半成品标欠账:未推公开/CI未绿/真后端
 未切换,不销账。
+
+## wiring138 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| ciw | 手写 %0/%R/%U 正则计数 | bibliography-io 0.6 load_enl(normalize=False) 复用 wiring137 已入锁依赖 | MIT |
+
+ciw 与 enw 同为 EndNote tagged 格式, 同一解析器唯一权威,
+零新依赖故 lock/NOTICE/oss-registry/LICENSE-INVENTORY/SBOM
+不变, stage_payload 已含 bibliography_io 测量图。守卫先红1
+后绿, 盲抽50与旧正则零不一致。手写剩约13面逐批换。
+半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。

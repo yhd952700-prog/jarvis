@@ -162,3 +162,11 @@ def test_wiring137_faces_use_mature_parser():
     assert "import re" not in enw and "re.findall" not in enw
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"bibliography-io>=' in text
+
+
+def test_wiring138_faces_use_mature_parser():
+    ciw = (ROOT / "src/documents/ciw_job.py").read_text(encoding="utf-8")
+    assert "from bibliography_io.loaders.enl import load_enl" in ciw
+    assert "import re" not in ciw and "re.findall" not in ciw
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"bibliography-io>=' in text
