@@ -54,6 +54,18 @@ _SYS_MODULES_RE = re.compile(
     r"""sys\.modules\s*(?:\[\s*|\.get\s*\(\s*)["']([A-Za-z_][\w.]*)["']"""
 )
 
+#: ``metadata.version("dist")`` / ``metadata.distribution("dist")``
+#: 探针同样是真引用：src/ai/context_compression.py 查
+#: ``metadata.version("headroom-ai")``、src/common/fulltext_search.py
+#: 查 ``_metadata.version("tantivy")``，都不写 import 行；used: no
+#: 若只被这样探活，零引用断言就会假绿。发行名连字符归一为下划线
+#: 再与 import 名比对；变量参数与普通对象 ``cache.version(...)``
+#: 不认（必须带 metadata 前缀）。
+_METADATA_RE = re.compile(
+    r"""(?:importlib\.metadata|_?metadata)\s*\.\s*(?:version|distribution)"""
+    r"""\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
+)
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -89,6 +101,8 @@ def _roots_from_text(text):
         roots.add(m.group(1).split(".")[0])
     for m in _SYS_MODULES_RE.finditer(text):
         roots.add(m.group(1).split(".")[0])
+    for m in _METADATA_RE.finditer(text):
+        roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
     return roots
 
 
@@ -286,3 +300,22 @@ def test_scanner_detects_sys_modules_get_lookups():
         'w = cache.get("not_a_module")\n'
     )
     assert _roots_from_text(text) == {"probepkg", "barepkg"}
+
+
+def test_scanner_detects_metadata_version_probes():
+    """元护栏：``metadata.version("dist")`` 探针同样是真引用。
+
+    ``metadata.version("headroom-ai")``（src/ai/context_compression.py）、
+    ``_metadata.version("tantivy")``（src/common/fulltext_search.py）
+    不写 import 行；扫描器只认 import 形态时，某个 ``used: no`` 组件
+    若只被这样探活，零引用断言就会假绿。合成文本钉死扫描器必须认
+    metadata 前缀的 version/distribution 字面量（连字符归一为
+    下划线），且不误认变量参数与普通对象 ``cache.version("pkg")``。
+    """
+    text = (
+        'v = metadata.version("probepkg")\n'
+        "w = _metadata.distribution('bare-pkg')\n"
+        "x = metadata.version(name)\n"
+        'y = cache.version("not_a_module")\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "bare_pkg"}
