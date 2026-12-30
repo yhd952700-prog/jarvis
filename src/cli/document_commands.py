@@ -501,6 +501,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of adoc files to CSV + manifest")
     p_adoctocsv.add_argument("--src", required=True, help="source folder")
     p_adoctocsv.add_argument("--out", required=True, help="output csv file")
+    p_rst = sub.add_parser("rst", help="rst restructuredtext files (real export)")
+    p_rst_sub = p_rst.add_subparsers(dest="rst_command", required=True)
+    p_rsttocsv = p_rst_sub.add_parser(
+        "to-csv", help="export a folder of rst files to CSV + manifest")
+    p_rsttocsv.add_argument("--src", required=True, help="source folder")
+    p_rsttocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1442,6 +1448,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.adoc_job import export_adoc_csv
         try:
             manifest = export_adoc_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "rst" and getattr(args, "rst_command", None) == "to-csv":
+        from src.documents.rst_job import export_rst_csv
+        try:
+            manifest = export_rst_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
