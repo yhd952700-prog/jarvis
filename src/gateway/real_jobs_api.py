@@ -3,7 +3,7 @@
 67 daily jobs already run via CLI (``src.documents.*_job``). This router is
 the backend surface the frontend entry will call: a catalog that honestly
 marks which jobs are API-connected, and a run endpoint for the first batch
-of common jobs; closure next3-next8 connect remaining batches (72 total, pending 0). API-connected is NOT frontend-clickable and NOT repayment:
+of common jobs; closure next3-next9 connect remaining batches (73 total, pending 0). API-connected is NOT frontend-clickable and NOT repayment:
 the workbench entry (beauty line, workbench-ui singleton) and the real
 backend cutover are still owed. Unconnected jobs return 501, never fake.
 
@@ -530,6 +530,12 @@ def _run_step_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
     return export_step_csv(src, out)
 
 
+def _run_iges_to_csv(src: str, out: str, _o: Dict[str, Any]) -> Dict[str, Any]:
+    from src.documents.iges_job import export_iges_csv
+
+    return export_iges_csv(src, out)
+
+
 _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "docs-convert": _run_docs_convert,
     "docs-html": _run_docs_html,
@@ -603,6 +609,7 @@ _RUNNERS: Dict[str, Callable[[str, str, Dict[str, Any]], Dict[str, Any]]] = {
     "ply-to-csv": _run_ply_to_csv,
     "dxf-to-csv": _run_dxf_to_csv,
     "step-to-csv": _run_step_to_csv,
+    "iges-to-csv": _run_iges_to_csv,
 }
 
 
