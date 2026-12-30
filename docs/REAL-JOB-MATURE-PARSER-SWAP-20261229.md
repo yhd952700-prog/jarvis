@@ -144,3 +144,20 @@ read triangular faces); pyiges 0.4.0 MIT 样本 ValueError; creole
 pyproject/NOTICE/oss-registry/uv.lock/requirements/
 LICENSE-INVENTORY(373项未登记0)/SBOM再生 --check。手写剩约20面
 逐批换。半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。
+
+## wiring129 再换2面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| typst | 手写行型正则计数 | Pygments 2.21.1 Typst lexer (已声明, code_highlight 单出口) | BSD-2-Clause |
+| reg | 手写 key/value 正则 | Pygments 2.21.1 Registry lexer (已声明, code_highlight 单出口) | BSD-2-Clause |
+
+math 按 $ 配对计 (行内数学也计, 旧版只计整行); 注释/代码块内
+#table/#figure 不再误计。reg 值只读类型 token, 值内容不导出;
+hex 续行 Error token 不造行。审计拒绝: trimesh 5.2.6 MIT 三角化
+四边面破 face_count 契约且丢 vt/vn/material; pyasciidoc 0.5.1 MIT
+内联 image:: 不渲染破 image_count; creole Python2 语法 build 失败;
+cuesheet/LRC 同名异物 (LLM 回放/局域网遥控); srdedupe 0.1 不成熟;
+pysubs2 不支持 LRC。零新依赖, 配套已在册 (pyproject/NOTICE/
+oss-registry/uv.lock/requirements/SBOM 无变更)。手写剩约18面逐批换。
+半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。

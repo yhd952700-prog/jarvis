@@ -119,3 +119,14 @@ def test_wiring128_faces_use_mature_parser():
     assert "in_pre" not in gem and "startswith" not in gem
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"gemtext>=' in text
+
+
+def test_wiring129_faces_use_mature_parser():
+    typst = (ROOT / "src/documents/typst_job.py").read_text(encoding="utf-8")
+    reg = (ROOT / "src/documents/reg_job.py").read_text(encoding="utf-8")
+    assert "tokenize_code" in typst and '"typst"' in typst
+    assert "tokenize_code" in reg and '"registry"' in reg
+    for src in (typst, reg):
+        assert "import re" not in src and "re.findall" not in src
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"pygments>=' in text

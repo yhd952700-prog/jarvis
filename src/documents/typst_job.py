@@ -1,10 +1,11 @@
 """Real job: export a folder of .typ (Typst) files to CSV.
 
-Wiring, not a new parser: line-type counting with stdlib only (PSF).
-Counts only: =/==/=== headings, - list items, + enum items, #table,
-#figure, #link, $ math lines, // comment lines. Heading/link URL/label/
-image path/comment/body text is never exported. Bad file recorded
-failed, never aborts. Local only.
+Wiring129: hand line-type regex replaced by Pygments' Typst lexer
+(BSD-2-Clause, already declared) via the code_highlight single
+exit. Counts only: =/==/=== headings, - list items, + enum items,
+#table, #figure, #link, $ math pairs, // comment lines. Heading/
+link URL/label/image path/comment/body text is never exported.
+Bad file recorded failed, never aborts. Local only.
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -40,34 +40,61 @@ def _sha256(data: bytes) -> str:
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
+def _tokens(text: str):
+    from src.common.code_highlight import tokenize_code
+
+    # Single exit caps input at 200k chars; chunk at newlines so
+    # heading/list lines stay whole across chunks.
+    chunks, buf = [], ""
+    for line in text.splitlines(keepends=True):
+        if len(buf) + len(line) > 190_000 and buf:
+            chunks.append(buf)
+            buf = ""
+        buf += line
+    if buf:
+        chunks.append(buf)
+    out = []
+    for chunk in chunks:
+        toks = tokenize_code(chunk, "typst")
+        if toks is None:
+            raise ValueError("not typst")
+        out.extend(toks)
+    return out
+
+
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     text = raw.decode("utf-8", errors="strict")
     counts = {k: 0 for k in FIELDS[1:]}
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if stripped.startswith("//"):
-            counts["comment_count"] += 1
-            continue
-        if re.match(r"^===+\s", stripped):
-            counts["heading3_count"] += 1
-        elif re.match(r"^==\s", stripped):
-            counts["heading2_count"] += 1
-        elif re.match(r"^=\s", stripped):
-            counts["heading1_count"] += 1
-        elif stripped.startswith("- "):
+    math_marks = 0
+    for kind, value in _tokens(text):
+        if kind == "Token.Generic.Heading":
+            level = len(value) - len(value.lstrip("="))
+            if level == 1:
+                counts["heading1_count"] += 1
+            elif level == 2:
+                counts["heading2_count"] += 1
+            elif level >= 3:
+                counts["heading3_count"] += 1
+        elif kind == "Token.Punctuation" and value == "-":
             counts["list_count"] += 1
-        elif stripped.startswith("+ "):
+        elif kind == "Token.Punctuation" and value == "+":
             counts["enum_count"] += 1
-        counts["table_count"] += len(re.findall(r"#table\s*\(", line))
-        counts["figure_count"] += len(re.findall(r"#figure\s*\(", line))
-        counts["link_count"] += len(re.findall(r"#link\s*\(", line))
-        if stripped.startswith("$") and stripped.endswith("$") and len(stripped) > 1:
-            counts["math_count"] += 1
-    if not (counts["heading1_count"] or counts["heading2_count"] or counts["heading3_count"]):
+        elif kind == "Token.Punctuation" and value == "$":
+            math_marks += 1
+        elif kind == "Token.Name.Function":
+            if value == "#table":
+                counts["table_count"] += 1
+            elif value == "#figure":
+                counts["figure_count"] += 1
+            elif value == "#link":
+                counts["link_count"] += 1
+        elif kind == "Token.Comment.Single":
+            counts["comment_count"] += 1
+    counts["math_count"] = math_marks // 2
+    if not (counts["heading1_count"] or counts["heading2_count"]
+            or counts["heading3_count"]):
         raise ValueError("not typst")
     return {k: str(v) for k, v in counts.items()}
 
