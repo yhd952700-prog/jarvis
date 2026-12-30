@@ -2415,6 +2415,40 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient budget/"
                 "watchdog switch disarmed rides "
                 "the cutover unpinned)")
+    # Sanitize/session shadow env probed armed []
+    # (next119): JARVIS_HERMES_TEXT_SANITIZE_ENABLED=0
+    # (integrations/hermes/text_sanitize.py, default
+    # on via env_flag) kills terminal-output ANSI/
+    # ASCII-smuggling sanitizing and
+    # JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED=0
+    # (integrations/hermes/session_lifecycle.py,
+    # default on) kills ended-session send refusal;
+    # ambient off rides the cutover unpinned.
+    # Launcher/installer pin neither at runtime.
+    # Garbage neighbours read the reader defaults
+    # (both on), never false-refuse. No echo.
+    for sanitize_name in (
+            "JARVIS_HERMES_TEXT_SANITIZE_ENABLED",
+            "JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED"):
+        sanitize_raw = str(env.get(
+            sanitize_name) or "").strip().lower()
+        sanitize_off = sanitize_raw in (
+            "0", "false", "no", "off", "disabled",
+            "disable")
+        if not sanitize_off and sanitize_raw:
+            try:
+                sanitize_off = float(
+                    sanitize_raw) == 0.0 and all(
+                    c in "+-0123456789.e"
+                    for c in sanitize_raw)
+            except ValueError:
+                sanitize_off = False
+        if sanitize_off:
+            reasons.append(
+                sanitize_name + " must not be off "
+                "for cutover (ambient sanitize/"
+                "session switch disarmed rides "
+                "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
