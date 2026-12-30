@@ -284,6 +284,7 @@ attrs==26.1.0 \
     #   jsonlines
     #   jsonschema
     #   jsonschema-path
+    #   price-parser
     #   referencing
 authlib==1.9.5 \
     --hash=sha256:3f031d5e9b6486089e91e8f7f1b68f36275f3151c66460d650fc90d420545fd7 \
@@ -4056,6 +4057,10 @@ proces==0.1.7 \
     # via
     #   -c requirements.txt
     #   cn2an
+price-parser==0.5.1 \
+    --hash=sha256:6861919270cba24a21c70f30e1444338eb2b03ca2bf2d2ddaaa3287176cfab4c \
+    --hash=sha256:d401fb2a866e86103a19383396bee5ac7f72408a9db6bf3c6edf3210e4212910
+    # via jarvis-ai-os (pyproject.toml)
 prometheus-client==0.26.0 \
     --hash=sha256:04a91bcf94e2cf74a44a1a874d651a2e853ed354b6e822f3b7487751465d5c2b \
     --hash=sha256:fa93d06737aa02bacd05794768508bb97d2fbee28cb3bca04eaae92f0ca953d6

@@ -2958,6 +2958,7 @@ dependencies = [
     { name = "platformdirs" },
     { name = "playwright" },
     { name = "portalocker" },
+    { name = "price-parser" },
     { name = "prometheus-client" },
     { name = "proxy-tools" },
     { name = "psutil" },
@@ -3287,6 +3288,7 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4.0.0" },
     { name = "playwright", specifier = ">=1.44" },
     { name = "portalocker", specifier = ">=3.0.0" },
+    { name = "price-parser", specifier = ">=0.5.1" },
     { name = "prometheus-client", specifier = ">=0.19.0" },
     { name = "proxy-tools", specifier = "==0.1.0" },
     { name = "psutil", specifier = ">=5.9.0" },
@@ -5603,6 +5605,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/35/a4/1ff71a8b098013010bbc41464fa5f054fd1241b820a803599358a06b2d06/preshed-3.0.16-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:87dab9fdc91c07796933667d2248593cbde342d80c9e42fa536249f48cb86af2", size = 2010131, upload-time = "2026-12-05T00:27:00.07Z" },
     { url = "https://files.pythonhosted.org/packages/ef/fb/a027390f5a88ed167751d52744e7c0b716f6c35ec3dc6081fc4ca791d29e/preshed-3.0.16-cp312-cp312-win_amd64.whl", hash = "sha256:a01b15eef7e16a2fe9462059d8136911ab099962037552b7e51cd083ea60fc05", size = 142105, upload-time = "2026-12-05T00:27:01.769Z" },
     { url = "https://files.pythonhosted.org/packages/00/71/0df6fd941647fbfa46586716ae84e720f099849676e9c7af04cc5099e2db/preshed-3.0.16-cp312-cp312-win_arm64.whl", hash = "sha256:0c4bcc32308c2eec79bfdfd49dcb31b4f9df352cd17b12c5e495cb71bc48055b", size = 135747, upload-time = "2026-12-05T00:27:02.795Z" },
+]
+
+[[package]]
+name = "price-parser"
+version = "0.5.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "attrs" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/54/c7/217521864c88b4ee862fea2fbf49b0eb64be43fe9e4ca696362ea1b4ecef/price_parser-0.5.1.tar.gz", hash = "sha256:6861919270cba24a21c70f30e1444338eb2b03ca2bf2d2ddaaa3287176cfab4c", size = 34441, upload-time = "2026-03-19T11:33:24.102Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9d/99/734dd8b0a0ae187aeeb4d7b35bf6aa85bc755842aff7a2b146885c293811/price_parser-0.5.1-py3-none-any.whl", hash = "sha256:d401fb2a866e86103a19383396bee5ac7f72408a9db6bf3c6edf3210e4212910", size = 14800, upload-time = "2026-03-19T11:33:22.722Z" },
 ]
 
 [[package]]

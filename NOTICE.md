@@ -892,3 +892,6 @@ library; declared in pyproject.toml.
 json5 (Apache-2.0, Copyright Dirk Pranke and contributors): JSON5
 config parsing for `src/common/json5_parse.py`, used unmodified
 as a library; declared in pyproject.toml.
+price-parser (BSD-3-Clause, Copyright (c) Scrapinghub): raw-text
+price extraction for `src/common/price_extract.py`, used unmodified
+as a library; declared in pyproject.toml.

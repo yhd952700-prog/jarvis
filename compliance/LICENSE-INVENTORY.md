@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 394 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 395 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -225,6 +225,7 @@
 | pluggy | 1.7.0 | MIT License | low |
 | portalocker | 4.4.2 | BSD-3-Clause | low |
 | posthog | 7.91.0 | MIT | low |
+| price-parser | 0.5.1 | BSD-3-Clause | low |
 | primp | 2.0.2 | MIT | low |
 | proces | 0.1.7 | MIT | low |
 | prometheus-client | 0.26.0 | Apache-2.0 AND BSD-2-Clause | low |

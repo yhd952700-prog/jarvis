@@ -3804,6 +3804,19 @@ components:
       类型校验挡上游 TypeError 泄漏, Infinity/NaN 非有限值整档拒绝,
       原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: price-parser
+    import_name: price_parser
+    license: BSD-3-Clause
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管103 新入锁 (隔离 target 0.5.1
+      LICENSE 原文已读 BSD-3-Clause, 传递 attrs 已在锁已登记);
+      src/common/price_extract.py 单出口原始文本价格抽取唯一权威,
+      类型校验挡上游 TypeError 泄漏, free 造 0/负号被吞/裸数字无币种
+      一律拒绝 fail-closed, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: cramjam
     import_name: cramjam
     license: MIT

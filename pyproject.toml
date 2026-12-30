@@ -757,6 +757,14 @@ dependencies = [
     # TypeError leak on non-str and non-finite Infinity/NaN;
     # same-batch lock/requirements/NOTICE/registry/SBOM regen).
     "json5>=0.18.0",
+    # price-parser: raw-text price extraction sole authority
+    # (2026-12-30 patrol takeover103, 0.5.1 BSD-3-Clause LICENSE
+    # original read, transitive attrs already locked/registered;
+    # single exit src/common/price_extract.py fail-closed blocks
+    # upstream TypeError leak on non-str, fabricated free->0,
+    # dropped minus sign and bare-number no-currency parses;
+    # same-batch lock/requirements/NOTICE/registry/SBOM regen).
+    "price-parser>=0.5.1",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则
