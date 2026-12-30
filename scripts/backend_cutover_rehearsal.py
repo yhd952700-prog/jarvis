@@ -37,6 +37,18 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _sha_matches(actual: str, expected: str | None) -> bool:
+    # Pins are hex digests: an operator pasting the uppercase
+    # or whitespace-padded form from another tool got a false
+    # mismatch refusal at gate-pre and at rollback alike.
+    if not expected:
+        return False
+    normalised = expected.strip().lower()
+    return len(normalised) == 64 and all(
+        c in "0123456789abcdef" for c in normalised) \
+        and actual == normalised
+
+
 def _verify_gzip_stream(archive: Path) -> None:
     # tarfile stops at the tar EOF blocks and never reads the
     # gzip CRC trailer: a flipped byte in the compressed
@@ -370,8 +382,8 @@ def restore_backup(archive: Path, destination: Path,
         # new-tree writes onto the old DB at rollback.
         raise ValueError(
             f"restore destination not empty refused: {destination}")
-    if expected_sha256 is not None and \
-            sha256_file(archive) != expected_sha256:
+    if expected_sha256 is not None and not _sha_matches(
+            sha256_file(archive), expected_sha256):
         raise ValueError("backup sha256 mismatch; refusing restore")
     root = _resolve_partial(destination)
     try:
@@ -688,23 +700,57 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 else socket.AF_INET
             if host_ip.is_unspecified or not host_ip.is_loopback:
                 probe_addresses.append((family, inner))
+        elif all(c in "0123456789." for c in inner) or \
+                inner.lower().startswith("0x"):
+            # Numeric-but-not-canonical HOST (999.1.1.1, 127.1,
+            # hex) passed the label check below, yet the
+            # gateway bind judge rejects it with SystemExit
+            # after the resident is stopped.
+            reasons.append(
+                "HOST env invalid (gateway would refuse to start)")
         elif not all(
-                label and len(label) <= 63
+                label and len(label) <= 63 and label.isascii()
                 and label.replace("-", "").isalnum()
                 and not label.startswith("-")
                 and not label.endswith("-")
                 for label in inner.rstrip(".").split(".")):
             reasons.append(
                 "HOST env invalid (gateway would refuse to start)")
+        else:
+            # A hostname was never probed at its resolved
+            # address: HOST=example.com passed the loopback
+            # probe, then the gateway bind to an off-machine
+            # address failed after the resident was stopped.
+            # Resolve like the bind will and probe each
+            # resolved address; unresolvable fails closed.
+            try:
+                resolved = socket.getaddrinfo(
+                    inner, port, type=socket.SOCK_STREAM)
+            except (OSError, OverflowError, UnicodeError):
+                resolved = []
+            if not resolved:
+                reasons.append(
+                    "HOST env unresolvable (gateway would "
+                    "refuse to start)")
+            for family, _type, _proto, _name, sockaddr in resolved:
+                entry = (family, sockaddr[0])
+                if entry not in probe_addresses:
+                    probe_addresses.append(entry)
     port_raw = str(env.get("PORT") or "").strip()
     if port_raw:
-        try:
-            env_port = int(port_raw)
-        except ValueError:
-            env_port = -1
-        if env_port != port:
+        # int() accepts shadow spellings (+19052, 019052,
+        # 19_052, fullwidth digits) that the gateway bind
+        # judge rejects with SystemExit: gate-pre green,
+        # then the new gateway refuses to start after the
+        # resident is stopped. One canonical spelling only.
+        canonical = port_raw.isascii() and port_raw.isdigit() \
+            and len(port_raw) <= 5 \
+            and not (len(port_raw) > 1
+                     and port_raw.startswith("0"))
+        if not canonical or int(port_raw) != port:
             reasons.append(
-                "PORT env does not match the probed cutover port")
+                "PORT env invalid or does not match the "
+                "probed cutover port")
     # Port 0 once skipped the bind probe entirely: gate-pre
     # --port 0 passed without checking the cutover port.
     if not 1 <= port <= 65535:
@@ -788,9 +834,10 @@ def assess_pin(actual_commit: str, expected_commit: str,
         reasons.append(f"commit {actual} != pin {expected}")
     if not requirements.is_file():
         reasons.append(f"requirements missing: {requirements}")
-    elif not expected_sha256:
+    elif not (expected_sha256 or "").strip():
         reasons.append("requirements sha256 pin missing")
-    elif sha256_file(requirements) != expected_sha256:
+    elif not _sha_matches(sha256_file(requirements),
+                          expected_sha256):
         reasons.append("requirements sha256 != pin")
     if tuple(python_version[:2]) != required_python:
         reasons.append(
@@ -829,9 +876,10 @@ def assess_backup(archive: Path | None,
         return ["backup archive missing"]
     if not archive.is_file():
         return [f"backup archive not a file: {archive}"]
-    if not expected_sha256:
+    if not (expected_sha256 or "").strip():
         reasons.append("backup sha256 pin missing")
-    elif sha256_file(archive) != expected_sha256:
+    elif not _sha_matches(sha256_file(archive),
+                          expected_sha256):
         reasons.append("backup sha256 != pin")
     try:
         with tarfile.open(archive, "r:gz") as tar:

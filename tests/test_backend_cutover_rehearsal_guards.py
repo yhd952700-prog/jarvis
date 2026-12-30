@@ -1271,3 +1271,63 @@ def test_host_port_env_truncated_restore_and_backup_space(
                         lambda p: usage(100, 99, 1))
     reasons = MOD.assess_backup(archive, digest)
     assert any("free" in r or "space" in r for r in reasons), reasons
+
+
+def test_host_numeric_hostname_port_shadow_and_sha_case(tmp_path):
+    import socket
+    # next32 checked HOST/PORT presence, but shadow spellings
+    # still passed: int() accepts +19052 / 019052 / 19_052 /
+    # fullwidth digits, while the gateway bind_port judge
+    # rejects every one with SystemExit after the resident
+    # is stopped. Numeric HOST 999.1.1.1 / 127.1 passed the
+    # label check yet the gateway rejects non-canonical
+    # numeric hosts the same way, and a hostname resolving
+    # off-machine (example.com) was never probed at its
+    # resolved address, so bind failure waited until after
+    # the switch. Gate-pre green must mean bindable.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    base_env = {"JARVIS_LAZY_ROUTES": "1"}
+    shadows = [f"+{port}", f"0{port}",
+               f"{port // 1000}_{port % 1000:03d}",
+               "".join(chr(0xFF10 + int(d)) for d in str(port))]
+    for shadow in shadows:
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**base_env, "PORT": shadow})
+        assert any("PORT" in r for r in reasons), (shadow, reasons)
+    for host in ("999.1.1.1", "127.1", "example.com"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**base_env, "HOST": host})
+        assert any("HOST" in r or "busy" in r
+                   for r in reasons), (host, reasons)
+    # A resolvable loopback hostname still passes.
+    reasons = MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**base_env, "HOST": "localhost"})
+    assert not any("HOST" in r or "busy" in r
+                   for r in reasons), reasons
+    # SHA pins are hex: an operator pasting the uppercase /
+    # whitespace-padded digest from another tool got a false
+    # mismatch refusal at gate-pre and rollback alike.
+    req = tmp_path / "requirements.txt"
+    req.write_text("x==1\n")
+    digest = MOD.sha256_file(req)
+    assert MOD.assess_pin(
+        "a" * 40, "a" * 40, req, f"  {digest.upper()} ",
+        dirty_entries=[], sparse_entries=[],
+        ignored_code_entries=[]) == []
+    src = tmp_path / "data"
+    src.mkdir()
+    (src / "state.db").write_bytes(b"state")
+    archive = tmp_path / "b.tgz"
+    backup_digest = MOD.create_backup(src, archive)
+    assert MOD.assess_backup(
+        archive, backup_digest.upper()) == []
+    out = tmp_path / "out"
+    MOD.restore_backup(archive, out,
+                       f" {backup_digest.upper()} ")
+    assert (out / "state.db").read_bytes() == b"state"

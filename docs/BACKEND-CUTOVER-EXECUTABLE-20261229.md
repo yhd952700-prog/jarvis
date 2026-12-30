@@ -613,3 +613,27 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   五件，pin venv须装齐、切换树须完整检出。
   CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
   2027-01-02挂墙。
+
+## 当前头隔离真演练+PORT影子拼写/HOST数字域名/SHA大小写真缺陷（2026-12-29 cutover-next33，integration a6720c7b2）
+- 不再加门。19053 lazy+隔离数据+tools-venv，health200
+  commit=a6720c7b2全sha，路由补齐loading=false/failed=false，
+  根200/2912509B/catalog401；status=degraded，gate-post诚实
+  rc1唯一理由degraded。停网关backup sha256 cf79aa9a…e106、
+  restore diff全对。Hughes数据未碰；常驻19052探针曾200、
+  收尾000（自身抖动/停演练波及未明，如实记）。
+- 真缺陷一：PORT影子拼写（+19052/019052/19_052/全角数字）
+  int()全过preflight，网关bind判定全拒SystemExit。现只认
+  规范ASCII数字拼写。
+- 真缺陷二：HOST数字非规范（999.1.1.1/127.1）过标签检查、
+  域名（example.com）从不按解析地址探针，网关开机才拒/
+  绑不上。现数字HOST须规范、域名解析后逐地址探针、
+  不可解析fail-closed，标签须ASCII。
+- 真缺陷三：SHA钉大写/带空白被误判mismatch，gate-pre与
+  回滚restore同病。现统一strip+小写+64位hex核验。
+- 守卫先红1后绿34 passed（--noconftest标注），盲抽
+  seed20261229 200组PORT/SHA判定零不一致，ruff F,E9净。
+  gate-pre诚实rc1：dirty2（本批改动）+sparse3683+tools-venv
+  缺tenacity/rouge_score/sacrebleu/tantivy/requests_toolbelt
+  五件，pin venv须装齐、切换树须完整检出。
+  CI绿才切换，半成品标欠账不算还账，估计2026-12-31至
+  2027-01-02挂墙。
