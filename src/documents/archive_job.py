@@ -70,6 +70,7 @@ def zip_folder(src_dir: Any, out_file: Any) -> Dict[str, Any]:
                   json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
     return manifest
 
+
 MAX_ENTRIES = 5000
 MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
 

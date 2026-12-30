@@ -1962,6 +1962,7 @@ async def lifespan(app: FastAPI):
     # D-1 护栏：必须在任何请求进入线程池之前装好。它只影响 anyio 的工作线程
     # 启动方式（不再在事件循环里无限等新线程跑起来），失败也不阻断启动。
     install_nonblocking_worker_start()
+
     # 探针线程池同样在启动时就建好全部线程，避免"第一个 /v1/health 请求"
     # 在事件循环里现场 Thread.start（与上面同一个卡点）。
     # health-next4(2026-12-29真测): lifespan入口段0.92-1.28s含探针池
@@ -2592,7 +2593,6 @@ async def lifespan(app: FastAPI):
                     exc_info=True,
                 )
         _startup_mark("生产告警规则注册完成")
-
 
     # C2 audit-chain checkpointer: start the ONLY producer of verification
     # checkpoints. Without this, `verify_incremental` / `verify_rolling` have no

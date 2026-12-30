@@ -395,5 +395,3 @@ def remote_access_status() -> Dict[str, Any]:
         "remote_url": remote_url,
         "risk_notice": RISK_NOTICE,
     }
-
-

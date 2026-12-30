@@ -32,6 +32,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
             pass
         raise
 
+
 MAX_FILES = 500
 _TEXT_SUFFIXES = {".txt", ".md", ".markdown"}
 

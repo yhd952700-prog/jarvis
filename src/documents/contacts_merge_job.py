@@ -95,7 +95,7 @@ def merge_contacts(src_dir: Any, out_file: Any) -> Dict[str, Any]:
                      if getattr(c, "name", "") == "VCARD"]
             if not cards:
                 raise ValueError("no VCARD component")
-            serialised = [( _key(c), c.serialize().encode("utf-8")) for c in cards]
+            serialised = [(_key(c), c.serialize().encode("utf-8")) for c in cards]
         except Exception as exc:
             failed += 1
             entries.append({"source": rel, "status": "failed",

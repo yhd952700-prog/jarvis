@@ -1596,7 +1596,7 @@ components:
     category: office
     used: "guarded"
     risk: low
-    action: "vCard 解析唯一权威（2026-12-26 开源替换审计真替换 src/office/business_card.py 手写 split/replace 探针：行折叠/vCard2.1 quoted-printable/组前缀/ADR 结构，惰性 import 单出口、缺库 fail-closed 不回落手写；锁 0.9.13，pyproject 直接声明 vobject>=0.9.9,<1.0.0，uv.lock/requirements/SBOM 同轮再生；传递 python-dateutil/pytz/six/tzdata 均已在锁）。icalendar 无 vCard 组件且仅 calendar extra，不作第二解析面。"
+    action: "vCard 解析唯一权威（2026-12-26 开源替换审计真替换 src/office/business_card.py 手写 split/replace 探针：行折叠/vCard2.1 quoted-printable/组前缀/ADR 结构，惰性 import 单出口、缺库 fail-closed 不回落手写；锁 0.9.13，pyproject 直接声明 vobject>=0.9.9,<1.0.0，uv.lock/requirements/SBOM 同轮再生；传递 python-dateutil/pytz/six/tzdata 均已在锁）。icalendar 无 vCard 组件，不作第二解析面。"
   - name: watchfiles
     import_name: watchfiles
     license: "MIT License"
@@ -2789,7 +2789,7 @@ components:
     category: network
     used: "guarded"
     risk: low
-    action: 保持；日历 extra，.ics 解析；caldav 的依赖之一。
+    action: 保持；2026-12-29 CI54 升核心 dependencies（原 calendar extra，CI 52681587364 三十二分片 collection 全红），.ics 解析/序列化唯一权威（calendar_merge_job + calendar_ledger），锁 7.3.3，uv.lock/requirements/SBOM 同轮再生，NOTICE BSD-2-Clause 已登记；caldav 仍 calendar extra。
   - name: caldav
     import_name: caldav
     license: GPL-3.0-or-later OR Apache-2.0

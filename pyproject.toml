@@ -829,7 +829,7 @@ dependencies = [
     # 均已在锁）：vCard 解析唯一权威（2026-12-26 开源替换审计真
     # 替换 office/business_card 手写 split/replace 探针——行折叠/
     # vCard2.1 quoted-printable/组前缀/ADR 结构；icalendar 无
-    # vCard 组件且仅 calendar extra）。缺库 fail-closed 不回落。
+    # vCard 组件）。缺库 fail-closed 不回落。
     "vobject>=0.9.9,<1.0.0",
     # qrcode（BSD-3-Clause，纯 Python + pypng）：真二维码出图唯一权威
     # （src/ai/tools/oss_tools.py qrcode_generate，tools-install-clear
@@ -837,6 +837,14 @@ dependencies = [
     # CI/发行面均不装该 extra，工具恒 unavailable——升运行期依赖
     # 随包真可用；yt-dlp 仍留 [tools-oss]（外部下载面 B 档默认关）。
     "qrcode>=8.0,<9.0.0",
+    # icalendar（BSD-2-Clause，锁 7.3.3）：iCalendar 解析/序列化唯一
+    # 权威（src/documents/calendar_merge_job.py 日历合并真活 +
+    # src/calendar_ledger .ics 导入导出）。原声明在 [calendar] extra，
+    # CI/发行面均不装该 extra，CI 52681587364 三十二分片全 collection
+    # ModuleNotFoundError——升运行期依赖随包真可用；caldav 仍留
+    # [calendar] extra（外部日历同步可选面）。uv.lock/requirements/
+    # SBOM 同批再生，NOTICE 已登记 BSD-2-Clause。
+    "icalendar>=7.3.0,<8.0.0",
 ]
 
 # 测试/验证专用依赖（不进运行期依赖，避免 lupa 这种需要编译的扩展拖慢/拖垮
@@ -1090,7 +1098,8 @@ ocr = [
     "rapidocr-onnxruntime>=1.4.0",
 ]
 calendar = [
-    "icalendar>=7.3.0",
+    # icalendar 已升运行期依赖（见 dependencies 末尾 CI54 注释），
+    # 此 extra 只剩 caldav 外部日历同步可选面。
     "caldav>=3.7.0",
 ]
 # 第二季 V6（知识库本地语义向量）：**可选 extra**，不进运行期依赖。

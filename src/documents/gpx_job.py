@@ -103,7 +103,9 @@ def export_gpx_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             for elem in points:
                 lat = elem.get("lat") or ""
                 lon = elem.get("lon") or ""
-                float(lat); float(lon)  # invalid coords fail the file
+                # invalid coords fail the file
+                float(lat)
+                float(lon)
                 file_rows.append({
                     "kind": _local(elem.tag),
                     "track": _track_name(elem, parents),

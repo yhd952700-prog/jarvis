@@ -917,6 +917,8 @@ def _operation_id_unsafe(text: str) -> bool:
     from .redaction import contains_secret
 
     return contains_secret(text) or secret_shaped(text)
+
+
 _OPENAPI_OPERATION_KEYS = {
     "operationId", "summary", "description", "parameters",
     "requestBody", "responses", "tags", "deprecated", "security",

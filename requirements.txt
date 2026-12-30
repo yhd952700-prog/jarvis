@@ -1569,6 +1569,10 @@ hypothesis==6.170.15 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+icalendar==7.3.3 \
+    --hash=sha256:816a74360ad679c93d2c1db00a44d30cef490f4c3d8d62e4d0e40bd5d1cd5082 \
+    --hash=sha256:8bc797aab033668a20228951b8106f01cdc5f4ceb44f48df9f3a303c5ad4a278
+    # via jarvis-ai-os (pyproject.toml)
 idna==3.20 \
     --hash=sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44 \
     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
@@ -1769,7 +1773,9 @@ json-rpc==1.15.3 \
 jsonpatch==1.49 \
     --hash=sha256:2d8558b2e1cb9a5a21b8cfadb295e22d447633673773e9e74b087bd156aa76b1 \
     --hash=sha256:6cda5c2a85f8be92056a05122e57aedfe5e7580ff9e0c62624071cd5f45465cb
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 jsonpointer==3.12 \
     --hash=sha256:7a3dcc11b64053eaa9c549e85e413f8d40a075215f793a331bed9182a14251ae \
     --hash=sha256:89f391335ee2719ae72149e1bf30a4d4c7c5d92f15a3f53faa8d20cc7c6c7f19
@@ -3843,6 +3849,7 @@ python-dateutil==2.9.0.post0 \
     #   dateparser
     #   holidays
     #   htmldate
+    #   icalendar
     #   vobject
 python-docx==1.2.0 \
     --hash=sha256:3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7 \
@@ -4777,7 +4784,9 @@ starlette==1.10.0 \
 striprtf==0.0.35 \
     --hash=sha256:2c8e207f47c9de355374d604167b17c99a06eb4d238e07cfba772f8669db60e4 \
     --hash=sha256:a21e8c4f73a791c3f23561df96701488c691ab1749a92487cc9e5fee6ea08455
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 structlog==26.1.0 \
     --hash=sha256:e081a26d6c373e6d201eca24eede26d8ffab07f88f477822e679183428d3d91e \
     --hash=sha256:f63a716cbd1b1291cf7661de7794b455acfa4c43c5bcf1630e6ad5ddc1adb3b7
@@ -5300,6 +5309,7 @@ typing-extensions==4.16.0 \
     #   google-genai
     #   grpcio
     #   httpx2
+    #   icalendar
     #   limits
     #   mcp
     #   mcp-types
@@ -5341,6 +5351,7 @@ tzdata==2026.6 \
     #   -c requirements.txt
     #   apprise
     #   astral
+    #   icalendar
     #   tzlocal
     #   vobject
 tzlocal==5.4.5 \

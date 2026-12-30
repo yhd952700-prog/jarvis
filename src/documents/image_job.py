@@ -81,7 +81,6 @@ def convert_images_webp(src_dir: Any, out_dir: Any, quality: int = 85) -> Dict[s
     return manifest
 
 
-
 def resize_images(src_dir: Any, out_dir: Any, max_width: int = 1600) -> Dict[str, Any]:
     """Resize every supported image in ``src_dir`` to at most ``max_width``.
 
@@ -158,7 +157,6 @@ def resize_images(src_dir: Any, out_dir: Any, max_width: int = 1600) -> Dict[str
     _atomic_write(out / "manifest.json",
                   json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
     return manifest
-
 
 
 def contact_sheet_images(src_dir: Any, out_file: Any, cols: int = 4,

@@ -80,7 +80,9 @@ def _book(raw: bytes) -> Dict[str, Any]:
     if not titles:
         raise ValueError("epub OPF has no title")
     chapters = sum(1 for el in opf.iter() if _local(el.tag) == "itemref")
-    first = lambda name: (_texts(opf, name) or [""])[0]
+
+    def first(name):
+        return (_texts(opf, name) or [""])[0]
     return {
         "title": titles[0],
         "creator": "; ".join(_texts(opf, "creator")),
