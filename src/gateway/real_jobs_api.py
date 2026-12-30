@@ -73,6 +73,7 @@ _CATALOG = [
     ("service-to-csv", "service to-csv", "系统服务清单导出 CSV", "folder", "file"),
     ("cron-to-csv", "cron to-csv", "定时任务清单导出 CSV", "folder", "file"),
     ("hosts-to-csv", "hosts to-csv", "主机地址清单导出 CSV", "folder", "file"),
+    ("patch-to-csv", "patch to-csv", "补丁清单导出 CSV", "folder", "file"),
 ]
 
 

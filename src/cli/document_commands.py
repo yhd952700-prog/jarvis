@@ -297,6 +297,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of hosts files to CSV + manifest")
     p_hoststocsv.add_argument("--src", required=True, help="source folder")
     p_hoststocsv.add_argument("--out", required=True, help="output csv file")
+    p_patch = sub.add_parser("patch", help="patch/diff files (real export)")
+    p_patch_sub = p_patch.add_subparsers(dest="patch_command", required=True)
+    p_patchtocsv = p_patch_sub.add_parser(
+        "to-csv", help="export a folder of patch/diff files to CSV + manifest")
+    p_patchtocsv.add_argument("--src", required=True, help="source folder")
+    p_patchtocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -952,6 +958,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.hosts_job import export_hosts_csv
         try:
             manifest = export_hosts_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "patch" and getattr(args, "patch_command", None) == "to-csv":
+        from src.documents.patch_job import export_patch_csv
+        try:
+            manifest = export_patch_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
