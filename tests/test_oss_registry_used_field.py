@@ -517,6 +517,8 @@ for _pre in ("os", "_os"):
     _ast_register([f"{_pre}.startfile"], "exe", 0, ("filepath", "path"))
     _ast_register([f"{_pre}.posix_spawn", f"{_pre}.posix_spawnp"],
                   "exe", 0, ("path",))
+_ast_register(["multiprocessing.set_executable"], "exe", 0, ("executable",))
+_ast_register(["multiprocessing.spawn.set_executable"], "exe", 0, ("exe",))
 for _pre in ("asyncio", "_asyncio"):
     _ast_register([f"{_pre}.create_subprocess_exec"], "exe", 0, ("program",))
     _ast_register([f"{_pre}.create_subprocess_shell"], "cmd", 0, ("cmd",))
@@ -582,6 +584,18 @@ def _roots_from_ast(text):
                     if kw.arg in kwargs:
                         arg = kw.value
                         break
+            # subprocess 的 executable= 覆盖 argv0 真正决定跑哪个
+            # 程序，与 args 同批提取，漏认会假绿。
+            if chain and re.fullmatch(
+                    r"_?subprocess\.(run|Popen|call|check_output|check_call)",
+                    chain):
+                for kw in node.keywords:
+                    if kw.arg == "executable" and isinstance(
+                            kw.value, ast.Constant) and isinstance(
+                            kw.value.value, str):
+                        root = _ast_root(kw.value.value, "exe")
+                        if root:
+                            roots.add(root)
             if arg is None:
                 continue
             if kind == "argv" and isinstance(arg, (ast.List, ast.Tuple)):
@@ -1835,4 +1849,26 @@ def test_scanner_detects_requirement_and_resource_kwarg_literals():
     )
     assert _roots_from_text(text) == {
         "probepkg", "bare_pkg", "thirdpkg", "fourthpkg",
+    }
+
+
+def test_scanner_detects_executable_override_literals():
+    # subprocess 的 executable= 覆盖 argv0 真正决定跑哪个程序、
+    # multiprocessing.set_executable 指定子进程解释器：可执行名
+    # 只在字面量里，表外漏认会让只被这样引用的 used: no 假绿；
+    # 变量参数与普通对象同名方法不认。
+    text = (
+        "a = subprocess.run(['placeholder'], executable='probepkg')\n"
+        "b = subprocess.Popen(args=['x'], executable='/usr/bin/probe-tool')\n"
+        "c = _subprocess.run(['x'], executable=r'C:\\Tools\\bare-tool.exe')\n"
+        "d = multiprocessing.set_executable('thirdpkg')\n"
+        "e = multiprocessing.spawn.set_executable(exe='fourthpkg')\n"
+        "f = multiprocessing.set_executable(executable='fifthpkg')\n"
+        "g = subprocess.run(['x'], executable=toolname)\n"
+        "h = cache.run(['x'], executable='not_a_tool')\n"
+        "i = cache.set_executable('not_a_tool2')\n"
+    )
+    assert _roots_from_text(text) == {
+        "placeholder", "x", "probepkg", "probe_tool", "bare_tool",
+        "thirdpkg", "fourthpkg", "fifthpkg",
     }
