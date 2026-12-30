@@ -35,7 +35,7 @@ def _row(raw: bytes) -> Dict[str, str]:
     if not tokens or tokens[0] != (Token.Keyword.Namespace, "ISO-10303-21"):
         raise ValueError("not step")
     if tokens[-2:] != [(Token.Keyword.Namespace, "END-ISO-10303-21"),
-                        (Token.Punctuation, ";")]:
+                       (Token.Punctuation, ";")]:
         raise ValueError("not step")
     keywords = [v for t, v in tokens if t is Token.Keyword.Reserved]
     if "HEADER" not in keywords or "DATA" not in keywords:

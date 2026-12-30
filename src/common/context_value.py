@@ -546,7 +546,7 @@ def _blank_judged_none(original: Any, judged: Any,
         return ""
     if type(original) is dict and type(judged) is dict:
         return {key: _blank_judged_none(original.get(key), sub,
-                                         depth + 1)
+                                        depth + 1)
                 for key, sub in judged.items()}
     if type(original) is list and type(judged) is list \
             and len(original) == len(judged):

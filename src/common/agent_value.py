@@ -578,7 +578,6 @@ def _record_value_clean(value: Any, depth: int = 0) -> Any:
     return value
 
 
-
 def clean_record(value: Any) -> Optional[dict]:
     """Plain-dict record copy, secret-named keys dropped at any
     depth (log_value authority); garbage reads None.  No live

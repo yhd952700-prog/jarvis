@@ -511,7 +511,7 @@ def _secret_shaped(text: str) -> bool:
                 if len(value) >= 4 \
                         and not _bare_identifier_shape(value) \
                         and ((width == 1 and stem in (
-                                 "voter", "passport")
+                              "voter", "passport")
                               and value.isalpha()
                               and len(value) >= 6)
                              or any(ch.isdigit()
