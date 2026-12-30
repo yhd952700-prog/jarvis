@@ -455,6 +455,10 @@
     "Agora 实时音视频",
     "接入 Agora 语音视频通话与对话式 AI。"
   ],
+  "ai-behavior-trees-utility-ai": [
+    "行为树与效用 AI",
+    "设计游戏 AI 行为树与效用决策。"
+  ],
   "ai-first-engineering": [
     "AI优先工程",
     "为大量代码由智能体生成的团队，制定工程运作方式。"
@@ -667,6 +671,10 @@
     "归因分析",
     "算清哪条营销真带收入。"
   ],
+  "audio-design": [
+    "游戏音频设计",
+    "设计游戏音效音乐与混音。"
+  ],
   "automate-me": [
     "把我的习惯做成技能",
     "把你的偏好和干活方式沉淀成一个专属模式技能，员工照着做。"
@@ -711,6 +719,10 @@
     "横幅设计",
     "为社交媒体、广告、网站头图和印刷品设计横幅。"
   ],
+  "bdi-mental-states": [
+    "BDI 心智模型",
+    "用信念欲望意图模型解释代理承诺。"
+  ],
   "benchmark": [
     "性能基准测试",
     "测性能基线并发现退化，覆盖网页核心指标等。"
@@ -738,6 +750,10 @@
   "better-typography": [
     "排版优化",
     "设置和审查文字渲染：字阶、间距、字体特性、换行与标点。"
+  ],
+  "bevy-ecs": [
+    "Bevy ECS",
+    "用 Bevy ECS 开发游戏。"
   ],
   "bigquery-ai-ml": [
     "BigQueryAI机器学习",
@@ -970,6 +986,10 @@
   "captions-overlay": [
     "视频字幕叠加",
     "给视频字幕选对叠加方式，不挡画面看得清。"
+  ],
+  "card-game": [
+    "卡牌游戏",
+    "设计开发卡牌游戏系统。"
   ],
   "careful": [
     "危险操作先问",
@@ -1263,6 +1283,10 @@
     "社区营销",
     "建和养社区。"
   ],
+  "compaction-control-profiling": [
+    "上下文压缩剖析",
+    "量测模型何时压缩上下文及代价。"
+  ],
   "competitive-platform-analysis": [
     "竞品平台分析",
     "梳理竞争格局，识别、分类并按分数筛选竞品平台。"
@@ -1511,6 +1535,10 @@
     "建形式验证技能",
     "给最怕出错、测试又够不着的代码建一个形式验证技能。"
   ],
+  "create-game-assets": [
+    "创建游戏资产",
+    "生成制作游戏美术资产。"
+  ],
   "create-verification-skill": [
     "建真用验证技能",
     "建一个像真用户一样驱动应用的验证技能，什么语言平台都行。"
@@ -1634,6 +1662,10 @@
   "define-goal": [
     "目标定义",
     "在开工前帮用户把目标定得具体、可衡量。"
+  ],
+  "defold-core": [
+    "Defold 核心",
+    "用 Defold 引擎开发游戏。"
   ],
   "delivery-gate": [
     "交付质量门",
@@ -1895,6 +1927,10 @@
     "earth-engine-basics技能",
     "按 Google 官方技能处理earth-engine-basics相关任务，照上游流程真跑验货。"
   ],
+  "ebitengine-game": [
+    "Ebitengine 游戏",
+    "用 Ebitengine 开发 2D 游戏。"
+  ],
   "ecc-conventions": [
     "ECC 约定",
     "ECC 技能的命名与结构约定。"
@@ -1962,6 +1998,10 @@
   "eval-plan": [
     "评测计划",
     "先定评测计划再跑评测。"
+  ],
+  "evaluation": [
+    "代理评测",
+    "建代理评测套件与评分量规。"
   ],
   "evidence-reconciliation": [
     "证据对账",
@@ -2095,6 +2135,10 @@
     "设备端大模型",
     "用苹果设备端大模型框架做文本生成与受控生成。"
   ],
+  "fps-shooter": [
+    "FPS 射击游戏",
+    "设计开发第一人称射击游戏。"
+  ],
   "freeze": [
     "冻结范围",
     "冻结改动范围防乱改。"
@@ -2127,6 +2171,10 @@
     "F# 测试",
     "用 xUnit、FsUnit 等工具写 F# 单元、属性与集成测试。"
   ],
+  "game-ai": [
+    "游戏 AI",
+    "设计敌人队友与 NPC 智能。"
+  ],
   "game-feel": [
     "游戏手感",
     "给能玩的机制加打击感、震屏和缓动，实玩验证。"
@@ -2134,6 +2182,10 @@
   "game-ui-ux": [
     "游戏界面体验",
     "设计游戏 HUD 与菜单流，跨屏缩放、血条可读、手柄导航无障碍。"
+  ],
+  "game-visuals": [
+    "游戏视觉",
+    "定游戏美术风格与画面表现。"
   ],
   "gan-style-harness": [
     "生成-评估双智能体",
@@ -2423,13 +2475,77 @@
     "gke-workload-troubleshooting技能",
     "按 Google 官方技能处理gke-workload-troubleshooting相关任务，照上游流程真跑验货。"
   ],
+  "godot-2d-movement": [
+    "Godot 2D 移动",
+    "实现 Godot 2D 角色移动。"
+  ],
+  "godot-3d-essentials": [
+    "Godot 3D 基础",
+    "掌握 Godot 3D 场景基础。"
+  ],
+  "godot-animation": [
+    "Godot 动画",
+    "制作 Godot 动画与状态机。"
+  ],
+  "godot-audio": [
+    "Godot 音频",
+    "接入 Godot 音频播放。"
+  ],
+  "godot-csharp": [
+    "Godot C#",
+    "用 C# 开发 Godot 游戏。"
+  ],
+  "godot-export": [
+    "Godot 导出",
+    "导出发布 Godot 游戏。"
+  ],
+  "godot-gdscript": [
+    "GDScript",
+    "用 GDScript 写 Godot 逻辑。"
+  ],
+  "godot-gdscript-headless-testing": [
+    "Godot 无头测试",
+    "无头运行 GDScript 测试。"
+  ],
+  "godot-multiplayer": [
+    "Godot 多人联机",
+    "实现 Godot 多人网络同步。"
+  ],
+  "godot-nodes-scenes": [
+    "Godot 节点场景",
+    "组织 Godot 节点与场景树。"
+  ],
   "godot-patterns": [
     "Godot 游戏写法",
     "Godot 4 的地道写法，含类型、场景节点、信号与资源设计。"
   ],
+  "godot-physics": [
+    "Godot 物理",
+    "调校 Godot 物理碰撞。"
+  ],
+  "godot-resources": [
+    "Godot 资源",
+    "管理 Godot 资源与数据。"
+  ],
+  "godot-shaders": [
+    "Godot 着色器",
+    "写 Godot shader 特效。"
+  ],
+  "godot-signals-groups": [
+    "Godot 信号分组",
+    "用信号与分组解耦 Godot 逻辑。"
+  ],
   "godot-testing": [
     "Godot 游戏测试",
     "测试 Godot 4 GDScript 项目的无头检查与测试套件。"
+  ],
+  "godot-tilemap": [
+    "Godot 瓦片地图",
+    "用 TileMap 建 Godot 关卡。"
+  ],
+  "godot-ui-control": [
+    "Godot UI 控件",
+    "用 Control 控件做 Godot 界面。"
   ],
   "golang-patterns": [
     "Go 开发模式",
@@ -2715,6 +2831,10 @@
     "交接文档",
     "把当前对话压缩成交接文档，供另一个智能体接手。"
   ],
+  "harness-engineering": [
+    "Harness 工程",
+    "设计自主研究循环的控制器。"
+  ],
   "health": [
     "项目体检",
     "给项目做一次健康检查报问题清单。"
@@ -2811,6 +2931,10 @@
     "钩子规则",
     "把重复检查做成自动钩子规则。"
   ],
+  "hosted-agents": [
+    "托管代理沙箱",
+    "设计诊断后台编码代理远程沙箱。"
+  ],
   "how": [
     "讲清怎么运作",
     "讲清某个东西怎么运作、代码怎么走、东西该放哪归谁管。"
@@ -2902,6 +3026,14 @@
   "inherit-legacy-style": [
     "继承旧代码风格",
     "改旧代码时跟它原有风格走不另起一套。"
+  ],
+  "input-systems": [
+    "输入系统",
+    "设计键鼠手柄触摸输入。"
+  ],
+  "instruction-surface-security": [
+    "指令面安全",
+    "审计持久指令与能力如何到达代理。"
   ],
   "integration-connectors-network-troubleshooting": [
     "integration-connectors-network-troubleshooting技能",
@@ -3087,9 +3219,17 @@
     "Laravel全面验证",
     "给Laravel项目做环境、规范、静态分析与测试覆盖验证。"
   ],
+  "last30days": [
+    "近30天调研",
+    "调研最近30天公开信息并标注日期。"
+  ],
   "latency-critical-systems": [
     "低延迟系统优化",
     "优化并验证延迟敏感系统，如实时看板与行情推送。"
+  ],
+  "latent-briefing": [
+    "潜在简报",
+    "评测 KV 缓存压缩与轨迹重放。"
   ],
   "launchdarkly-experiment-hypothesis-builder": [
     "实验假设搭建",
@@ -3147,6 +3287,10 @@
     "物流异常处理",
     "处理货运延误、破损、丢失、短少等异常的成套办法。"
   ],
+  "long-horizon-prompting": [
+    "长程任务提示",
+    "写长跑自主代理的启动提示。"
+  ],
   "loop-design-check": [
     "循环设计检查",
     "设计或审查智能体循环，排查空转和钻空子等问题。"
@@ -3154,6 +3298,10 @@
   "loop-me": [
     "循环盘问定型",
     "反复盘问直到做法定型可复用。"
+  ],
+  "love2d-core": [
+    "LÖVE 核心",
+    "用 LÖVE 框架开发 2D 游戏。"
   ],
   "mailtrap-email-integration": [
     "Mailtrap 邮件集成",
@@ -3303,6 +3451,10 @@
     "微服务架构设计",
     "设计分布式架构，把大单体拆成边界清楚的服务。"
   ],
+  "mid-run-steering": [
+    "中途纠偏",
+    "处理运行中纠正新约束与取消。"
+  ],
   "migrate-to-deno": [
     "迁移到 Deno",
     "把 Node、npm、Yarn、pnpm 或 Bun 项目迁到 Deno。"
@@ -3398,6 +3550,10 @@
   "motion-patterns": [
     "动效模式",
     "React/Next.js 的按钮、弹窗、提示、页面转场等动效写法。"
+  ],
+  "multi-agent-patterns": [
+    "多代理模式",
+    "决定是否拆分多代理及交接方式。"
   ],
   "mybatis-patterns": [
     "MyBatis 模式",
@@ -3607,6 +3763,10 @@
     "Perl 测试",
     "用常见 Perl 测试工具编写测试、模拟和覆盖率检查。"
   ],
+  "physics-tuning": [
+    "物理调校",
+    "调校游戏物理手感与参数。"
+  ],
   "plain-english-translator": [
     "法律条文说人话",
     "把合同条文翻成大白话，意思不变。"
@@ -3666,6 +3826,10 @@
   "platform-factory": [
     "平台镜像工厂",
     "做确定性 OCI 镜像与 SBOM 证据。"
+  ],
+  "platformer": [
+    "平台跳跃游戏",
+    "设计开发平台跳跃游戏。"
   ],
   "pnpm": [
     "pnpm 包管理",
@@ -3855,6 +4019,10 @@
     "Prisma 开发模式",
     "为 TypeScript 后端提供 Prisma 结构设计、查询和事务等做法。"
   ],
+  "procedural-gen": [
+    "程序化生成",
+    "程序化生成关卡地形与内容。"
+  ],
   "product-capability": [
     "产品能力落地",
     "把产品需求和路线图想法，变成可直接开发的能力方案。"
@@ -3874,6 +4042,10 @@
   "production-scheduling": [
     "生产排程",
     "作业排序、产线平衡与换型优化。"
+  ],
+  "project-development": [
+    "LLM 项目开发",
+    "决定 LLM 在流水线中的位置。"
   ],
   "project-flow-ops": [
     "项目流程运营",
@@ -3907,9 +4079,17 @@
     "排查 Pulumi 失败",
     "从失败记录入手定位 Pulumi 更新或预览为什么挂。"
   ],
+  "puzzle": [
+    "益智游戏",
+    "设计开发益智解谜游戏。"
+  ],
   "pydantic": [
     "Pydantic数据校验",
     "用Pydantic按类型提示校验和转换Python数据。"
+  ],
+  "pygame-core": [
+    "Pygame 核心",
+    "用 Pygame 开发游戏。"
   ],
   "python-patterns": [
     "Python 写法规范",
@@ -4131,9 +4311,53 @@
     "评论痛点挖掘",
     "从用户评论里挖痛点和口碑。"
   ],
+  "roblox-characters": [
+    "Roblox 角色",
+    "做 Roblox 角色系统。"
+  ],
+  "roblox-datastores": [
+    "Roblox 数据存储",
+    "用 DataStore 存 Roblox 数据。"
+  ],
+  "roblox-luau": [
+    "Roblox Luau",
+    "用 Luau 写 Roblox 逻辑。"
+  ],
+  "roblox-networking": [
+    "Roblox 联网",
+    "实现 Roblox 网络同步。"
+  ],
+  "roblox-physics": [
+    "Roblox 物理",
+    "调校 Roblox 物理。"
+  ],
+  "roblox-simulator-economy": [
+    "Roblox 模拟器经济",
+    "设计 Roblox 模拟器经济系统。"
+  ],
+  "roblox-studio-workflow": [
+    "Roblox Studio 流程",
+    "用 Roblox Studio 开发发布。"
+  ],
+  "roblox-ui": [
+    "Roblox UI",
+    "做 Roblox 游戏界面。"
+  ],
+  "roguelike": [
+    "Roguelike 游戏",
+    "设计开发 Roguelike 游戏。"
+  ],
+  "rpg": [
+    "RPG 游戏",
+    "设计开发角色扮演游戏。"
+  ],
   "rules-distill": [
     "技能规则提炼",
     "扫描各技能提炼共通原则，沉淀成可复用的规则。"
+  ],
+  "runtime-continuity": [
+    "运行时连续性",
+    "交接或恢复被中断的工作。"
   ],
   "rust-patterns": [
     "Rust 写法规范",
@@ -4271,6 +4495,14 @@
     "Selenium 测试规范",
     "审查加固 Selenium 测试的等待、定位与页面对象写法。"
   ],
+  "self-improvement-loops": [
+    "自我改进循环",
+    "把复发失败变成有界 harness 修改。"
+  ],
+  "self-managed-context": [
+    "自管上下文",
+    "让代理编辑自身实时上下文。"
+  ],
   "seo": [
     "SEO 优化",
     "审计、规划并实施技术与页面层面的 SEO 改进。"
@@ -4298,6 +4530,10 @@
   "setup-ts-deep-modules": [
     "TS 深模块配置",
     "用依赖巡查守 TypeScript 深模块边界。"
+  ],
+  "shader-programming": [
+    "着色器编程",
+    "写游戏 shader 特效。"
   ],
   "sharpen": [
     "把任务磨深",
@@ -4463,9 +4699,69 @@
     "用量限额守卫",
     "长跑或并行智能体工作时守住五小时与每周用量上限。"
   ],
+  "stitch-code-to-design": [
+    "代码转 Stitch 设计",
+    "把现有代码界面转回 Stitch 设计。"
+  ],
+  "stitch-design-md": [
+    "Stitch DESIGN.md",
+    "分析 Stitch 项目合成语义设计系统。"
+  ],
+  "stitch-enhance-prompt": [
+    "增强 Stitch 提示词",
+    "把模糊界面想法改成精准 Stitch 提示词。"
+  ],
+  "stitch-extract-design-md": [
+    "提取 DESIGN.md",
+    "从 Stitch 项目提取设计系统文档。"
+  ],
+  "stitch-extract-static-html": [
+    "提取静态 HTML",
+    "从 Stitch 提取静态 HTML 页面。"
+  ],
+  "stitch-generate-design": [
+    "Stitch 生成设计",
+    "用 Stitch 生成界面设计方案。"
+  ],
+  "stitch-manage-design-system": [
+    "管理设计系统",
+    "维护 Stitch 设计系统与令牌。"
+  ],
+  "stitch-react-components": [
+    "Stitch 转 React 组件",
+    "把 Stitch 设计转成可维护的 React 组件。"
+  ],
+  "stitch-react-native": [
+    "Stitch 转 React Native",
+    "把 Stitch 设计转成 React Native 界面。"
+  ],
+  "stitch-react-vite-dashboard": [
+    "Stitch 转 Vite 仪表盘",
+    "把 Stitch 设计转成 React+Vite 生产仪表盘。"
+  ],
+  "stitch-remotion": [
+    "Stitch Remotion 视频",
+    "用 Remotion 把 Stitch 项目做成演示视频。"
+  ],
+  "stitch-shadcn-ui": [
+    "Stitch shadcn/ui",
+    "用 shadcn/ui 组件集成构建应用。"
+  ],
+  "stitch-site-md": [
+    "Stitch SITE.md",
+    "把站点需求合成 SITE.md 项目宪章。"
+  ],
+  "stitch-stitch-loop": [
+    "Stitch 迭代循环",
+    "用接力循环迭代构建 Stitch 网站。"
+  ],
   "stitch-taste-design": [
     "Stitch 设计规范",
     "为 Google Stitch 生成智能体友好的 DESIGN.md 设计规范。"
+  ],
+  "stitch-upload-to-stitch": [
+    "上传到 Stitch",
+    "把素材或页面上传到 Stitch 项目。"
   ],
   "story-lifecycle": [
     "故事生命周期",
@@ -4502,6 +4798,10 @@
   "surgical-patch": [
     "外科小修",
     "最小范围修 bug。"
+  ],
+  "survival-crafting": [
+    "生存建造游戏",
+    "设计开发存活采集建造游戏。"
   ],
   "swarm": [
     "蜂群并行",
@@ -4711,6 +5011,10 @@
     "工具设计",
     "设计工具参数、说明和错误回复，让调用错了也能恢复。"
   ],
+  "tower-defense": [
+    "塔防游戏",
+    "设计开发塔防游戏。"
+  ],
   "trade-social": [
     "外贸社媒获客",
     "给一款产品出五平台发布文案与询盘回复要点，只出文案不真发。"
@@ -4795,6 +5099,18 @@
     "统一通知运维",
     "把 GitHub、Linear、桌面提醒等通知汇成一条 Jarvis 流程。"
   ],
+  "unity-animation": [
+    "Unity 动画",
+    "制作 Unity 动画系统。"
+  ],
+  "unity-build-pipeline": [
+    "Unity 构建流水线",
+    "搭 Unity 构建发布流水线。"
+  ],
+  "unity-build-size": [
+    "Unity 包体优化",
+    "减小 Unity 构建包体积。"
+  ],
   "unslop": [
     "去 AI 味",
     "把文字里的 AI 腔全删掉。"
@@ -4878,6 +5194,10 @@
   "visual-explainer": [
     "可视化讲解",
     "生成自包含 HTML 图解系统、代码变更、计划与数据。"
+  ],
+  "visual-novel": [
+    "视觉小说",
+    "设计开发视觉小说游戏。"
   ],
   "vite-patterns": [
     "Vite 构建写法",
