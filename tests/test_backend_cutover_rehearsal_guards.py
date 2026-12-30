@@ -1726,3 +1726,43 @@ def test_preflight_refuses_simulated_downgrade_remote_recovery():
         assert MOD.assess_preflight(
             modules=(), port=port, min_free_mb=0,
             env={**recipe, **extra}) == [], extra
+
+
+
+def test_preflight_refuses_remote_backup_export():
+    # Armed shadow env probed green before this check:
+    # JARVIS_ALLOW_REMOTE_BACKUP_EXPORT via env_flag
+    # (sole authority, TS bool table
+    # 1/true/yes/on/enable/enabled plus numeric-one
+    # spellings, src/gateway/account_backup.py
+    # remote_export_enabled) arms non-local backup
+    # export on the real backend. Mirror the reader's
+    # table so off-shape neighbours (0/off/2/garbage)
+    # never false-refuse. Values never echoed.
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("1", " True ", "yes", "ON",
+                  "enable", "enabled", "1.0", "+1"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": value})
+        assert any("REMOTE_BACKUP_EXPORT" in r
+                   for r in reasons), (value, reasons)
+        assert value.strip() not in " ".join(reasons)
+    for extra in ({"JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": "0"},
+                  {"JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": "off"},
+                  {"JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": "2"},
+                  {"JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": "garbage"},
+                  {"JARVIS_ALLOW_REMOTE_BACKUP_EXPORT": ""}):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, **extra}) == [], extra

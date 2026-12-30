@@ -963,6 +963,32 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
         reasons.append(
             "JARVIS_ALLOW_REMOTE_RECOVERY must be off "
             "for cutover (non-local recovery disarmed)")
+    # Armed shadow env probed green before this check:
+    # JARVIS_ALLOW_REMOTE_BACKUP_EXPORT via env_flag
+    # (sole authority, TS bool table
+    # 1/true/yes/on/enable/enabled plus numeric-one
+    # spellings like 1.0/+1, src/gateway/
+    # account_backup.py remote_export_enabled) arms
+    # non-local backup export on the real backend.
+    # Mirror the reader's table so off-shape
+    # neighbours (0/off/2/garbage) never
+    # false-refuse. Never echo the value.
+    export_raw = str(
+        env.get("JARVIS_ALLOW_REMOTE_BACKUP_EXPORT")
+        or "").strip().lower()
+    export_on = export_raw in (
+        "1", "true", "yes", "on", "enable", "enabled")
+    if not export_on and export_raw:
+        try:
+            export_on = float(export_raw) == 1.0 and all(
+                c in "+-0123456789.e" for c in export_raw)
+        except ValueError:
+            export_on = False
+    if export_on:
+        reasons.append(
+            "JARVIS_ALLOW_REMOTE_BACKUP_EXPORT must be "
+            "off for cutover (non-local backup export "
+            "disarmed)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

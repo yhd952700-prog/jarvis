@@ -807,3 +807,18 @@ health非200超窗口、routes_failed=true、登录/对话/模型配置
   常驻19052未碰，Hughes数据未碰。
 - 还账第2条未还：CI绿才切换，pin→备份→真切换→
   工作台真同步，估计2026-12-31至2027-01-02（估计）。
+
+## next42 武装影子env（2026-12-29）
+- 真缺陷：JARVIS_ALLOW_REMOTE_BACKUP_EXPORT真值
+  （env_flag唯一权威，TS bool词表
+  1/true/yes/on/enable/enabled+数值1拼写，
+  src/gateway/account_backup.py
+  remote_export_enabled）preflight全绿，
+  非本机备份导出武装随切换上真后端。
+- 现全拒，照读者词表镜像，off-shape邻居
+  （"0"/"off"/"2"/"garbage"）不误拒。值永不回显。
+- 守卫先红1后绿43 passed（--noconftest标注），
+  盲抽seed42 200组零不一致，ruff新增0（存量19）。
+  常驻19052未碰，Hughes数据未碰。
+- 还账第2条未还：CI绿才切换，pin→备份→真切换→
+  工作台真同步，估计2026-12-31至2027-01-02（估计）。
