@@ -1275,6 +1275,27 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_allowlist_env} must not be set for "
                 "cutover (ambient allowlist file redirect "
                 "outside the data dir)")
+    # Policy-file redirect probed green armed:
+    # JARVIS_AUTHORITY_MODE_FILE (reader
+    # src/security/authority_mode.py via
+    # resolve_store_path: any non-empty stripped value
+    # wins) points the authority-mode settings file --
+    # whose contents can arm full-authority mode -- at
+    # an ambient file, bypassing the
+    # JARVIS_AUTHORITY_MODE=full refusal above;
+    # JARVIS_APPROVALS_CENTER_RULES_FILE (reader
+    # src/gateway/approvals_center.py, same resolver)
+    # likewise redirects standing approval rules.
+    # Neither is set by the launcher. Set must refuse;
+    # empty/whitespace/unset neighbours pass. No echo.
+    for _policy_env in (
+            "JARVIS_AUTHORITY_MODE_FILE",
+            "JARVIS_APPROVALS_CENTER_RULES_FILE"):
+        if str(env.get(_policy_env) or "").strip():
+            reasons.append(
+                f"{_policy_env} must not be set for "
+                "cutover (ambient policy file redirect "
+                "outside the data dir)")
     # Kernel policy enforcement probed green unarmed:
     # JARVIS_KERNEL_POLICY_ENFORCE unset enforces
     # nothing (record-only, src/kernels/_enforcement.py

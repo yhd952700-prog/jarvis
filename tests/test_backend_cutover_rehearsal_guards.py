@@ -2424,3 +2424,43 @@ def test_preflight_refuses_allowlist_file_redirect():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: good}) == [], (name, good)
+
+
+def test_preflight_refuses_policy_file_redirect():
+    import socket
+    # Policy-file env probed green armed:
+    # JARVIS_AUTHORITY_MODE_FILE redirects the
+    # authority-mode settings file (contents can arm
+    # full-authority mode, bypassing the
+    # JARVIS_AUTHORITY_MODE=full refusal) and
+    # JARVIS_APPROVALS_CENTER_RULES_FILE redirects
+    # standing approval rules, both via
+    # resolve_store_path where any non-empty stripped
+    # value is highest priority. Set must refuse;
+    # empty/whitespace/unset neighbours pass, no echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_AUTHORITY_MODE_FILE",
+                 "JARVIS_APPROVALS_CENTER_RULES_FILE"):
+        for bad in ("/tmp/evil-policy.json", " relative.json "):
+            reasons = MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: bad})
+            assert any(name in r for r in reasons), (name, reasons)
+            assert "evil-policy" not in " ".join(reasons)
+        for good in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: good}) == [], (name, good)
