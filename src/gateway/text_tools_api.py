@@ -300,7 +300,7 @@ _CATALOG = [
     ("circuit-breaker-check", "熔断模拟自检（填一个名字如 supplier-api，"
      "options 填 fail_max/failures，在独立熔断器上真模拟连续失败"
      "看何时跳闸拒绝，不碰真实熔断）",
-     "pybreaker", "BSD-3-Clause"),,
+     "pybreaker", "BSD-3-Clause"),
     ("lru-cache-check", "内存缓存淘汰模拟（粘贴逗号分隔的键序列，"
      "如 a,b,a,c，options capacity 填缓存能装几个，"
      "看命中/未命中/谁被淘汰；独立模拟不碰真实缓存）",
@@ -601,7 +601,7 @@ _EXAMPLES: Dict[str, Any] = {
     "keyring-check": ("填 status 查系统钥匙串状态", "status", {}),
     "circuit-breaker-check": ("填熔断名字，如 supplier-api",
                               "supplier-api",
-                              {"fail_max": 3, "failures": 5}),,
+                              {"fail_max": 3, "failures": 5}),
     "lru-cache-check": ("粘贴逗号分隔键序列，如 a,b,a,c；"
                         "options capacity 填缓存容量",
                         "a,b,a,c", {"capacity": 2}),
@@ -3314,7 +3314,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "rate-limit-check": _run_rate_limit_check,
     "dot-path-check": _run_dot_path_check,
     "keyring-check": _run_keyring_check,
-    "circuit-breaker-check": _run_circuit_breaker_check,,
+    "circuit-breaker-check": _run_circuit_breaker_check,
     "lru-cache-check": _run_lru_cache_check,
 }
 
