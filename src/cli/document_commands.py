@@ -405,6 +405,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of stl files to CSV + manifest")
     p_stltocsv.add_argument("--src", required=True, help="source folder")
     p_stltocsv.add_argument("--out", required=True, help="output csv file")
+    p_ply = sub.add_parser("ply", help="ply polygon files (real export)")
+    p_ply_sub = p_ply.add_subparsers(dest="ply_command", required=True)
+    p_plytocsv = p_ply_sub.add_parser(
+        "to-csv", help="export a folder of ply files to CSV + manifest")
+    p_plytocsv.add_argument("--src", required=True, help="source folder")
+    p_plytocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -1229,6 +1235,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.stl_job import export_stl_csv
         try:
             manifest = export_stl_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "ply" and getattr(args, "ply_command", None) == "to-csv":
+        from src.documents.ply_job import export_ply_csv
+        try:
+            manifest = export_ply_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1

@@ -91,6 +91,7 @@ _CATALOG = [
     ("gltf-to-csv", "gltf to-csv", "glTF 3D 清单导出 CSV", "folder", "file"),
     ("obj-to-csv", "obj to-csv", "Wavefront OBJ 3D 清单导出 CSV", "folder", "file"),
     ("stl-to-csv", "stl to-csv", "STL 3D 网格清单导出 CSV", "folder", "file"),
+    ("ply-to-csv", "ply to-csv", "PLY 多边形清单导出 CSV", "folder", "file"),
 ]
 
 
