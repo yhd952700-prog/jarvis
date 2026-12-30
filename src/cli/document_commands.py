@@ -285,6 +285,12 @@ def register_document_commands(sub) -> None:
         "to-csv", help="export a folder of .service units to CSV + manifest")
     p_servicetocsv.add_argument("--src", required=True, help="source folder")
     p_servicetocsv.add_argument("--out", required=True, help="output csv file")
+    p_cron = sub.add_parser("cron", help="cron jobs (real export)")
+    p_cron_sub = p_cron.add_subparsers(dest="cron_command", required=True)
+    p_crontocsv = p_cron_sub.add_parser(
+        "to-csv", help="export a folder of crontab files to CSV + manifest")
+    p_crontocsv.add_argument("--src", required=True, help="source folder")
+    p_crontocsv.add_argument("--out", required=True, help="output csv file")
 
 
 def handle_document_command(args: argparse.Namespace) -> int:
@@ -914,6 +920,19 @@ def handle_document_command(args: argparse.Namespace) -> int:
         from src.documents.service_job import export_service_csv
         try:
             manifest = export_service_csv(args.src, args.out)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 1
+        print(json.dumps(
+            {k: manifest[k] for k in
+             ("job", "converted", "entries_count", "failed", "skipped", "output")},
+            ensure_ascii=False,
+        ))
+        return 0
+    if getattr(args, "command", None) == "cron" and getattr(args, "cron_command", None) == "to-csv":
+        from src.documents.cron_job import export_cron_csv
+        try:
+            manifest = export_cron_csv(args.src, args.out)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
