@@ -87,6 +87,7 @@ _CATALOG = [
     ("fb2-to-csv", "fb2 to-csv", "电子书清单导出 CSV", "folder", "file"),
     ("osm-to-csv", "osm to-csv", "地图文件清单导出 CSV", "folder", "file"),
     ("tmx-to-csv", "tmx to-csv", "Tiled 地图清单导出 CSV", "folder", "file"),
+    ("dae-to-csv", "dae to-csv", "COLLADA 3D 清单导出 CSV", "folder", "file"),
 ]
 
 
