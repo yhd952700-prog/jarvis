@@ -2,7 +2,7 @@
 
 全球扩展第二十二批分片 B 真替换：此前两处手写同一职责——
 ``src.artifacts.cli`` 的 ``_display_width``（``east_asian_width`` 逐码点
-计宽）+ ``_pad``/``_render_table``，与 ``src.pipelines.sinks``
+计宽）+ ``_pad``/``_render_table``，与 已删 pipelines sinks 的
 ``ConsoleSink._print_table`` 的 ``len``/``ljust``/切片截断。探针实测旧
 缺陷：参差行 ``IndexError`` 崩溃；组合字（e+U+0301 计 2）、ZWJ 家族
 emoji（计 8）宽度误计致列错位；ESC/控制字符直通终端，文件名/记录值可

@@ -1,7 +1,7 @@
 """点号路径取值唯一权威单出口（委托 jsonpointer / RFC 6901）。
 
 全球扩展第十四批分片 B 真替换：此前三处手写 ``split(".")`` 遍历
-重复实现同一职责——``src.pipelines.sources`` 的 FileSource /
+重复实现同一职责——已删 pipelines sources 的 FileSource /
 APISource（dict-only）与 ``src.workflow.definition.resolve_field``
 （dict + list/tuple、空段跳过）；第十五批分片 B 再收第四处
 ``src.kernels.policy.PolicyCondition._get_nested``（dict-only，旧
