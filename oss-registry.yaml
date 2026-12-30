@@ -1082,9 +1082,18 @@ components:
     import_name: dateparser
     license: BSD-3-Clause
     category: document-parsing
-    used: "no"
+    used: "yes"
     risk: low
-    action: "htmldate 传递依赖（实测 1.5.1 BSD-3-Clause，多语言日期解析；src 不直接 import，其 regex/pytz/tzlocal/dateutil 已在树内）。锁/SBOM 再生归合并协调员。"
+    action: >-
+      2026-12-30 线6巡逻接管104 传递转直接依赖 (隔离 target 1.5.1
+      LICENSE 原文已读 BSD-3-Clause Copyright Scrapinghub, 原
+      htmldate 传递依赖已在锁, regex/pytz/tzlocal/dateutil 已在
+      树内已登记); 单出口 src/common/date_natural.py 自然语言
+      日期唯一权威 (tomorrow/明天/相对日期, base 必填显式),
+      结构化日期仍 date_parse/dateutil、网页日期仍 htmldate
+      不双权威; 类型校验挡上游 TypeError 泄漏, 无 base 相对
+      解析与 aware base 丢时区 fail-closed, 原样使用不修改;
+      同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
 
   # ---------------- 安全 ----------------
   - name: hvac

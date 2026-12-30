@@ -1381,6 +1381,7 @@ dateparser==1.5.1 \
     # via
     #   -c requirements.txt
     #   htmldate
+    #   jarvis-ai-os (pyproject.toml)
 ddgs==9.16.1 \
     --hash=sha256:0cde5682e5801b838915bcb1d12ade8f2e1ec11763b88d0035a1faa0662b517a \
     --hash=sha256:9ac0b3c19d865a9bfbf7bc7cc8090bd43d1e7adfb083a017bbece360a22e21b6

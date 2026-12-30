@@ -765,6 +765,15 @@ dependencies = [
     # dropped minus sign and bare-number no-currency parses;
     # same-batch lock/requirements/NOTICE/registry/SBOM regen).
     "price-parser>=0.5.1",
+    # dateparser: natural-language date sole authority (2026-12-30
+    # patrol takeover104, 1.5.1 BSD-3-Clause LICENSE original read,
+    # already locked as htmldate transitive, promoted to direct;
+    # single exit src/common/date_natural.py fail-closed blocks
+    # upstream TypeError leak on non-str, silent now-base relative
+    # parses and aware-base tz loss; structured dates stay
+    # date_parse/dateutil, web dates stay htmldate, no dual
+    # authority; same-batch lock/NOTICE/registry/SBOM regen).
+    "dateparser>=1.5.1",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则
