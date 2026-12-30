@@ -1,5 +1,5 @@
 {
-  "count": 387,
+  "count": 388,
   "items": [
     {
       "license": "Apache-2.0",
@@ -2268,6 +2268,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.5.1"
+    },
+    {
+      "license": "MIT AND ISC",
+      "name": "tinyobjloader",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.1"
     },
     {
       "license": "BSD-3-Clause",

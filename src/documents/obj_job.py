@@ -1,6 +1,7 @@
 """Real job: export a folder of .obj (Wavefront) 3D files to CSV.
 
-Wiring, not a new parser: line-prefix counts only via stdlib (PSF).
+Wiring: parsed via tinyobjloader (MIT AND ISC, declared; in-memory
+``loads`` only, external .mtl files are never read from disk).
 Counts only: vertices, texcoords, normals, faces, material presence.
 Object/group/material names, material library, comments and vertex
 coordinates are never exported. Bad file recorded failed, never
@@ -27,23 +28,27 @@ def _sha256(data: bytes) -> str:
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
-    counts = {"v": 0, "vt": 0, "vn": 0, "f": 0}
-    has_material = False
-    for line in raw.decode("utf-8", errors="strict").splitlines():
-        parts = line.split(None, 1)
-        if not parts:
-            continue
-        key = parts[0]
-        if key in counts:
-            counts[key] += 1
-        elif key in ("usemtl", "mtllib"):
-            has_material = True
-    if counts["v"] == 0 or counts["f"] == 0:
+    from tinyobjloader import loads
+
+    text = raw.decode("utf-8", errors="strict")
+    scene = loads(text, triangulate=False)
+    if scene.errors:
+        raise ValueError("bad obj")
+    vertices = len(scene.attrib.vertices)
+    faces = sum(len(shape.mesh.num_face_vertices) for shape in scene.shapes)
+    if vertices == 0 or faces == 0:
         raise ValueError("empty obj")
-    return {"vertex_count": str(counts["v"]),
-            "texcoord_count": str(counts["vt"]),
-            "normal_count": str(counts["vn"]),
-            "face_count": str(counts["f"]),
+    # No .mtl blob is ever supplied, so a named material library or a
+    # usemtl reference surfaces only as a parser warning; either one
+    # (or a resolved material) means the file declares material use.
+    has_material = bool(scene.materials) or any(
+        "mtllib" in warning or "usemtl" in warning
+        for warning in scene.warnings
+    )
+    return {"vertex_count": str(vertices),
+            "texcoord_count": str(len(scene.attrib.texcoords)),
+            "normal_count": str(len(scene.attrib.normals)),
+            "face_count": str(faces),
             "has_material": "true" if has_material else "false"}
 
 

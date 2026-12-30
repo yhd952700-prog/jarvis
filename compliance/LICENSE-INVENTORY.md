@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 387 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 388 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -331,6 +331,7 @@
 | textile | 4.0.8 | BSD-3-Clause | low |
 | tiktoken | 0.14.0 | MIT | low |
 | tinycss2 | 1.5.1 | BSD-3-Clause | low |
+| tinyobjloader | 2.0.1 | MIT AND ISC | low |
 | tldextract | 5.4.0 | BSD-3-Clause | low |
 | tomli-w | 1.2.0 | MIT | low |
 | tomlkit | 0.15.3 | MIT | low |

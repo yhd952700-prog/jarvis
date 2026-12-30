@@ -870,3 +870,7 @@ declared in pyproject.toml. Its transitive dependencies mistune
 borax (MIT, Copyright (c) 2015-2025 kinegratii): Chinese lunar
 calendar conversion for `src/common/lunar_calendar.py`, used
 unmodified as a library; declared in pyproject.toml.
+tinyobjloader (MIT AND ISC, Copyright (c) 2012-Present Syoyo
+Fujita and many contributors; earcut ISC Copyright (c) 2015
+Mapbox): Wavefront OBJ parsing for `src/documents/obj_job.py`,
+used unmodified as a library; declared in pyproject.toml.

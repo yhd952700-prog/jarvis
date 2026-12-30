@@ -1157,6 +1157,7 @@ import stl  # noqa: F401
 import striprtf  # noqa: F401
 import textile  # noqa: F401
 import tinycss2  # noqa: F401
+import tinyobjloader  # noqa: F401
 import tldextract  # noqa: F401
 import ulid  # noqa: F401
 import unidiff  # noqa: F401

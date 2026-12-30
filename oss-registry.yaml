@@ -370,6 +370,16 @@ components:
     action: >-
       2026-12-30 线4 wiring133 all2md 传递依赖入锁 (BSD-3-Clause
       LICENSE 原文已读); 同批配套再生。
+  - name: tinyobjloader
+    import_name: tinyobjloader
+    license: MIT AND ISC
+    category: file
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线4 wiring134 直接依赖入锁 (MIT AND ISC LICENSE
+      原文已读, 无传递依赖); src/documents/obj_job.py 单出口
+      Wavefront OBJ 解析唯一权威, 手写行型计数已删; 同批配套再生。
   - name: python-barcode
     import_name: barcode
     license: MIT

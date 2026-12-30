@@ -3003,6 +3003,7 @@ dependencies = [
     { name = "tenacity" },
     { name = "textile" },
     { name = "tinycss2" },
+    { name = "tinyobjloader" },
     { name = "tldextract" },
     { name = "torrent-parser" },
     { name = "trafilatura" },
@@ -3338,6 +3339,7 @@ requires-dist = [
     { name = "textile", specifier = ">=4.0" },
     { name = "tiktoken", marker = "extra == 'context-compression'", specifier = ">=0.5.0" },
     { name = "tinycss2", specifier = ">=1.5.0" },
+    { name = "tinyobjloader", specifier = ">=2.0" },
     { name = "tldextract", specifier = ">=5.0.0" },
     { name = "tokenizers", marker = "extra == 'knowledge'", specifier = ">=0.20" },
     { name = "tomlkit", marker = "extra == 'context-compression'", specifier = ">=0.15.2,<1.0" },
@@ -7721,6 +7723,22 @@ wheels = [
 ]
 
 [[package]]
+name = "tinyobjloader"
+version = "2.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/49/97/bc51c0f1c3db27d10277ced105337503d2f3962c5b4c3973f28e88710bd4/tinyobjloader-2.0.1.tar.gz", hash = "sha256:34be4e59b181611499d6d89e7ee232e79ed6e4276ff030ef5f56539c247b4bab", size = 148409, upload-time = "2026-12-05T22:01:02.735Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ba/eb/2316cc16a1dc591d15e76a2d64ba8821bfece0914447afff9ee0ae015595/tinyobjloader-2.0.1-cp311-abi3-macosx_10_9_x86_64.whl", hash = "sha256:4a88be7cf75a327e0048f5efbf4d3a05e27b015a98de26185afd4c2cd38f6e91", size = 184079, upload-time = "2026-12-05T22:00:41.753Z" },
+    { url = "https://files.pythonhosted.org/packages/22/e4/f44f810f5da6a4082b7fe4cdbe3bc1083075425804b715f3b8b0630f5745/tinyobjloader-2.0.1-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:4bf5f9112bcd6ac4d62a0f7485624ae17ce51cc78af19abfc00d1a738dd8106a", size = 162458, upload-time = "2026-12-05T22:00:43.101Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/c3/aa47d7e9b7b4ed6979be030dd79cfc03540252736b7da2f212bcf1de3fda/tinyobjloader-2.0.1-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c18cd0d803020e615bebb997ec8ad4b0b62eb78dc44375982e0d154a580adc40", size = 608506, upload-time = "2026-12-05T22:00:44.571Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/c8/4e0ce1dc400aa813388015ce694f7f141a9baae1bf52e753b3107cda3bd1/tinyobjloader-2.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7520aa19691106aee9f83c10f74d366364574cf7fccf48b7a73be9c4b8f62aa3", size = 606219, upload-time = "2026-12-05T22:00:46.097Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/99/6b0a0d492377199683d401f4948d6809af4f9912e8ec494044fbe7403ab6/tinyobjloader-2.0.1-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:c642ac58ffcee467decaacf299c72a5e1a0704740e21a2f9abb6f1c83fc2660a", size = 590974, upload-time = "2026-12-05T22:00:47.254Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/6f/de2f512982c48bf5cf829b82c1790a90e6ec1caabf5931c2fffff8cb0498/tinyobjloader-2.0.1-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:114ffe476e8b1456ddd8407460433b2a5845df9525c6f119f0e61e9f8941845b", size = 591641, upload-time = "2026-12-05T22:00:48.597Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/02/351316229aa944a23bfd4401a813c1e40d4d6c02665fc23f767ddeec7cb7/tinyobjloader-2.0.1-cp311-abi3-win_amd64.whl", hash = "sha256:cd61e91ebb4f059c18d1ddb2a67016b4a13bc426804d2ca98e7da5ecc5aa4f25", size = 168977, upload-time = "2026-12-05T22:00:50.022Z" },
+    { url = "https://files.pythonhosted.org/packages/fa/0a/c7f45552c1ad683c02a9274d499fac67ae9745bcfc331741883de1a9d56e/tinyobjloader-2.0.1-cp311-abi3-win_arm64.whl", hash = "sha256:0d4c767fbe6c004385200500474868f77bf7ba993f01bee9bff78f31961b3fcd", size = 145858, upload-time = "2026-12-05T22:00:51.139Z" },
+]
+
+[[package]]
 name = "tldextract"
 version = "5.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -8480,7 +8498,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h11" },
     { name = "jh2" },
-    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32') or platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and (sys_platform == 'linux' or sys_platform == 'win32')" },
+    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4e/16/c2d71fcbd58b399f9ef491c41bca99ff828a4710686a7f36a9ff68fc6b5b/urllib3_future-2.25.909.tar.gz", hash = "sha256:808319164a1b61bdbc4f5ed98b92c2f50e2f3b4866c1f1aeede5d530f3aa1b43", size = 1734364, upload-time = "2026-12-02T10:15:45.413Z" }
 wheels = [

@@ -197,3 +197,18 @@ pyproject/NOTICE/oss-registry/uv.lock/requirements/
 LICENSE-INVENTORY(386项未登记0, rebase追平后再生)/SBOM再生 --check 绿。手写剩
 约16面逐批换。半成品标欠账:未推公开/CI未绿/真后端未切换,
 不销账。
+
+## wiring134 再换1面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| obj | 手写行型计数 | tinyobjloader 2.0.1 内存 loads (triangulate=False) | MIT AND ISC |
+
+LICENSE 原文已读, 无传递依赖; 外部 .mtl 不读盘。审计拒绝:
+trimesh 5.2.6 MIT 顶点合并/quad 三角化/vt 丢失破契约;
+m3u-ipytv 1.0.2 MIT 无 #EXTM3U 裸单拒绝破契约; bibliograpy
+0.9.9 Unlicense enw 未知 %B 标签崩; pylibcue GPLv2 拒绝;
+ipytv 重依赖 pafy/youtube_dl。配套同批 pyproject/NOTICE/
+oss-registry/uv.lock/requirements/LICENSE-INVENTORY/SBOM再生
+--check 绿。手写剩约15面逐批换。半成品标欠账:未推公开/CI未绿/
+真后端未切换,不销账。

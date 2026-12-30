@@ -146,3 +146,11 @@ def test_wiring133_faces_use_mature_parser():
     assert "import re" not in adoc and "re.findall" not in adoc
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"all2md>=' in text
+
+
+def test_wiring134_faces_use_mature_parser():
+    obj = (ROOT / "src/documents/obj_job.py").read_text(encoding="utf-8")
+    assert "from tinyobjloader import loads" in obj
+    assert "import re" not in obj and "re.findall" not in obj
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"tinyobjloader>=' in text
