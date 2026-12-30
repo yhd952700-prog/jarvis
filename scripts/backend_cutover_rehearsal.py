@@ -2284,6 +2284,25 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient cloud "
                 "backup redirect rides the "
                 "cutover unpinned)")
+    # Self-upgrade binary redirect probed green armed
+    # (next114): JARVIS_RELEASE_PYTHON is read first by
+    # src/selfupgrade/gates.py resolve_python (ambient exe
+    # wins over sys.executable and runs the full pytest /
+    # compileall gates) and JARVIS_PWSH first by
+    # src/selfupgrade/install.py resolve_pwsh (ambient exe
+    # wins over PATH pwsh and runs the install smoke).
+    # Launcher/installer pin neither at runtime (only the
+    # build-time package-frozen.ps1 reads RELEASE_PYTHON).
+    # Empty/whitespace/unset pass. No echo.
+    for selfupgrade_name in (
+            "JARVIS_RELEASE_PYTHON",
+            "JARVIS_PWSH"):
+        if str(env.get(selfupgrade_name) or "").strip():
+            reasons.append(
+                selfupgrade_name + " must not be set "
+                "for cutover (ambient self-upgrade "
+                "binary redirect rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
