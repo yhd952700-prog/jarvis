@@ -48,7 +48,11 @@ from src.common.sqlite_store import is_sqlite_file as _is_sqlite_file
 from src.common.env_file import parse_env_line
 from src.common.pagination import clamp_limit
 from src.kernels.audit.durability import vacuum_into
-from src.common.atomic_write import atomic_write_bytes
+from src.common.atomic_write import (
+    atomic_write_bytes,
+    atomic_write_json,
+    atomic_write_text,
+)
 from src.common.base64_codec import b64_decode
 from src.common.backup_value import (
     clean_backup_metadata,
@@ -908,10 +912,7 @@ class BackupManager:
         注册表是内存态，重启就丢；sidecar 是重启后认回旧备份的唯一依据。
         """
         sidecar = self.backup_dir / f"{meta.backup_id}.meta.json"
-        sidecar.write_text(
-            json.dumps(meta.to_dict(), indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        atomic_write_json(sidecar, meta.to_dict())
 
     # ------------------------------------------------------------------
     # Backup creation
@@ -1263,7 +1264,8 @@ class BackupManager:
         因此增量链的父清单永远是截至父备份时的全量文件态。
         """
         sidecar = self.backup_dir / f"{backup_id}.manifest.json"
-        sidecar.write_text(
+        atomic_write_text(
+            sidecar,
             json.dumps(
                 {
                     "backup_id": backup_id,
@@ -1274,7 +1276,6 @@ class BackupManager:
                 },
                 ensure_ascii=False,
             ),
-            encoding="utf-8",
         )
 
     # ------------------------------------------------------------------
