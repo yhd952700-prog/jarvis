@@ -1,0 +1,129 @@
+`bash
+"$P" preview essay.md
+```
+
+Renders HTML with the same print CSS and opens it in your browser. Refresh
+as you edit the markdown. Skip the PDF round trip until you're ready.
+
+### Brand-free (no CONFIDENTIAL footer)
+
+```bash
+"$P" generate --no-confidential memo.md memo.pdf
+```
+
+### Diagrams — mermaid and excalidraw fences render as pictures
+
+A column-0 ` ```mermaid ` or ` ```excalidraw ` fence in the markdown renders
+as a crisp vector diagram, fully offline (vendored bundle, no CDN). Indented
+fences (inside lists) stay plain code blocks by design. A broken fence
+produces a visible red diagnostic block with the parse error — never silent
+raw code.
+
+Fence info-string options:
+
+```
+```mermaid title="Auth flow"        ← caption + aria-label
+```mermaid render=false             ← keep it as a code block
+```mermaid page=landscape           ← force this diagram onto a landscape page
+```mermaid page=portrait            ← veto auto-landscape for this diagram
+```
+
+A ` ```excalidraw ` fence contains a full .excalidraw scene file (what
+excalidraw.com saves). Authoring NEW diagrams from English is `/diagram`'s
+job — it emits an editable triplet (source, .excalidraw, SVG/PNG) and pairs
+with this skill: embed the `.mmd` source in your markdown, not the PNG.
+
+### Images — scaled right, never truncated
+
+Local images inline automatically (relative paths resolve against the
+markdown file). Every image caps at the content box — zero truncation, ever.
+Oversized photos downscale to print resolution (300dpi) so payloads stay
+small with no visible quality loss.
+
+Remote (http/https) images are **blocked with a visible placeholder** by
+default — offline posture; pass `--allow-network` to fetch them. An image
+that resolves outside the markdown's directory (even via symlink) is never
+read: it renders as a visible placeholder with a warning, and `--strict`
+makes it fatal. Only image files (png, jpeg, gif, webp, svg) inline; other
+files, files over 64MB and non-regular files (fifos, devices) degrade to a
+placeholder instead of hanging the run.
+
+Per-image directives, written immediately after the image:
+
+```
+![chart](data.png){width=full}      ← stretch to content-box width
+![chart](data.png){width=50%}       ← percentage or 3in/8cm/200px
+![wide](arch.png){page=landscape}   ← give it its own landscape page
+![wide](shot.png){page=portrait}    ← veto auto-landscape
+```
+
+Wide, small-text diagram images auto-promote to their own landscape page
+(conservative: aspect ≥ 1.8, width over ~2.5x the content box, AND a
+diagram-ish alt word — diagram/architecture/flowchart/chart/graph). The
+promoted page is vertically centered. When the heuristic guesses wrong,
+`{page=portrait}` vetoes it; false negatives just need `{page=landscape}`.
+
+### Other formats — single-file HTML and Word
+
+```bash
+"$P" generate readme.md out.html --to html    # ONE self-contained file: inline
+                                            # SVG diagrams, data-URI images,
+                                            # zero network refs, screen-readable
+"$P" generate readme.md out.docx --to docx    # Word: content fidelity (headings,
+                                            # tables, code, diagrams as PNG) —
+                                            # layout is Word's, not ours
+```
+
+`--to` is the output format. `--format` is something else entirely (a
+`--page-size` alias) — don't confuse them.
+
+### CI mode — fail loud on missing assets
+
+```bash
+"$P" generate docs.md --strict     # missing, remote, out-of-tree, non-image,
+                                 # oversized and non-regular-file images exit non-zero
+                                 # instead of warn + placeholder
+```
+
+## Flags
+
+Run `"$P"` with no arguments for every flag and its default.
+
+## When to run it
+
+Run `"$P" generate` when the user wants markdown as a PDF. If the user has a `.md`
+file open and says "make it look nice", propose `"$P" generate --cover --toc` and ask
+before running.
+
+## Debugging
+
+- Exit 4 / "no browser available" → neither the Aside browser (macOS 15+,
+  aside.com) nor gstack's own headless browser is usable. Open Aside, or run
+  `./setup` in the gstack repo to build the fallback, re-run. `"$P" setup` checks
+  the whole chain and says which browser it found.
+- Diagram shows a red "failed to render" block → the parse error is printed in
+  the block. If EVERY diagram fails with "diagram renderer:", the browser went
+  away mid-run (Aside closed, or the fallback daemon died).
+- Fragmented text on copy-paste → remove fenced code blocks and regenerate
+  (no flag turns code styling off).
+- Exit 3 (`$P: --toc: …`) → TOC page numbers could not be verified against the printed PDF; the message says why. Drop `--toc`, or shorten very long TOC headings if it says the numbers did not settle.
+- "[remote image blocked]" placeholder in the output → add `--allow-network`
+  (understand you're giving the markdown file permission to fetch from its
+  image URLs).
+- Generated PDF too tall/wide → `--page-size a4` or `--margins 0.75in`.
+- Someone wants the old, quiet look (or a document full of wide tables reads
+  better without the left field) → `--style plain`.
+
+## Output contract
+
+```
+stdout: /tmp/letter.pdf          ← just the path, one line
+stderr: Rendering HTML...        ← progress spinner (unless --quiet)
+        Rendering PDF through Aside...   ← or "through gstack's browser"
+        Done in 11.2s. 43 words · 22KB · /tmp/letter.pdf
+
+exit code: 0 success / 1 bad args / 2 render error / 3 TOC page numbers failed
+           / 4 no browser available (Aside not open, fallback not built)
+```
+
+Capture the path: `PDF=$("$P" generate letter.md)` — then use `$PDF`.
