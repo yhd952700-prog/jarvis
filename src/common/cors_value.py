@@ -29,6 +29,7 @@ import re
 import unicodedata
 from typing import Any, List, Optional, Tuple
 
+from .idna_host import has_fake_a_label, to_ascii_hostname
 from .origin_value import parse_origin_or_none
 
 #: 名单封顶：配置垃圾无界入集是内存面，超限截断
@@ -423,18 +424,13 @@ def _origin_prescreen(item: str) -> bool:
                 return False
             if not label.isascii():
                 try:
-                    if len(label.encode("idna")) > 63:
+                    if len(to_ascii_hostname(label)) > 63:
                         return False
                 except (UnicodeError, ValueError):
                     return False
-            if label.lower().startswith("xn--"):
-                try:
-                    decoded_label = label.encode(
-                        "ascii").decode("idna")
-                except (UnicodeError, ValueError):
-                    return False
-                if not decoded_label:
-                    return False
+            if label.lower().startswith("xn--") \
+                    and has_fake_a_label(label):
+                return False
     return not _secret_shaped(item)
 
 

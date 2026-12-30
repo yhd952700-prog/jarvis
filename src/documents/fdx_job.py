@@ -1,7 +1,8 @@
 """Real job: export a folder of .fdx (Final Draft screenplay) files to CSV.
 
-Wiring, not a new parser: XML structure counting with stdlib
-ElementTree only (PSF). DOCTYPE refused (XXE). Counts only: Content
+Wiring, not a new parser: XML structure counting via the
+src.common.xml_parse sole authority (lxml BSD-3-Clause).
+DOCTYPE refused (XXE). Counts only: Content
 Paragraph Type values (Scene Heading/Action/Character/Dialogue/
 Parenthetical/Transition/Shot/other) + TitlePage paragraphs.
 Title/author/scene/character/dialogue/body text is never exported.
@@ -14,7 +15,6 @@ import csv
 import hashlib
 import io
 import json
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -49,6 +49,7 @@ def _sha256(data: bytes) -> str:
 
 
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
+from src.common.xml_parse import parse_xml
 
 
 def _local(tag: str) -> str:
@@ -60,7 +61,7 @@ def _row(raw: bytes) -> Dict[str, str]:
         raise ValueError("too large")
     if b"<!DOCTYPE" in raw[:4096].upper():
         raise ValueError("doctype refused")
-    root = ET.fromstring(raw)
+    root = parse_xml(raw)
     if _local(root.tag) != "FinalDraft":
         raise ValueError("not fdx")
     counts = {k: 0 for k in FIELDS[1:]}

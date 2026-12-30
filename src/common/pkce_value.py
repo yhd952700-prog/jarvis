@@ -15,6 +15,8 @@ import binascii
 import re
 from typing import Any, Optional
 
+from .base64_codec import b64_decode_urlsafe
+
 # RFC 7636 section 4.1: 43-128 chars, unreserved set.
 _VERIFIER_RE = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
 # S256 challenge: base64url(SHA-256) = 43 chars, no padding; the
@@ -192,8 +194,7 @@ def _encoded_predictable(text: str) -> bool:
     if re.fullmatch(r"[A-Za-z0-9\-_]+", text) \
             and len(text) % 4 != 1:
         try:
-            raw = base64.urlsafe_b64decode(
-                text + "=" * (-len(text) % 4))
+            raw = b64_decode_urlsafe(text)
         except (binascii.Error, ValueError):
             return False
         # Only a canonical encoding counts: re-encoding must

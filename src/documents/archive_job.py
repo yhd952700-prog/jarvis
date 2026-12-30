@@ -11,6 +11,8 @@ never produces a fake success. Symlinks are not followed.
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any, Dict
@@ -37,7 +39,12 @@ def zip_folder(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     )[:MAX_FILES]
     entries = []
     archived = failed = 0
-    tmp = out.with_name(out.name + ".tmp")
+    # Unpredictable temp name (mkstemp): a planted symlink at a
+    # predictable <out>.tmp must never redirect the write.
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(out.parent), prefix=out.name + ".", suffix=".part")
+    os.close(fd)
+    tmp = Path(tmp_name)
     try:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
             for path in paths:
