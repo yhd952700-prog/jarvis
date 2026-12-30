@@ -292,8 +292,8 @@ def test_delegation_and_differentiation_markers_present():
     # Method-differentiated same-path trios / pairs.
     assert segment.count('"/budget"') == 3
     assert segment.count('"/curated-memory"') == 4  # GET/POST/DELETE/PATCH
-    assert 'request("/v1/a2a/settings")' in segment
-    assert '"/v1/a2a/settings", { method: "PUT"' in segment
+    assert 'request("/v1/me/settings")' in segment
+    assert '"/v1/me/settings", { method: "PUT"' in segment
     assert 'request("/v1/files"' in segment
     assert '"/v1/files"+qsOf([["path",path]]),{method:"DELETE"}' in segment
     # disposeApprovalCard: DELETE vs /invalidate branches.

@@ -2656,6 +2656,8 @@ MAINLINE = {
 # ---------------------------------------------------------------------------
 
 router = APIRouter(prefix="/v1/a2a", tags=["a2a"], deprecated=True)
+# proof40: account settings formal face /v1/me/settings (old /v1/a2a/settings deleted)
+settings_router = APIRouter(prefix="/v1/me", tags=["me"])
 
 
 def _principal(context=Depends(require_account_principal)):
@@ -2751,12 +2753,12 @@ class CapBody(BaseModel):
     cap_usd: Optional[float] = None
 
 
-@router.get("/settings")
+@settings_router.get("/settings")
 def get_settings(context=Depends(_principal)) -> Dict[str, Any]:
     return get_account_settings(context.principal)
 
 
-@router.put("/settings")
+@settings_router.put("/settings")
 def put_settings(body: SettingsBody, context=Depends(_principal)) -> Dict[str, Any]:
     try:
         return set_account_settings(

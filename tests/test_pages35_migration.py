@@ -660,8 +660,8 @@ console.log(JSON.stringify({ calls, gs, hb, dl, v1, v2, v3 }));
         ("GET", "/v1/vault/entries/e%201"),
         ("PATCH", "/v1/vault/entries/e1"),
         ("DELETE", "/v1/vault/entries/e1"),
-        ("GET", "/v1/a2a/settings"),
-        ("PUT", "/v1/a2a/settings"),
+        ("GET", "/v1/me/settings"),
+        ("PUT", "/v1/me/settings"),
         # fe25: searchBots/searchSessions 内部化，经 globalSearch("Mia")
         ("GET", "/v1/workbench/bots?q=Mia"),
         ("GET", "/v1/sessions/search?q=Mia&limit=10"),
@@ -675,7 +675,7 @@ console.log(JSON.stringify({ calls, gs, hb, dl, v1, v2, v3 }));
         "type": "login", "label": "GitHub",
         "fields": {"username": "u", "password": "p"}}
     tz_bodies = [c[2] for c in data["calls"]
-                 if c[0] == "PUT" and c[1] == "/v1/a2a/settings"]
+                 if c[0] == "PUT" and c[1] == "/v1/me/settings"]
     assert tz_bodies == [{"language": "zh"}, {"timezone": "America/Tijuana"}]
     # 全局搜索：文件源失败明示进 errors，其余三源真结果不冒充
     gs = data["gs"]

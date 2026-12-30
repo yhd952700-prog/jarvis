@@ -12,7 +12,7 @@ existing p35 surfaces, no new top-level entry: getSupportTicket
 (feedback-card ticket rows had close/status but no detail; support
 router is human-gated at mount) and updateAccountSettings (account
 card showed daily-digest/cost-routing read-only with no switch;
-backend PUT /v1/a2a/settings is principal-scoped), plus fixing the
+backend PUT /v1/me/settings is principal-scoped), plus fixing the
 stale "timezone not auto-synced" copy.  Static guard pins the new
 wiring and the mcporg/global22 single-consumption probes.
 """
@@ -86,17 +86,17 @@ def test_support_ticket_detail_human_gate(env):
 def test_account_settings_toggle_principal_scope(env):
     c = env["client"]
     # 无令牌拒绝。
-    r = c.put("/v1/a2a/settings", json={"daily_digest_enabled": False})
+    r = c.put("/v1/me/settings", json={"daily_digest_enabled": False})
     assert r.status_code in (401, 403), r.text
     # alice 关每日摘要/成本路由，只影响自己：bob/boss 仍为默认开。
-    r = c.put("/v1/a2a/settings", headers=_auth("alice"),
+    r = c.put("/v1/me/settings", headers=_auth("alice"),
               json={"daily_digest_enabled": False,
                     "cost_routing_enabled": False})
     assert r.status_code == 200, r.text
     assert r.json()["daily_digest_enabled"] is False
     assert r.json()["cost_routing_enabled"] is False
     for other in ("bob", "boss"):
-        r = c.get("/v1/a2a/settings", headers=_auth(other))
+        r = c.get("/v1/me/settings", headers=_auth(other))
         assert r.status_code == 200, r.text
         assert r.json()["daily_digest_enabled"] is True, other
         assert r.json()["cost_routing_enabled"] is True, other

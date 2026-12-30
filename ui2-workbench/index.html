@@ -6498,9 +6498,9 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     return request("/v1/tech-cluster/canary/decide",
       { method: "POST", body: body || {} });
   }
-  function accountSettings() { return request("/v1/a2a/settings"); }
+  function accountSettings() { return request("/v1/me/settings"); }
   function updateAccountSettings(patch) {
-    return request("/v1/a2a/settings", { method: "PUT", body: patch || {} });
+    return request("/v1/me/settings", { method: "PUT", body: patch || {} });
   }
   
   function recoveryLocal() {
