@@ -46,7 +46,7 @@
 | `src.collaboration.message_bus` | 无同名模块；工作流引擎见 [`src/workflow/engine.py`](src/workflow/engine.py) |
 | `src.collaboration.multi_agent_team` | 无同名类；任务分派看 [`src/ai/agent_runtime.py`](src/ai/agent_runtime.py) 与 [`src/ai/goal_task_graph.py`](src/ai/goal_task_graph.py) |
 | `src.reasoning.*` | [`src/ai/reasoning/`](src/ai/reasoning/)（`chain_of_thought.py`、`react.py`、`reflection.py`） |
-| `src.pipeline.*` | [`src/pipelines/`](src/pipelines/)（`base.py`、`builder.py`、`etl.py`、`sources.py`、`transforms.py`、`sinks.py`） |
+| `src.pipeline.*` | 无同名模块；旧 `src/pipelines/` 整包已真删、无活等价，任务编排见 [`src/workflow/engine.py`](src/workflow/engine.py)（编排不等于 ETL 管道） |
 | `src.tools.registry` | [`src/ai/tool_registry.py`](src/ai/tool_registry.py) 与 [`src/ai/tools/base.py`](src/ai/tools/base.py) |
 
 真实模块的**函数签名以源码为准**，本文不再抄写可能过期的调用示例。
@@ -137,9 +137,10 @@ HTTP 面是 `src/gateway/chat.py`；未配置模型时回落演示 Provider，
 
 **设计意图**：把抓取 → 解析 → 转换 → 校验 → 聚合 → 落库拆成可组合阶段。
 
-**当前实现**：[`src/pipelines/`](src/pipelines/)：
-`base.py`（阶段协议）、`builder.py`（组装）、`sources.py` / `parser.py` /
-`transforms.py` / `validation.py` / `aggregation.py` / `sinks.py`。
+**当前实现**：旧 `src/pipelines/` 整包已真删、无活等价实现；本文不再承诺
+可组合 ETL 阶段库。任务编排见 [`src/workflow/engine.py`](src/workflow/engine.py)，
+文件类真活见 [`src/gateway/real_jobs_api.py`](src/gateway/real_jobs_api.py)，
+两者都不等于旧管道包。
 
 旧的 `src.pipeline.pipeline.Pipeline`、`PipelineStage`、`BranchStage`、`RetryPolicy`
 在当前仓库没有同名实现；本文不再给出这些类的示例代码。
