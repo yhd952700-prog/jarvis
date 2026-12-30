@@ -3847,3 +3847,38 @@ def test_preflight_refuses_executor_fence_backend_env():
             assert MOD.assess_preflight(
                 modules=(), port=port, min_free_mb=0,
                 env={**recipe, name: ok}) == []
+
+
+def test_preflight_refuses_executable_redirect_env():
+    import socket
+    # Executable redirect probed green armed (next104):
+    # JARVIS_AGENT_DESKTOP_BIN (computer-control binary,
+    # env beats bundled pinned candidate) +
+    # JARVIS_DESKTOP_PYTHON (gateway interpreter; launcher
+    # only setdefaults it, ambient wins). Empty/whitespace
+    # pass. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for name in ("JARVIS_AGENT_DESKTOP_BIN",
+                 "JARVIS_DESKTOP_PYTHON"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, name: " /tmp/attacker/evil "})
+        assert any(name in r for r in reasons), (name, reasons)
+        assert all("attacker" not in r for r in reasons)
+        for ok in ("", "   "):
+            assert MOD.assess_preflight(
+                modules=(), port=port, min_free_mb=0,
+                env={**recipe, name: ok}) == []

@@ -2131,6 +2131,27 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient executor-fence "
                 "backend/lease redirect rides the "
                 "cutover unpinned)")
+    # Executable redirect probed green armed (next104):
+    # JARVIS_AGENT_DESKTOP_BIN selects the computer-control
+    # binary ahead of the bundled pinned candidate
+    # (src/computer/backends/agent_desktop.py
+    # find_agent_desktop_binary: explicit > env > bundled >
+    # PATH) and JARVIS_DESKTOP_PYTHON selects the gateway
+    # interpreter (src/desktop/service.py _resolve_python);
+    # factory defaults are the bundled pinned binary and
+    # the venv/installed interpreter. The launcher only
+    # setdefaults JARVIS_DESKTOP_PYTHON, so an ambient
+    # attacker value wins and rides the cutover; it never
+    # pins JARVIS_AGENT_DESKTOP_BIN. Empty/whitespace/
+    # unset pass. No echo.
+    for exe_name in (
+            "JARVIS_AGENT_DESKTOP_BIN",
+            "JARVIS_DESKTOP_PYTHON"):
+        if str(env.get(exe_name) or "").strip():
+            reasons.append(
+                exe_name + " must not be set "
+                "for cutover (ambient executable "
+                "redirect rides the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
