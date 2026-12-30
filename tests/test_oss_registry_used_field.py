@@ -70,6 +70,13 @@ _METADATA_RE = re.compile(
     r"""\s*\(\s*["']([A-Za-z_][\w.-]*)["']"""
 )
 
+#: 子进程内联代码 ``[python, "-c", "import pkg"]`` 同样是真引用：
+#: src/selfupgrade/install.py 用它探活 playwright，不写 import 行，
+#: used: no 若只被这样探活会假绿。只认 ``"-c"`` 后紧跟的代码
+#: 字面量里的 import/from，裸字符串里的 import 字样不认。
+_INLINE_CODE_RE = re.compile(r"""["']-c["']\s*,\s*["']([^"']*)["']""")
+_INLINE_IMPORT_RE = re.compile(r"(?:^|;)\s*(?:import|from)\s+([A-Za-z_][\w.]*)")
+
 _USED_ENUM = {"yes", "partial", "guarded", "no"}
 
 
@@ -107,6 +114,9 @@ def _roots_from_text(text):
         roots.add((m.group(1) or m.group(2)).split(".")[0])
     for m in _METADATA_RE.finditer(text):
         roots.add(m.group(1).replace("-", "_").split(".")[0].lower())
+    for m in _INLINE_CODE_RE.finditer(text):
+        for im in _INLINE_IMPORT_RE.finditer(m.group(1)):
+            roots.add(im.group(1).split(".")[0])
     return roots
 
 
@@ -340,5 +350,24 @@ def test_scanner_detects_sys_modules_membership():
         "b = 'barepkg' not in sys.modules\n"
         "c = name in sys.modules\n"
         'd = "not_a_module" in cache\n'
+    )
+    assert _roots_from_text(text) == {"probepkg", "barepkg"}
+
+
+def test_scanner_detects_inline_code_imports():
+    """元护栏：``[python, "-c", "import pkg"]`` 内联探活同样是真引用。
+
+    src/selfupgrade/install.py 用 ``"-c", "import playwright"`` 探活，
+    不写 import 行；扫描器只认 import 行时，某个 ``used: no`` 组件
+    若只被这样探活，零引用断言就会假绿。合成文本钉死扫描器必须认
+    ``"-c"`` 代码字面量里的 import/from，且不误认变量代码、
+    无 import 的内联代码与裸字符串里的 import 字样。
+    """
+    text = (
+        'a = [python, "-c", "import probepkg.sub"]\n'
+        "b = [python, '-c', 'from barepkg import thing']\n"
+        'c = [python, "-c", code_var]\n'
+        'd = [python, "-c", "print(1)"]\n'
+        'e = "import not_a_module"\n'
     )
     assert _roots_from_text(text) == {"probepkg", "barepkg"}
