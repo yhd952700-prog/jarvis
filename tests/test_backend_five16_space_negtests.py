@@ -32,7 +32,6 @@ import src.ai.conversation_store as conv_module
 from src.company_space import _reset_company_space_store, get_company_space_store
 from src.gateway import account_usage
 from src.gateway.owner_data import owner_router as owner_data_router
-from src.gateway.owner_data import router as accounts_router
 from src.gateway.account_context import (
     AccountContext, require_account_principal)
 from src.gateway.ai_management import GoalViewer
@@ -137,7 +136,6 @@ def env(tmp_path, monkeypatch):
     app.include_router(dashboard_router)
     app.include_router(roster_router)
     app.include_router(events_router)
-    app.include_router(accounts_router)
     app.include_router(owner_data_router)
     app.include_router(usage_router(
         viewer_dependency=lambda: GoalViewer(
@@ -252,8 +250,9 @@ def test_usage_omit_space_removed_member_counts_gated(env):
     assert body["total"] == 1, body
     assert "workbench-bot-d" not in {
         t["task_id"] for t in body["tasks"]}, body
-    # accounts 用量面同根因：汇总与逐笔明细甲行同消失。
-    body = c.get("/v1/accounts/dave/usage").json()
+    # owner members 用量面（旧 /v1/accounts 已删，迁正式面）同根因：
+    # 汇总与逐笔明细甲行同消失。
+    body = c.get("/v1/owner/members/dave/usage").json()
     assert body["calls"] == 1 and body["tokens_in"] == 10, body
     body = c.get("/v1/owner/usage/events?member=dave").json()
     assert body["total"] == 1, body

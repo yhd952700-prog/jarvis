@@ -1953,7 +1953,6 @@ def emit_reminder_event(kind: str, text: str) -> Optional[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-
 def _principal(context=Depends(require_account_principal)):
     return context
 

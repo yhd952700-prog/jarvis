@@ -7,7 +7,11 @@ values, names and coordinates are never exported. Bad file recorded
 failed, never aborts. Local only.
 """
 from __future__ import annotations
-import csv, hashlib, io, os, tempfile
+import csv
+import hashlib
+import io
+import os
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -16,8 +20,10 @@ MAX_BYTES = 50 * 1024 * 1024
 FIELDS = ["source", "entity_count", "type_count",
           "line_entity_count", "spline_entity_count", "has_terminate"]
 
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
 
 def _atomic_write(path: Path, data: bytes) -> None:
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
@@ -31,6 +37,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
         except OSError:
             pass
         raise
+
 
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
@@ -58,9 +65,11 @@ def _row(raw: bytes) -> Dict[str, str]:
             "spline_entity_count": str(types.count(126)),
             "has_terminate": "true"}
 
+
 def export_iges_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     import json
-    src = Path(src_dir).resolve(); out = Path(out_file).resolve()
+    src = Path(src_dir).resolve()
+    out = Path(out_file).resolve()
     if not src.is_dir():
         raise ValueError(f"源文件夹不存在：{src}")
     if out.suffix.lower() != ".csv":
@@ -69,12 +78,14 @@ def export_iges_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         raise ValueError("输出文件不能在源文件夹里面")
     out.parent.mkdir(parents=True, exist_ok=True)
     paths = sorted(p for p in src.rglob("*") if p.is_file() and not p.is_symlink())[:MAX_FILES]
-    entries: List[Dict[str, Any]] = []; records: List[Dict[str, str]] = []
+    entries: List[Dict[str, Any]] = []
+    records: List[Dict[str, str]] = []
     converted = failed = skipped = 0
     for path in paths:
         rel = path.relative_to(src).as_posix()
         if path.suffix.lower() not in (".iges", ".igs"):
-            skipped += 1; continue
+            skipped += 1
+            continue
         raw = path.read_bytes()
         try:
             row = _row(raw)
