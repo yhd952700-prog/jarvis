@@ -455,6 +455,15 @@ wheels = [
 ]
 
 [[package]]
+name = "base58"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/2e/8f/aa482d3d94f23f3401610c5e6dd1087e86839e6e463fd3d4c7b2702e707e/base58-2.2.0.tar.gz", hash = "sha256:5b92602c87008ae5f070611eaab68a76749085dcebb26c9847c5bc88d955f157", size = 7583, upload-time = "2026-12-12T15:40:32.952Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9a/cf/8440e6db6d4eabee446fdffdfc71da927ef0c3180a93203ce91afa10e83b/base58-2.2.0-py3-none-any.whl", hash = "sha256:456b6e0fdf45f16946db82b81e6b063b3d8c3c2b3e1aa50847717a4808fef4ab", size = 5919, upload-time = "2026-12-12T15:40:32.044Z" },
+]
+
+[[package]]
 name = "bcrypt"
 version = "5.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2558,6 +2567,7 @@ dependencies = [
     { name = "authlib" },
     { name = "av" },
     { name = "babel" },
+    { name = "base58" },
     { name = "bcrypt" },
     { name = "bottle" },
     { name = "bracex" },
@@ -2803,6 +2813,7 @@ requires-dist = [
     { name = "av", specifier = ">=18.1,<19" },
     { name = "babel", specifier = ">=2.19.0" },
     { name = "bandit", marker = "extra == 'dev'", specifier = "==1.9.4" },
+    { name = "base58", specifier = ">=2.0.0" },
     { name = "bcrypt", specifier = ">=4.1.0" },
     { name = "bottle", specifier = "==0.13.5" },
     { name = "bracex", specifier = ">=3.0" },
@@ -7730,7 +7741,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h11" },
     { name = "jh2" },
-    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32')" },
+    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32') or platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and (sys_platform == 'linux' or sys_platform == 'win32')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4e/16/c2d71fcbd58b399f9ef491c41bca99ff828a4710686a7f36a9ff68fc6b5b/urllib3_future-2.25.909.tar.gz", hash = "sha256:808319164a1b61bdbc4f5ed98b92c2f50e2f3b4866c1f1aeede5d530f3aa1b43", size = 1734364, upload-time = "2026-12-02T10:15:45.413Z" }
 wheels = [

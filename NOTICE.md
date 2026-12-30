@@ -614,3 +614,7 @@ used unmodified as a library; declared in pyproject.toml.
 dnspython (ISC, Copyright (C) Dnspython Contributors):
 DNS name and record-type parsing for `src/common/dns_name.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+base58 (MIT, Copyright (c) 2015 David Keijser):
+Base58 encoding/decoding for `src/common/base58_codec.py`,
+used unmodified as a library; declared in pyproject.toml.
