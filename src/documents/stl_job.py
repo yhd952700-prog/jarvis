@@ -1,7 +1,8 @@
 """Real job: export a folder of .stl (3D mesh) files to CSV.
 
-Wiring, not a new parser: ASCII line-prefix counts + binary header
-triangle count via stdlib struct (PSF). Counts only: format, facets,
+Wiring, not a new parser: parsed via numpy-stl (BSD-3-Clause), the
+single STL parsing authority; hand line/struct counting deleted
+wiring125. Counts only: format, facets,
 vertices. Solid names, binary header, coordinates and normals are
 never exported. Bad file recorded failed, never aborts. Local only.
 """
@@ -9,9 +10,10 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-import struct
 from pathlib import Path
 from typing import Any, Dict, List
+
+from stl import Mode, mesh
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -28,30 +30,27 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
-    # Binary STL: 80-byte header + uint32 count + 50 bytes/triangle.
-    # Some binary files start with b"solid", so size check decides.
-    if len(raw) >= 84:
-        (count,) = struct.unpack_from("<I", raw, 80)
-        if count > 0 and len(raw) == 84 + 50 * count:
-            return {"format": "binary", "facet_count": str(count),
-                    "vertex_count": str(3 * count)}
-    facets = vertices = 0
-    seen_solid = False
-    for line in raw.decode("utf-8", errors="strict").splitlines():
-        parts = line.split(None, 1)
-        if not parts:
-            continue
-        key = parts[0].lower()
-        if key == "solid":
-            seen_solid = True
-        elif key == "facet":
-            facets += 1
-        elif key == "vertex":
-            vertices += 1
-    if not seen_solid or facets == 0 or vertices == 0:
+    # Mode selection only (some binary files start with b"solid", so an
+    # ASCII attempt that yields no facets falls through to binary);
+    # all parsing/counting is numpy-stl. It silently returns zero
+    # facets for garbage/empty input, so zero is fail-closed here.
+    facets = 0
+    fmt = "binary"
+    if raw.lstrip().lower().startswith(b"solid"):
+        try:
+            facets = len(mesh.Mesh.from_file(
+                "inventory.stl", fh=io.BytesIO(raw), mode=Mode.ASCII).data)
+            fmt = "ascii"
+        except RuntimeError:
+            facets = 0  # binary file whose header starts with "solid"
+    if facets == 0:
+        facets = len(mesh.Mesh.from_file(
+            "inventory.stl", fh=io.BytesIO(raw), mode=Mode.BINARY).data)
+        fmt = "binary"
+    if facets == 0:
         raise ValueError("empty stl")
-    return {"format": "ascii", "facet_count": str(facets),
-            "vertex_count": str(vertices)}
+    return {"format": fmt, "facet_count": str(facets),
+            "vertex_count": str(3 * facets)}
 
 
 def export_stl_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:

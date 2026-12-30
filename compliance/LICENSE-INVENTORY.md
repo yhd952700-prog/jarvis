@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 358 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 365 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -56,6 +56,7 @@
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
 | culsans | 0.11.0 | ISC | low |
 | cyclopts | 5.4.2 | Apache-2.0 | low |
+| dataclasses-json | 0.6.7 | MIT | low |
 | dateparser | 1.5.1 | BSD-3-Clause | low |
 | ddgs | 9.16.1 | MIT | low |
 | deepdiff | 9.3.0 | MIT | low |
@@ -147,6 +148,7 @@
 | markdown | 3.11.4 | BSD-3-Clause | low |
 | markdown-it-py | 4.3.0 | MIT License | low |
 | markupsafe | 3.0.4 | BSD-3-Clause | low |
+| marshmallow | 3.26.2 | MIT | low |
 | mcp | 2.3.0 | MIT | low |
 | mcp-types | 2.3.0 | MIT License | low |
 | mdurl | 0.1.2 | MIT License | low |
@@ -157,6 +159,7 @@
 | multidict | 7.2.1 | Apache License 2.0 | low |
 | mwparserfromhell | 0.7.3 | MIT | low |
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
+| mypy-extensions | 1.2.0 | MIT | low |
 | natsort | 8.4.0 | MIT | low |
 | nbformat | 5.11.1 | BSD-3-Clause | low |
 | neo4j | 6.4.1 | Apache-2.0 | low |
@@ -164,6 +167,7 @@
 | nh3 | 0.3.8 | MIT | low |
 | nltk | 3.10.4 | Apache-2.0 | low |
 | numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | low |
+| numpy-stl | 4.1.4 | BSD-3-Clause | low |
 | oauthlib | 4.0.1 | BSD-3-Clause | low |
 | odfpy | 1.4.1 | Apache-2.0 | review |
 | olefile | 0.47 | BSD-2-Clause | low |
@@ -221,6 +225,7 @@
 | pydantic-core | 2.50.5 | MIT | low |
 | pydantic-monty-client | 1.6.0 | MIT License | low |
 | pydantic-settings | 2.16.4 | MIT | low |
+| pygltflib | 1.16.5 | MIT | low |
 | pygments | 2.21.1 | BSD-2-Clause | low |
 | pyjwt | 2.15.1 | MIT | low |
 | pylatexenc | 2.12 | MIT | low |
@@ -250,6 +255,7 @@
 | python-slugify | 10.0.1 | MIT | low |
 | python-snappy | 0.7.3 | BSD-3-Clause | low |
 | python-ulid | 4.2.0 | MIT | low |
+| python-utils | 5.0.0 | BSD-3-Clause | low |
 | pythonnet | 3.2.1 | MIT | low |
 | pytimeparse2 | 1.7.1 | MIT | low |
 | pytz | 2026.6 | MIT License | low |
@@ -340,6 +346,7 @@
 | typeguard | 4.8.0 | MIT | low |
 | types-s3transfer | 0.19.3 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |
+| typing-inspect | 0.9.0 | MIT | low |
 | typing-inspection | 0.4.5 | MIT | low |
 | tzdata | 2026.6 | Apache-2.0 | low |
 | tzlocal | 5.4.5 | MIT | low |

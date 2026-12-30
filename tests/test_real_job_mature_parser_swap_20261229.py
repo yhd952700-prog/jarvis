@@ -76,3 +76,15 @@ def test_wiring124_faces_use_mature_parser():
         assert "import re" not in src and "re.findall" not in src
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"gedcom7>=' in text
+
+
+def test_wiring125_faces_use_mature_parser():
+    gltf = (ROOT / "src/documents/gltf_job.py").read_text(encoding="utf-8")
+    stl = (ROOT / "src/documents/stl_job.py").read_text(encoding="utf-8")
+    assert "from pygltflib import GLTF2" in gltf and "GLTF2.from_json" in gltf
+    assert "json.loads" not in gltf
+    assert "from stl import" in stl and "Mesh.from_file" in stl
+    assert "import struct" not in stl and "splitlines" not in stl
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    for dep in ('"pygltflib>=', '"numpy-stl>='):
+        assert dep in text, dep

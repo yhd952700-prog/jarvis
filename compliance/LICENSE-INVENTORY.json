@@ -1,5 +1,5 @@
 {
-  "count": 358,
+  "count": 365,
   "items": [
     {
       "license": "Apache-2.0",
@@ -343,6 +343,13 @@
       "registered": true,
       "risk": "low",
       "version": "5.4.2"
+    },
+    {
+      "license": "MIT",
+      "name": "dataclasses-json",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.7"
     },
     {
       "license": "BSD-3-Clause",
@@ -983,6 +990,13 @@
     },
     {
       "license": "MIT",
+      "name": "marshmallow",
+      "registered": true,
+      "risk": "low",
+      "version": "3.26.2"
+    },
+    {
+      "license": "MIT",
       "name": "mcp",
       "registered": true,
       "risk": "low",
@@ -1053,6 +1067,13 @@
     },
     {
       "license": "MIT",
+      "name": "mypy-extensions",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.0"
+    },
+    {
+      "license": "MIT",
       "name": "natsort",
       "registered": true,
       "risk": "low",
@@ -1099,6 +1120,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.5.5"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "numpy-stl",
+      "registered": true,
+      "risk": "low",
+      "version": "4.1.4"
     },
     {
       "license": "BSD-3-Clause",
@@ -1500,6 +1528,13 @@
       "version": "2.16.4"
     },
     {
+      "license": "MIT",
+      "name": "pygltflib",
+      "registered": true,
+      "risk": "low",
+      "version": "1.16.5"
+    },
+    {
       "license": "BSD-2-Clause",
       "name": "pygments",
       "registered": true,
@@ -1701,6 +1736,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.2.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "python-utils",
+      "registered": true,
+      "risk": "low",
+      "version": "5.0.0"
     },
     {
       "license": "MIT",
@@ -2331,6 +2373,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.16.0"
+    },
+    {
+      "license": "MIT",
+      "name": "typing-inspect",
+      "registered": true,
+      "risk": "low",
+      "version": "0.9.0"
     },
     {
       "license": "MIT",

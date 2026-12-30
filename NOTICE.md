@@ -796,3 +796,11 @@ used unmodified as a library; declared in pyproject.toml.
 gedcom7 (MIT, Copyright (c) 2022 David Straub):
 GEDCOM genealogy parsing for `src/documents/ged_job.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+pygltflib (MIT, Copyright (c) 2018 Luke Miller):
+glTF parsing for `src/documents/gltf_job.py`, used unmodified as a
+library; declared in pyproject.toml.
+
+numpy-stl (BSD-3-Clause, Copyright (c) 2016 Rick van Hattem):
+STL mesh parsing for `src/documents/stl_job.py`, used unmodified as
+a library; declared in pyproject.toml.

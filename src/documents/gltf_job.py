@@ -1,6 +1,7 @@
 """Real job: export a folder of .gltf (glTF 2.0 JSON) 3D files to CSV.
 
-Wiring, not a new parser: parsed via stdlib ``json`` (PSF licence).
+Wiring, not a new parser: parsed via pygltflib (MIT licence), the
+single glTF parsing authority; hand JSON counting deleted wiring125.
 Counts only: meshes, materials, nodes, animations, scene presence.
 Mesh/material/node/animation names, generator and buffer/image URIs
 are never exported. Bad file recorded failed, never aborts. Local only.
@@ -10,8 +11,11 @@ import csv
 import hashlib
 import io
 import json
+import warnings
 from pathlib import Path
 from typing import Any, Dict, List
+
+from pygltflib import GLTF2
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -26,29 +30,23 @@ def _sha256(data: bytes) -> str:
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
-def _count(doc: Dict[str, Any], key: str) -> int:
-    value = doc.get(key)
-    return len(value) if isinstance(value, list) else 0
-
-
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
-    doc = json.loads(raw.decode("utf-8"))
-    if not isinstance(doc, dict):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        doc = GLTF2.from_json(raw.decode("utf-8"))
+    if doc.asset is None or not doc.asset.version:
         raise ValueError("not gltf")
-    asset = doc.get("asset")
-    if not isinstance(asset, dict) or not asset.get("version"):
-        raise ValueError("not gltf")
-    meshes = _count(doc, "meshes")
-    nodes = _count(doc, "nodes")
+    meshes = len(doc.meshes or [])
+    nodes = len(doc.nodes or [])
     if meshes + nodes == 0:
         raise ValueError("empty gltf")
     return {"mesh_count": str(meshes),
-            "material_count": str(_count(doc, "materials")),
+            "material_count": str(len(doc.materials or [])),
             "node_count": str(nodes),
-            "animation_count": str(_count(doc, "animations")),
-            "has_scene": "true" if _count(doc, "scenes") else "false"}
+            "animation_count": str(len(doc.animations or [])),
+            "has_scene": "true" if doc.scenes else "false"}
 
 
 def export_gltf_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:

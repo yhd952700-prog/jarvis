@@ -80,3 +80,21 @@ stdlib 同效不加依赖;regipy MIT 是 hive 二进制非 .reg 文本。
 配套同批 pyproject/NOTICE/oss-registry/uv.lock/requirements/
 LICENSE-INVENTORY/SBOM 再生 --check。手写剩约27面逐批换。
 半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。
+
+## wiring125 再换2面 (2026-12-30 线4)
+
+| 面 | 删掉的自研 | 换入成熟开源 | 许可证 |
+|---|---|---|---|
+| gltf | 手写 JSON 结构计数 | pygltflib 1.16.5 GLTF2.from_json | MIT |
+| stl | 手写 ASCII 行计数+binary struct 计数 | numpy-stl 4.1.4 Mesh.from_file | BSD-3-Clause |
+
+numpy-stl 坏/空文件静默返回零面, 出口 fail-closed; binary 头以
+solid 开头时 ASCII 尝试抛 RuntimeError 落回 binary。审计拒绝:
+torf 4.3.1 GPL-3.0-or-later 不入锁, torrent 面待无受限替代; ezdxf
+1.4.5 MIT 对残缺 LWPOLYLINE (缺 AcDbPolyline 子类) 严格拒绝, 与
+现行 dxf 计数契约不合, dxf 面暂缓不硬换。传递依赖 dataclasses-
+json/marshmallow/typing-inspect/mypy-extensions MIT、python-utils
+BSD-3-Clause 逐家读 LICENSE 登记; deprecated/wrapt 已在锁。
+配套同批 pyproject/NOTICE/oss-registry/uv.lock/requirements/
+LICENSE-INVENTORY/SBOM 再生 --check。手写剩约25面逐批换。
+半成品标欠账:未推公开/CI未绿/真后端未切换,不销账。

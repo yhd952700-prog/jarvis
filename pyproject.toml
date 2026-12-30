@@ -674,6 +674,15 @@ dependencies = [
     # stdlib configparser 不加依赖; systemdunitparser GPL/iniparse 丢
     # 重复键/ipytv 老 sdist 拒绝; 同批配套再生)。
     "gedcom7>=1.4",
+    # pygltflib/numpy-stl: real-job gltf/stl 两面解析唯一权威
+    # (2026-12-30 线4 wiring125; pygltflib MIT 传递 dataclasses-json/
+    # marshmallow/typing-inspect/mypy-extensions MIT + deprecated/wrapt
+    # 已在锁; numpy-stl BSD-3-Clause 传递 python-utils BSD-3-Clause,
+    # LICENSE 原文已读; 手写 JSON/行计数已删; torf GPL-3.0 拒绝,
+    # ezdxf MIT 对残缺 LWPOLYLINE 严格拒绝与现行计数契约不合暂缓;
+    # 同批配套再生)。
+    "pygltflib>=1.16",
+    "numpy-stl>=4.1",
     # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
     # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
     # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
