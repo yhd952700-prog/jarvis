@@ -596,6 +596,14 @@ status entry only; not bundled or redistributed,
 src/ai/model_router stays sole shipped routing authority,
 running routing needs Hughes approval and his own keys only.
 
+RAGFlow (infiniflow/ragflow v1.1.0, Apache-2.0, infiniflow):
+optional dev-time document RAG preset, pinned docker
+image, status entry only; not bundled or redistributed,
+PyPI ragflow is a 0.0.1 placeholder not the engine,
+src/knowledge stays sole shipped RAG authority, running
+retrieval needs Hughes approval and own/authorised
+documents only.
+
 HyperFrames parsers (@hyperframes/parsers 0.10.83, Apache-2.0,
 HeyGen): optional composition HTML validator invoked via node
 when installed, pinned; full CLI/render (puppeteer) not bundled

@@ -257,6 +257,9 @@ _CATALOG = [
     ("litellm-check", "模型网关状态（LiteLLM 钉版预置、"
      "只查状态不路由不读密钥，运行路由须批准）",
      "litellm", "MIT"),
+    ("ragflow-check", "文档检索状态（RAGFlow 钉版预置、"
+     "只查状态不检索不读文档，运行检索须批准）",
+     "ragflow", "Apache-2.0"),
     ("five-pages-check", "五页热门装没装（连接应用/技能/工具/"
      "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
      "风险与默认开关，微信桥封号风险默认关）",
@@ -627,6 +630,8 @@ _EXAMPLES: Dict[str, Any] = {
     "lightrag-check": ("输入 status 查 LightRAG 图谱检索预置状态",
                        "status", {}),
     "litellm-check": ("输入 status 查 LiteLLM 模型网关预置状态",
+                      "status", {}),
+    "ragflow-check": ("输入 status 查 RAGFlow 文档检索预置状态",
                       "status", {}),
     "docling-doc": ("粘贴 DoclingDocument JSON 全文", '{"schema_name": "DoclingDocument", "version": "1.13.0", "name": "t", "origin": null, "furniture": {"self_ref": "#/furniture", "parent": null, "children": [], "content_layer": "furniture", "name": "_root_", "label": "unspecified"}, "body": {"self_ref": "#/body", "parent": null, "children": [{"cref": "#/texts/0"}], "content_layer": "body", "name": "_root_", "label": "unspecified"}, "groups": [], "texts": [{"self_ref": "#/texts/0", "parent": {"cref": "#/body"}, "children": [], "content_layer": "body", "label": "text", "prov": [], "orig": "hello jarvis", "text": "hello jarvis"}], "pictures": [], "tables": [], "key_value_items": [], "form_items": [], "pages": {}}', {}),
     "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
@@ -2946,6 +2951,17 @@ def _run_litellm_check(text: str,
     return litellm_status()
 
 
+def _run_ragflow_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.ragflow_status import ragflow_status
+
+    if options:
+        raise _bad("ragflow-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("ragflow-check text must be: status")
+    return ragflow_status()
+
+
 def _run_docling_doc(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.docling_doc import docling_markdown
@@ -3850,6 +3866,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "funasr-check": _run_funasr_check,
     "lightrag-check": _run_lightrag_check,
     "litellm-check": _run_litellm_check,
+    "ragflow-check": _run_ragflow_check,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,
