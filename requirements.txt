@@ -949,6 +949,7 @@ distro==1.9.0 \
     --hash=sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2
     # via
     #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
     #   anthropic
     #   google-genai
     #   openai

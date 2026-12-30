@@ -590,3 +590,7 @@ used unmodified as a library; declared in pyproject.toml.
 jsonpatch (BSD-3-Clause, Copyright (c) 2011 Stefan Kögl):
 RFC 6902 JSON Patch make/apply for `src/common/json_patch.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+distro (Apache-2.0, Copyright 2015-2023 Nir Soffer and contributors):
+Linux distribution identification for `src/common/os_distro.py`,
+used unmodified as a library; declared in pyproject.toml.
