@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 354 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 355 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -183,6 +183,7 @@
 | opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | low |
 | opentelemetry-util-http | 0.66b2 | Apache-2.0 | low |
 | opik | 2.5.16 | Apache-2.0 | low |
+| ordered-set | 4.1.0 | MIT | low |
 | orderly-set | 5.5.0 | MIT | low |
 | orgparse | 0.5.20260926 | BSD-2-Clause | low |
 | orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |

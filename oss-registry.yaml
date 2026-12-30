@@ -3594,6 +3594,17 @@ components:
       MIT LICENSE 原文已读); src/common/frozen_mapping.py
       单出口不可变映射唯一权威, 原样使用不修改; 同批
       uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: ordered-set
+    import_name: ordered_set
+    license: MIT
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 线6巡逻接管77 传递依赖升直接入锁 (隔离 target 4.1.0
+      MIT-LICENSE sdist 原文已读); src/common/ordered_unique.py
+      单出口保序去重唯一权威, 原样使用不修改; 同批
+      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: inflect
     import_name: inflect
     license: MIT

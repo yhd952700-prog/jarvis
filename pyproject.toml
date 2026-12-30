@@ -641,6 +641,13 @@ dependencies = [
     # blocked at exit; same-batch lock/requirements regen,
     # daily entry owed half-finished).
     "immutabledict>=4.3",
+    # ordered-set: order-preserving unique sole authority
+    # (2026-12-30 patrol takeover77, promoted transitive->direct,
+    # 4.1.0 MIT-LICENSE sdist read, NOTICE registered; single exit
+    # src/common/ordered_unique.py fail-closed, bool/int/float
+    # collision and str-split pitfalls blocked at exit; same-batch
+    # lock/requirements regen, daily entry owed half-finished).
+    "ordered-set>=4.1",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

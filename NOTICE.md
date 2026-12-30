@@ -764,6 +764,9 @@ library;
 immutabledict (MIT, Copyright (c) 2020 Corentin Garcia):
 hashable frozen mapping for `src/common/frozen_mapping.py`,
 used unmodified as a library;
+ordered-set (MIT, Copyright (c) 2012-2022 Elia Robyn Lake):
+order-preserving unique for `src/common/ordered_unique.py`,
+used unmodified as a library;
 declared in pyproject.toml.
 
 orgparse (BSD-2-Clause, Copyright (c) 2012, Takafumi Arakaki): Org-mode
