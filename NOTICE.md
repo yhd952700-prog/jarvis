@@ -631,3 +631,8 @@ declared in pyproject.toml.
 uniseg (MIT, Copyright (c) 2013-2024 Masaaki Shibata):
 Grapheme-cluster segmentation for `src/common/grapheme_text.py`,
 used unmodified as a library; declared in pyproject.toml.
+
+py3langid (BSD-3-Clause, Modifications Copyright (c) 2021 Adrien
+Barbaresi; Original code Copyright (c) 2011 Marco Lui):
+Text language identification for `src/common/language_detect.py`,
+used unmodified as a library; declared in pyproject.toml.

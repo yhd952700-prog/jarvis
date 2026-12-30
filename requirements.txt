@@ -2845,6 +2845,7 @@ numpy==2.5.5 \
     #   jarvis-ai-os (pyproject.toml)
     #   graphifyy
     #   graphiti-core
+    #   py3langid
     #   qdrant-client
     #   rouge-score
     #   sacrebleu
@@ -3495,6 +3496,10 @@ py-vapid==1.9.6 \
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   pywebpush
+py3langid==0.4.0 \
+    --hash=sha256:5924159039b5cc282c2edc10a7ea9363b2099834a0e99ed8d5bea3cc435d7871 \
+    --hash=sha256:c25bd038147951ba3a89efe9ec12cc7d2116cb6f311ff8af84ade398a8bc0616
+    # via jarvis-ai-os (pyproject.toml)
 pyasn1==0.6.5 \
     --hash=sha256:4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587 \
     --hash=sha256:6b11616a6bcf3a40e635f082bb232fa57b5e0dd7f517bd7ddd69ec3794508a47
@@ -5558,7 +5563,9 @@ uncalled-for==0.6.1 \
 uniseg==0.10.1 \
     --hash=sha256:5224267916fc01132cb2f7bf60882402dde72ab52c6977184827e4d9d6676de6 \
     --hash=sha256:74fe3f7b4ee46bbd703a70ea1e5cd28e04f63eee5af9a10388d93316c554e358
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 urllib3==2.8.1 \
     --hash=sha256:12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435 \
     --hash=sha256:e7d3300530d62cdca7358781619e2d9ec169098e948ec0a2c5bef45b652f6b95
