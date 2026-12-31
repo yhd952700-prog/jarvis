@@ -720,6 +720,12 @@ not bundled, installed or redistributed, package
 operations stay off, installing and any run need Hughes
 approval.
 
+oxc (oxc-project/oxc, MIT): optional dev-time
+JavaScript/TypeScript linter/parser/formatter part
+preset, status entry only; not bundled, installed or
+redistributed, lint/parse/format stay off, installing
+and any run need Hughes approval.
+
 OR-Tools (google/or-tools, Apache-2.0): optional dev-time
 optimization part preset (CP-SAT/routing/scheduling),
 status entry only; not bundled, installed or

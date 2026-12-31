@@ -471,6 +471,9 @@ _CATALOG = [
     ("uv-check", "Python 包管理状态（uv 预置、"
      "只查状态不安装不运行不装包不同步，热门零件运行须批准）",
      "uv", "Apache-2.0"),
+    ("oxc-check", "JS/TS 检查状态（oxc 预置、"
+     "只查状态不安装不运行不查不改文件，热门零件运行须批准）",
+     "oxc", "MIT"),
     ("openmausbot-check", "整机智能体状态（OpenMausBot 预置、"
      "只查状态不安装不运行不起机器人/虚拟机，整机对手只学"
      "设计抽零件，运行须批准）",
@@ -970,6 +973,8 @@ _EXAMPLES: Dict[str, Any] = {
     "ruff-check": ("输入 status 查 Ruff Python 检查"
                      "预置状态", "status", {}),
     "uv-check": ("输入 status 查 uv Python 包管理"
+                   "预置状态", "status", {}),
+    "oxc-check": ("输入 status 查 oxc JS/TS 检查"
                    "预置状态", "status", {}),
     "openmausbot-check": ("输入 status 查 OpenMausBot 整机"
                             "智能体预置状态", "status", {}),
@@ -4259,6 +4264,18 @@ def _run_uv_check(text: str,
     return uv_status()
 
 
+def _run_oxc_check(text: str,
+                   options: Dict[str, Any]
+                   ) -> Dict[str, Any]:
+    from src.common.oxc_status import oxc_status
+
+    if options:
+        raise _bad("oxc-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("oxc-check text must be: status")
+    return oxc_status()
+
+
 def _run_biome_check(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.biome_status import biome_status
@@ -5102,6 +5119,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "deno-check": _run_deno_check,
     "ruff-check": _run_ruff_check,
     "uv-check": _run_uv_check,
+    "oxc-check": _run_oxc_check,
     "openmausbot-check": _run_openmausbot_check,
     "kafka-bootstrap-check": _run_kafka_bootstrap_check,
     "nats-url-check": _run_nats_url_check,
