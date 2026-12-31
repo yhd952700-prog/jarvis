@@ -407,9 +407,20 @@ def scope_set(value: Any) -> set:
         return set()
     out = set()
     for item in raw:
+        # Built-in account scopes (account:grant /
+        # account:manage_children, gateway write gate) read as a
+        # labelled secret to the text authority and were dropped,
+        # so a held write scope never granted (ci-check-a2).
+        # Exact account:<verb> grammar only; password:/token:
+        # labelled values still refuse via _secret_shaped.
+        _acct_scope = (
+            type(item) is str
+            and item.strip().startswith("account:")
+            and item.strip()[8:].replace("_", "").isalpha()
+            and item.strip()[8:].islower())
         if type(item) is str and len(item) <= 256 and item.strip() \
                 and not _unsafe_text(item) \
-                and not _secret_shaped(item) \
+                and (_acct_scope or not _secret_shaped(item)) \
                 and not _identity_refused(item):
             # Fullwidth spelling is the same scope, not a
             # second ledger entry (policy-check-k); case keeps.

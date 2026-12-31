@@ -363,6 +363,12 @@ def approval_is_expired(
     """pending 但已过 expires_at：有效状态已是 expired（落盘扫描前也算）。"""
     if workflow_status_or_empty(row_field(approval, "status")) != "pending":
         return False
+    # No expires_at = no expiry set (expiry authority doc: unset
+    # is caller-decided); never route unset through the core,
+    # whose unavailable-fail-closed read pending rows as expired
+    # and blocked listed approvers (ci-check-cluster-a2).
+    if row_field(approval, "expires_at") is None:
+        return False
     from src.common.expiry import epoch_expired
 
     return epoch_expired(row_field(approval, "expires_at"), now=now)

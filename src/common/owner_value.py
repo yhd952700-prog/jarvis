@@ -394,8 +394,13 @@ def approvers_or_none(value: Any) -> Optional[FrozenSet[str]]:
     seen = set()
     for item in _exact_items(value, MAX_PRINCIPALS):
         canonical = owner_principal_or_none(item)
-        if canonical is None and type(item) is str:
+        if canonical is None and type(item) is str and not re.search(
+                r"(?i)(?:^|[:/._\s-])(?:role|principal)[:/._-]",
+                item.strip()):
             # ci49: synonym-namespace spelling (account:alice)
+            # Reserved role:/principal: names never canonicalize
+            # to a bare approver (ci-check-cluster-a2: role:owner
+            # resurrected as owner, substring test companion).
             # is the same approver, canonicalized to the bare
             # identity instead of refusing the whole list.
             bare = _bare_identities(item)
