@@ -73,8 +73,13 @@ def test_evil_subclasses_fail_closed():
     assert epoch_not_yet_valid(EI(0)) is True
     assert epoch_not_yet_valid(ES("0")) is True
     assert iso_expired(ES("2999-01-01T00:00:00Z")) is True
-    with pytest.raises(HttpHeadersError):
-        headers_from_mapping_or_pairs(ED(**{"X-A": "1"}))
+    # Dict subclass: hooks never run, real content read via
+    # dict.items (a32/header-check authority); fabricated
+    # items() headers must not appear.
+    assert headers_from_mapping_or_pairs(
+        ED(**{"X-A": "1"})).get("x-a") == "1"
+    assert headers_from_mapping_or_pairs(ED()).get(
+        "authorization") is None
     with pytest.raises(InstallManifestError):
         manifest_digest(EL())
     assert short_sha(ES("abcdef0123456789")) == ""

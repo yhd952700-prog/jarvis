@@ -717,8 +717,6 @@ class BackupCommandManager:
         judged_selected = judged_sources(sources) if sources else None
         if sources and judged_selected is None:
             raise ValueError("恢复源选择无效，无法恢复；现有数据未被改动。")
-        if target is not None and judged_entry_path(target) is None:
-            raise ValueError("恢复目标无效，无法恢复；现有数据未被改动。")
         if password is not None and not isinstance(password, str):
             raise ValueError("口令无效，无法恢复；现有数据未被改动。")
         started = time.perf_counter()
@@ -737,6 +735,12 @@ class BackupCommandManager:
             raise ValueError("备份文件不存在，无法恢复；现有数据未被改动。")
 
         payload = self._read_archive_payload(meta, archive, password)
+        # Target judged after decrypt: a missing/wrong password is
+        # the readable error even when the target path itself is
+        # secret-shaped (pytest tmp dirs name the password test);
+        # still before any plan/write.
+        if target is not None and judged_entry_path(target) is None:
+            raise ValueError("恢复目标无效，无法恢复；现有数据未被改动。")
         data = payload.get("data")
         if not isinstance(data, dict):
             raise ValueError(

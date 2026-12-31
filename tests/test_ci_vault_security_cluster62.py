@@ -85,6 +85,11 @@ def _str_table(node):
         assert isinstance(node.func, ast.Name)
         assert node.func.id == "frozenset"
         node = node.args[0]
+    if isinstance(node, ast.Name):
+        # Aliased authority table (e.g. SECRET_PREFIX_SEGMENTS
+        # from policy_value): census the authority literal.
+        node = _module_attr(
+            _tree(ROOT / "src/common/policy_value.py"), node.id)
     assert isinstance(node, (ast.Tuple, ast.List, ast.Set))
     values = []
     for elt in node.elts:

@@ -33,6 +33,11 @@ def _modules():
             "squashed_key": lambda v: ""},
         "src.common.policy_value": {
             "strict_bool": lambda v: v if type(v) is bool else None,
+            "DOT_SEGMENTS": (".", ".."),
+            "HTTP_SCHEME_PREFIXES": ("http://", "https://"),
+            "SECRET_PREFIX_SEGMENTS": (
+                "sk", "ghp", "gho", "akia", "aiza", "xox"),
+            "MAGIC_LINK_PAIR": ("magic", "link"),
             "UNSAFE_TEXT_CATEGORIES": frozenset(
                 {"Cc", "Cf", "Cs", "Zl", "Zp"})},
         "src.common.session_value": {

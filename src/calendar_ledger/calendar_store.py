@@ -33,6 +33,7 @@ from src.common.calendar_value import (
     text_or_none, uid_or_none,
 )
 from src.common.data_paths import resolve_store_path
+from src.common.policy_value import CONTROL_SURROGATE_CATEGORIES
 from src.common.engines import EngineUnavailableError, data_dir
 from src.common.sqlite_store import SqlitePathConnectMixin, ensure_column
 
@@ -547,7 +548,7 @@ def sync_caldav(url: str, username: str, password: str,
     if url is None or username is None or account_id is None \
             or type(password) is not str or not password \
             or len(password) > 500 \
-            or any(unicodedata.category(ch) in ("Cc", "Cs")
+            or any(unicodedata.category(ch) in CONTROL_SURROGATE_CATEGORIES
                    for ch in password) \
             or (store is not None
                 and type(store) is not CalendarStore):

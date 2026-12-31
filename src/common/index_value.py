@@ -9,7 +9,7 @@ legacy bad row never poisons the whole index read.
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, WINDOWS_RESERVED_STEMS
+from src.common.policy_value import WINDOWS_RESERVED_STEMS, JOINER_CHARS
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import CONTROL_FORMAT_SEPARATOR_CATEGORIES
 from src.common.policy_value import PATH_TYPE_NAMES

@@ -9,7 +9,7 @@ Runs only in a temp dir; never touches a production database.
 Requires the [migrations] extra (alembic + sqlalchemy).
 Usage: python scripts/ops/db_migration_drill.py [--keep]
 Exit 0 = all checks pass."""
-import hashlib, os, shutil, sqlite3, subprocess, sys, time
+import ast, hashlib, os, shutil, sqlite3, subprocess, sys, time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -87,7 +87,7 @@ env = dict(os.environ, PYTHONPATH=os.environ.get("PYTHONPATH","")+os.pathsep+str
 r = subprocess.run([PY, "-c",
     "from src.integrations.orm_models import Base;print(sorted(Base.metadata.tables))"],
     cwd=REPO, env=env, capture_output=True, text=True, timeout=120)
-orm = eval(r.stdout.strip()) if r.returncode == 0 else []
+orm = ast.literal_eval(r.stdout.strip()) if r.returncode == 0 else []
 db_tables = [t for t in s["tables"] if t not in ("alembic_version", "alembic_baseline_tables")]
 print(f"  orm_tables={len(orm)} db_tables={len(db_tables)} orm_only={sorted(set(orm)-set(db_tables))} db_only={sorted(set(db_tables)-set(orm))[:20]}")
 check("orm metadata importable", r.returncode == 0, r.stderr.strip()[-200:])
@@ -111,7 +111,7 @@ src = sqlite3.connect(fresh)
 bak = ROOT / "backup/jarvis_ai_os.bak.db"; bak.parent.mkdir(parents=True, exist_ok=True)
 if bak.exists(): bak.unlink()
 dst = sqlite3.connect(bak); src.backup(dst); dst.close(); src.close()
-sha = hashlib.sha256(bak.read_bytes()).hexdigest()
+sha = hashlib.file_digest(bak.open("rb"), "sha256").hexdigest()
 print(f"  backup bytes={bak.stat().st_size} sha256={sha}")
 check("backup created", bak.stat().st_size > 0)
 # encrypted roundtrip via repo backup_manager if importable
@@ -140,7 +140,7 @@ check("encrypted backup roundtrip", r.returncode == 0 and "roundtrip True" in r.
 rest = ROOT / "restored/jarvis_ai_os.db"; rest.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(bak, rest)
 check("restore sha matches backup",
-      hashlib.sha256(rest.read_bytes()).hexdigest() == sha)
+      hashlib.file_digest(rest.open("rb"), "sha256").hexdigest() == sha)
 a, b = stats(fresh), stats(rest)
 check("restore integrity+fk", b["integ"] == [("ok",)] and b["fk"] == [])
 check("consistency counts equal", a["counts"] == b["counts"],

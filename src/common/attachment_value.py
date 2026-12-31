@@ -20,7 +20,7 @@ staged facts.
 """
 from __future__ import annotations
 
-from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS, WINDOWS_RESERVED_STEMS_LOWER, DOT_SEGMENTS
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER, EMPTY_OR_DOT_SEGMENTS, DOT_SEGMENTS
 from src.common.policy_value import CONTROL_FORMAT_CATEGORIES
 
 import unicodedata

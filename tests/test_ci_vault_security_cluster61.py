@@ -140,7 +140,7 @@ def test_table_shapes_and_labels():
         (("__all__", 6), ("_SENSITIVE_SEGMENTS", 18),
          ("_SENSITIVE_SQUASHED", 6)),
         (("_SUPERSCRIPT", 3),))
-    _check_tables("src/common/path_value.py", (("__all__", 10),))
+    _check_tables("src/common/path_value.py", (("__all__", 12),))
     # Illegal-component character sets: frozenset of one literal.
     for rel, name in (("src/common/archive_value.py",
                        "_ILLEGAL_SEGMENT"),

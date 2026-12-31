@@ -43,6 +43,13 @@ REGISTERED_INLINE_DUPLICATES = {
     frozenset({("redaction", "_valid_id_card", "sub"),
                ("redaction", "_bank_sub", "sub"),
                ("redaction", "pii_violations", "sub")}): 1,
+    # Entity-decode repl mirrors added after first census.
+    frozenset({("leak_scan", "repl", "match"),
+               ("redaction", "repl", "match")}): 1,
+    frozenset({("leak_scan", "repl", "search"),
+               ("redaction", "repl", "search")}): 1,
+    frozenset({("leak_scan", "repl", "sub"),
+               ("redaction", "repl", "sub")}): 1,
 }
 UNEVALUABLE = {("redaction", "func:_mask_system_user")}
 

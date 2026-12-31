@@ -70,7 +70,7 @@ Encoded/split-secret judgement delegates ``grant_value``.
 """
 from __future__ import annotations
 
-from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS, JOINER_CHARS, WINDOWS_RESERVED_STEMS
+from src.common.policy_value import WINDOWS_RESERVED_STEMS, EMPTY_OR_DOT_SEGMENTS, JOINER_CHARS
 from src.common.policy_value import UNASSIGNED_PRIVATE_CATEGORIES
 from src.common.policy_value import ABSOLUTE_PATH_PREFIXES
 

@@ -39,8 +39,9 @@ def test_catalog_pricing_currency_delegates():
     assert pricing_or_none(
         {"input": 1, "currency": "ＵＳＤ"}) == {
             "input": 1.0, "currency": "USD"}
+    # Canonical key spelling too (catalog-check-h).
     assert pricing_or_none(
-        {"Currency": "eur"}) == {"Currency": "EUR"}
+        {"Currency": "eur"}) == {"currency": "EUR"}
     # Non-currency text labels keep their judgement.
     assert pricing_or_none({"unit": "per-1k"}) == {
         "unit": "per-1k"}

@@ -86,9 +86,14 @@ def test_benign_second_arg_kept():
 
     assert isinstance(batch_error_parts(None, "batch"), dict)
     assert judged_browser_task_outcome(None, (), "passed") == "validated"
-    # cn2an absent in scratch venv: valid mode reads None here,
-    # evil mode must also read None (asserted above), never crash.
-    assert arabic_to_chinese(123, "low") is None
+    # cn2an is a declared dependency: where installed (CI) valid
+    # mode converts exactly; absent (scratch venv) it reads None.
+    # Evil mode reads None either way (asserted above).
+    import importlib.util
+    if importlib.util.find_spec("cn2an") is not None:
+        assert arabic_to_chinese(123, "low") == "一百二十三"
+    else:
+        assert arabic_to_chinese(123, "low") is None
     rows = cosine_similarity_batch([1.0, 0.0], [[1.0, 0.0], [0.0, 1.0]])
     assert rows[0] > 0.99 and abs(rows[1]) < 0.01
     assert names({"k": [{"f": "a"}]}, "k", "f") == ["a"]
