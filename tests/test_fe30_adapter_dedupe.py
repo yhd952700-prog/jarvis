@@ -191,8 +191,8 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     # CI 51815290616 shard6; 宿主真调用, 见 test_value_keys 登记)。
     # ci-repair-beauty-fe +1 = 690 (Paperclip E getDispatchStatus 顶层定义, fe31 同登记)。
     # ci8: 实测 689 (getDispatchStatus 定义此前已在内, 登记多计 1)
-    assert len(defs) == 710, len(defs)  # ci43: needIdB2 twin deduped
-    assert len({name for _, name, _ in defs}) == 710
+    assert len(defs) == 714, len(defs)  # ci43 710 + 真活/文本工具4定义 (realJobsCatalog/runRealJob/textToolsCatalog/runTextTool, 2026-12-30登记)
+    assert len({name for _, name, _ in defs}) == 714
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -356,7 +356,10 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci8 纠正: 实测 966 且与公开头 ba4442871 键集逐键一致,
     # getDispatchStatus 键/定义此前已计入 966/689, 该轮新增
     # 仅宿主调用; 966 = 606 简写 + 356 内联 + 4 值键。
-    assert len(keys) == 987 and len(set(keys)) == 987
+    # 2026-12-30 登记 +4 = 991: realJobsCatalog/runRealJob/
+    # textToolsCatalog/runTextTool (真活98+文本工具面板宿主真调用,
+    # 与 ci16 基线 a0658cf15 键集差集实测, 零引用仍16, 无删键)。
+    assert len(keys) == 991 and len(set(keys)) == 991
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -388,10 +391,10 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci-repair-beauty-fe +1 = 947 (JarvisAdapter.getDispatchStatus 宿主真调用)。
     # ci8 纠正: 实测 946 (966 键 - 15 零引用 - 5 值/属性键), 与
     # fe25 零引用 exact 15 自洽, 登记多计 1 同上。
-    assert calls <= set(keys) and len(calls) == 967  # ci16: +21 新键均宿主真调用 (987-15零引用-5值键)
+    assert calls <= set(keys) and len(calls) == 971  # ci16 967 + 上述4键宿主真调用 (991-16零引用-4值键)
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 983  # ci16: 987 keys - 4 value keys
+    assert len(exported) == 987  # 991 keys - 4 value keys
     # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "gatewayReconnect", "live", "modeReason"]
@@ -399,13 +402,13 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # ci41: beauty6 jc-* host rows exact-locked innerHTML 38 / listeners 99 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 136  # ci41-ui2 实测 b203 beauty6 jc-* host rows
+    assert author.count("innerHTML") == 138  # ci41 136 + b357真活面板/b358工具面板各1 (five-islands同登记)
     assert author.count("data-act") == 0
     # ci-ddA 登记 4 -> 7: beauty2 batch5 b7a8de996 日历组键
     # 首尾圆角+禁用透明度 3 处 !important 压 FullCalendar 高特异性
     # (形状收敛, 非新滥用; 再增长仍在此失败)。
     assert author.count("!important") == 10
-    assert author.count("addEventListener") == 392  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 402  # ci41 392, 2026-12-30实测登记 (面板接线增长, 再增长仍失败)
     # Islands TS mentions stay inside the exported set.
     ts = "\n".join(
         p.read_text(encoding="utf-8", errors="ignore")
