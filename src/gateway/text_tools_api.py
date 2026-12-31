@@ -447,6 +447,9 @@ _CATALOG = [
     ("ollama-check", "本地模型运行状态（Ollama 预置、只查状态"
      "不安装不运行不拉模型，热门零件运行须批准）",
      "ollama", "MIT"),
+    ("llama-cpp-check", "本地模型推理状态（llama.cpp 预置、只查状态"
+     "不安装不运行不载模型，热门零件运行须批准）",
+     "llama.cpp", "MIT"),
     ("agent-reach-check", "互联网之眼状态（Agent-Reach 预置、"
      "只查状态不安装不运行不读 cookie，热门零件运行须批准）",
      "agent-reach", "MIT"),
@@ -926,6 +929,8 @@ _EXAMPLES: Dict[str, Any] = {
                       "status", {}),
     "ollama-check": ("输入 status 查 Ollama 本地模型运行预置状态",
                       "status", {}),
+    "llama-cpp-check": ("输入 status 查 llama.cpp 本地模型推理预置状态",
+                        "status", {}),
     "agent-reach-check": ("输入 status 查 Agent-Reach 互联网之眼"
                             "预置状态", "status", {}),
     "horizon-check": ("输入 status 查 Horizon 新闻雷达"
@@ -4205,6 +4210,17 @@ def _run_ollama_check(text: str,
     return ollama_status()
 
 
+def _run_llama_cpp_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.llama_cpp_status import llama_cpp_status
+
+    if options:
+        raise _bad("llama-cpp-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("llama-cpp-check text must be: status")
+    return llama_cpp_status()
+
+
 def _run_openmausbot_check(text: str,
                            options: Dict[str, Any]
                            ) -> Dict[str, Any]:
@@ -4916,6 +4932,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "ty-check": _run_ty_check,
     "vllm-check": _run_vllm_check,
     "ollama-check": _run_ollama_check,
+    "llama-cpp-check": _run_llama_cpp_check,
     "agent-reach-check": _run_agent_reach_check,
     "horizon-check": _run_horizon_check,
     "deno-check": _run_deno_check,
