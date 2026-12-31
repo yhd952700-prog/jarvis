@@ -474,6 +474,9 @@ _CATALOG = [
     ("oxc-check", "JS/TS 检查状态（oxc 预置、"
      "只查状态不安装不运行不查不改文件，热门零件运行须批准）",
      "oxc", "MIT"),
+    ("esbuild-check", "JS/TS 打包状态（esbuild 预置、"
+     "只查状态不安装不运行不打包不压缩文件，热门零件运行须批准）",
+     "esbuild", "MIT"),
     ("rolldown-check", "JS/TS 打包状态（rolldown 预置、"
      "只查状态不安装不运行不打包文件，热门零件运行须批准）",
      "rolldown", "MIT"),
@@ -985,6 +988,8 @@ _EXAMPLES: Dict[str, Any] = {
                    "预置状态", "status", {}),
     "oxc-check": ("输入 status 查 oxc JS/TS 检查"
                    "预置状态", "status", {}),
+    "esbuild-check": ("输入 status 查 esbuild JS/TS 打包"
+                       "预置状态", "status", {}),
     "rolldown-check": ("输入 status 查 rolldown JS/TS 打包"
                         "预置状态", "status", {}),
     "openmausbot-check": ("输入 status 查 OpenMausBot 整机"
@@ -4295,6 +4300,18 @@ def _run_oxc_check(text: str,
     return oxc_status()
 
 
+def _run_esbuild_check(text: str,
+                       options: Dict[str, Any]
+                       ) -> Dict[str, Any]:
+    from src.common.esbuild_status import esbuild_status
+
+    if options:
+        raise _bad("esbuild-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("esbuild-check text must be: status")
+    return esbuild_status()
+
+
 def _run_rolldown_check(text: str,
                         options: Dict[str, Any]
                         ) -> Dict[str, Any]:
@@ -5191,6 +5208,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "ruff-check": _run_ruff_check,
     "uv-check": _run_uv_check,
     "oxc-check": _run_oxc_check,
+    "esbuild-check": _run_esbuild_check,
     "rolldown-check": _run_rolldown_check,
     "openmausbot-check": _run_openmausbot_check,
     "kafka-bootstrap-check": _run_kafka_bootstrap_check,

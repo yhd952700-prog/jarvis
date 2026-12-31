@@ -726,6 +726,12 @@ preset, status entry only; not bundled, installed or
 redistributed, lint/parse/format stay off, installing
 and any run need Hughes approval.
 
+esbuild (evanw/esbuild, MIT): optional dev-time
+JavaScript/TypeScript bundler/minifier part preset,
+status entry only; not bundled, installed or
+redistributed, bundle/transpile/minify stay off,
+installing and any run need Hughes approval.
+
 rolldown (rolldown/rolldown, MIT): optional dev-time
 JavaScript/TypeScript bundler part preset, status entry
 only; not bundled, installed or redistributed, bundling
