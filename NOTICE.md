@@ -720,13 +720,6 @@ not bundled, installed or redistributed, package
 operations stay off, installing and any run need Hughes
 approval.
 
-Oxc (oxc-project/oxc, MIT): optional dev-time
-JavaScript/TypeScript tooling part preset
-(linter/parser/transformer/minifier), status entry
-only; not bundled, installed or redistributed,
-lint/parse/transform/minify stay off, installing and
-any run need Hughes approval.
-
 oxc (oxc-project/oxc, MIT): optional dev-time
 JavaScript/TypeScript linter/parser/formatter part
 preset, status entry only; not bundled, installed or

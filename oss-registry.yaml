@@ -6084,13 +6084,6 @@ non_python_components:
     shipped: false
     source: https://github.com/oxc-project/oxc
     evidence: oxc-project/oxc 24098 stars MIT read 2026-12-30, repository about 251MB, npm oxlint 1.100.0 unpacked 2451924 bytes, hot JavaScript/TypeScript linter/parser/formatter; pinned dev preset single exit src/common/oxc_status.py, status entry oxc-check only, never installs or runs oxc or lints/parses/formats files, not bundled, install and any run need Hughes approval.
-  - name: oxc
-    version: preset
-    license: MIT
-    category: js-tooling
-    shipped: false
-    source: https://github.com/oxc-project/oxc
-    evidence: oxc-project/oxc 24098 stars MIT read 2026-12-30, repository about 251MB, oxlint v1.100.0 linux x86_64 gnu tarball 7296725 bytes, hot high-performance JavaScript/TypeScript tooling; pinned dev preset single exit src/common/oxc_status.py, status entry oxc-check only, never installs or runs Oxc/oxlint or lints/parses/transforms/minifies files, not bundled, install and any run need Hughes approval.
   - name: ruff
     version: preset
     license: MIT
