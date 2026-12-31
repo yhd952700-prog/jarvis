@@ -3317,6 +3317,50 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                     f"{_default:g} default for cutover "
                     f"(ambient {_what} raised rides "
                     "the cutover unpinned)")
+    # Tool/job-timeout shadow env probed armed [] (next143):
+    # JARVIS_TOOL_TIMEOUT_SECONDS=600 (ai/tool_registry
+    # default 30.0, loose float() reader clamped 1-600)
+    # stretches every tool call 20x and
+    # JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT=86400
+    # (tasks/local_scheduler default 300.0, canonical
+    # decimal via timeout_seconds_or_none, high 86400)
+    # stretches scheduled jobs 288x; ambient raise rides
+    # the cutover unpinned. Tool reader accepts float()
+    # spellings and clamps, inf/nan/garbage read the
+    # default; scheduler reader is canonical decimal
+    # only (strip space/tab, <=32 chars, no sign-plus/
+    # leading-zero/underscore/exponent/inf), value
+    # outside (0, 86400] or garbage never false-refused
+    # here; at-or-below default only tightens. No echo.
+    _raw = env.get("JARVIS_TOOL_TIMEOUT_SECONDS")
+    if _raw is not None:
+        try:
+            _val = float(str(_raw).strip())
+        except ValueError:
+            _val = 30.0
+        if 30.0 < _val != float("inf"):
+            reasons.append(
+                "JARVIS_TOOL_TIMEOUT_SECONDS must not exceed "
+                "the 30 default for cutover (ambient tool "
+                "call timeout raised rides the cutover "
+                "unpinned)")
+    _raw = env.get("JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT")
+    if _raw is not None:
+        _text = str(_raw).strip(" \t")
+        _body = _text[1:] if _text.startswith("-") else _text
+        _int, _dot, _frac = _body.partition(".")
+        if (len(_text) <= 32 and _int.isascii()
+                and _int.isdigit()
+                and (_int == "0" or not _int.startswith("0"))
+                and (not _dot or (_frac.isascii()
+                                  and _frac.isdigit()))):
+            _val = float(_text)
+            if 300.0 < _val <= 86400.0:
+                reasons.append(
+                    "JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT must "
+                    "not exceed the 300 default for cutover "
+                    "(ambient scheduled job timeout raised "
+                    "rides the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

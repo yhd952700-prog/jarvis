@@ -5468,3 +5468,67 @@ def test_preflight_refuses_llm_timeout_shadow_env():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_LLM_TOOL_TIMEOUT_SECONDS": ok}) == []
+
+
+def test_preflight_refuses_tool_job_timeout_shadow_env():
+    import socket
+    # Tool/job-timeout shadow env probed armed [] (next143):
+    # JARVIS_TOOL_TIMEOUT_SECONDS=600 (ai/tool_registry
+    # default 30.0, loose float() reader clamped 1-600)
+    # stretches every tool call 20x and
+    # JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT=86400
+    # (tasks/local_scheduler default 300.0, canonical
+    # decimal via timeout_seconds_or_none, high 86400)
+    # stretches scheduled jobs 288x; ambient raise rides
+    # the cutover unpinned (1.5-core host hangs instead
+    # of failing fast). Tool reader accepts float()
+    # spellings (+31/031/3_1/31e0) and clamps, inf/nan/
+    # garbage read the default; scheduler reader is
+    # canonical decimal only (strip space/tab, <=32
+    # chars, no sign-plus/leading-zero/underscore/
+    # exponent/inf), value outside (0, 86400] or
+    # garbage never false-refused here; at-or-below
+    # default only tightens. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("31", "30.5", "600", "7200", " 300 ",
+                  "+31", "031", "3_1", "31e0"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_TOOL_TIMEOUT_SECONDS": value})
+        assert any("JARVIS_TOOL_TIMEOUT_SECONDS" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "30", "30.0", "10", "0", "-3",
+               "garbage", "inf", "-inf", "nan",
+               "9999999999999999999e999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_TOOL_TIMEOUT_SECONDS": ok}) == []
+    for value in ("301", "300.5", "86400", " 3600 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT": value})
+        assert any("JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "300", "300.0", "60", "0", "-3",
+               "garbage", "+301", "0301", "30_1", "301e0",
+               "inf", "nan", "86400.1", "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LOCAL_SCHEDULER_JOB_TIMEOUT": ok}) == []
