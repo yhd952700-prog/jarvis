@@ -614,7 +614,7 @@ class CustomerExperienceSolution(BaseSolution):
         recommendations: List[Recommendation],
     ) -> str:
         """Step 3: Generate personalized customer response."""
-        tone = self.config.get("tone", "friendly")
+        self.config.get("tone", "friendly")
         segment = self.config.get("retail_segment", "retail")
 
         # Tier-specific personalization
@@ -623,7 +623,7 @@ class CustomerExperienceSolution(BaseSolution):
             CustomerTier.PLATINUM: f"Hello {customer.name},",
             CustomerTier.GOLD: f"Hi {customer.name},",
             CustomerTier.SILVER: f"Hi {customer.name},",
-            CustomerTier.BRONZE: f"Hi there,",
+            CustomerTier.BRONZE: "Hi there,",
         }.get(customer.tier, "Hi there,")
 
         # Category-specific response
@@ -634,29 +634,29 @@ class CustomerExperienceSolution(BaseSolution):
                 f"Each recommendation is tailored to your preferences and our best sellers."
             ),
             InquiryCategory.ORDER_STATUS: (
-                f"Thank you for your order inquiry. I can help you check the status "
-                f"of your order. Please have your order number ready, and I'll look "
-                f"up the latest tracking information for you right away."
+                "Thank you for your order inquiry. I can help you check the status "
+                "of your order. Please have your order number ready, and I'll look "
+                "up the latest tracking information for you right away."
             ),
             InquiryCategory.RETURN_REFUND: (
-                f"I understand you'd like to return or exchange an item. "
-                f"Our return policy allows for easy returns within 30 days. "
-                f"I can start the return process for you - it only takes a moment."
+                "I understand you'd like to return or exchange an item. "
+                "Our return policy allows for easy returns within 30 days. "
+                "I can start the return process for you - it only takes a moment."
             ),
             InquiryCategory.SHIPPING: (
-                f"Let me help you with your shipping question. "
-                f"We offer multiple shipping options including standard, "
-                f"express, and next-day delivery. Free shipping on orders over $50."
+                "Let me help you with your shipping question. "
+                "We offer multiple shipping options including standard, "
+                "express, and next-day delivery. Free shipping on orders over $50."
             ),
             InquiryCategory.PAYMENT: (
-                f"I can help with your payment question. We accept all major "
-                f"credit cards, PayPal, and other payment methods. Your security "
-                f"and privacy are our top priorities."
+                "I can help with your payment question. We accept all major "
+                "credit cards, PayPal, and other payment methods. Your security "
+                "and privacy are our top priorities."
             ),
             InquiryCategory.COMPLAINT: (
-                f"I'm truly sorry to hear about your experience. Your satisfaction "
-                f"is very important to us. Let me make this right immediately. "
-                f"What can I do to help resolve this issue for you?"
+                "I'm truly sorry to hear about your experience. Your satisfaction "
+                "is very important to us. Let me make this right immediately. "
+                "What can I do to help resolve this issue for you?"
             ),
         }
 

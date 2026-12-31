@@ -323,7 +323,7 @@ def collection_total(value: Any, fallback: int) -> int:
 def lan_port_or_none(value: Any):
     """LAN/listen port: real int in 1..65535 only; bool, string,
     container and astronomical ports read None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 65535 else None
 

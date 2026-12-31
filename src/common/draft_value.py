@@ -125,10 +125,10 @@ def draft_grade_or_none(value: Any) -> Optional[str]:
 
 def record_metadata(record: Any) -> dict:
     """Metadata dict of a possibly tampered record, {} if garbage."""
-    if not isinstance(record, dict):
+    if not type(record) is dict:
         return {}
     metadata = record.get("metadata")
-    return metadata if isinstance(metadata, dict) else {}
+    return metadata if type(metadata) is dict else {}
 
 
 def clean_extra_metadata(value: Any, *, allow_reserved: bool = False) -> dict:

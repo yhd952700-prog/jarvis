@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Browser-only attachment debug against the ALREADY-RUNNING 8080 gateway.
 No gateway boot, no data-dir wipe. Bootstrap w4e5dbg, bot A-调试, img+txt."""
-import sys, time
 from pathlib import Path
 
 BASE = 'http://127.0.0.1:8080/'

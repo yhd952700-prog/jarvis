@@ -17,7 +17,7 @@ from typing import Any, Optional
 
 def finite_number(value: Any, what: str) -> float:
     """Finite real number; garbage raises neutrally (no repr)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError(f"{what} must be a finite number")
     number = float(value)
     if not math.isfinite(number):
@@ -45,7 +45,7 @@ def stepped(current: Any, amount: float, sign: int, what: str) -> float:
 
 def start_time_or_none(value: Any) -> Optional[float]:
     """Finite epoch start; tampered/garbage reads no start."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     return number if math.isfinite(number) and number >= 0 else None

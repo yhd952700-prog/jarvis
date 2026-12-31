@@ -19,7 +19,6 @@ import uuid
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Callable
 from enum import Enum
-from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
@@ -683,7 +682,7 @@ class CustomerSupportBot:
         print("    [4/4] 判断处理方式...")
         if len(articles) == 0 or ticket.priority == TicketPriority.URGENT:
             self.escalate_ticket(ticket, "需要人工介入处理")
-            print(f"         → 已升级人工处理")
+            print("         → 已升级人工处理")
         else:
             ticket.status = TicketStatus.RESOLVED
             ticket.resolved_at = time.time()
@@ -700,7 +699,7 @@ class CustomerSupportBot:
                     + ticket.resolution_time_seconds * 0.1
                 )
 
-            print(f"         → 已自动解决")
+            print("         → 已自动解决")
 
             if self.on_ticket_resolved:
                 self.on_ticket_resolved(ticket)
@@ -912,7 +911,7 @@ def main():
 
     metrics = bot.get_metrics_report()
 
-    print(f"\n📈 总体指标:")
+    print("\n📈 总体指标:")
     print(f"   总工单数: {metrics['total_tickets']}")
     print(f"   已解决: {metrics['resolved_tickets']}")
     print(f"   已升级: {metrics['escalated_tickets']}")
@@ -920,21 +919,21 @@ def main():
     print(f"   升级率: {metrics['escalation_rate']:.1%}")
     print(f"   自动解决率: {metrics['auto_resolve_rate']:.1%}")
 
-    print(f"\n⏱️  响应时效:")
+    print("\n⏱️  响应时效:")
     print(f"   平均首次响应: {metrics['avg_first_response_time_seconds']:.1f} 秒")
     print(f"   平均解决时间: {metrics['avg_resolution_time_seconds']:.1f} 秒")
 
-    print(f"\n😊 客户满意度:")
+    print("\n😊 客户满意度:")
     print(f"   平均评分: {metrics['avg_satisfaction_score']:.1f} / 5")
 
-    print(f"\n📂 按类别分布:")
+    print("\n📂 按类别分布:")
     for cat, count in sorted(metrics['tickets_by_category'].items(),
                               key=lambda x: -x[1]):
         bar_len = int(count / max(metrics['total_tickets'], 1) * 20)
         bar = "█" * bar_len + "░" * (20 - bar_len)
         print(f"   [{bar}] {cat}: {count}")
 
-    print(f"\n🚨 按优先级分布:")
+    print("\n🚨 按优先级分布:")
     for pri in ["urgent", "high", "medium", "low"]:
         count = metrics['tickets_by_priority'].get(pri, 0)
         bar_len = int(count / max(metrics['total_tickets'], 1) * 20)
@@ -942,7 +941,7 @@ def main():
         print(f"   [{bar}] {pri}: {count}")
 
     # ---- 演示知识库搜索 ----
-    print(f"\n🔍 知识库搜索演示:")
+    print("\n🔍 知识库搜索演示:")
     test_queries = ["密码重置", "退款政策", "API 限流"]
     for query in test_queries:
         results = kb.search(query)

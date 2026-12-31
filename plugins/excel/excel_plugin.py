@@ -17,7 +17,6 @@ Capabilities:
 
 import re
 import csv
-import os
 import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
@@ -118,7 +117,7 @@ class ExcelPlugin(BasePlugin):
         """Initialize the Excel plugin."""
         try:
             try:
-                import openpyxl
+                __import__('openpyxl')
                 self._has_openpyxl = True
             except ImportError:
                 self._has_openpyxl = False
@@ -635,14 +634,23 @@ class ExcelPlugin(BasePlugin):
                 else:
                     return self._parse_value(false_val)
 
-            # Simple arithmetic
+            # Simple arithmetic: delegate to the sole safe-math authority
+            # (simpleeval); a raw eval() here executed arbitrary code from
+            # a formula string, and Bandit only scans src/, not plugins/.
             try:
-                # Replace cell references
-                eval_expr = expr
-                for cell_ref, val in data.items():
-                    if isinstance(val, (int, float)):
-                        eval_expr = eval_expr.replace(cell_ref.upper(), str(val))
-                return eval(eval_expr)  # nosec - limited scope
+                from src.common.safe_math import evaluate_math_expression
+
+                names = {
+                    str(ref).upper(): val
+                    for ref, val in data.items()
+                    if isinstance(val, (int, float))
+                    and not isinstance(val, bool)
+                }
+                return evaluate_math_expression(
+                    expr.replace("^", "**").upper(),
+                    names=names,
+                    allow_complex=False,
+                )
             except Exception:
                 return f"#ERROR: {formula}"
 

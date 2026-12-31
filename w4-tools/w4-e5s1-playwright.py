@@ -6,8 +6,6 @@
 416 侧栏滚动与定位 / 417 排序 / 418 新建入口常驻 / 419 收起动画 /
 420 双击改名 / 421 时间戳 / 422 复制 / 423 删除未接入 / 424 编辑未接入 /
 425 收藏。"""
-import base64
-import json
 import os
 import shutil
 import socket
@@ -266,7 +264,7 @@ def main():
             pg.locator('input[aria-label="新分组名字"]').fill('财务组')
             pg.get_by_role('button', name='创建', exact=True).click()
             check('411 新建分组出现', wait_text(pg, '.wb-rail', '财务组', tries=18, delay=5000))
-            glist = api_call(pg, 'GET', '/v1/workbench/bots')
+            api_call(pg, 'GET', '/v1/workbench/bots')
             gid = ''
             gg = api_call(pg, 'GET', '/v1/workbench/groups')
             gj = gg.get('json') or {}
@@ -286,7 +284,7 @@ def main():
                     if b.get('group_id') == gid:
                         dragged = True
                         break
-                except Exception as e:
+                except Exception:
                     pg.wait_for_timeout(2000)
             check('407 拖拽换组落库', dragged)
             pg.locator('.wb-bot-group-head:has-text("财务组")').first.click()
@@ -356,7 +354,7 @@ def main():
             pg.keyboard.press('Control+2')
             pg.wait_for_timeout(1500)
             check('414 Ctrl+2 切到第 2 个 Bot', second.strip() in pg.locator('.wb-crumbs').inner_text(), second)
-            before = pg.locator('.wb-crumbs').inner_text()
+            pg.locator('.wb-crumbs').inner_text()
             pg.keyboard.press('Alt+ArrowDown')
             pg.wait_for_timeout(1500)
             check('414 Alt+↓ 切换到第 3 个 Bot', third.strip() in pg.locator('.wb-crumbs').inner_text(), third)

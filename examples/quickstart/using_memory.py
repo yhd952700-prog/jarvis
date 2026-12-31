@@ -20,15 +20,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))  # src.* 绝对导入
 
-from ai.memory import (
-    # 工作记忆
-    WorkingMemory,
-    WorkingMemoryItem,
-    MemoryPriority,
-    # 情景记忆
-    EpisodicMemory,
-    EpisodeOutcome,
-)
+from ai.memory import WorkingMemory, MemoryPriority, EpisodicMemory, EpisodeOutcome
 
 
 # ======================================================================

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """425 探针：收藏键在乐观消息与服务端历史之间是否一致；刷新后星标是否还在。"""
-import json, os, shutil, socket, subprocess, time
+import os, shutil, socket, subprocess, time
 from pathlib import Path
 
 ROOT = Path('/home/hatch/workspace/recovery/YHD-s3-step2-wave4-e5')
@@ -123,7 +123,7 @@ def main():
                 pg.wait_for_timeout(5000)
             print('THINKING GONE, bot msgs:', pg.locator('.wb-msg-bot').count(), flush=True)
             # 服务端历史里的 user turn created_at
-            sess = pg.evaluate("() => { const m = document.querySelector('.wb-chat-list'); return null; }")
+            pg.evaluate("() => { const m = document.querySelector('.wb-chat-list'); return null; }")
             bl = api_call(pg, 'GET', '/v1/workbench/bots')
             bj = bl.get('json') or {}
             brows = bj.get('bots', []) if isinstance(bj, dict) else []

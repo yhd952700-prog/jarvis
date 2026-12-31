@@ -436,7 +436,7 @@ def saved_model_record(value: Any) -> Optional[dict]:
     "false" 永不读开；id 必须是有界单行标签（model_id 不 repr
     不无界），name/model 垃圾读空不参与匹配。
     """
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return None
     if "enabled" in value and value.get("enabled") is not True:
         return None
@@ -525,7 +525,7 @@ def scope_or_none(value: Any) -> Optional[str]:
 
 def device_record(value: Any) -> Optional[dict]:
     """通知响铃设备行读面：垃圾行读 None，active 只有真 True。"""
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return None
     device_id = label_or_none(value.get("device_id"), MAX_ROUTE_ID)
     last_seen = label_or_none(value.get("last_seen"), MAX_ROUTE_ID)

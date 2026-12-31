@@ -58,7 +58,7 @@ def idle_seconds_or_none(value: Any) -> Optional[float]:
     Bool/string/container/NaN/inf/huge read None (garbage), never a
     silently-never-expiring preview.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or number > MAX_IDLE_SECONDS:
@@ -98,7 +98,7 @@ def reason_or_default(value: Any) -> str:
 
 
 def file_limit_or_default(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return DEFAULT_FILE_LIMIT
     if value <= 0:
         return DEFAULT_FILE_LIMIT
@@ -106,7 +106,7 @@ def file_limit_or_default(value: Any) -> int:
 
 
 def check_timeout_or_default(value: Any, default: float = 3.0) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return default
     number = float(value)
     if not math.isfinite(number) or number <= 0:
@@ -138,14 +138,14 @@ def local_check_url_or_none(value: Any) -> Optional[str]:
 
 
 def port_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 65535 else None
 
 
 def last_access_or_zero(value: Any) -> float:
     """Tampered last_access reads 0 (expired), never crashes/immortal."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     number = float(value)
     return number if math.isfinite(number) and number > 0 else 0.0

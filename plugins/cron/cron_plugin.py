@@ -22,16 +22,11 @@ semantics and had no timezone support). The plugin API is unchanged.
 """
 
 from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass

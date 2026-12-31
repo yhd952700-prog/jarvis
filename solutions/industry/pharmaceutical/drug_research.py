@@ -11,7 +11,7 @@ Typical workflow:
     -> experiment design -> data analysis -> regulatory review
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -973,9 +973,9 @@ class DrugResearchSolution(BaseSolution):
 
     def _build_data_analyst_prompt(self) -> str:
         """Build the system prompt for the data analyst role."""
-        threshold = self.config.get("statistical_threshold", 0.05)
+        self.config.get("statistical_threshold", 0.05)
         return (
-            f"You are a biostatistician and data analyst specializing in "
+            "You are a biostatistician and data analyst specializing in "
             "pharmaceutical research. Apply rigorous statistical methods, "
             "perform appropriate hypothesis testing with alpha = {threshold}, "
             "and ensure all analyses are reproducible. Use appropriate "

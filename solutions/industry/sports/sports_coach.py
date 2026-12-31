@@ -11,7 +11,7 @@ Typical workflow:
     -> performance tracking -> in-game adjustments
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 

@@ -36,7 +36,7 @@ def stored_text_or_empty(value, *, max_len: int, multiline: bool = False) -> str
 
 
 def finite_epoch_or_none(value):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     return float(value) if math.isfinite(value) and value >= 0 else None
 

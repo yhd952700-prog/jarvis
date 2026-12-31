@@ -17,14 +17,9 @@ Capabilities:
 """
 
 from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -792,7 +787,6 @@ class ChessPlugin(BasePlugin):
             return False
 
         kr, kf = king_pos
-        enemy_color = 'b' if color == 'w' else 'w'
 
         # Check each square for attacking enemy pieces
         for r in range(8):
@@ -882,7 +876,6 @@ class ChessPlugin(BasePlugin):
         moves: List[str] = []
 
         lines = pgn.strip().split('\n')
-        in_moves = False
         move_text_parts: List[str] = []
 
         for line in lines:
@@ -901,7 +894,6 @@ class ChessPlugin(BasePlugin):
                         value = parts[1].strip('"')
                         headers[key] = value
             else:
-                in_moves = True
                 move_text_parts.append(line)
 
         if move_text_parts:

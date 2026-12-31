@@ -16,16 +16,10 @@ Capabilities:
 """
 
 from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
-import struct
+from dataclasses import dataclass
 import socket
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass

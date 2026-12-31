@@ -11,7 +11,7 @@ Typical workflow:
     -> nutrition guidance -> progress tracking
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -756,22 +756,16 @@ class FitnessCoachSolution(BaseSolution):
         # Determine split based on frequency and goal
         if workouts_per_week == 3:
             if goal in ("strength", "muscle_building", "body_composition"):
-                split = "Full Body (3x/week)"
                 schedule = {"Monday": "Full Body A", "Wednesday": "Full Body B", "Friday": "Full Body A"}
             elif goal == "general_fitness":
-                split = "Full Body + Cardio"
                 schedule = {"Monday": "Full Body", "Wednesday": "Cardio + Core", "Friday": "Full Body"}
             else:
-                split = "Push/Pull/Legs (3x)"
                 schedule = {"Monday": "Push", "Wednesday": "Pull", "Friday": "Legs"}
         elif workouts_per_week == 4:
-            split = "Upper/Lower Split"
             schedule = {"Monday": "Upper Body", "Tuesday": "Lower Body", "Thursday": "Upper Body", "Friday": "Lower Body"}
         elif workouts_per_week == 5:
-            split = "Push/Pull/Legs + Extra"
             schedule = {"Monday": "Push", "Tuesday": "Pull", "Wednesday": "Legs", "Thursday": "Upper", "Friday": "Lower/Conditioning"}
         else:  # 2 days
-            split = "Full Body (2x/week)"
             schedule = {"Tuesday": "Full Body A", "Thursday": "Full Body B"}
 
         # Training phases
@@ -1013,13 +1007,6 @@ class FitnessCoachSolution(BaseSolution):
 
         # Calorie target based on BMR estimate + activity
         bmr_estimate = weight_kg * 24  # Rough estimate
-        activity_factor = {
-            "sedentary": 1.2,
-            "light": 1.375,
-            "moderate": 1.55,
-            "active": 1.725,
-            "very_active": 1.9,
-        }
         # Adjust based on workout frequency
         freq_factor = 1.2 + (assessment.workout_frequency * 0.1)
         tdee = bmr_estimate * freq_factor
@@ -1129,7 +1116,7 @@ class FitnessCoachSolution(BaseSolution):
         self._progress_count += 1
         progress_id = f"progress-{self._progress_count}"
 
-        goal = self.config.get("primary_goal", "general_fitness")
+        self.config.get("primary_goal", "general_fitness")
         period = "Week 1 - Baseline Assessment"
 
         # Strength gains (starting from zero)

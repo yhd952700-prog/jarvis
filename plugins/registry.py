@@ -16,14 +16,7 @@ import sys
 from typing import Dict, Any, Optional, List, Set, Tuple
 from pathlib import Path
 
-from .plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginError,
-    PluginInitError,
-    PluginActivationError,
-)
+from .plugin_base import BasePlugin, PluginStatus, PluginError, PluginInitError, PluginActivationError
 
 
 class PluginRegistry:

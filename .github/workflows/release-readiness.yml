@@ -42,7 +42,7 @@ jobs:
 
     services:
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -70,7 +70,7 @@ jobs:
       # 公告地址用其默认（0.0.0.0:2379 / localhost:2379）即可。健康探针使用镜像内
       # 真实存在的 /opt/bitnami/etcd/bin/etcdctl，退出码即健康判定。
       etcd:
-        image: bitnamilegacy/etcd:3.5.9
+        image: bitnamilegacy/etcd:3.5.9@sha256:7c0b9a7ed174bfcfbc6fc1281424ff69cf6b4ee1eb33009cc64471a32d724a63
         ports:
           - 2379:2379
         env:
@@ -138,7 +138,7 @@ jobs:
 
     services:
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -166,7 +166,7 @@ jobs:
       # 公告地址用其默认（0.0.0.0:2379 / localhost:2379）即可。健康探针使用镜像内
       # 真实存在的 /opt/bitnami/etcd/bin/etcdctl，退出码即健康判定。
       etcd:
-        image: bitnamilegacy/etcd:3.5.9
+        image: bitnamilegacy/etcd:3.5.9@sha256:7c0b9a7ed174bfcfbc6fc1281424ff69cf6b4ee1eb33009cc64471a32d724a63
         ports:
           - 2379:2379
         env:

@@ -32,7 +32,7 @@ def _finite_nonnegative(value: Any) -> Optional[float]:
     # estimate must not collapse to 0/default when the TS money
     # core is unavailable; money judgement for caps/spend stays
     # with money_amount.
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     return float(value) if math.isfinite(value) and value >= 0 else None
 
@@ -56,7 +56,7 @@ def context_tokens_or_zero(value: Any) -> int:
 def epochs_or_none(value: Any) -> Optional[int]:
     """Training epochs: bounded int, <=0 clamps to 1 (legacy),
     garbage/bool/float/astronomical reads None (unknown)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value > MAX_EPOCHS:
         return None
@@ -66,7 +66,7 @@ def epochs_or_none(value: Any) -> Optional[int]:
 def snapshot_jsonl_or_none(snapshot: Any) -> Optional[str]:
     """Dataset snapshot jsonl text; garbage shape reads None.
     A dict without jsonl keeps the legacy empty-text reading."""
-    if not isinstance(snapshot, dict):
+    if not type(snapshot) is dict:
         return None
     jsonl = snapshot.get("jsonl", "")
     return jsonl if isinstance(jsonl, str) else None

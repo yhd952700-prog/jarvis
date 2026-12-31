@@ -330,7 +330,7 @@ def plan_row_view(plan: Any) -> Dict[str, Any]:
     from .step_value import (
         PLAN_STATUSES, plan_steps_out, step_epoch_or_none)
 
-    if not isinstance(plan, dict):
+    if not type(plan) is dict:
         return {}
     unknown: Dict[str, Any] = {}
     for key, value in plan.items():
@@ -446,16 +446,16 @@ def audit_event_view_or_none(event: Any) -> Optional[Dict[str, Any]]:
     secret-named keys dropped, garbage rows read None."""
     from .log_value import judged_jsonable
 
-    if not isinstance(event, dict):
+    if not type(event) is dict:
         return None
     details = event.get("details")
-    if not isinstance(details, dict):
+    if not type(details) is dict:
         details = {}
     action = _judged_label(details.get("action"), 200)
     if action and not action.startswith("workflow.plan"):
         return None
     cleaned = judged_jsonable(details)
-    if isinstance(cleaned, dict):
+    if type(cleaned) is dict:
         from .report_value import judged_report_params
 
         cleaned = judged_report_params(cleaned) or {}
@@ -477,7 +477,7 @@ def audit_event_view_or_none(event: Any) -> Optional[Dict[str, Any]]:
         "principal_id": _judged_label(event.get("principal_id"), 500),
         "outcome": outcome,
         "action": action,
-        "details": cleaned if isinstance(cleaned, dict) else {},
+        "details": cleaned if type(cleaned) is dict else {},
     }
 
 
@@ -492,7 +492,7 @@ MAX_ROSTER = 256
 
 def roster_employee_or_none(item: Any) -> Optional[Dict[str, Any]]:
     """One judged roster employee, or None to drop the row."""
-    if not isinstance(item, dict):
+    if not type(item) is dict:
         return None
     name = _judged_label_text(item.get("name"))
     role = optional_text_or_none(item.get("role"), MAX_LABEL)

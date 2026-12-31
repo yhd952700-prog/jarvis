@@ -59,7 +59,7 @@ def _output_or_empty(value: Any) -> dict:
         return {"text": "", "truncated": False, "bytes": 0}
     text = exit_text_or_empty(value.get("text"))
     size = value.get("bytes")
-    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+    if type(size) is not int or size < 0:
         size = len(text.encode("utf-8", errors="ignore"))
     return {"text": text,
             "truncated": value.get("truncated") is True,
@@ -73,15 +73,14 @@ def terminal_result_or_invalid(result: Any) -> dict:
     ``timed_out`` only, output dicts cleaned, finite duration.
     Identity/secret/container fields never ride into history.
     """
-    if not isinstance(result, dict):
+    if not type(result) is dict:
         return {"exit_code": None, "timed_out": False,
                 "stdout": _output_or_empty(None),
                 "stderr": {"text": "runner result invalid",
                            "truncated": False, "bytes": 0},
                 "duration_ms": 0}
     duration = result.get("duration_ms")
-    if isinstance(duration, bool) \
-            or not isinstance(duration, (int, float)) \
+    if type(duration) not in (int, float) \
             or not math.isfinite(duration) or duration < 0:
         duration = 0
     return {"exit_code": judged_exit_code(result.get("exit_code")),

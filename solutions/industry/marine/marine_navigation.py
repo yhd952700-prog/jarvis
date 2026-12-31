@@ -11,7 +11,7 @@ Typical workflow:
     -> safety monitoring -> arrival optimization
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -689,7 +689,7 @@ class MarineNavigationSolution(BaseSolution):
         waypoints = [
             departure,
             f"WP01 ({round(dep_port.get('lat', 0) + 5, 1)}N, {round(dep_port.get('lon', 0) + 10, 1)}E)",
-            f"WP02 (Mid-ocean waypoint)",
+            "WP02 (Mid-ocean waypoint)",
             f"WP03 ({round(arr_port.get('lat', 0) - 5, 1)}N, {round(arr_port.get('lon', 0) - 10, 1)}W)",
             arrival,
         ]
@@ -747,7 +747,7 @@ class MarineNavigationSolution(BaseSolution):
         # Storm systems
         storms = []
         if sea_state in (SeaState.ROUGH, SeaState.VERY_ROUGH):
-            storms.append(f"Low pressure system (wind force 8-9)")
+            storms.append("Low pressure system (wind force 8-9)")
 
         # Hazards
         hazards = []
@@ -829,7 +829,7 @@ class MarineNavigationSolution(BaseSolution):
 
         # Route optimization savings
         pref = self.config.get("routing_preference", "balanced")
-        savings = {
+        {
             "fastest": 1.0,
             "most_fuel_efficient": 8.0,
             "safest": 3.0,

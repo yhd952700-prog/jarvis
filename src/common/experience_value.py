@@ -98,10 +98,10 @@ def judged_row(row: Any) -> Optional[dict]:
     candidate is never applied, and past expiry reads
     ``expired``, not a live candidate.
     """
-    if not isinstance(row, dict):
+    if not type(row) is dict:
         return None
     rid = row.get("id")
-    if isinstance(rid, bool) or not isinstance(rid, int) or rid < 1:
+    if type(rid) is not int or rid < 1:
         return None
     space = judged_space(row.get("space_id"))
     if space is None:
@@ -151,7 +151,7 @@ def next_id(counter: Any, rows: list[dict]) -> int:
         raw = next(counter)
     except Exception:
         raw = None
-    if (isinstance(raw, int) and not isinstance(raw, bool)
+    if (type(raw) is int
             and raw >= 1 and raw not in taken):
         candidate = raw
     if candidate is None:

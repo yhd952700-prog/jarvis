@@ -29,7 +29,7 @@ def clean_enabled_map(value):
 
 
 def clean_rule(value):
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return None
     keyword = value.get("keyword")
     reply = value.get("reply")
@@ -78,7 +78,7 @@ def evaluate_reply(text, rules, paused):
 
 
 def clean_log_entry(value):
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return None
     out = {}
     for field in ("channel", "sender", "inbound", "action", "outbound"):

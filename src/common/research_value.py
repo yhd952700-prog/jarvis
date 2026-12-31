@@ -64,7 +64,7 @@ def limit_or_default(value: Any, default: int = 6) -> int:
 
 def timeout_or_default(value: Any, default: float = 8.0) -> float:
     """Finite research timeout, 2..60s; inf/NaN/garbage default."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return default
     number = float(value)
     if not math.isfinite(number):
@@ -77,7 +77,7 @@ def enabled_value_or_none(value: Any) -> Optional[bool]:
     ``"false"`` must never read as enabled."""
     if isinstance(value, bool):
         return value
-    if isinstance(value, int):
+    if type(value) is int:
         return bool(value) if value in (0, 1) else None
     if isinstance(value, str):
         text = value.strip().lower()
@@ -182,7 +182,7 @@ def dict_rows_or_empty(value: Any, cap: int = MAX_SOURCES_IN) -> List[Dict[str, 
 
 
 def count_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 1_000_000_000 else None
 

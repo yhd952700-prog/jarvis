@@ -386,11 +386,11 @@ def version_tuple(text: Any) -> str:
 
 
 def build_embedded(app: Path, runtime: Dict[str, Any], pe: Dict[str, str]) -> List[Dict[str, Any]]:
-    licenses = app / "licenses"
+    app / "licenses"
     site_packages = app / "runtime" / "Lib" / "site-packages"
     lxml_licenses = site_packages / "lxml-6.1.3.dist-info" / "licenses" / "LICENSES.txt"
     lxml_text = read_text(lxml_licenses)
-    cpython_license = read_text(app / "runtime" / "LICENSE.txt")
+    read_text(app / "runtime" / "LICENSE.txt")
 
     def add(
         name: str,

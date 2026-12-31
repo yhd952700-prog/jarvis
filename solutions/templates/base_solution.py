@@ -399,7 +399,7 @@ class BaseSolution(ABC):
             self.metrics.successful_requests += 1
             self.health = SolutionHealth.HEALTHY
             return result
-        except Exception as e:
+        except Exception:
             self.metrics.failed_requests += 1
             self.health = SolutionHealth.DEGRADED
             raise

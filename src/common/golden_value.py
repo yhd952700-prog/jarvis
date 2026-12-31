@@ -49,7 +49,7 @@ def golden_state(value: Any) -> str:
 
 
 def golden_finite_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     return number if math.isfinite(number) else None
@@ -88,6 +88,8 @@ def golden_max_age_days(value: Any) -> Optional[float]:
 
 
 def golden_detail(data: Mapping[str, Any]) -> str:
+    if type(data) is not dict:
+        return ""
     for key in ("detail", "reason", "message"):
         text = gate_text(data.get(key), 1000)
         if text:

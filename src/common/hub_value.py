@@ -55,7 +55,7 @@ def token_or_none(value: Any) -> Optional[str]:
 
 
 def expires_at_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     if not math.isfinite(value) or value <= 0:
         return None
@@ -64,7 +64,7 @@ def expires_at_or_none(value: Any) -> Optional[float]:
 
 def bundle_or_none(bundle: Any) -> Optional[dict]:
     """Token bundle whitelist: judged access/refresh/expiry only."""
-    if not isinstance(bundle, dict):
+    if not type(bundle) is dict:
         return None
     access = token_or_none(bundle.get("access_token"))
     if access is None:
@@ -134,14 +134,14 @@ def sha256_or_none(value: Any) -> Optional[str]:
 
 
 def size_or_zero(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 0 <= value <= 10 ** 15 else 0
 
 
 def weight_source_or_empty(value: Any) -> dict:
     """Weights source whitelist; URL secrets stripped, rest dropped."""
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return {}
     out: dict = {}
     kind = label_or_none(value.get("kind"), 64)

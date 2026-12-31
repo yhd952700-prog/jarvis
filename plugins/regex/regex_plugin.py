@@ -18,15 +18,10 @@ Capabilities:
 """
 
 import re
-from typing import Dict, Any, Optional, List, Tuple, Match
+from typing import Dict, Any, Optional, List, Match
 from dataclasses import dataclass, field
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass

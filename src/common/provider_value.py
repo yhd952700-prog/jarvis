@@ -588,9 +588,10 @@ def _shadow_key(name: str) -> str:
     # judgement-only.
     from src.common.catalog_value import decoded_squashed_key
 
-    return decoded_squashed_key(name).translate(
-        str.maketrans({"4": "a", "3": "e", "0": "o", "5": "s",
-                       "7": "t", "@": "a", "$": "s"}))
+    return decoded_squashed_key(
+        name, str.maketrans({"4": "a", "3": "e", "0": "o",
+                             "5": "s", "7": "t", "@": "a",
+                             "$": "s"}))
 
 
 def _secret_key(name: str) -> bool:

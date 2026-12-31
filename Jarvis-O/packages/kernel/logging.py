@@ -7,7 +7,6 @@ All logs include timestamp, level, logger, correlation_id, trace_id, span_id.
 
 import structlog
 import logging
-from typing import Optional
 
 def setup_logging(
     level: str = "INFO",

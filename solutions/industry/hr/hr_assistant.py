@@ -637,7 +637,7 @@ class HRAssistantSolution(BaseSolution):
         """Create a structured onboarding plan."""
         employee_id = data.get("employee_id", "new-hire-1")
         plan_id = f"onboarding-{employee_id}"
-        duration = self.config.get("onboarding_duration_days", 30)
+        self.config.get("onboarding_duration_days", 30)
 
         tasks = [
             {"name": "Complete paperwork", "phase": "pre-day-1", "assigned_to": "HR", "status": "pending"},

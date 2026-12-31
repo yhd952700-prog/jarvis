@@ -15,7 +15,6 @@ from __future__ import annotations
 from .enum_value import canonical_enum_or_none
 
 import math
-from collections.abc import Mapping
 from typing import Any, Optional
 
 from src.common.quality_value import (
@@ -28,7 +27,7 @@ _SPECIALS = {"nan": float("nan"), "inf": float("inf"),
 
 def num_fact(value: Any) -> Any:
     """Typed IPC fact for a real number; bool/string/container refuse."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise TypeError("benchmark number must be a real number")
     number = float(value)
     if math.isnan(number):
@@ -40,12 +39,12 @@ def num_fact(value: Any) -> Any:
 
 def num_out(value: Any) -> Any:
     """Decode a verdict number; tampered specials refuse, never KeyError."""
-    if isinstance(value, Mapping):
+    if type(value) is dict:
         special = value.get("special")
         if isinstance(special, str) and special in _SPECIALS:
             return _SPECIALS[special]
         raise ValueError("invalid benchmark verdict number")
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise TypeError("benchmark verdict number must be a real number")
     return float(value)
 
@@ -89,12 +88,12 @@ def params(value: Any) -> Optional[dict]:
 
 def error_parts(response: Any) -> Optional[tuple]:
     """(name, message, reason) judged, or None if not an error face."""
-    if not isinstance(response, Mapping):
+    if not type(response) is dict:
         return ("Error", "benchmark judgement core refused", None)
     if response.get("ok") is True:
         return None
     error = response.get("error")
-    if not isinstance(error, Mapping):
+    if not type(error) is dict:
         return ("Error", "benchmark judgement core refused", None)
     name = identity_text(error.get("name")) or "Error"
     message = identity_text(error.get("message")) \

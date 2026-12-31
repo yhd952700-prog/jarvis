@@ -511,7 +511,7 @@ def figma_count_value(value: Any) -> int:
         count = len(value)
     except Exception:
         return 0
-    if isinstance(count, bool) or not isinstance(count, int) \
+    if type(count) is not int \
             or count < 0:
         return 0
     return min(count, 100_000)

@@ -15,9 +15,8 @@ Capabilities:
 
 import re
 import xml.etree.ElementTree as ET
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, field
-from datetime import datetime
 from urllib.parse import urlparse
 
 from ..plugin_base import (
@@ -96,13 +95,13 @@ class RSSPlugin(BasePlugin):
         """Initialize the RSS plugin."""
         try:
             try:
-                import requests
+                __import__('requests')
                 self._has_requests = True
             except ImportError:
                 self._has_requests = False
 
             try:
-                import feedparser
+                __import__('feedparser')
                 self._has_feedparser = True
             except ImportError:
                 self._has_feedparser = False

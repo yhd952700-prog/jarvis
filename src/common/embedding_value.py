@@ -41,7 +41,7 @@ def timeout_value(value: Any, default: float) -> float:
         return default
     if isinstance(value, str):
         return timeout_or_default(value, default, 0.2, 600.0)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return default
     number = float(value)
     if not math.isfinite(number):
@@ -51,7 +51,7 @@ def timeout_value(value: Any, default: float) -> float:
 
 def chunk_params_or_raise(size: Any, overlap: Any, separator: Any):
     for field, item in (("chunk_size", size), ("chunk_overlap", overlap)):
-        if isinstance(item, bool) or not isinstance(item, int):
+        if type(item) is not int:
             raise ValueError(f"{field} must be an integer")
     if not 1 <= size <= MAX_CHUNK_SIZE:
         raise ValueError("chunk_size out of range")
@@ -85,7 +85,7 @@ def pooled_vectors_or_raise(rows: Any, batch: Any) -> list:
     """ONNX [CLS] pooling output: count must match the batch exactly
     (silent truncation misaligns vectors with texts) and every value
     finite (NaN rows poison search silently)."""
-    if isinstance(batch, bool) or not isinstance(batch, int) or batch < 0:
+    if type(batch) is not int or batch < 0:
         raise ValueError("batch must be a non-negative integer")
     if not isinstance(rows, (list, tuple)) or len(rows) != batch:
         raise ValueError("pooled vector count does not match batch")
@@ -95,7 +95,7 @@ def pooled_vectors_or_raise(rows: Any, batch: Any) -> list:
             raise ValueError("pooled vector must be a non-empty sequence")
         values = []
         for item in row:
-            if isinstance(item, bool) or not isinstance(item, (int, float)):
+            if type(item) not in (int, float):
                 raise ValueError("pooled vector values must be numbers")
             number = float(item)
             if not math.isfinite(number):

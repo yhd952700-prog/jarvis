@@ -98,15 +98,14 @@ def sms_extra_value(value: Any) -> dict:
 
 
 def sms_count_or_raise(value: Any, what: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value < 0:
         raise ValueError(f"invalid sms {what}")
     return value
 
 
 def sms_credits_or_raise(value: Any) -> float:
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)) \
+    if type(value) not in (int, float) \
             or not math.isfinite(value) or value < 0:
         raise ValueError("invalid sms remaining_credits")
     return float(value)
@@ -114,7 +113,7 @@ def sms_credits_or_raise(value: Any) -> float:
 
 def sms_response_fields(result: Any) -> dict:
     """发送回执读面清洗：负数/垃圾读 0，敏感键不骑行。"""
-    if not isinstance(result, dict):
+    if not type(result) is dict:
         raise ValueError("invalid sms response")
     credits = result.get("remainingCredits")
     return {
@@ -134,13 +133,13 @@ def sms_response_fields(result: Any) -> dict:
 
 def sms_events_value(result: Any) -> dict:
     """事件历史读面清洗：坏行丢弃，字段白名单标量。"""
-    if not isinstance(result, dict):
+    if not type(result) is dict:
         return {"events": [], "count": 0}
     rows = result.get("events")
     events = []
     if isinstance(rows, (list, tuple)):
         for row in rows[:1000]:
-            if not isinstance(row, dict):
+            if not type(row) is dict:
                 continue
             event = row.get("event")
             phone = row.get("phoneNumber")

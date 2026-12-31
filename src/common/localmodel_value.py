@@ -47,7 +47,7 @@ def _clean_row(row: Any) -> Optional[dict[str, Any]]:
 
 def assess_verdict(raw: Any) -> dict[str, Any]:
     """Clean an assess verdict; garbage reads not-ready, never crashes."""
-    if not isinstance(raw, dict):
+    if not type(raw) is dict:
         raw = {}
     rows = []
     seen = set()
@@ -73,7 +73,7 @@ def assess_verdict(raw: Any) -> dict[str, Any]:
 
 def route_verdict(raw: Any) -> dict[str, Any]:
     """Clean a route verdict; garbage fails closed as unknown_backend."""
-    if not isinstance(raw, dict):
+    if not type(raw) is dict:
         raw = {}
     error = raw.get("error_code")
     chosen = raw.get("chosen")
@@ -124,7 +124,7 @@ def judged_local_model_load(owner_picked: Any, weights_licence_checked: Any,
             or not isinstance(weights_licence_checked, bool):
         return None
     for value in (model_mb, free_mb, keep_alive_seconds):
-        if isinstance(value, bool) or not isinstance(value, int):
+        if type(value) is not int:
             return None
     if model_mb <= 0 or free_mb <= 0 or keep_alive_seconds < -1:
         return None

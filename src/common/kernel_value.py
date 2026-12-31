@@ -545,7 +545,7 @@ def spec_echo(spec: Any) -> str:
     """
     tokens = spec_tokens_or_none(spec)
     if tokens is None:
-        return "<invalid>" if spec else ""
+        return "<invalid>" if spec is not None and not (type(spec) is str and not spec) else ""
     echoed: list = []
     for token in tokens[:32]:
         folded = spec_token_normalized(token)

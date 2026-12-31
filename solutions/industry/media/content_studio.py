@@ -496,9 +496,9 @@ class ContentStudioSolution(BaseSolution):
             tone=ContentTone(data.get("tone", self.config.get("default_tone", ContentTone.PROFESSIONAL.value))),
             key_points=data.get("key_points", [
                 f"What is {topic} and why it matters",
-                f"Key principles and best practices",
-                f"Common mistakes to avoid",
-                f"Practical steps to implement",
+                "Key principles and best practices",
+                "Common mistakes to avoid",
+                "Practical steps to implement",
             ]),
             seo_requirements={
                 "primary_keyword": topic,
@@ -610,7 +610,7 @@ class ContentStudioSolution(BaseSolution):
                 asset_id=f"asset-{self._asset_count}",
                 content_id=content.content_id,
                 asset_type="infographic",
-                title=f"Infographic: Key Points",
+                title="Infographic: Key Points",
                 description="Visual summary of key points",
                 format="png",
                 resolution="800x2000",

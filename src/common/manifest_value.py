@@ -45,7 +45,7 @@ def clean_sha256(value: Any) -> str | None:
 
 
 def clean_size(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return None
     return value
 
@@ -179,9 +179,8 @@ def wrapper_error_parts(response: Any) -> tuple | None:
     Garbage response/error faces read a generic refusal, container
     name/message/reason never repr-ride.
     """
-    from collections.abc import Mapping as _Mapping
     from src.common.quality_value import error_parts
-    if not isinstance(response, _Mapping) or response.get("ok") is not True:
+    if not type(response) is dict or response.get("ok") is not True:
         parts = error_parts(response)
         if parts is None:
             return ("Error", "skill manifest core refused", None)

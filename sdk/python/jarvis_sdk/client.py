@@ -7,21 +7,11 @@ client interface for interacting with the Jarvis AI OS platform.
 
 import time
 import logging
-import json
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Optional, Dict, Any
 from urllib.parse import urljoin
 
 from jarvis_sdk.config import Config
-from jarvis_sdk.exceptions import (
-    JarvisError,
-    APIError,
-    AuthenticationError,
-    NotFoundError,
-    RateLimitError,
-    ValidationError,
-    TimeoutError,
-    raise_for_status,
-)
+from jarvis_sdk.exceptions import APIError, AuthenticationError, NotFoundError, RateLimitError, ValidationError, TimeoutError, raise_for_status
 from jarvis_sdk.resources import (
     AgentsResource,
     MemoryResource,
@@ -309,7 +299,7 @@ class JarvisClient:
                     continue
                 raise
 
-            except (AuthenticationError, NotFoundError, ValidationError) as e:
+            except (AuthenticationError, NotFoundError, ValidationError):
                 # Non-retryable errors
                 raise
 
@@ -402,7 +392,7 @@ class JarvisClient:
         headers: Dict[str, str] = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": f"Jarvis-SDK-Python/1.0.0",
+            "User-Agent": "Jarvis-SDK-Python/1.0.0",
         }
 
         if self.config.api_key:

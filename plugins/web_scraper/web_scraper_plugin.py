@@ -14,11 +14,10 @@ Capabilities:
 """
 
 import re
-import urllib.parse
 from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from urllib.parse import urlparse, urljoin, quote
+from urllib.parse import urlparse, urljoin
 
 from ..plugin_base import (
     BasePlugin,
@@ -155,13 +154,13 @@ class WebScraperPlugin(BasePlugin):
         """Initialize the web scraper plugin."""
         try:
             try:
-                import requests
+                __import__('requests')
                 self._has_requests = True
             except ImportError:
                 self._has_requests = False
 
             try:
-                from bs4 import BeautifulSoup
+                __import__('bs4', fromlist=['BeautifulSoup'])
                 self._has_bs4 = True
             except ImportError:
                 self._has_bs4 = False

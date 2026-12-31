@@ -56,7 +56,7 @@ def judged_passphrase_text(value: Any, *, min_len: int = 1) -> Optional[str]:
 
 def judged_derive_iterations(value: Any) -> Optional[int]:
     """派生入口迭代只认真 int 有界（防 bool 冒充与 DoS）。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 2_000_000 else None
 

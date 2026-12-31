@@ -106,7 +106,7 @@ def judged_ingest_vectors(value: Any, expected: int) -> List[List[float]]:
             raise ValueError("invalid ingest vectors")
         vector: List[float] = []
         for item in row:
-            if isinstance(item, bool) or not isinstance(item, (int, float)):
+            if type(item) not in (int, float):
                 raise ValueError("invalid ingest vectors")
             number = float(item)
             if not math.isfinite(number):

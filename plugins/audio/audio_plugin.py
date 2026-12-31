@@ -15,10 +15,9 @@ Capabilities:
 """
 
 import os
-import struct
 import wave
-from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..plugin_base import (
@@ -85,13 +84,13 @@ class AudioPlugin(BasePlugin):
         """Initialize the audio plugin."""
         try:
             try:
-                from pydub import AudioSegment
+                __import__('pydub', fromlist=['AudioSegment'])
                 self._has_pydub = True
             except ImportError:
                 self._has_pydub = False
 
             try:
-                import speech_recognition
+                __import__('speech_recognition')
                 self._has_pocketsphinx = True
             except ImportError:
                 self._has_pocketsphinx = False
@@ -371,7 +370,7 @@ class AudioPlugin(BasePlugin):
         if not self._has_pydub:
             raise PluginExecutionError("pydub library is required")
 
-        from pydub import AudioSegment, effects
+        from pydub import AudioSegment
 
         input_ext = Path(input_path).suffix.lower().lstrip(".")
         audio = AudioSegment.from_file(input_path, format=input_ext)

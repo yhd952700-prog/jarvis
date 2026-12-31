@@ -69,7 +69,7 @@ def judged_rows_or_empty(value: Any) -> List[Dict[str, Any]]:
 
 
 def judged_mapping_or_empty(value: Any) -> Dict[str, Any]:
-    return value if isinstance(value, dict) else {}
+    return value if type(value) is dict else {}
 
 
 def judged_labels(value: Any) -> List[str]:

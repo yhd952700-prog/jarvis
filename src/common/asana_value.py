@@ -272,18 +272,18 @@ def asana_string_list_value(value: Any) -> list:
 
 def asana_data_dict(result: Any) -> dict:
     """应答 data 对象：非 dict 读空，不崩 .get。"""
-    if not isinstance(result, dict):
+    if not type(result) is dict:
         return {}
     data = result.get("data")
-    return data if isinstance(data, dict) else {}
+    return data if type(data) is dict else {}
 
 
 def asana_data_rows(result: Any) -> list:
     """应答 data 行表：坏行/无 gid 行跳过不崩整表。"""
-    if not isinstance(result, dict):
+    if not type(result) is dict:
         return []
     rows = result.get("data")
     if not isinstance(rows, list):
         return []
     return [row for row in rows[:1000]
-            if isinstance(row, dict) and asana_gid_value(row.get("gid"))]
+            if type(row) is dict and asana_gid_value(row.get("gid"))]

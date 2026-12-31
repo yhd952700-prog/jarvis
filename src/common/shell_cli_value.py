@@ -110,7 +110,7 @@ def history_clean(value: Any) -> List[str]:
 
 
 def count_or_zero(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value < 0:
         return 0
     return min(value, 10 ** 12)

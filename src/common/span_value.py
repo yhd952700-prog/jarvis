@@ -61,7 +61,7 @@ def status_ok(value: Any) -> bool:
 
 def duration_s(start: Any, end: Any) -> float:
     for v in (start, end):
-        if isinstance(v, bool) or not isinstance(v, (int, float)):
+        if type(v) not in (int, float):
             return 0.0
         if not math.isfinite(float(v)):
             return 0.0

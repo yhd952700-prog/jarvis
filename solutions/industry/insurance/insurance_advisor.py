@@ -748,15 +748,8 @@ class InsuranceAdvisorSolution(BaseSolution):
     def _check_fraud(self, claim: Claim) -> List[str]:
         """Step 2 (claims): Check for potential fraud indicators."""
         flags = []
-        description_lower = claim.incident_description.lower()
+        claim.incident_description.lower()
 
-        fraud_indicators = [
-            ("filed too soon after policy start", "recent"),
-            ("vague or inconsistent details", "vague"),
-            ("no police report for theft", "theft"),
-            ("claim amount rounded suspiciously", "round"),
-            ("multiple recent claims", "multiple"),
-        ]
 
         if len(claim.incident_description) < 20:
             flags.append("Minimal incident details provided")

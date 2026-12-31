@@ -33,7 +33,7 @@ def text_or_empty(value: Any, limit: int = MAX_TEXT) -> str:
 
 
 def judged_count(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return min(max(value, 0), MAX_COUNT)
 

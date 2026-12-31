@@ -47,13 +47,19 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from ._common import IntelError
+from ._common import (
+    IntelError,
+    probe_finite as _finite,
+    probe_get as _get,
+    probe_nonneg as _nonneg,
+    probe_same_space as _same_space,
+    probe_text_ok as _text_ok,
+)
 
 SENSITIVE_ACTIONS = {"order", "payment", "pricing", "send", "delete", "contract"}
 MIN_FORECAST_SAMPLES = 8
 MIN_RISK_SAMPLES = 5
 
-_MISSING = object()
 
 
 def _judge(method: str, envelope: str, params: dict[str, Any],
@@ -146,108 +152,6 @@ class _DecisionProbe:
     def judge(self, method: str, envelope: str) -> dict[str, Any]:
         return _judge(method, envelope, self.facts,
                       self.errors, self.refusals)
-
-
-def _text_ok(probe: _DecisionProbe, value: Any, source: str) -> bool:
-    """Probe ``isinstance(value, str) and value.strip()``."""
-    if not isinstance(value, str):
-        return False
-    try:
-        return bool(value.strip())
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        probe.error(source, exc)
-        return False
-
-
-def _finite(probe: _DecisionProbe, value: Any, name: str,
-            action: str) -> float | None:
-    """Probe finite_number in legacy order."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        probe.refuse(action, f"{name} must be a number")
-        return None
-    try:
-        out = float(value)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        probe.error("finite_probe", exc)
-        return None
-    if not math.isfinite(out):
-        probe.refuse(action, f"{name} must be finite")
-        return None
-    return out
-
-
-def _nonneg(probe: _DecisionProbe, value: Any, name: str,
-            action: str) -> int | None:
-    """Probe nonneg_int; return the count capped
-    for IPC (the TS core only compares it against
-    small thresholds; the original is refilled
-    locally)."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        probe.refuse(
-            action, f"{name} must be a non-negative integer")
-        return None
-    try:
-        negative = bool(value < 0)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        probe.error("nonneg_probe", exc)
-        return None
-    if negative:
-        probe.refuse(
-            action, f"{name} must be a non-negative integer")
-        return None
-    return value if value < 1000000 else 1000000
-
-
-def _get(probe: _DecisionProbe, obj: Any, key: str,
-         default: Any = _MISSING) -> Any:
-    try:
-        if default is _MISSING:
-            return obj.get(key)
-        return obj.get(key, default)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        probe.error("get_probe", exc)
-        return None
-
-
-def _same_space(probe: _DecisionProbe, space: Any, items: Any,
-                name: str) -> tuple[list[Any], int]:
-    """Probe same_space_items in legacy order."""
-    if not isinstance(items, list):
-        probe.refuse("refuse_items_list", f"{name} must be a list")
-        return [], 0
-    kept: list[Any] = []
-    dropped = 0
-    try:
-        iterator = iter(items)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        probe.error("item_probe", exc)
-        return [], 0
-    while True:
-        try:
-            item = next(iterator)
-        except StopIteration:
-            break
-        except BaseException as exc:  # noqa: BLE001 - TS selects
-            probe.error("item_probe", exc)
-            break
-        if not isinstance(item, dict):
-            probe.refuse("refuse_items_entry",
-                         f"{name} entries must be objects")
-            break
-        tag = _get(probe, item, "space_id")
-        if probe.stopped:
-            break
-        if tag is not None:
-            try:
-                neq = bool(tag != space)
-            except BaseException as exc:  # noqa: BLE001
-                probe.error("item_probe", exc)
-                break
-            if neq:
-                dropped += 1
-                continue
-        kept.append(item)
-    return kept, dropped
 
 
 def forecast_decision_gate(space_id: str, *, sample_count: Any,

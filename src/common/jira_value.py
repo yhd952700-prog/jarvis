@@ -134,7 +134,7 @@ def jira_date_or_raise(value: Any, what: str = "date") -> str:
 
 
 def jira_story_points_or_raise(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("invalid jira story_points")
     number = float(value)
     if not math.isfinite(number) or not 0 <= number <= 10 ** 6:
@@ -244,7 +244,7 @@ def jira_extra_value(value: Any) -> dict:
 def jira_identity_ok(value: Any) -> bool:
     """connect 身份：myself 须带合法 accountId，空 dict 此前
     读成 CONNECTED 假身份。"""
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return False
     try:
         jira_account_id_or_raise(value.get("accountId"))
@@ -256,17 +256,17 @@ def jira_identity_ok(value: Any) -> bool:
 def jira_sprint_name(fields: Any) -> str:
     """议题冲刺名：customfield_10020 列表/ dict /裸串形状清洗，
     此前 sprint 恒空。"""
-    if not isinstance(fields, dict):
+    if not type(fields) is dict:
         return ""
     raw = fields.get("customfield_10020")
     if isinstance(raw, list):
         for row in raw[:50]:
-            if isinstance(row, dict):
+            if type(row) is dict:
                 name = crm_text_value(row.get("name"), 255)
                 if name:
                     return name
         return ""
-    if isinstance(raw, dict):
+    if type(raw) is dict:
         return crm_text_value(raw.get("name"), 255)
     return crm_text_value(raw, 255)
 
@@ -321,14 +321,14 @@ def jira_adf_text(value: Any) -> str:
     """ADF 正文提取：嵌套垃圾跳过，只收真文字段。"""
     if isinstance(value, str):
         return value[:100000]
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return ""
     parts = []
 
     def walk(node: Any, depth: int) -> None:
         if depth > 20 or len(parts) > 1000:
             return
-        if isinstance(node, dict):
+        if type(node) is dict:
             text = node.get("text")
             if isinstance(text, str) and text:
                 parts.append(text[:10000])

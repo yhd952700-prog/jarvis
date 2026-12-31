@@ -392,11 +392,11 @@ def judged_limit(value: Any, default: int, cap: int = 100) -> int:
     fallback = int.__int__(default) if isinstance(default, int) \
         and not isinstance(default, bool) else 0
     fallback = max(0, min(fallback, 1_000_000))
-    if isinstance(cap, bool) or not isinstance(cap, int):
+    if type(cap) is not int:
         return fallback
     cap = max(0, min(int.__int__(cap), 1_000_000))
     fallback = min(fallback, cap)
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return fallback
     return max(0, min(int.__int__(value), cap))
 
@@ -578,7 +578,7 @@ def render_profile_value(value: Any) -> str:
 
 
 def judged_epoch(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     # Exact numeric value first: giant ints crashed float()
     # and evil float hooks threw their secret (c).
@@ -710,8 +710,7 @@ def original_entry_times_ok(data: Any, now: Optional[float] = None) -> bool:
     if type(data) is not dict:
         return False
     moment = time.time() if now is None else now
-    if isinstance(moment, bool) \
-            or not isinstance(moment, (int, float)):
+    if type(moment) not in (int, float):
         return False
     moment = float.__float__(moment) \
         if isinstance(moment, float) else int.__int__(moment)
@@ -721,8 +720,7 @@ def original_entry_times_ok(data: Any, now: Optional[float] = None) -> bool:
     def exact_epoch(value: Any) -> Optional[float]:
         # Exact numeric value first: giant ints crashed
         # float() and evil float hooks ran (e).
-        if isinstance(value, bool) \
-                or not isinstance(value, (int, float)):
+        if type(value) not in (int, float):
             return None
         if isinstance(value, int):
             number = int.__int__(value)

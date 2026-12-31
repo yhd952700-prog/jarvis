@@ -21,8 +21,8 @@ Capabilities:
 import base64
 import re
 import os
-from typing import Dict, Any, Optional, List, Tuple, Union
-from dataclasses import dataclass, field
+from typing import Dict, Any, Optional, List, Union
+from dataclasses import dataclass
 
 from ..plugin_base import (
     BasePlugin,
@@ -789,7 +789,7 @@ class Base64Plugin(BasePlugin):
         self._increment_call_count()
 
         cleaned = self._clean_encoded(encoded)
-        has_padding = cleaned.endswith("=")
+        cleaned.endswith("=")
 
         if target_variant == "url_safe":
             result = cleaned.replace("+", "-").replace("/", "_")

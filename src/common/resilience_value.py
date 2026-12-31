@@ -50,7 +50,7 @@ def flag(value: Any, field: str) -> bool:
 
 def number(value: Any, field: str, *, lo: float, hi: float,
            lo_open: bool = False) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
     number_value = float(value)
     if not math.isfinite(number_value) or number_value > hi or (
@@ -61,7 +61,7 @@ def number(value: Any, field: str, *, lo: float, hi: float,
 
 def clamped_number(value: Any, field: str, *, lo: float, hi: float) -> float:
     """有限真数钳制（既有 delay/jitter 钳制口径）；垃圾/字符串拒绝。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
     number_value = float(value)
     if not math.isfinite(number_value):
@@ -72,7 +72,7 @@ def clamped_number(value: Any, field: str, *, lo: float, hi: float) -> float:
 def clamped_or_default(value: Any, field: str, *, lo: float, hi: float,
                        default: float) -> float:
     """既有 retry 口径：非有限真数回默认，垃圾形状拒绝，有限钳制。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
     if not math.isfinite(float(value)):
         return default
@@ -184,7 +184,7 @@ def error_message(value: Any, default: str) -> str:
 
 
 def cache_entries(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not 1 <= value <= MAX_CACHE_ENTRIES:
         raise ValueError(
             f"cache_max_entries must be an int in 1..{MAX_CACHE_ENTRIES}")
@@ -193,13 +193,13 @@ def cache_entries(value: Any) -> int:
 
 def count(value: Any) -> int:
     """指标计数读面清洗：垃圾/负数/bool 读 0，封顶。"""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return 0
     return min(value, MAX_COUNT)
 
 
 def duration(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     number_value = float(value)
     return number_value if math.isfinite(number_value) \
@@ -214,6 +214,6 @@ def source(value: Any) -> str:
 
 
 def fallback_index(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return -1
     return min(max(value, -1), 10000)

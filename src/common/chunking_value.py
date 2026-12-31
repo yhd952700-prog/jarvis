@@ -40,7 +40,7 @@ def text_or_raise(value: Any, name: str = "text") -> str:
 
 
 def page_or_raise(value: Any, name: str = "page") -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+    if type(value) is not int or value < 1:
         raise ValueError(f"{name} 须正整数：{value!r}")
     return value
 
@@ -65,13 +65,13 @@ def heading_path_or_raise(value: Any) -> tuple[str, ...]:
 
 
 def index_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         raise ValueError(f"index 须非负整数：{value!r}")
     return value
 
 
 def excerpt_limit_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+    if type(value) is not int or value < 1:
         raise ValueError(f"limit 须正整数：{value!r}")
     return value
 

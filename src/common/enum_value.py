@@ -53,7 +53,7 @@ def enum_raw_or_none(value: Any) -> Any:
         # raw is canonicalised to the exact type, never ridden.
         if isinstance(raw, str) and len(raw) <= MAX_ENUM_TEXT:
             return str.__str__(raw)
-        if isinstance(raw, int) and not isinstance(raw, bool):
+        if type(raw) is int:
             return int(raw)
     return None
 

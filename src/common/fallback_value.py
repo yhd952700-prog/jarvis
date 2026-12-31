@@ -91,7 +91,7 @@ def confidence(value: Any) -> float:
 
 
 def priority(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or abs(value) > MAX_PRIORITY:
         raise ValueError("priority must be a bounded integer")
     return value
@@ -101,7 +101,7 @@ def count_or_none(value: Any, field: str,
                   hi: int = 10 ** 12) -> Optional[int]:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value < 0 or value > hi:
         raise ValueError(f"{field} must be a bounded non-negative integer")
     return value
@@ -110,7 +110,7 @@ def count_or_none(value: Any, field: str,
 def history_limit(value: Any) -> Optional[int]:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value < 0 or value > MAX_HISTORY_LIMIT:
         raise ValueError("limit must be a bounded non-negative integer")
     return value
@@ -152,7 +152,7 @@ def prompt(value: Any) -> str:
 
 
 def max_tokens(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value < 1 or value > MAX_TOKENS:
         raise ValueError("max_tokens must be a bounded positive integer")
     return value
@@ -167,7 +167,7 @@ def detail(value: Any) -> str:
 
 
 def finite_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number_value = float(value)
     return number_value if math.isfinite(number_value) else None
@@ -182,7 +182,7 @@ def counter_or_none(value: Any) -> Optional[int]:
     篡改计数不得崩排序、不得以负数冒充最闲抢选、不得骑行进
     统计面；调用方对 None 按最忙/归零处置，不回写存量坏行。
     """
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value < 0 or value > MAX_COUNTER:
         return None
     return value

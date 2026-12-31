@@ -31,7 +31,7 @@ def alert_number_or_none(value: Any, *, low: float = 0.0,
                          high: float = 1e12,
                          exclusive_low: bool = False) -> Optional[float]:
     """有限真数值（bool/串/NaN/inf 读 None），有界。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number):
@@ -58,7 +58,7 @@ def alert_tag(prefix: str, identity: Any) -> str:
 
 def alert_count(value: Any) -> int:
     """事件计数：真非负 int 才认，垃圾/NaN/负读 0。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 0 <= value <= 10**9 else 0
 

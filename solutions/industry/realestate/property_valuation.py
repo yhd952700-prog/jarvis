@@ -11,7 +11,7 @@ Typical workflow:
     -> value calculation -> appraisal report
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -726,15 +726,15 @@ class PropertyValuationSolution(BaseSolution):
 
         # Price trend
         if condition == MarketCondition.HOT:
-            trend = f"Prices rising rapidly (+10-15% YoY)"
+            trend = "Prices rising rapidly (+10-15% YoY)"
         elif condition == MarketCondition.SELLERS_MARKET:
-            trend = f"Prices rising moderately (+5-10% YoY)"
+            trend = "Prices rising moderately (+5-10% YoY)"
         elif condition == MarketCondition.BALANCED:
-            trend = f"Prices stable (+2-5% YoY)"
+            trend = "Prices stable (+2-5% YoY)"
         elif condition == MarketCondition.BUYERS_MARKET:
-            trend = f"Prices flat to slightly declining (0 to -3% YoY)"
+            trend = "Prices flat to slightly declining (0 to -3% YoY)"
         else:
-            trend = f"Prices declining (-3 to -10% YoY)"
+            trend = "Prices declining (-3 to -10% YoY)"
 
         # Inventory levels
         inventory_desc = {

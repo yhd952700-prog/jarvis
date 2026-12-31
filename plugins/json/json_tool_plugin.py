@@ -22,15 +22,9 @@ Capabilities:
 import re
 import json
 from typing import Dict, Any, Optional, List, Tuple, Union
-from dataclasses import dataclass, field
-from difflib import SequenceMatcher
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -465,7 +459,6 @@ class JsonToolPlugin(BasePlugin):
 
     def _evaluate_path(self, data: Any, expression: str) -> List[Any]:
         """Evaluate a JSONPath expression."""
-        results: List[Any] = []
         tokens = self._tokenize_path(expression)
         current_nodes = [data]
 

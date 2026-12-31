@@ -11,7 +11,7 @@ Typical workflow:
     -> forecast generation -> accuracy tracking
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -988,8 +988,8 @@ class DemandForecasterSolution(BaseSolution):
         seasonality_data = self._seasonality_patterns.get(
             IndustrySector(self.config.get("industry_sector", "retail")), {}
         )
-        peaks = seasonality_data.get("peak_months", [])
-        troughs = seasonality_data.get("trough_months", [])
+        seasonality_data.get("peak_months", [])
+        seasonality_data.get("trough_months", [])
 
         total = 0.0
 
@@ -1102,7 +1102,7 @@ class DemandForecasterSolution(BaseSolution):
         accuracy_id = f"accuracy-{self._accuracy_count}"
 
         # Baseline accuracy metrics (from backtest)
-        target_mape = self.config.get("accuracy_target_mape", 15.0)
+        self.config.get("accuracy_target_mape", 15.0)
 
         # Expected MAPE by method
         method_mapes = {

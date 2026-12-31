@@ -15,17 +15,11 @@ Capabilities:
 - get_categories: Get license categories
 """
 
-import re
 from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -953,7 +947,7 @@ purposes, all without asking permission.
             return False, "Incompatible license types"
         elif src_type == "copyleft":
             if tgt_type == "copyleft":
-                return True, f"Strong copyleft licenses are mutually compatible (same license required)."
+                return True, "Strong copyleft licenses are mutually compatible (same license required)."
             return False, f"Strong copyleft {src} cannot be used in {tgt_type} {tgt} projects."
 
         return False, "Unknown compatibility"

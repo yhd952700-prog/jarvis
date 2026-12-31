@@ -152,7 +152,7 @@ def provider_receipt_ok(result: Any) -> bool:
     空 sid/失败状态曾被外发面报 sent=True（假送达）。探针只送
     形状事实与封顶状态标签，判定归 TS；核心不可用读未确认。
     """
-    is_dict = isinstance(result, dict)
+    is_dict = type(result) is dict
     sid = result.get("sid") if is_dict else None
     status = result.get("status") if is_dict else None
     verdict = _judge("receipt", {

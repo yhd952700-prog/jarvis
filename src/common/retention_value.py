@@ -174,7 +174,7 @@ def shadow_word(value: Any) -> str:
     if type(value) is not str or len(value) > 512:
         return ""
     from src.common.catalog_value import decoded_squashed_key
-    return decoded_squashed_key(value).translate(_LEET_WORD)
+    return decoded_squashed_key(value, _LEET_WORD)
 
 
 _RESERVED_SPLIT_RE = re.compile(r"[:\s•·⁄/\\|.]+")

@@ -169,6 +169,6 @@ def content_reason_text(value: Any) -> str:
 
 def content_threshold(value: Any, default: int) -> int:
     """Bounded stall threshold days; garbage reads the default."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return value if 0 <= value <= _MAX_THRESHOLD_DAYS else default

@@ -22,12 +22,7 @@ import json
 from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -187,8 +182,6 @@ class TomlPlugin(BasePlugin):
         data: Dict[str, Any] = {}
         tables: List[TomlTable] = []
         current_table_data = data
-        current_table_name = ""
-        current_key_path: List[str] = []
         pending_comment = ""
         line_num = 0
 
@@ -264,8 +257,6 @@ class TomlPlugin(BasePlugin):
                     errors.append(f"Line {line_num}: Empty table name")
                     continue
 
-                current_key_path = key_path
-                current_table_name = table_name
 
                 # Navigate to or create table
                 if is_array_table:
@@ -635,7 +626,6 @@ class TomlPlugin(BasePlugin):
         self._increment_call_count()
 
         sort = sort_keys if sort_keys is not None else self._sort_keys
-        indent = indent_size if indent_size is not None else self._indent_size
 
         return self._generate_toml(data, sort_keys=sort)
 

@@ -75,7 +75,7 @@ def judged_env(value: Any) -> Optional[dict]:
 
 
 def judged_elapsed(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     elapsed = float(value)
     return elapsed if math.isfinite(elapsed) and elapsed >= 0 else 0.0

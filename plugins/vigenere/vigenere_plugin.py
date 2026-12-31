@@ -16,16 +16,11 @@ Capabilities:
 
 import secrets
 import string
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -277,7 +272,7 @@ class VigenerePlugin(BasePlugin):
 
         for ch in ciphertext:
             if ch.isalpha():
-                base = ord('A') if ch.isupper() else ord('a')
+                ord('A') if ch.isupper() else ord('a')
                 key_char = key_stream[key_idx].upper()
                 shift = ord(key_char) - ord('A')
 

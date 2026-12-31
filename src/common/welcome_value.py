@@ -91,7 +91,7 @@ def greeting_quote_or_empty(value: Any, max_chars: Any) -> str:
     without a fabricated reference. Credential scrubbing stays
     with the caller (governance).
     """
-    if isinstance(max_chars, bool) or not isinstance(max_chars, int):
+    if type(max_chars) is not int:
         return ""
     if max_chars < 1 or not isinstance(value, str):
         return ""
@@ -115,7 +115,7 @@ def model_item_enabled(item: Any) -> bool:
     ``enabled: "false"`` must not read as configured (the wizard
     would skip model setup and chat would stay unusable).
     """
-    if not isinstance(item, dict):
+    if not type(item) is dict:
         return False
     from src.common.bool_value import parse_bool
 

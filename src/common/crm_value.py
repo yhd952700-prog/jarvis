@@ -46,14 +46,14 @@ def crm_bool_or_raise(value: Any, what: str) -> bool:
 
 
 def crm_limit_or_raise(value: Any, maximum: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not 1 <= value <= maximum:
         raise ValueError("invalid crm limit")
     return value
 
 
 def crm_offset_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not 0 <= value <= 1_000_000:
         raise ValueError("invalid crm offset")
     return value
@@ -378,7 +378,7 @@ def crm_text_value(value: Any, limit: int = _MAX_TEXT) -> str:
 def crm_int_value(value: Any) -> int:
     if isinstance(value, bool):
         return 0
-    if isinstance(value, int):
+    if type(value) is int:
         return value if abs(value) <= 10 ** 15 else 0
     if isinstance(value, str):
         try:
@@ -407,10 +407,10 @@ def crm_float_value(value: Any) -> float:
 
 def crm_record_fields(data: Any) -> dict:
     """CRM 记录读面：坏形状读空，archived 只认真 True，副本不别名。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         data = {}
     props = data.get("properties")
-    props = crm_deep_copy(props) if isinstance(props, dict) else {}
+    props = crm_deep_copy(props) if type(props) is dict else {}
     return {
         "id": crm_text_value(data.get("id"), 320),
         "properties": props,
@@ -520,7 +520,7 @@ def crm_config_base_url(value: Any) -> str:
 
 def crm_config_timeout(value: Any, default: float = 30.0) -> float:
     """配置超时：有限数钳 0.2..600，字符串/NaN/负数回默认。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return default
     number = float(value)
     if not math.isfinite(number):

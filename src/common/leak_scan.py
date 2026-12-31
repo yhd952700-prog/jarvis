@@ -237,7 +237,7 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "凭据字段明文",
         re.compile(
-            r"(?i)\b(?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+"
+            r"(?i)\b(?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+(?:is\s+)?"
             r"(?!(?:instructions?|guide|policy|reset|manager|requirements?|"
             r"expir(?:y|ed|es)|length|field|input|box|page|screen|form|"
             r"protection|authentication|recovery|change|update|check|"
@@ -255,6 +255,8 @@ RULES: tuple[Rule, ...] = (
             # does not disclose a value.
             r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码)"
             r"\s*(?:[=:：＝]|是)\s*[\"']?([^\s,;、\"'）)}]{4,})"
+            r"|(?:密码|口令|密钥|令牌|凭证|私钥)\s+"
+            r"(?=(?:[^\s]*\d|[^\s]{12,}\b))([^\s,;、\"'）)}]{4,})"
         ),
         value_group=1,
     ),
@@ -538,10 +540,16 @@ RULES: tuple[Rule, ...] = (
         r"(?=[^\s]*\d|[^\s]{12,}\b)([^\s,;\"'）)}]{4,})"),
         value_group=1),
     Rule("凭据字段明文", re.compile(
-        r"(?i)\b(?:api\s+token|access\s+token|auth\s+token|token)\s+"
+        r"(?i)\b(?:api(?:\s+|[_-])?token|access(?:\s+|[_-])?token|auth(?:\s+|[_-])?token|"
+        r"refresh(?:\s+|[_-])?token|session(?:\s+|[_-])?token|token|api(?:\s+|[_-])?key|"
+        r"secret(?:\s+|[_-])?key|private(?:\s+|[_-])?key|access(?:\s+|[_-])?key|"
+        r"signing(?:\s+|[_-])?key|encryption(?:\s+|[_-])?key|master(?:\s+|[_-])?key|"
+        r"client(?:\s+|[_-])?secret|session(?:\s+|[_-])?id|magic(?:\s+|[_-])?link|"
+        r"passphrase|pass\s+phrase|pwd|otp|recovery\s+code|"
+        r"backup\s+code|cookie|authorization|credentials?)(?:\s+(?:is\s+)?|\s*[:=]\s*|\s*[-|]\s+|[])'\"]\s+)"
         r"(?=[A-Za-z0-9._~-]*\d|(?=[A-Za-z0-9._~-]*(?-i:[A-Z]))"
         r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))"
-        r"([A-Za-z0-9._~-]{16,})"), value_group=1),
+        r"([A-Za-z0-9._~-]{12,})"), value_group=1),
     Rule("凭据字段明文", re.compile(
         r"(?i)\bencrypt\s*[:=]\s*([A-Za-z0-9+/]{40,}={0,2})"
         r"|\bsecret\s+'([^']{4,})'"), value_group=1),

@@ -89,14 +89,14 @@ def synchronous_or_raise(value: Any) -> str:
 
 
 def busy_timeout_ms_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value < 0 or value > MAX_BUSY_TIMEOUT_MS:
         raise ValueError("busy timeout is invalid")
     return value
 
 
 def connect_timeout_or_raise(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("connect timeout is invalid")
     parsed = float(value)
     if not math.isfinite(parsed) or parsed < 0 \
@@ -162,7 +162,7 @@ def connect_kwargs_or_raise(kwargs: Any) -> dict:
                 raise ValueError("database connect options are invalid")
             judged[key] = value
         elif key == "detect_types":
-            if isinstance(value, bool) or not isinstance(value, int) \
+            if type(value) is not int \
                     or value < 0 or value > 3:
                 raise ValueError("database connect options are invalid")
             judged[key] = value
@@ -171,7 +171,7 @@ def connect_kwargs_or_raise(kwargs: Any) -> dict:
                 raise ValueError("database connect options are invalid")
             judged[key] = value
         elif key == "cached_statements":
-            if isinstance(value, bool) or not isinstance(value, int) \
+            if type(value) is not int \
                     or value < 0 or value > 10_000:
                 raise ValueError("database connect options are invalid")
             judged[key] = value

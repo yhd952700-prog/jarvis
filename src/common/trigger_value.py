@@ -202,7 +202,7 @@ def minutes_before_or_none(cfg: Any) -> Optional[int]:
     if value is _CONFLICT:
         return None
     minutes = 15 if value is _MISSING else value
-    if isinstance(minutes, bool) or not isinstance(minutes, int):
+    if type(minutes) is not int:
         return None
     return minutes if 0 <= minutes <= MAX_MINUTES_BEFORE else None
 

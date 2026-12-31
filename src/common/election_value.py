@@ -49,7 +49,7 @@ def token_int_or_none(value: Any) -> Optional[int]:
     Zero never counts: the first minted token is 1, so a zero
     verdict is backend garbage, not a crown (leader-check).
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if not 1 <= value <= 2**63 - 1:
         return None
@@ -130,7 +130,7 @@ def duration_ms_or_none(value: Any) -> Optional[float]:
 
 def candidate_heartbeat_or_none(row: Any) -> Optional[float]:
     """Judged last-heartbeat epoch from a candidate row, or None."""
-    if not isinstance(row, dict):
+    if not type(row) is dict:
         return None
     return epoch_or_none(row.get("last_heartbeat"))
 
@@ -183,7 +183,7 @@ def error_label(exc: Any) -> str:
 
 def generation_or_zero(value: Any) -> int:
     """Renewal generation counter; tampered garbage reads 0."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 0 <= value <= 2**63 - 1 else 0
 

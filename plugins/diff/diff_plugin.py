@@ -21,15 +21,10 @@ Capabilities:
 import re
 import difflib
 import html
-from typing import Dict, Any, Optional, List, Tuple, Union
+from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -586,11 +581,11 @@ class DiffPlugin(BasePlugin):
                     html_parts.append("<tr class='unchanged'>")
                     if line_numbers:
                         html_parts.append(f"<td class='line-num'>{old_line_num}</td>")
-                    html_parts.append(f"<td class='diff-marker'> </td>")
+                    html_parts.append("<td class='diff-marker'> </td>")
                     html_parts.append(f"<td>{left_line}</td>")
                     if line_numbers:
                         html_parts.append(f"<td class='line-num'>{new_line_num}</td>")
-                    html_parts.append(f"<td class='diff-marker'> </td>")
+                    html_parts.append("<td class='diff-marker'> </td>")
                     html_parts.append(f"<td>{right_line}</td>")
                     html_parts.append("</tr>")
                     old_line_num += 1
@@ -746,7 +741,7 @@ class DiffPlugin(BasePlugin):
     ) -> List[str]:
         """Apply a single hunk to lines."""
         old_start = hunk["old_start"] - 1  # 0-indexed
-        old_count = hunk["old_count"]
+        hunk["old_count"]
 
         # Collect old lines from hunk
         hunk_old_lines: List[str] = []
@@ -809,7 +804,6 @@ class DiffPlugin(BasePlugin):
         theirs_matcher = difflib.SequenceMatcher(None, base_lines, theirs_lines)
 
         # Build merged result
-        merged_lines: List[str] = []
         conflicts: List[str] = []
         conflict_count = 0
 

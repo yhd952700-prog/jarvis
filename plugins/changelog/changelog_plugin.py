@@ -18,15 +18,10 @@ Capabilities:
 
 import re
 from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -382,7 +377,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
             raise ValueError(f"Invalid semantic version: {version}")
 
         lines = changelog.split("\n")
-        new_lines = []
         unreleased_content: List[str] = []
         in_unreleased = False
         unreleased_start = -1

@@ -199,7 +199,7 @@ def ntn_items_or_raise(value: Any, what: str = "items") -> list:
 def ntn_level_or_raise(value: Any) -> int:
     """heading level：真 int 才 clamp 1..3（此前
     level="x" TypeError 崩、True 读 1）。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError("invalid notion heading level")
     return min(max(value, 1), 3)
 
@@ -236,13 +236,13 @@ def ntn_plain_text(value: Any) -> str:
 def ntn_page(data: Any) -> tuple:
     """列表页读面：坏行/无 id 行跳过不崩整表，cursor
     容器读 None，has_more 只有真 True。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         return [], None, False
     rows = data.get("results")
     out = []
     if isinstance(rows, list):
         for row in rows[:1000]:
-            if isinstance(row, dict) \
+            if type(row) is dict \
                     and ntn_id_value(row.get("id")):
                 out.append(row)
     from src.common.cursor_value import cursor_or_none

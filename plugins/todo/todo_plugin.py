@@ -21,14 +21,9 @@ Capabilities:
 import uuid
 from typing import Dict, Any, Optional, List, Set
 from dataclasses import dataclass, field
-from datetime import datetime, date
+from datetime import datetime
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass

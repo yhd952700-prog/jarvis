@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """E5 子批 1（401-425）编辑脚本：Workbench.tsx + styles.css + e5store 补 lastSeen。"""
-import sys
 from pathlib import Path
 
 ROOT = Path("/home/hatch/workspace/recovery/YHD-s3-step2-wave4-e5")

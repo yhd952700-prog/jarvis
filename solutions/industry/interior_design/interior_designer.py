@@ -11,7 +11,7 @@ Typical workflow:
     -> furniture selection -> 3D visualization
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -964,7 +964,7 @@ class InteriorDesignerSolution(BaseSolution):
             f"Color palette: {', '.join(color_scheme.primary_colors + color_scheme.accent_colors)}",
             f"Key piece: {furniture[0].name if furniture else 'Statement furniture'}",
             f"Material mix: {', '.join(list(color_scheme.material_colors.keys())[:3])}",
-            f"Lighting: Layered ambient, task, and accent lighting",
+            "Lighting: Layered ambient, task, and accent lighting",
             f"Textiles: {color_scheme.material_colors.get('linen', 'mixed fabrics')}",
         ]
 

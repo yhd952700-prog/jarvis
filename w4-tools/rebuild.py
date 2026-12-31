@@ -5,7 +5,6 @@ Steps: stage (console-src) -> sw.js precache refresh -> rsync promote
 (excl. console-contract.json, --delete) -> resign -> guardrails 5/5 + OpenAPI.
 All steps chained with && semantics: any failure exits nonzero.
 """
-import json
 import re
 import subprocess
 import sys

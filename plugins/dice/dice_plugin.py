@@ -16,15 +16,9 @@ Capabilities:
 import random
 import re
 from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
-from collections import Counter
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -466,7 +460,7 @@ class DicePlugin(BasePlugin):
                     modifier = int(mod_match.group(1))
 
         # Handle negative dice (subtractive dice groups)
-        positive_groups = [(c, s) for c, s in dice_groups if c > 0]
+        [(c, s) for c, s in dice_groups if c > 0]
         # For simplicity, treat negative count as modifier adjustment
         neg_adjustment = sum(c * s for c, s in dice_groups if c < 0)
         # Actually, negative dice don't make sense mathematically the same way

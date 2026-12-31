@@ -1,4 +1,4 @@
-import ast, sys
+import ast
 # Reverse all rep() replacements from e5s2a/b/c (new -> old), in reverse application order.
 pairs = []
 for fn in ['w4-tools/e5s2a.py', 'w4-tools/e5s2b.py', 'w4-tools/e5s2c.py']:
@@ -19,7 +19,6 @@ for old, new, fn in reversed(pairs):
 # Line deletions for insert-based edits.
 lines = s.split('\n')
 def del_range(pred_start, pred_end, tag):
-    global lines
     si = next(i for i, l in enumerate(lines) if pred_start(l))
     ei = next(i for i, l in enumerate(lines) if pred_end(l))
     assert si <= ei, tag

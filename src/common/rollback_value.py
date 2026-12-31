@@ -61,21 +61,21 @@ def judged_checks(value: Any) -> Optional[List[Dict[str, str]]]:
 
 def judged_port(value: Any) -> Optional[int]:
     """True-int TCP port in 1..65535 or None (bool is not a port)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 65535 else None
 
 
 def judged_minutes(value: Any) -> Optional[int]:
     """True-int guard window in 1..1440 minutes or None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 1440 else None
 
 
 def judged_record(value: Any) -> Optional[Dict[str, Any]]:
     """Whitelisted stored rollback record or None for garbage rows."""
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return None
     at = _text(value.get("at"), 64)
     if not at:
@@ -87,7 +87,7 @@ def judged_record(value: Any) -> Optional[Dict[str, Any]]:
     detail_list = []
     if isinstance(details, (list, tuple)):
         for d in details[:MAX_CHECKS]:
-            if isinstance(d, dict):
+            if type(d) is dict:
                 detail_list.append({
                     "name": _text(d.get("name"), 128) or "",
                     "label": _text(d.get("label"), 128) or "",
@@ -118,7 +118,7 @@ def judged_known_good(value: Any) -> Optional[Dict[str, str]]:
     garbage hash never means "skip verification" for the package
     that replaces the installed app.
     """
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return None
     installer = _text(value.get("installer"), 4096)
     sha = value.get("sha256")

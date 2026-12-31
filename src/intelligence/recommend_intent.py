@@ -47,15 +47,20 @@ get 钩子按暂存事实探一次，不按旧版每次
 """
 from __future__ import annotations
 
-import math
 from typing import Any
 
-from ._common import IntelError
+from ._common import (
+    IntelError,
+    codepoints as _codepoints,
+    probe_finite as _finite,
+    probe_get as _get,
+    probe_same_space as _same_space,
+    probe_text_ok as _text_ok,
+)
 
 HIGH_RISK_INTENTS = {"payment", "send", "delete", "publish"}
 MODALITIES = {"text", "image", "audio", "video", "screen", "document"}
 
-_MISSING = object()
 
 
 def _judge(method: str, envelope: str, params: dict[str, Any],
@@ -142,90 +147,6 @@ class _RecommendIntentProbe:
     def judge(self, method: str, envelope: str) -> dict[str, Any]:
         return _judge(method, envelope, self.facts,
                       self.errors, self.refusals)
-
-
-def _finite(probe: _RecommendIntentProbe, value: Any, name: str,
-            action: str) -> float | None:
-    """Probe finite_number in legacy order."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        probe.refuse(action, f"{name} must be a number")
-        return None
-    try:
-        out = float(value)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        probe.error("finite_probe", exc)
-        return None
-    if not math.isfinite(out):
-        probe.refuse(action, f"{name} must be finite")
-        return None
-    return out
-
-
-def _get(probe: _RecommendIntentProbe, obj: Any, key: str,
-         default: Any = _MISSING) -> Any:
-    try:
-        if default is _MISSING:
-            return obj.get(key)
-        return obj.get(key, default)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        probe.error("get_probe", exc)
-        return None
-
-
-def _same_space(probe: _RecommendIntentProbe, space: Any, items: Any,
-                name: str) -> tuple[list[Any], int]:
-    """Probe same_space_items in legacy order."""
-    if not isinstance(items, list):
-        probe.refuse("refuse_items_list", f"{name} must be a list")
-        return [], 0
-    kept: list[Any] = []
-    dropped = 0
-    try:
-        iterator = iter(items)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        probe.error("item_probe", exc)
-        return [], 0
-    while True:
-        try:
-            item = next(iterator)
-        except StopIteration:
-            break
-        except BaseException as exc:  # noqa: BLE001 - TS selects
-            probe.error("item_probe", exc)
-            break
-        if not isinstance(item, dict):
-            probe.refuse("refuse_items_entry",
-                         f"{name} entries must be objects")
-            break
-        tag = _get(probe, item, "space_id")
-        if probe.stopped:
-            break
-        if tag is not None:
-            try:
-                neq = bool(tag != space)
-            except BaseException as exc:  # noqa: BLE001
-                probe.error("item_probe", exc)
-                break
-            if neq:
-                dropped += 1
-                continue
-        kept.append(item)
-    return kept, dropped
-
-
-def _text_ok(probe: _RecommendIntentProbe, value: Any, source: str) -> bool:
-    """Probe ``isinstance(value, str) and value.strip()``."""
-    if not isinstance(value, str):
-        return False
-    try:
-        return bool(value.strip())
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        probe.error(source, exc)
-        return False
-
-
-def _codepoints(value: str) -> list[int]:
-    return [ord(ch) for ch in str.__str__(value)]
 
 
 def rule_recommend(space_id: str, *, items: Any,

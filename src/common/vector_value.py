@@ -37,7 +37,7 @@ def texts_or_raise(value: Any) -> list:
 
 
 def dimension_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError("dimension must be a positive integer")
     if not 1 <= value <= MAX_EMBED_DIM:
         raise ValueError("dimension must be a positive integer")
@@ -69,7 +69,7 @@ def validated_vectors(value: Any, expected: int) -> list:
 def threshold_or_raise(value: Any) -> Optional[float]:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("threshold must be a finite number")
     number = float(value)
     if not math.isfinite(number):
@@ -78,7 +78,7 @@ def threshold_or_raise(value: Any) -> Optional[float]:
 
 
 def rrf_k_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not 1 <= value <= 10000:
         raise ValueError("rrf_k must be a positive integer")
     return value
@@ -127,13 +127,13 @@ def meta_text_or_none(*values: Any) -> Optional[str]:
 
 
 def page_count_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 10_000_000 else None
 
 
 def token_limit_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not 0 <= value <= 1000:
         raise ValueError("limit must be a non-negative integer")
     return value
@@ -215,8 +215,7 @@ def judged_consistency(level: Any, *, bounded_ms: Any = None,
     if type(level) is not str or level not in CONSISTENCY_LEVELS:
         return None
     if level == "bounded":
-        if isinstance(bounded_ms, bool) \
-                or not isinstance(bounded_ms, int) \
+        if type(bounded_ms) is not int \
                 or not 1 <= bounded_ms <= MAX_BOUNDED_STALENESS_MS:
             return None
     if level == "session":
@@ -247,7 +246,7 @@ def _binding_model(value: Any) -> Optional[str]:
 
 
 def _binding_dim(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not 1 <= value <= MAX_EMBED_DIM:
         return None
     return value
@@ -298,7 +297,7 @@ MAX_EF_SEARCH = 10_000
 
 
 def _bounded_int(value: Any, low: int, high: int) -> bool:
-    return not isinstance(value, bool) and isinstance(value, int) \
+    return type(value) is int \
         and low <= value <= high
 
 
@@ -356,7 +355,7 @@ def vector_index_may_search(index_type: Any, **kwargs: Any) -> bool:
 def judged_hybrid_alpha(alpha: Any, space_id: Any,
                         has_keyword: Any,
                         has_vector: Any) -> Optional[str]:
-    if isinstance(alpha, bool) or not isinstance(alpha, (int, float)):
+    if type(alpha) not in (int, float):
         return None
     weight = float(alpha)
     if not math.isfinite(weight) or not 0.0 <= weight <= 1.0:

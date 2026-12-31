@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import sys, os
+import sys
 sys.path.insert(0, '.')
 
 print('=== HERMES EXECUTION MODEL RECONCILIATION ===')

@@ -20,7 +20,7 @@ TEMPO_US_HIGH = 0xFF_FFFF
 
 def tempo_us_or_none(value: Any) -> Optional[int]:
     """Set-tempo microseconds if a strict int in range."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if type(value).__name__ in ("bool_", "bool8"):
         return None

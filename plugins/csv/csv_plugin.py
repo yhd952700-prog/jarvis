@@ -21,15 +21,10 @@ Capabilities:
 
 import re
 import json
-from typing import Dict, Any, Optional, List, Tuple, Union, Callable
-from dataclasses import dataclass, field
+from typing import Dict, Any, Optional, List, Union, Callable
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass

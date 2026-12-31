@@ -155,7 +155,7 @@ def soc_error_code(value: Any) -> Optional[int]:
     （此前 "190" 不认、容器 message repr 泄入报错）。"""
     if isinstance(value, bool):
         return None
-    if isinstance(value, int):
+    if type(value) is int:
         return value if -1000000 <= value <= 1000000 else None
     if isinstance(value, str) and value.strip().isdigit() \
             and len(value.strip()) <= 7:
@@ -177,7 +177,7 @@ def soc_platform_row(value: Any) -> Optional[Dict[str, Any]]:
     if not pid:
         return None
     order = value.get("order")
-    if isinstance(order, bool) or not isinstance(order, int) \
+    if type(order) is not int \
             or not 0 <= order <= 99:
         order = 99
     token_env = value.get("token_env")

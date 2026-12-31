@@ -13,22 +13,10 @@
 
 import sys
 import os
-import time
-from typing import List, Dict, Any, Optional
-from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from ai.reasoning import (
-    ReflectionEngine,
-    ReflectionResult,
-    ReflectionEntry,
-    ReflectionPhase,
-    SelfCritique,
-    CritiqueScore,
-    CritiqueDimension,
-    IterationDelta,
-)
+from ai.reasoning import ReflectionEngine, ReflectionEntry, ReflectionPhase, SelfCritique, CritiqueScore, CritiqueDimension, IterationDelta
 
 
 # ======================================================================
@@ -69,7 +57,7 @@ def demo_basic_reflection():
         "保持专注，提高效率。"
     )
 
-    entry1 = engine.add_iteration(
+    engine.add_iteration(
         phase=ReflectionPhase.ACTION,
         content=initial_version,
         iteration=1,
@@ -103,7 +91,7 @@ def demo_basic_reflection():
         ],
     )
 
-    obs_entry1 = engine.add_iteration(
+    engine.add_iteration(
         phase=ReflectionPhase.OBSERVATION,
         content="质量评估完成",
         iteration=1,
@@ -114,12 +102,12 @@ def demo_basic_reflection():
 
     # 反思分析
     print("   [Reflection] 分析改进方向...")
-    refl_entry1 = engine.add_iteration(
+    engine.add_iteration(
         phase=ReflectionPhase.REFLECTION,
         content="需要增加具体方法、改善结构、提升实用性",
         iteration=1,
     )
-    print(f"     改进方向: 增加具体方法，优化结构")
+    print("     改进方向: 增加具体方法，优化结构")
 
     # ---- 第 2 轮：改进版本 ----
     print("\n🔄 第 2 轮")
@@ -139,7 +127,7 @@ def demo_basic_reflection():
         "记住：时间管理的关键不是做更多事，而是做正确的事。"
     )
 
-    entry2 = engine.add_iteration(
+    engine.add_iteration(
         phase=ReflectionPhase.ACTION,
         content=improved_version,
         iteration=2,
@@ -174,7 +162,7 @@ def demo_basic_reflection():
         ],
     )
 
-    obs_entry2 = engine.add_iteration(
+    engine.add_iteration(
         phase=ReflectionPhase.OBSERVATION,
         content="第二轮评估完成",
         iteration=2,
@@ -195,7 +183,7 @@ def demo_basic_reflection():
     print()
     has_converged = engine.has_converged(improvement_threshold=0.1)
     print(f"是否收敛: {'是' if has_converged else '否'}")
-    print(f"（改进幅度 < 10% 视为收敛）")
+    print("（改进幅度 < 10% 视为收敛）")
 
     print()
     return engine
@@ -241,7 +229,7 @@ def demo_multi_dimension_critique():
          "立即体验，提升您的工作效率！"),
     ]
 
-    engine = ReflectionEngine()
+    ReflectionEngine()
 
     for version_name, content in versions:
         print(f"\n{'─' * 50}")
@@ -296,7 +284,7 @@ def demo_multi_dimension_critique():
             )
 
         # 可视化雷达图（文本版）
-        print(f"\n  多维度评分:")
+        print("\n  多维度评分:")
         for score in critique.scores:
             bar_len = int(score.score * 30)
             bar = "█" * bar_len + "░" * (30 - bar_len)
@@ -507,7 +495,7 @@ def demo_reflection_journal():
         cat = entry.metadata.get("category", "其他")
         categories[cat] = categories.get(cat, 0) + 1
 
-    print(f"类别分布:")
+    print("类别分布:")
     for cat, count in categories.items():
         print(f"  • {cat}: {count} 条")
 

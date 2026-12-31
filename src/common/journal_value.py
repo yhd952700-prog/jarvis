@@ -152,7 +152,7 @@ def stored_payload(value: Any) -> dict:
 
 
 def checkpoint_interval_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= MAX_CHECKPOINT_INTERVAL else None
 
@@ -160,8 +160,7 @@ def checkpoint_interval_or_none(value: Any) -> Optional[int]:
 def total_expected_or_none(value: Any) -> Optional[int]:
     """None input reads None; garbage also None -- callers that must
     distinguish use :func:`total_expected_valid`."""
-    if value is None or isinstance(value, bool) \
-            or not isinstance(value, int):
+    if value is None or type(value) is not int:
         return None
     return value if 0 <= value <= MAX_TOTAL_EXPECTED else None
 
@@ -171,8 +170,7 @@ def total_expected_valid(value: Any) -> bool:
 
 
 def older_than_or_none(value: Any) -> Optional[float]:
-    if value is None or isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
+    if value is None or type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or not 0 <= number <= MAX_OLDER_THAN_SECONDS:
@@ -187,11 +185,11 @@ def checkpoint_row_valid(row: Any) -> bool:
     except (TypeError, ValueError):
         return False
     return (
-        isinstance(cid, int) and not isinstance(cid, bool) and cid >= 1
+        type(cid) is int and cid >= 1
         and execution_id_or_none(eid) is not None
-        and isinstance(watermark, int) and not isinstance(watermark, bool)
+        and type(watermark) is int
         and watermark >= 0
-        and isinstance(count, int) and not isinstance(count, bool)
+        and type(count) is int
         and 0 <= count <= MAX_TOTAL_EXPECTED
         and isinstance(sha, str) and _SHA256_RE.fullmatch(sha) is not None
         and total_expected_valid(total)
@@ -200,13 +198,13 @@ def checkpoint_row_valid(row: Any) -> bool:
 
 
 def retention_days_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= MAX_RETENTION_DAYS else None
 
 
 def retention_bytes_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= MAX_RETENTION_BYTES else None
 
@@ -312,7 +310,7 @@ def stored_json_or_none(value: Any) -> Optional[Any]:
 
 
 def bootstrap_lines_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return max(0, min(value, MAX_BOOTSTRAP_LINES))
 

@@ -50,14 +50,14 @@ def tracker_epoch_or_none(value: Any) -> Optional[float]:
 
 def tracker_count_or_none(value: Any, cap: int) -> Optional[int]:
     """Real int in [1, cap]; bool/float/str garbage reads None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= cap else None
 
 
 def tracker_seconds_or_none(value: Any, cap: int) -> Optional[float]:
     """Finite positive seconds within cap; garbage reads None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or not 0 < number <= cap:

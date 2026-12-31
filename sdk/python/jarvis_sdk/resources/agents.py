@@ -5,7 +5,7 @@ Provides programmatic access to agent management, execution,
 and metrics on the Jarvis AI OS platform.
 """
 
-from typing import Optional, Dict, Any, List, AsyncIterator
+from typing import Optional, Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 

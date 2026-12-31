@@ -42,7 +42,7 @@ def judged_retention(value: Any, *, default: int, low: int,
                      high: int) -> int:
     """settings/env 保留份数：只认真 int（env 文本由调用方先解析），
     垃圾回默认，合法值钳制。bool/float/容器不截断冒充。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(low, min(high, value))
 
@@ -62,7 +62,7 @@ def _count(value: Any) -> int:
 
 
 def clean_public_meta(meta: Any) -> dict:
-    row = meta if isinstance(meta, dict) else {}
+    row = meta if type(meta) is dict else {}
     return {
         "snapshot_id": judged_snapshot_id(row.get("snapshot_id")) or "",
         "created_at": _text(row.get("created_at"), 64),
@@ -78,7 +78,7 @@ def clean_public_meta(meta: Any) -> dict:
 def meta_sort_key(meta: Any) -> str:
     """排序只认快照编号里的时间戳；created_at 是可改坏的文本，
     垃圾未来时间绝不把旧快照顶成最新、把真新快照修剪掉。"""
-    row = meta if isinstance(meta, dict) else {}
+    row = meta if type(meta) is dict else {}
     snapshot_id = judged_snapshot_id(row.get("snapshot_id"))
     # Stamp only (snap-YYYYMMDDTHHMMSSZ-xxxxxx): the random suffix
     # must not order same-second snapshots, or retention prunes the
@@ -233,7 +233,7 @@ def judged_list_limit(value: Any, *, default: int = 50) -> int:
 def clean_stored_meta(meta: Any) -> dict:
     """盘上 sidecar 清洗：只留已知字段且逐项判定，token/未知键/
     巨型 label 不骑行内部清单；归属/校验字段保活供可见性与恢复。"""
-    row = meta if isinstance(meta, dict) else {}
+    row = meta if type(meta) is dict else {}
     public = clean_public_meta(row)
     return {
         "format": _text(row.get("format"), 64),
@@ -268,12 +268,11 @@ def judged_snapshot_params(value: Any) -> Optional[dict]:
     # reports_token); generic secret cleaner would drop them and
     # break validation. Token-domain cleaner keeps numeric facts,
     # drops secret-named keys.
-    from collections.abc import Mapping
 
     from src.common.token_value import judged_token_params
     if value is None:
         return {}
-    if not isinstance(value, Mapping):
+    if not type(value) is dict:
         return None
     node_tokens = value.get("node_tokens")
     rest = {k: v for k, v in value.items() if k != "node_tokens"}
@@ -328,7 +327,7 @@ _ORG_CODES = frozenset({
 
 def kernels_snapshot_verdict_or_none(value: Any) -> Optional[dict]:
     """只认 TS 核真发形状（精确键值）；垃圾 None fail-closed。"""
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return None
     outcome = value.get("outcome")
     if not isinstance(outcome, str):
@@ -340,7 +339,7 @@ def kernels_snapshot_verdict_or_none(value: Any) -> Optional[dict]:
 
 
 def org_snapshot_verdict_or_none(value: Any) -> Optional[dict]:
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return None
     if value == {"outcome": "ok"}:
         return {"outcome": "ok"}

@@ -90,7 +90,7 @@ def ticket_text_or_none(value: Any, limit: int = 2000,
 
 def ticket_cap_or_none(value: Any) -> Optional[int]:
     """Real int cap in a sane window; bool/str/huge read None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 100000 else None
 
@@ -101,7 +101,7 @@ def ticket_row_or_none(value: Any) -> Optional[Dict[str, Any]]:
     Only known fields with judged shapes survive the read face;
     the stock file itself is never rewritten by a read.
     """
-    if not isinstance(value, Mapping):
+    if not type(value) is dict:
         return None
     ticket_id = ticket_text_or_none(value.get("id"), 128)
     if ticket_id is None:
@@ -110,7 +110,7 @@ def ticket_row_or_none(value: Any) -> Optional[Dict[str, Any]]:
     raw_history = value.get("history")
     if isinstance(raw_history, list):
         for entry in raw_history[:1000]:
-            if not isinstance(entry, Mapping):
+            if not type(entry) is dict:
                 continue
             status = entry.get("status")
             at = ticket_text_or_none(entry.get("at"), 64)

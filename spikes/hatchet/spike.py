@@ -1,4 +1,4 @@
-import asyncio, json, os, sys, threading, time
+import asyncio, json, sys, threading, time
 from datetime import timedelta
 from pathlib import Path
 

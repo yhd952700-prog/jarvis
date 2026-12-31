@@ -14,21 +14,11 @@
 import sys
 import os
 import time
-from typing import List, Dict, Any, Optional, Type
-from dataclasses import dataclass, field
-from enum import Enum
+from typing import List, Dict, Any, Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from plugins.base import (
-    Plugin,
-    PluginMetadata,
-    PluginBaseStatus,
-    PluginError,
-    PluginLoadError,
-    PluginInitError,
-    PluginStartError,
-)
+from plugins.base import Plugin, PluginMetadata, PluginBaseStatus, PluginError, PluginLoadError
 
 
 # ======================================================================
@@ -577,7 +567,7 @@ def demo_basic_plugin_usage():
     cache.set("user:2", {"name": "Bob", "age": 30}, ttl_seconds=300)
     cache.set("config:theme", "dark")
 
-    print(f"       设置了 3 个缓存项")
+    print("       设置了 3 个缓存项")
 
     # 获取缓存
     user1 = cache.get("user:1")
@@ -592,7 +582,7 @@ def demo_basic_plugin_usage():
 
     # 统计信息
     stats = cache.get_stats()
-    print(f"\n       缓存统计:")
+    print("\n       缓存统计:")
     print(f"         大小: {stats['size']}/{stats['max_size']}")
     print(f"         命中: {stats['hits']}")
     print(f"         未命中: {stats['misses']}")
@@ -675,14 +665,12 @@ def demo_multi_plugin_collaboration():
 
     if cached_data:
         logger.info(f"缓存命中: {cache_key}")
-        result = cached_data
     else:
-        logger.info(f"缓存未命中，处理数据...")
+        logger.info("缓存未命中，处理数据...")
         # 模拟数据处理
         processed_data = {"user_id": 123, "score": 95, "level": "A"}
         cache.set(cache_key, processed_data, ttl_seconds=600)
         logger.info("数据处理完成，已写入缓存")
-        result = processed_data
 
     # 3. 发送通知
     logger.info("发送处理完成通知")

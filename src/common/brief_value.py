@@ -68,7 +68,7 @@ def judged_brief_units(value: Any, length: int) -> Optional[list]:
     if not isinstance(value, list) or len(value) > 1000000:
         return None
     for unit in value:
-        if isinstance(unit, bool) or not isinstance(unit, int):
+        if type(unit) is not int:
             return None
         if unit != -1 and not 0 <= unit < length:
             return None
@@ -83,6 +83,6 @@ def judged_brief_owner(value: Any) -> Optional[str]:
 
 def judged_brief_index(value: Any, length: int) -> Optional[int]:
     """Real in-range chunk index; bool/float/str read None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value < length else None

@@ -34,7 +34,7 @@ _POLL_STATUSES = frozenset({
 
 
 def _number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     try:
         number = float(value)
@@ -75,7 +75,7 @@ def poll_now_or_raise(value: Any) -> float:
 
 def poll_count(value: Any) -> int:
     """Report count: true int only, bounded [0, cap]; garbage 0."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return min(max(value, 0), MAX_POLL_COUNT)
 

@@ -31,7 +31,7 @@ _MAX_ID = 2**63 - 1
 
 def job_id_or_none(value: Any) -> Optional[int]:
     """True positive int job id only (bool/float/str/container: None)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= _MAX_ID else None
 

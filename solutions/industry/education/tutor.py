@@ -602,8 +602,8 @@ class AITutorSolution(BaseSolution):
         content_sections = [
             {"title": f"Introduction to {topic}", "type": "concept", "duration": duration * 0.15},
             {"title": f"Core Concepts of {topic}", "type": "explanation", "duration": duration * 0.35},
-            {"title": f"Examples and Practice", "type": "practice", "duration": duration * 0.30},
-            {"title": f"Summary and Review", "type": "review", "duration": duration * 0.20},
+            {"title": "Examples and Practice", "type": "practice", "duration": duration * 0.30},
+            {"title": "Summary and Review", "type": "review", "duration": duration * 0.20},
         ]
 
         activities = [
@@ -754,7 +754,7 @@ class AITutorSolution(BaseSolution):
 
         # Update mastery map
         for topic in lesson_plan.subtopics:
-            current_mastery = student.mastery_map.get(topic, MasteryLevel.NOT_ATTEMPTED)
+            student.mastery_map.get(topic, MasteryLevel.NOT_ATTEMPTED)
             if post_score >= 90:
                 new_mastery = MasteryLevel.MASTERED
             elif post_score >= 75:

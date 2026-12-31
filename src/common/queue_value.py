@@ -59,7 +59,7 @@ def judged_queue_cap(value: Any, default: int = 32,
 
 def judged_queue_count(value: Any) -> int:
     """计数读面：只认非负真整数，垃圾/负/NaN 读 0。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return max(0, value)
 
@@ -164,7 +164,7 @@ def clean_queue_audience(value: Any) -> Dict[str, Any]:
     owner/bot_id 只认真文本，space_ids 走名单判定；全空
     即无标记受众（调用方据此 fail-closed 或不打标记）。
     """
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return {"owner": "", "space_ids": [], "bot_id": ""}
     return {
         "owner": judged_queue_id(value.get("owner")),
@@ -179,7 +179,7 @@ def judged_queue_job_id(value: Any) -> Optional[int]:
     bool/float/裸串/容器/天文数绝不 int() 强转冒充真作业，
     篡改的 scheduler 返回读 None（排不上），不假成功。
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 2 ** 63 - 1 else None
 

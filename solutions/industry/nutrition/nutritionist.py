@@ -11,7 +11,7 @@ Typical workflow:
     -> supplementation advice -> progress tracking
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -900,10 +900,10 @@ class NutritionistSolution(BaseSolution):
         }
 
         # Hydration goal
-        hydration = round(weight_kg * 0.033, 1)  # 33ml per kg
+        hydration = round(assessment.weight_kg * 0.033, 1)  # 33ml per kg
 
         # Fiber target
-        fiber_target = 25 if gender == "female" else 38
+        fiber_target = 25 if assessment.gender == "female" else 38
 
         plan_name = f"{diet_type.value.replace('_', ' ').title()} Plan - {goal.replace('_', ' ').title()}"
 
@@ -1097,7 +1097,7 @@ class NutritionistSolution(BaseSolution):
         self._progress_count += 1
         progress_id = f"progress-{self._progress_count}"
 
-        goal = self.config.get("primary_goal", "weight_loss")
+        self.config.get("primary_goal", "weight_loss")
         period = "Week 1 - Initial baseline"
 
         # Initial baseline values

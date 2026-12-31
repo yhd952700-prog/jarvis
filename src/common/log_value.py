@@ -92,7 +92,7 @@ def _unsafe_text(text: str, allow_newline: bool = False) -> bool:
 
 
 def judged_level_no(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     number = int.__int__(value)
     return number if 0 <= number <= 100 else None

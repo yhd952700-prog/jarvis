@@ -20,18 +20,12 @@ Capabilities:
 """
 
 import uuid
-import re
 import time
 from typing import Dict, Any, Optional, List, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -233,8 +227,6 @@ class NotesPlugin(BasePlugin):
         if not note:
             return None
 
-        old_title = note.title
-        old_content = note.content
 
         changed = False
 
@@ -623,7 +615,7 @@ class NotesPlugin(BasePlugin):
                     lines.append(f"- [[{linked.title}]]")
 
         lines.append("")
-        lines.append(f"---")
+        lines.append("---")
         lines.append(f"*Created: {note.created_at.isoformat()}*")
         lines.append(f"*Updated: {note.updated_at.isoformat()}*")
         lines.append(f"*Version: {note.current_version}*")

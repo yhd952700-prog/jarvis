@@ -58,8 +58,7 @@ def ingest_shape_error(
         if not isinstance(values, (list, tuple)):
             return "雷达序列形状非法"
         for item in values:
-            if isinstance(item, bool) \
-                    or not isinstance(item, (int, float)) \
+            if type(item) not in (int, float) \
                     or not math.isfinite(float(item)):
                 return "雷达序列样本非法"
     if intervals is not None:
@@ -85,7 +84,7 @@ def judged_store_path(raw: Any) -> Optional[Path]:
 
 def save_shape_error(state: Any) -> Optional[str]:
     """落账状态形状：dict 且 findings 真列表，否则中性错误。"""
-    if not isinstance(state, dict):
+    if not type(state) is dict:
         return "雷达账本状态形状非法"
     findings = state.get("findings")
     if findings is not None and not isinstance(findings, list):
@@ -106,7 +105,7 @@ def outcome_code(outcome: Any, key: str, valid: range) -> Optional[int]:
     if not isinstance(outcome, dict):
         return None
     raw = outcome.get(key)
-    if isinstance(raw, bool) or not isinstance(raw, int):
+    if type(raw) is not int:
         return None
     return raw if raw in valid else None
 
@@ -152,7 +151,7 @@ def judged_pairs(outcome: Any, rows_len: int,
     out: list = []
     for pair in pairs:
         if not (isinstance(pair, (list, tuple)) and len(pair) == 2
-                and all(isinstance(i, int) and not isinstance(i, bool)
+                and all(type(i) is int
                         and 0 <= i < rows_len for i in pair)):
             continue
         key = (pair[0], pair[1])

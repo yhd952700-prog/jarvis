@@ -565,7 +565,6 @@ class HotelConciergeSolution(BaseSolution):
         self, guest: GuestProfile, data: Dict[str, Any]
     ) -> Dict[str, Any]:
         """Step 2: Analyze guest preferences and interests."""
-        explicit_prefs = guest.preferences
         stay_purpose = data.get("stay_purpose", "leisure")
         interests = data.get("interests", [])
 

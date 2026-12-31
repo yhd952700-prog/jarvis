@@ -85,7 +85,7 @@ def host_or_none(value: Any) -> Optional[str]:
 
 
 def port_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 65535 else None
 

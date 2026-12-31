@@ -61,7 +61,7 @@ def judged_window_seconds(value: Any, default: float) -> float:
 
 
 def judged_max_restarts(value: Any, default: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return int(default)
     return max(0, min(value, 100))
 
@@ -82,7 +82,7 @@ def judged_backoff_seconds(value: Any, default: float) -> float:
 
 def judged_port(value: Any) -> int:
     """Real TCP port or 0 (unknown). True is not port 1."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 1 <= value <= 65535 else 0
 
@@ -132,7 +132,7 @@ def clean_restart_status(status: Any) -> Optional[dict]:
     a string pid, ``emergency_stopped="false"`` or a container
     orphan row is not clean evidence.
     """
-    if not isinstance(status, dict):
+    if not type(status) is dict:
         return None
     state = status.get("state")
     pid = status.get("pid")
@@ -141,16 +141,15 @@ def clean_restart_status(status: Any) -> Optional[dict]:
     failures = status.get("health_probe_failures")
     if not (isinstance(state, str) and state.strip() and len(state) <= 64):
         return None
-    if pid is not None and (isinstance(pid, bool)
-                            or not isinstance(pid, int) or pid <= 0):
+    if pid is not None and (type(pid) is not int or pid <= 0):
         return None
     if not isinstance(stopped, bool):
         return None
     if not isinstance(orphans, (list, tuple)) or any(
-            isinstance(p, bool) or not isinstance(p, int) or p <= 0
+            type(p) is not int or p <= 0
             for p in orphans):
         return None
-    if isinstance(failures, bool) or not isinstance(failures, int) \
+    if type(failures) is not int \
             or failures < 0:
         return None
     return status
@@ -170,7 +169,7 @@ def judged_state_label(value: Any) -> str:
 
 
 def judged_restart_count(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return max(0, min(value, 1000000))
 
@@ -180,7 +179,7 @@ def restart_outcome_ok(value: Any) -> bool:
     explicit failure marker. "false"/None/garbage, ok=False,
     restarted=False or a failed/stopped/down state is NOT a
     successful restart (never fake restarted/ok)."""
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return False
     if value.get("ok") is False or value.get("restarted") is False:
         return False

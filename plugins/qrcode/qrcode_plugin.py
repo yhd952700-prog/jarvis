@@ -12,18 +12,11 @@ Capabilities:
 - read_qr: QR code reading interface
 """
 
-import os
-import math
-from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass
 from pathlib import Path
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -84,19 +77,19 @@ class QRCodePlugin(BasePlugin):
         """Initialize the QR code plugin."""
         try:
             try:
-                import qrcode
+                __import__('qrcode')
                 self._has_qrcode = True
             except ImportError:
                 self._has_qrcode = False
 
             try:
-                from PIL import Image
+                __import__('PIL', fromlist=['Image'])
                 self._has_pillow = True
             except ImportError:
                 self._has_pillow = False
 
             try:
-                import cv2
+                __import__('cv2')
                 self._has_opencv = True
             except ImportError:
                 self._has_opencv = False

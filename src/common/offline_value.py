@@ -24,7 +24,7 @@ def _text(value: Any, cap: int = MAX_DETAIL) -> Optional[str]:
 
 
 def clean_probe(probe: Any) -> Dict[str, Any]:
-    if not isinstance(probe, dict):
+    if not type(probe) is dict:
         return {
             "online": False,
             "method": "unknown",
@@ -33,7 +33,7 @@ def clean_probe(probe: Any) -> Dict[str, Any]:
             "checked_at": None,
         }
     latency = probe.get("latency_ms")
-    if isinstance(latency, bool) or not isinstance(latency, (int, float)) \
+    if type(latency) not in (int, float) \
             or not math.isfinite(latency) or latency < 0:
         latency = None
     return {

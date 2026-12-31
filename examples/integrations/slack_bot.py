@@ -17,7 +17,6 @@ Slack 机器人集成 - Jarvis AI OS 集成示例
 import sys
 import os
 import time
-import json
 from typing import Dict, Any, Optional, List, Callable
 from dataclasses import dataclass, field
 from enum import Enum
@@ -25,7 +24,6 @@ from enum import Enum
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 from ai.employee import Agent
-from ai.providers import get_provider
 
 
 # ======================================================================
@@ -469,13 +467,13 @@ def demo_slash_commands():
         )
 
         response = bot.handle_command(command, text, message)
-        print(f"     ↓")
+        print("     ↓")
         # 只显示前几行
         lines = response.strip().split("\n")[:5]
         for line in lines:
             print(f"     {line}")
         if len(response.strip().split("\n")) > 5:
-            print(f"     ...")
+            print("     ...")
         print()
 
 

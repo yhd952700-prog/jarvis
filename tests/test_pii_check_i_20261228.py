@@ -102,4 +102,4 @@ def test_obj_keys_and_benign_prose():
     ):
         assert redact_pii_text(text) == text, text
         assert pii_violations(text) == [], text
-    assert REDACTION_VERSION == "31"
+    assert REDACTION_VERSION == "32"

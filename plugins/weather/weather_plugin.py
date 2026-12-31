@@ -13,18 +13,13 @@ Capabilities:
 - get_history: Get historical weather data
 """
 
-import re
+import math
 import time
 from typing import Dict, Any, Optional, List
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -174,7 +169,7 @@ class WeatherPlugin(BasePlugin):
         """
         try:
             try:
-                import requests
+                __import__('requests')
                 self._has_requests = True
             except ImportError:
                 self._has_requests = False
@@ -399,7 +394,7 @@ class WeatherPlugin(BasePlugin):
         if not city_data:
             # Try partial match
             for name, data in self._sample_cities.items():
-                if query in name or name in query:
+                if city_key in name or name in city_key:
                     city_data = data
                     break
 

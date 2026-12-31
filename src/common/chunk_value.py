@@ -24,7 +24,7 @@ def chunk_id_or_none(value: Any) -> Optional[str]:
 
 
 def chunk_index_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if 0 <= value <= MAX_CHUNK_INDEX:
         return value
@@ -70,7 +70,7 @@ def validated_embedding(value: Any) -> list:
         raise ValueError("embedding dimension too large")
     out = []
     for item in value:
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
+        if type(item) not in (int, float):
             raise ValueError("embedding must be a list of finite numbers")
         number = float(item)
         if not math.isfinite(number):
@@ -111,7 +111,7 @@ def validated_chunk_items(items: Any) -> list:
 
 
 def top_k_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         raise ValueError("top_k must be a non-negative integer")
     return min(value, MAX_TOP_K)
 
@@ -127,7 +127,7 @@ def heading_path_or_empty(value: Any) -> list:
 
 
 def page_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= MAX_CHUNK_INDEX else None
 

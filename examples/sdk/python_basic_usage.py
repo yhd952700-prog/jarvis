@@ -16,7 +16,6 @@ Python SDK 基础使用 - Jarvis AI OS SDK 示例
 
 import sys
 import os
-import json
 from typing import List, Dict, Any, Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
@@ -542,10 +541,10 @@ def demo_agent_operations(client: JarvisClient):
 
     # 再创建几个不同角色的 Agent
     print("[2/5] 创建不同角色的 Agent...")
-    researcher = client.agents.create("研究助手", "researcher")
-    coder = client.agents.create("代码助手", "coder")
-    analyst = client.agents.create("数据分析员", "analyst")
-    print(f"  已创建 3 个不同角色的 Agent")
+    client.agents.create("研究助手", "researcher")
+    client.agents.create("代码助手", "coder")
+    client.agents.create("数据分析员", "analyst")
+    print("  已创建 3 个不同角色的 Agent")
 
     print()
 

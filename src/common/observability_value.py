@@ -72,13 +72,13 @@ def status(value: Any) -> str:
 
 
 def timestamp_ns_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= MAX_TIMESTAMP_NS else None
 
 
 def dropped_count(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return min(max(value, 0), MAX_DROPPED)
 
@@ -93,7 +93,7 @@ def trace_state_or_none(value: Any) -> Optional[str]:
 
 
 def trace_flags(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0x01
     return value & 0xFF
 
@@ -129,7 +129,7 @@ def attribute_type(value: Any) -> str:
 def point_value_or_none(value: Any) -> Optional[float]:
     """Finite real observation only; NaN/inf/string/bool/container
     read as no observation, never a poisoned data point."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     return number if math.isfinite(number) else None

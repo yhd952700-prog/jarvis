@@ -44,6 +44,6 @@ def judged_spawn_flag(value: Any) -> bool:
 
 def judged_spawn_seq(value: Any) -> int:
     """True non-negative int sequence, else 0 (tamper reset)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 0 <= value <= 2**53 else 0

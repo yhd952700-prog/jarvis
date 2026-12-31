@@ -27,7 +27,7 @@ def judged_flag(value: Any) -> bool:
 
 
 def judged_count(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 0 or value > _COUNT_CAP:
         return None
@@ -74,7 +74,7 @@ def judged_interval(value: Any) -> Optional[float]:
 
 
 def judged_delay(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     out = float(value)
     if not math.isfinite(out) or out < 0 or out > _DELAY_CAP:
@@ -97,7 +97,7 @@ def judged_path_tuple(value: Any) -> Optional[tuple]:
 
 def clean_notify_row(row: Any) -> dict:
     """通知结果清洗：ok 只有真 True，channel/detail 只认文本。"""
-    if isinstance(row, dict):
+    if type(row) is dict:
         ok, channel, detail = row.get("ok"), row.get("channel"), row.get("detail")
     elif row is None or isinstance(row, (str, bytes, list, tuple, int, float, bool)):
         return {"channel": "unknown", "ok": False, "detail": ""}
@@ -247,7 +247,7 @@ def clean_request(data: Any, schema: str) -> Optional[dict]:
 
 def judged_busy_timeout_ms(value: Any) -> Optional[int]:
     """SQLite busy_timeout 只认真 int 0..600000，绝不进 f-string 拼接垃圾。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 600000 else None
 
@@ -318,7 +318,7 @@ _BYTE_CAP = 64 * 1024 * 1024 * 1024
 
 def judged_byte_cap(value: Any) -> Optional[int]:
     """字节上限只认真 int 1..64GiB；NaN/负数/字符串/bool/天文一律 None。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= _BYTE_CAP else None
 
@@ -353,7 +353,7 @@ def _clean_optional_field(data: dict, key: str) -> Optional[str]:
 
 def clean_status_data(data: Any) -> Optional[dict]:
     """状态文件读面清洗：非 dict 读 None，字段白名单、敏感键不骑行。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         return None
     detail = data.get("detail")
     return {
@@ -367,7 +367,7 @@ def clean_status_data(data: Any) -> Optional[dict]:
         "last_error": _clean_optional_field(data, "last_error"),
         "technical_detail": _clean_optional_field(data, "technical_detail"),
         "record_id": _clean_optional_field(data, "record_id"),
-        "detail": clean_mapping(detail) if isinstance(detail, dict) else None,
+        "detail": clean_mapping(detail) if type(detail) is dict else None,
     }
 
 
@@ -404,7 +404,7 @@ def clean_check_state(data: Any, schema: str) -> Optional[dict]:
 
 def clean_notify_results(value: Any) -> list:
     """通知结果表清洗：裸串逐字拆是缺陷，垃圾读空表。"""
-    if isinstance(value, dict):
+    if type(value) is dict:
         return [clean_notify_row(value)]
     if not isinstance(value, (list, tuple)):
         return []
@@ -445,7 +445,7 @@ _API_RELEASE_TEXT = ("version", "channel", "artifact", "sha256",
 
 def clean_api_check(data: Any) -> dict:
     """升级 HTTP 检查结果白名单清洗：敏感/未知键不骑行，旗标只认真 True。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         return {}
     out: dict = {}
     for key in _API_CHECK_TEXT:
@@ -456,7 +456,7 @@ def clean_api_check(data: Any) -> dict:
     if "offline" in data:
         out["offline"] = judged_flag(data.get("offline"))
     release = data.get("release")
-    if isinstance(release, dict):
+    if type(release) is dict:
         clean_release: dict = {}
         for key in _API_RELEASE_TEXT:
             if key in release:
@@ -483,7 +483,7 @@ def clean_api_check(data: Any) -> dict:
 
 def clean_operation_record(data: Any) -> Optional[dict]:
     """升级历史行读面清洗：非 dict 读 None，字段有界文本不骑行。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         return None
     out = {key: judged_optional_bounded_text(data.get(key))
            for key in ("id", "kind", "status", "created_at",
@@ -494,7 +494,7 @@ def clean_operation_record(data: Any) -> Optional[dict]:
 
 def clean_member_backup(data: Any) -> dict:
     """成员可见备份摘要清洗：旗标只认真 True，计数/文本判定。"""
-    src = data if isinstance(data, dict) else {}
+    src = data if type(data) is dict else {}
     available = judged_flag(src.get("available"))
     return {
         "enabled": available,

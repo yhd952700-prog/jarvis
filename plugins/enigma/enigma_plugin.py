@@ -15,15 +15,9 @@ Capabilities:
 """
 
 from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
-import copy
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -254,7 +248,7 @@ class EnigmaPlugin(BasePlugin):
 
             # Pass through reflector
             current = self._pass_reflector(current, config.reflector)
-            reflected_char = chr(current + ord('A'))
+            chr(current + ord('A'))
 
             # Pass back through rotors (left to right)
             path_lr: List[str] = []

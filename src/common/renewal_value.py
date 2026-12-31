@@ -44,7 +44,7 @@ _MAX_HASH_LEN = 256
 
 def renewal_days_or_none(value: Any) -> Optional[int]:
     """Real int renewal days in [1, 3650], else None (refuse)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= MAX_RENEWAL_DAYS else None
 
@@ -72,16 +72,14 @@ def checkpoint_identity_or_none(
         checkpoint_id: Any, end_link_hash: Any,
         event_count: Any) -> Optional[Tuple[int, str, int]]:
     """Judged (id, hash, count) for a re-stamp, else None."""
-    if isinstance(checkpoint_id, bool) \
-            or not isinstance(checkpoint_id, int) \
+    if type(checkpoint_id) is not int \
             or not 1 <= checkpoint_id <= 2 ** 63 - 1:
         return None
     if not isinstance(end_link_hash, str) \
             or not end_link_hash \
             or len(end_link_hash) > _MAX_HASH_LEN:
         return None
-    if isinstance(event_count, bool) \
-            or not isinstance(event_count, int) \
+    if type(event_count) is not int \
             or not 0 <= event_count <= 2 ** 63 - 1:
         return None
     return checkpoint_id, end_link_hash, event_count
@@ -89,15 +87,14 @@ def checkpoint_identity_or_none(
 
 def seq_floor_or_none(value: Any) -> Optional[int]:
     """Real non-negative seq floor, else None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 2 ** 63 - 1 else None
 
 
 def stale_window_or_none(value: Any) -> Optional[float]:
     """Finite non-negative stale window seconds, else None."""
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     judged = float(value)
     if not math.isfinite(judged) or judged < 0:
@@ -107,6 +104,6 @@ def stale_window_or_none(value: Any) -> Optional[float]:
 
 def stale_limit_or_none(value: Any) -> Optional[int]:
     """Real positive stale-queue limit, else None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 100000 else None

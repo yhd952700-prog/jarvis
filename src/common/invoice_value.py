@@ -158,7 +158,7 @@ def invoice_single_value_or_none(values: Any) -> Any:
     header/footer) keeps.
     """
     distinct = []
-    for value in values or []:
+    for value in values if type(values) in (list, tuple) else []:
         if value is not None and value not in distinct:
             distinct.append(value)
     return distinct[0] if len(distinct) == 1 else None

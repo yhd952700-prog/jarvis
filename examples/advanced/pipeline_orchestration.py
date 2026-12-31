@@ -509,7 +509,7 @@ def demo_linear_pipeline():
             bar = "█" * count
             report += f"  {grade}: {bar} ({count})\n"
 
-        report += f"\n年龄组分布:\n"
+        report += "\n年龄组分布:\n"
         for group, count in data['age_group_distribution'].items():
             bar = "█" * count
             report += f"  {group}: {bar} ({count})\n"
@@ -543,7 +543,7 @@ def demo_linear_pipeline():
     print(f"总耗时: {result.total_duration_seconds:.2f}s")
 
     if result.final_output:
-        print(f"\n最终输出:")
+        print("\n最终输出:")
         print(result.final_output)
 
     print()
@@ -743,7 +743,7 @@ def demo_error_handling():
     • 优雅跳过 - 非关键阶段失败不影响整体
 """)
 
-    print(f"  实际调用次数:")
+    print("  实际调用次数:")
     print(f"    易故障阶段: {call_count['flaky']} 次 (前2次失败，第3次成功)")
 
     print()

@@ -17,13 +17,13 @@ MAX_GRACE_DAYS = 365
 
 
 def days_or_none(value: Any, lo: int, hi: int) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if lo <= value <= hi else None
 
 
 def stamp_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     v = float(value)
     return v if math.isfinite(v) and v >= 0 else None

@@ -21,7 +21,7 @@ def judged_text(value: Any, *, allow_int: bool = False) -> Optional[str]:
         return ""
     if type(value) is str:
         return value
-    if allow_int and isinstance(value, int) and not isinstance(value, bool):
+    if allow_int and type(value) is int:
         return str(value)
     return None
 

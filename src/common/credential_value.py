@@ -246,9 +246,10 @@ def _shadow_key(key: str) -> str:
     # (credential-check-i); decoding delegates to the catalog
     # authority, leet folds judgement-only.
     from src.common.catalog_value import decoded_squashed_key
-    return decoded_squashed_key(key).translate(
-        str.maketrans({"4": "a", "3": "e", "0": "o", "5": "s",
-                       "7": "t", "@": "a", "$": "s", "1": "l"}))
+    return decoded_squashed_key(
+        key, str.maketrans({"4": "a", "3": "e", "0": "o",
+                            "5": "s", "7": "t", "@": "a",
+                            "$": "s", "1": "l"}))
 
 
 def _shadow_keys(key: str) -> set:

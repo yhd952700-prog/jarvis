@@ -47,7 +47,7 @@ _MAX_HOST_LEN = 253
 
 
 def _finite_number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     out = float(value)
     return out if math.isfinite(out) else None
@@ -79,12 +79,12 @@ def snapshot_dict(value: Any) -> Dict[str, Any]:
 
 def clean_dependency_check(value: Any) -> Optional[Dict[str, Any]]:
     """Dependency check copy: dict with dict ``missing`` rows only."""
-    if not isinstance(value, dict):
+    if not type(value) is dict:
         return None
     copied = dict(value)
     missing = value.get("missing")
     copied["missing"] = (
-        [dict(item) for item in missing if isinstance(item, dict)]
+        [dict(item) for item in missing if type(item) is dict]
         if isinstance(missing, (list, tuple)) else [])
     return copied
 

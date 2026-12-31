@@ -18,15 +18,10 @@ Capabilities:
 
 import re
 import random
-from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -297,8 +292,8 @@ public:
             cats = random.sample(self.CATEGORIES, min(3, len(self.CATEGORIES)))
 
         # Generate description
-        slug = self._title_to_slug(title)
-        function_name = self._title_to_function(title)
+        self._title_to_slug(title)
+        self._title_to_function(title)
 
         description = self._generate_description(title, diff, cats, description_hint)
 
@@ -352,12 +347,12 @@ public:
         ]
 
         if hint:
-            description_parts.append(f"## Problem Description")
+            description_parts.append("## Problem Description")
             description_parts.append("")
             description_parts.append(hint)
             description_parts.append("")
 
-        description_parts.append(f"## Example 1")
+        description_parts.append("## Example 1")
         description_parts.append("")
         description_parts.append("**Input:** ...")
         description_parts.append("**Output:** ...")
@@ -823,7 +818,7 @@ public:
         diff = difficulty.capitalize()
         topics_str = ", ".join(topics) if topics else "General"
 
-        slug = self._title_to_slug(problem_name)
+        self._title_to_slug(problem_name)
 
         readme = f"""# {problem_name}
 

@@ -16,14 +16,9 @@ Capabilities:
 import random
 from typing import Dict, Any, Optional, List, Tuple
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -197,7 +192,7 @@ class PalindromePlugin(BasePlugin):
             normalized = normalized.replace(' ', '').replace('\t', '').replace('\n', '')
 
         if ignore_punctuation:
-            import string
+            __import__('string')
             normalized = ''.join(
                 ch for ch in normalized
                 if ch.isalnum()

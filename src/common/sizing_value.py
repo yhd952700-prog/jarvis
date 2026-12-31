@@ -19,7 +19,6 @@ Envelope/method/params/error judgement delegates to
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
 from typing import Any, Dict, Optional
 
 __all__ = [
@@ -75,13 +74,12 @@ def judged_sizing_outcome(result: Any) -> Dict[str, Any]:
     (bool/string/container/NaN/inf/negative refuse) and a real
     bool bottleneck flag crosses; never a fabricated projection.
     """
-    if not isinstance(result, Mapping):
+    if not type(result) is dict:
         raise ValueError("invalid sizing estimate verdict")
     out: Dict[str, Any] = {}
     for key in _NUM_KEYS:
         value = result.get(key)
-        if isinstance(value, bool) \
-                or not isinstance(value, (int, float)):
+        if type(value) not in (int, float):
             raise ValueError("invalid sizing estimate verdict")
         number = float(value)
         if not math.isfinite(number) or number < 0:

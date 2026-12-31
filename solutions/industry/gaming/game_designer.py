@@ -11,7 +11,7 @@ Typical workflow:
     -> balancing -> playtesting
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -585,7 +585,7 @@ class GameDesignerSolution(BaseSolution):
                     "duration": 3.0,
                 },
                 synergies=[f"Synergizes with {m[0]}" for m in mech_data[:2] if m[0] != name],
-                counters=[f"Countered by specific conditions"],
+                counters=["Countered by specific conditions"],
                 difficulty_modifiers={
                     "easy": 0.7,
                     "normal": 1.0,
@@ -689,8 +689,8 @@ class GameDesignerSolution(BaseSolution):
                     f"multiple paths, hidden areas, and increasing challenge."
                 ),
                 enemies=[
-                    {"type": f"Enemy Type A", "count": 3 + i},
-                    {"type": f"Enemy Type B", "count": max(0, i - 2)},
+                    {"type": "Enemy Type A", "count": 3 + i},
+                    {"type": "Enemy Type B", "count": max(0, i - 2)},
                 ],
                 puzzles=[f"Environmental puzzle {i+1}"] if i > 2 else [],
                 collectibles=["Health pickup", "Secret area", "Upgrade item"][:i % 3 + 1],

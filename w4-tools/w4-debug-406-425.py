@@ -43,7 +43,7 @@ def main():
     src = (ROOT / 'w4-tools' / 'w4-e5s1-playwright.py').read_text()
     ns = {}
     exec(src.split('def main():')[0], ns)
-    bootstrap = ns['bootstrap']; api_call = ns['api_call']; check = ns['check']
+    bootstrap = ns['bootstrap']; api_call = ns['api_call']; ns['check']
     data_dir = str(EVID / 'w4-debug-data-e5s1')
     gw_log = str(EVID / 'w4-debug-gateway.log')
     wait_port_free(PORT)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """E5s2 attachment debug: reproduce 440/441/442 chip behaviour in isolation.
 Fresh gateway 8961 + fresh data dir. Dumps last user-msg HTML at several delays."""
-import json, os, shutil, signal, subprocess, sys, time, urllib.request
+import os, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent

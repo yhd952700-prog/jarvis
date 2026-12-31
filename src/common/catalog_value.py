@@ -757,7 +757,7 @@ def squashed_key(text: str) -> str:
                    if ch.isascii() and ch.isalnum())
 
 
-def decoded_squashed_key(text: str) -> str:
+def decoded_squashed_key(text: str, leet=None) -> str:
     """Key identity after entity/percent/escape/QP decoding.
 
     Guard-check-d: ``&#97;`` / ``%61`` / ``=61`` beside the
@@ -778,7 +778,20 @@ def decoded_squashed_key(text: str) -> str:
             decoded = re.sub(
                 r"=([0-9a-fA-F]{2})",
                 lambda m: chr(int(m.group(1), 16)), decoded)
-    return squashed_key(decoded)
+    if leet is None:
+        return squashed_key(decoded)
+    # Leet table applied on the shadow-folded spelling
+    # before the alnum filter (ci-guard-value-cluster8):
+    # ``@``/``$`` leet letters were stripped by squashing
+    # before the caller's translate ever saw them, so
+    # ``un@ssigned`` / ``@uthor`` / ``$ecret`` never read
+    # their true word beside ``h31d``.  Fold first so
+    # fullwidth ``＠``/``４`` spellings fold too, then
+    # translate again for digits the fold produced.
+    from src.common.principal_names import shadow_fold_text
+    folded = shadow_fold_text(decoded).translate(leet)
+    return "".join(ch for ch in folded
+                   if ch.isascii() and ch.isalnum()).translate(leet)
 
 
 def shadow_known_key(key: Any, known) -> bool:

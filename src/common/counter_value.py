@@ -37,7 +37,7 @@ def judged_count(value: Any) -> Optional[float]:
 
     Bool/str/container/NaN/inf/negative are garbage, never coerced.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     return number if math.isfinite(number) and number >= 0 else None
@@ -103,6 +103,6 @@ def failure_descriptors(callers: Any,
 
 def total_or_zero(value: Any) -> int:
     """Stored counter total: real non-negative int, else 0."""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return 0
     return value

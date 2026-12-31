@@ -22,8 +22,7 @@ def expiry_ok(created: Any, expires: Any, now: float,
               max_ttl: float) -> bool:
     """True only for finite numeric created/expires in window."""
     for value in (created, expires):
-        if isinstance(value, bool) or not isinstance(
-                value, (int, float)):
+        if type(value) not in (int, float):
             return False
         if not math.isfinite(float(value)):
             return False
@@ -43,7 +42,7 @@ def db_path_or_none(value: Any) -> Optional[str]:
 
 def stored_switch_or_none(payload: Any) -> Optional[bool]:
     """Only a real JSON bool in the stored file counts."""
-    if not isinstance(payload, dict):
+    if not type(payload) is dict:
         return None
     value = payload.get("confirmation_enabled")
     return value if isinstance(value, bool) else None

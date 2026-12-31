@@ -144,7 +144,12 @@ from typing import Any, Dict, List, Tuple
 #: aws configure set 空格值、az login -p、htpasswd -nb、
 #: openssl passwd 位置口令此前三面漏遮且自检假干净；
 #: 升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "31"
+#: v32（2026-12-30 vault-security cluster9）：连写/下划线/
+#: 连字符凭据标签空格值（api_key/apikey/secret-key/apiKey
+#: <v>）、单词标签（passphrase/pwd/otp/cookie/
+#: authorization/credential <v>）、中文令牌/凭证空格值
+#: 此前三面漏遮且自检假干净；升版触发旧日志重扫一轮。
+REDACTION_VERSION = "32"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -659,11 +664,22 @@ _SPACE_LABEL_CRED = re.compile(
     r"|\b(psksecret\s+ENC\s+)[^\s,;\"']+"
     r"|\b(password\s+(?:simple|cipher)\s+)[^\s,;\"']+"
     r"|\b(access\s+grant\s*[:=]\s*)[^\s,;\"']+"
-    # 空格 token 标签（api token <v> / token <长令牌>）：值够长且含
-    # 数字或大小写混合才遮，"token expired" 类散文不误伤。
-    r"|\b((?:api\s+token|access\s+token|auth\s+token|token)\s+)"
+    # 空格凭据标签（api token/api key/secret key/client secret
+    # <v>）：值够长且含数字或大小写混合才遮，"token expired" /
+    # "api key rotation" 类散文不误伤。key/secret 两词标签此前
+    # 不在名单，空格形整段落盘（vault-security cluster8）；
+    # 连写/下划线/连字符形（api_key/apikey/secret-key/apiKey）
+    # 与单词标签（passphrase/pwd/otp/cookie/authorization/
+    # credential）同病，cluster9 同批补齐三镜像。
+    r"|\b((?:api(?:\s+|[_-])?token|access(?:\s+|[_-])?token|auth(?:\s+|[_-])?token|"
+    r"refresh(?:\s+|[_-])?token|session(?:\s+|[_-])?token|token|api(?:\s+|[_-])?key|"
+    r"secret(?:\s+|[_-])?key|private(?:\s+|[_-])?key|access(?:\s+|[_-])?key|"
+    r"signing(?:\s+|[_-])?key|encryption(?:\s+|[_-])?key|master(?:\s+|[_-])?key|"
+    r"client(?:\s+|[_-])?secret|session(?:\s+|[_-])?id|magic(?:\s+|[_-])?link|"
+    r"passphrase|pass\s+phrase|pwd|otp|recovery\s+code|"
+    r"backup\s+code|cookie|authorization|credentials?)(?:\s+(?:is\s+)?|\s*[:=]\s*|\s*[-|]\s+|[])'\"]\s+))"
     r"(?=[A-Za-z0-9._~-]*\d|(?=[A-Za-z0-9._~-]*(?-i:[A-Z]))"
-    r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))[A-Za-z0-9._~-]{16,}"
+    r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))[A-Za-z0-9._~-]{12,}"
     # Consul/Nomad gossip encrypt 键：标签普通，值是 32 字节 base64。
     r"|\b(encrypt\s*[:=]\s*)[A-Za-z0-9+/]{40,}={0,2}"
     # DuckDB CREATE SECRET ... SECRET '<v>'。
@@ -672,7 +688,7 @@ _SPACE_LABEL_CRED = re.compile(
 # netrc / 空格分隔口令（password <value>）：值须像凭据（含数字或够长），
 # 避免误伤 "password is incorrect" 这类普通句子。
 _SPACE_PASSWORD = re.compile(
-    r"(?i)\b((?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+)"
+    r"(?i)\b((?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+(?:is\s+)?)"
     r"(?!(?:instructions?|guide|policy|reset|manager|requirements?|"
     r"expir(?:y|ed|es)|length|field|input|box|page|screen|form|"
     r"protection|authentication|recovery|change|update|check|"
@@ -793,6 +809,12 @@ _QUERY_CRED = re.compile(
 _CN_KV_SECRET = re.compile(
     r"((?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:[=:：＝]|是)\s*)"
     r"(\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
+)
+# 中文空格分隔凭据（密码 hunter2secret）：无 =/是 时值须像凭据
+# （含数字或够长），"密码 管理员" 类散文不误伤。
+_CN_SPACE_CRED = re.compile(
+    r"((?:密码|口令|密钥|令牌|凭证|私钥)\s+)"
+    r"(?=(?:[^\s]*\d|[^\s]{12,}\b))([^\s,;\"'）)]+)"
 )
 # 空格分隔的凭据头（x-api-key <value>，无冒号形态）。
 _HEADER_SPACE_CRED = re.compile(
@@ -1083,6 +1105,7 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (_TELEGRAM_TOKEN, REDACTED),
     (_HEADER_SPACE_CRED, rf"\1{REDACTED}"),
     (_CN_KV_SECRET, rf"\1{REDACTED}"),
+    (_CN_SPACE_CRED, rf"\1{REDACTED}"),
     (_QUERY_CRED, rf"\1{REDACTED}"),
     (_KV_SECRET, rf"\1{REDACTED}"),
     (re.compile(r"(?i)\b(AI_PROVIDER_KEY\s*=\s*)([^\s\"']+)"), rf"\1{REDACTED}"),
@@ -1247,7 +1270,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("密钥或令牌", re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b")),
     ("密钥或令牌", re.compile(r"\bF[Qw]oGZXIvYXdzE[A-Za-z0-9._~+/=-]{20,}")),
     ("密钥或令牌", re.compile(
-        r"(?i)\b(?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+"
+        r"(?i)\b(?:machine\s+\S+\s+login\s+\S+\s+)?(?:password|passwd)\s+(?:is\s+)?"
         r"(?!(?:instructions?|guide|policy|reset|manager|requirements?|"
         r"expir(?:y|ed|es)|length|field|input|box|page|screen|form|"
         r"protection|authentication|recovery|change|update|check|"
@@ -1417,7 +1440,9 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "密钥或令牌",
-        re.compile(r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码)\s*(?:[=:：＝]|是)\s*" + _BENIGN_VALUE + r"\S{4,}"),
+        re.compile(r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码)\s*(?:[=:：＝]|是)\s*" + _BENIGN_VALUE + r"\S{4,}"
+                   r"|(?:密码|口令|密钥|令牌|凭证|私钥)\s+" + _BENIGN_VALUE
+                   + r"(?=(?:[^\s]*\d|[^\s]{12,}\b))\S{4,}"),
     ),
     (
         "密钥或令牌",
@@ -1553,10 +1578,16 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         r"|(?i:\bsnmp-server\s+user\b[^\r\n]*?\bpriv\s+(?:aes|des)(?:\s+\d+)?\s+)"
         + _BENIGN_VALUE + r"\S{4,}")),
     ("密钥或令牌", re.compile(
-        r"(?i)\b(?:api\s+token|access\s+token|auth\s+token|token)\s+"
+        r"(?i)\b(?:api(?:\s+|[_-])?token|access(?:\s+|[_-])?token|auth(?:\s+|[_-])?token|"
+        r"refresh(?:\s+|[_-])?token|session(?:\s+|[_-])?token|token|api(?:\s+|[_-])?key|"
+        r"secret(?:\s+|[_-])?key|private(?:\s+|[_-])?key|access(?:\s+|[_-])?key|"
+        r"signing(?:\s+|[_-])?key|encryption(?:\s+|[_-])?key|master(?:\s+|[_-])?key|"
+        r"client(?:\s+|[_-])?secret|session(?:\s+|[_-])?id|magic(?:\s+|[_-])?link|"
+        r"passphrase|pass\s+phrase|pwd|otp|recovery\s+code|"
+        r"backup\s+code|cookie|authorization|credentials?)(?:\s+(?:is\s+)?|\s*[:=]\s*|\s*[-|]\s+|[])'\"]\s+)"
         + _BENIGN_VALUE
         + r"(?=[A-Za-z0-9._~-]*\d|(?=[A-Za-z0-9._~-]*(?-i:[A-Z]))"
-        r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))[A-Za-z0-9._~-]{16,}"
+        r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))[A-Za-z0-9._~-]{12,}"
         r"|(?i:\bencrypt\s*[:=]\s*)" + _BENIGN_VALUE + r"[A-Za-z0-9+/]{40,}={0,2}"
         r"|(?i:\bsecret\s+')" + _BENIGN_VALUE + r"[^']+'")),
     ("密钥或令牌", re.compile(

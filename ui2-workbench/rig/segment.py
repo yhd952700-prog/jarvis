@@ -259,7 +259,7 @@ def run(key, src_dir, out_dir):
                                  acc_cfg.get('min_px', 1500))
     # eye/mouth patch alphas
     patches = {}
-    hole = np.zeros(alpha.shape, np.uint8)
+    np.zeros(alpha.shape, np.uint8)
     feat = ((gray < 130) & (alpha > 200)).astype(np.uint8)
     feat[:110] = 0; feat[340:] = 0; feat[:, :90] = 0; feat[:, 422:] = 0
     for side, e in zip(['eyeL', 'eyeR'], eyes):

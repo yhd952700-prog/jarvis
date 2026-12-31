@@ -134,7 +134,7 @@ def clean_account_trash_entry(key: Any, entry: Any) -> Optional[dict]:
     deleted_at = _parse_stamp(entry.get("deleted_at"))
     purge_after = _parse_stamp(entry.get("purge_after"))
     retention = entry.get("retention_days")
-    if isinstance(retention, bool) or not isinstance(retention, int) \
+    if type(retention) is not int \
             or not 0 <= retention <= 36500:
         retention = None
     reason = judged_reason(entry.get("reason"))
@@ -155,10 +155,10 @@ def clean_account_trash_entry(key: Any, entry: Any) -> Optional[dict]:
 def clean_account_trash(state: Any) -> dict:
     """账号回收站登记表清洗：非 dict 状态/登记表读空表，
     垃圾条目跳过不回写。"""
-    if not isinstance(state, dict):
+    if not type(state) is dict:
         return {}
     trash = state.get("account_trash")
-    if not isinstance(trash, dict):
+    if not type(trash) is dict:
         return {}
     out = {}
     for key in sorted(trash, key=lambda item: str(item)):

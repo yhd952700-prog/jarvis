@@ -65,7 +65,7 @@ def markers_or_default(value: Any,
 
 def positive_int_or_default(value: Any, default: int, *,
                             high: int = 100000) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return value if 1 <= value <= high else default
 

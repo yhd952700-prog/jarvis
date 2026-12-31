@@ -11,7 +11,7 @@ Typical workflow:
     -> compliance check -> negotiation suggestions
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -1398,11 +1398,11 @@ class ContractReviewerSolution(BaseSolution):
 
         # Key negotiation points (prioritized)
         key_points = [
-            f"1. Liability limitation - cap at 12 months fees, standard carve-outs",
-            f"2. Indemnification - make mutual, add IP indemnity",
-            f"3. IP ownership - clarify customer owns deliverables",
-            f"4. Payment terms - Net 30 with cure period",
-            f"5. Termination - add cure period, mutual convenience",
+            "1. Liability limitation - cap at 12 months fees, standard carve-outs",
+            "2. Indemnification - make mutual, add IP indemnity",
+            "3. IP ownership - clarify customer owns deliverables",
+            "4. Payment terms - Net 30 with cure period",
+            "5. Termination - add cure period, mutual convenience",
         ]
 
         # Timeline

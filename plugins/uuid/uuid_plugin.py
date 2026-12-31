@@ -21,15 +21,10 @@ import uuid
 import re
 import time
 import secrets
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, field
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -302,11 +297,11 @@ class UuidPlugin(BasePlugin):
         random_b |= 0x8000000000000000  # Set the 63rd bit (variant = 10xx)
 
         # Build UUID components
-        time_low = (ts_ms >> 16) & 0xFFFFFFFF
-        time_mid = (ts_ms >> 4) & 0xFFFF
-        time_hi_and_version = ((ts_ms & 0xF) << 12) | (7 << 12)  # version 7
+        (ts_ms >> 16) & 0xFFFFFFFF
+        (ts_ms >> 4) & 0xFFFF
+        ((ts_ms & 0xF) << 12) | (7 << 12)  # version 7
         # Actually, version goes in the high nibble of time_hi_and_version
-        time_hi_and_version = ((ts_ms & 0x0FFF) << 4) | 0x7000  # 4 bits of ts + version nibble
+        ((ts_ms & 0x0FFF) << 4) | 0x7000  # 4 bits of ts + version nibble
 
         # Wait, let me recalculate. UUID v7 has:
         # - time_low (32 bits): top 32 bits of 48-bit timestamp
@@ -324,8 +319,8 @@ class UuidPlugin(BasePlugin):
 
         ts_48 = ts_ms & 0xFFFFFFFFFFFF  # 48 bits
 
-        time_low = (ts_48 >> 16) & 0xFFFFFFFF  # bits 47-16: 32 bits
-        time_mid = ts_48 & 0xFFFF  # bits 15-0: 16 bits... wait that's only 48 total = 32 + 16
+        (ts_48 >> 16) & 0xFFFFFFFF  # bits 47-16: 32 bits
+        ts_48 & 0xFFFF  # bits 15-0: 16 bits... wait that's only 48 total = 32 + 16
         # But we need version in time_hi. Let me re-examine.
 
         # Actually, let's just build the 128-bit value directly

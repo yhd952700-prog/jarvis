@@ -15,11 +15,8 @@ Python SDK 高级使用 - Jarvis AI OS SDK 示例
 import sys
 import os
 import time
-import json
 import asyncio
-from typing import List, Dict, Any, Optional, Callable
-from dataclasses import dataclass, field
-from enum import Enum
+from typing import List, Dict, Any, Callable
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
@@ -310,12 +307,12 @@ class JarvisAdvancedClient(JarvisClient):
             # expected_signature = self._compute_signature(payload)
             # if signature != expected_signature:
             #     raise AuthenticationError("Invalid webhook signature")
-            print(f"    签名验证: 通过")
+            print("    签名验证: 通过")
 
         # 分发给处理器
         handlers = self._webhook_handlers.get(event_type, [])
         if not handlers:
-            print(f"    无处理器，忽略")
+            print("    无处理器，忽略")
             return False
 
         for handler in handlers:
@@ -439,7 +436,7 @@ def demo_batch_operations():
         {"content": "设计规范使用 Material Design", "tags": ["设计", "规范"]},
         {"content": "测试环境地址是 test.example.com", "tags": ["测试", "环境"]},
     ]
-    result = client.batch_add_memories(memory_items)
+    client.batch_add_memories(memory_items)
 
     print()
 
@@ -526,7 +523,7 @@ def demo_error_handling():
     print("=" * 60)
     print()
 
-    client = JarvisAdvancedClient(max_retries=3)
+    JarvisAdvancedClient(max_retries=3)
 
     print("错误类型:")
     print()

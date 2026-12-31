@@ -53,7 +53,7 @@ def finding_or_raise(check: Any, detail: Any) -> Dict[str, Any]:
 
 def clean_finding(item: Any) -> Optional[Dict[str, Any]]:
     """读面：指纹一律按 check+detail 重算，容器/篡改指纹不骑行。"""
-    if not isinstance(item, dict):
+    if not type(item) is dict:
         return None
     check = _text(item.get("check"), 100)
     detail = _text(item.get("detail"), _MAX_DETAIL)
@@ -90,7 +90,7 @@ def never_run_status() -> Dict[str, Any]:
 
 
 def _count(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return min(max(value, 0), _MAX_FINDINGS)
 
@@ -107,7 +107,7 @@ def _names(value: Any) -> List[str]:
 
 
 def _moment(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or number < 0:
@@ -117,7 +117,7 @@ def _moment(value: Any) -> Optional[float]:
 
 def clean_status(data: Any) -> Dict[str, Any]:
     """状态读面：白名单字段、计数判定、状态与计数一致才报 ok。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         return never_run_status()
     state = data.get("state")
     if state not in _STATES:

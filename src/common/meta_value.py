@@ -68,8 +68,8 @@ def meta_vault_path_value(value: Any) -> str:
 def meta_error_present(body: Any) -> bool:
     """厂商错误体只认非空 dict error（此前 error="false"
     真值串在 HTTP 200 也读请求失败）。"""
-    return isinstance(body, dict) \
-        and isinstance(body.get("error"), dict) \
+    return type(body) is dict \
+        and type(body.get("error")) is dict \
         and bool(body["error"])
 
 
@@ -135,6 +135,6 @@ def meta_transport_ok(value: Any) -> bool:
 
 def meta_status_code(value: Any) -> int:
     """响应状态码只认真整数；垃圾读 0（不读成功）。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 100 <= value <= 599 else 0

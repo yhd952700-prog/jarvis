@@ -87,7 +87,7 @@ def semitone_facts(semitones: Any) -> dict[str, Any]:
     if isinstance(semitones, bool):
         raise TypeError(
             "'bool' object cannot be interpreted as an integer")
-    if isinstance(semitones, int):
+    if type(semitones) is int:
         if semitones.bit_length() > 63:
             sign = "-" if semitones < 0 else ""
             return {"semi_is_zero": False, "semi_kind": "int",
@@ -98,7 +98,7 @@ def semitone_facts(semitones: Any) -> dict[str, Any]:
         return {"semi_is_zero": semitones == 0,
                 "semi_kind": "int", "semi_value_text": text,
                 "semi_text": text, "semi_type": "int"}
-    if isinstance(semitones, float):
+    if type(semitones) is float:
         return {"semi_is_zero": semitones == 0.0,
                 "semi_kind": "float",
                 "semi_text": repr(semitones),

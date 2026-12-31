@@ -746,7 +746,7 @@ class CybersecurityAnalystSolution(BaseSolution):
     def _update_cyber_metrics(self) -> None:
         """Update cybersecurity-specific metrics."""
         if self._threats:
-            total = len(self._threats)
+            len(self._threats)
             self.cyber_metrics.threats_blocked = sum(
                 1 for t in self._threats.values()
                 if t.confidence > 0.7

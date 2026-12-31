@@ -11,7 +11,7 @@ Typical workflow:
     -> investigation -> determination
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -811,7 +811,7 @@ class FraudDetectionSolution(BaseSolution):
         # Claims filed very quickly after policy start can be suspicious
         # Claims filed very late can also be suspicious
         # For this simulation, we'll use a factor
-        timing_factor = data.get("timing_suspicion", False) if hasattr(data, 'get') else False
+        timing_factor = False  # ClaimInfo carries no timing-suspicion field
         if timing_factor:
             fraud_score += 10
             anomalies.append("Unusual claim timing pattern")
@@ -868,7 +868,7 @@ class FraudDetectionSolution(BaseSolution):
             claim_id=claim.id,
             fraud_score=round(fraud_score, 1),
             anomalies_detected=anomalies,
-            anomaly_details={a: f"Contributes to fraud score" for a in anomalies},
+            anomaly_details={a: "Contributes to fraud score" for a in anomalies},
             red_flags=red_flags,
             risk_factors=risk_factors,
             unusual_patterns=unusual_patterns,

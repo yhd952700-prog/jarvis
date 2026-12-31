@@ -58,7 +58,7 @@ def only_real_true(value: Any) -> bool:
 
 def judged_token_count(value: Any) -> Optional[int]:
     """Real non-negative int token count, capped; garbage is None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 0 or value > _MAX_TOKENS:
         return None
@@ -80,7 +80,7 @@ def judged_reverted(value: Any) -> int:
 def judged_min_chars(value: Any, default: int) -> int:
     """Injected threshold: real int in range, else the default.
     NaN/str/bool thresholds crashed or silently disabled the gate."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     if value < 1 or value > 1_000_000:
         return default

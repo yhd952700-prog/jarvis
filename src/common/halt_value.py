@@ -63,7 +63,7 @@ def active_count_or_none(value: Any) -> Optional[int]:
     None means unknown: the caller must refuse halt (fail-closed),
     never destroy under a possibly-active segment.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return max(0, min(value, 1_000_000))
 

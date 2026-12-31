@@ -9,7 +9,7 @@ Typical workflow:
     concept -> composition -> arrangement -> mixing -> mastering -> release
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -1003,7 +1003,7 @@ class MusicProducerSolution(BaseSolution):
         )
 
         # Output formats
-        platforms = self.config.get("target_platforms", ["spotify"])
+        self.config.get("target_platforms", ["spotify"])
         formats = [
             "WAV 24-bit/48kHz - Master file",
             "MP3 320kbps - Streaming",

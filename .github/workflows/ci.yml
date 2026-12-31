@@ -91,7 +91,7 @@ jobs:
     # fakeredis 验证 Lua 语义，真 redis 验证真实服务上的行为。
     services:
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -118,7 +118,7 @@ jobs:
       # ALLOW_NONE_AUTHENTICATION=yes；etcdctl 路径改为镜像内真实存在的
       # /opt/bitnami/etcd/bin/etcdctl，退出码即健康判定。
       etcd:
-        image: bitnamilegacy/etcd:3.5.9
+        image: bitnamilegacy/etcd:3.5.9@sha256:7c0b9a7ed174bfcfbc6fc1281424ff69cf6b4ee1eb33009cc64471a32d724a63
         ports:
           - 2379:2379
         env:
@@ -257,7 +257,7 @@ jobs:
         # 这里并重跑；长期应进 dev 依赖组随 lock 一起锁，见 JOURNAL 方案）。
         run: |
           uv tool run --from "flake8==7.5.0" flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
-          uv tool run --from "flake8==7.5.0" flake8 tests/ scripts/ --select=F,E9
+          uv tool run --from "flake8==7.5.0" flake8 tests/ scripts/ plugins/ examples/ solutions/ w4-tools/ Jarvis-O/ release-lock/ packaging/ skills/ alembic/ sdk/ ui2-clean/ config/ ui2-workbench/ oss-ecosystem/ eap/ spikes/ fuzz/ main.py reconcile.py query_audit_store.py error_types.py --select=F,E9
 
       - name: Build Application
         if: matrix.shard == 0
@@ -467,7 +467,9 @@ jobs:
         if: always()  # ci38: one scanner red must not skip the rest
         run: |
           set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
-          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz gitleaks
+          curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz
+          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
           gitleaks version
 
@@ -1510,7 +1512,7 @@ jobs:
         # flake8 不在 uv.lock：钉版隔离运行（与 test job 同版）。
         run: |
           uv tool run --from "flake8==7.5.0" flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
-          uv tool run --from "flake8==7.5.0" flake8 tests/ scripts/ --select=F,E9
+          uv tool run --from "flake8==7.5.0" flake8 tests/ scripts/ plugins/ examples/ solutions/ w4-tools/ Jarvis-O/ release-lock/ packaging/ skills/ alembic/ sdk/ ui2-clean/ config/ ui2-workbench/ oss-ecosystem/ eap/ spikes/ fuzz/ main.py reconcile.py query_audit_store.py error_types.py --select=F,E9
 
       # Audit append performance / invariants gate.
       #
@@ -2002,6 +2004,8 @@ jobs:
           .venv/bin/python -m playwright install --with-deps chromium
       - name: Performance budget gate (fail-closed)
         run: python scripts/frontend_gates.py budget
+      - name: Pixel-diff self-test (visual gate cannot fake-green)
+        run: python scripts/frontend_gates.py self-test
       - name: Visual regression gate (desktop 1440 + mobile 390)
         run: python scripts/frontend_gates.py visual --shots-dir /tmp/frontend-gate-shots
       - name: Upload gate screenshots on failure
@@ -2037,7 +2041,7 @@ jobs:
     # 不是任何真实凭据。
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: jarvis_ci
           POSTGRES_PASSWORD: jarvis-ci-ephemeral

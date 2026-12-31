@@ -33,14 +33,14 @@ def page_error_parts(error, label):
 # bounded; errors neutral, never echo the value.
 
 def per_page_or_raise(value, maximum=100):
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not 1 <= value <= maximum:
         raise ValueError("invalid per_page")
     return value
 
 
 def page_number_or_raise(value):
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not 1 <= value <= 1_000_000:
         raise ValueError("invalid page")
     return value

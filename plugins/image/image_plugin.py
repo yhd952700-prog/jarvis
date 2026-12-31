@@ -111,7 +111,7 @@ class ImagePlugin(BasePlugin):
         """Initialize the image plugin."""
         try:
             try:
-                from PIL import Image
+                __import__('PIL', fromlist=['Image'])
                 self._has_pillow = True
             except ImportError:
                 self._has_pillow = False
@@ -767,7 +767,7 @@ class ImagePlugin(BasePlugin):
 
     def _apply_sepia(self, img: Any, intensity: float) -> Any:
         """Apply sepia tone effect."""
-        from PIL import Image
+        __import__('PIL', fromlist=['Image'])
         img = img.convert("RGB")
         pixels = img.load()
         w, h = img.size
@@ -790,7 +790,7 @@ class ImagePlugin(BasePlugin):
 
     def _apply_vintage(self, img: Any, intensity: float) -> Any:
         """Apply vintage/retro effect."""
-        from PIL import Image, ImageEnhance
+        from PIL import ImageEnhance
         img = img.convert("RGB")
 
         # Reduce saturation
@@ -808,7 +808,7 @@ class ImagePlugin(BasePlugin):
 
     def _apply_color_tint(self, img: Any, r_mult: float, g_mult: float, b_mult: float) -> Any:
         """Apply color tint by multiplying RGB channels."""
-        from PIL import Image
+        __import__('PIL', fromlist=['Image'])
         img = img.convert("RGB")
         pixels = img.load()
         w, h = img.size

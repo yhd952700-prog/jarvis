@@ -63,13 +63,13 @@ def combo_label(value: Any) -> Optional[str]:
 
 
 def hotkey_id_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= MAX_HOTKEY_ID else None
 
 
 def timeout_or_none(value: Any, low: float, high: float) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or not low <= number <= high:

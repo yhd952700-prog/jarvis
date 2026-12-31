@@ -496,7 +496,7 @@ class MarketingAssistantSolution(BaseSolution):
     ) -> tuple[List[TargetAudience], List[str]]:
         """Step 1: Conduct market and audience research."""
         industry = self.config.get("industry", "general")
-        campaign_type = input_data.get(
+        input_data.get(
             "campaign_type", self.config.get("campaign_type", CampaignType.LEAD_GENERATION.value)
         )
 

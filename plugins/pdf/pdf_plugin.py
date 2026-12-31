@@ -13,17 +13,11 @@ Capabilities:
 """
 
 import re
-import os
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -291,7 +285,7 @@ class PDFPlugin(BasePlugin):
         if not path.exists():
             raise FileNotFoundError(f"PDF file not found: {pdf_path}")
 
-        file_size = path.stat().st_size
+        path.stat().st_size
 
         if self._has_pdf_reader and self._pdf_reader_module is not None:
             return self._get_info_with_library(path)

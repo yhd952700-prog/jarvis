@@ -13,21 +13,10 @@
 
 import sys
 import os
-import time
-from typing import List, Dict, Any, Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from ai.reasoning import (
-    ChainOfThought,
-    ChainOfThoughtResult,
-    ReasoningStep,
-    ReasoningStrategy,
-    StepType,
-    Contradiction,
-)
-from ai.employee import Agent
-from ai.providers import get_provider
+from ai.reasoning import ChainOfThought, ReasoningStrategy, StepType
 
 
 # ======================================================================
@@ -184,7 +173,7 @@ def demo_self_correction():
         premises=[s1.step_id],
     )
     print(f"  步骤 2: {s2.content}")
-    print(f"         ⚠️  这里有个错误！")
+    print("         ⚠️  这里有个错误！")
 
     # 步骤 3: 继续推理
     s3 = cot.add_step(
@@ -256,7 +245,7 @@ def demo_self_correction():
     print()
     print(f"最终答案: {result.final_answer}")
     print(f"整体置信度: {result.overall_confidence:.1%}")
-    print(f"修正后置信度提升了，因为纠正了错误。")
+    print("修正后置信度提升了，因为纠正了错误。")
 
     print()
     return cot, contradictions
@@ -280,7 +269,6 @@ def demo_reasoning_strategies():
     print("=" * 60)
     print()
 
-    problem = "如何提高城市的公共交通使用率？"
 
     strategies = [
         (ReasoningStrategy.ANALYTICAL, "分析型", "系统分解问题，分析各因素影响"),
@@ -321,7 +309,7 @@ def demo_reasoning_strategies():
             s4 = cot.add_step(StepType.INFERENCE,
                 "可以设计游戏化的乘车奖励系统，积分兑换奖品。",
                 0.6, "行为经济学思路。", [s1.step_id])
-            s5 = cot.add_step(StepType.SUB_CONCLUSION,
+            cot.add_step(StepType.SUB_CONCLUSION,
                 "创新方案：AI动态调度、联运套餐、游戏化奖励、社区定制公交。",
                 0.7, "汇总各种创意方案。", [s2.step_id, s3.step_id, s4.step_id])
 
@@ -337,7 +325,7 @@ def demo_reasoning_strategies():
             s4 = cot.add_step(StepType.INFERENCE,
                 "需要先研究当前使用率低的根本原因，不能盲目施策。",
                 0.9, "强调问题诊断的重要性。", [s2.step_id, s3.step_id])
-            s5 = cot.add_step(StepType.SUB_CONCLUSION,
+            cot.add_step(StepType.SUB_CONCLUSION,
                 "建议：先进行乘客调研，找到核心痛点，再有针对性地改进。",
                 0.85, "基于批判性分析得出审慎建议。", [s4.step_id])
 

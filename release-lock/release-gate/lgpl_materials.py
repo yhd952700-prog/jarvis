@@ -39,7 +39,7 @@ import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 #: 发行实际使用的 wheel（uv.lock 锁定，核实报告 §1）。
 WHEEL_FILENAME = "lxml-6.1.3-cp312-cp312-win_amd64.whl"

@@ -64,7 +64,7 @@ def artifact_key(item: Any) -> Optional[str]:
     """Normalised deliverable identity; garbage is not evidence."""
     if isinstance(item, str):
         return key_or_none(item)
-    if isinstance(item, dict):
+    if type(item) is dict:
         for field in ("path", "url", "name", "id", "title"):
             judged = key_or_none(item.get(field))
             if judged is not None:
@@ -124,15 +124,15 @@ def token_or_empty(value: Any) -> str:
 
 
 def attempt_count_or_zero(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 0 <= value <= MAX_ATTEMPTS else 0
 
 
 def person_id_or_empty(value: Any) -> str:
-    if isinstance(value, dict):
+    if type(value) is dict:
         value = value.get("id")
-    if isinstance(value, int) and not isinstance(value, bool):
+    if type(value) is int:
         return str(value) if abs(value) <= 2**63 - 1 else ""
     if not isinstance(value, str):
         return ""
@@ -143,9 +143,9 @@ def person_id_or_empty(value: Any) -> str:
 
 
 def is_review_step(step: Any) -> bool:
-    if not isinstance(step, dict):
+    if not type(step) is dict:
         return False
-    inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) else {}
+    inputs = step.get("inputs") if type(step.get("inputs")) is dict else {}
     return PEER_REVIEW_KIND in (
         token_or_empty(step.get("kind")),
         token_or_empty(step.get("capability_id")),

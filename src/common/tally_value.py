@@ -7,7 +7,7 @@ from typing import Any
 
 
 def judged_busy_timeout_ms(value: Any, default: int = 5000) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(0, min(value, 60000))
 
@@ -57,7 +57,7 @@ def judged_expected(value: Any) -> dict[str, list[str] | None] | None:
 
 
 def judged_positive_id(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+    if type(value) is not int or value <= 0:
         raise ValueError("invalid inventory id")
     return value
 
@@ -77,19 +77,19 @@ def judged_id_list(value: Any) -> list[int] | None:
 
 
 def judged_limit(value: Any, default: int = 50, maximum: int = 250) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError("invalid inventory limit")
     return max(1, min(value, maximum))
 
 
 def judged_available(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         raise ValueError("invalid inventory available")
     return value
 
 
 def judged_adjustment(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError("invalid inventory adjustment")
     return value
 

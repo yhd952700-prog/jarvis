@@ -43,7 +43,7 @@ def support_verdict_or_none(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def support_len_or_none(value: Any, cap: int = 100000) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= cap else None
 
@@ -66,7 +66,7 @@ def support_indices_or_none(value: Any, count: int) -> Optional[List[int]]:
 
 def support_row_or_none(value: Any) -> Optional[Dict[str, Any]]:
     """Clean known-field draft row; garbage/extra keys dropped."""
-    if not isinstance(value, Mapping):
+    if not type(value) is dict:
         return None
     from src.common.draft_value import (
         draft_body_or_none, draft_label_or_none)

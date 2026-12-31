@@ -78,8 +78,7 @@ def summary_row(row: Any) -> Optional[dict]:
         high = float(row["max_value"])
     except (KeyError, IndexError, TypeError, ValueError):
         return None
-    if not metric or isinstance(count, bool) \
-            or not isinstance(count, int) or count <= 0:
+    if not metric or type(count) is not int or count <= 0:
         return None
     if not all(math.isfinite(v) for v in (avg, low, high)):
         return None
@@ -101,7 +100,7 @@ def aggregator_entry(name: Any, value: Any,
 
 def bench_count(value: Any, name: str) -> int:
     """Real int benchmark count in [1, MAX_BENCH_EVENTS]."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise TypeError(f"{name} must be an integer")
     if value < 1 or value > MAX_BENCH_EVENTS:
         raise ValueError(

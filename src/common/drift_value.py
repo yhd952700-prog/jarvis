@@ -78,7 +78,7 @@ def judged_gate_exit(value: Any) -> Optional[int]:
 
 
 def judged_duration(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     out = float(value)
     if not math.isfinite(out) or out < 0:

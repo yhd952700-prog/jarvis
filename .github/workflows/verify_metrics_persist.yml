@@ -23,7 +23,7 @@ jobs:
     # 该临时实例真跑写入读回。密码为 CI 本机临时专用字面量, 非真实凭据。
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: jarvis_ci
           POSTGRES_PASSWORD: jarvis-ci-ephemeral

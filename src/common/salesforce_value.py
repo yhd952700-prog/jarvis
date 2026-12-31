@@ -59,7 +59,7 @@ def sf_api_version_or_raise(value: Any) -> str:
     """API 版本只认 ``59.0`` 形或整数主版本（归一 ``59.0``）。"""
     if isinstance(value, bool):
         raise ValueError("invalid salesforce api_version")
-    if isinstance(value, int):
+    if type(value) is int:
         if 1 <= value <= 999:
             return f"{value}.0"
         raise ValueError("invalid salesforce api_version")
@@ -128,7 +128,7 @@ def sf_create_result(data: Any) -> tuple:
 
     返回 (ok, record_id, error_text)。
     """
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         return False, "", "invalid create response"
     record_id = _token(data.get("id"), 255) or ""
     if data.get("success") is True and record_id:
@@ -137,7 +137,7 @@ def sf_create_result(data: Any) -> tuple:
     parts = []
     if isinstance(errors, list):
         for err in errors[:5]:
-            if isinstance(err, dict):
+            if type(err) is dict:
                 msg = _text(err.get("message"), 500)
                 if msg:
                     parts.append(msg)
@@ -150,7 +150,7 @@ def sf_create_result(data: Any) -> tuple:
 
 def sf_upsert_result(data: Any) -> tuple:
     """upsert 读面：created 只认真 True，id 垃圾读空。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         return "", False
     return _token(data.get("id"), 255) or "", data.get("created") is True
 
@@ -179,14 +179,14 @@ def sf_next_records_url_or_raise(value: Any) -> str:
 
 
 def sf_max_pages_or_raise(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or not 1 <= value <= 1000:
         raise ValueError("invalid max_pages")
     return value
 
 
 def sf_count_value(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return value if 0 <= value <= 10 ** 12 else 0
 
@@ -212,11 +212,11 @@ def sf_sobject_fields(data: Any, object_type: Any = "") -> dict:
 
 def sf_query_result_fields(data: Any) -> dict:
     """SOQL 结果读面清洗：坏行跳过、计数/完成/分页地址判定。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         data = {}
     raw_records = data.get("records")
     records = [sf_sobject_fields(rec) for rec in raw_records
-               if isinstance(rec, dict)] \
+               if type(rec) is dict] \
         if isinstance(raw_records, list) else []
     total = data.get("totalSize")
     total_size = sf_count_value(total) if isinstance(total, int) \
@@ -242,7 +242,7 @@ def sf_feed_params_or_raise(feed_type: Any, page_size: Any,
                             sort: Any = None) -> tuple:
     if not isinstance(feed_type, str) or feed_type not in _FEED_TYPES:
         raise ValueError("invalid feed_type")
-    if isinstance(page_size, bool) or not isinstance(page_size, int) \
+    if type(page_size) is not int \
             or not 1 <= page_size <= 100:
         raise ValueError("invalid page_size")
     if sort is not None and (not isinstance(sort, str) or sort not in _FEED_SORTS):
@@ -267,20 +267,20 @@ def sf_post_payload_or_raise(parent_id: Any, text: Any,
 
 def sf_feed_item_fields(data: Any) -> dict:
     """Chatter 读面清洗：坏形状读空，extra 副本不别名。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         data = {}
-    body = data.get("body") if isinstance(data.get("body"), dict) else {}
+    body = data.get("body") if type(data.get("body")) is dict else {}
     segments = body.get("messageSegments")
     text = ""
     if isinstance(segments, list):
         text = "".join(
             seg["text"] for seg in segments
-            if isinstance(seg, dict) and seg.get("type") == "Text"
+            if type(seg) is dict and seg.get("type") == "Text"
             and isinstance(seg.get("text"), str)
         )[:_MAX_TEXT]
-    parent = data.get("parent") if isinstance(data.get("parent"), dict) else {}
+    parent = data.get("parent") if type(data.get("parent")) is dict else {}
     created_by = data.get("createdBy") \
-        if isinstance(data.get("createdBy"), dict) else {}
+        if type(data.get("createdBy")) is dict else {}
     return {
         "id": _token(data.get("id"), 255) or "",
         "feed_item_type": _token(data.get("type")) or "",
@@ -296,10 +296,10 @@ def sf_feed_item_fields(data: Any) -> dict:
 
 
 def sf_feed_items(data: Any) -> list:
-    elements = data.get("elements") if isinstance(data, dict) else None
+    elements = data.get("elements") if type(data) is dict else None
     if not isinstance(elements, list):
         return []
-    return [sf_feed_item_fields(e) for e in elements if isinstance(e, dict)]
+    return [sf_feed_item_fields(e) for e in elements if type(e) is dict]
 
 
 def sf_user_fields(record_id: Any, fields: Any) -> dict:
@@ -315,7 +315,7 @@ def sf_user_fields(record_id: Any, fields: Any) -> dict:
         "profile_id": _token(fields.get("ProfileId"), 255) or "",
         "user_type": _text(fields.get("UserType")) or "",
         "is_active": active is True
-        or (isinstance(active, int) and not isinstance(active, bool)
+        or (type(active) is int
             and active == 1),
         "last_login_date": _token(fields.get("LastLoginDate"), 64) or "",
         "extra": dict(fields),
@@ -358,7 +358,7 @@ def sf_optional_id_or_none(value: Any, what: str) -> Optional[str]:
 
 
 def sf_amount_or_raise(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("invalid salesforce amount")
     amount = float(value)
     if not math.isfinite(amount) or abs(amount) > 10 ** 15:

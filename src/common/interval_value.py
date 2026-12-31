@@ -28,7 +28,7 @@ MAX_INTERVAL_SECONDS = 3600.0
 
 
 def _number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     try:
         number = float(value)

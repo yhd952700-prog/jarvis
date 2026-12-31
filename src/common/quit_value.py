@@ -55,11 +55,11 @@ def quit_source_or_empty(value: Any) -> str:
 
 def stop_result_clean(result: Any) -> dict:
     """Stop result quit may read; garbage reads unknown/not stopped."""
-    if not isinstance(result, dict):
+    if not type(result) is dict:
         return {"stopped": False, "graceful": False, "forced": False,
                 "inflight_cancelled": False, "elapsed": None}
     elapsed = result.get("elapsed")
-    if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)) \
+    if type(elapsed) not in (int, float) \
             or not math.isfinite(float(elapsed)) or float(elapsed) < 0:
         elapsed = None
     else:
@@ -75,7 +75,7 @@ def stop_result_clean(result: Any) -> dict:
 
 def menu_id_or_none(value: Any) -> Optional[int]:
     """True int menu id only; float/bool/text never dispatch."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 0xFFFF else None
 

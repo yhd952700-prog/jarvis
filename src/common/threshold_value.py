@@ -88,7 +88,7 @@ def threshold_verdict_or_none(value: Any) -> Optional[Dict[str, Any]]:
 
 def threshold_count_or_none(value: Any) -> Optional[int]:
     """Real non-bool bounded count only; garbage reads None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value < 0 or value > _MAX_COUNT:
         return None
@@ -112,8 +112,7 @@ def threshold_number_or_none(value: Any) -> Optional[float]:
         if len(value) > 512 or not _DECIMAL_TEXT.fullmatch(value):
             return None
         value = float(value)
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     return number if math.isfinite(number) else None
@@ -126,7 +125,7 @@ def threshold_indices_or_none(
         return None
     indices: List[int] = []
     for item in value:
-        if isinstance(item, bool) or not isinstance(item, int) \
+        if type(item) is not int \
                 or item < 0 or item >= upper:
             return None
         indices.append(item)

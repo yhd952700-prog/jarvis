@@ -55,7 +55,7 @@ def _text(value: Any, limit: int, *, allow_empty: bool = False
 
 
 def _epoch(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     parsed = float(value)
     if not math.isfinite(parsed) or not 0 <= parsed <= _MAX_EPOCH:
@@ -88,9 +88,9 @@ def judged_metadata_value(value: Any) -> Optional[str]:
 
 def judged_part_offset(size: Any, length: Any) -> Optional[int]:
     """A .part size is a true offset only within the declared length."""
-    if isinstance(size, bool) or not isinstance(size, int):
+    if type(size) is not int:
         return None
-    if isinstance(length, bool) or not isinstance(length, int):
+    if type(length) is not int:
         return None
     if not 0 <= size <= length:
         return None
@@ -118,7 +118,7 @@ def judged_tus_record(record: Any, upload_id: Any,
             or (account_raw is not None and account is None):
         return None
     length = record.get("length")
-    if isinstance(length, bool) or not isinstance(length, int) \
+    if type(length) is not int \
             or not 0 <= length <= max_length:
         return None
     created = _epoch(record.get("created_at"))
@@ -130,7 +130,7 @@ def judged_tus_record(record: Any, upload_id: Any,
     # the session TTL, expiry may lead now by at most TTL + skew
     # (sliding refresh rewrites expires_at, so this never rejects a
     # live session) and creation may not sit in the future.
-    if isinstance(now, (int, float)) and not isinstance(now, bool) \
+    if type(now) in (int, float) \
             and math.isfinite(float(now)):
         if created > float(now) + MAX_CLOCK_SKEW:
             return None

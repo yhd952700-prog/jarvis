@@ -643,9 +643,9 @@ class FarmingAdvisorSolution(BaseSolution):
 
             # Treatment recommendation
             if self.config.get("organic", False):
-                treatment = f"Organic treatment: Introduce beneficial insects, use neem oil, crop rotation"
+                treatment = "Organic treatment: Introduce beneficial insects, use neem oil, crop rotation"
             else:
-                treatment = f"Apply appropriate pesticide/fungicide per label instructions. Consider integrated pest management."
+                treatment = "Apply appropriate pesticide/fungicide per label instructions. Consider integrated pest management."
 
             pest = PestDetection(
                 detection_id=detection_id,

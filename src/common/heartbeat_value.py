@@ -93,7 +93,7 @@ def heartbeat_text(value: Any, *, limit: int = 200) -> str:
 
 def heartbeat_count(value: Any) -> int:
     """计数：只认真 int 非负封顶，bool/串/负数读 0。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return min(MAX_HEARTBEAT_COUNT, max(0, value))
 
@@ -139,7 +139,7 @@ def stall_threshold_seconds(value: Any) -> float:
 
 def stall_max_dumps(value: Any) -> int:
     """栈转储上限：只认真 int，垃圾读默认 3，钳 [0, 100]。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 3
     return min(MAX_STALL_DUMPS, max(0, value))
 

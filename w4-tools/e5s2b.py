@@ -1,4 +1,3 @@
-import sys
 P='console-src/src/pages/Workbench.tsx'
 s=open(P,encoding='utf-8').read()
 def rep(old,new,tag):

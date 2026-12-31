@@ -779,7 +779,7 @@ def judged_impact_query(direction: Any, depth: Any,
                         index_state: Any) -> Optional[str]:
     if direction not in IMPACT_DIRECTIONS:
         return None
-    if isinstance(depth, bool) or not isinstance(depth, int):
+    if type(depth) is not int:
         return None
     if index_state not in ("fresh", "stale", "partial"):
         return None
@@ -827,11 +827,9 @@ def judged_codebase_graph_build(space: Any, scope_approved: Any,
                  summaries_labelled, publish_approved, publishing):
         if type(flag) is not bool:
             return None
-    if isinstance(spend_cap_usd, bool) or not isinstance(
-            spend_cap_usd, (int, float)):
+    if type(spend_cap_usd) not in (int, float):
         return None
-    if isinstance(node_count, bool) or not isinstance(
-            node_count, int):
+    if type(node_count) is not int:
         return None
     if space == "*":
         return "refuse_wildcard_space"

@@ -386,7 +386,6 @@ class CustomerSupportSolution(BaseSolution):
     def _research_ticket(self, ticket: SupportTicket) -> List[Dict[str, Any]]:
         """Step 3: Search knowledge base for relevant information."""
         # In a real implementation, this would call the knowledge base API
-        query = f"{ticket.subject} {ticket.description}"
         return [
             {
                 "title": f"Article about {ticket.category}",

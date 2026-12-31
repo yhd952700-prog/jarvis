@@ -62,7 +62,7 @@ def ent_service(value: Any, services: tuple) -> str:
 
 def ent_limit(value: Any) -> int:
     """列表 limit：真整数钳 1..100，bool/字符串/容器拒绝。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError("invalid enterprise limit")
     return max(1, min(value, 100))
 
@@ -79,7 +79,7 @@ def ent_approval_id(value: Any) -> Optional[str]:
 
 def ent_count(value: Any) -> int:
     """列表 total/pages 清洗：真整数非负封顶，垃圾读 0 不骑行。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return max(0, min(value, 10 ** 12))
 
@@ -152,7 +152,7 @@ def ent_mail_message_id(value: Any) -> str:
 
 def ent_mail_limit(value: Any, cap: int = 50) -> int:
     """邮件列表条数：真整数 >=1，上限钳 cap，负数/零拒绝。"""
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value < 1:
         raise ValueError("invalid enterprise mail limit")
     return min(value, cap)

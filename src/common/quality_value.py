@@ -76,12 +76,12 @@ def error_parts(response: Any) -> Optional[tuple]:
 
     Container name/message never repr-ride; garbage params read {}.
     """
-    if not isinstance(response, Mapping):
+    if not type(response) is dict:
         return None
     if response.get("ok") is True:
         return None
     error = response.get("error")
-    if not isinstance(error, Mapping):
+    if not type(error) is dict:
         return ("Error", "quality core refused", None, {})
     name = _clean_text(error.get("name"), 100) or "Error"
     message = _clean_text(error.get("message"), MAX_LABEL_CHARS) \
@@ -89,7 +89,7 @@ def error_parts(response: Any) -> Optional[tuple]:
     reason = _clean_text(error.get("reason"), 100)
     params = error.get("params")
     return (name, message, reason,
-            dict(params) if isinstance(params, Mapping) else {})
+            dict(params) if type(params) is dict else {})
 
 
 def outcome_or_none(outcome: Any) -> Optional[Any]:
@@ -127,7 +127,7 @@ def employee_ids(stable_id: Any, agent_ids: Any) -> list:
 
 def bounded_count(value: Any, *, maximum: int, name: str) -> int:
     """Real int count in [0, maximum]; bool/garbage/huge fail closed."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise TypeError(f"{name} must be an integer")
     if value < 0 or value > maximum:
         raise ValueError(f"{name} must be in [0, {maximum}]")
@@ -136,7 +136,7 @@ def bounded_count(value: Any, *, maximum: int, name: str) -> int:
 
 def score_or_raise(value: Any) -> float:
     """Finite real score; bool/string/container/NaN/inf fail closed."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("score must be a finite number")
     number = float(value)
     if not math.isfinite(number):
@@ -146,7 +146,7 @@ def score_or_raise(value: Any) -> float:
 
 def finite_metric(value: Any) -> float:
     """Gauge-safe metric: garbage/bool/NaN/inf read 0.0."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     number = float(value)
     return number if math.isfinite(number) else 0.0

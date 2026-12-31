@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """E5 s1 fix (walk7 4 FAIL 根因修)：401 搜索漏区段 + loadBots 瞬时失败清空列表、
 422 复制等剪贴板才变态、406 未读随列表清空一起丢。精确替换，断言各 1 处。"""
-import sys
 from pathlib import Path
 
 P = Path('/home/hatch/workspace/recovery/YHD-s3-step2-wave4-e5/console-src/src/pages/Workbench.tsx')

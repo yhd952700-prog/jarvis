@@ -539,7 +539,7 @@ class SupplyChainOptimizationSolution(BaseSolution):
 
     def _optimize_inventory(self, forecasts: List[DemandForecast]) -> List[InventoryItem]:
         """Step 2: Optimize inventory levels based on forecasts."""
-        service_level = self.config.get("service_level_target", 0.95)
+        self.config.get("service_level_target", 0.95)
         inventory_items = []
 
         for forecast in forecasts:
@@ -618,9 +618,9 @@ class SupplyChainOptimizationSolution(BaseSolution):
                 base_time *= 1.1
             elif priority == "sustainability":
                 base_cost *= 1.05
-                emissions = base_distance * 1.5  # Lower emissions
+                base_distance * 1.5  # Lower emissions
             else:
-                emissions = base_distance * 2.0
+                base_distance * 2.0
 
             fuel_cost = base_cost * 0.4
 

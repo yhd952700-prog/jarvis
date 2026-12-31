@@ -95,7 +95,7 @@ def probe_host_or_none(value: Any) -> str | None:
 
 def probe_count_or_none(value: Any) -> int | None:
     """Real int scan count 1..10000, else None (bool never count)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 10000 else None
 
@@ -114,7 +114,7 @@ def probe_ports(value: Any) -> list[int]:
 
 def pid_or_none(value: Any) -> int | None:
     """Real int pid 1..2**31-1, else None."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 2**31 - 1 else None
 

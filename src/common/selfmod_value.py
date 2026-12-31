@@ -38,7 +38,7 @@ def true_only(value: Any) -> bool:
 
 
 def bounded_positive_int(value: Any, high: int = MAX_CONTENT_BYTES) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= high else None
 
@@ -80,13 +80,13 @@ def command_tokens_or_none(value: Any) -> Optional[List[str]]:
 
 
 def run_passed(returncode: Any, timed_out: Any, limit_reason: Any) -> bool:
-    return (isinstance(returncode, int) and not isinstance(returncode, bool)
+    return (type(returncode) is int
             and returncode == 0 and timed_out is False
             and limit_reason == "")
 
 
 def finite_number(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     number = float(value)
     return number if math.isfinite(number) and number >= 0 else 0.0
@@ -117,14 +117,14 @@ def extra_or_empty(value: Any) -> Dict[str, Any]:
 
 
 def backup_entries_or_none(manifest: Any) -> Optional[List[Dict[str, Any]]]:
-    if not isinstance(manifest, dict):
+    if not type(manifest) is dict:
         return None
     entries = manifest.get("entries")
     if not isinstance(entries, list) or len(entries) > MAX_SELFMOD_EDITS:
         return None
     rows = []
     for entry in entries:
-        if not isinstance(entry, dict):
+        if not type(entry) is dict:
             return None
         if not isinstance(entry.get("path"), str) or not entry["path"].strip():
             return None
@@ -163,7 +163,7 @@ _INPUT_MANIFEST_KEYS = frozenset(
 
 def input_manifest_problems(manifest: Any) -> List[str]:
     """G11 input manifest: dict shape, known keys, real fingerprint text."""
-    if not isinstance(manifest, dict):
+    if not type(manifest) is dict:
         return ["输入清单形状非法（须为对象）"]
     problems = []
     unknown = [k for k in manifest if k not in _INPUT_MANIFEST_KEYS]
@@ -183,7 +183,7 @@ def gate_status_or_fail(value: Any) -> str:
 
 
 def duration_ms_or_zero(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0
     number = float(value)
     if not math.isfinite(number) or number < 0:
@@ -268,14 +268,14 @@ def limits_ok(limits: Any) -> bool:
     CLI must never accept them as a working configuration.
     """
     def _num(v, high, allow_zero=False):
-        if isinstance(v, bool) or not isinstance(v, (int, float)):
+        if type(v) not in (int, float):
             return False
         n = float(v)
         return math.isfinite(n) and (0 <= n <= high if allow_zero
                                      else 0 < n <= high)
 
     def _int(v, high, allow_zero=False):
-        if isinstance(v, bool) or not isinstance(v, int):
+        if type(v) is not int:
             return False
         return 0 <= v <= high if allow_zero else 1 <= v <= high
 

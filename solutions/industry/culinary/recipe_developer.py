@@ -11,7 +11,7 @@ Typical workflow:
     -> nutrition analysis -> cost calculation -> plating
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -891,7 +891,6 @@ class RecipeDeveloperSolution(BaseSolution):
         total_carbs = 0.0
         total_fiber = 0.0
         total_sodium = 0.0
-        total_cholesterol = 0.0
         allergens = []
 
         for ingredient in recipe.ingredients:
@@ -983,7 +982,7 @@ class RecipeDeveloperSolution(BaseSolution):
         # Cost saving tips
         tips = []
         if premium:
-            tips.append(f"Consider more affordable alternatives for premium ingredients")
+            tips.append("Consider more affordable alternatives for premium ingredients")
         tips.append("Buy in bulk for frequently used ingredients")
         tips.append("Use seasonal produce for better prices and quality")
         tips.append("Reduce food waste by repurposing trimmings and leftovers")
@@ -1002,7 +1001,7 @@ class RecipeDeveloperSolution(BaseSolution):
 
     def _generate_plating_guide(self, recipe: Recipe) -> str:
         """Step 6: Generate plating and presentation guide."""
-        dish = recipe.dish_type.value.replace("_", " ").title()
+        recipe.dish_type.value.replace("_", " ").title()
         cuisine = recipe.cuisine.value.title()
 
         guides = {

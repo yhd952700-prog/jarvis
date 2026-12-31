@@ -22,14 +22,9 @@ Capabilities:
 import re
 import urllib.parse
 from typing import Dict, Any, Optional, List, Tuple, Union
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -712,7 +707,6 @@ class UrlToolPlugin(BasePlugin):
                     flat_params.append((key, str(value)))
             query_str = urllib.parse.urlencode(flat_params)
 
-        path_params = params or {}
         param_str = ""
         if isinstance(params, dict):
             param_str = ";".join(f"{k}={v}" for k, v in params.items())

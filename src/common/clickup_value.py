@@ -210,7 +210,7 @@ def clickup_epoch_or_raise(value: Any, what: str) -> int:
 def clickup_priority_or_raise(value: Any) -> int:
     """写面优先级：枚举或真整数 1–4，文字/bool 拒绝。"""
     raw = enum_raw_or_none(value)
-    if isinstance(raw, bool) or not isinstance(raw, int) \
+    if type(raw) is not int \
             or raw not in (1, 2, 3, 4):
         raise ValueError("invalid clickup priority")
     return raw

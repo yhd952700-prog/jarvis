@@ -12,7 +12,7 @@ Typical workflow:
     -> systems design -> sustainability optimization
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Dict, Any, List
 from enum import Enum
 from dataclasses import dataclass, field
 
@@ -656,7 +656,7 @@ class ArchitecturalDesignSolution(BaseSolution):
             project.building_type.value,
             self._building_characteristics["commercial"],
         )
-        styles = chars["design_styles"]
+        chars["design_styles"]
         concepts = []
 
         concept_variations = [
@@ -802,7 +802,7 @@ class ArchitecturalDesignSolution(BaseSolution):
             structural_system=system,
             material_specification=materials[system],
             column_layout=f"Regular grid pattern, approximately {8 + (project.number_of_floors // 10) * 2}m x {8 + (project.number_of_floors // 10) * 2}m",
-            load_analysis=f"Dead load: ~5 kPa, Live load: 2.4-4.8 kPa depending on occupancy",
+            load_analysis="Dead load: ~5 kPa, Live load: 2.4-4.8 kPa depending on occupancy",
             seismic_analysis="Seismic design per applicable code (risk category determined by occupancy)",
             wind_analysis=f"Wind loads calculated per local code; building height: {project.number_of_floors * 3.5}m",
             foundation_type=foundation,

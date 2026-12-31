@@ -43,7 +43,7 @@ _CODE_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 
 def _true_int(value) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value
 
@@ -88,7 +88,7 @@ def retry_after_seconds_or_default(value, default: int = 60) -> int:
     """
     fallback = _true_int(default)
     fallback = 60 if fallback is None else max(1, min(RETRY_AFTER_CAP, fallback))
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return fallback
     seconds = float(value)
     if not math.isfinite(seconds):

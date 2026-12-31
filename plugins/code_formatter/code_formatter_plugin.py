@@ -12,15 +12,10 @@ Capabilities:
 """
 
 import re
-from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -392,13 +387,10 @@ class CodeFormatterPlugin(BasePlugin):
                 max_indent = indent
 
             # Check for block comments
-            is_comment = False
             if comment_styles["block_start"] and comment_styles["block_start"] in stripped:
                 in_comment_block = True
-                is_comment = True
             if comment_styles["block_end"] and comment_styles["block_end"] in stripped:
                 in_comment_block = False
-                is_comment = True
 
             if in_comment_block or stripped.startswith(comment_styles["line"]):
                 comment_lines += 1

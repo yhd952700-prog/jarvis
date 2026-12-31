@@ -79,7 +79,7 @@ def verdict_state(value: Any, extra: frozenset = frozenset()) -> str:
 
 def verdict_confidence(value: Any) -> float:
     """Verdict confidence must be a real number in [0, 1]."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise ValueError("perception verdict confidence not numeric")
     return confidence_or_zero(value)
 

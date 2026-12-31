@@ -85,7 +85,7 @@ def show_flag(value: Any) -> bool:
 
 def judged_port(value: Any) -> Optional[int]:
     """Real int port 1..65535, else None (bool/text never port)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 65535 else None
 

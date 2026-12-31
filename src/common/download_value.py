@@ -24,7 +24,7 @@ _TIMEOUT_CAP = 3600.0
 
 
 def judged_timeout(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     out = float(value)
     if not math.isfinite(out) or out <= 0 or out > _TIMEOUT_CAP:
@@ -33,7 +33,7 @@ def judged_timeout(value: Any) -> Optional[float]:
 
 
 def judged_max_bytes(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     if value <= 0 or value > _MAX_BYTES_CAP:
         return None
@@ -44,7 +44,7 @@ def judged_release_size(value: Any) -> Optional[int]:
     """None（清单未声明）原样；其余须非负 int，bool/串/负数读 -1 哨兵。"""
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return -1
     return value
 

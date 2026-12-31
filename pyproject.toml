@@ -1330,7 +1330,7 @@ dependencies = [
     # 密码散列是核心路径（src/security/encryption.py 主路径用 bcrypt；
     # 缺失时才退到 PBKDF2-SHA256），不是可选项：2026-11-13 D 组门禁
     # NO-GO 修复轮把它从 [security] extra 加回基础依赖——新包默认不含
-    # bcrypt 时密码哈希只能走回退，见 packaging/dropped-packages.md。
+    # bcrypt 时密码哈希只能走回退。
     "bcrypt>=4.1.0",
     # kernel foundation（Jarvis-O/packages/kernel）显式依赖：
     # redis 是 config 里的必填项；qdrant-client 此前只靠传递依赖"碰巧可 import"。
@@ -1356,8 +1356,9 @@ dependencies = [
     #   全迁 httpx 单出口 src/common/http_client.py）。requests 仅经
     #   apprise / requests-toolbelt / requests-oauthlib 等传递依赖
     #   在锁，oss-registry used:no 登记保留。
-    # sqlalchemy：src/integrations/{orm_models,storage}.py 与 src/knowledge/db.py
-    #   在**模块顶层** from sqlalchemy import ...（含 ext.asyncio / orm）。
+    # sqlalchemy：src/integrations/{orm_models,storage}.py 在**模块顶层**
+    #   from sqlalchemy import ...（含 ext.asyncio / orm）；
+    #   src/kernels/memory/backends.py 懒加载 import sqlalchemy。
     "sqlalchemy>=2.1.10",
     # starlette：src/gateway/console_static.py 顶层 from starlette.staticfiles /
     #   exceptions。它是 fastapi 的传递依赖，但本仓直接用其符号，应显式声明。

@@ -106,7 +106,7 @@ def judged_text(value: Any, *, max_len: int = 512) -> Optional[str]:
 
 def header_info(info: Any) -> Tuple[int, int, int]:
     """(limit, remaining, reset) judged ints from limiter info."""
-    if not isinstance(info, dict):
+    if not type(info) is dict:
         return 100, 0, 0
     limit = rate_or_default(info.get("limit"), 100,
                             low=1, high=MAX_CAPACITY)
@@ -139,7 +139,7 @@ def judged_failure_stamps(values: Any, *, now: float,
     cutoff = now - window
     out = []
     for v in values:
-        if isinstance(v, bool) or not isinstance(v, (int, float)):
+        if type(v) not in (int, float):
             continue
         f = float(v)
         if math.isfinite(f) and cutoff <= f <= now + 60:
@@ -173,6 +173,6 @@ def judged_throttle_keys(value: Any) -> list:
 
 
 def judged_rowid(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if value > 0 else None

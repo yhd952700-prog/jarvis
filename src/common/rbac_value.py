@@ -189,7 +189,7 @@ def required_roles_or_none(
 
 def precedence_or_none(value: Any) -> Optional[int]:
     """Rule precedence: strict bounded int, never bool/str/float."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if -100000 <= value <= 100000 else None
 

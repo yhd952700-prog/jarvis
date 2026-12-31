@@ -28,7 +28,7 @@ _SENSITIVE = {"approval_id", "token", "access_token", "api_key",
 
 
 def excerpt_limit(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+    if type(value) is not int or value < 1:
         raise ValueError(f"limit 须正整数：{value!r}")
     return value
 
@@ -93,7 +93,7 @@ def int_list(value: Any) -> list[int]:
     if not isinstance(value, (list, tuple)):
         return []
     return [v for v in value
-            if isinstance(v, int) and not isinstance(v, bool)]
+            if type(v) is int]
 
 
 def clean_extra(value: Any) -> dict[str, Any]:

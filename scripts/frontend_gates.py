@@ -133,6 +133,9 @@ def check_budget(root: Path = ROOT, budget: dict | None = None) -> list[str]:
         print(f"[{status}] {key}: 实测 {value} / 预算 {limit}")
         if value > limit:
             failures.append(f"{key} 超预算: {value} > {limit}")
+    for key in measured:
+        if not key.startswith("_") and key not in budget:
+            failures.append(f"{key}: 实测项无预算上限（fail-closed，禁止删预算键绕过）")
     print(f"懒加载分片: {measured['_lazy_chunk_count']} 个"
           f"（出货 ui2-clean/assets/*.js；新重 island 须动态 import "
           f"分片或登记调预算）")

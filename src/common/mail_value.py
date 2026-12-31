@@ -83,7 +83,7 @@ def mail_body_or_raise(value: Any, what: str = "body") -> str:
 def mail_recipient_or_raise(value: Any) -> dict:
     email = getattr(value, "email", None)
     name = getattr(value, "name", "")
-    if isinstance(value, dict):
+    if type(value) is dict:
         email, name = value.get("email"), value.get("name", "")
     return {"email": mail_email_or_raise(email),
             "name": mail_name_or_raise(name)}
@@ -147,7 +147,7 @@ def mail_offset_or_raise(value: Any) -> int:
 
 
 def mail_id_or_raise(value: Any, what: str = "id") -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value <= 0:
         raise ValueError(f"invalid mail {what}")
     return value
@@ -241,7 +241,7 @@ def mail_id_list_value(value: Any) -> list:
     if not isinstance(value, (list, tuple)):
         return []
     return [v for v in value
-            if isinstance(v, int) and not isinstance(v, bool)
+            if type(v) is int
             and v > 0][:500]
 
 

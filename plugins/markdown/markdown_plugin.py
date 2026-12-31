@@ -17,15 +17,10 @@ Capabilities:
 
 import re
 import html
-from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass
 
-from ..plugin_base import (
-    BasePlugin,
-    PluginMetadata,
-    PluginStatus,
-    PluginExecutionError,
-)
+from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
 @dataclass
@@ -612,7 +607,7 @@ class MarkdownPlugin(BasePlugin):
                         ))
 
         # Score calculation
-        total = len(issues)
+        len(issues)
         errors = sum(1 for i in issues if i.severity == "error")
         warnings = sum(1 for i in issues if i.severity == "warning")
         infos = sum(1 for i in issues if i.severity == "info")
@@ -733,7 +728,6 @@ class MarkdownPlugin(BasePlugin):
         # Simple YAML-like parsing (key: value)
         data: Dict[str, Any] = {}
         current_list_key: Optional[str] = None
-        current_dict_key: Optional[str] = None
 
         for line in lines[1:end_idx]:
             stripped = line.strip()
@@ -757,12 +751,10 @@ class MarkdownPlugin(BasePlugin):
                 if value == "":
                     data[key] = []
                     current_list_key = key
-                    current_dict_key = None
                 else:
                     # Parse value type
                     data[key] = self._parse_yaml_value(value)
                     current_list_key = None
-                    current_dict_key = key
 
         return FrontmatterResult(
             has_frontmatter=True,

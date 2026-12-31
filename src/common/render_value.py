@@ -83,7 +83,7 @@ def render_scalar(value: Any) -> str:
 
 def judged_budget(value: Any, default: int = MAX_BUDGET) -> int:
     """Real int budget clamped [0, MAX_BUDGET]; garbage default."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return default
     return max(0, min(value, MAX_BUDGET))
 

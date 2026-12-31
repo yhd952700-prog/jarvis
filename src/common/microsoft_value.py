@@ -124,6 +124,8 @@ def _str_list_clean(value: Any) -> List[str]:
 
 def ms_wrapup_row_clean(data: Dict[str, Any]) -> Dict[str, Any]:
     """读面清洗：存量坏行白名单出库，bot_attended 恒 False。"""
+    if type(data) is not dict:
+        data = {}
     out = dict(data)
     out["decisions"] = _str_list_clean(data.get("decisions"))
     follow = data.get("follow_ups")

@@ -128,14 +128,13 @@ def plan_goal_or_none(value: Any) -> Optional[str]:
 def step_int_or_none(value: Any, low: int,
                      high: int) -> Optional[int]:
     """True bounded int; bool / float / str are not ints."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if low <= value <= high else None
 
 
 def step_epoch_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) \
-            or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number) or number < 0:

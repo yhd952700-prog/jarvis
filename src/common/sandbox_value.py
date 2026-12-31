@@ -58,7 +58,7 @@ def bounded_positive_int(value: Any, *, high: int) -> Optional[int]:
 
 def bounded_positive_number(value: Any, *, high: float) -> Optional[float]:
     """Finite positive number capped at ``high``; garbage reads None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     try:
         number = float(value)
@@ -167,20 +167,20 @@ def command_list(value: Any) -> Optional[list]:
 
 
 def exit_code_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value
 
 
 def nonneg_int_or_zero(value: Any, *, high: int = 10 ** 15) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
+    if type(value) is not int \
             or value < 0:
         return 0
     return min(value, high)
 
 
 def finite_nonneg_number_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     try:
         number = float(value)
@@ -414,7 +414,7 @@ _DEFAULT_TIMEOUT_SECONDS = 300
 
 
 def judged_sandbox_lifecycle(spec: Any) -> Optional[dict]:
-    if not isinstance(spec, dict):
+    if not type(spec) is dict:
         return None
     space = spec.get("space")
     if type(space) is not str or not space.strip():

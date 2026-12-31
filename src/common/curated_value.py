@@ -16,7 +16,7 @@ __all__ = ["curated_space_id", "curated_view"]
 
 def curated_space_id(bot: Any) -> Optional[str]:
     """Bot 的 Space 归属：只有真文本身份才算，垃圾读 None（fail-closed）。"""
-    if not isinstance(bot, dict):
+    if not type(bot) is dict:
         return None
     return judged_identity(bot.get("space_id"))
 

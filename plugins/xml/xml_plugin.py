@@ -20,8 +20,8 @@ Capabilities:
 
 import re
 import json
-from typing import Dict, Any, Optional, List, Tuple, Union
-from dataclasses import dataclass, field
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 from ..plugin_base import (

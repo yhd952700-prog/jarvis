@@ -149,6 +149,8 @@ def entry_fields_judged(values: dict, feedback_type_cls: type
 
 def replan_fields_judged(values: dict) -> Optional[dict]:
     """Judged ReplanRequest fields, or None on any garbage."""
+    if type(values) is not dict:
+        return None
     out = {}
     for name in ("id", "evaluation_id", "goal_id"):
         judged = _exact_text(values.get(name), MAX_ID_CHARS,

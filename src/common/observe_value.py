@@ -25,7 +25,7 @@ def path_text(value: Any) -> Optional[str]:
 
 
 def tail_count(value: Any, default: int = 1) -> int:
-    if isinstance(value, int) and not isinstance(value, bool):
+    if type(value) is int:
         return min(max(value, 1), 16)
     return default
 
@@ -59,7 +59,7 @@ def host_text(value: Any) -> Optional[str]:
 
 
 def port_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, int) and not isinstance(value, bool) \
+    if type(value) is int \
             and 1 <= value <= 65535:
         return value
     return None

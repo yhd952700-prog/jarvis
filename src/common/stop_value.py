@@ -54,7 +54,7 @@ def stop_timeout(value: Any, default: float = 10.0) -> float:
 
     Explicit 0 stays 0 (no grace wait, force immediately).
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return default
     number = float(value)
     if not math.isfinite(number) or not 0 <= number <= 3600:
@@ -64,7 +64,7 @@ def stop_timeout(value: Any, default: float = 10.0) -> float:
 
 def pid_or_none(value: Any) -> Optional[int]:
     """True positive int pid only (bool/float/str/container: None)."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= _MAX_PID else None
 
@@ -84,7 +84,7 @@ def cmdline_text(value: Any) -> str:
 
 def port_or_none(value: Any) -> Optional[int]:
     """True TCP port int in [1, 65535] only."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= 65535 else None
 

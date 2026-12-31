@@ -46,8 +46,7 @@ def _cookie(item: Any) -> Optional[Dict[str, Any]]:
             out[key] = judged
     if "expires" in item:
         expires = item["expires"]
-        if isinstance(expires, bool) or not isinstance(
-                expires, (int, float)) or not math.isfinite(expires):
+        if type(expires) not in (int, float) or not math.isfinite(expires):
             return None
         out["expires"] = expires
     for key in ("httpOnly", "secure"):
@@ -89,7 +88,7 @@ def _origin(item: Any) -> Optional[Dict[str, Any]]:
 
 def judged_storage_state(state: Any) -> Optional[Dict[str, Any]]:
     """Playwright storage_state 判定；垃圾读 None（fail-closed）。"""
-    if not isinstance(state, dict):
+    if not type(state) is dict:
         return None
     cookies = state.get("cookies", [])
     origins = state.get("origins", [])
