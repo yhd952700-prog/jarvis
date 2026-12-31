@@ -594,6 +594,9 @@ _CATALOG = [
     ("pod-check", "Perl POD 文档检查（粘贴 .pod 内容，"
      "查标题/列表/链接个数，只回计数，标题正文不回显）",
      "tree-sitter-pod", "Artistic-2.0"),
+    ("markdown-check", "Markdown 文档检查（粘贴 .md 内容，"
+     "查标题/章节/列表/表格/代码/链接个数，只回计数，标题正文不回显）",
+     "markdown-it-py", "MIT"),
 ]
 
 
@@ -1147,6 +1150,10 @@ _EXAMPLES: Dict[str, Any] = {
                   "=pod\n\n=head1 Example\n\n"
                   "Para B<bold> L<https://example.com>\n\n"
                   "=cut", {}),
+    "markdown-check": ("粘贴 .md 内容，如 # 标题",
+                       "# Example\n\n## Section\n\n"
+                       "Para with [link](https://example.com)\n\n"
+                       "- item", {}),
 }
 
 
@@ -5047,6 +5054,27 @@ def _run_pod_check(text: str,
         raise _bad("not valid Perl POD with headings")
     return result
 
+
+def _run_markdown_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    """Markdown structure counts only (wiring93, markdown-it-py).
+
+    markdown-it-py is the declared Markdown structure authority
+    (markdown_structure/markdown_job) with no daily entry; single
+    exit src.common.markdown_summary counts titles/sections/lists/
+    tables/code/links/images/blockquotes, heading text, targets
+    and body never echo.
+    """
+    from src.common.markdown_summary import summarize_markdown
+
+    if options:
+        raise _bad("markdown-check takes no options")
+    import markdown_it  # noqa: F401  (absent -> honest 503)
+    result = summarize_markdown(text)
+    if result is None:
+        raise _bad("not valid Markdown with structure")
+    return result
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -5251,6 +5279,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "adoc-check": _run_adoc_check,
     "rst-check": _run_rst_check,
     "pod-check": _run_pod_check,
+    "markdown-check": _run_markdown_check,
 }
 
 
