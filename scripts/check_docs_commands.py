@@ -43,6 +43,24 @@ USER_DOC_FILES = [
     ROOT / "docs" / "mobile-access.md",
     ROOT / "docs" / "release-announcement.md",
     ROOT / "installer" / "assets" / "BEFORE-INSTALL.txt",
+    # Root project-face docs: doc-lint.yml triggers on these and
+    # lint_audit_claims OUTWARD_SURFACE_FILES names all 12 root
+    # markdown files, but this checker named only README.md, so a
+    # stale command in any of them passed CI unscanned (false
+    # green surface; doc-audit cluster fix, Hughes 2026-12-30).
+    # Guard: tests/test_doc_audit_cluster_fix1.py keeps the two
+    # surfaces from drifting apart again.
+    ROOT / "ACCEPTANCE.md",
+    ROOT / "CONTRIBUTING.md",
+    ROOT / "MASTER_PROJECT_READINESS.md",
+    ROOT / "RELEASE-READINESS-CONTRACT.md",
+    ROOT / "TUTORIAL.md",
+    ROOT / "RELEASE-RUNBOOK.md",
+    ROOT / "FRONTEND-CANON.md",
+    ROOT / "LIVE-BACKEND-E2E-20261223.md",
+    ROOT / "NOTICE.md",
+    ROOT / "NO-VISUAL-CHANGE.md",
+    ROOT / "SECURITY.md",
 ]
 
 #: 全量覆盖：docs/ 下所有 Markdown 都扫。审计/归档类历史命令必须逐条列进
@@ -720,7 +738,7 @@ def check_script_target(doc: Path, site: Site, script_token: str, extra: list[st
                 Issue(
                     doc, site.section, site.line, site.text,
                     f"参数在 {script_token} 的源码里不存在：{flag}",
-                    f"可用参数：" + "、".join(sorted(available)[:8]) + ("…" if len(available) > 8 else ""),
+                    "可用参数：" + "、".join(sorted(available)[:8]) + ("…" if len(available) > 8 else ""),
                 )
             )
     return issues
