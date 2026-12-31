@@ -444,6 +444,9 @@ _CATALOG = [
     ("vllm-check", "本地模型服务状态（vLLM 预置、只查状态"
      "不安装不运行不服务模型，热门零件运行须批准）",
      "vllm", "Apache-2.0"),
+    ("ollama-check", "本地模型运行状态（Ollama 预置、只查状态"
+     "不安装不运行不拉模型，热门零件运行须批准）",
+     "ollama", "MIT"),
     ("agent-reach-check", "互联网之眼状态（Agent-Reach 预置、"
      "只查状态不安装不运行不读 cookie，热门零件运行须批准）",
      "agent-reach", "MIT"),
@@ -915,6 +918,8 @@ _EXAMPLES: Dict[str, Any] = {
     "ty-check": ("输入 status 查 ty Python 类型检查预置状态",
                       "status", {}),
     "vllm-check": ("输入 status 查 vLLM 本地模型服务预置状态",
+                      "status", {}),
+    "ollama-check": ("输入 status 查 Ollama 本地模型运行预置状态",
                       "status", {}),
     "agent-reach-check": ("输入 status 查 Agent-Reach 互联网之眼"
                             "预置状态", "status", {}),
@@ -4181,6 +4186,17 @@ def _run_vllm_check(text: str,
     return vllm_status()
 
 
+def _run_ollama_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.ollama_status import ollama_status
+
+    if options:
+        raise _bad("ollama-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("ollama-check text must be: status")
+    return ollama_status()
+
+
 def _run_openmausbot_check(text: str,
                            options: Dict[str, Any]
                            ) -> Dict[str, Any]:
@@ -4877,6 +4893,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "biome-check": _run_biome_check,
     "ty-check": _run_ty_check,
     "vllm-check": _run_vllm_check,
+    "ollama-check": _run_ollama_check,
     "agent-reach-check": _run_agent_reach_check,
     "horizon-check": _run_horizon_check,
     "deno-check": _run_deno_check,

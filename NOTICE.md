@@ -733,6 +733,11 @@ not bundled, installed or redistributed (wheel about
 217MB), installing and model serving runs need Hughes
 approval.
 
+Ollama (ollama/ollama, MIT): optional dev-time local LLM
+runner part preset, status entry only; not bundled,
+installed or redistributed (linux asset about 1.76GB),
+installing and model runs need Hughes approval.
+
 OpenMausBot (milind-soni/OpenMausBot, Apache-2.0 core;
 enterprise/ under a separate enterprise licence, never
 taken): optional dev-time whole-machine Grok Bot

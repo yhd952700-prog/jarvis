@@ -6026,6 +6026,13 @@ non_python_components:
     shipped: false
     source: https://github.com/vllm-project/vllm
     evidence: vllm-project/vllm 99915 stars Apache-2.0 read 2026-12-30, PyPI vllm 0.36.0 manylinux x86_64 wheel 217277719 bytes; pinned dev preset single exit src/common/vllm_status.py, status entry vllm-check only, never imports installs or runs vLLM, never serves models, not bundled, install and model serving runs need Hughes approval.
+  - name: ollama
+    version: preset
+    license: MIT
+    category: python-tooling
+    shipped: false
+    source: https://github.com/ollama/ollama
+    evidence: ollama/ollama 191974 stars MIT read 2026-12-30, release v0.40.26 linux amd64 asset 1757318934 bytes; pinned dev preset single exit src/common/ollama_status.py, status entry ollama-check only, never installs or runs Ollama, never pulls or serves models, not bundled, install and model runs need Hughes approval.
   - name: openmausbot
     version: preset
     license: Apache-2.0
