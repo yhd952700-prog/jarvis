@@ -78,7 +78,7 @@ from src.common.anchor_value import (
     signature_text_or_none,
     token_text_or_none,
 )
-from src.common.atomic_write import atomic_write_bytes
+from src.common.atomic_write import atomic_write_bytes, atomic_write_text
 from src.common.base64_codec import b64_decode
 
 der_generalized_time = encode_generalized_time  # der_* 薄别名面（__all_der__）
@@ -214,9 +214,9 @@ def _verify_via_openssl(
         tok = pathlib.Path(d) / "token.der"
         dataf = pathlib.Path(d) / "data.bin"
         ca = pathlib.Path(d) / "ca.pem"
-        tok.write_bytes(token_der)
-        dataf.write_bytes(data)
-        ca.write_bytes(ca_cert_pem)
+        atomic_write_bytes(tok, token_der)
+        atomic_write_bytes(dataf, data)
+        atomic_write_bytes(ca, ca_cert_pem)
         cmd = [
             exe,
             "ts",
@@ -232,7 +232,7 @@ def _verify_via_openssl(
         ]
         if untrusted_cert_pem is not None and untrusted_cert_pem != ca_cert_pem:
             untrusted = pathlib.Path(d) / "untrusted.pem"
-            untrusted.write_bytes(untrusted_cert_pem)
+            atomic_write_bytes(untrusted, untrusted_cert_pem)
             cmd += ["-untrusted", str(untrusted)]
         try:
             r = subprocess.run(
@@ -639,7 +639,8 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
         tsa_csr = p / "tsa.csr"
         tsa_crt = p / "tsa.crt"
         extfile = p / "tsa.ext"
-        extfile.write_text(
+        atomic_write_text(
+            extfile,
             "basicConstraints=critical,CA:FALSE\n"
             "keyUsage=critical,digitalSignature\n"
             "extendedKeyUsage=critical,timeStamping\n",
