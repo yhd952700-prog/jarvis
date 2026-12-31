@@ -20,7 +20,7 @@ staged facts.
 """
 from __future__ import annotations
 
-from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER, DOT_SEGMENTS
+from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS, WINDOWS_RESERVED_STEMS_LOWER, DOT_SEGMENTS
 
 import unicodedata
 from typing import Any, Dict, List, Optional
@@ -91,10 +91,10 @@ def attachment_path_or_none(value: Any) -> Optional[str]:
     parts = logical.split("/")
     # "."/empty segments are normalised downstream (gateway and
     # stored-row read face); ".." never is.
-    if ".." in parts or not any(part not in ("", ".") for part in parts):
+    if ".." in parts or not any(part not in EMPTY_OR_DOT_SEGMENTS for part in parts):
         return None
     if any(_reserved_segment(part) for part in parts
-           if part not in ("", ".")):
+           if part not in EMPTY_OR_DOT_SEGMENTS):
         return None
     # Chat check f: percent-encoded traversal/separator
     # (``%2e%2e/`` / ``a%2fb``) and trailing-dot segments
@@ -104,7 +104,7 @@ def attachment_path_or_none(value: Any) -> Optional[str]:
     if _encoded_shadow(path):
         return None
     if any(part.endswith(".") for part in parts
-           if part not in ("", ".")):
+           if part not in EMPTY_OR_DOT_SEGMENTS):
         return None
     if _secret_shaped(path):
         return None

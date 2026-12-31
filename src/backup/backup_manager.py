@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
 from src.common.byte_format import ByteFormatError, format_byte_size
+from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS
 from src.common.size_value import size_or_default
 from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # - 旧名保留
 from src.common.sqlite_store import is_sqlite_file as _is_sqlite_file
@@ -239,7 +240,7 @@ def safe_join(root: Path, rel: str) -> Path:
     raw = str(rel or "").replace("\\", "/")
     if not raw or raw.startswith("/") or ":" in raw.split("/")[0]:
         raise ValueError("backup entry path escapes target")
-    parts = [seg for seg in raw.split("/") if seg not in ("", ".")]
+    parts = [seg for seg in raw.split("/") if seg not in EMPTY_OR_DOT_SEGMENTS]
     if not parts or any(seg == ".." for seg in parts):
         raise ValueError("backup entry path escapes target")
     root_resolved = Path(root).resolve()

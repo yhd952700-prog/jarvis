@@ -449,6 +449,30 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
     return out
 
 
+_TOPIC_LABEL_WORDS = frozenset({
+    "password", "passphrase", "secret", "token",
+    "credential", "credentials", "apikey",
+})
+
+
+def _topic_segment(part: str) -> bool:
+    """Long snake_case topic segment naming a subject, e.g.
+    ``test_missing_password_is_reada0`` (pytest tmp dir): the
+    sensitive label is one word among four-plus, not a
+    ``password_<value>`` credential assignment. Shorter or
+    label-first segments keep the labelled judgement."""
+    words = part.split("_")
+    if len(words) < 4:
+        return False
+    if not any(word in _TOPIC_LABEL_WORDS for word in words[1:]):
+        return False
+    for word in words:
+        stem = word.rstrip("0123456789")
+        if not stem or not stem.isalpha() or not stem.islower():
+            return False
+    return True
+
+
 def _clean_path_text(value: Any) -> Optional[str]:
     """真文本路径：容器/bytes/空/控制/代理字符一律 None，不 repr。"""
     if type(value) in (Path, PosixPath, WindowsPath):
@@ -458,12 +482,22 @@ def _clean_path_text(value: Any) -> Optional[str]:
     text = _exact_text(value, 4096)
     # ci49: a path naming a topic (test_wrong_password_...0)
     # is a directory, not a labelled credential; actual
-    # secret values in the path still refuse.
+    # secret values in the path still refuse. A42: the
+    # longer topic spelling test_missing_password_is_reada0
+    # still read as password_<digit-word> labelled secret
+    # and refused every backup under such a directory;
+    # topic segments probe as a neutral word, while
+    # contains_secret still scans the original text.
     from src.common.grant_value import _split_secret as _gs
     from src.common.redaction import contains_secret as _cs
-    if text is None or not text.strip() or "\x00" in text \
+    if text is None:
+        return None
+    probe = "/".join(
+        "topic" if _topic_segment(part) else part
+        for part in text.replace("\\", "/").split("/"))
+    if not text.strip() or "\x00" in text \
             or text != text.strip() or _shadow_text(text) \
-            or _cs(text) or _gs(text) or _secret_text(text) or any(
+            or _cs(text) or _gs(probe) or _secret_text(probe) or any(
                 unicodedata.category(ch) == "Zs" and ch != " "
                 for ch in text):
         return None

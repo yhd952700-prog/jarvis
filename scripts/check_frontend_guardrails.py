@@ -1254,6 +1254,47 @@ _SEGMENT56_RE = re.compile(
     r"|\bmaptalks\s*\.\s*GeoJSONLayer"
     r"|\bol\s*\.\s*source\s*\.\s*Vector)"
     r"\s*\(?\s*\{?")
+# fix57 按名文件加载器续十四（Phaser load.video 数组/
+# 配置形、CreateJS loadManifest 单对象 src、OpenFL
+# Assets.loadBitmapData/Sound/Music/Bytes/Font 异步形、
+# AssetLibrary.loadFromFile/Manifest、gbajs
+# loadRomFromFile/loadSavedataFromFile、DOSBox
+# dosboxUrl/wasmUrl 配置、Crafty.image、maptalks
+# VectorLayer data、FairyGUI UIPackage.addPackage、
+# Cocos assetManager.loadAny url 对象/loadRemote 数组、
+# videojs src 数组形、jPlayer setMedia 媒体键、APlayer
+# lrc、ArcGIS MediaLayer/VectorTileLayer style 文件形、
+# deck.gl TextLayer fontUrl、pptxToHtml pptxFileUrl、
+# PDFViewerApplication.open、xgplayer Player poster）。
+# 名字形（无斜杠无扩展名）、ArcGIS 服务层 url、瓦片
+# 模板、目录形不判定；fetch 相对目标与后端 API 不可
+# 分不判定（fix33 延续）。
+_NAMED57_RE = re.compile(
+    r"(?:\bAssets\s*\.\s*load(?:BitmapData|Sound"
+    r"|Music|Bytes|Font)"
+    r"|\bAssetLibrary\s*\.\s*loadFrom(?:File|Manifest)"
+    r"|\.\s*load(?:Rom|Savedata)FromFile"
+    r"|\bCrafty\s*\.\s*image"
+    r"|\bUIPackage\s*\.\s*addPackage"
+    r"|\bPDFViewerApplication\s*\.\s*open)"
+    r"\s*\(\s*" + _LITERAL)
+_ARRAY57_RE = re.compile(
+    r"(?:\.\s*load\s*\.\s*video"
+    r"|\.\s*loadRemote)"
+    r"\s*\(\s*(?:" + _LITERAL + r"\s*,\s*)?\[([^\]]*)\]")
+_SEGMENT57_RE = re.compile(
+    r"(?:\.\s*load\s*\.\s*video\s*\(\s*\{"
+    r"|\.\s*loadManifest\s*\(\s*\{"
+    r"|\bnew\s+Dosbox\s*\(\s*\{"
+    r"|\bmaptalks\s*\.\s*VectorLayer"
+    r"|\.\s*loadAny\s*\(\s*\{"
+    r"|\.\s*jPlayer\s*\(\s*['\x22]setMedia['\x22]"
+    r"|\bnew\s+APlayer"
+    r"|\bnew\s+(?:MediaLayer|VectorTileLayer|TextLayer)"
+    r"|\.\s*pptxToHtml"
+    r"|\bPDFViewerApplication\s*\.\s*open\s*\(\s*\{"
+    r"|\bnew\s+Player\s*\(\s*\{"
+    r"|\.\s*src\s*\(\s*\[)")
 _MISC_REF_RE = re.compile(
     r"(?<![\w$.])(?:altimg|glyphref|definitionurl)\s*=\s*"
     + _ATTR_VALUE, re.IGNORECASE)
@@ -2528,6 +2569,36 @@ def _js_literal_refs(content: str, depth: int = 0) -> list[str]:
             if (entry.group(1) or entry.group(2)).lower() in (
                     "xml", "swf", "panorama", "preview",
                     "data", "url"):
+                value = next(
+                    g for g in entry.groups()[2:]
+                    if g is not None)
+                if "{" not in value and (
+                        "/" in value or "." in
+                        value.rsplit("/", 1)[-1]):
+                    refs.append(value)
+    # fix57 按名文件加载器续十四。
+    for match in _NAMED57_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        if "/" in value or "." in value.rsplit("/", 1)[-1]:
+            refs.append(value)
+    for match in _ARRAY57_RE.finditer(content):
+        for lit in _LITERAL_FIND_RE.finditer(
+                match.group(match.lastindex)):
+            value = next(g for g in lit.groups()
+                         if g is not None)
+            if "/" in value or "." in \
+                    value.rsplit("/", 1)[-1]:
+                refs.append(value)
+    for match in _SEGMENT57_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "url", "src", "data", "dosboxurl",
+                    "wasmurl", "mp3", "m4a", "oga", "ogv",
+                    "webmv", "poster", "lrc", "style",
+                    "fonturl", "pptxfileurl"):
                 value = next(
                     g for g in entry.groups()[2:]
                     if g is not None)

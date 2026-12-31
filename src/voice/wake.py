@@ -57,6 +57,7 @@ from src.common.atomic_write import (
 from src.common.download_value import (
     judged_content_length, judged_download_state, open_fresh_download_file)
 from src.common.engines import EngineUnavailableError, data_dir
+from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS
 from src.common.rate_value import sample_rate_or_default
 from src.common.zip_value import (
     MAX_EXTRACT_FILE_BYTES, MAX_EXTRACT_MEMBERS,
@@ -228,7 +229,7 @@ def _safe_member_target(dest_dir: Path, member_name: str) -> Path:
     # 未解析路径上已有符号链接也拒绝（哪怕它指向 dest 内），不借链接落盘。
     current = dest_resolved
     for part in parts:
-        if part in ("", "."):
+        if part in EMPTY_OR_DOT_SEGMENTS:
             continue
         current = current / part
         if current.is_symlink():

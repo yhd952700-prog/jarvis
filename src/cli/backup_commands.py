@@ -476,7 +476,13 @@ class BackupCommandManager:
                 parent_backup_id=payload.get("parent_backup_id"),
                 description=payload.get("description", ""),
             )
-        except (OSError, ValueError, KeyError, json.JSONDecodeError):
+        except (OSError, ValueError, KeyError, json.JSONDecodeError,
+                EOFError, zlib.error):
+            # A42: a tampered/truncated .gz archive raises
+            # zlib.error (not a ValueError) from the bounded
+            # decompress; metadata scan must read it as
+            # unreadable (verify reports tampering), never
+            # crash list/verify on the corrupt file.
             return None
 
     def _resolve_sources(self, names: Optional[List[str]]) -> List[_FileBackupSource]:

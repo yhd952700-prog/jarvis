@@ -15,6 +15,8 @@ on:
     paths:
       - "sidecar/**"
       - "src/common/dashboard_value.py"
+      - "src/common/policy_value.py"
+      - "src/common/json_schema_check.py"
       - "src/gateway/simulation_api.py"
       - "go-engine/**"
       - "src/common/go_engine.py"
@@ -436,6 +438,8 @@ on:
     paths:
       - "sidecar/**"
       - "src/common/dashboard_value.py"
+      - "src/common/policy_value.py"
+      - "src/common/json_schema_check.py"
       - "src/gateway/simulation_api.py"
       - "go-engine/**"
       - "src/common/go_engine.py"

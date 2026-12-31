@@ -22,7 +22,7 @@ never feed the model, blob/garbage fields read empty/zero.
 from __future__ import annotations
 
 from src.common.principal_names import RESERVED_SPACE_IDS
-from src.common.policy_value import JOINER_CHARS, clamped_int_or_none
+from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS, JOINER_CHARS, clamped_int_or_none
 
 import json
 import math
@@ -373,7 +373,7 @@ def _judged_attachment(item: Any) -> Optional[Dict[str, Any]]:
             len(logical) >= 2 and logical[1] == ":"):
         return None
     parts = [part for part in logical.split("/")
-             if part not in ("", ".")]
+             if part not in EMPTY_OR_DOT_SEGMENTS]
     if not parts or ".." in parts:
         return None
     # Chat check g: space-token/labelled/wrapped segments

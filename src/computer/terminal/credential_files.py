@@ -17,6 +17,7 @@ _registered: Dict[str, List[str]] = {}
 
 def register_credential_file(space_id: str, workspace, relative_path: str) -> bool:
     """登记本 Space 工作目录内的相对凭证文件；越界/绝对路径返回 False。"""
+    from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS
     from src.common.terminal_value import (
         path_or_none, relative_path_or_none, terminal_id_or_none)
 
@@ -35,7 +36,7 @@ def register_credential_file(space_id: str, workspace, relative_path: str) -> bo
         return False
     # One spelling per file: ./a.key, a//./a.key and a.key are one entry.
     rel = PurePosixPath(Path(rel).as_posix()).as_posix()
-    if rel in ("", "."):
+    if rel in EMPTY_OR_DOT_SEGMENTS:
         return False
     with _lock:
         if judged_space not in _registered and len(_registered) >= 1000:

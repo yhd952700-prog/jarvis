@@ -19,7 +19,7 @@ caller raises); read faces clean garbage to empty/unknown and
 never match a real grant, approval or root.
 """
 from __future__ import annotations
-from src.common.policy_value import finite_number_or_none, DOT_SEGMENTS
+from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS, finite_number_or_none, DOT_SEGMENTS
 
 import math
 import re
@@ -550,7 +550,7 @@ def _cwd_segments(value: Any) -> Optional[tuple]:
         kind = "rooted"
     parts: List[str] = []
     for part in text.split("\\"):
-        if part in ("", "."):
+        if part in EMPTY_OR_DOT_SEGMENTS:
             continue
         if part == "..":
             # Never pop the drive/root anchor segment.

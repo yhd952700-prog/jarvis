@@ -45,6 +45,7 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS
 from src.common.shell_value import cwd_roots_or_none, cwd_under_roots, shell_flag
 from src.common.validation_value import (
     dangerous_flag,
@@ -133,7 +134,7 @@ def _normalize_path(token: str) -> str:
     absolute = text.startswith("\\")
     parts: List[str] = []
     for part in text.split("\\"):
-        if part in ("", "."):
+        if part in EMPTY_OR_DOT_SEGMENTS:
             continue
         if part == "..":
             if parts and parts[-1] not in ("", ".."):

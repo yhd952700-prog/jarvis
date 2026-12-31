@@ -84,7 +84,7 @@ from . import file_space
 from .account_context import AccountContext, deny, require_account_principal
 from .decision_approval import create_decision_approval, decision_status
 from .idempotency import idempotent_response
-from ..common.policy_value import DOT_SEGMENTS, EMPTY_DOT_SEGMENTS
+from ..common.policy_value import DOT_SEGMENTS, EMPTY_DOT_SEGMENTS, EMPTY_OR_DOT_SEGMENTS
 
 router = APIRouter(prefix="/v1/files", tags=["files"])
 
@@ -651,7 +651,7 @@ def _assert_not_internal_root_write(route: _Route, rel: str) -> None:
     公共子目录里的同名用户文件（``projects/models.json``）不误杀。
     """
     parts = [part for part in str(rel or "").replace("\\", "/").split("/")
-             if part not in ("", ".")]
+             if part not in EMPTY_OR_DOT_SEGMENTS]
     if route.mode == "all" and parts and _is_internal_root_name(parts[0]):
         raise HTTPException(
             status_code=403, detail="系统内部文件不能在这里保存修改")

@@ -23,7 +23,7 @@ from src.common.http_headers import (
     FORWARDED_IDENTITY_HEADERS,
     RELAY_IDENTITY_HEADERS,
 )
-from src.common.policy_value import int_in_range_or_default
+from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS, int_in_range_or_default
 
 MAX_BODY_BYTES = 256 * 1024 * 1024
 MAX_FORM_BYTES = 4096
@@ -164,7 +164,7 @@ def normalized_path(path: Any) -> Optional[str]:
     decoded = decoded.replace("\\", "/")
     parts: List[str] = []
     for segment in decoded.split("/"):
-        if segment in ("", "."):
+        if segment in EMPTY_OR_DOT_SEGMENTS:
             continue
         if segment == "..":
             if parts:

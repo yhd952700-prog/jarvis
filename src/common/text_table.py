@@ -141,7 +141,7 @@ def render_text_table(
                     for header in headers:
                         elements, codes = _probe_chars(
                             header if type(header) is str else
-                            str(header) if type(header) in (int, float, bool)
+                            str(header) if type(header) in (int, float, bool, type(None))
                             else type(header).__name__)
                         head_elements.append(elements)
                         head_classes.append(codes)
@@ -151,7 +151,7 @@ def render_text_table(
                         for cell in row if type(row) in (list, tuple) else ():
                             elements, codes = _probe_chars(
                                 cell if type(cell) is str else
-                                str(cell) if type(cell) in (int, float, bool)
+                                str(cell) if type(cell) in (int, float, bool, type(None))
                                 else type(cell).__name__)
                             row_elements.append(elements)
                             row_classes.append(codes)

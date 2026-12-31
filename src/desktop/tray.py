@@ -37,6 +37,7 @@ from typing import Any
 
 from ..brand import BRAND_LOCKUP
 from ..common.quit_value import join_thread_quietly, menu_id_or_none, menu_items_clean
+from ..common.policy_value import EMPTY_OR_DOT_SEGMENTS
 from ..common.retry_value import delay_ms_or_default
 from ..common.show_value import display_text
 from ..common.tray_value import (
@@ -194,7 +195,7 @@ def tray_class_name(instance_key: str) -> str:
     # class, so a second instance never found the first.
     parts = []
     for segment in judged_key.replace("\\", "/").split("/"):
-        if segment in ("", "."):
+        if segment in EMPTY_OR_DOT_SEGMENTS:
             continue
         if segment == "..":
             if parts:

@@ -1319,7 +1319,10 @@ def test_scanner_detects_guarded_imports():
     roots = _src_import_roots()
     assert "langgraph" not in roots, "langgraph shadow 已于 B-15 删除，src/ 不应再有其导入"
     assert "mem0" in roots, "扫描器看不到 src/knowledge/memory.py 里的受保护导入"
-    assert "langfuse" not in roots, "langfuse 已于 2026-12-17 P0-2 删除，src/ 不应再有其导入"
+    # langfuse 旧遗留包 2026-12-17 删除后，2026-12-30 观测堆以
+    # src/common/langfuse_status.py 单出口重新接入（登记 used: yes），
+    # 扫描器必须看见其 __import__ 探针。
+    assert "langfuse" in roots, "扫描器看不到 langfuse_status 的受保护导入"
     assert "phoenix" not in roots, "phoenix guarded import 随遗留包删除，src/ 不应再有其导入"
     assert "win32api" in roots, "扫描器看不到 win32api 的受保护/动态导入"
 
@@ -1328,7 +1331,11 @@ def test_scanner_covers_non_python_used_no():
     """元护栏：used=no 总数含 non_python_components 那一截（13 项），
     零引用断言若只扫 components，那 13 项被引用也假绿。"""
     names = _used_no_import_names()
-    assert {"tomlkit", "qtpy", "objc"} <= names
+    # tomlkit 2026-12-30 已真接入（src/common/toml_edit.py，登记
+    # used: yes），不再是 used=no 示例；qtpy/objc 仍在 non_python
+    # used=no 截内，证明该截仍被扫到。
+    assert {"qtpy", "objc"} <= names
+    assert "tomlkit" not in names
 
 
 def test_scanner_detects_dynamic_imports():

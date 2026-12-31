@@ -25,7 +25,7 @@ from urllib.parse import unquote
 from typing import Any, Callable, Optional
 
 from .journal_value import event_type_or_none, log_field_key_or_none
-from .policy_value import plain_text_or_none, DOT_SEGMENTS
+from .policy_value import EMPTY_OR_DOT_SEGMENTS, plain_text_or_none, DOT_SEGMENTS
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import exact_bool_or_none
 from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
@@ -582,7 +582,7 @@ def log_tail_parts_or_none(parts) -> Optional[list]:
         if type(part) not in (str, int, float):
             return None
         for piece in str(part).replace("\\", "/").split("/"):
-            if piece in ("", "."):
+            if piece in EMPTY_OR_DOT_SEGMENTS:
                 continue
             if piece == "..":
                 return None

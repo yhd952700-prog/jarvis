@@ -35,6 +35,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # Gateway (python -m src.gateway) spawns the dual-engine sidecar
+      # (engines >=24.24.0 <25); runner default Node 22 kills it.
+      # Pin .nvmrc like ci.yml / deployed-stack jobs (takeover93 audit).
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'

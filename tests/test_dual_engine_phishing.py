@@ -49,12 +49,15 @@ def test_assess_text_combination():
 
 
 def test_probe_errors_propagate():
+    # exact-str 判定：str 子类钩子永不跑，垃圾形 fail-closed block，
+    # 不再指望 evil strip 异常传播（钩子被调用本身就是洞）。
     class _EvilStr(str):
         def strip(self, *args):
             raise RuntimeError("strip boom")
 
-    with pytest.raises(RuntimeError, match="strip boom"):
-        assess_url(_EvilStr("https://example.com/"))
+    r = assess_url(_EvilStr("https://example.com/"))
+    assert r["verdict"] == "block"
+    assert r["reasons"] == ["empty_or_non_string_url"]
 
 
 def test_core_unavailable_fails_closed(monkeypatch):

@@ -70,7 +70,7 @@ Encoded/split-secret judgement delegates ``grant_value``.
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, WINDOWS_RESERVED_STEMS
+from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS, JOINER_CHARS, WINDOWS_RESERVED_STEMS
 
 import json
 import math
@@ -267,7 +267,7 @@ def archive_relpath_or_none(value: Any) -> Optional[str]:
     parts = []
     for part in raw.split("/"):
         part = _MULTI_SPACE.sub(" ", part)
-        if part in ("", "."):
+        if part in EMPTY_OR_DOT_SEGMENTS:
             continue
         if _filler_or_noncharacter(part) or _mixed_homoglyph(part) \
                 or _joiner_edge(part) or not _has_substance(part) \

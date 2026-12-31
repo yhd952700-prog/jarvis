@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from src.common.policy_value import HTTP_SCHEMES, DOT_SEGMENTS
+from src.common.policy_value import EMPTY_OR_DOT_SEGMENTS, HTTP_SCHEMES, DOT_SEGMENTS
 
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
@@ -195,7 +195,7 @@ def event_id_or_none(value: Any) -> Optional[str]:
             or not text[0].isalnum() or not text[-1].isalnum() \
             or ".." in text or " " in text \
             or text.count("@") > 1 \
-            or any(part in ("", ".")
+            or any(part in EMPTY_OR_DOT_SEGMENTS
                    for part in text.split("/")):
         # calendar-check-g: edge punctuation / empty or dot
         # segments / spaces / edge @ were second ids beside

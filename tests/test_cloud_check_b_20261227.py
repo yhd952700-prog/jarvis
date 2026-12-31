@@ -162,14 +162,16 @@ def test_create_meta_write_failure_cleans_orphan_neutral(snap_dir, monkeypatch):
                 "manifest": {"files": 1, "bytes": 2}, "notice": "ok"}
 
     monkeypatch.setattr(cb._ab, "export_bundle", fake_export)
-    orig = Path.write_text
+    # meta 落盘走 atomic_write_json 单权威（不再 Path.write_text），
+    # 故障注入必须打在真写缝上，否则测的是不存在的路径。
+    import src.common.atomic_write as aw
 
-    def boom(self, *a, **k):
-        if self.name.endswith(".meta.json"):
+    def boom(path, *a, **k):
+        if str(path).endswith(".meta.json"):
             raise OSError("disk full SECRET_PATH")
-        return orig(self, *a, **k)
+        raise AssertionError(f"unexpected atomic write: {path}")
 
-    monkeypatch.setattr(Path, "write_text", boom)
+    monkeypatch.setattr(aw, "atomic_write_json", boom)
     with pytest.raises(Exception) as exc:
         cb.create_snapshot(actor="alice", scope="all",
                            passphrase="password123", is_root=True)

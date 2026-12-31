@@ -28,7 +28,7 @@ wcmatch（MIT，随包锁 requirements.txt wcmatch==13.0.1、SBOM/清单在册�
 
 from __future__ import annotations
 
-from src.common.policy_value import DOT_SEGMENTS
+from src.common.policy_value import DOT_SEGMENTS, EMPTY_OR_DOT_SEGMENTS
 
 import re
 import unicodedata
@@ -204,7 +204,7 @@ def _resolve_dotdot(parts):
             if not out:
                 return None
             out.pop()
-        elif part not in ("", "."):
+        elif part not in EMPTY_OR_DOT_SEGMENTS:
             out.append(part)
     return out
 

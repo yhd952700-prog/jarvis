@@ -111,6 +111,11 @@ class _FakeBrowser:
     def text(self):
         return self._body
 
+    def dom_text(self, selector):
+        # drive_console polls #attachChipsDesk textContent; the
+        # fake's uploaded-artifact line lives in the same body.
+        return self._body
+
     def wait_for_text(self, needle, timeout=30.0):
         return needle in self._body
 

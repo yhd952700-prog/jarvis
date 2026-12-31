@@ -126,6 +126,17 @@ EMPTY_DOT_SEGMENTS = ("", ".", "..")
 # directly; membership semantics unchanged.
 DOT_SEGMENTS = (".", "..")
 
+# Empty-or-current-dir path segments (ci-guard-value-cluster46):
+# fifteen judgement faces spelled the empty/current-dir pair
+# inline beside this leaf (attachment three times); one
+# authority so a segment judged empty/current-dir in one slice
+# cannot drift (empty lost, parent creeping in) and read as a
+# plain name in the next. Faces reference it directly;
+# membership semantics unchanged. The empty/dot/parent triple
+# and dot/parent pair above are different judgements and stay
+# separate.
+EMPTY_OR_DOT_SEGMENTS = ("", ".")
+
 # Concrete pathlib type names (ci-guard-value-cluster41):
 # twenty-five judgement faces spelled ("PosixPath", "WindowsPath")
 # inline beside this leaf to accept exact concrete paths while
@@ -711,7 +722,7 @@ def canonical_rel_path(value: Any, *, allow_parent: bool = False):
         return None
     parts = []
     for seg in text.split("/"):
-        if seg in ("", "."):
+        if seg in EMPTY_OR_DOT_SEGMENTS:
             continue
         if seg == "..":
             if allow_parent is not True:
