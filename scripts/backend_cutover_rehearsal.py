@@ -3361,6 +3361,37 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                     "not exceed the 300 default for cutover "
                     "(ambient scheduled job timeout raised "
                     "rides the cutover unpinned)")
+    # Embedding/web-research timeout shadow env probed
+    # armed [] (next144): JARVIS_EMBEDDING_TIMEOUT=600
+    # (knowledge/embedding default 30.0, vector
+    # timeout_or_default clamp 0.2-600) stretches every
+    # embedding call 20x and
+    # JARVIS_WEB_RESEARCH_TIMEOUT_SECONDS=60
+    # (ai/web_research default 8.0, research
+    # timeout_or_default clamp 2-60) stretches each
+    # provider fetch 7.5x; ambient raise rides the
+    # cutover unpinned. Both readers are loose float()
+    # spellings, inf/nan/garbage/overflow-to-inf read
+    # the default; at-or-below default only tightens.
+    # No echo.
+    for _name, _default, _what in (
+            ("JARVIS_EMBEDDING_TIMEOUT", 30.0,
+             "embedding call timeout"),
+            ("JARVIS_WEB_RESEARCH_TIMEOUT_SECONDS", 8.0,
+             "web research provider timeout")):
+        _raw = env.get(_name)
+        if _raw is None:
+            continue
+        try:
+            _val = float(str(_raw).strip())
+        except ValueError:
+            _val = _default
+        if _default < _val != float("inf"):
+            reasons.append(
+                f"{_name} must not exceed the "
+                f"{_default:g} default for cutover "
+                f"(ambient {_what} raised rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
