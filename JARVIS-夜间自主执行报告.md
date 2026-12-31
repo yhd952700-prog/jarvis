@@ -12,3 +12,4 @@
 10 179开源：待验收，真交付3待给133受限19对手24，真装排后
 11 工具技能路由：真完成入基线e8bfa878，缺失工具五态待PR49终态更新；派单抽查简报首行有路由，journal头缺skill记录已修调度规则要求首行记录
 待Hughes批准：旧树删除放行、Drive扩容密钥保管、宿主切换、合并main、正式包CA、24/25清理确认、五页定版
+12 新红614分类修：Docker8job同根pids_limit冲突(基线已修)+潜伏kafka空文件/postgres探针DB/qdrant healthcheck/etcd成员表/replica真standby修74d8b7b2d；tools-verify gitleaks install.sh URL404改钉版v8.24.3+sha256其余工具全钉版hashed，authlib七面原本齐补守卫登记c3e5e79e9(Phase0守卫仓内未找到如实标)；CI 8片exit124=7单测挂死+1纯慢，PYTEST_ADDOPTS --timeout=300具名FAIL禁加时，Release exit2=C3收集rc124+C12未归因(C4/C8/C10实日志PASS与简报不符)，prepush收集硬门流式真全量本地OOM rc137如实标6d787be0c；Frontend红=stale bundle产物未重建待前端线。推恢复分支验CI/QG审。
