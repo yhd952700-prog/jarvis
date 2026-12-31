@@ -20,7 +20,8 @@ from .policy_value import strict_int
 from src.common.policy_value import exact_dict_or_none as _exact_dict_or_none
 from src.common.policy_value import int_in_range_or_none
 from src.common.policy_value import SPACE_FAILURE_REASONS
-from src.common.policy_value import exact_int_between as exact_int_in_range  # noqa: F401
+from src.common.policy_value import exact_int_between as _exact_int_between
+exact_int_in_range = _exact_int_between
 from src.common.policy_value import CONTROL_FORMAT_SEPARATOR_CATEGORIES
 verdict_or_none = _exact_dict_or_none  # sole authority: policy_value.exact_dict_or_none (ci-other-cluster-a21)
 

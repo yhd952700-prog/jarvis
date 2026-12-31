@@ -17,9 +17,12 @@ closed. Former Python numeric verdicts deleted.
 from __future__ import annotations
 
 from typing import Any, Callable, Optional, Tuple, Type
-from src.common.failure_value import failure_space_or_none as judged_circuit_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_circuit_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_circuit_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_circuit_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_circuit_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_circuit_params = _failure_params_judged
 
 MAX_NAME = 512
 MAX_THRESHOLD = 1000

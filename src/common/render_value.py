@@ -30,11 +30,14 @@ import math
 from typing import Any, Mapping
 
 from .show_value import display_text, mapping_or_empty
-from src.common.failure_value import failure_space_or_none as judged_pdf_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_pdf_method  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_pdf_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_pdf_method = _failure_method_or_none
 from src.common.policy_value import true_bool as _true_bool
-from src.common.failure_value import failure_params_judged as judged_pdf_params  # noqa: F401
-from src.common.policy_value import exact_int_between as _pdf_int  # noqa: F401
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_pdf_params = _failure_params_judged
+from src.common.policy_value import exact_int_between as _pdf_int
 from src.common.policy_value import RAISE_VERDICT_KEYS
 from src.common.policy_value import EMPTY_OR_WILDCARD_IDS
 

@@ -8,13 +8,16 @@ from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import int_in_range_or_raise
 
 
-from src.common.failure_value import failure_space_or_none as judged_page_space  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_page_space = _failure_space_or_none
 
 
-from src.common.failure_value import failure_method_or_none as judged_page_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_page_method = _failure_method_or_none
 
 
-from src.common.failure_value import failure_params_judged as judged_page_params  # noqa: F401
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_page_params = _failure_params_judged
 
 
 def page_error_parts(error, label):

@@ -33,7 +33,7 @@ from src.common.policy_value import (
     JOINER_CHARS, bounded_value_ok, int_in_range_or_none, strict_int, CONCRETE_PATH_TYPE_NAMES)
 from src.common.redaction import contains_secret, redact_text
 from src.common.retention_value import epoch_or_none
-from src.common.distill_value import bare_email_text as _bare_email  # noqa: F401
+from src.common.distill_value import bare_email_text as _bare_email
 from src.common.redaction import _is_secret_key  # noqa: E402
 from src.common.policy_value import true_bool as _true_bool
 

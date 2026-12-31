@@ -31,7 +31,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 
-from src.common.count_value import numeric_probe_fact as _fact  # noqa: F401
+from src.common.count_value import numeric_probe_fact as _fact
 
 
 def _judge(method: str, value: Any, **extra: Any) -> Optional[float]:

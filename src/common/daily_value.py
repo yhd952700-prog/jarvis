@@ -14,10 +14,14 @@ garbage fails closed, nothing echoes. Daily-summary
 (summary-check-b) is not redone.
 """
 from __future__ import annotations
-from src.common.failure_value import failure_space_or_none as judged_daily_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_daily_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_daily_params  # noqa: F401
-from src.common.failure_value import labelled_error_parts as daily_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_daily_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_daily_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_daily_params = _failure_params_judged
+from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+daily_error_parts = _labelled_error_parts
 
 
 __all__ = [

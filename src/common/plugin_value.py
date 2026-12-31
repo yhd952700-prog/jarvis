@@ -23,10 +23,14 @@ import unicodedata
 from typing import Any, Optional
 from src.common.policy_value import has_substance
 from src.common.policy_value import WINDOWS_RESERVED_STEMS
-from src.common.failure_value import failure_space_or_none as judged_plugin_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_plugin_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_plugin_params  # noqa: F401
-from src.common.failure_value import fallback_error_parts as plugin_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_plugin_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_plugin_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_plugin_params = _failure_params_judged
+from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+plugin_error_parts = _fallback_error_parts
 from src.common.policy_value import true_bool as _true_bool
 from src.common.policy_value import NONSPACING_ENCLOSING_MARK_CATEGORIES
 from src.common.policy_value import NEWLINE_TAB_CHARS

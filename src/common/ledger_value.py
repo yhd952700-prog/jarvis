@@ -26,7 +26,7 @@ from datetime import date
 from typing import Any, Optional
 from src.common.policy_value import JOINER_CHARS, exact_bool_or_none as _exact_bool_or_none
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
-from src.common.policy_value import index_or_none as ledger_index_or_none  # noqa: F401
+from src.common.policy_value import index_or_none as ledger_index_or_none
 from src.common.policy_value import int_in_range_or_default
 from src.common.policy_value import NULL_WORDS
 from src.common.policy_value import FORMAT_SURROGATE_PRIVATE_UNASSIGNED_MARK_SEPARATOR_CATEGORIES

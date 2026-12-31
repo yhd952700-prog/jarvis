@@ -13,8 +13,10 @@ from src.common.policy_value import RAISE_VERDICT_KEYS
 import json
 import math
 from typing import Any, Dict, List, Optional, Sequence
-from src.common.failure_value import failure_space_or_none as judged_csv_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_csv_method  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_csv_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_csv_method = _failure_method_or_none
 
 __all__ = [
     "csv_cell",

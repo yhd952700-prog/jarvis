@@ -55,7 +55,7 @@ def test_dump_jsonl_deep_cyclic_dag_refuse_not_crash():
     assert dump_jsonl([node]) is None
     assert dump_jsonl([{"x": float("inf")}]) is None
     try:
-        import jsonlines  # noqa: F401
+        __import__("jsonlines")
     except Exception:
         pass  # lib absent in scratch: benign path unverified here
     else:

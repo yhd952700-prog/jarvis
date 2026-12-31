@@ -40,7 +40,7 @@ from typing import Any, Optional
 from src.common.policy_value import JOINER_CHARS, int_in_range_or_none, DOT_SEGMENTS
 from src.common.policy_value import UNSAFE_UNASSIGNED_PRIVATE_MARK_CATEGORIES
 from src.common.policy_value import TREND_WORDS as _REPORT_TRENDS
-from src.common.policy_value import shadow_spelling as _shadow_spelling  # noqa: F401
+from src.common.policy_value import shadow_spelling as _shadow_spelling
 from src.common.policy_value import DASH_UNDERSCORE_MARKS
 from src.common.policy_value import CONTROL_LINE_PARAGRAPH_SEPARATOR_CATEGORIES
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES

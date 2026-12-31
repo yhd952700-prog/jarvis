@@ -24,7 +24,7 @@ from src.common.policy_value import true_bool
 from src.common.policy_value import nonnegative_count_or_zero as _nonnegative_count_or_zero
 from src.common.policy_value import UNASSIGNED_PRIVATE_MARK_CATEGORIES
 from src.common.policy_value import SECRET_PREFIX_SEGMENTS
-from src.common.distill_value import bare_email_text as _bare_email  # noqa: F401
+from src.common.distill_value import bare_email_text as _bare_email
 
 _ENCODED_SHADOW = re.compile(r"%(?:2e|2f|3a|5c|00)", re.IGNORECASE)
 _DOMAIN_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")

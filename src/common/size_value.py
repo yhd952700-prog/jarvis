@@ -28,7 +28,7 @@ from __future__ import annotations
 
 
 from typing import Any, Optional
-from src.common.count_value import numeric_probe_fact as _fact  # noqa: F401
+from src.common.count_value import numeric_probe_fact as _fact
 
 #: SQLite INTEGER ceiling; a larger "size" cannot be stored or
 #: summed downstream and is malformed by construction.

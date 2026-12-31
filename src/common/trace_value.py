@@ -21,10 +21,14 @@ from .log_value import judged_jsonable
 from .tracing_value import trace_id_or_none
 from .policy_value import finite_number_or_none
 from src.common.policy_value import true_bool
-from src.common.failure_value import failure_space_or_none as judged_trace_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_trace_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_trace_params  # noqa: F401
-from src.common.failure_value import fallback_error_parts as trace_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_trace_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_trace_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_trace_params = _failure_params_judged
+from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+trace_error_parts = _fallback_error_parts
 
 MAX_TEXT_CHARS = 20000
 MAX_ITEMS = 1000

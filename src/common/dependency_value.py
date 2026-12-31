@@ -22,9 +22,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from src.common.policy_value import is_exact_int
-from src.common.failure_value import failure_space_or_none as judged_dependency_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_dependency_method  # noqa: F401
-from src.common.failure_value import labelled_error_parts as dependency_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_dependency_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_dependency_method = _failure_method_or_none
+from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+dependency_error_parts = _labelled_error_parts
 
 __all__ = [
     "check_verdict_or_none",

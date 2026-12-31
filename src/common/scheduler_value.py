@@ -25,7 +25,8 @@ from src.common.distill_value import secret_shaped
 from src.common.grant_value import _named_entity_shadow
 from src.common.policy_value import is_noncharacter
 from src.common.policy_value import int_in_range_or_none
-from src.common.failure_value import failure_method_or_none as judged_schedule_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_schedule_method = _failure_method_or_none
 from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
 from src.common.policy_value import true_bool as _true_bool
 from src.common.policy_value import NEWLINE_TAB_CHARS

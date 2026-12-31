@@ -23,10 +23,14 @@ from urllib.parse import urlsplit
 
 from .show_value import judged_port
 from .timeout_value import timeout_seconds_or_default
-from src.common.failure_value import failure_space_or_none as judged_probe_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_probe_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_probe_params  # noqa: F401
-from src.common.failure_value import labelled_error_parts as probe_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_probe_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_probe_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_probe_params = _failure_params_judged
+from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+probe_error_parts = _labelled_error_parts
 from .policy_value import int_in_range_or_default
 
 __all__ = [

@@ -26,9 +26,12 @@ import unicodedata
 from typing import Any, Optional
 
 from .tracing_value import attributes as _attributes
-from src.common.failure_value import failure_space_or_none as judged_patrol_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_patrol_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_patrol_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_patrol_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_patrol_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_patrol_params = _failure_params_judged
 from .policy_value import int_in_range_or_default
 
 MAX_KEYWORD = 200

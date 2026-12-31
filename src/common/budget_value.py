@@ -44,7 +44,8 @@ from src.common.session_value import secret_shaped_text
 from src.common.path_value import filler_or_noncharacter
 from src.common.policy_value import judged_cap_or_none as _judged_cap_or_none
 from src.common.policy_value import SEPARATOR_ENCLOSING_MARK_CATEGORIES
-from src.common.failure_value import failure_params_judged as judged_budget_params  # noqa: F401
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_budget_params = _failure_params_judged
 _judged_cap = _judged_cap_or_none  # sole authority: policy_value.judged_cap_or_none (ci-other-cluster-a20)
 
 MAX_BUDGET_COST = 1e9

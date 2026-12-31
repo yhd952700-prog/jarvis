@@ -29,7 +29,8 @@ from src.common.draft_value import draft_label_or_none
 from src.common.metadata_value import metadata_or_empty
 from src.common.session_value import secret_shaped_text
 from src.common.policy_value import JOINER_CHARS
-from src.common.failure_value import failure_method_or_none as judged_skill_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_skill_method = _failure_method_or_none
 
 __all__ = [
     "binding_verdict_or_none", "clean_skill_record",

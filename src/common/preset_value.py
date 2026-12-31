@@ -23,10 +23,14 @@ from typing import Any, Optional
 from .catalog_value import (
     base_url_or_none, label_or_none, shadow_known_key,
     squashed_key)
-from src.common.failure_value import failure_space_or_none as judged_preset_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_preset_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_preset_params  # noqa: F401
-from src.common.failure_value import labelled_error_parts as preset_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_preset_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_preset_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_preset_params = _failure_params_judged
+from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+preset_error_parts = _labelled_error_parts
 
 MAX_PRESET_ID = 64
 MAX_ARGS = 32

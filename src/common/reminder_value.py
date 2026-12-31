@@ -30,9 +30,12 @@ from src.common.policy_value import strict_int
 from src.common.policy_value import is_noncharacter
 from src.common.session_value import secret_shaped_text
 from src.common.policy_value import OFF_WORDS as _FALSY_WORDS
-from src.common.failure_value import failure_space_or_none as judged_reminder_contract_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_reminder_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_reminder_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_reminder_contract_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_reminder_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_reminder_params = _failure_params_judged
 
 __all__ = [
     "clean_reminder_delivery", "clean_reminder_record",

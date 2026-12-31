@@ -20,9 +20,12 @@ metadata/raw_frontmatter record shapes are not redone.
 from __future__ import annotations
 
 from typing import Any
-from src.common.failure_value import failure_space_or_none as judged_frontmatter_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_frontmatter_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_frontmatter_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_frontmatter_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_frontmatter_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_frontmatter_params = _failure_params_judged
 
 __all__ = [
     "frontmatter_error_parts",

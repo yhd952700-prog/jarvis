@@ -22,8 +22,10 @@ from src.common.policy_value import true_bool, CONCRETE_PATH_TYPE_NAMES
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import int_in_range_or_default
 from src.common.policy_value import FORMAT_SURROGATE_PRIVATE_UNASSIGNED_MARK_SEPARATOR_CATEGORIES
-from src.common.failure_value import failure_space_or_none as judged_watch_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_watch_method  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_watch_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_watch_method = _failure_method_or_none
 
 __all__ = [
     "judged_action",

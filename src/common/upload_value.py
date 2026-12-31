@@ -22,9 +22,12 @@ from typing import Any, Dict, Optional
 from src.common.policy_value import bounded_plain_text_or_none as _bounded_plain_text_or_none
 from src.common.policy_value import finite_in_range_or_none
 from src.common.policy_value import RAISE_VERDICT_KEYS
-from src.common.failure_value import failure_space_or_none as judged_upload_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_upload_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_upload_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_upload_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_upload_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_upload_params = _failure_params_judged
 _text = _bounded_plain_text_or_none  # sole authority: policy_value.bounded_plain_text_or_none (ci-other-cluster-a20)
 
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")

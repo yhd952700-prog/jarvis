@@ -18,10 +18,14 @@ from __future__ import annotations
 
 import math as _math
 import queue as _queue
-from src.common.failure_value import failure_space_or_none as judged_pool_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_pool_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_pool_params  # noqa: F401
-from src.common.failure_value import fallback_error_parts as pool_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_pool_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_pool_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_pool_params = _failure_params_judged
+from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+pool_error_parts = _fallback_error_parts
 
 MAX_POOL_WORKERS = 32
 

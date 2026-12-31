@@ -26,7 +26,8 @@ from .policy_value import NONFINITE_CLASS_NAMES
 from .policy_value import finite_number_or_none
 from src.common.policy_value import FORMAT_SURROGATE_SEPARATOR_CATEGORIES
 from src.common.policy_value import OK_RESULT_KEYS, OK_ERROR_KEYS, OK_RESULT_ERROR_KEYS, TV_KEYS
-from src.common.failure_value import failure_method_or_none as judged_series_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_series_method = _failure_method_or_none
 
 __all__ = [
     "judged_series_envelope_or_none",

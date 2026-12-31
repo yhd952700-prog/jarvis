@@ -53,12 +53,15 @@ from typing import Any, Optional
 from src.common.policy_value import true_bool
 from src.common.policy_value import exact_text_within_cap as _exact_text_within_cap
 from src.common.policy_value import int_in_range_or_none
-from src.common.failure_value import failure_space_or_none as judged_knowledge_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_knowledge_method  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_knowledge_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_knowledge_method = _failure_method_or_none
 from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
 from src.common.policy_value import int_in_range_or_default
 from src.common.policy_value import UNASSIGNED_PRIVATE_MARK_CATEGORIES
-from src.common.failure_value import failure_params_judged as judged_knowledge_params  # noqa: F401
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_knowledge_params = _failure_params_judged
 _exact_text = _exact_text_within_cap  # sole authority: policy_value.exact_text_within_cap (ci-other-cluster-a20)
 
 __all__ = [

@@ -17,9 +17,12 @@ from typing import Any, Mapping, Optional
 from src.common.policy_value import int_in_range_or_none
 from src.common.policy_value import NONFINITE_CLASS_NAMES
 from src.common.policy_value import KIND_VALUE_KEYS
-from src.common.failure_value import failure_space_or_none as judged_summary_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_summary_method  # noqa: F401
-from src.common.failure_value import labelled_error_parts as summary_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_summary_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_summary_method = _failure_method_or_none
+from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+summary_error_parts = _labelled_error_parts
 
 __all__ = ["summary_space", "summary_metric", "summary_number",
            "summary_recorded_at", "summary_source", "summary_point",

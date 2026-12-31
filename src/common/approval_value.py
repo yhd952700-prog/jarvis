@@ -36,7 +36,7 @@ from src.common.policy_value import int_in_range_or_default
 from src.common.policy_value import int_in_range_or_none
 from src.common.policy_value import RISK_LEVEL_NAMES
 from src.common.policy_value import SHADOW_IL_VARIANTS
-from src.common.distill_value import bare_email_text as _bare_email  # noqa: F401
+from src.common.distill_value import bare_email_text as _bare_email
 
 #: Subject becomes the approval title / push headline: one line.
 MAX_SUBJECT_CHARS = 500

@@ -31,8 +31,9 @@ from src.common.policy_value import (
     strict_int,
 )
 from src.common.policy_value import bytes_or_none
-from src.common.distill_value import pii_shaped as _pii  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_retention_method  # noqa: F401
+from src.common.distill_value import pii_shaped as _pii
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_retention_method = _failure_method_or_none
 from src.common.policy_value import BLACK_LENTICULAR_BRACKET_PAIR
 from src.common.policy_value import CORNER_BRACKET_PAIR
 from src.common.policy_value import CURLY_BRACKET_PAIR

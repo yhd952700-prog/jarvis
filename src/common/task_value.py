@@ -31,9 +31,12 @@ from typing import Any, Mapping, Optional
 
 from .catalog_value import label_or_none, principals_or_empty
 from .registry_value import error_code_or_none, http_status_or_none
-from src.common.failure_value import failure_method_or_none as task_contract_method  # noqa: F401
-from src.common.failure_value import failure_params_or_none as task_contract_params  # noqa: F401
-from src.common.policy_value import index_or_none as task_index_or_none  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+task_contract_method = _failure_method_or_none
+from src.common.failure_value import failure_params_or_none as _failure_params_or_none
+task_contract_params = _failure_params_or_none
+from src.common.policy_value import index_or_none as _index_or_none
+task_index_or_none = _index_or_none
 from src.common.policy_value import UNASSIGNED_PRIVATE_CATEGORIES
 
 __all__ = [

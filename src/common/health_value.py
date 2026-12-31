@@ -18,10 +18,14 @@ from typing import Any, Optional
 from src.common.policy_value import JOINER_CHARS, strict_int
 from src.common.policy_value import UNSAFE_UNASSIGNED_PRIVATE_CATEGORIES
 from src.common.policy_value import RAISE_VERDICT_KEYS
-from src.common.failure_value import failure_space_or_none as judged_health_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_health_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_health_params  # noqa: F401
-from src.common.failure_value import fallback_error_parts as health_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_health_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_health_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_health_params = _failure_params_judged
+from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+health_error_parts = _fallback_error_parts
 
 __all__ = [
     "health_error_parts", "judged_cache_fresh", "judged_cache_moment",

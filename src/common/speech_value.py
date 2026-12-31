@@ -22,10 +22,14 @@ shipped defaults. Former Python verdicts deleted.
 from __future__ import annotations
 
 from typing import Any, Optional
-from src.common.failure_value import failure_space_or_none as judged_speech_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_speech_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_speech_params  # noqa: F401
-from src.common.failure_value import labelled_error_parts as speech_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_speech_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_speech_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_speech_params = _failure_params_judged
+from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+speech_error_parts = _labelled_error_parts
 
 #: Known-speaker cap for diarization; more speakers than this
 #: use auto (-1). A huge count went straight to sherpa

@@ -29,11 +29,14 @@ from src.common.policy_value import FLOAT_CLASS_NAMES
 from src.common.policy_value import KIND_VALUE_KEYS
 from src.common.policy_value import RAISE_VERDICT_KEYS
 from src.common.policy_value import EMPTY_OR_WILDCARD_IDS
-from src.common.distill_value import pii_shaped as _pii_text  # noqa: F401
-from src.common.distill_value import bare_email_text as _bare_email  # noqa: F401
-from src.common.failure_value import failure_space_or_none as judged_backup_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_backup_method  # noqa: F401
-from src.common.failure_value import fallback_error_parts as backup_error_parts  # noqa: F401
+from src.common.distill_value import pii_shaped as _pii_text
+from src.common.distill_value import bare_email_text as _bare_email
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_backup_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_backup_method = _failure_method_or_none
+from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+backup_error_parts = _fallback_error_parts
 from src.common.policy_value import BINARY_FLAG_VALUES
 from src.common.policy_value import BLACK_LENTICULAR_BRACKET_PAIR
 from src.common.policy_value import CORNER_BRACKET_PAIR

@@ -15,9 +15,12 @@ from typing import Any, Dict, Optional
 
 from src.common.knowledge_value import clean_metadata
 from src.common.upgrade_value import judged_count
-from src.common.failure_value import failure_space_or_none as judged_document_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_document_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_document_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_document_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_document_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_document_params = _failure_params_judged
 
 __all__ = [
     "clean_document_chunk",

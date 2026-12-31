@@ -22,8 +22,10 @@ import math
 import unicodedata
 from pathlib import Path
 from typing import Any, Optional
-from src.common.failure_value import failure_space_or_none as judged_steward_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_steward_method  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_steward_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_steward_method = _failure_method_or_none
 from src.common.policy_value import CONTROL_FORMAT_CATEGORIES
 
 __all__ = [

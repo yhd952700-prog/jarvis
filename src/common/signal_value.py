@@ -17,10 +17,14 @@ import unicodedata as _unicodedata
 from typing import Any, Optional
 from src.common.distill_value import secret_shaped
 from src.common.policy_value import JOINER_CHARS
-from src.common.failure_value import failure_space_or_none as judged_signal_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_signal_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_signal_params  # noqa: F401
-from src.common.failure_value import fallback_error_parts as signal_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_signal_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_signal_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_signal_params = _failure_params_judged
+from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+signal_error_parts = _fallback_error_parts
 
 MAX_REASON = 256
 MAX_TYPE = 256

@@ -54,7 +54,7 @@ from src.common.provider_value import model_or_none
 from src.common.session_value import secret_shaped_text
 from src.common.policy_value import JOINER_CHARS, int_in_range_or_none
 from src.common.policy_value import LINE_PARAGRAPH_SEPARATOR_CATEGORIES
-from src.common.policy_value import shadow_spelling as _shadow_spelling  # noqa: F401
+from src.common.policy_value import shadow_spelling as _shadow_spelling
 from src.common.policy_value import NONSPACING_ENCLOSING_MARK_CATEGORIES
 from src.common.policy_value import NEWLINE_TAB_CR_CHARS
 

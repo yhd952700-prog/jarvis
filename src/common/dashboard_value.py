@@ -48,7 +48,7 @@ from src.common.audit_value import (
 )
 from src.common.principal_names import shadow_fold_text
 from src.common.retention_value import epoch_or_none
-from src.common.policy_value import shadow_spelling as _shadow_spelling  # noqa: F401
+from src.common.policy_value import shadow_spelling as _shadow_spelling
 from src.common.policy_value import LINE_PARAGRAPH_SEPARATOR_CATEGORIES
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES
 

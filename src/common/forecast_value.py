@@ -26,7 +26,8 @@ from src.common.policy_value import finite_number
 from src.common.policy_value import TREND_WORDS as _TRENDS
 from src.common.policy_value import FORMAT_SURROGATE_SEPARATOR_CATEGORIES
 from src.common.policy_value import OK_RESULT_KEYS, OK_ERROR_KEYS
-from src.common.failure_value import failure_method_or_none as judged_forecast_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_forecast_method = _failure_method_or_none
 
 __all__ = [
     "forecast_envelope_or_none",

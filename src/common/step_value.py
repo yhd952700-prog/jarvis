@@ -35,7 +35,7 @@ import math
 import unicodedata
 from typing import Any, Dict, List, Optional
 from src.common.policy_value import JOINER_CHARS, finite_nonnegative_or_none
-from src.common.policy_value import int_in_range_or_none as step_int_or_none  # noqa: F401
+from src.common.policy_value import int_in_range_or_none as step_int_or_none
 from src.common.policy_value import BINARY_FLAG_VALUES
 
 STEP_ID_MAX_CHARS = 200

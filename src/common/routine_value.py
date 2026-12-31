@@ -63,9 +63,12 @@ from src.common.distill_value import secret_shaped
 from src.common.grant_value import _named_entity_shadow
 from src.common.path_value import filler_or_noncharacter
 from src.common.policy_value import int_in_range_or_none
-from src.common.failure_value import failure_space_or_none as judged_routine_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_routine_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_routine_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_routine_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_routine_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_routine_params = _failure_params_judged
 from src.common.policy_value import int_in_range_or_default
 from src.common.policy_value import BINARY_FLAG_VALUES
 

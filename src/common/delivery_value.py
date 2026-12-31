@@ -16,7 +16,7 @@ import hashlib
 import re
 from typing import Any, List
 from urllib.parse import parse_qsl, urlsplit
-from src.common.count_value import numeric_probe_fact as _fact  # noqa: F401
+from src.common.count_value import numeric_probe_fact as _fact
 
 DEFAULT_TIMEOUT = 5.0
 MAX_TIMEOUT = 60.0

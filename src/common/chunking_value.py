@@ -11,10 +11,14 @@ from __future__ import annotations
 
 import sys
 from typing import Any
-from src.common.failure_value import failure_space_or_none as judged_chunking_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_chunking_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_chunking_params  # noqa: F401
-from src.common.failure_value import labelled_error_parts as chunking_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_chunking_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_chunking_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_chunking_params = _failure_params_judged
+from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+chunking_error_parts = _labelled_error_parts
 
 __all__ = [
     "MAX_BATCH_SIZE",

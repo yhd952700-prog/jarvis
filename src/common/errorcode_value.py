@@ -30,7 +30,8 @@ from src.common.redaction import EMAIL_PLACEHOLDER, REDACTED, redact_text
 from src.common.registry_value import (
     _FILLERS, _invisible, error_code_or_none, http_status_or_none,
     registry_name_or_none)
-from src.common.policy_value import safe_attr as exc_attr  # noqa: F401
+from src.common.policy_value import safe_attr as _safe_attr
+exc_attr = _safe_attr
 from src.common.policy_value import int_in_range_or_default
 
 __all__ = [

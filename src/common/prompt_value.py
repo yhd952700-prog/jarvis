@@ -21,7 +21,7 @@ import re
 import unicodedata
 from typing import Any
 from src.common.policy_value import true_bool as _true_bool
-from src.common.policy_value import safe_attr as prompt_attr  # noqa: F401
+from src.common.policy_value import safe_attr as prompt_attr
 prompt_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [

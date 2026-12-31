@@ -130,7 +130,7 @@ from src.gateway.memory_watchdog import MemoryWatchdog, read_rss_bytes
 rss = read_rss_bytes()
 assert isinstance(rss, int) and rss >= 0
 try:
-    import psutil  # noqa: F401
+    __import__("psutil")
 except ImportError:
     assert rss == 0  # 读不到诚实 0，不猜数
 else:

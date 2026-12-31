@@ -26,7 +26,7 @@ from __future__ import annotations
 
 
 from typing import Any
-from src.common.money_amount import numeric_fact as numeric_probe_fact  # noqa: F401
+from src.common.money_amount import numeric_fact as numeric_probe_fact
 
 #: SQLite INTEGER ceiling; a larger "count" cannot be stored
 #: or summed downstream and is malformed by construction.

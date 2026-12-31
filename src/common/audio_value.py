@@ -42,7 +42,8 @@ from typing import Any
 from .policy_value import exact_str_keys
 from src.common.policy_value import judged_cap_or_none as _judged_cap_or_none
 from src.common.policy_value import OK_RESULT_KEYS, OK_ERROR_KEYS
-from src.common.failure_value import failure_method_or_none as playlist_method_or_none  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+playlist_method_or_none = _failure_method_or_none
 _judged_cap = _judged_cap_or_none  # sole authority: policy_value.judged_cap_or_none (ci-other-cluster-a20)
 
 #: ID3 标签有界读上限：data_bytes 以 JSON 数字列表过 IPC

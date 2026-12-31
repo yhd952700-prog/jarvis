@@ -28,9 +28,12 @@ from __future__ import annotations
 
 from typing import Any, Dict
 from src.common.policy_value import mapping_verdict_or_none
-from src.common.failure_value import failure_space_or_none as judged_anomaly_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_anomaly_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_anomaly_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_anomaly_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_anomaly_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_anomaly_params = _failure_params_judged
 
 __all__ = [
     "anomaly_error_parts",

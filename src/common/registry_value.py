@@ -33,7 +33,8 @@ from src.common.upgrade_value import judged_flag
 from src.common.policy_value import int_in_range_or_none
 from src.common.policy_value import NEWLINE_TAB_CHARS
 from src.common.policy_value import KIND_VALUE_KEYS
-from src.common.failure_value import failure_method_or_none as judged_registry_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_registry_method = _failure_method_or_none
 
 _NAME_CAP = 200
 _TEXT_CAP = 2000

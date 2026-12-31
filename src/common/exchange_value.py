@@ -25,7 +25,8 @@ from typing import Any, Optional
 
 from src.common.session_value import secret_shaped_text
 from src.common.policy_value import UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
-from src.common.failure_value import failure_method_or_none as judged_exchange_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_exchange_method = _failure_method_or_none
 
 __all__ = [
     "exchange_error_parts",

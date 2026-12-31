@@ -34,7 +34,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from .size_value import bounded_size, clamped_size, size_or_default
-from src.common.count_value import numeric_probe_fact as _fact  # noqa: F401
+from src.common.count_value import numeric_probe_fact as _fact
 
 #: Sample-rate band for voice surfaces: below 1kHz is not audio,
 #: above 384kHz is malformed by construction for this product.

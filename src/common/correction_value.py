@@ -22,10 +22,14 @@ experience ledger (experience-check) are not redone; the
 TS cores stay the verdict authority.
 """
 from __future__ import annotations
-from src.common.failure_value import failure_space_or_none as judged_correction_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_correction_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_correction_params  # noqa: F401
-from src.common.failure_value import labelled_error_parts as correction_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_correction_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_correction_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_correction_params = _failure_params_judged
+from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+correction_error_parts = _labelled_error_parts
 
 
 __all__ = [

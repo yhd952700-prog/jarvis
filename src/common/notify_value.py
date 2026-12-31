@@ -42,10 +42,13 @@ from typing import Any, Optional
 
 from src.common.draft_value import draft_body_or_none, draft_label_or_none
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES
-from src.common.failure_value import failure_space_or_none as judged_notify_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_notify_method  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_notify_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_notify_method = _failure_method_or_none
 from src.common.policy_value import true_bool as _true_bool
-from src.common.failure_value import failure_params_judged as judged_notify_params  # noqa: F401
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_notify_params = _failure_params_judged
 
 NOTICE_TITLE_MAX = 500
 NOTICE_BODY_MAX = 5000

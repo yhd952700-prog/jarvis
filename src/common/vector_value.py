@@ -17,7 +17,7 @@ from typing import Any, Optional
 from .chunk_value import MAX_EMBED_DIM, validated_embedding
 from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 from src.common.policy_value import int_in_range_or_none
-from src.common.policy_value import exact_int_between as _bounded_int  # noqa: F401
+from src.common.policy_value import exact_int_between as _bounded_int
 from src.common.policy_value import int_in_range_or_default
 
 MAX_TEXTS = 100_000

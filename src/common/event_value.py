@@ -18,11 +18,16 @@ from src.common.policy_value import JSON_COMPACT_SEPARATORS
 
 from datetime import datetime, timezone
 from typing import Any, Optional
-from src.common.policy_value import index_or_none as dead_letter_index  # noqa: F401
-from src.common.failure_value import failure_space_or_none as judged_event_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_event_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_event_params  # noqa: F401
-from src.common.failure_value import fallback_error_parts as event_error_parts  # noqa: F401
+from src.common.policy_value import index_or_none as _index_or_none
+dead_letter_index = _index_or_none
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_event_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_event_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_event_params = _failure_params_judged
+from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+event_error_parts = _fallback_error_parts
 from src.common.policy_value import true_bool as _true_bool
 
 MAX_LABEL = 512

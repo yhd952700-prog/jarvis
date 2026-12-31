@@ -18,7 +18,8 @@ from src.common.money_amount import finite_nonnegative
 from src.common.session_value import secret_shaped_text
 from src.common.principal_names import RESERVED_PRINCIPAL_IDENTITIES \
     as _RESERVED_IDENTITIES  # sole authority (ci-guard-value-cluster31)
-from src.common.failure_value import failure_method_or_none as judged_model_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_model_method = _failure_method_or_none
 from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 from src.common.policy_value import LINE_PARAGRAPH_SEPARATOR_CATEGORIES
 from src.common.policy_value import EMPTY_DOT_SEGMENTS

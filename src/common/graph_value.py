@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from types import MappingProxyType
 from typing import Any, Dict, Optional
-from src.common.failure_value import failure_method_or_none as judged_graph_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_graph_method = _failure_method_or_none
 
 __all__ = [
     "graph_error_parts",

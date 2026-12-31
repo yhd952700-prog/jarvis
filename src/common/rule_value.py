@@ -8,10 +8,14 @@ from __future__ import annotations
 
 import unicodedata
 from src.common.policy_value import JOINER_CHARS, finite_nonnegative_or_none, CONTROL_FORMAT_SURROGATE_CATEGORIES
-from src.common.failure_value import failure_space_or_none as judged_rule_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_rule_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_rule_params  # noqa: F401
-from src.common.failure_value import labelled_error_parts as rule_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_rule_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_rule_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_rule_params = _failure_params_judged
+from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+rule_error_parts = _labelled_error_parts
 
 
 def _bad_char(ch: str, multiline: bool) -> bool:

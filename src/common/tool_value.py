@@ -24,9 +24,12 @@ from .policy_value import JOINER_CHARS, single_line_text, str_entries, true_bool
 from .policy_value import int_in_range_or_default
 from src.common.policy_value import RISK_LEVEL_NAMES as RISKS
 from src.common.policy_value import FORMAT_SURROGATE_SEPARATOR_CATEGORIES
-from src.common.failure_value import failure_space_or_none as judged_tool_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_tool_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_tool_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_tool_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_tool_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_tool_params = _failure_params_judged
 
 MAX_LABEL = 200
 MAX_DESCRIPTION = 4000

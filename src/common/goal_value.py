@@ -31,8 +31,10 @@ from src.common.log_value import judged_jsonable, prune_judged_none
 from src.common.profile_value import judge_single_line
 from src.common.restart_value import judged_flag
 from src.common.session_value import secret_shaped_text
-from src.common.failure_value import failure_method_or_none as goal_method_or_none  # noqa: F401
-from src.common.failure_value import failure_params_or_none as goal_params_or_none  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+goal_method_or_none = _failure_method_or_none
+from src.common.failure_value import failure_params_or_none as _failure_params_or_none
+goal_params_or_none = _failure_params_or_none
 
 MAX_ID_CHARS = 256
 MAX_DESCRIPTION_CHARS = 20000

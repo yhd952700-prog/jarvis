@@ -20,11 +20,14 @@ from typing import Any, Callable, Optional
 
 from .clock_value import monotonic_reading, wall_reading
 from .timestamp_value import judged_epoch, judged_finite_number
-from src.common.failure_value import failure_space_or_none as judged_deadline_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_deadline_method  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_deadline_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_deadline_method = _failure_method_or_none
 from src.common.policy_value import true_bool as _true_bool
 from src.common.policy_value import int_in_range_or_default
-from src.common.failure_value import failure_params_judged as judged_deadline_params  # noqa: F401
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_deadline_params = _failure_params_judged
 
 __all__ = [
     "computed_deadline_or_none",

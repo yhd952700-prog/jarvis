@@ -20,9 +20,12 @@ from __future__ import annotations
 
 import math
 from typing import Any, Dict
-from src.common.failure_value import failure_space_or_none as judged_sizing_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_sizing_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_sizing_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_sizing_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_sizing_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_sizing_params = _failure_params_judged
 
 __all__ = [
     "judged_sizing_method",

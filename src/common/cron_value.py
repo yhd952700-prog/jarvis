@@ -32,7 +32,8 @@ from src.common.policy_value import stored_flag_or_none as _stored_flag_or_none,
 from src.common.policy_value import LINE_PARAGRAPH_SEPARATOR_CATEGORIES
 from src.common.policy_value import NONSPACING_ENCLOSING_MARK_CATEGORIES
 from src.common.policy_value import UNASSIGNED_PRIVATE_CATEGORIES
-from src.common.failure_value import failure_method_or_none as judged_cron_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_cron_method = _failure_method_or_none
 
 #: Raw input cap before any split/strip: canonical stored forms
 #: are <=100 chars, so a megabyte of padding is garbage, not a

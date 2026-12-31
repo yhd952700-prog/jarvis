@@ -19,9 +19,12 @@ from typing import Any, Optional
 
 from src.common.quality_value import (
     identity_text, method_or_none, params_or_none, space_or_none)
-from src.common.failure_value import failure_space_or_none as judged_l10k_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_l10k_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_l10k_params  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_l10k_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_l10k_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_l10k_params = _failure_params_judged
 
 MAX_RUN_IDS = 1000
 _SPECIALS = {"nan": float("nan"), "inf": float("inf"),

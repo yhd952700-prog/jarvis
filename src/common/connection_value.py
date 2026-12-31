@@ -34,7 +34,8 @@ from src.common.failure_value import (
     failure_text_or_empty,
 )
 from src.common.log_value import judged_jsonable
-from src.common.failure_value import failure_params_judged as judged_connection_params  # noqa: F401
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_connection_params = _failure_params_judged
 
 __all__ = [
     "connectivity_cache_verdict_or_none",

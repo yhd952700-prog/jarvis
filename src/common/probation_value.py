@@ -31,7 +31,7 @@ from .draft_value import draft_body_or_none, draft_label_or_none
 from .principal_names import (
     principal_or_none, shadow_fold_text, strip_shadow_glyphs)
 from .reason_value import decision_reason_or_none
-from src.common.policy_value import exact_int_between as _exact_int  # noqa: F401
+from src.common.policy_value import exact_int_between as _exact_int
 
 #: Action kind/risk are enum-like tokens judged by the TS core;
 #: shape cap only, vocabulary stays with the core.

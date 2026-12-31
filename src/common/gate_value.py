@@ -22,7 +22,8 @@ from src.common.timeout_value import timeout_seconds_or_none
 from src.common.policy_value import TRUTHY_WORDS as _TRUTHY
 from src.common.policy_value import NONFINITE_CLASS_NAMES
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
-from src.common.failure_value import failure_method_or_none as judged_gate_method  # noqa: F401
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_gate_method = _failure_method_or_none
 from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
 from src.common.policy_value import NUMERIC_KIND_NAMES
 from src.common.policy_value import BLACK_LENTICULAR_BRACKET_PAIR

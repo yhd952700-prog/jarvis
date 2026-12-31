@@ -21,10 +21,14 @@ import unicodedata
 from typing import Any, Optional
 from .policy_value import canonical_text
 from src.common.policy_value import finite_number
-from src.common.failure_value import failure_space_or_none as judged_metric_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_metric_method  # noqa: F401
-from src.common.failure_value import failure_space_or_none as judged_presentation_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_presentation_method  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_metric_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_metric_method = _failure_method_or_none
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_presentation_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_presentation_method = _failure_method_or_none
 from src.common.policy_value import true_bool as _true_bool
 from src.common.policy_value import int_in_range_or_default
 from src.common.policy_value import NONSPACING_ENCLOSING_MARK_CATEGORIES
