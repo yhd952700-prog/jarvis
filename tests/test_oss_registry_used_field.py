@@ -532,6 +532,29 @@ _ast_register(["_gcd_import", "importlib._bootstrap._gcd_import",
                "importlib._bootstrap._resolve_name",
                "_bootstrap._resolve_name"],
               "module", 0, ("name",))
+# frozen 别名链按名面（registry88）：_frozen_importlib 是
+# importlib._bootstrap 的同一模块（实查 is True）、
+# _frozen_importlib_external 与 importlib._bootstrap_external
+# 同一模块，_gcd_import/_find_and_load 等与外部 loader
+# 构造经 frozen 链按名字面量真导入/加载，是 registry86/87
+# 私有面与 machinery loader 同族，只登记 _bootstrap/
+# machinery 链漏认假绿。importlib._bootstrap._new_module/
+# ModuleSpec/spec_from_loader 按名造模块/spec 同族。
+# 实跑 _frozen_importlib._gcd_import('json.decoder') 后
+# sys.modules 有该模块。普通对象与变量参数不认。
+for _fn in ("_gcd_import", "_find_and_load",
+            "_find_and_load_unlocked", "_builtin_from_name",
+            "_find_spec", "_resolve_name", "_new_module",
+            "ModuleSpec", "spec_from_loader"):
+    _ast_register([f"_frozen_importlib.{_fn}",
+                   f"importlib._bootstrap.{_fn}"],
+                  "module", 0, ("name",))
+for _pre in ("importlib._bootstrap_external",
+             "_frozen_importlib_external"):
+    for _loader in ("SourceFileLoader", "ExtensionFileLoader",
+                    "SourcelessFileLoader", "NamespaceLoader"):
+        _ast_register([f"{_pre}.{_loader}"],
+                      "module", 0, ("name", "fullname"))
 _ast_register(["spec_from_file_location", "importlib.util.spec_from_file_location",
                "SourceFileLoader", "ExtensionFileLoader", "SourcelessFileLoader",
                "importlib.machinery.SourceFileLoader",
@@ -1021,7 +1044,9 @@ def _roots_from_ast(text):
                          "importlib._bootstrap._gcd_import",
                          "_bootstrap._gcd_import",
                          "importlib._bootstrap._resolve_name",
-                         "_bootstrap._resolve_name"):
+                         "_bootstrap._resolve_name",
+                         "_frozen_importlib._gcd_import",
+                         "_frozen_importlib._resolve_name"):
                 pkg_arg = node.args[1] if len(node.args) > 1 else None
                 if pkg_arg is None:
                     for kw in node.keywords:
@@ -3076,4 +3101,33 @@ def test_scanner_detects_bootstrap_engine_name_imports():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg",
+    }
+
+
+def test_scanner_detects_frozen_alias_name_imports():
+    # frozen 别名链按名面（registry88）：_frozen_importlib
+    # 与 importlib._bootstrap 同一模块、_frozen_importlib_
+    # external 与 importlib._bootstrap_external 同一模块
+    # （实查 is True），经 frozen 链的 _gcd_import/
+    # _find_and_load 与外部 loader 构造按名字面量真导入/
+    # 加载，importlib._bootstrap._new_module/ModuleSpec
+    # 按名造模块/spec，是 registry86/87 私有面与
+    # machinery loader 同族，只登记 _bootstrap/machinery
+    # 链漏认假绿。实跑 _frozen_importlib._gcd_import(
+    # 'json.decoder') 后 sys.modules 有该模块。普通对象
+    # 与变量参数不认。src/scripts 内此形零命中。
+    text = (
+        "a = _frozen_importlib._gcd_import('probepkg.sub')\n"
+        "b = _frozen_importlib._find_and_load('secondpkg', __import__)\n"
+        "c = _frozen_importlib_external.SourceFileLoader('thirdpkg', path)\n"
+        "d = importlib._bootstrap_external.NamespaceLoader('fourthpkg', [], None)\n"
+        "e = _frozen_importlib.ModuleSpec('fifthpkg', None)\n"
+        "f = importlib._bootstrap._new_module('sixthpkg')\n"
+        "g = _frozen_importlib._gcd_import('.sub', package='seventhpkg')\n"
+        "h = cache._gcd_import('not_a_pkg')\n"
+        "i = _frozen_importlib._gcd_import(modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg",
     }
