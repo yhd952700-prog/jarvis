@@ -82,6 +82,7 @@ import threading
 import uuid
 from typing import Any, Dict, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.transaction_value import rollback_quietly
 from src.common.dispatch_value import (
     judged_approval_state, judged_dispatch_flag)
@@ -235,9 +236,7 @@ class TaskDispatchStore:
             directory = os.path.dirname(os.path.abspath(self._db_path))
             if directory:
                 os.makedirs(directory, exist_ok=True)
-            conn = sqlite3.connect(
-                self._db_path, timeout=10.0, check_same_thread=False,
-                isolation_level=None)
+            conn = connect_sqlite(str(self._db_path), timeout=10.0, check_same_thread=False, isolation_level=None)
             conn.row_factory = sqlite3.Row
             from ...common.sqlite_no_mmap import apply_no_mmap
             apply_no_mmap(conn)  # charter: never WAL (-shm mmap)

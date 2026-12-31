@@ -97,6 +97,7 @@ APScheduler 的 cron 型 trigger 不进产品，不双跑。
 """
 
 from __future__ import annotations
+from src.common.sqlite_connection import connect_sqlite
 from src.common.policy_value import OFF_WORDS
 
 import asyncio
@@ -634,12 +635,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         self._ticks = 0
 
         os.makedirs(os.path.dirname(os.path.abspath(self.db_path)) or ".", exist_ok=True)
-        self._conn = sqlite3.connect(
-            self.db_path,
-            timeout=15.0,
-            check_same_thread=False,
-            isolation_level=None,
-        )
+        self._conn = connect_sqlite(str(self.db_path), timeout=15.0, check_same_thread=False, isolation_level=None)
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA busy_timeout=15000")
         # 顺序必须是「建表 → 补列 → 建引用新列的索引」：旧库上先把

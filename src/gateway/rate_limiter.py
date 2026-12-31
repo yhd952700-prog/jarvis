@@ -79,7 +79,7 @@ PROBE_EXEMPT_PATHS: Tuple[str, ...] = (
 
 #: 身份校验 lane 池（D-1 ④）
 #: ---------------------------------------------------------------------------
-#: ``_identity`` 会读 API Key 表与 JWT 撤销库（``sqlite3.connect``），属于
+#: ``_identity`` 会读 API Key 表与 JWT 撤销库（``sqlite3 connect``），属于
 #: **阻塞 I/O**，绝不能跑在事件循环线程上；但线程池的 ``submit`` 在满载时
 #: 又会卡在 ``Thread.start``（``_started.wait()`` 无超时）。现在改成固定数量
 #: 的**专属 lane**（默认 16 条）：

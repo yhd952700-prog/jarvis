@@ -22,6 +22,7 @@ space_id=None 为 Owner 不限域旧路径。重连/refresh 默认保留归属�
 """
 from __future__ import annotations
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.credential_value import vault_name_or_empty
 from src.common.policy_value import HTTP_SCHEME_PREFIXES
 from src.common.integration_value import (
@@ -503,7 +504,7 @@ class ConnectionCenter:
                     c.execute(f"ALTER TABLE connections ADD COLUMN {col} TEXT")
 
     def _conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
+        conn = connect_sqlite(str(self.path), timeout=5.0)
         conn.row_factory = sqlite3.Row
         return conn
 

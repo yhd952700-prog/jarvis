@@ -48,6 +48,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
+from src.common.sqlite_connection import connect_sqlite
 from src._time import utc_now
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
 from src.common.data_paths import default_data_file
@@ -1288,7 +1289,7 @@ class SqliteHumanIdentityStore:
             except OSError:
                 # sqlite 会给出真正的失败原因；这里不吞掉路径错误的可见性
                 pass
-        connection = sqlite3.connect(self.location, timeout=10.0)
+        connection = connect_sqlite(str(self.location), timeout=10.0)
         connection.row_factory = sqlite3.Row
         return connection
 

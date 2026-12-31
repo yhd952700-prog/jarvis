@@ -19,6 +19,7 @@ from typing import Collection, Optional, Dict, Any, List, Set, Union
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from src.common.sqlite_connection import connect_sqlite
 from .encryption import (
     EncryptionManager,
     MachineBoundKeyError,
@@ -395,7 +396,7 @@ class RevocationStore:
             conn.executescript(self._SCHEMA)
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.path, timeout=5.0)
+        return connect_sqlite(str(self.path), timeout=5.0)
 
     # ------------------------------------------------------------------
     # per-thread 长期只读连接（④）
@@ -410,7 +411,7 @@ class RevocationStore:
         conn = getattr(self._read_local, "conn", None)
         if conn is not None:
             return conn
-        conn = sqlite3.connect(self.path, timeout=5.0, check_same_thread=False)
+        conn = connect_sqlite(str(self.path), timeout=5.0, check_same_thread=False)
         self._read_local.conn = conn
         with self._registry_lock:
             self._read_registry[threading.get_ident()] = conn
@@ -460,7 +461,7 @@ class RevocationStore:
         会真的去读表，因此能反映文件/表锁是否已经松开。
         """
         try:
-            conn = sqlite3.connect(self.path, timeout=timeout)
+            conn = connect_sqlite(str(self.path), timeout=timeout)
         except Exception:  # pragma: no cover - 连不上就是没恢复
             return False
         try:

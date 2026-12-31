@@ -25,6 +25,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.data_paths import resolve_store_path
 from src._time import utc_now_iso_aware as _now_iso
 from src.common.json_codec import dumps_json, loads_json
@@ -659,7 +660,7 @@ class WorkbenchStore:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self._db_path, timeout=30.0)
+        conn = connect_sqlite(str(self._db_path), timeout=30.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
         return conn

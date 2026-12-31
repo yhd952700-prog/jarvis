@@ -23,6 +23,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from src.common.sqlite_connection import connect_sqlite
 from ..common.atomic_write import describe_storage_failure, is_database_busy
 from ..common.data_paths import resolve_store_path
 from ..common.env_compat import platform_data_dir
@@ -109,7 +110,7 @@ if _CONVERSATION_SYNCHRONOUS not in _SYNC_LEVELS:
 _LEGACY_DB_PATH = os.path.join(_PROJECT_ROOT, "conversation_store.db")
 
 # 并发写入：读-改-写冲突是「数据库正忙」的瞬时状态，必须显式等待而不是
-# 依赖 sqlite3.connect 的隐式 5s；再叠加有界重试覆盖备份/导入等长写者。
+# 依赖 sqlite3 connect 的隐式 5s；再叠加有界重试覆盖备份/导入等长写者。
 _CONVERSATION_BUSY_TIMEOUT_MS = int(
     os.environ.get("JARVIS_CONVERSATION_BUSY_TIMEOUT_MS") or "15000"
 )
@@ -477,7 +478,7 @@ class ConversationStore:
             backup_path = f"{self._db_path}.pre-chat-sessions.bak"
             if os.path.exists(backup_path):
                 return
-            dest = sqlite3.connect(backup_path)
+            dest = connect_sqlite(str(backup_path), timeout=5.0)
             try:
                 self._conn.backup(dest)
             finally:
@@ -1095,10 +1096,10 @@ class ConversationStore:
     def _init_db(self) -> None:
         try:
             os.makedirs(os.path.dirname(os.path.abspath(self._db_path)), exist_ok=True)
-            self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
+            self._conn = connect_sqlite(str(self._db_path), check_same_thread=False, timeout=5.0)
             apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
             self._conn.execute(f"PRAGMA synchronous={_CONVERSATION_SYNCHRONOUS}")
-            # 显式等待：不要依赖 sqlite3.connect 的隐式 5s，否则备份/导入等
+            # 显式等待：不要依赖 sqlite3 connect 的隐式 5s，否则备份/导入等
             # 长写者一多就立刻把 "database is locked" 抛给用户。
             self._conn.execute(
                 f"PRAGMA busy_timeout={_CONVERSATION_BUSY_TIMEOUT_MS}"
@@ -1117,7 +1118,7 @@ class ConversationStore:
                 if "space_id" not in _cs_cols:
                     _bak = f"{self._db_path}.pre-space-id.bak"
                     if not os.path.exists(_bak):
-                        _dest = sqlite3.connect(_bak)
+                        _dest = connect_sqlite(str(_bak), timeout=5.0)
                         try:
                             self._conn.backup(_dest)
                         finally:

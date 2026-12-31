@@ -44,6 +44,7 @@ import uuid
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src.tasks.local_scheduler import LocalScheduler, QueueFull
 from src.tasks.reminder_notify import (
     Notifier,
@@ -379,12 +380,7 @@ class ReminderStore(SqliteCloseMixin):
     def __init__(self, db_path: Optional[str] = None) -> None:
         self.db_path = db_path or default_reminders_db()
         os.makedirs(os.path.dirname(os.path.abspath(self.db_path)) or ".", exist_ok=True)
-        self._conn = sqlite3.connect(
-            self.db_path,
-            timeout=15.0,
-            check_same_thread=False,
-            isolation_level=None,
-        )
+        self._conn = connect_sqlite(str(self.db_path), timeout=15.0, check_same_thread=False, isolation_level=None)
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA busy_timeout=15000")
         self._lock = threading.Lock()

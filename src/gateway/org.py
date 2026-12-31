@@ -47,6 +47,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
+from src.common.sqlite_connection import connect_sqlite
 from ..common.data_paths import data_store_path
 from ..common.input_guard import validate_description_field, validate_name_field
 from ..common.version_value import judged_schema_version_text
@@ -278,7 +279,7 @@ def _connect() -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10, isolation_level=None)
+    connection = connect_sqlite(str(path), timeout=10, isolation_level=None)
     connection.row_factory = sqlite3.Row
     _ensure_schema(connection)
     return connection
@@ -790,7 +791,7 @@ def backfill_subject_agent_ids(*, bots=(), employees=()) -> Dict[str, Any]:
         backup_path = f"{path}.bak-identity-backfill-{stamp}-{seq}"
     source = _connect()
     try:
-        dest = sqlite3.connect(backup_path)
+        dest = connect_sqlite(str(backup_path), timeout=5.0)
         try:
             source.backup(dest)
         finally:

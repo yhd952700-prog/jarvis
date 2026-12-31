@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.request import pathname2url
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.ids import prefixed_id as _new_id
 from src.common.data_paths import resolve_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
@@ -222,7 +223,7 @@ class TeamStore(SqliteCloseMixin):
         if directory:
             os.makedirs(directory, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
+        self._conn = connect_sqlite(str(self._db_path), timeout=10.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -646,7 +647,7 @@ class TeamStore(SqliteCloseMixin):
         try:
             fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             os.close(fd)
-            dest = sqlite3.connect(tmp)
+            dest = connect_sqlite(str(tmp), timeout=5.0)
             try:
                 self._conn.backup(dest)
             finally:

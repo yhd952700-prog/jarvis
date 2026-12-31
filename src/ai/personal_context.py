@@ -38,6 +38,7 @@ from urllib.parse import quote
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from ..common.context_value import (
     MAX_ITEM_CHARS, MAX_KEY_CHARS, judged_epoch,
     judged_identity_or_none, judged_limit, judged_principal_id,
@@ -246,7 +247,7 @@ class PersonalContextManager:
     # ------------------------------------------------------------------ #
     def _init_db(self) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(self._db_path)), exist_ok=True)
-        self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        self._conn = connect_sqlite(str(self._db_path), check_same_thread=False, timeout=5.0)
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         # 取舍：这里只存可重建的偏好上下文（置信度、来源均可重新学习），
         # 因此用 NORMAL 换取写入吞吐。进程被杀不会丢已提交数据（回滚日志可恢复），

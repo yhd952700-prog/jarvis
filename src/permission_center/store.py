@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.data_paths import repo_root, resolve_store_path
 from src.common.duration_value import bounded_duration, clamped_duration
 from src.common.json_codec import loads_or as _loads
@@ -301,7 +302,7 @@ class PermissionCenterStore:
         双 finalize/双 claim 不可能同返成功。busy_timeout 让并发
         写者排队而非 SQLITE_BUSY 直接炸（fail-closed 误伤）。"""
         with self._lock:
-            conn = sqlite3.connect(self.db_path, timeout=5.0)
+            conn = connect_sqlite(str(self.db_path), timeout=5.0)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA busy_timeout=5000")
             try:

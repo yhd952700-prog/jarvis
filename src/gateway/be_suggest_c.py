@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.attachment_value import (
     email_attachment_facts, judged_email_verdict)
 from src.common.callback_value import (
@@ -350,7 +351,7 @@ class WebhookDeliveryStore:
                 "created_at TEXT, space_id TEXT)")
 
     def _db(self) -> sqlite3.Connection:
-        return sqlite3.connect(self._path)
+        return connect_sqlite(str(self._path), timeout=5.0)
 
     @staticmethod
     def sign(secret: str, payload: bytes) -> str:

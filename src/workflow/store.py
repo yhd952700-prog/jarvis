@@ -20,6 +20,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.ids import prefixed_id as _new_id
 from src.common.coded_error import CodedError
 from src.common.data_paths import repo_root, resolve_store_path
@@ -333,7 +334,7 @@ class WorkflowStore(SqliteTxMixin):
             directory = os.path.dirname(os.path.abspath(self._db_path))
             if directory:
                 os.makedirs(directory, exist_ok=True)
-            conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
+            conn = connect_sqlite(str(self._db_path), timeout=10.0, check_same_thread=False)
             conn.row_factory = sqlite3.Row
             # Charter decision 2 (base): never WAL -- WAL mmaps -shm and dies
             # SIGBUS under quota. apply_no_mmap embodies the same measured

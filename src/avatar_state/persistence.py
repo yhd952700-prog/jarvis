@@ -14,7 +14,7 @@
   10000 个 seq）的 id——更旧的 seq 携带事件仍被员工 seq 高水位
   以 stale 拦截。终态任务作用域超保留期清理；锁定态永不清。
 - 单写者假设：网关进程是引擎唯一写者（与既有单例一致）；SQLite
-  WAL + busy_timeout 防偶发并发读。落盘失败隔离计数并记日志，
+  DELETE journal（去WAL防SIGBUS）+ busy_timeout 防偶发并发读。落盘失败隔离计数并记日志，
   不拖垮状态面，但 status() 暴露错误数供核查，绝不假装已持久。
 """
 
@@ -22,13 +22,13 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from src.common.sqlite_connection import connect_sqlite
 from .engine import AvatarApplyResult, AvatarStateEngine, AvatarEvent
 from src.common.duration_value import bounded_duration
 from src.common.mascot_value import (
@@ -145,8 +145,7 @@ class AvatarStateStore(SqliteCloseMixin):
         self._compactions = 0
         self._restore_info: dict[str, Any] = {}
         Path(self._path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self._path, check_same_thread=False)
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn = connect_sqlite(str(self._path), check_same_thread=False, timeout=5.0)
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA)

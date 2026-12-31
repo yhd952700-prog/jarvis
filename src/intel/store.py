@@ -15,6 +15,7 @@ import sqlite3
 import threading
 from typing import Any
 
+from src.common.sqlite_connection import connect_sqlite
 from src.intel.models import (
     AdvisoryRecord,
     Candidate,
@@ -202,7 +203,7 @@ class IntelStore(SqliteCloseMixin):
     # 基础设施
     # ------------------------------------------------------------------ #
     def _init_db(self) -> None:
-        conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        conn = connect_sqlite(str(self._db_path), check_same_thread=False, timeout=5.0)
         conn.row_factory = sqlite3.Row
         apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         conn.execute("PRAGMA synchronous=NORMAL")

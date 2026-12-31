@@ -48,6 +48,7 @@ from urllib.parse import urlparse
 import threading
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.sqlite_connection import connect_sqlite
 from ..common.data_paths import resolve_store_path
 from ..common.sqlite_no_mmap import apply_no_mmap
 
@@ -458,7 +459,7 @@ class ModelConfigStore:
                 try:
                     parent = os.path.dirname(os.path.abspath(self._db_path))
                     os.makedirs(parent, exist_ok=True)
-                    conn = sqlite3.connect(self._db_path, check_same_thread=False)
+                    conn = connect_sqlite(str(self._db_path), check_same_thread=False, timeout=5.0)
                     conn.row_factory = sqlite3.Row
                     apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
                     conn.execute("PRAGMA synchronous=NORMAL")
@@ -522,7 +523,7 @@ class ModelConfigStore:
         if os.path.abspath(legacy) == os.path.abspath(self._db_path):
             return
         try:
-            src = sqlite3.connect(legacy, check_same_thread=False)
+            src = connect_sqlite(str(legacy), check_same_thread=False, timeout=5.0)
         except sqlite3.Error:
             logger.warning("legacy model registry %s unreadable", legacy,
                            exc_info=True)
@@ -770,7 +771,7 @@ class ModelConfigStore:
     def _file_has_encrypted_rows(db_path: Path) -> bool:
         try:
             # 只读查询：库文件已存在时 connect 不会新建库；不执行任何 DDL/DML。
-            conn = sqlite3.connect(str(db_path), timeout=2)
+            conn = connect_sqlite(str(db_path), timeout=2)
             try:
                 cols = {r[1] for r in conn.execute(
                     "PRAGMA table_info(ai_model_configs)")}

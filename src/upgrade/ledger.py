@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from ..common.ledger_value import (
     MAX_LEDGER_DETAIL_CHARS, ledger_detail_or_none,
     ledger_id_or_none, ledger_label_or_none, ledger_path_or_none,
@@ -93,7 +94,7 @@ class UpgradeLedger(SqliteCloseMixin):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
+        self._conn = connect_sqlite(str(self.path), check_same_thread=False, timeout=5.0)
         self._conn.row_factory = sqlite3.Row
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA synchronous=NORMAL")

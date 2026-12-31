@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Optional, Union
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.database_value import (
     column_ddl_or_raise,
     connection_or_raise,
@@ -81,7 +82,7 @@ def open_sqlite_schema(db_path: str, schema: str):
         if directory:
             os.makedirs(directory, exist_ok=True)
     lock = threading.Lock()
-    conn = sqlite3.connect(judged_path, check_same_thread=False)
+    conn = connect_sqlite(str(judged_path), check_same_thread=False, timeout=5.0)
     conn.row_factory = sqlite3.Row
     try:
         with lock:
@@ -187,8 +188,7 @@ class SqlitePathConnectMixin:
 
     def _connect(self) -> sqlite3.Connection:
         # sqlite-check: unset path judged, not AttributeError.
-        conn = sqlite3.connect(
-            db_path_or_raise(getattr(self, "path", None)), timeout=5.0)
+        conn = connect_sqlite(str(db_path_or_raise(getattr(self, "path", None))), timeout=5.0)
         conn.row_factory = sqlite3.Row
         return conn
 

@@ -53,6 +53,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.ids import prefixed_id as _new_id
 from src.common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..common.sqlite_no_mmap import apply_no_mmap
@@ -831,7 +832,7 @@ class RoutineStore(SqliteCloseMixin):
         if directory:
             os.makedirs(directory, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
+        self._conn = connect_sqlite(str(self._db_path), timeout=10.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA synchronous=NORMAL")

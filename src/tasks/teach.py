@@ -49,6 +49,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
+from src.common.sqlite_connection import connect_sqlite
 from src.tasks.routines import (
     ACTION_CREATE_PLAN,
     RoutineError,
@@ -517,7 +518,7 @@ class TeachStore(SqliteCloseMixin):
         if directory:
             os.makedirs(directory, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
+        self._conn = connect_sqlite(str(self._db_path), timeout=10.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA synchronous=NORMAL")

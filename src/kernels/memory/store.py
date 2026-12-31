@@ -27,6 +27,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from ...common.data_paths import resolve_store_path
 from ...common.sqlite_no_mmap import apply_no_mmap
 from ...ai.observability import observe
@@ -110,7 +111,7 @@ class MemoryStore(SqliteCloseMixin):
     # 建表
     # ------------------------------------------------------------------ #
     def _init_db(self) -> None:
-        conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        conn = connect_sqlite(str(self._db_path), check_same_thread=False, timeout=5.0)
         apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         conn.execute(f"PRAGMA synchronous={_MEMORY_SYNCHRONOUS}")
         conn.executescript(

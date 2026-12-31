@@ -25,6 +25,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src._time import utc_now
 from src.common.data_paths import resolve_store_path
 from src.common.knowledge_value import judged_tags
@@ -215,10 +216,10 @@ def new_id(prefix: str) -> str:
 
 
 def connect(path: str) -> sqlite3.Connection:
-    """打开一个 WAL 连接。每次调用都是新连接，调用方负责 ``with`` 关闭。"""
+    """打开一个 DELETE journal 连接（单入口去WAL）。每次调用都是新连接，调用方负责 ``with`` 关闭。"""
     target = Path(path).expanduser().resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(str(target), timeout=10)
+    connection = connect_sqlite(str(target), timeout=10)
     connection.row_factory = sqlite3.Row
     apply_no_mmap(connection)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
     connection.execute("PRAGMA synchronous=NORMAL")

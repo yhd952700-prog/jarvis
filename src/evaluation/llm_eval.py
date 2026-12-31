@@ -43,6 +43,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+from src.common.sqlite_connection import connect_sqlite
 import threading
 from typing import Any, Dict, List, Optional
 
@@ -409,7 +410,7 @@ def _connect() -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10)
+    connection = connect_sqlite(str(path), timeout=10)
     connection.row_factory = sqlite3.Row
     if not _initialised.get(path):
         with _lock:

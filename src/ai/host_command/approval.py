@@ -79,6 +79,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.approval_value import body_or_empty, host_summary_clean
 from src.common.clock_value import wall_reading_or_none
 from src.common.ttl_value import judged_ttl
@@ -317,7 +318,7 @@ class ApprovalInterface:
         path.parent.mkdir(parents=True, exist_ok=True)
         if getattr(self, "_ledger_store", None) is None:
             self._ledger_store = WorkflowStore(str(path))
-        conn = sqlite3.connect(str(path), timeout=10.0)
+        conn = connect_sqlite(str(path), timeout=10.0)
         conn.row_factory = sqlite3.Row
         self._migrate_legacy_host_table(conn)
         return conn

@@ -139,7 +139,7 @@ def execute_connection_or_raise(value: Any) -> Any:
 
 
 def connect_kwargs_or_raise(kwargs: Any) -> dict:
-    """sqlite3.connect extra kwargs judged before any sidecar/connect.
+    """sqlite3 connect extra kwargs judged before any sidecar/connect.
 
     uri="false" is truthy and would enable URI ?mode= parsing;
     garbage isolation/detect/factory/cached/autocommit crashed raw

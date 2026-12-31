@@ -31,6 +31,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src._time import utc_now_iso_aware as utc_now_iso
 from src.common.data_paths import hidden_repo_store_path
 from src.common.json_codec import dumps_json
@@ -291,12 +292,10 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
         if self.db_path != ":memory:":
             Path(self.db_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._conn = connect_sqlite(str(self.db_path), check_same_thread=False, timeout=5.0)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute("PRAGMA foreign_keys = ON")
-            if self.db_path != ":memory:":
-                self._conn.execute("PRAGMA journal_mode = WAL")
             self._conn.executescript(_SCHEMA)
             # Secret 空间归属迁移（加法式、幂等、不删旧数据）：旧库
             # provider_accounts 增 space/company/agent 列，旧行保持

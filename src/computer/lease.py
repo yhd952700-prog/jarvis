@@ -65,6 +65,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.clock_value import wall_reading
 from src.common.lease_value import (
     bool_or_none, decision_or_none, epoch_ms_or_none,
@@ -400,8 +401,7 @@ class ComputerLeaseRegistry:
         self._lock = threading.RLock()
         if db_path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
-        self._conn = sqlite3.connect(db_path, timeout=30.0,
-                                     check_same_thread=False)
+        self._conn = connect_sqlite(str(db_path), timeout=30.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.executescript(_SCHEMA)

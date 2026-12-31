@@ -31,6 +31,7 @@ import sqlite3
 import threading
 from typing import Any, Dict, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.data_paths import data_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src._time import utc_now_iso as _now_iso
@@ -148,7 +149,7 @@ class KeyLimitStore:
             if self._conn is None:
                 parent = os.path.dirname(os.path.abspath(self._db_path))
                 os.makedirs(parent, exist_ok=True)
-                conn = sqlite3.connect(self._db_path, check_same_thread=False)
+                conn = connect_sqlite(str(self._db_path), check_same_thread=False, timeout=5.0)
                 conn.row_factory = sqlite3.Row
                 apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
                 conn.execute("PRAGMA secure_delete=ON")

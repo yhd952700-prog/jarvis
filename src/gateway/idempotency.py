@@ -47,6 +47,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from src.common.sqlite_connection import connect_sqlite
 from ..common.principal_names import normalize_principal
 
 STALE_SECONDS = 600.0
@@ -116,8 +117,7 @@ class IdempotencyStore:
         self._lock = threading.Lock()
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         existed = os.path.isfile(self.db_path)
-        self._conn = sqlite3.connect(self.db_path, check_same_thread=False,
-                                     timeout=5.0)
+        self._conn = connect_sqlite(str(self.db_path), check_same_thread=False, timeout=5.0)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA busy_timeout=5000")
         with self._lock:

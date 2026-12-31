@@ -55,6 +55,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import portalocker
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.backoff_value import attempt_or_default, positive_jitter_delay
 from src.common.expiry import epoch_expired
 from src.common.mutex_value import mutex_name_stem, mutex_root_or_none, mutex_stem_or_none
@@ -622,12 +623,7 @@ class _SqliteStore:
         for attempt in range(_RETRY_ATTEMPTS):
             conn: Optional[sqlite3.Connection] = None
             try:
-                conn = sqlite3.connect(
-                    self._path,
-                    timeout=_SQLITE_BUSY_TIMEOUT,
-                    isolation_level=None,
-                    check_same_thread=False,
-                )
+                conn = connect_sqlite(str(self._path), timeout=_SQLITE_BUSY_TIMEOUT, isolation_level=None, check_same_thread=False)
                 apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
                 conn.execute(f"PRAGMA busy_timeout={int(_SQLITE_BUSY_TIMEOUT * 1000)}")
                 conn.execute("PRAGMA synchronous=NORMAL")

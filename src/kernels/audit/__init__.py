@@ -12,6 +12,7 @@ correlation-aware querying, and full event lifecycle management.
 - Scope enforcement L0-L7 for audit entries
 """
 from __future__ import annotations
+from src.common.sqlite_connection import connect_sqlite
 from src.kernels._base import Kernel, KernelLifecycle
 from functools import partial
 from src.common.env_parse import env_flag, env_int
@@ -1375,10 +1376,7 @@ class AuditStore(Kernel):
         last: Optional[BaseException] = None
         for attempt in range(_MAX_WRITE_ATTEMPTS):
             try:
-                self._conn = sqlite3.connect(
-                    self._db_path, timeout=_SQLITE_BUSY_TIMEOUT_SEC,
-                    check_same_thread=False,
-                )
+                self._conn = connect_sqlite(str(self._db_path), timeout=_SQLITE_BUSY_TIMEOUT_SEC, check_same_thread=False)
                 # ORDER MATTERS (measured): auto_vacuum must be set before
                 # the first write materialises the DB header, or it freezes
                 # at NONE. Set it first.
@@ -3196,10 +3194,7 @@ class AuditStore(Kernel):
         sqlite3 C layer. A failure to open skips the pass (evidence
         retained; the next throttled check retries).
         """
-        conn = sqlite3.connect(
-            self._db_path, timeout=_SQLITE_BUSY_TIMEOUT_SEC,
-            check_same_thread=False,
-        )
+        conn = connect_sqlite(str(self._db_path), timeout=_SQLITE_BUSY_TIMEOUT_SEC, check_same_thread=False)
         try:
             # Set auto_vacuum ONLY when it is not already INCREMENTAL:
             # executing the pragma unconditionally rewrites page 1 (and

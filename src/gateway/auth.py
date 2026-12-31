@@ -63,6 +63,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.base64_codec import b64_decode as _unb64, b64_encode as _b64
 from src.common.ttl_value import env_ttl_seconds
 from src.common.retry_value import retry_after_seconds_or_default
@@ -218,7 +219,7 @@ def _throttle_db_path() -> Path:
 def _throttle_connect() -> sqlite3.Connection:
     path = _throttle_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=5.0, check_same_thread=False)
+    conn = connect_sqlite(str(path), timeout=5.0, check_same_thread=False)
     conn.execute(
         "CREATE TABLE IF NOT EXISTS login_failures ("
         " principal TEXT NOT NULL, failed_at REAL NOT NULL)"

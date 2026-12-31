@@ -74,12 +74,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 import threading
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
+from src.common.sqlite_connection import connect_sqlite
 from src._time import utc_now
 from src.common.ids import new_uuid as new_execution_id
 from ...common.close_context import CloseContextMixin
@@ -268,7 +268,7 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
         # / journal lock, so disabling the same-thread guard is safe and avoids
         # "SQLite objects created in a thread can only be used in that same
         # thread" when a goal runs in the background.
-        self._conn = sqlite3.connect(db_path, timeout=10.0, check_same_thread=False)
+        self._conn = connect_sqlite(str(db_path), timeout=10.0, check_same_thread=False)
         # 注意：必须先 connect 再设 journal mode（Windows 上顺序反了会报错，
         # 见 identity 内核持久化里的同一条坑）。
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)

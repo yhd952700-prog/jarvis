@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from ..common.pagination import clamp_limit
 from ..common.record_value import (
     record_id_or_none, record_kind_or_none, record_payload_or_none,
@@ -464,7 +465,7 @@ class CompanySpaceStore:
     def __init__(self, db_path: str | Path):
         self.db_path = str(db_path)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._conn = connect_sqlite(str(self.db_path), check_same_thread=False, timeout=5.0)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys=ON")
         with self._lock:

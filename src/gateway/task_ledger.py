@@ -85,6 +85,7 @@ from typing import (
     Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple,
 )
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.atomic_write import load_json_file
 from src.common.coded_error import CodedError
 from src.common.deliverable_value import (
@@ -744,9 +745,7 @@ class TaskLedger(SqliteTxMixin):
             directory = os.path.dirname(os.path.abspath(self._db_path))
             if directory:
                 os.makedirs(directory, exist_ok=True)
-            conn = sqlite3.connect(
-                self._db_path, timeout=10.0, check_same_thread=False
-            )
+            conn = connect_sqlite(str(self._db_path), timeout=10.0, check_same_thread=False)
             conn.row_factory = sqlite3.Row
             apply_no_mmap(conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
             conn.execute("PRAGMA synchronous=NORMAL")
@@ -768,7 +767,7 @@ class TaskLedger(SqliteTxMixin):
                 if "space_id" not in _cols:
                     backup_path = f"{self._db_path}.pre-space-id.bak"
                     if not os.path.exists(backup_path):
-                        dest = sqlite3.connect(backup_path)
+                        dest = connect_sqlite(str(backup_path), timeout=5.0)
                         try:
                             conn.backup(dest)
                         finally:
@@ -795,7 +794,7 @@ class TaskLedger(SqliteTxMixin):
                 if "tasks" in _tables:
                     backup_path = f"{self._db_path}.pre-priority.bak"
                     if not os.path.exists(backup_path):
-                        dest = sqlite3.connect(backup_path)
+                        dest = connect_sqlite(str(backup_path), timeout=5.0)
                         try:
                             conn.backup(dest)
                         finally:
@@ -932,7 +931,7 @@ class TaskLedger(SqliteTxMixin):
             while os.path.exists(backup_path):
                 seq += 1
                 backup_path = f"{self._db_path}.bak-identity-backfill-{stamp}-{seq}"
-            dest = sqlite3.connect(backup_path)
+            dest = connect_sqlite(str(backup_path), timeout=5.0)
             try:
                 conn.backup(dest)
             finally:

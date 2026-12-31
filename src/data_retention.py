@@ -47,6 +47,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
@@ -151,7 +152,7 @@ def _resolve(data_dir: Path, env_var: str, filename: str) -> Path:
 
 
 def _connect(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(path), timeout=30)
+    conn = connect_sqlite(str(path), timeout=30)
     # 清理跑在网关写库的同时：等锁 30 秒，不把 database is locked 抛给作业。
     conn.execute("PRAGMA busy_timeout=30000")
     return conn

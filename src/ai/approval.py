@@ -21,6 +21,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.approval_value import (
     action_or_none, approval_id_or_none, clean_stored_action,
     clean_stored_subject, epoch_or_none, risk_level_or_none,
@@ -237,7 +238,7 @@ class ApprovalWorkflow:
         path.parent.mkdir(parents=True, exist_ok=True)
         if getattr(self, "_ledger_store", None) is None:
             self._ledger_store = WorkflowStore(str(path))
-        conn = sqlite3.connect(str(path), timeout=10.0)
+        conn = connect_sqlite(str(path), timeout=10.0)
         self._migrate_legacy_gate_table(conn)
         return conn
 

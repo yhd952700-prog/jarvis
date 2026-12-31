@@ -58,6 +58,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.sqlite_connection import connect_sqlite
 from src._time import utc_now
 from src.ai.workspace import WorkspaceViolation, resolve_in_workspace, workspace_root
 from src.common.close_context import CloseContextMixin
@@ -156,7 +157,7 @@ def rewrite_workspace_paths(
     if not os.path.isfile(db):
         return 0
     rewritten = 0
-    connection = sqlite3.connect(db, timeout=10)
+    connection = connect_sqlite(str(db), timeout=10)
     try:
         rows = connection.execute(
             "SELECT artifact_id, path_key FROM artifact_writes"
@@ -324,7 +325,7 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
             os.makedirs(directory, exist_ok=True)
         # 与 execution journal 同一套取舍：跨线程共享连接，所以关掉同线程校验；
         # 并且必须先 connect 再设 journal mode（Windows 上顺序反了会报错）。
-        self._conn = sqlite3.connect(db_path, timeout=10.0, check_same_thread=False)
+        self._conn = connect_sqlite(str(db_path), timeout=10.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.executescript(_SCHEMA)
