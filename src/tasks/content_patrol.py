@@ -59,7 +59,7 @@ complete」之一，或已完成数 >= 计划数（计划数 > 0 时）即视为
 """
 
 from __future__ import annotations
-from src.common.atomic_write import load_json_file
+from src.common.atomic_write import load_json_file, read_bounded_text
 
 import asyncio
 import csv
@@ -419,7 +419,7 @@ def _read_json_snapshot(path: Path) -> LedgerSnapshot:
 
 def _read_csv_snapshot(path: Path) -> LedgerSnapshot:
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        text = read_bounded_text(path, encoding="utf-8-sig")
     except OSError as exc:
         raise LedgerLoadError(f"台账 CSV 读不到：{exc}") from exc
     reader = csv.DictReader(io.StringIO(text))

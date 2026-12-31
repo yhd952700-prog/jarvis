@@ -72,15 +72,15 @@ def _invisible(text: str, *, body: bool = False) -> bool:
     for ch in text:
         if ch in JOINER_CHARS:
             continue
-        if body and ch in "\n\t":
+        if body is True and ch in "\n\t":
             continue
-        if body and "\ufe00" <= ch <= "\ufe0f":
+        if body is True and "\ufe00" <= ch <= "\ufe0f":
             continue
         if ch == "\u034f" or _noncharacter(ch) \
                 or unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return True
         if "\U000e0100" <= ch <= "\U000e01ef" or (
-                not body and "\ufe00" <= ch <= "\ufe0f"):
+                body is not True and "\ufe00" <= ch <= "\ufe0f"):
             return True
     return False
 

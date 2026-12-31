@@ -18,6 +18,25 @@ from dataclasses import dataclass
 
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
+MAX_CODE = 1_000_000
+MAX_INPUT = 1_000_000
+MAX_MEMORY_SIZE = 1_000_000
+MAX_STEPS = 10_000_000
+MAX_STEP_STATES = 100_000
+MAX_ENCODE_TEXT = 100_000
+
+
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
+
+def _check_text(name, value, hi):
+    if not isinstance(value, str) or len(value) > hi:
+        raise ValueError(f"{name} must be a str of at most {hi} chars")
+    return value
+
 
 @dataclass
 class BFExecutionResult:
@@ -81,8 +100,12 @@ class BrainfuckPlugin(BasePlugin):
         """Initialize the Brainfuck plugin."""
         try:
             if config:
-                self._memory_size = config.get("memory_size", 30000)
-                self._max_steps = config.get("max_steps", 1_000_000)
+                self._memory_size = _check_int(
+                    "memory_size", config.get("memory_size", 30000),
+                    1, MAX_MEMORY_SIZE)
+                self._max_steps = _check_int(
+                    "max_steps", config.get("max_steps", 1_000_000),
+                    0, MAX_STEPS)
 
             self._set_status(PluginStatus.INITIALIZED)
             return True
@@ -151,8 +174,12 @@ class BrainfuckPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        mem_size = memory_size or self._memory_size
-        max_st = max_steps or self._max_steps
+        _check_text("code", code, MAX_CODE)
+        _check_text("input_data", input_data, MAX_INPUT)
+        mem_size = self._memory_size if memory_size is None else _check_int(
+            "memory_size", memory_size, 1, MAX_MEMORY_SIZE)
+        max_st = self._max_steps if max_steps is None else _check_int(
+            "max_steps", max_steps, 0, MAX_STEPS)
 
         # Filter to valid commands only
         clean_code = ''.join(c for c in code if c in self.BF_COMMANDS)
@@ -230,6 +257,7 @@ class BrainfuckPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_text("code", code, MAX_CODE)
         depth = 0
         for i, c in enumerate(code):
             if c == '[':
@@ -260,6 +288,7 @@ class BrainfuckPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_text("text", text, MAX_ENCODE_TEXT)
         if not text:
             return ""
 
@@ -328,6 +357,7 @@ class BrainfuckPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_text("code", code, MAX_CODE)
         # Filter to valid commands
         result = [c for c in code if c in self.BF_COMMANDS]
 
@@ -388,7 +418,11 @@ class BrainfuckPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        mem_size = memory_size or self._memory_size
+        _check_text("code", code, MAX_CODE)
+        _check_text("input_data", input_data, MAX_INPUT)
+        _check_int("num_steps", num_steps, 0, MAX_STEP_STATES)
+        mem_size = self._memory_size if memory_size is None else _check_int(
+            "memory_size", memory_size, 1, MAX_MEMORY_SIZE)
         clean_code = ''.join(c for c in code if c in self.BF_COMMANDS)
 
         try:
@@ -467,6 +501,11 @@ class BrainfuckPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        if not isinstance(memory, list) or len(memory) > MAX_MEMORY_SIZE:
+            raise ValueError("memory must be a list of at most "
+                             f"{MAX_MEMORY_SIZE} cells")
+        _check_int("pointer", pointer, 0, MAX_MEMORY_SIZE)
+        _check_int("width", width, 1, 256)
         lines: List[str] = []
         lines.append(f"Memory ({len(memory)} cells, pointer at {pointer}):")
         lines.append("-" * (width * 4 + (width // 4) + 10))

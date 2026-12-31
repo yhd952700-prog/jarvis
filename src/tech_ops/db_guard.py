@@ -35,6 +35,7 @@ from urllib.parse import quote
 from src.common.database_value import db_path_or_none
 from src.common.ops_value import (
     judged_count, judged_finite, judged_index)
+from src.common.policy_value import DOT_SEGMENTS
 
 MAX_ROWS_CAP = 1000
 DEFAULT_MAX_ROWS = 200
@@ -60,7 +61,7 @@ class DbGuardError(ValueError):
 def _envelope(space_id: Any) -> str:
     space = space_id if isinstance(space_id, str) else ""
     if space.strip() and "/" not in space and "\\" not in space \
-            and space not in (".", ".."):
+            and space not in DOT_SEGMENTS:
         return space
     return "global_legacy"
 
@@ -110,7 +111,7 @@ def query(space_id: str, db_name: str, sql: str, *,
         "space_blank": not space.strip(),
         "space_slash": "/" in space,
         "space_backslash": "\\" in space,
-        "space_dot": space in (".", ".."),
+        "space_dot": space in DOT_SEGMENTS,
         "path_contained": space_root in target.parents
         or target == space_root,
         "is_file": target.is_file(),

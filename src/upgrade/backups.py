@@ -12,6 +12,7 @@ Data and code are handled differently on purpose:
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import hashlib
 import json
@@ -28,7 +29,7 @@ from pathlib import Path
 from typing import List, Sequence
 
 from src.common.atomic_value import strict_json_loads
-from src.common.atomic_write import atomic_write_bytes
+from src.common.atomic_write import atomic_write_bytes, read_bounded_text
 from src.common.backup_value import judged_backup_path, judged_backup_sources
 from src.common.snapshot_value import (
     clean_export_meta, judged_entry_kind, judged_relpath_text,
@@ -157,7 +158,7 @@ def _read_manifest(path, errcls, label):
             raise errcls(f"{label}清单缺失，拒绝使用")
         if path.stat().st_size > _MANIFEST_MAX_BYTES:
             raise errcls(f"{label}清单过大，拒绝使用")
-        text = path.read_text(encoding="utf-8")
+        text = read_bounded_text(path, _MANIFEST_MAX_BYTES)
     except errcls:
         raise
     except (OSError, UnicodeDecodeError):
@@ -293,7 +294,7 @@ def _declares_secrets_excluded(backup_dir: Path) -> bool:
     try:
         if path.is_symlink() or path.stat().st_size > _MANIFEST_MAX_BYTES:
             return True
-        ok, payload = strict_json_loads(path.read_text(encoding="utf-8"))
+        ok, payload = strict_json_loads(read_bounded_text(path, _MANIFEST_MAX_BYTES))
     except (OSError, UnicodeDecodeError):
         return True
     if not ok or not isinstance(payload, dict):
@@ -305,7 +306,7 @@ def _allow_new_master_key() -> bool:
     from src.common.env_parse import truthy_in
 
     value = os.environ.get("JARVIS_RESTORE_ALLOW_NEW_KEY", "")
-    return truthy_in(value, ("1", "true", "yes", "on"))
+    return truthy_in(value, TRUTHY_WORDS)
 
 
 def _protected_files_in(directory: Path) -> List[str]:

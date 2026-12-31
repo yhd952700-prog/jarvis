@@ -23,6 +23,7 @@ space_id=None 为 Owner 不限域旧路径。重连/refresh 默认保留归属�
 from __future__ import annotations
 
 from src.common.credential_value import vault_name_or_empty
+from src.common.policy_value import HTTP_SCHEME_PREFIXES
 from src.common.integration_value import (
     audit_actor, connection_status, credential_or_none,
     credential_ref_or_none, detail_text, display_text_or,
@@ -303,7 +304,7 @@ def _default_wordpress_validator(site_url: str, username: str,
             or not isinstance(app_password, str):
         return None
     base = site_url.strip().rstrip("/")
-    if len(base) > 2048 or not base.startswith(("http://", "https://")) \
+    if len(base) > 2048 or not base.startswith(HTTP_SCHEME_PREFIXES) \
             or any(ch.isspace() for ch in base):
         return None
     cred = base64.b64encode(
@@ -1017,7 +1018,7 @@ class ConnectionCenter:
     def connect_wordpress(self, *, site_url: str, username: str, app_password: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str, str, str], Optional[bool]]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
         if not isinstance(site_url, str) or len(site_url) > 2048 \
-                or not site_url.strip().startswith(("http://", "https://")) \
+                or not site_url.strip().startswith(HTTP_SCHEME_PREFIXES) \
                 or credential_or_none(username, space=True) is None \
                 or credential_or_none(app_password) is None:
             raise ValueError("WordPress 连接参数无效")

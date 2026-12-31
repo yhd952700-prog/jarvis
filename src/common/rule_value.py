@@ -11,7 +11,7 @@ from src.common.policy_value import JOINER_CHARS, finite_nonnegative_or_none
 
 
 def _bad_char(ch: str, multiline: bool) -> bool:
-    if ch in "\n\t" and multiline:
+    if ch in "\n\t" and multiline is True:
         return False
     if unicodedata.category(ch) in ("Cc", "Cs", "Cf"):
         return ch not in JOINER_CHARS
@@ -19,7 +19,8 @@ def _bad_char(ch: str, multiline: bool) -> bool:
 
 
 def rule_text_or_none(value, *, max_len: int, multiline: bool = False):
-    if not isinstance(value, str) or len(value) > max_len:
+    if type(max_len) is not int or not isinstance(value, str) \
+            or len(value) > max_len:
         return None
     if any(_bad_char(ch, multiline) for ch in value):
         return None

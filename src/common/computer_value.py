@@ -78,7 +78,8 @@ def finite_seconds_or_default(value: Any, default: float, *,
     lo_n, hi_n = finite_time_or_none(low), finite_time_or_none(high)
     if number is None or lo_n is None or hi_n is None \
             or not lo_n <= number <= hi_n:
-        return float(default)
+        judged = finite_time_or_none(default)
+        return judged if judged is not None else 0.0
     return number
 
 

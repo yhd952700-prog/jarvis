@@ -12,7 +12,7 @@ delegates to ``capability_value`` -- no second numeric/text authority.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS
 from src.common.policy_value import finite_number_or_none
 
 import math
@@ -751,7 +751,7 @@ def etcd_key_or_none(value: Any) -> Optional[str]:
     if _encoded_shadow(value) or _identity_shadow(value):
         return None
     segments = value.replace("\\", "/").replace(":", "/").split("/")
-    if any(segment in (".", "..")
+    if any(segment in DOT_SEGMENTS
            or segment.casefold() == "ads"
            or segment.startswith("$")
            or _windows_alias_stem(segment)

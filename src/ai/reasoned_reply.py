@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.atomic_write import read_bounded_text
 from src.common.data_paths import legacy_plugins_dir
 
 logger = logging.getLogger("jarvis.ai.reasoned_reply")
@@ -1035,7 +1036,7 @@ def _scan_plugin_dir(plugins_dir: Path) -> List[Dict[str, Any]]:
         hits: List[str] = []
         for plugin_file in plugin_files:
             try:
-                source = plugin_file.read_text(encoding="utf-8", errors="replace")
+                source = read_bounded_text(plugin_file, errors="replace")
             except OSError:
                 continue
             for token in _DANGEROUS_TOKENS:
@@ -1268,7 +1269,7 @@ def encryption_posture_report(*, repo_root: Optional[str] = None) -> Dict[str, A
     for relative, area in _ENCRYPTION_CHECK_FILES:
         path = root / relative
         try:
-            source = path.read_text(encoding="utf-8", errors="replace")
+            source = read_bounded_text(path, errors="replace")
         except OSError:
             items.append(
                 {"area": area, "encrypted": None,

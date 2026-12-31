@@ -21,6 +21,7 @@
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 from src.common.startup_value import (
     clean_stage_extra, clean_text, flag_true, millis_or_zero, text_or)
 from src.common.atomic_write import atomic_write_text
@@ -101,8 +102,7 @@ def enable_from_env() -> None:
     # (模块头文档口径 1/true/yes/on); fail-closed 默认关, 影子/
     # 垃圾拼写读关不读开——只是阶段表打印, 不是安全开关。
     if os.environ.get(
-            "JARVIS_STARTUP_PROFILE", "").strip().lower() in (
-            "1", "true", "yes", "on"):
+            "JARVIS_STARTUP_PROFILE", "").strip().lower() in TRUTHY_WORDS:
         _ENABLED = True
 
 

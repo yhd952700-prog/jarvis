@@ -37,7 +37,7 @@ integers.
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES, DOT_SEGMENTS
 
 import unicodedata
 from functools import lru_cache
@@ -98,7 +98,7 @@ def _invisible(ch, *, body=False):
     if code == 0x034F or 0xE0000 <= code <= 0xE007F \
             or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE:
         return True
-    if not body and (0xFE00 <= code <= 0xFE0F
+    if body is not True and (0xFE00 <= code <= 0xFE0F
                      or 0xE0100 <= code <= 0xE01EF):
         return True
     # network-check-f: PUA / unassigned glyphs are shadow text
@@ -224,7 +224,7 @@ def judged_history_path(value):
         import urllib.parse
 
         decoded = urllib.parse.unquote(part)
-        if decoded != part and (decoded in (".", "..")
+        if decoded != part and (decoded in DOT_SEGMENTS
                                 or "/" in decoded
                                 or "\\" in decoded):
             return None
@@ -549,7 +549,7 @@ def judged_timestamp(value, *, allow_future=False):
     if type(value) is not datetime or not 1970 <= value.year <= 2100:
         return None
     try:
-        if not allow_future and _aware(value) > datetime.now(
+        if allow_future is not True and _aware(value) > datetime.now(
                 timezone.utc) + timedelta(seconds=300):
             return None
     except Exception:

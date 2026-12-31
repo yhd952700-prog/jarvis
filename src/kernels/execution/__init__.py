@@ -13,6 +13,7 @@ Supports parallel execution, retries, checkpoints, and feedback loops.
 - Emit events for traceability
 """
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
@@ -669,7 +670,7 @@ def simulated_execution_enabled() -> bool:
     from src.common.env_parse import truthy_in
 
     return truthy_in(os.environ.get(SIMULATION_OPT_IN_ENV) or "",
-                     {"1", "true", "yes", "on"})
+                     TRUTHY_WORDS)
 
 
 class GoalCancelled(Exception):

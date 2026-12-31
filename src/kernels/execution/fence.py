@@ -28,6 +28,7 @@ SECURITY POSTURE (non-negotiable, concerns 7/12/16 + audit fail-closed):
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import contextlib
 import json
@@ -1585,7 +1586,7 @@ def executor_fence_armed() -> bool:
     acquire and bind an executor identity around an autonomous action.
     """
     env = os.environ.get("JARVIS_EXECUTOR_FENCE", "").strip().lower()
-    return env in ("on", "1", "true", "yes")
+    return env in TRUTHY_WORDS
 
 
 # An executor (process) holds ONE lease for its lifetime; per-action we just

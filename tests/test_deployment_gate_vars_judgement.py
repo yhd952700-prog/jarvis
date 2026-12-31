@@ -210,7 +210,7 @@ class TestRefIntegrity:
         assert gate.drifted_refs("X", ["src/gateway/roster.py:999999"], ())
 
     def test_table_driven_read_is_not_called_drift(self, gate):
-        """posture.py:130 reads ``source.get(STRICT_ENV)``.
+        """posture.py _strict_enabled reads ``_env_get(source, STRICT_ENV)``.
 
         The line mentions neither the env var nor a declared alias, so a naive
         substring check reports a good citation as drift. Accepting the
@@ -221,7 +221,7 @@ class TestRefIntegrity:
         assert "STRICT_ENV" in consts.get("JARVIS_POSTURE_STRICT", []), (
             "constant_aliases must map the env var to the CONSTANT holding it")
         assert gate.drifted_refs("JARVIS_POSTURE_STRICT",
-                                 ["src/security/posture.py:130"], (),
+                                 ["src/security/posture.py::_strict_enabled"], (),
                                  consts.get("JARVIS_POSTURE_STRICT", ())) == []
 
     def test_drifted_finding_lists_only_the_still_valid_refs(self, gate, monkeypatch):

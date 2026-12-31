@@ -53,7 +53,7 @@ def is_forbidden_module(name: Any, forbidden: Iterable[str]) -> bool:
 
     if type(forbidden) is str:
         forbidden = [forbidden]
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success -- scan raising reads forbidden (fail-closed gate)
         for pkg in islice(forbidden, 10000):
             if type(pkg) is str and pkg and (
                     name == pkg or name.startswith(pkg + ".")):

@@ -75,12 +75,12 @@ def _unsafe(char: str, *, body: bool) -> bool:
     code = ord(char)
     if 0xD800 <= code <= 0xDFFF:
         return True
-    if body and char in "\n\t\r":
+    if body is True and char in "\n\t\r":
         return False
     if 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE:
         return True
     if char == "\u034f" or 0xE0000 <= code <= 0xE007F \
-            or (not body and (0xFE00 <= code <= 0xFE0F
+            or (body is not True and (0xFE00 <= code <= 0xFE0F
                               or 0xE0100 <= code <= 0xE01EF)):
         # Variation selectors / tags / CGJ split one visual
         # wall item into a shadow spelling (wall-check-b).

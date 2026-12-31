@@ -39,7 +39,7 @@ def _clean(value: Any, limit: int,
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            for ch in text):
         return None
-    if not allow_secret and contains_secret(text):
+    if allow_secret is not True and contains_secret(text):
         return None
     return text
 

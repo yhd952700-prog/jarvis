@@ -4,6 +4,7 @@
 配置里没有它们的开关，传了也拒绝（fail-closed），启用须 Hughes 裁定。
 """
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import os
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ MAX_OUTPUT_BYTES = 65536
 MAX_COMMAND_CHARS = 2000
 MAX_ACTIVE_SESSIONS_PER_BOT = 4
 MAX_HISTORY_ENTRIES = 50
-_TRUE_VALUES = frozenset({"true", "1", "yes", "on"})
+_TRUE_VALUES = TRUTHY_WORDS
 LOCAL_BACKEND = "local"
 
 

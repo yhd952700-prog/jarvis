@@ -61,6 +61,7 @@
 """
 
 from __future__ import annotations
+from src.common.policy_value import OFF_WORDS
 
 import os
 
@@ -83,7 +84,7 @@ _SYNTHETIC_CLIENT_HOSTS = {"testclient", "testserver"}
 #: ready，所以不默认整条关闭；反代部署建议显式置 0 并在代理层屏蔽，
 #: 见 ``docs/startup-profile.md`` 的"安全边界"）。
 _STARTUP_STATUS_ENV = "JARVIS_STARTUP_STATUS"
-_DISABLED_VALUES = {"0", "false", "off", "no", "disabled"}
+_DISABLED_VALUES = OFF_WORDS
 
 
 def _endpoint_enabled() -> bool:

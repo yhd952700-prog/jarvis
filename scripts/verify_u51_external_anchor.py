@@ -133,7 +133,7 @@ def main() -> int:
         _fail("loaded external anchor failed its own consistency check")
 
     with open(tmp.name, "r", encoding="utf-8") as fh:
-        lines = fh.readlines()
+        lines = fh.read(1 << 20).splitlines(True)  # bounded (A27)
     obj = json.loads(lines[0])
     obj["root"] = "z" * 64
     lines[0] = json.dumps(obj) + "\n"

@@ -42,7 +42,7 @@ def _invisible(ch: str, *, variation: bool = True) -> bool:
             or (code & 0xFFFE) == 0xFFFE \
             or 0xE0000 <= code <= 0xE007F:
         return True
-    if variation and (0xFE00 <= code <= 0xFE0F
+    if variation is not False and (0xFE00 <= code <= 0xFE0F
                       or 0xE0100 <= code <= 0xE01EF):
         return True
     return unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
@@ -62,7 +62,7 @@ def _shadow_or_split(text: str, *, gated: bool = False) -> bool:
     from src.common.org_value import _shadow_text
     if _shadow_text(text):
         return True
-    if gated:
+    if gated is True:
         import re
         if not re.search(
                 r"(?i)(s[^A-Za-z0-9]?k|ghp|gho|github|akia|"
@@ -225,7 +225,14 @@ def label(value: Any, default: str = "unknown",
         max_len = MAX_LABEL
     judged_default = _label_text(default, 256)
     if judged_default is None:
-        judged_default = "" if default == "" else "unknown"
+        # Producer bucket (ci-orphan-cluster42): the caller's own
+        # ``unassigned`` fallback is refused by _label_text as a
+        # reserved placeholder, folding employee-load grouping
+        # into ``unknown`` beside the documented unassigned
+        # bucket. The exact producer bucket in default position
+        # keeps; a tampered value still folds into it.
+        judged_default = default if default in ("", "unassigned") \
+            else "unknown"
     judged = _label_text(value, max_len)
     return judged if judged is not None else judged_default
 

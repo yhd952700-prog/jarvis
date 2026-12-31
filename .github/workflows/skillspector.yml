@@ -18,12 +18,26 @@ on:
       - "skills/**"
       - "scripts/skill_scan_gate.py"
       - "scripts/skillspector-baselines/**"
+      # The scanner itself is pinned in pyproject.toml (dev extra)
+      # and resolved in uv.lock, installed via uv sync --frozen
+      # below. Without these two, a Dependabot uv bump of the
+      # scanner triggered no sweep on the PR or the merge push
+      # (workflow cluster55; this workflow has no schedule leg).
+      - "pyproject.toml"
+      - "uv.lock"
       - ".github/workflows/skillspector.yml"
   pull_request:
     paths:
       - "skills/**"
       - "scripts/skill_scan_gate.py"
       - "scripts/skillspector-baselines/**"
+      # The scanner itself is pinned in pyproject.toml (dev extra)
+      # and resolved in uv.lock, installed via uv sync --frozen
+      # below. Without these two, a Dependabot uv bump of the
+      # scanner triggered no sweep on the PR or the merge push
+      # (workflow cluster55; this workflow has no schedule leg).
+      - "pyproject.toml"
+      - "uv.lock"
       - ".github/workflows/skillspector.yml"
   workflow_dispatch:
 

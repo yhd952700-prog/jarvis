@@ -27,6 +27,7 @@ ruling acceptance (true provider stream on a Hughes-connected
 provider, Windows real machine, pinned Node) is green.
 """
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import json
 import os
@@ -62,7 +63,7 @@ def model_tools_enabled() -> bool:
 
     return truthy_in(
         os.environ.get("JARVIS_OPENCLAW_MODEL_TOOLS", ""),
-        ("1", "true", "on", "yes"))
+        TRUTHY_WORDS)
 
 
 def _validate_tools(payload: dict[str, Any]) -> list[dict[str, Any]]:

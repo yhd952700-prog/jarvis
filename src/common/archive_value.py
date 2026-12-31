@@ -211,7 +211,7 @@ def _namespace_leet_labelled(text: str, *, labelled: bool = True) -> bool:
     from src.common.mascot_value import (
         _labelled_bad_text, _leet_reserved)
 
-    if labelled and _labelled_bad_text(text):
+    if labelled is not False and _labelled_bad_text(text):
         return True
     for part in re.split(r"[/\s]+", text):
         if not part or part in ("*", "**"):
@@ -228,7 +228,7 @@ def _namespace_leet_labelled(text: str, *, labelled: bool = True) -> bool:
         # Labelled judgement on the stem: an extension tail
         # must not lengthen a prose tail into a value
         # (bank-account-explained.txt keeps).
-        if labelled and (_labelled_bad_text(stem)
+        if labelled is not False and (_labelled_bad_text(stem)
                          or _labelled_bad_text(
                              re.sub(r"[-_]+", " ", stem))):
             return True
@@ -318,7 +318,7 @@ def judged_archive_roots_or_none(
     if type(allow_empty) is not bool:
         return None
     items = _judged_sequence(value)
-    if items is None or (not items and not allow_empty) or len(items) > 1024:
+    if items is None or (not items and allow_empty is not True) or len(items) > 1024:
         return None
     roots = []
     seen = set()

@@ -9,6 +9,8 @@ finding/report 直构、改名兼容（env/config/目录）入口、兼容矩阵
 """
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS, CONCRETE_PATH_TYPE_NAMES
+
 import os
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -69,6 +71,9 @@ def canonical_rename_name(
     its exact spelling; a bare prefix (empty suffix) is invalid.
     Non-prefixed names return their cleaned form unchanged.
     """
+    if type(new_prefix) is not str or not new_prefix \
+            or type(legacy_prefix) is not str or not legacy_prefix:
+        return None
     text = _exact_text(value)
     if text is None:
         return None
@@ -115,7 +120,7 @@ def judged_config_key(value: Any) -> Optional[str]:
 
 def judged_dir_path(value: Any) -> Optional[Path]:
     """目录路径：真文本或 PathLike 文本，容器/控制字符读 None。"""
-    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         try:
             raw = os.fspath(value)
         except TypeError:
@@ -145,7 +150,7 @@ def judged_home_parts(parts: Any) -> Optional[tuple]:
             return None
         if text != text.strip(" \t"):
             return None
-        if (not text or text in (".", "..") or "/" in text
+        if (not text or text in DOT_SEGMENTS or "/" in text
                 or "\\" in text or "\x00" in text or ":" in text
                 or text[-1] in ". " or windows_reserved(text)
                 or identity_shape_refused(text)

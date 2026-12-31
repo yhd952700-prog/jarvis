@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Optional
 from src.common.interval_value import interval_seconds_or_default
 from src.common.memory_value import judged_bytes
-from src.common.policy_value import true_bool
+from src.common.policy_value import true_bool, CONCRETE_PATH_TYPE_NAMES
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import int_in_range_or_default
 
@@ -89,7 +89,7 @@ def _concrete_path_text(value: Any) -> Optional[str]:
     # itself -- exact-Path checks refused every real Path (disk
     # probe degraded on every boot). Concrete pathlib types only;
     # evil Path subclasses stay refused.
-    if type(value).__name__ in ("PosixPath", "WindowsPath") \
+    if type(value).__name__ in CONCRETE_PATH_TYPE_NAMES \
             and type(value).__module__ == "pathlib":
         return str(value).strip()
     return None

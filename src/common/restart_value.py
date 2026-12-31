@@ -62,7 +62,8 @@ def judged_window_seconds(value: Any, default: float) -> float:
 
 def judged_max_restarts(value: Any, default: int) -> int:
     if type(value) is not int:
-        return int(default)
+        return max(0, min(default, 100)) \
+            if type(default) is int else 0
     return max(0, min(value, 100))
 
 

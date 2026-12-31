@@ -155,7 +155,7 @@ def judged_rows(
     for row in value:
         if type(row) is not dict:
             raise ValueError(f"导出数据源形状无效：{what}")
-        rows.append(clean_export_value(row) if clean else dict(row))
+        rows.append(clean_export_value(row) if clean is not False else dict(row))
     return rows
 
 

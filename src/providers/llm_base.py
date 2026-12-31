@@ -23,9 +23,10 @@ SIMULATION_OPT_IN_ENV = "JARVIS_ALLOW_SIMULATED_EXECUTION"
 def simulation_opted_in() -> bool:
     """Whether the operator explicitly opted into simulated results."""
     from src.common.env_parse import truthy_in
+    from src.common.policy_value import TRUTHY_WORDS
 
     return truthy_in(os.environ.get(SIMULATION_OPT_IN_ENV) or "",
-                     {"1", "true", "yes", "on"})
+                     TRUTHY_WORDS)
 
 
 class ProviderNotConfiguredError(ProviderError):

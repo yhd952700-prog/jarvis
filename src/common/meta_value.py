@@ -80,7 +80,7 @@ def meta_redact(text: Any, token: str) -> str:
     """响应体/报错里回显的 token 脱敏后再进日志与异常。"""
     if not isinstance(text, str):
         return ""
-    if token and token in text:
+    if type(token) is str and token and token in text:
         return text.replace(token, "***REDACTED***")
     return text
 

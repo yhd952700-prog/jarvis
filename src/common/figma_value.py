@@ -80,7 +80,7 @@ def _clean(value: Any, limit: int,
     text = value.strip(" \t\r\n")
     if not text or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     for ch in text:
         category = unicodedata.category(ch)
         if category in ("Cc", "Cs", "Cf", "Co", "Zl", "Zp") \
@@ -98,7 +98,7 @@ def figma_text_or_raise(value: Any, what: str, limit: int = 255,
     # figma-check-b: plain/split/encoded secret rode comment
     # message and webhook description out to Figma. The webhook
     # passcode itself is the one secret-shaped text allowed.
-    if text is None or (not secret_ok and secret_shaped(text)):
+    if text is None or (secret_ok is not True and secret_shaped(text)):
         raise ValueError(f"invalid figma {what}")
     return text
 

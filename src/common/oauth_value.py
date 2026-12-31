@@ -13,7 +13,7 @@ authorities, preset/proxy/PKCE judgement is not redone here.
 """
 from __future__ import annotations
 
-from src.common.policy_value import http_status_or_none as _http_status_or_none
+from src.common.policy_value import http_status_or_none as _http_status_or_none, DOT_SEGMENTS
 
 import math
 import re
@@ -311,7 +311,7 @@ def _identity_or_none(text: str) -> Optional[str]:
     stem = re.split(r"[.:/]", canonical, maxsplit=1)[0].upper()
     if stem in _RESERVED_STEMS:
         return None
-    if any(part in (".", "..")
+    if any(part in DOT_SEGMENTS
            for part in re.split(r"[/:]", canonical)):
         return None
     # oauth-check-h: percent/entity encoded spellings, ADS
@@ -879,9 +879,9 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
             if nxt == judged:
                 break
             judged = nxt
-        if judged in (".", "..") and segment not in (".", "..") \
+        if judged in DOT_SEGMENTS and segment not in DOT_SEGMENTS \
                 or "/" in judged and "/" not in segment \
-                and any(part in (".", "..")
+                and any(part in DOT_SEGMENTS
                         for part in judged.split("/")):
             return None
         # oauth-check-i: variant traversal segments
@@ -892,9 +892,9 @@ def endpoint_text_or_none(value: Any) -> Optional[str]:
             ord("⁄"): "/", ord("∕"): "/",
             ord("⧸"): "/", ord("╱"): "/",
             ord("\\"): "/"})
-        if any(part.split(";", 1)[0] in (".", "..")
+        if any(part.split(";", 1)[0] in DOT_SEGMENTS
                for part in folded.split("/")) \
-                and segment not in (".", ".."):
+                and segment not in DOT_SEGMENTS:
             return None
     return text
 

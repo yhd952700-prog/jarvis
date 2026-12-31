@@ -24,7 +24,7 @@ are not redone.
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES, DOT_SEGMENTS
 
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 
@@ -682,7 +682,7 @@ def rss_link_or_empty(raw: Any, base_url: Any = None) -> str:
             if nxt == decoded:
                 break
             decoded = nxt
-        if decoded in (".", "..") and segment != decoded:
+        if decoded in DOT_SEGMENTS and segment != decoded:
             return ""
         if "/" in decoded or "\\" in decoded:
             return ""

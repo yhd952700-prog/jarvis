@@ -635,12 +635,12 @@ def judged_json_object(value: Any, _depth: int = 0,
     seen: set = set()
     for key, item in value.items():
         if type(key) is not str or len(key) > 4096 \
-                or (_content_scan
+                or (_content_scan is not False
                     and (_shadow_text(key) or _secret_text(key))) \
                 or not _is_json_value(item, _depth + 1,
                                       _content_scan):
             return None
-        if not _content_scan:
+        if _content_scan is False:
             continue
         # backup-check-j: synonym/leet sensitive keys
         # (magic_link/session_token/passw0rd) rode the
@@ -673,7 +673,7 @@ def _is_json_value(value: Any, depth: int,
             # the JSON payload; bare email was refused.
             from src.common.mascot_value import (
                 _labelled_bad_text)
-            if content_scan and (_shadow_text(value) or (
+            if content_scan is not False and (_shadow_text(value) or (
                     not _bare_email(value) and (
                         _secret_text(value)
                         or _pii_text(value)

@@ -292,7 +292,8 @@ def judged_source(value: Any, default: str = "explicit") -> str:
     """Profile provenance vocabulary; garbage/shadow source
     read as real provenance (personal-check). Shadow
     spellings of a true source read that source."""
-    fallback = default if default in _SOURCES else "explicit"
+    fallback = default if type(default) is str \
+        and default in _SOURCES else "explicit"
     judged = judged_text_or_none(value, 64)
     if judged is None:
         return fallback

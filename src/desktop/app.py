@@ -33,7 +33,6 @@ from __future__ import annotations
 from src.common.atomic_write import load_json_file
 
 import contextlib
-import json
 import logging
 import os
 import queue

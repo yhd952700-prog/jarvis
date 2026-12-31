@@ -6924,7 +6924,7 @@ class SidecarSupervisor:
         try:
             with open(f"/proc/{pid}/stat",
                       encoding="utf-8", errors="replace") as fh:
-                stat = fh.read()
+                stat = fh.read(65536)
         except (FileNotFoundError, ProcessLookupError):
             return None
         # comm may contain spaces/parens: fields after the last

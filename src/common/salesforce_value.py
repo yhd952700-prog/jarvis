@@ -331,7 +331,8 @@ sf_dict_or_empty = exact_dict_copy
 
 def sf_dict_list(data: Any, key: str) -> list:
     """元数据列表读面：只收 dict 行，副本不别名。"""
-    rows = data.get(key) if type(data) is dict else None
+    rows = data.get(key) if type(data) is dict \
+        and type(key) is str else None
     if type(rows) is not list:
         return []
     return [dict(r) for r in rows if type(r) is dict]

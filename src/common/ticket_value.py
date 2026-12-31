@@ -64,7 +64,7 @@ def ticket_text_or_none(value: Any, limit: int = 2000,
         failure_text_or_empty,
     )
 
-    if multiline:
+    if multiline is True:
         return failure_multiline_text_or_empty(value, limit) or None
     return failure_text_or_empty(value, limit) or None
 

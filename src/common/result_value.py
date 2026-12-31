@@ -67,7 +67,7 @@ def _clean_str(value: Any, cap: int, *, multiline: bool) -> Optional[str]:
         code = ord(char)
         if 0xD800 <= code <= 0xDFFF:
             continue
-        if multiline and char in "\n\t":
+        if multiline is True and char in "\n\t":
             out.append(char)
             continue
         if unicodedata.category(char) in ("Cc", "Cf"):
@@ -76,7 +76,7 @@ def _clean_str(value: Any, cap: int, *, multiline: bool) -> Optional[str]:
         out.append(char)
         if len(out) >= cap:
             break
-    return "".join(out).strip() if not multiline else "".join(out)
+    return "".join(out).strip() if multiline is not True else "".join(out)
 
 
 def clean_result_id(value: Any) -> Optional[str]:

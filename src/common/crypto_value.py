@@ -46,7 +46,8 @@ def judged_seed(value: Any) -> Optional[bytes]:
 
 def judged_passphrase_text(value: Any, *, min_len: int = 1) -> Optional[str]:
     """口令只认文本；容器/bytes 不按 len 冒充。"""
-    if not isinstance(value, str) or len(value) < min_len:
+    if type(min_len) is not int or not isinstance(value, str) \
+            or len(value) < min_len:
         return None
     try:
         value.encode("utf-8")

@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List
 
+from src.common.atomic_write import read_bounded_text
 from src.documents.convert_job import _atomic_write, _sha256
 
 MAX_ROWS = 500
@@ -38,7 +39,7 @@ def _png_name(name: str, taken: set) -> str:
 def _read_rows(src: Path) -> List[Dict[str, str]]:
     if src.stat().st_size > MAX_BYTES:
         raise ValueError("too large")
-    text = src.read_text(encoding="utf-8-sig")
+    text = read_bounded_text(src, MAX_BYTES, encoding="utf-8-sig")
     rows = [r for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
     if rows and [c.strip().lower() for c in rows[0][:2]] == ["name", "content"]:
         rows = rows[1:]

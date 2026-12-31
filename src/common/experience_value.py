@@ -60,6 +60,8 @@ def judged_field(name: str, value: Any) -> Optional[str]:
     may span lines within its cap. Values are trimmed so
     whitespace variants cannot evade conflict detection.
     """
+    if type(name) is not str:
+        return None
     cap = _FIELD_CAPS.get(name)
     if cap is None:
         return None
@@ -145,7 +147,9 @@ def judged_rows(value: Any) -> list[dict]:
 def next_id(counter: Any, rows: list[dict]) -> int:
     """Next unique positive id; tampered counter cannot
     issue duplicate/string/bool ids."""
-    taken = {row["id"] for row in rows}
+    taken = {row["id"] for row in rows if type(row) is dict
+             and type(row.get("id")) is int} \
+        if type(rows) in (list, tuple) else set()
     candidate = None
     try:
         raw = next(counter)

@@ -31,7 +31,7 @@ from types import MappingProxyType
 from typing import Any, Optional
 
 from .session_value import secret_shaped_text
-from src.common.policy_value import JOINER_CHARS, int_in_range_or_none
+from src.common.policy_value import JOINER_CHARS, int_in_range_or_none, DOT_SEGMENTS
 
 #: Same caps as the gateway BotCreate/BotPatch payloads.
 #: Immutable under both names: the private table was the same
@@ -527,7 +527,7 @@ def _identity_shape_refused(text: str, *, edge: bool = True) -> bool:
         or overlay_mark_refused(text) \
         or _encoded_variant_refused(text) \
         or any(ch in text for ch in ";|<>?#,") \
-        or (edge and identity_edge_refused(text))
+        or (edge is not False and identity_edge_refused(text))
 
 
 def _reserved_identity(text: str) -> bool:
@@ -917,7 +917,7 @@ def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
     bare_email = re.fullmatch(
         r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
         segment) is not None
-    if len(segment) > 128 or segment in (".", "..") \
+    if len(segment) > 128 or segment in DOT_SEGMENTS \
             or (not bare_email
                 and alias_component_or_none(segment) is None) \
             or _secret_shaped(segment) \

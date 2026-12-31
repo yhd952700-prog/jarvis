@@ -30,7 +30,8 @@ from .release_record import ReleaseRecord, ReleaseRecordError, bump_kind
 from .selfcheck import SelfCheckConfig, run_self_check
 from .sources import build_source
 from .startup_probe import StartupCheckConfig
-from src.common.atomic_write import atomic_write_text, read_bounded_bytes
+from src.common.atomic_write import (
+    atomic_write_text, read_bounded_bytes, read_bounded_text)
 from src.common.cli_value import argv_or_raise
 from src.common.release_value import (
     judged_record_json, judged_record_keys_ok)
@@ -381,7 +382,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 # 重复键后值翻转/影子顶层键/未知敏感键拒绝
                 # （release-check-b，判定归 release_value）。
                 raw = judged_record_json(
-                    Path(args.record).read_text(encoding="utf-8"))
+                    read_bounded_text(args.record))
                 if raw is None:
                     raise ReleaseRecordError("record must be a JSON object")
                 if not judged_record_keys_ok(raw, (

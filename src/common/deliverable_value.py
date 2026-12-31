@@ -105,7 +105,7 @@ def artifact_keys(value: Any) -> List[str]:
 
 
 def bounded_text_or_none(value: Any, max_len: int) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(max_len) is not int or not isinstance(value, str):
         return None
     text = value.strip()
     if not text:

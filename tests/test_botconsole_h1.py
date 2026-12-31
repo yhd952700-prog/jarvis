@@ -181,7 +181,7 @@ def test_takeover_blocks_goal_dispatch_and_release_restores(ops_store):
     from src.ai import ops_console as ops
     from src.gateway.ai_management import AIStateManager, GoalWorkError
 
-    mgr = AIStateManager.__new__(AIStateManager)
+    mgr = object.__new__(AIStateManager)  # bypass SingletonMixin, fresh stub
 
     class Emp:
         name = "小明"

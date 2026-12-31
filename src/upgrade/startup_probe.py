@@ -269,7 +269,7 @@ class _LogCapture:
                 handle.seek(0, 2)
                 size = handle.tell()
                 handle.seek(max(0, size - 1024 * 1024))
-                return handle.read().decode("utf-8", errors="replace")
+                return handle.read(1024 * 1024).decode("utf-8", errors="replace")
         except OSError:
             return ""
 

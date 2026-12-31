@@ -32,6 +32,8 @@ _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 
 def text_or_empty(value: Any, cap: int = 2000) -> str:
+    if type(cap) is not int:
+        return ""
     text = judged_text(value)
     if text is None:
         return ""
@@ -45,6 +47,8 @@ def text_or_empty(value: Any, cap: int = 2000) -> str:
 def clean_text_list(value: Any, cap: int = 500,
                     item_cap: int = 2000) -> list[str]:
     """裸串是一个条目（绝不逐字拆）；容器条目丢弃不骑行。"""
+    if type(cap) is not int or type(item_cap) is not int:
+        return []
     if isinstance(value, str):
         items: list[Any] = [value]
     elif type(value) in (list, tuple):

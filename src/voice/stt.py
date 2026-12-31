@@ -36,7 +36,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from src.common.atomic_write import atomic_write_bytes
+from src.common.atomic_write import (
+    atomic_write_bytes, read_bounded_bytes, read_bounded_text)
 from src.common.engines import EngineUnavailableError, data_dir
 from src.common.env_parse import sanitize_no_proxy_env as _sanitize_no_proxy
 from src.voice.settings import vad_min_silence_ms
@@ -650,7 +651,7 @@ def _transcribe_wav_array(model, wav_path: str, language: str) -> tuple:
     旧手写标准库解码 + 线性插值已删。"""
     from src.voice.audio_decode import decode_to_16k_mono
 
-    pcm = decode_to_16k_mono(Path(wav_path).read_bytes())
+    pcm = decode_to_16k_mono(read_bounded_bytes(wav_path, MAX_AUDIO_BYTES))
     segments, info = model.transcribe(
         pcm,
         language=language,
@@ -707,7 +708,7 @@ def _transcribe_whisper_cpp(
         _raise_if(verdict, errors)
         if verdict["action"] == "raise_runtime":
             raise RuntimeError(verdict["prefix"] + stderr_tail)
-        text = txt_path.read_text(encoding="utf-8").strip() \
+        text = read_bounded_text(txt_path).strip() \
             if verdict["text_source"] == "file" else ""
         return TranscribeResult(
             text=text, language=language, engine=verdict["engine"],

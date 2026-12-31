@@ -39,7 +39,7 @@ def install_text(value: Any, *, allow_empty: bool = False) -> Optional[str]:
         return None
     if len(value) > _MAX_TEXT:
         return None
-    if not allow_empty and not value.strip():
+    if allow_empty is not True and not value.strip():
         return None
     for ch in value:
         code = ord(ch)

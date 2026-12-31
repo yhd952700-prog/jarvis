@@ -39,6 +39,8 @@ import pathlib
 from enum import Enum
 from typing import Dict, NamedTuple, Optional
 
+from src.common.atomic_write import read_bounded_text
+
 KERNELS_DIR = pathlib.Path(__file__).resolve().parent
 
 
@@ -424,7 +426,7 @@ def discover_kernel_action_names() -> set:
     for root in _scan_roots():
         for path in root.rglob("*.py"):
             try:
-                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                tree = ast.parse(read_bounded_text(path), filename=str(path))
             except SyntaxError:
                 continue
             for node in ast.walk(tree):

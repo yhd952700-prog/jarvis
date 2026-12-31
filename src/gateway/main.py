@@ -7,6 +7,7 @@ Provides the unified entry point for all services with:
 - Unified exception handling
 - Router inclusion
 """
+from src.common.policy_value import TRUTHY_WORDS
 
 import time
 import logging
@@ -774,7 +775,7 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
 
     explicit_env = os.environ.get("APP_ENV") or ""
     raw_docs = os.environ.get("JARVIS_HTTP_DOCS") or ""
-    if truthy_in(raw_docs, {"1", "true", "yes", "on"}):
+    if truthy_in(raw_docs, TRUTHY_WORDS):
         http_docs = True
     elif truthy_in(raw_docs, {"0", "false", "no", "off"}):
         http_docs = False
@@ -1830,7 +1831,7 @@ def _lazy_routes_enabled() -> bool:
     # 直读环境变量：env_flag 走 sidecar 判定，sidecar 未起时 fail-closed
     # 会让冷启动开关永不生效（2026-12-29 实测）。
     return os.environ.get(
-        "JARVIS_LAZY_ROUTES", "").strip().lower() in ("1", "true", "yes", "on")
+        "JARVIS_LAZY_ROUTES", "").strip().lower() in TRUTHY_WORDS
 
 
 @asynccontextmanager
@@ -2271,7 +2272,7 @@ async def lifespan(app: FastAPI):
 
         if truthy_in(
                 os.environ.get("JARVIS_REQUIRE_EXECUTOR_FENCE", ""),
-                ("1", "true", "yes", "on")):
+                TRUTHY_WORDS):
             # fail-closed: refuse to serve autonomous actions un-fenced.
             raise RuntimeError(
                 "EXECUTOR FENCE REQUIRED (JARVIS_REQUIRE_EXECUTOR_FENCE=1) "

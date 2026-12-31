@@ -58,7 +58,7 @@ import shutil
 import sqlite3
 from dataclasses import dataclass, field
 
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, read_bounded_text
 from src.common.data_paths import repo_root
 from src.common.migration_value import (
     outcome_action, outcome_checks, path_or_none, revision_or_none,
@@ -304,7 +304,7 @@ def _static_head_and_chain(versions_dir: Optional[Path] = None):
         try:
             if f.is_symlink() or f.stat().st_size > 1024 * 1024:
                 return None
-            tree = ast.parse(f.read_text(encoding="utf-8"))
+            tree = ast.parse(read_bounded_text(f, 1024 * 1024))
         except (OSError, SyntaxError, UnicodeDecodeError):
             return None
         rev = down = _sentinel = object()

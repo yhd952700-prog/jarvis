@@ -61,6 +61,7 @@ from src.common.preset_value import (
     subscription_fields_or_none,
 )
 from src.common.url_parse import UrlParseError, parse_absolute_url
+from src.common.policy_value import HTTP_SCHEMES
 
 __all__ = [
     "HttpResponse",
@@ -481,7 +482,7 @@ def _validate_endpoint(url: str, label: str, *,
         raise OAuthError(
             "invalid_config", f"{label} 必须是完整的 https URL。")
     try:
-        parsed = parse_absolute_url(judged_url, allowed_schemes=("https", "http"))
+        parsed = parse_absolute_url(judged_url, allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         raise OAuthError(
             "invalid_config", f"{label} 必须是完整的 https URL。"

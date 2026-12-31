@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from src.common.principal_names import RESERVED_SPACE_IDS
 
-from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS
 
 import re
 import unicodedata
@@ -91,7 +91,7 @@ def _text_unsafe(text: str, *, body: bool = False) -> bool:
     """
     prev = ""
     for char in text:
-        if body and char in "\n\t":
+        if body is True and char in "\n\t":
             prev = char
             continue
         if char in JOINER_CHARS:
@@ -131,7 +131,7 @@ def _identity_or_none(value: Any, cap: int, *,
                 for char in unicodedata.normalize("NFKC", text)
                 ).split())
     if not canonical or len(canonical) > cap \
-            or (not allow_space and " " in canonical) \
+            or (allow_space is not True and " " in canonical) \
             or any(_invisible_char(char) for char in canonical) \
             or _mixed_homoglyph(canonical):
         return None
@@ -313,6 +313,8 @@ def push_account_or_none(value: Any) -> Optional[str]:
 def subscription_key_or_none(value: Any, *, min_len: int,
                              max_len: int) -> Optional[str]:
     """Base64url subscription key within its size band, else None."""
+    if type(min_len) is not int or type(max_len) is not int:
+        return None
     if type(value) is not str or len(value) > max_len + 64:
         return None
     text = value.strip()
@@ -369,7 +371,7 @@ def _payload_url_or_none(value: Any) -> Optional[str]:
             or _secret_shaped(url) or _secret_shaped(decoded):
         return None
     path = decoded.split("?", 1)[0].split("#", 1)[0]
-    if any(segment in (".", "..")
+    if any(segment in DOT_SEGMENTS
            for segment in path.split("/")):
         return None
     return url

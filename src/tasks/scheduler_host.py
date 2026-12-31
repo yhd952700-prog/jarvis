@@ -27,6 +27,7 @@ force=True)`` 会回收所有仍标记 running 的行）。编码为多进程运
 """
 
 from __future__ import annotations
+from src.common.policy_value import OFF_WORDS
 
 import asyncio
 import concurrent.futures
@@ -62,7 +63,7 @@ LOCK_NAME = "local_scheduler"
 SCHEDULER_HOST_ENV = "JARVIS_GATEWAY_SCHEDULER"
 
 _TRUTHY = {"1", "true", "yes", "on", "enabled"}
-_FALSY = {"0", "false", "no", "off", "disabled"}
+_FALSY = OFF_WORDS
 
 #: 跨线程启动后，等协程真的进入 ``run()`` 主循环的时间上限（秒）。
 #: 超过即判定"没在网关事件循环里跑起来"，按失败上报而不是假装成功。

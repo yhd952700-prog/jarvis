@@ -12,7 +12,8 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP_DIRS = {".git", "node_modules", "__pycache__", "skills", "frontend"}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", "skills", "frontend",
+             ".venv", "venv", ".tox"}
 # Negative-assertion guards that name a deleted file on purpose.
 EXEMPT = {
     ("tests/test_repay4_next56_capability_map_dead_guard.py", "tests/capability-map.md"),

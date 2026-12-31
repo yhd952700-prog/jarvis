@@ -16,7 +16,7 @@ the TS core -- this module only judges verdict shape.
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS
 
 import math
 import unicodedata
@@ -247,7 +247,7 @@ def judged_path(value: Any) -> Optional[str]:
 
     segments = value.replace("\\", "/").split("/")
     for index, segment in enumerate(segments):
-        if not segment or segment in (".", ".."):
+        if not segment or segment in DOT_SEGMENTS:
             continue
         if index == 0 and len(segment) == 2 and segment[1] == ":" \
                 and segment[0].isalpha():

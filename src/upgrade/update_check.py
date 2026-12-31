@@ -30,6 +30,7 @@ version exists and that they must confirm the upgrade.
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import asyncio
 import json
@@ -104,9 +105,7 @@ DEFAULT_MANIFEST_URL = (
 
 
 def default_source_disabled() -> bool:
-    return os.environ.get("JARVIS_UPGRADE_NO_DEFAULT_SOURCE", "").strip() in {
-        "1", "true", "yes", "on",
-    }
+    return os.environ.get("JARVIS_UPGRADE_NO_DEFAULT_SOURCE", "").strip() in TRUTHY_WORDS
 
 
 def effective_manifest_url() -> Optional[str]:

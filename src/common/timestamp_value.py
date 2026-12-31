@@ -90,7 +90,7 @@ def judged_epoch(
     ``allow_str`` 只给旧面本就 ``float(value)`` 收数值串的
     出口保留契约；存量数值列口径默认拒串。
     """
-    if allow_str and type(value) is str:
+    if allow_str is True and type(value) is str:
         value = _numeric_text(value)
         if value is None:
             return None

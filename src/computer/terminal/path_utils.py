@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from src.common.policy_value import DOT_SEGMENTS
 
 
 # A persistent sandbox's host directory is named after task_id, and that name
@@ -29,7 +30,7 @@ def sanitize_task_id_for_path(task_id: str) -> str:
 
     cleaned = _SANDBOX_DIR_UNSAFE_RE.sub("_", value)
     if (cleaned == value and len(value) <= _SANDBOX_DIR_MAX_LEN
-            and value not in {".", ".."} and not value.endswith((".", " "))):
+            and value not in DOT_SEGMENTS and not value.endswith((".", " "))):
         return value
 
     digest = hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:_SANDBOX_DIR_HASH_LEN]

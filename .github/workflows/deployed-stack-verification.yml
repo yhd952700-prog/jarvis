@@ -35,6 +35,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # Gateway spawns the dual-engine sidecar (engines >=24.24.0 <25);
+      # runner default Node 22 kills it. Pin .nvmrc like ci.yml jobs.
+      - name: Set up Node (sidecar engines)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:

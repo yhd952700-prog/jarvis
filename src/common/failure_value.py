@@ -84,7 +84,7 @@ def _judged_text(value: Any, limit: int, *, body: bool = False) -> str:
         return ""
     text = _fold_fullwidth_alnum(
         unicodedata.normalize("NFC", value))
-    if body:
+    if body is True:
         text = "\n".join(
             " ".join(line.split()) for line in text.splitlines())
         text = text.strip()
@@ -180,7 +180,7 @@ def _params_string_ok(value: str, *, scan_secrets: bool = True) -> bool:
     # ``name: learned-<hash>``); labelled-name judgement
     # silently dropped the whole document and the TS core
     # refused it as empty.  Only actual credential values drop.
-    return not scan_secrets or not value.strip() \
+    return scan_secrets is False or not value.strip() \
         or not (contains_secret(value) or _split_secret(value))
 
 
@@ -240,10 +240,13 @@ def _clean_params(value: Any, depth: int, max_depth: int,
         if poison is not None:
             poison.append(True)
         return None
-    if type(value) in (list, tuple):
+    if isinstance(value, (list, tuple)):
         if id(value) in seen:
             return None
-        base = list if type(value) is list else tuple
+        # Stored contents via base hooks: a list/tuple subclass
+        # __iter__/__getitem__ never runs (summary-check-c
+        # EvilList read None beside EvilDict reading real).
+        base = list if isinstance(value, list) else tuple
         seen.add(id(value))
         try:
             if base.__len__(value) > max_items \
@@ -479,6 +482,8 @@ def failure_record_rows(records: Any) -> list:
 def failure_record_text(record: Any, key: str, default: str = "",
                         limit: int = 200) -> str:
     """Judged bounded text field of a record; garbage reads default."""
+    if type(key) is not str:
+        return default if type(default) is str else ""
     from src.common.audit_value import _shadow_fields
     fields = _shadow_fields(record, (key,))
     if fields is None:

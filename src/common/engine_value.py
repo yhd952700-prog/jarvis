@@ -59,7 +59,7 @@ def _bad_chars(value: str, allow_newline: bool = False) -> bool:
         if unicodedata.category(ch) in ("Cf", "Cs"):
             return True
         if ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F:
-            if allow_newline and ch in "\n\t":
+            if allow_newline is True and ch in "\n\t":
                 continue
             return True
     return False

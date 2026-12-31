@@ -271,7 +271,7 @@ def segment_shape_or_raise(seg: Any, *, allow_nonfinite: bool = False) -> None:
         # gate (voice-check-g).
         if type(value) not in (int, float) or (
                 type(value) is int and abs(value) > 10 ** 15) or (
-                not allow_nonfinite
+                allow_nonfinite is not True
                 and _bounded_number(value, -10 ** 15, 10 ** 15)
                 is None):
             raise ValueError("字幕段时间不对。")

@@ -1723,7 +1723,11 @@ jobs:
   build:
     name: Build Verification
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # cluster53: 45 = image build cap 20m + health cap 7m (the
+    # verify_image_build.py flags below) + checkout/setup/uv-sync/import
+    # overhead; at 30 the runner could cancel the job before the script's
+    # own verdict, the same unreachable-verdict arithmetic as cluster46.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1761,8 +1765,15 @@ jobs:
       # already has a Docker daemon and the Python env, so G9b runs here for
       # real: build the staging image, boot a container, wait for healthy, and
       # probe /v1/health + /v1/ready + /v1/metrics/prometheus. The script
-      # self-reports exit 3 (NOT_VERIFIED) if the daemon is missing, so a vanished
-      # daemon can never read as a pass (it is surfaced as an explicit warning).
+      # self-reports exit 3 (NOT_VERIFIED) if the daemon is missing; its own
+      # contract says that code is non-zero on purpose because a CI job that
+      # silently goes green when the daemon vanishes is worse than one that
+      # turns red (workflow cluster53: this step used to convert exit 3 to a
+      # warning + exit 0, so a vanished daemon read as Build Verification
+      # success and gate-check green with no image ever built -- the same
+      # fake-green first-run-e2e already refuses). The GitHub-hosted
+      # ubuntu-24.04 runner ships a Docker daemon, so exit 3 here is an
+      # environment regression, not a structural absence: keep it red.
       - name: Verify the staging image builds and boots
         # exit 3 = NOT VERIFIED (docker CLI/daemon unavailable), 1 = real FAIL.
         run: |
@@ -1771,8 +1782,7 @@ jobs:
           code=$?
           set -e
           if [ "$code" -eq 3 ]; then
-            echo "::warning::NOT VERIFIED (exit 3): the staging image could not be built/booted here (docker CLI or daemon unavailable)"
-            exit 0
+            echo "::error::NOT VERIFIED (exit 3): the staging image could not be built/booted here (docker CLI or daemon unavailable); this is NOT a pass"
           fi
           exit "$code"
 

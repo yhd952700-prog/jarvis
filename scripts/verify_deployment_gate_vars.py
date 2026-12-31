@@ -245,8 +245,8 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/gateway/health.py::_readiness_payload_sync",  # symbol anchor (line anchor 1274 drifted with health.py, 2026-12-22 Q)
-            "docker-compose.prod.yml:75",
-            "infra/staging/docker-compose.yml:59",
+            "docker-compose.prod.yml::api",
+            "infra/staging/docker-compose.yml::api",
             # The CI pin is cited as a *non*-arming setter (see `_is_ci_artifact`),
             # and listed here so its line is drift-checked too: it shifted from
             # :762 to :766 the moment the workflow's own comment grew, again
@@ -258,9 +258,9 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # test job's os-console build steps (2026-12-08), and to :346/:936
             # when the workflow grew again (2026-12-08), and to :376/:966
             # when it grew again (2026-12-11, E24).
-            ".github/workflows/ci.yml:567",  # guardrails pin；ci54 重指
-            ".github/workflows/ci.yml:1163",  # guardrails-extended pin；ci54 重指
-            ".github/workflows/ci.yml:1805",  # console-readability pin；ci54 重指
+            ".github/workflows/ci.yml::guardrails",  # guardrails pin (symbol anchor, orphan41)
+            ".github/workflows/ci.yml::guardrails-extended",  # guardrails-extended pin (symbol anchor, orphan41)
+            ".github/workflows/ci.yml::console-readability",  # console-readability pin (symbol anchor, orphan41)
         ),
     },
     {
@@ -1553,8 +1553,27 @@ def _symbol_line_span(path: Path, symbol: str) -> Optional[Tuple[int, int]]:
     nested helper whose name can collide.
     """
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-    except (SyntaxError, UnicodeDecodeError, OSError):
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if path.suffix in (".yml", ".yaml"):
+        # YAML anchor: a two-space mapping key (workflow job / compose
+        # service) spans until the next key at the same indent, so a
+        # citation survives line insertions above it (orphan41: the
+        # AUDIT_DB_PATH ci pins drifted three times in one day).
+        lines = text.splitlines()
+        start = None
+        for i, line in enumerate(lines, 1):
+            if line == "  %s:" % symbol:
+                start = i
+            elif start is not None and line.startswith("  ") \
+                    and not line.startswith("   ") and line.strip() \
+                    and not line.lstrip().startswith("#"):
+                return (start, i - 1)
+        return (start, len(lines)) if start is not None else None
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
         return None
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

@@ -60,7 +60,7 @@ def gw_text_value(value: Any, limit: int = 10000) -> str:
 
 def gw_text_or_raise(value: Any, what: str, limit: int = 10000,
                      allow_empty: bool = False) -> str:
-    if allow_empty and (value is None
+    if allow_empty is True and (value is None
                         or (type(value) is str and value == "")):
         return ""
     text = _clean(value, limit)

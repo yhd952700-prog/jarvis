@@ -51,6 +51,7 @@ from ..plugins.sandbox.backends.restricted_python_backend import (
     RestrictedPythonBackend,
     RESULT_VAR,
 )
+from src.common.policy_value import DOT_SEGMENTS
 
 #: A goal may carry an executable payload behind an explicit directive, e.g.
 #: ``"python: result = sum(range(5))"`` or ``"code: result = 6*7"``. We only
@@ -716,7 +717,7 @@ def _make_file_write(root: str):
             if owner_text and (
                 "/" in owner_text
                 or "\\" in owner_text
-                or owner_text in (".", "..")
+                or owner_text in DOT_SEGMENTS
             ):
                 return {
                     "success": False,

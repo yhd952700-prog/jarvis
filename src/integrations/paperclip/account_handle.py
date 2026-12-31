@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from src.common.policy_value import DOT_SEGMENTS
 
 ENABLED_ENV = "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED"
 
@@ -88,7 +89,7 @@ def to_account_handle(
         return None
     if len(raw_account_id) > ACCOUNT_HANDLE_MAX_LENGTH:
         return None
-    if raw_account_id in {".", ".."}:
+    if raw_account_id in DOT_SEGMENTS:
         return None
     if raw_account_id.startswith("-"):
         return None

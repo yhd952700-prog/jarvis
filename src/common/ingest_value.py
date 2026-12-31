@@ -9,6 +9,7 @@ snapshot 时间/错误字段变异垃圾绝不骑行、容器 source 绝不
 knowledge_value，不另立副本。
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import math
 import os
@@ -65,7 +66,7 @@ def judged_ingest_source(
     """文件源只认 bytes 或有界路径文本；容器读 None。"""
     if type(value) in (bytes, bytearray):
         return bytes(value)
-    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         try:
             value = os.fspath(value)
         except (TypeError, ValueError):

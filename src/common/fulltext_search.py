@@ -31,6 +31,7 @@ cutover still owed).
 """
 
 from __future__ import annotations
+from .atomic_write import read_bounded_text
 
 import hashlib
 import json
@@ -172,7 +173,7 @@ class ScopedFullTextIndex:
             if self._meta_path.is_symlink() \
                     or self._meta_path.stat().st_size > 65536:
                 return {}
-            text = self._meta_path.read_text(encoding="utf-8")
+            text = read_bounded_text(self._meta_path, 65536)
         except (OSError, ValueError):
             return {}
         from .atomic_value import strict_json_loads

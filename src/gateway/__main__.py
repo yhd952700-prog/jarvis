@@ -28,6 +28,7 @@ wrappers around this. The gateway serves the built console itself, so one
 process really is the whole product (see ``src/gateway/console_static.py``).
 """
 from __future__ import annotations
+from src.common.policy_value import OFF_WORDS
 
 import logging
 import os
@@ -193,8 +194,7 @@ def port_auto_switch_enabled() -> bool:
     # (0/false/no/off/disabled), 未设/空/垃圾/影子拼写一律默认开
     # ——只是端口顺延开关, 不是安全开关, 显式 =0 仍死守注入端口。
     return os.environ.get(
-        PORT_AUTO_SWITCH_ENV, "").strip().lower() not in (
-        "0", "false", "no", "off", "disabled")
+        PORT_AUTO_SWITCH_ENV, "").strip().lower() not in OFF_WORDS
 
 
 def _can_bind(host: str, port: int) -> bool:

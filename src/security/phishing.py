@@ -30,6 +30,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 from urllib.parse import parse_qsl, urlparse
+from src.common.policy_value import HTTP_SCHEMES
 
 #: 品牌 -> 官方 registrable domain。仿冒判定只针对这份小名单，
 #: 扩名单须逐件核官方域名，不凭记忆添加。
@@ -128,7 +129,7 @@ def _url_facts(url: Any, known_domains: Iterable[str]):
         return facts, None, None
     facts["parse_error"] = False
     scheme = parsed.scheme.lower()
-    facts["scheme_kind"] = scheme if scheme in ("http", "https") \
+    facts["scheme_kind"] = scheme if scheme in HTTP_SCHEMES \
         else "other"
     if facts["scheme_kind"] == "other":
         return facts, None, None

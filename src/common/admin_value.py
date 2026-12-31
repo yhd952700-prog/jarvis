@@ -58,7 +58,7 @@ def _has_invisible_shadow(text: str, *, allow_emoji_vs: bool = False) -> bool:
                 or code & 0xFFFE == 0xFFFE:
             return True
         if "\ufe00" <= ch <= "\ufe0f":
-            if allow_emoji_vs and index and ord(text[index - 1]) > 0x7F:
+            if allow_emoji_vs is True and index and ord(text[index - 1]) > 0x7F:
                 continue
             return True
     return False

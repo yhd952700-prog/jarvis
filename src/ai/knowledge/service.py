@@ -70,6 +70,7 @@ from .text import (
     suffix_of,
     supported_types,
 )
+from src.common.policy_value import DOT_SEGMENTS
 
 logger = logging.getLogger(__name__)
 
@@ -1134,7 +1135,7 @@ def ingest_file(
     allow_low_quality: bool = False,
 ) -> Dict[str, Any]:
     safe_name = Path(filename).name
-    if not safe_name or safe_name in {".", ".."}:
+    if not safe_name or safe_name in DOT_SEGMENTS:
         raise invalid("文件名无效")
     if len(safe_name) > 200:
         raise invalid("文件名过长（上限 200 字符）")

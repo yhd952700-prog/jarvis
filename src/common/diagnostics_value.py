@@ -21,7 +21,7 @@ port judgement to desktop_value.
 """
 from __future__ import annotations
 
-from src.common.policy_value import HTTP_SCHEMES
+from src.common.policy_value import HTTP_SCHEMES, CONCRETE_PATH_TYPE_NAMES
 
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
@@ -419,7 +419,7 @@ def judged_path_input(value: Any, *, allow_none: bool = True) \
     garbage value the caller must refuse."""
     if value is None:
         return None
-    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         try:
             text = os.fspath(value)
         except (TypeError, ValueError):

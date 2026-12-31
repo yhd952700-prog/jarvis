@@ -3,8 +3,9 @@
 src/model_gateway/cost_optimizer.py (1002 lines) and
 src/model_gateway/load_balancer.py (965 lines): zero production
 imports, zero test references, not exported by package __init__,
-measured 2026-12-30. Cost authority: src/cost/cost_tracker.py +
-provider_normalization.estimate_cost. Routing authority:
+measured 2026-12-30. Cost authority: src/cost/metering.py +
+provider_normalization.estimate_cost (cost_tracker deleted
+in repay4-next18). Routing authority:
 src/model_gateway/model_router.py + router.py. Legacy
 /v1/spaces|team|employees still have live callers, not touched.
 """
@@ -37,6 +38,8 @@ def test_no_runtime_references():
 
 
 def test_authorities_still_present():
-    assert "class CostTracker" in (ROOT / "src/cost/cost_tracker.py").read_text(encoding="utf-8", errors="ignore")
+    # cost_tracker truly deleted in repay4-next18; metering kept.
+    assert not (ROOT / "src/cost/cost_tracker.py").exists()
+    assert "MOCK_ENV" in (ROOT / "src/cost/metering.py").read_text(encoding="utf-8", errors="ignore")
     assert "def estimate_cost" in (ROOT / "src/model_gateway/provider_normalization.py").read_text(encoding="utf-8", errors="ignore")
     assert "class ModelRouter" in (ROOT / "src/model_gateway/model_router.py").read_text(encoding="utf-8", errors="ignore")

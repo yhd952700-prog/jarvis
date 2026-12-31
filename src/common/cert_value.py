@@ -15,6 +15,8 @@ fail-closed; reasons are neutral codes, never echoed input.
 """
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS
+
 import ipaddress
 import os
 import re
@@ -143,7 +145,7 @@ def judged_proxy_path(raw: Any) -> Optional[str]:
     for segment in path_part.split("/"):
         decoded = segment.lower().replace("%2e", ".").replace("%252e", ".")
         head = decoded.split(";", 1)[0]
-        if head in (".", "..") or (len(head) > 2 and set(head) == {"."}):
+        if head in DOT_SEGMENTS or (len(head) > 2 and set(head) == {"."}):
             return None
     return raw
 

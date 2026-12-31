@@ -83,6 +83,7 @@ from src.common.index_value import (
 )
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 __all__ = [
     "ArtifactIndex",
@@ -239,7 +240,7 @@ def _path_key(workspace: str, path: str) -> Tuple[str, str]:
         raise ValueError("path shape invalid")
     real = resolve_in_workspace(path, workspace)
     rel = os.path.relpath(real, workspace).replace(os.sep, "/")
-    if rel in ("", ".", "..") or rel.startswith("../"):
+    if rel in EMPTY_DOT_SEGMENTS or rel.startswith("../"):
         # 根目录本身不是产物；跨根相对路径理论上已被 resolve 拦掉，这里兜底。
         raise ValueError("path is not a workspace file")
     if os.path.isdir(real):

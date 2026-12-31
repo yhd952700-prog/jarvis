@@ -34,7 +34,7 @@ REPLAN_STATUSES = ("pending", "approved", "rejected", "executed")
 def _exact_text(value: Any, limit: int, *, allow_empty: bool) -> Any:
     if type(value) is not str or len(value) > limit:
         return False
-    if not allow_empty and not value:
+    if allow_empty is not True and not value:
         return False
     if any(ord(ch) < 32 and ch not in "\n\t"
            or 0x7F <= ord(ch) <= 0x9F
@@ -89,7 +89,7 @@ def _actions_or_none(value: Any) -> Optional[list]:
 
 def _stamp_or_false(value: Any, *, allow_none: bool) -> Any:
     if value is None:
-        return None if allow_none else False
+        return None if allow_none is True else False
     return value if type(value) is datetime else False
 
 

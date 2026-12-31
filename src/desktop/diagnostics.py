@@ -36,6 +36,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..brand import BRAND_LOCKUP
+from ..common.atomic_write import read_prefix_bytes
 from ..common.byte_format import ByteFormatError, format_byte_size
 from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
 from ..common.hash_chain import sha256_text as _sha256
@@ -1070,9 +1071,9 @@ def _surface_assets(dist: Path, prefix: str) -> dict[str, Any]:
     references: list[str] = []
     if index_present:
         try:
-            html = (dist / "index.html").read_text(
-                encoding="utf-8", errors="replace"
-            )[:_MAX_INDEX_BYTES]
+            html = read_prefix_bytes(
+                dist / "index.html", _MAX_INDEX_BYTES
+            ).decode("utf-8", "replace")
         except OSError:
             html = ""
         for match in _ASSET_REF_RE.finditer(html):

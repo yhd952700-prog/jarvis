@@ -77,6 +77,7 @@ from src.common.browser_value import (
     url_or_none,
     wrapper_index_or_none,
 )
+from src.common.policy_value import HTTP_SCHEMES
 
 
 def _page_url(page) -> str:
@@ -997,7 +998,7 @@ class BrowserSession:
         if target is None:
             raise BrowserError("链接不合法，已拒绝打开。")
         parsed = urlparse(target)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        if parsed.scheme not in HTTP_SCHEMES or not parsed.netloc:
             # 不回吐原链接：javascript:/带凭据链接可能含敏感值。
             raise BrowserError("只打开 http/https 链接，已拒绝打开。")
         if parsed.username or parsed.password:

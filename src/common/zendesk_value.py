@@ -9,7 +9,7 @@ config_error），零调用拒绝；读面垃圾清洗读空，绝不崩
 """
 from __future__ import annotations
 
-from src.common.policy_value import HTTP_SCHEMES
+from src.common.policy_value import HTTP_SCHEMES, HTTP_SCHEME_PREFIXES
 
 import re
 import unicodedata
@@ -66,7 +66,7 @@ def _clean(value: Any, limit: int,
     text = value.strip()
     if not text or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if any(unicodedata.category(ch) in ("Cc", "Cs")
            and ch not in allowed for ch in text):
         return None
@@ -265,7 +265,8 @@ def zendesk_base_url(value: Any) -> str:
 
 def zendesk_rows(data: Any, key: str) -> list:
     """列表读面：坏行跳过，容器垃圾读空表不崩整表。"""
-    rows = data.get(key) if type(data) is dict else None
+    rows = data.get(key) if type(data) is dict \
+        and type(key) is str else None
     if type(rows) is not list:
         return []
     return [r for r in rows if type(r) is dict]
@@ -304,7 +305,7 @@ zendesk_dict_value = dict_copy_value
 
 def zendesk_url_value(value: Any) -> str:
     text = crm_text_value(value, 2048).strip()
-    if not text.startswith(("https://", "http://")) \
+    if not text.startswith(HTTP_SCHEME_PREFIXES) \
             or any(ch.isspace() for ch in text):
         return ""
     return text

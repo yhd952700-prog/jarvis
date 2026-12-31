@@ -104,9 +104,13 @@ def csv_header_names(raw: Sequence[Any]) -> List[str]:
 def csv_row_dict(names: Sequence[str],
                  cells: Sequence[Any]) -> Dict[str, Any]:
     """参差行：缺格读空、多格入 _extra（撞名后缀），无 None 键。"""
+    if type(names) not in (list, tuple):
+        return {}
+    if type(cells) not in (list, tuple):
+        cells = ()
     row: Dict[str, Any] = {
         name: (cells[i] if i < len(cells) else "")
-        for i, name in enumerate(names)
+        for i, name in enumerate(names) if type(name) is str
     }
     if len(cells) > len(names):
         key, suffix = "_extra", 2

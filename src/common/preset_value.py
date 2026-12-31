@@ -14,7 +14,7 @@ with the existing gates and the TS judgement cores
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS
 
 import unicodedata
 from types import MappingProxyType
@@ -119,7 +119,7 @@ def preset_id_for_message(value: Any) -> str:
 def _text_or_none(value: Any, high: int, *, empty_ok: bool = False):
     # exact "" only: an evil-eq subclass read garbage as empty
     # (preset-check-c).
-    if empty_ok and type(value) is str and value == "":
+    if empty_ok is True and type(value) is str and value == "":
         return ""
     return label_or_none(value, high)
 
@@ -185,7 +185,7 @@ def mcp_preset_or_none(preset: Any) -> Optional[dict]:
         # "." / ".." are legitimate path arguments (filesystem /
         # excel presets pass --allow-dir .); punctuation-only
         # label judgement must not poison the whole catalog.
-        if type(arg) is str and arg in (".", ".."):
+        if type(arg) is str and arg in DOT_SEGMENTS:
             args.append(arg)
             continue
         judged = _text_or_none(arg, 512, empty_ok=True)

@@ -32,6 +32,7 @@ from src.common.zip_value import (
     backup_label_or_none, exact_text_or_none, open_fresh_file)
 from src.common.engines import data_dir
 from src.media.providers import media_out_dir
+from src.common.policy_value import HTTP_SCHEMES
 
 _FORMATS = {"mp3", "wav", "m4a", "ogg", "mp4", "webm", "gif",
             "png", "jpg", "webp"}
@@ -760,7 +761,7 @@ def network_http_probe(url: str = "", **kwargs: Any) -> Dict[str, Any]:
             or any(c.isspace() or ord(c) < 32 for c in url):
         return _fail("failed", "给一个网址才能探活。")
     parsed = urlparse(url.strip())
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    if parsed.scheme not in HTTP_SCHEMES or not parsed.netloc:
         return _fail("failed", "只支持 http/https 网址。")
     req = _urlrequest.Request(
         url.strip(), method="HEAD",

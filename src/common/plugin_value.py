@@ -62,17 +62,17 @@ def _invisible(ch: str, *, body: bool = False) -> bool:
     # variation selectors and newline/tab.
     if ch in JOINER_CHARS:
         return False
-    if body and ch in ("\n", "\t"):
+    if body is True and ch in ("\n", "\t"):
         return False
     if ch == "\u034f":
         return True
     # plugin-check-g: noncharacters rode body text.
     if "\ufdd0" <= ch <= "\ufdef" or ord(ch) & 0xFFFE == 0xFFFE:
         return True
-    if not body and ("\ufe00" <= ch <= "\ufe0f"
+    if body is not True and ("\ufe00" <= ch <= "\ufe0f"
                      or "\U000e0100" <= ch <= "\U000e01ef"):
         return True
-    if body:
+    if body is True:
         return unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
     return unicodedata.category(ch) in (
         "Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")

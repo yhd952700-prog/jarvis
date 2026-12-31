@@ -229,7 +229,14 @@ def grace_seconds(value: Any, default: float = 2.0) -> float:
     """Termination grace: strict finite clamped [0.1, 30]."""
     judged = session_timeout_or_none(value, default=default,
                                      low=0.1, high=30.0)
-    return float(default) if judged is None else judged
+    if judged is not None:
+        return judged
+    if type(default) in (int, float):
+        fallback = session_timeout_or_none(
+            default, default=2.0, low=0.1, high=30.0)
+        if fallback is not None:
+            return fallback
+    return 2.0
 
 
 def risk_or_unknown(value: Any) -> str:

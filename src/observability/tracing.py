@@ -22,6 +22,7 @@ when optional dependencies are not fully available.
   本模块是唯一追踪权威，HTTP span 不双写 Opik。Collector/Jaeger 服务端
   不随包（Hughes 2026-12-21 裁定 H 不装），端点由部署环境自备。
 """
+from src.common.policy_value import TRUTHY_WORDS
 
 import contextlib
 import logging
@@ -388,7 +389,7 @@ def _sdk_disabled() -> bool:
     from src.common.env_parse import truthy_in
 
     return truthy_in(os.environ.get("OTEL_SDK_DISABLED", ""),
-                     ("1", "true", "yes", "on"))
+                     TRUTHY_WORDS)
 
 
 def _env_endpoint() -> str | None:

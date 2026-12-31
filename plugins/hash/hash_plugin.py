@@ -33,6 +33,12 @@ from ..plugin_base import (
 )
 
 
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
+
 @dataclass
 class HashResult:
     """Result of a hash operation."""
@@ -129,7 +135,8 @@ class HashPlugin(BasePlugin):
         try:
             if config:
                 self._default_algorithm = config.get("default_algorithm", "sha256")
-                self._default_salt_length = config.get("default_salt_length", 16)
+                self._default_salt_length = _check_int(
+                    "default_salt_length", config.get("default_salt_length", 16), 1, 10000)
 
             self._set_status(PluginStatus.INITIALIZED)
             return True
@@ -555,7 +562,9 @@ class HashPlugin(BasePlugin):
 
         algorithm = algorithm or self._default_algorithm
         algo = algorithm.lower().replace("-", "_")
-        salt_len = salt_length or self._default_salt_length
+        salt_len = _check_int("salt_length",
+            self._default_salt_length if salt_length is None else salt_length, 1, 10000)
+        _check_int("iterations", iterations, 1, 1000000)
 
         if salt is None:
             salt_bytes = secrets.token_bytes(salt_len)
@@ -611,6 +620,8 @@ class HashPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_int("iterations", iterations, 1, 10000000)
+        _check_int("dk_length", dk_length, 1, 1024)
         if salt is None:
             salt_bytes = secrets.token_bytes(16)
             salt_hex = salt_bytes.hex()
@@ -794,7 +805,8 @@ class HashPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        length = length or self._default_salt_length
+        length = _check_int("length",
+            self._default_salt_length if length is None else length, 1, 10000)
         return secrets.token_hex(length)
 
     # ==================== Checksum (CRC-like utilities) ====================

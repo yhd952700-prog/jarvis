@@ -11,7 +11,7 @@ the TS cores; this module only judges shapes.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES, CONCRETE_PATH_TYPE_NAMES
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import math
@@ -96,7 +96,7 @@ def image_int(value: Any) -> Optional[int]:
 
 def image_path(value: Any) -> Optional[Path]:
     """Path/str path without NUL/surrogates, else None."""
-    if type(value).__name__ in ("PosixPath", "WindowsPath") \
+    if type(value).__name__ in CONCRETE_PATH_TYPE_NAMES \
             and type(value).__module__ == "pathlib":
         text = str(value)
     elif type(value) is str:

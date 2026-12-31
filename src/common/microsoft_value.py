@@ -6,6 +6,7 @@ Teams 会议链接提取的文本形状与会后整理（wrapup）存储形状�
 裸串绝不逐字拆、额外字段不骑行出库。
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import os
 import unicodedata
@@ -61,12 +62,12 @@ def ms_id_or_raise(value: Any, what: str = "event_id") -> str:
 
 def ms_text_or_raise(value: Any, what: str, limit: int = _MAX_ITEM,
                      allow_empty: bool = False) -> str:
-    if allow_empty and (value is None or (type(value) is str and value == "")):
+    if allow_empty is True and (value is None or (type(value) is str and value == "")):
         return ""
     if not type(value) is str or _bad_chars(value):
         raise ValueError(f"invalid microsoft {what}")
     text = value.strip()
-    if (not text and not allow_empty) or type(limit) is not int \
+    if (not text and allow_empty is not True) or type(limit) is not int \
             or len(text) > limit:
         raise ValueError(f"invalid microsoft {what}")
     return text
@@ -107,7 +108,7 @@ def ms_followups_or_raise(value: Any) -> List[Dict[str, str]]:
 
 
 def ms_path_or_raise(value: Any) -> str:
-    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         value = os.fspath(value)
     if type(value) is not str or not value.strip() or _bad_chars(value):
         raise ValueError("invalid microsoft store path")

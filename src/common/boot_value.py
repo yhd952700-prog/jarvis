@@ -13,6 +13,7 @@ garbage never registers, never deletes, never reads as enabled, and
 never rides repr/secret into results or errors.
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import os
 import re
@@ -50,7 +51,7 @@ def judged_command(value: Any) -> Optional[str]:
 
 def judged_root(value: Any) -> Optional[Path]:
     """Install root: real str/PathLike bounded clean text, else None."""
-    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         try:
             text = os.fspath(value)
         except (TypeError, ValueError):

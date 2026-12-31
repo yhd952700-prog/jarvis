@@ -5720,7 +5720,7 @@ def _truncate_audit_failure_alerts(path: str) -> None:
             if size <= _AUDIT_FAILURE_ALERT_MAX_BYTES:
                 return
             fh.seek(size - _AUDIT_FAILURE_ALERT_MAX_BYTES // 2)
-            keep = fh.read()
+            keep = fh.read(_AUDIT_FAILURE_ALERT_MAX_BYTES // 2)
         nl = keep.find(b"\n")
         keep = keep[nl + 1:] if nl >= 0 else keep
         with open(path, "wb") as fh:
@@ -5860,7 +5860,7 @@ def read_audit_failure_alerts(db_path: str, *, limit: int = 100) -> list[dict[st
             fh.seek(0, 2)
             size = fh.tell()
             fh.seek(max(0, size - 4 * 1024 * 1024))
-            lines = fh.read().decode(
+            lines = fh.read(4 * 1024 * 1024).decode(
                 "utf-8", errors="replace").splitlines()
     except (FileNotFoundError, OSError):
         return []

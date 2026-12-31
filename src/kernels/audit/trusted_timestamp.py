@@ -80,6 +80,7 @@ from src.common.anchor_value import (
 )
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text, read_bounded_bytes
 from src.common.base64_codec import b64_decode
+from src.common.policy_value import HTTP_SCHEMES
 
 der_generalized_time = encode_generalized_time  # der_* 薄别名面（__all_der__）
 
@@ -518,7 +519,7 @@ class TrustedTimestampAuthority:
             if token_text_or_none(tsa_url, 2048) is None:
                 raise ValueError("TSA URL shape is invalid")
             parts = urlsplit(tsa_url)
-            if parts.scheme not in ("http", "https") \
+            if parts.scheme not in HTTP_SCHEMES \
                     or not parts.hostname or parts.username \
                     or parts.password:
                 raise ValueError("TSA URL shape is invalid")

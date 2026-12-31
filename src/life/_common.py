@@ -6,7 +6,6 @@ JSON 原子落盘。判定为确定性本地计算，零新依赖、不联网、
 from __future__ import annotations
 from src.common.atomic_write import load_json_file
 
-import json
 import threading
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation

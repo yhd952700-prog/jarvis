@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
+from src.common.atomic_write import read_bounded_bytes as _read_bounded_bytes
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -50,7 +51,7 @@ def convert_markdown_folder(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
         try:
             if path.stat().st_size > MAX_BYTES:
                 raise ValueError("too large")
-            raw = path.read_bytes()
+            raw = _read_bounded_bytes(path, MAX_BYTES)
             text = raw.decode("utf-8-sig")
             body = md.render(text)
         except Exception as exc:

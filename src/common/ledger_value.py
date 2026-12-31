@@ -74,7 +74,7 @@ def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
                 or "\ufe20" <= ch <= "\ufe2f":
             return True
         if category == "Cc" and not (
-                multiline and ch in "\n\r\t"):
+                multiline is True and ch in "\n\r\t"):
             return True
     return False
 
@@ -1004,6 +1004,8 @@ def drill_field_or_none(field: str, value: Any) -> Any:
     Text fields keep exact bounded text; token/cost fields
     keep exact finite numbers or bounded numeric text.
     """
+    if type(field) is not str:
+        return None
     if field in _DRILL_TEXT_FIELDS:
         return drill_text_or_none(value)
     kind = type(value)

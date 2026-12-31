@@ -316,7 +316,9 @@ _NOTIFICATION_RE = re.compile(
 _CACHE_ADD_RE = re.compile(
     r"\b\w*[Cc]ache\w*\s*\.\s*add\s*\(\s*" + _LITERAL)
 _CACHE_ADDALL_RE = re.compile(r"\.\s*addAll\s*\(\s*\[([^\]]*)\]")
-_PRECACHE_RE = re.compile(r"\bprecacheAndRoute\s*\(\s*\[([^\]]*)\]")
+_PRECACHE_RE = re.compile(
+    r"\b(?:precacheAndRoute|addToCacheList)"
+    r"\s*\(\s*\[([^\]]*)\]")
 _URL_PROP_RE = re.compile(r"\burl\s*:\s*" + _LITERAL)
 _LOADER_CALL_RE = re.compile(
     r"(?:\bimportShim|\bloadjs|\$script|\bloadScript"
@@ -416,7 +418,8 @@ _PHASER_LOAD_RE = re.compile(
     r"\.\s*load\s*\.\s*(?:image|audio|atlas|atlasXML"
     r"|spritesheet|tilemapTiledJSON|tilemapCSV|bitmapFont|svg"
     r"|video|htmlTexture|plugin|script|pack|multiatlas"
-    r"|aseprite|glsl|text|json|xml|binary)\s*\(\s*"
+    r"|aseprite|glsl|text|json|xml|binary|html|css"
+    r"|animation|sceneFile|scenePlugin)\s*\(\s*"
     + _LITERAL + r"\s*,\s*" + _LITERAL)
 _PIXI_ASSETS_RE = re.compile(
     r"\bAssets\s*\.\s*load\s*\(\s*"
@@ -790,6 +793,467 @@ _UIPACKAGE_RE = re.compile(
 _GET_DOC_RE = re.compile(r"\bgetDocument\s*\(\s*" + _LITERAL)
 _WASM_PATHS_RE = re.compile(
     r"\bwasmPaths\s*[:=]\s*\{([^;]{0,400}?)\}")
+# fix47 按名文件加载器续四（流媒体清单后缀、Leaflet
+# omnivore/KML/GPX 地图数据、播放器 switchUrl/switchVideo、
+# Phaser load.html/css/animation/sceneFile/scenePlugin、
+# 地图 loadStyle/setStyle 的 JSON 形、globe.gl 纹理、
+# Cesium model uri 后缀形、Rive src、Laya loader.create、
+# Cocos assetManager.loadAny 后缀形、workbox 预缓存字符串
+# 条目与 addToCacheList）。服务/目录/名字形（esri
+# featureLayer 服务端点、setStyle 样式名、DRACO/KTX2
+# 解码器目录、RES 资源键）与 baseUrl 同口径不判定；
+# fetch 相对目标与后端 API 不可分不判定（fix33 延续）。
+_NAMED_LOAD47_RE = re.compile(
+    r"(?:\bomnivore\s*\.\s*(?:csv|kml|gpx|topojson|wkt"
+    r"|geojson)"
+    r"|\bnew\s+L\s*\.\s*(?:KML|GPX)"
+    r"|\bL\s*\.\s*(?:KML|GPX)"
+    r"|\.\s*switchUrl"
+    r"|\.\s*globeImageUrl"
+    r"|\bLaya\s*\.\s*loader\s*\.\s*create)"
+    r"\s*\(\s*" + _LITERAL)
+_SEGMENT47_RE = re.compile(
+    r"(?:\.\s*switchVideo|\bnew\s+Rive|\brive\s*\.\s*Rive)"
+    r"\s*\(\s*\{")
+_MAP_STYLE_RE = re.compile(
+    r"\.\s*(?:loadStyle|setStyle)\s*\(\s*" + _LITERAL)
+_URI_SUFFIX_RE = re.compile(r"\buri\s*:\s*" + _LITERAL)
+_LOAD_ANY_RE = re.compile(r"\.\s*loadAny\s*\(\s*" + _LITERAL)
+# fix48 按名文件加载器续五（TFLite 模型、dash.js
+# attachSource 清单、shp 形状包、Observable
+# FileAttachment、MiniSearch 索引、Tone Midi fromUrl、
+# 地图 addImage 第二参、播放器 src 媒体后缀形、ffmpeg
+# classWorkerURL、Highcharts plotBackgroundImage、
+# DataTables ajax 字符串/Tabulator ajaxURL、Bloodhound
+# prefetch 字符串、Plotly images source、ECharts graphic
+# style image、PhotoSwipe dataSource/Fancybox show 的
+# src、Cesium billboard image、Quagga inputStream src、
+# 乐谱/模型后缀通用 load/open）。通用 .import 与
+# SignaturePad fromDataURL 的 data-url 形、transformers
+# 模型名不判定；fetch 相对目标与后端 API 不可分不判定
+# （fix33 延续）。
+_NAMED_LOAD48_RE = re.compile(
+    r"(?:\bloadTFLiteModel|\.\s*attachSource|\bshp"
+    r"|\bFileAttachment|\bMiniSearch\s*\.\s*loadJSON"
+    r"|\.\s*fromUrl)"
+    r"\s*\(\s*" + _LITERAL)
+_ADD_IMAGE_RE = re.compile(
+    r"\.\s*addImage\s*\(\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_SRC_CALL_RE = re.compile(r"\.\s*src\s*\(\s*" + _LITERAL)
+_FILE_PROP48_RE = re.compile(
+    r"\b(?:classWorkerURL|plotBackgroundImage|ajaxURL"
+    r"|ajax|prefetch)\s*:\s*" + _LITERAL)
+_SEGMENT48_RE = re.compile(
+    r"(?:\bimages\s*:\s*\[|\bstyle\s*:\s*\{"
+    r"|\bdataSource\s*:\s*\[|\bFancybox\s*\.\s*show"
+    r"\s*\(\s*\[|\bbillboard\s*:\s*\{"
+    r"|\binputStream\s*:\s*\{)")
+# fix49 按名文件加载器续六（GaussianSplats3D
+# addSplatScene、Potree loadPointCloud、3d-tiles-renderer
+# TilesRenderer 构造、Redoc.init 规格、am5.net.load、
+# AnyChart loadJsonFile/loadXmlFile/fromJsonFile/
+# fromXmlFile、sigma parsers.gexf/json、dhtmlx
+# scheduler/gantt.load、FusionCharts dataSource 字符串、
+# FullCalendar events 字符串、TcPlayer m3u8/flv 与
+# ckplayer video、alphaTab file、WebFont custom urls
+# 数组、通用 load/open 数组形与办公文档后缀、EmulatorJS
+# EJS_gameUrl/EJS_biosUrl 赋值、rapi-doc spec-url 与
+# elements-api apiDescriptionUrl 属性）。通用 .load 的
+# 裸 .json 后缀不判定（与后端 API 不可分，fix33 延续，
+# 只认按名加载器）；EJS_pathtodata 目录形不判定。
+_NAMED_LOAD49_RE = re.compile(
+    r"(?:\.\s*addSplatScene|\.\s*loadPointCloud"
+    r"|\bnew\s+TilesRenderer|\bRedoc\s*\.\s*init"
+    r"|\bnet\s*\.\s*load"
+    r"|\.\s*(?:loadJsonFile|loadXmlFile|fromJsonFile"
+    r"|fromXmlFile)"
+    r"|\bparsers\s*\.\s*(?:gexf|json)"
+    r"|\b(?:scheduler|gantt)\s*\.\s*load)"
+    r"\s*\(\s*" + _LITERAL)
+_FILE_PROP49_RE = re.compile(
+    r"\b(?:dataSource|events|m3u8|flv|video|file)"
+    r"\s*:\s*" + _LITERAL)
+_URLS_ARRAY_RE = re.compile(r"\burls\s*:\s*\[([^\]]*)\]")
+_LOAD_ARRAY_RE = re.compile(
+    r"\.\s*(?:load|open)\s*\(\s*\[([^\]]*)\]")
+_EJS_ASSIGN_RE = re.compile(
+    r"\bEJS_(?:gameUrl|biosUrl)\s*=\s*" + _LITERAL)
+_SPEC_ATTR_RE = re.compile(
+    r"(?<![\w$.])(?:spec-url|apiDescriptionUrl)"
+    r"\s*=\s*" + _ATTR_VALUE, re.IGNORECASE)
+# fix50 按名文件加载器续七（SwaggerUI/Scalar/RedocStandalone
+# 规格、OpenLayers 裸构造 VectorSource/ImageStatic/KML/
+# GPX/TopoJSON 的 url、Phaser load.audioSprite/obj/mtl/
+# font/tilemapImpact/unityAtlas 与 atlas/bitmapFont/
+# aseprite 第二文件、RES.getResByUrl、Live2DModel.from/
+# fromSync、mxUtils.load、shapefile.open/openDbf/openShp、
+# parseGeoraster、DuckDB registerFileURL 第二参、zingchart
+# dataurl、amCharts dataSource.url 赋值/配置、csv fromFile、
+# arquero fromCSV/fromJSON、Tabulator setData 文件形、
+# Perspective table 数据形、Nostalgist 核心/rom、epub.js
+# epub()、inkjs Story/Compiler、DragonBones/Spine 数据、
+# 通用 .load/.open 后缀扩图片/音频/模型/字体/数据/游戏
+# 形）。WMS 服务端点、XYZ 瓦片模板、RES 资源键、通用
+# .load 裸 .json 后缀不判定（fix33 延续）；fetch 相对
+# 目标与后端 API 不可分不判定。
+_NAMED_LOAD50_RE = re.compile(
+    r"(?:\bRES\s*\.\s*getResByUrl"
+    r"|\bLive2DModel\s*\.\s*from(?:Sync)?"
+    r"|\bmxUtils\s*\.\s*load"
+    r"|\bshapefile\s*\.\s*open(?:Dbf|Shp)?"
+    r"|\bparseGeoraster"
+    r"|\bRedocStandalone\s*\.\s*init"
+    r"|\.\s*fromFile"
+    r"|\b(?:arquero|aq)\s*\.\s*from(?:CSV|JSON|Arrow"
+    r"|Parquet)"
+    r"|\.\s*loadRom"
+    r"|\bNostalgist\s*\.\s*(?:nes|snes|gb|gba|genesis"
+    r"|n64|psx)"
+    r"|(?<![\w$.])epub"
+    r"|\binkjs\s*\.\s*(?:Story|Compiler)"
+    r"|\.\s*loadDragonBonesData"
+    r"|\.\s*readSkeletonData"
+    r"|\bL\s*\.\s*(?:GeoJSON\s*\.\s*AJAX|shapefile)"
+    r"|(?<![\w$.])fromUrl"
+    r"|\bread_(?:csv|parquet|json_auto|file))"
+    r"\s*\(\s*" + _LITERAL)
+_SEGMENT50_RE = re.compile(
+    r"(?:\b(?:SwaggerUIBundle|SwaggerEditorBundle)"
+    r"|\bScalar\s*\.\s*createApiReference"
+    r"|\bnew\s+(?:VectorSource|ImageStatic|KML|GPX"
+    r"|TopoJSON|VectorTile)"
+    r"|\bNostalgist\s*\.\s*launch"
+    r"|\bam4core\s*\.\s*createFromConfig)"
+    r"\s*\(\s*(?:[^;]{0,200}?\{)?")
+_FILE_PROP50_RE = re.compile(
+    r"\b(?:dataurl|dataUrl)\s*:\s*" + _LITERAL)
+_DATASOURCE_URL_ASSIGN_RE = re.compile(
+    r"\.\s*dataSource\s*\.\s*url\s*=\s*" + _LITERAL)
+_REGISTER_FILE_URL_RE = re.compile(
+    r"\.\s*registerFileURL\s*\(\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_PHASER50_RE = re.compile(
+    r"\.\s*load\s*\.\s*(?:audioSprite|obj|mtl|font"
+    r"|tilemapImpact|unityAtlas)\s*\(\s*"
+    + _LITERAL + r"\s*,\s*" + _LITERAL)
+_PHASER_PAIR50_RE = re.compile(
+    r"\.\s*load\s*\.\s*(?:atlas|atlasXML|bitmapFont"
+    r"|aseprite|unityAtlas)\s*\(\s*"
+    + _LITERAL + r"\s*,\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_SET_DATA50_RE = re.compile(
+    r"\.\s*setData\s*\(\s*" + _LITERAL)
+_HOWL_ARRAY50_RE = re.compile(
+    r"\bHowl\s*\(\s*\{[^;]{0,300}?"
+    r"\bsrc\s*:\s*\[([^\]]*)\]")
+_TABLE50_RE = re.compile(
+    r"\b(?:perspective(?:\s*\.\s*worker\s*\(\s*\))?"
+    r"|worker\s*\(\s*\))\s*\.\s*table\s*\(\s*"
+    + _LITERAL)
+# fix51 按名文件加载器续八（Cocos loadRemote、Google Maps
+# loadGeoJson 与 HERE geojson Reader、ArcGIS GeoJSON/CSV/KML
+# Layer url、Highcharts csvURL、globe.gl bump/background
+# 纹理调用与属性、Ace setModuleUrl 第二参、PlayCanvas
+# pc.Asset url 与 loadFromUrlAndFilename、FullCalendar
+# eventSources url、jspreadsheet csv 与 Luckysheet loadUrl、
+# PSPDFKit document/Apryse initialDoc/ONLYOFFICE document
+# url、Redoc specUrl/rapi-doc loadSpec/Stoplight
+# apiDescriptionUrl 属性形、Babylon GUI Image 第二参、
+# Laya Scene.load、Vosk Model、Emscripten
+# FS_createPreloadedFile 第三参、WebLLM model_lib、
+# RPG Maker loadDataFile 第二参、CreateJS SpriteSheet
+# images 数组、Plyr source 赋值、DragonBones
+# loadTextureAtlasData、Shiki loadTheme/loadLanguage 文件形、
+# MathJax loader 配置 load 数组文件形、DuckDB ATTACH、
+# Perspective worker().table）。服务/名字/目录/模板形
+# （FeatureLayer 服务端点、sprite 基路径、glyphs 模板、
+# 主题/组件名、csv 文本）不判定；fetch 相对目标与后端
+# API 不可分不判定（fix33 延续）。
+_NAMED_LOAD51_RE = re.compile(
+    r"(?:\.\s*loadRemote|\.\s*loadFromUrlAndFilename"
+    r"|\.\s*(?:bumpImageUrl|backgroundImageUrl))"
+    r"\s*\(\s*" + _LITERAL)
+_GEOJSON51_RE = re.compile(
+    r"(?:\.\s*loadGeoJson"
+    r"|\bnew\s+H\s*\.\s*map\s*\.\s*geojson"
+    r"\s*\.\s*Reader)\s*\(\s*" + _LITERAL)
+_SPEC51_RE = re.compile(
+    r"\.\s*loadSpec\s*\(\s*" + _LITERAL)
+_LAYA_SCENE51_RE = re.compile(
+    r"\bLaya\s*\.\s*Scene\s*\.\s*load\s*\(\s*"
+    + _LITERAL)
+_VOSK51_RE = re.compile(
+    r"\bnew\s+Vosk\s*\.\s*Model\s*\(\s*" + _LITERAL)
+_SHIKI51_RE = re.compile(
+    r"\.\s*load(?:Theme|Language)\s*\(\s*" + _LITERAL)
+_FILE_PROP51_RE = re.compile(
+    r"\b(?:csvURL|bumpImageUrl|backgroundImageUrl"
+    r"|initialDoc|specUrl|apiDescriptionUrl|model_lib)"
+    r"\s*:\s*" + _LITERAL)
+_GATED_PROP51_RE = re.compile(
+    r"\b(?:csv|loadUrl)\s*:\s*" + _LITERAL)
+_SEGMENT51_RE = re.compile(
+    r"(?:\bnew\s+(?:GeoJSONLayer|CSVLayer|KMLLayer)"
+    r"|\bnew\s+pc\s*\.\s*Asset"
+    r"|\bPSPDFKit\s*\.\s*load"
+    r"|\bDocsAPI\s*\.\s*DocEditor"
+    r"|\beventSources?\s*:\s*\["
+    r"|\.\s*source\s*=\s*\{)\s*\(?\s*\{?")
+_ACE51_RE = re.compile(
+    r"\bace\s*\.\s*config\s*\.\s*setModuleUrl"
+    r"\s*\(\s*" + _LITERAL + r"\s*,\s*" + _LITERAL)
+_BABYLON_GUI51_RE = re.compile(
+    r"\bnew\s+BABYLON\s*\.\s*GUI\s*\.\s*Image"
+    r"\s*\(\s*" + _LITERAL + r"\s*,\s*" + _LITERAL)
+_RPG51_RE = re.compile(
+    r"\.\s*loadDataFile\s*\(\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_FS_PRELOAD51_RE = re.compile(
+    r"\bFS_createPreloadedFile\s*\(\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL + r"\s*,\s*" + _LITERAL)
+_DRAGON_ATLAS51_RE = re.compile(
+    r"\.\s*loadTextureAtlasData\s*\(\s*" + _LITERAL
+    + r"(?:\s*,\s*" + _LITERAL + r")?")
+_SPRITESHEET51_RE = re.compile(
+    r"\bnew\s+createjs\s*\.\s*SpriteSheet\s*\(\s*\{"
+    r"[^;]{0,400}?\bimages\s*:\s*\[([^\]]*)\]")
+_MATHJAX51_RE = re.compile(
+    r"\bloader\s*:\s*\{[^;]{0,300}?\bload\s*:\s*"
+    r"\[([^\]]*)\]")
+_ATTACH51_RE = re.compile(
+    r"\bATTACH\s+" + _LITERAL, re.IGNORECASE)
+# fix52 按名文件加载器续九（Google KmlLayer 与 ArcGIS
+# PictureMarkerSymbol url、xeokit loadXKT/loadIFC/loadGLTF/
+# loadLAS src、AntV ImageLayer/RasterLayer source、MapLibre
+# addSource video urls 数组、deck.gl GeoJson/Bitmap/
+# Scenegraph/Terrain Layer 数据与纹理、WebTorrent add
+# .torrent 文件形、LazyLoad.js/css、Laya3D Sprite3D/Mesh/
+# Shader3D/Material/AnimationClip/Avatar load、Babylon
+# addTextFileTask/addSoundTask 与 Phaser load.shader 双参、
+# kaboom 前缀 load* 双参/三参、CreateJS loadManifest 与
+# Bitmap、buzz.sound/Tone.Player/Tone.Sampler、dash.js
+# initialize 清单第二参、bitmovin/Clappr/Vimeo/APlayer/
+# DPlayer/Artplayer/xgplayer/Aliplayer 配置形、verovio
+# loadData 与 JZZ MIDI SMF 文件形）。瓦片模板、magnet、
+# soundfont 目录、资源名/服务形不判定；fetch 相对目标与
+# 后端 API 不可分不判定（fix33 延续）。
+_SEGMENT52_RE = re.compile(
+    r"(?:\bnew\s+(?:google\s*\.\s*maps\s*\.\s*KmlLayer"
+    r"|PictureMarkerSymbol|ImageLayer|RasterLayer"
+    r"|deck\s*\.\s*GeoJsonLayer|BitmapLayer"
+    r"|ScenegraphLayer|TerrainLayer|Clappr\s*\.\s*Player"
+    r"|Vimeo\s*\.\s*Player|APlayer|DPlayer|Artplayer"
+    r"|xgplayer\s*\.\s*Player|Aliplayer)"
+    r"|\b(?:clappr|xgplayer)\s*\.\s*Player"
+    r"|\bbitmovin(?:\s*\.\s*player)?\s*\.\s*Player"
+    r"\s*\.\s*load"
+    r"|\.\s*load(?:XKT|IFC|GLTF|LAS)"
+    r"|\.\s*loadManifest\s*\(\s*\[)\s*\(?\s*\{?")
+_VIDEO_URLS52_RE = re.compile(
+    r"\.\s*addSource\s*\([^;]{0,400}?\burls\s*:\s*"
+    r"\[([^\]]*)\]")
+_LAZYLOAD52_RE = re.compile(
+    r"\bLazyLoad\s*\.\s*(?:js|css)\s*\(\s*" + _LITERAL)
+_LAYA3D52_RE = re.compile(
+    r"\b(?:Laya\s*\.\s*)?(?:Sprite3D|Mesh|Shader3D"
+    r"|Material|AnimationClip|Avatar)\s*\.\s*load\s*\(\s*"
+    + _LITERAL)
+_TORRENT52_RE = re.compile(
+    r"\.\s*add\s*\(\s*" + _LITERAL)
+_MANIFEST52_RE = re.compile(
+    r"\.\s*loadManifest\s*\(\s*" + _LITERAL)
+_BITMAP52_RE = re.compile(
+    r"\bnew\s+createjs\s*\.\s*Bitmap\s*\(\s*" + _LITERAL)
+_BUZZ_TONE52_RE = re.compile(
+    r"(?:\bbuzz\s*\.\s*sound|\bTone\s*\.\s*Player)"
+    r"\s*\(\s*" + _LITERAL)
+_SAMPLER52_RE = re.compile(
+    r"\bTone\s*\.\s*Sampler\s*\(")
+_PAIR52_RE = re.compile(
+    r"(?:\.\s*add(?:TextFile|Sound)Task"
+    r"|\.\s*load\s*\.\s*shader"
+    r"|\bkaboom\s*\.\s*load(?:Sprite|Sound|Font|JSON"
+    r"|BitmapFont|Music|Bean|Pedit))\s*\(\s*"
+    + _LITERAL + r"\s*,\s*" + _LITERAL)
+_PAIR2_52_RE = re.compile(
+    r"\bkaboom\s*\.\s*load(?:Aseprite|SpriteAtlas|Shader)"
+    r"\s*\(\s*" + _LITERAL + r"\s*,\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_DASH_INIT52_RE = re.compile(
+    r"\.\s*initialize\s*\([^,;]+,\s*" + _LITERAL)
+_SCORE52_RE = re.compile(
+    r"(?:\.\s*loadData|\bJZZ\s*\.\s*MIDI\s*\.\s*SMF)"
+    r"\s*\(\s*" + _LITERAL)
+# fix53 按名文件加载器续十（Babylon
+# addEquiRectangularCubeTextureTask 双参、Tools.LoadFile/
+# LoadImage 与 Async 形、CubeTexture.CreateFromPrefilteredData、
+# SceneLoader.LoadAssetContainer/ImportAnimations 根+文件形、
+# Excalibur ex.ImageSource/ex.Sound 前缀形、AntV L7 图层
+# .source 文件形、OpenLayers GeoTIFF sources/overviews url、
+# CreateJS loadFiles 数组 src、MediaElementPlayer/OGVPlayer
+# src/poster 配置、gifler/APNG.parseURL、peaks setSource
+# mediaUrl、Highcharts.getJSON、p5 loadTable 首参文件、
+# vegaEmbed 规格 data.url）。服务 url、目录形、通用 .source、
+# 瓦片模板、blob/对象形不判定；fetch 相对目标与后端 API
+# 不可分不判定（fix33 延续）。
+_SEGMENT53_RE = re.compile(
+    r"(?:\bnew\s+(?:MediaElementPlayer|OGVPlayer|GeoTIFF)"
+    r"|\bvegaEmbed|\.\s*setSource)\s*\(?\s*\{?")
+_PAIR53_RE = re.compile(
+    r"\.\s*addEquiRectangularCubeTextureTask\s*\(\s*"
+    + _LITERAL + r"\s*,\s*" + _LITERAL)
+_ROOTFILE53_RE = re.compile(
+    r"\bSceneLoader\s*\.\s*(?:LoadAssetContainer"
+    r"|ImportAnimations)(?:Async)?\s*\(\s*"
+    + _LITERAL + r"\s*,\s*" + _LITERAL)
+_NAMED53_RE = re.compile(
+    r"(?:\bTools\s*\.\s*Load(?:File|Image)(?:Async)?"
+    r"|\bCubeTexture\s*\.\s*CreateFromPrefilteredData"
+    r"|\bex\s*\.\s*(?:ImageSource|Sound)"
+    r"|\bgifler|\bAPNG\s*\.\s*parseURL"
+    r"|\bHighcharts\s*\.\s*getJSON"
+    r"|(?<![\w$.])loadTable)\s*\(\s*" + _LITERAL)
+_L7_SOURCE53_RE = re.compile(
+    r"\bnew\s+(?:PointLayer|LineLayer|PolygonLayer"
+    r"|HeatmapLayer|RasterLayer|ImageLayer|WindLayer"
+    r"|CityBuildingLayer|EarthLayer|MaskLayer|TileLayer)"
+    r"\b[^;]{0,300}?\.\s*source\s*\(\s*" + _LITERAL)
+_LOADFILES53_RE = re.compile(
+    r"\.\s*loadFiles\s*\(\s*\[([^\]]*)\]")
+# fix54 按名文件加载器续十一（Cesium 裸 DataSource.load
+# 与 Model.fromGltf url、Phaser multiatlas 第二文件与
+# spine/dragonbone 插件加载、Paper.js Raster/importSVG、
+# Raphael/Two/SVG.js image、lightGallery dynamicEl 与
+# GLightbox elements、zip.js HttpReader、MIDIjs.play、
+# A-Frame gltf-model/obj-model/material 的 url() 形、
+# citation/eprints/bepress/prism 学术 meta url 与
+# yandex-tableau-widget logo）。abcjs 乐谱串、sigma/
+# graphology 对象形、soundfont 乐器名、ion.sound 目录形、
+# BlobReader 对象形不判定；fetch 相对目标与后端 API
+# 不可分不判定（fix33 延续）。
+_NAMED54_RE = re.compile(
+    r"(?:\b(?:CzmlDataSource|GeoJsonDataSource"
+    r"|KmlDataSource|GpxDataSource)\s*\.\s*load"
+    r"|\.\s*importSVG|\bMIDIjs\s*\.\s*play"
+    r"|\bHttpReader|\bnew\s+Two\s*\.\s*Texture"
+    r"|\bnew\s+Raster)"
+    r"\s*\(\s*" + _LITERAL)
+_SEGMENT54_RE = re.compile(
+    r"(?:\bModel\s*\.\s*fromGltf(?:Async)?"
+    r"|\blightGallery|\bGLightbox"
+    r"|\bnew\s+Raster)\s*\(\s*\{?")
+_IMAGE54_RE = re.compile(
+    r"(?:\bRaphael\s*\([^)]*\)|\bpaper|\bdraw)"
+    r"\s*\.\s*image\s*\(\s*" + _LITERAL)
+_PHASER_PAIR54_RE = re.compile(
+    r"\.\s*load\s*\.\s*(?:multiatlas|spine)"
+    r"\s*\(\s*" + _LITERAL + r"\s*,\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_PHASER_TRIPLE54_RE = re.compile(
+    r"\.\s*load\s*\.\s*dragonbone\s*\(\s*"
+    + _LITERAL + r"\s*,\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL + r"\s*,\s*" + _LITERAL)
+_AFRAME54_RE = re.compile(
+    r"(?<![\w$.])(?:gltf-model|obj-model|material)"
+    r"\s*=\s*" + _ATTR_VALUE, re.IGNORECASE)
+# fix55 按名文件加载器续十二（Spine AssetManager
+# loadTexture/Text/Binary/Json、MMD loadWithAnimation
+# 双参、RPG Maker ImageManager load* 与 loadBitmap
+# 目录+文件、c3 data.url、Dygraph 文件第二参、OpenFL
+# Assets.getBitmapData/Text/Sound/Bytes、videojs poster
+# 配置、kaboom loadSpriteAtlas、melon loader.preload
+# 数组 src、Impact ig.Image/ig.Sound、Quintus loadTMX、
+# Kiwi loader addAudio/JSON/TextFile/BinaryFile/
+# SpriteSheet/TextureAtlas 名+文件、Away3D
+# AssetLibrary.load URLRequest、Flare loadFromFile、
+# 地图标记图标（Google Marker/GroundOverlay、HERE
+# H.map.Icon、Bing Pushpin、Yandex iconImageHref、
+# AMap Marker/ImageLayer、Baidu BMap.Icon/GroundOverlay
+# imageURL、Tencent MarkerStyle src、maptalks
+# ImageLayer/markerFile）、Cesium BillboardGraphics
+# image/ModelGraphics uri、deck.gl IconLayer
+# iconMapping、AnyChart geoData 文件形）。Cesium
+# terrain 目录/服务形、Paper importJSON 串形、SVG.js
+# svg 串形、Egret 资源名形、deck 瓦片模板、ECharts
+# 地图名形不判定；fetch 相对目标与后端 API 不可分
+# 不判定（fix33 延续）。
+_NAMED55_RE = re.compile(
+    r"(?:\.\s*load(?:Texture|Text|Binary|Json|TextureAtlas)"
+    r"|\bImageManager\s*\.\s*load(?:Animation|Battleback1"
+    r"|Battleback2|Enemy|Character|Face|Parallax|Picture"
+    r"|SvActor|SvEnemy|System|Tileset|Title1|Title2)"
+    r"|\bAssets\s*\.\s*get(?:BitmapData|Text|Sound|Bytes)"
+    r"|(?<![\w$.])loadSpriteAtlas"
+    r"|\bQ\s*\.\s*loadTMX"
+    r"|\bFlareActor\s*\.\s*loadFromFile"
+    r"|\bH\s*\.\s*map\s*\.\s*Icon"
+    r"|\bBMap\s*\.\s*Icon"
+    r"|\bgoogle\s*\.\s*maps\s*\.\s*GroundOverlay"
+    r"|\.\s*geoData)\s*\(\s*" + _LITERAL)
+_PAIR55_RE = re.compile(
+    r"(?:\.\s*loadWithAnimation"
+    r"|\bImageManager\s*\.\s*loadBitmap"
+    r"|\.\s*add(?:Audio|JSON|TextFile|BinaryFile"
+    r"|SpriteSheet|TextureAtlas))\s*\(\s*"
+    + _LITERAL + r"\s*,\s*" + _LITERAL)
+_IMPACT55_RE = re.compile(
+    r"\big\s*\.\s*(?:Image|Sound)\s*\(\s*" + _LITERAL)
+_DYGRAPH55_RE = re.compile(
+    r"\bDygraph\s*\(\s*[^,()]+,\s*" + _LITERAL)
+_AWAY55_RE = re.compile(
+    r"\bAssetLibrary\s*\.\s*load\s*\(\s*"
+    r"(?:new\s+)?URLRequest\s*\(\s*" + _LITERAL)
+_SEGMENT55_RE = re.compile(
+    r"(?:\bc3\s*\.\s*generate|\bvideojs"
+    r"|\.\s*preload\s*\(\s*\["
+    r"|\bgoogle\s*\.\s*maps\s*\.\s*Marker"
+    r"|\bMicrosoft\s*\.\s*Maps\s*\.\s*Pushpin"
+    r"|\bymaps\s*\.\s*Placemark"
+    r"|\bAMap\s*\.\s*(?:Marker|ImageLayer)"
+    r"|\bBMap\s*\.\s*GroundOverlay"
+    r"|\bTMap\s*\.\s*MarkerStyle"
+    r"|\bmaptalks\s*\.\s*(?:ImageLayer|Marker)"
+    r"|\bCesium\s*\.\s*(?:BillboardGraphics"
+    r"|ModelGraphics)"
+    r"|\bnew\s+IconLayer)\s*\(?\s*\{?")
+# fix56 按名文件加载器续十三（Phaser load.audio/
+# audioSprite 数组形、AnyChart loadCsvFile、Effekseer
+# loadEffect、enchant preload 数组/单串、Speckle
+# loadObject、TIC-80 loadCart、WasmBoy loadROM、
+# DOSBox dosbox.run、Laya Scene.open、Impact ig.Font、
+# Crafty sprite/audio.add、maptalks GeoJSONLayer data、
+# krpano embedpano xml/swf、Pannellum/PhotoSphereViewer
+# panorama/preview、OpenLayers ol.source.Vector url、
+# GDevelop playSound/playMusic、Construct
+# getProjectFileUrl）。名字形（无斜杠无扩展名）、
+# maptalks/ol 内联对象形、Pannellum multiRes 目录形、
+# krpano html5 模式串、DOSBox 第二参 exe 名不判定；
+# fetch 相对目标与后端 API 不可分不判定（fix33 延续）。
+_NAMED56_RE = re.compile(
+    r"(?:\.\s*load(?:CsvFile|Effect|Object|Cart|ROM)"
+    r"|\big\s*\.\s*Font"
+    r"|\bCrafty\s*\.\s*sprite"
+    r"|\bLaya\s*\.\s*Scene\s*\.\s*open"
+    r"|\.\s*play(?:Sound|Music)"
+    r"|\.\s*getProjectFileUrl"
+    r"|\bdosbox\s*\.\s*run"
+    r"|\.\s*preload)\s*\(\s*" + _LITERAL)
+_ARRAY56_RE = re.compile(
+    r"(?:\.\s*load\s*\.\s*(?:audio|audioSprite)"
+    r"|\bCrafty\s*\.\s*audio\s*\.\s*add)"
+    r"\s*\(\s*" + _LITERAL +
+    r"(?:\s*,\s*" + _LITERAL + r")?\s*,\s*\[([^\]]*)\]")
+_CRAFTY_AUDIO56_RE = re.compile(
+    r"\bCrafty\s*\.\s*audio\s*\.\s*add\s*\(\s*"
+    + _LITERAL + r"\s*,\s*" + _LITERAL)
+_SEGMENT56_RE = re.compile(
+    r"(?:\bembedpano"
+    r"|\bpannellum\s*\.\s*viewer"
+    r"|\bPhotoSphereViewer\s*\.\s*Viewer"
+    r"|\bmaptalks\s*\.\s*GeoJSONLayer"
+    r"|\bol\s*\.\s*source\s*\.\s*Vector)"
+    r"\s*\(?\s*\{?")
 _MISC_REF_RE = re.compile(
     r"(?<![\w$.])(?:altimg|glyphref|definitionurl)\s*=\s*"
     + _ATTR_VALUE, re.IGNORECASE)
@@ -983,9 +1447,12 @@ def _collect_html_refs(html: str, depth: int = 0):
     for match in _MISC_REF_RE.finditer(html):
         refs.append((_attr_value(match), None, False))
     for pattern in (_CUSTOM_EL_RE, _SPLINE_VIEWER_RE,
-                    _SCENE_ATTR_RE):
+                    _SCENE_ATTR_RE, _SPEC_ATTR_RE):
         for match in pattern.finditer(html):
             refs.append((_attr_value(match), None, False))
+    for match in _AFRAME54_RE.finditer(html):
+        for url in _css_refs(_attr_value(match)):
+            refs.append((url, None, False))
     for match in _DOCTYPE_RE.finditer(html):
         refs.append((next(g for g in match.groups()
                           if g is not None), None, False))
@@ -1047,6 +1514,20 @@ def _collect_html_refs(html: str, depth: int = 0):
                     and key.endswith(("logo", "image")))) \
                 and attrs.get("content"):
             refs.append((attrs["content"], None, False))
+        if (key.startswith("citation_")
+                and key.endswith("_url")
+                or key in ("eprints.document_url",
+                           "bepress_citation_pdf_url",
+                           "prism.url")) \
+                and attrs.get("content"):
+            refs.append((attrs["content"], None, False))
+        if key == "yandex-tableau-widget" \
+                and attrs.get("content"):
+            logo = re.search(r"logo=([^,;]+)",
+                             attrs["content"])
+            if logo:
+                refs.append((logo.group(1).strip(),
+                             None, False))
         if key == "apple-itunes-app" and attrs.get("content"):
             argument = re.search(r"app-argument=([^,]+)",
                                  attrs["content"])
@@ -1211,8 +1692,16 @@ def _js_literal_refs(content: str, depth: int = 0) -> list[str]:
         refs += [next(g for g in m.groups() if g is not None)
                  for m in _LITERAL_FIND_RE.finditer(match.group(1))]
     for match in _PRECACHE_RE.finditer(content):
+        # fix47: 字符串条目与 {url:} 对象条目都是预缓存文件。
         refs += [next(g for g in m.groups() if g is not None)
                  for m in _URL_PROP_RE.finditer(match.group(1))]
+        # 只收数组位置的字符串条目，对象值（url/revision
+        # 等）由上一行 url: 口径处理，不重复不误收。
+        for lit in _LITERAL_FIND_RE.finditer(match.group(1)):
+            before = match.group(1)[:lit.start()].rstrip()
+            if not before or before[-1] in "[,":
+                refs.append(next(
+                    g for g in lit.groups() if g is not None))
     for pattern in (_LOADER_CALL_RE, _YEPNOPE_RE):
         for match in pattern.finditer(content):
             if match.group(1) is not None:
@@ -1589,7 +2078,29 @@ def _js_literal_refs(content: str, depth: int = 0) -> list[str]:
         value = next(g for g in match.groups() if g is not None)
         if value.split("?")[0].split("#")[0].lower().endswith(
                 (".splinecode", ".riv", ".lottie", ".glb",
-                 ".gltf", ".fbx", ".usdz", ".epub", ".pdf")):
+                 ".gltf", ".fbx", ".usdz", ".epub", ".pdf",
+                 ".m3u8", ".mpd", ".kml", ".gpx",
+                 ".geojson", ".topojson", ".musicxml",
+                 ".mxl", ".mid", ".midi", ".gp", ".gp3",
+                 ".gp4", ".gp5", ".tflite", ".onnx",
+                 ".docx", ".xlsx", ".pptx", ".odt",
+                 ".ods", ".odp", ".rtf", ".ifc",
+                 ".splat", ".ksplat",
+                 ".png", ".jpg", ".jpeg", ".gif",
+                 ".webp", ".svg", ".avif", ".mp3",
+                 ".wav", ".ogg", ".m4a", ".flac",
+                 ".mp4", ".webm", ".mov", ".obj",
+                 ".stl", ".ply", ".dae", ".3ds",
+                 ".wrl", ".vrm", ".pmx", ".vmd",
+                 ".hdr", ".exr", ".ktx2", ".dds",
+                 ".tga", ".woff", ".woff2", ".ttf",
+                 ".otf", ".zip", ".wasm", ".csv",
+                 ".arrow", ".parquet", ".shp", ".dbf",
+                 ".tif", ".tiff", ".nes", ".gb",
+                 ".gba", ".sfc", ".smc", ".moc3",
+                 ".skel", ".ink", ".yarn", ".c3p",
+                 ".swf", ".jar", ".txt", ".js",
+                 ".css")):
             refs.append(value)
     for match in _SEGMENT46_RE.finditer(content):
         segment = content[match.end():match.end() + 800] \
@@ -1632,6 +2143,398 @@ def _js_literal_refs(content: str, depth: int = 0) -> list[str]:
         for entry in _OBJECT_ENTRY_RE.finditer(match.group(1)):
             refs.append(next(g for g in entry.groups()[2:]
                              if g is not None))
+    # fix47 按名文件加载器续四。
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _NAMED_LOAD47_RE.finditer(content)]
+    for match in _SEGMENT47_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "url", "src"):
+                refs.append(next(
+                    g for g in entry.groups()[2:]
+                    if g is not None))
+    for match in _MAP_STYLE_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        # 样式名/样式对象不是文件，只查 JSON 文件形。
+        if value.split("?")[0].lower().endswith(".json"):
+            refs.append(value)
+    for match in _URI_SUFFIX_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        if value.split("?")[0].lower().endswith(
+                (".glb", ".gltf", ".b3dm", ".i3dm",
+                 ".pnts", ".cmpt")):
+            refs.append(value)
+    for match in _LOAD_ANY_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        if "/" in value or "." in value.rsplit("/", 1)[-1]:
+            refs.append(value)
+    # fix48 按名文件加载器续五。
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _NAMED_LOAD48_RE.finditer(content)]
+    for match in _ADD_IMAGE_RE.finditer(content):
+        # 首参是图片名，第二参才是文件。
+        refs.append([g for g in match.groups()
+                     if g is not None][-1])
+    for match in _SRC_CALL_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        # 通用 .src() 只查媒体文件形，名字/路由不判定。
+        if value.split("?")[0].split("#")[0].lower().endswith(
+                (".mp4", ".webm", ".mov", ".m3u8", ".mpd",
+                 ".mp3", ".wav", ".ogg", ".m4a", ".flac")):
+            refs.append(value)
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _FILE_PROP48_RE.finditer(content)]
+    for match in _SEGMENT48_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "source", "image", "src"):
+                refs.append(next(
+                    g for g in entry.groups()[2:]
+                    if g is not None))
+    # fix49 按名文件加载器续六。
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _NAMED_LOAD49_RE.finditer(content)]
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _EJS_ASSIGN_RE.finditer(content)]
+    for match in _FILE_PROP49_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        # 通用属性名只查文件形，名字/路由不判定。
+        if value.split("?")[0].split("#")[0].lower().endswith(
+                (".json", ".xml", ".m3u8", ".mpd", ".flv",
+                 ".mp4", ".webm", ".mov", ".gp", ".gp3",
+                 ".gp4", ".gp5", ".musicxml", ".mxl")):
+            refs.append(value)
+    for match in _URLS_ARRAY_RE.finditer(content):
+        for entry in _LITERAL_FIND_RE.finditer(match.group(1)):
+            value = next(g for g in entry.groups()
+                         if g is not None)
+            # WebFont custom urls 只查样式表，ICE urls 不判定。
+            if value.split("?")[0].lower().endswith(".css"):
+                refs.append(value)
+    for match in _LOAD_ARRAY_RE.finditer(content):
+        for entry in _LITERAL_FIND_RE.finditer(match.group(1)):
+            value = next(g for g in entry.groups()
+                         if g is not None)
+            if value.split("?")[0].split("#")[0].lower() \
+                    .endswith(
+                        (".png", ".jpg", ".jpeg", ".gif",
+                         ".webp", ".svg", ".avif", ".mp3",
+                         ".wav", ".ogg", ".m4a", ".flac",
+                         ".mp4", ".webm", ".mov", ".glb",
+                         ".gltf", ".fbx", ".obj", ".stl",
+                         ".ply", ".hdr", ".exr", ".ktx2",
+                         ".js", ".css")):
+                refs.append(value)
+    # fix50 按名文件加载器续七。
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _NAMED_LOAD50_RE.finditer(content)]
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _FILE_PROP50_RE.finditer(content)]
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _DATASOURCE_URL_ASSIGN_RE.finditer(
+                 content)]
+    for match in _REGISTER_FILE_URL_RE.finditer(content):
+        # 首参是注册名，第二参才是文件。
+        refs.append([g for g in match.groups()
+                     if g is not None][-1])
+    for match in _PHASER50_RE.finditer(content):
+        # 首参是资源名，第二参才是文件。
+        refs.append([g for g in match.groups()
+                     if g is not None][-1])
+    for match in _PHASER_PAIR50_RE.finditer(content):
+        # 首参是资源名，其余两参都是文件。
+        refs += [g for g in match.groups()
+                 if g is not None][1:]
+    for match in _SEGMENT50_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "url", "rom"):
+                value = next(
+                    g for g in entry.groups()[2:]
+                    if g is not None)
+                if "{" not in value:  # 瓦片模板不是文件
+                    refs.append(value)
+    for match in _HOWL_ARRAY50_RE.finditer(content):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in _LITERAL_FIND_RE.finditer(
+                     match.group(1))]
+    for pattern, suffixes in (
+            (_SET_DATA50_RE, (".json", ".csv", ".xml")),
+            (_TABLE50_RE,
+             (".arrow", ".parquet", ".csv", ".json"))):
+        for match in pattern.finditer(content):
+            value = next(g for g in match.groups()
+                         if g is not None)
+            if value.split("?")[0].split("#")[0].lower() \
+                    .endswith(suffixes):
+                refs.append(value)
+    # fix51 按名文件加载器续八。
+    for match in _NAMED_LOAD51_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        # loadRemote 裸资源名不判定，路径/文件形才收。
+        if "/" in value or "." in value.rsplit("/", 1)[-1]:
+            refs.append(value)
+    for pattern, suffixes in (
+            (_GEOJSON51_RE, (".geojson", ".json")),
+            (_SPEC51_RE, (".yaml", ".yml", ".json")),
+            (_LAYA_SCENE51_RE, (".json", ".scene")),
+            (_VOSK51_RE, (".tar.gz", ".tgz", ".zip")),
+            (_SHIKI51_RE, (".json",)),
+            (_ATTACH51_RE,
+             (".duckdb", ".db", ".sqlite", ".sqlite3"))):
+        for match in pattern.finditer(content):
+            value = next(g for g in match.groups()
+                         if g is not None)
+            if value.split("?")[0].split("#")[0].lower() \
+                    .endswith(suffixes):
+                refs.append(value)
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _FILE_PROP51_RE.finditer(content)]
+    for match in _GATED_PROP51_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        # csv 文本/loadUrl 端点不判定，只查文件形。
+        if value.split("?")[0].split("#")[0].lower() \
+                .endswith((".csv", ".json", ".xml")):
+            refs.append(value)
+    for match in _SEGMENT51_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "url", "document", "initialdoc", "src",
+                    "poster"):
+                value = next(
+                    g for g in entry.groups()[2:]
+                    if g is not None)
+                if "{" not in value:  # 瓦片模板不是文件
+                    refs.append(value)
+    for pattern in (_ACE51_RE, _BABYLON_GUI51_RE,
+                    _RPG51_RE, _FS_PRELOAD51_RE):
+        for match in pattern.finditer(content):
+            # 首参是名字/父目录，末字面才是文件。
+            refs.append([g for g in match.groups()
+                         if g is not None][-1])
+    for match in _DRAGON_ATLAS51_RE.finditer(content):
+        refs += [g for g in match.groups()
+                 if g is not None]
+    for match in _SPRITESHEET51_RE.finditer(content):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in _LITERAL_FIND_RE.finditer(
+                     match.group(1))]
+    for match in _MATHJAX51_RE.finditer(content):
+        for entry in _LITERAL_FIND_RE.finditer(match.group(1)):
+            value = next(g for g in entry.groups()
+                         if g is not None)
+            # MathJax 组件名不判定，只查扩展文件形。
+            if value.split("?")[0].lower().endswith(".js"):
+                refs.append(value)
+    # fix52 按名文件加载器续九。
+    for match in _SEGMENT52_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "url", "src", "source", "data", "image",
+                    "scenegraph", "elevationdata", "texture",
+                    "dash", "hls", "smooth", "poster",
+                    "cover", "pic", "file"):
+                value = next(
+                    g for g in entry.groups()[2:]
+                    if g is not None)
+                # 瓦片模板/资源名不是文件。
+                if "{" not in value and (
+                        "/" in value or "." in
+                        value.rsplit("/", 1)[-1]):
+                    refs.append(value)
+    for match in _VIDEO_URLS52_RE.finditer(content):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in _LITERAL_FIND_RE.finditer(
+                     match.group(1))]
+    for pattern, suffixes in (
+            (_LAYA3D52_RE, (".lh", ".lm", ".shader",
+                            ".lmat", ".lani", ".lav")),
+            (_TORRENT52_RE, (".torrent",)),
+            (_MANIFEST52_RE, (".json",)),
+            (_DASH_INIT52_RE, (".mpd", ".m3u8")),
+            (_SCORE52_RE, (".mei", ".musicxml", ".mxl",
+                           ".mid", ".midi"))):
+        for match in pattern.finditer(content):
+            value = next(g for g in match.groups()
+                         if g is not None)
+            if value.split("?")[0].split("#")[0].lower() \
+                    .endswith(suffixes):
+                refs.append(value)
+    for pattern in (_LAZYLOAD52_RE, _BITMAP52_RE,
+                    _BUZZ_TONE52_RE):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in pattern.finditer(content)]
+    for match in _SAMPLER52_RE.finditer(content):
+        segment = content[match.end():match.end() + 600] \
+            .split(";")[0]
+        for entry in _LITERAL_FIND_RE.finditer(segment):
+            value = next(g for g in entry.groups()
+                         if g is not None)
+            if value.split("?")[0].lower().endswith(
+                    (".mp3", ".wav", ".ogg", ".flac",
+                     ".m4a", ".aac")):
+                refs.append(value)
+    for match in _PAIR52_RE.finditer(content):
+        # 首参是名字，第二参才是文件。
+        refs.append([g for g in match.groups()
+                     if g is not None][-1])
+    for match in _PAIR2_52_RE.finditer(content):
+        # 首参是名字，其余两参都是文件。
+        refs += [g for g in match.groups()
+                 if g is not None][1:]
+    # fix53 按名文件加载器续十。
+    for match in _SEGMENT53_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "src", "poster", "url", "mediaurl",
+                    "datauri"):
+                value = next(
+                    g for g in entry.groups()[2:]
+                    if g is not None)
+                if "{" not in value and (
+                        "/" in value or "." in
+                        value.rsplit("/", 1)[-1]):
+                    refs.append(value)
+    for match in _PAIR53_RE.finditer(content):
+        refs.append([g for g in match.groups()
+                     if g is not None][-1])
+    for match in _ROOTFILE53_RE.finditer(content):
+        parts = [g for g in match.groups() if g is not None]
+        refs.append(parts[-2] + parts[-1])
+    for match in _NAMED53_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        if "/" in value or "." in value.rsplit("/", 1)[-1]:
+            refs.append(value)
+    for match in _L7_SOURCE53_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        if "{" not in value and value.split("?")[0].split("#")[0].lower().endswith(
+                (".json", ".geojson", ".csv", ".tif",
+                 ".tiff", ".png", ".jpg", ".jpeg",
+                 ".webp", ".topojson")):
+            refs.append(value)
+    for match in _LOADFILES53_RE.finditer(content):
+        for entry in _OBJECT_ENTRY_RE.finditer(match.group(1)):
+            if (entry.group(1) or entry.group(2)).lower() \
+                    == "src":
+                refs.append(next(
+                    g for g in entry.groups()[2:]
+                    if g is not None))
+    # fix54 按名文件加载器续十一。
+    refs += [next(g for g in m.groups() if g is not None)
+             for m in _NAMED54_RE.finditer(content)]
+    for match in _IMAGE54_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        if value.split("?")[0].split("#")[0].lower().endswith(
+                (".png", ".jpg", ".jpeg", ".gif", ".webp",
+                 ".svg", ".avif")):
+            refs.append(value)
+    for match in _SEGMENT54_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "url", "src", "thumb", "href", "source"):
+                value = next(
+                    g for g in entry.groups()[2:]
+                    if g is not None)
+                if "{" not in value and (
+                        "/" in value or "." in
+                        value.rsplit("/", 1)[-1]):
+                    refs.append(value)
+    for match in _PHASER_PAIR54_RE.finditer(content):
+        refs += [g for g in match.groups()
+                 if g is not None][1:]
+    for match in _PHASER_TRIPLE54_RE.finditer(content):
+        refs += [g for g in match.groups()
+                 if g is not None][1:]
+    # fix55 按名文件加载器续十二。
+    for match in _NAMED55_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        if "/" in value or "." in value.rsplit("/", 1)[-1]:
+            refs.append(value)
+    for match in _PAIR55_RE.finditer(content):
+        parts = [g for g in match.groups() if g is not None]
+        if "loadBitmap" in match.group(0):
+            refs.append(parts[-2] + parts[-1])
+        else:
+            # MMD 双参皆文件；Kiwi 首参是名字。
+            refs += parts if "loadWithAnimation" in \
+                match.group(0) else parts[1:]
+    for pattern in (_IMPACT55_RE, _DYGRAPH55_RE,
+                    _AWAY55_RE):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in pattern.finditer(content)]
+    for match in _SEGMENT55_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "url", "src", "poster", "icon",
+                    "iconimagehref", "imageurl", "image",
+                    "uri", "markerfile", "iconmapping"):
+                value = next(
+                    g for g in entry.groups()[2:]
+                    if g is not None)
+                if "{" not in value and (
+                        "/" in value or "." in
+                        value.rsplit("/", 1)[-1]):
+                    refs.append(value)
+    # fix56 按名文件加载器续十三。
+    for match in _NAMED56_RE.finditer(content):
+        value = next(g for g in match.groups()
+                     if g is not None)
+        if "/" in value or "." in value.rsplit("/", 1)[-1]:
+            refs.append(value)
+    for match in _ARRAY56_RE.finditer(content):
+        for lit in _LITERAL_FIND_RE.finditer(
+                match.group(match.lastindex)):
+            value = next(g for g in lit.groups()
+                         if g is not None)
+            if "/" in value or "." in \
+                    value.rsplit("/", 1)[-1]:
+                refs.append(value)
+    for match in _CRAFTY_AUDIO56_RE.finditer(content):
+        value = [g for g in match.groups()
+                 if g is not None][-1]
+        if "/" in value or "." in value.rsplit("/", 1)[-1]:
+            refs.append(value)
+    for match in _SEGMENT56_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "xml", "swf", "panorama", "preview",
+                    "data", "url"):
+                value = next(
+                    g for g in entry.groups()[2:]
+                    if g is not None)
+                if "{" not in value and (
+                        "/" in value or "." in
+                        value.rsplit("/", 1)[-1]):
+                    refs.append(value)
     for match in _DYN_IMPORT_RE.finditer(content):
         ref = next(g for g in match.groups() if g is not None)
         # 裸 specifier 由 importmap 解析，不在静态树内判定。

@@ -260,7 +260,7 @@ def mail_str_list_value(value: Any) -> list:
 
 
 def mail_rows(data: Any, key: str) -> list:
-    if type(data) is not dict:
+    if type(data) is not dict or type(key) is not str:
         return []
     rows = data.get(key)
     if type(rows) not in (list, tuple):
@@ -399,12 +399,12 @@ def mail_attachments_or_raise(value: Any) -> list:
 def _exact_text(value: Any, cap: int, *, multiline: bool = False) -> str:
     """Exact str only (subclass hooks never run), bounded, no
     control/format chars; garbage reads empty, never repr."""
-    if type(value) is not str:
+    if type(cap) is not int or type(value) is not str:
         return ""
     text = value[:cap]
-    bad = ("Cs", "Cf") if multiline else ("Cc", "Cs", "Cf")
+    bad = ("Cs", "Cf") if multiline is True else ("Cc", "Cs", "Cf")
     if any(unicodedata.category(ch) in bad
-           or (multiline and unicodedata.category(ch) == "Cc"
+           or (multiline is True and unicodedata.category(ch) == "Cc"
                and ch not in "\n\t\r") for ch in text):
         return ""
     return text

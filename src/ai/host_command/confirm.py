@@ -26,6 +26,7 @@
 """
 
 from __future__ import annotations
+from src.common.policy_value import OFF_WORDS
 
 import json
 import os
@@ -48,7 +49,7 @@ _DEFAULT_SETTINGS_PATH = (
     Path(__file__).resolve().parents[3] / "data" / "host_command_confirm.json"
 )
 
-_OFF_VALUES = frozenset({"off", "0", "false", "no", "disabled"})
+_OFF_VALUES = OFF_WORDS
 
 #: 读不到配置/文件损坏/JSON 形状不对时的缺省值。必须是「开」：
 #: 确认开关的失败方向只能更严（模块文档顶部有老板 2026-11-11 的拍板口径）。

@@ -242,11 +242,11 @@ def message_fields_or_none(raw: Any) -> Optional[dict]:
             return None
         if value is _MISSING:
             return ""
-        judged = (draft_body_or_none(value) if body
+        judged = (draft_body_or_none(value) if body is True
                   else draft_label_or_none(value))
         if judged is None:
             return None
-        if not body and judged and _bad_text(judged):
+        if body is not True and judged and _bad_text(judged):
             return None
         return judged[:cap]
 

@@ -6,7 +6,7 @@ SecretManager / VaultClient 配置 / vault_posture 同走本模块：
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS
 
 import base64
 import binascii
@@ -110,7 +110,7 @@ def _labelled_bad_text(text: str, *, copies: bool = True) -> bool:
     from .privacy_value import _is_plaintext_field
     from .redaction import _is_pii_key, pii_violations
     from .retention_value import _joined_secret
-    if copies:
+    if copies is not False:
         for copy in {text, text.replace("-", " "),
                      text.replace("_", " ")}:
             if pii_violations(copy) or _joined_secret(copy):
@@ -232,7 +232,7 @@ def vault_segment(value: Any) -> str:
     from .path_value import alias_component_or_none
 
     text = _stripped(value, 128)
-    if not text or len(text) > 128 or text in {".", ".."} \
+    if not text or len(text) > 128 or text in DOT_SEGMENTS \
             or not _SEG.match(text) \
             or alias_component_or_none(text) is None \
             or _labelled_bad_text(text, copies=False):
@@ -330,7 +330,7 @@ def vault_addr(value: Any) -> str:
         "0123456789-._~" else m.group(0),
         parsed.path)
     if any(c in path for c in "‥…。｡") or any(
-            seg.split(";", 1)[0] in (".", "..")
+            seg.split(";", 1)[0] in DOT_SEGMENTS
             for seg in path.split("/")):
         return ""
     # Host case is one address, judged lowercase (vault-check-i:

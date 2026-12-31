@@ -374,7 +374,7 @@ def _has_custom_tz(value: Any) -> bool:
             if id(item) in seen:
                 continue
             seen.add(id(item))
-            try:
+            try:  # nosemgrep: jarvis-swallow-exception-return-success -- unreadable dataclass reads broken-tz present (fail-closed)
                 stack.extend(
                     getattr(item, field.name)
                     for field in dataclasses.fields(item))

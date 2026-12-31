@@ -12,7 +12,7 @@ capability, a healthy circuit, or an enabled anything.
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES, DOT_SEGMENTS
 
 from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
@@ -140,7 +140,7 @@ def _single_line(value: Any, max_len: int,
         # the catalog/principal/path/vault authorities, spaced
         # display phrases keep.
         shape_text = text[len("vault://"):]
-        if not (allow_vault_scheme
+        if not (allow_vault_scheme is True
                 and text.startswith("vault://")):
             shape_text = text
         if _encoded_variant_refused(text) \
@@ -156,7 +156,7 @@ def _single_line(value: Any, max_len: int,
                 or text.endswith(".") or text.startswith(":") \
                 or text.endswith(":") or "::" in text \
                 or re.search(r":(?:ads|\$data)\Z", text, re.I) \
-                or any(seg in (".", "..")
+                or any(seg in DOT_SEGMENTS
                        for seg in text.replace("\\", "/").split("/")) \
                 or _mixed_lookalike_script(text) \
                 or (len(text) > 1 and all(
@@ -169,11 +169,11 @@ def _single_line(value: Any, max_len: int,
     # face (l); judgement delegates the redaction authority.
     bare_email = identity and re.fullmatch(
         r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
-    if not allow_secret and not bare_email and (
+    if allow_secret is not True and not bare_email and (
             _secret_shaped(text)
             or _secret_shaped(text.replace(" ", ""))):
         return ""
-    if not allow_secret and not bare_email:
+    if allow_secret is not True and not bare_email:
         from src.common.redaction import pii_violations
 
         if pii_violations(text):
@@ -211,7 +211,7 @@ def credential_ref_or_none(value: Any) -> Optional[str]:
         return None
     # Encoded traversal/separator segments escape the vault
     # prefix the same way (j).
-    if any(urllib.parse.unquote(segment) in (".", "..")
+    if any(urllib.parse.unquote(segment) in DOT_SEGMENTS
            or "/" in urllib.parse.unquote(segment)
            or "\\" in urllib.parse.unquote(segment)
            for segment in body.split("/")):
@@ -286,7 +286,7 @@ def base_url_or_none(value: Any) -> Optional[str]:
         return None
     # Traversal segments escape the configured base path (i),
     # encoded or plain.
-    if any(urllib.parse.unquote(segment) in (".", "..")
+    if any(urllib.parse.unquote(segment) in DOT_SEGMENTS
            or "/" in urllib.parse.unquote(segment)
            or "\\" in urllib.parse.unquote(segment)
            for segment in parsed.path.split("/")):
@@ -797,7 +797,7 @@ def judged_chat_messages(
         content = row.get("content", "")
         if type(content) is str:
             out.append({"role": role, "content": content})
-        elif allow_block_content and type(content) in (list, tuple) \
+        elif allow_block_content is True and type(content) in (list, tuple) \
                 and 0 < len(content) <= MAX_CONTENT_BLOCKS \
                 and all(type(block) is dict for block in content):
             blocks = [_judged_block(block) for block in content]

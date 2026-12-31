@@ -581,6 +581,11 @@ def task_key_text(value: Any, fallback: str) -> str:
     # own label, not a tampered identity, and keeps.
     if type(fallback) is str and _re.fullmatch(
             r"[a-z][a-z0-9_]{0,127}", fallback) \
-            and not _reserved_key(fallback):
+            and (not _reserved_key(fallback)
+                 or fallback == "unassigned"):
+        # ci-orphan-cluster42: ``unassigned`` is the producer's
+        # own assignee bucket; refusing it in fallback position
+        # grouped tampered keys under "" beside the documented
+        # bucket. Value position still folds (above).
         return fallback
     return ""

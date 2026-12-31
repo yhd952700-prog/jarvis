@@ -92,7 +92,7 @@ def _pii_shaped(text: str, *, bare_email: bool = False) -> bool:
     violations = pii_violations(text)
     # A bare email is a judged subject identity (token-check-l),
     # not labelled PII riding a label.
-    if bare_email and violations == ["邮箱"] \
+    if bare_email is True and violations == ["邮箱"] \
             and " " not in text and "@" in text:
         return False
     return bool(violations)
@@ -124,7 +124,7 @@ def _invisible(ch: str, *, display: bool = False) -> bool:
             or _is_noncharacter(ch):
         return True
     if _is_variation_selector(ch):
-        return not display
+        return display is not True
     return unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
 
 
@@ -191,7 +191,7 @@ def _single_line(value: Any, cap: int,
     from src.common.path_value import mixed_homoglyph
     if mixed_homoglyph(text):
         return None
-    if not display:
+    if display is not True:
         # Entity/injection/variant/QP spellings pose beside the
         # bare identity (token-check-l: alice&ampbob / alice;bob /
         # alice。bob / alice=20bob / «null» rode as subjects and

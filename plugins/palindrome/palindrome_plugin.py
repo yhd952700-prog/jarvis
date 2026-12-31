@@ -21,6 +21,12 @@ from dataclasses import dataclass
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
+
 @dataclass
 class PalindromeResult:
     """Result of a palindrome check or generation."""
@@ -247,8 +253,7 @@ class PalindromePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if length < 1:
-            raise ValueError("Length must be at least 1")
+        _check_int("length", length, 1, 100000)
 
         if style == "word":
             return self._generate_word_palindrome(length)
@@ -488,6 +493,7 @@ class PalindromePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_int("count", count, 0, 100000)
         if count >= len(self.PALINDROME_PHRASES):
             return list(self.PALINDROME_PHRASES)
 

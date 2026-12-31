@@ -80,6 +80,7 @@ from src.common.upload_value import (
     judged_tus_record,
     judged_upload_id,
 )
+from src.common.policy_value import DOT_SEGMENTS
 
 logger = logging.getLogger(__name__)
 
@@ -533,7 +534,7 @@ def tus_create(
     meta = _parse_metadata(request.headers.get("upload-metadata"))
     filename = (meta.get("filename") or "").strip() \
         .replace("\\", "/").split("/")[-1].strip()
-    if not filename or filename in (".", ".."):
+    if not filename or filename in DOT_SEGMENTS:
         raise HTTPException(status_code=422, detail="请选择要上传的文件",
                             headers=_tus_headers())
     try:

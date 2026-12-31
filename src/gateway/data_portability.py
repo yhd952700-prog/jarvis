@@ -42,6 +42,7 @@ from .account_context import (
 )
 from .display import UserReadableHTTPException
 from functools import partial
+from src.common.atomic_write import read_bounded_bytes
 from src.common.safe_name import safe_file_name
 from src._time import utc_now_iso as _now_iso
 from src.common.csv_guard import csv_safe_cell as _csv_cell
@@ -994,8 +995,9 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
                 skipped_reasons.append({"path": rel, "reason": "total-cap"})
                 continue
             try:
-                with open(absolute, "rb") as handle:
-                    raw = handle.read()
+                raw = read_bounded_bytes(
+                    absolute,
+                    min(MAX_FILE_BYTES, MAX_FILES_BYTES - total))
             except OSError:
                 skipped.append(rel)
                 skipped_reasons.append({"path": rel, "reason": "read-error"})

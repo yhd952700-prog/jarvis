@@ -20,6 +20,23 @@ from dataclasses import dataclass
 
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
+MAX_RESULTS = 100_000
+MAX_PHRASE_WORDS = 10
+MAX_PHRASE_RESULTS = 1_000
+MAX_TEXT = 1_000
+
+
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
+
+def _check_text(name, value, hi=MAX_TEXT):
+    if not isinstance(value, str) or len(value) > hi:
+        raise ValueError(f"{name} must be a str of at most {hi} chars")
+    return value
+
 
 @dataclass
 class AnagramResult:
@@ -263,6 +280,7 @@ class AnagramPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_text("word", word)
         clean_word = word.strip()
         key = ''.join(sorted(clean_word.lower()))
 
@@ -320,6 +338,8 @@ class AnagramPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_text("word1", word1)
+        _check_text("word2", word2)
         w1 = word1
         w2 = word2
 
@@ -360,6 +380,8 @@ class AnagramPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_text("word", word)
+        _check_int("max_results", max_results, 0, MAX_RESULTS)
         if len(word) > 10:
             raise ValueError(
                 f"Word too long ({len(word)} chars). "
@@ -405,6 +427,9 @@ class AnagramPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_text("phrase", phrase, 100)
+        _check_int("max_words", max_words, 0, MAX_PHRASE_WORDS)
+        _check_int("max_results", max_results, 0, MAX_PHRASE_RESULTS)
         # Normalize input
         letters = phrase.lower().replace(' ', '')
         target_counter = Counter(letters)
@@ -482,6 +507,11 @@ class AnagramPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_text("letters", letters)
+        _check_text("must_include", must_include)
+        _check_int("min_length", min_length, 0, 100)
+        if max_length is not None:
+            _check_int("max_length", max_length, 0, 100)
         letters_lower = letters.lower()
         wildcards = letters_lower.count('?')
         letter_counter = Counter(letters_lower.replace('?', ''))
@@ -550,6 +580,7 @@ class AnagramPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_text("word", word)
         if word.lower() in self._word_set:
             return True, f"'{word}' is a valid word"
         else:

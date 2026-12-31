@@ -26,6 +26,8 @@ import inspect
 from pathlib import Path
 from typing import Any, Dict, List, Set
 
+from src.common.atomic_write import read_bounded_text
+
 #: 写动词前缀（与 SHELF step4 扫描同族并扩充同义词）。
 WRITE_PREFIXES = (
     "create_", "update_", "delete_", "remove_", "add_", "send_",
@@ -104,7 +106,7 @@ def scan_adapter_sources(package_dir: Path | None = None) -> Dict[str, Any]:
     for path in sorted(root.glob("*_adapter.py")):
         if path.stem == "base_adapter":
             continue  # 基类本身不是适配器，其本地配置方法不入写表
-        source = path.read_text(encoding="utf-8")
+        source = read_bounded_text(path)
         tree = ast.parse(source)
         methods: List[str] = []
         for node in ast.walk(tree):

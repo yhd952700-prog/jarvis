@@ -529,7 +529,10 @@ class VideoPlugin(BasePlugin):
                     or tmp.stat().st_size > _MAX_SUBTITLE_BYTES):
                 result["error"] = "Subtitle extraction failed"
                 return result
-            text = tmp.read_bytes().decode("utf-8", errors="replace")
+            from src.common.atomic_write import read_bounded_bytes
+
+            text = read_bounded_bytes(tmp, _MAX_SUBTITLE_BYTES).decode(
+                "utf-8", errors="replace")
             try:
                 os.link(tmp, out)
             except FileExistsError:

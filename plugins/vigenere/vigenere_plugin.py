@@ -23,6 +23,12 @@ from dataclasses import dataclass
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
+
 @dataclass
 class VigenereResult:
     """Result of a Vigenere cipher operation."""
@@ -309,8 +315,7 @@ class VigenerePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if length < 1:
-            raise ValueError("Key length must be at least 1")
+        _check_int("length", length, 1, 100000)
 
         return ''.join(secrets.choice(string.ascii_uppercase) for _ in range(length))
 
@@ -333,6 +338,9 @@ class VigenerePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_int("key_length", key_length, 1, 10000)
+        if not isinstance(ciphertext, str) or len(ciphertext) > 1000000:
+            raise ValueError("ciphertext must be a string of at most 1000000 chars")
         letters = [c.upper() for c in ciphertext if c.isalpha()]
         positions: List[Dict[str, Any]] = []
         probable_key_chars: List[str] = []

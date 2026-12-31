@@ -16,6 +16,8 @@ this module only judges uninstall-specific shapes.
 """
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS, CONCRETE_PATH_TYPE_NAMES
+
 import os
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -38,14 +40,14 @@ def uninstall_text(value: Any, *, allow_empty: bool = False) -> Optional[str]:
 def uninstall_skill_id(value: Any) -> Optional[str]:
     """Single-segment skill id; nested/alias paths never uninstall."""
     text = install_text(value)
-    if text is None or "/" in text or "\\" in text or text in (".", ".."):
+    if text is None or "/" in text or "\\" in text or text in DOT_SEGMENTS:
         return None
     return text
 
 
 def uninstall_path_text(value: Any) -> Optional[str]:
     """True str/Path path text; container/number/None never str()-ed."""
-    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         value = str(value)
     return install_text(value)
 

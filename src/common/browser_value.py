@@ -374,7 +374,7 @@ def locator_count_or_none(value: Any) -> Optional[int]:
 
 def exact_choice_or_none(value: Any, choices: tuple) -> Optional[str]:
     """Exact str membership; evil __eq__ never matches a choice."""
-    if type(value) is not str:
+    if type(value) is not str or type(choices) not in (tuple, list, set, frozenset):
         return None
     return value if value in choices else None
 

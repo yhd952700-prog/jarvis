@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from src.common.atomic_write import atomic_write_bytes
+from src.common.policy_value import HTTP_SCHEME_PREFIXES
 from src.common.retention_value import (
     payload_bytes_or_none,
     record_id_or_none,
@@ -161,7 +162,7 @@ class ObjectStorageConfig:
                 or ".." in prefix.replace("\\", "/").split("/") \
                 or (self.endpoint is not None and (
                     not endpoint
-                    or not endpoint.startswith(("http://", "https://")))) \
+                    or not endpoint.startswith(HTTP_SCHEME_PREFIXES))) \
                 or (self.region is not None and not region):
             raise ValueError("object storage config shape invalid")
         self.bucket, self.prefix = bucket, prefix

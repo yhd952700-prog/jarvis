@@ -54,6 +54,8 @@ import ast
 import pathlib
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
+from src.common.atomic_write import read_bounded_text
+
 KERNELS_DIR = pathlib.Path(__file__).resolve().parent.parent  # src/kernels
 REPO_ROOT = KERNELS_DIR.parent.parent  # repo root
 
@@ -165,7 +167,7 @@ def discover_permission_literals(roots=None) -> List[str]:
             continue
         for path in root.rglob("*.py"):
             try:
-                tree = ast.parse(path.read_text(encoding="utf-8"))
+                tree = ast.parse(read_bounded_text(path))
             except (OSError, SyntaxError, UnicodeDecodeError):
                 continue
             for node in ast.walk(tree):

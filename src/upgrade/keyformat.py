@@ -47,7 +47,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
-from src.common.atomic_write import atomic_write_text, read_bounded_bytes
+from src.common.atomic_write import atomic_write_text, read_bounded_bytes, read_bounded_text
 from src.common.compat_value import judged_dir_path
 from src.common.upgrade_value import (
     judged_count, judged_marker_field, parse_marker_json,
@@ -283,7 +283,7 @@ def assess_key_visibility(data_dir: Union[str, Path]) -> Dict[str, Any]:
     if key_path.is_file():
         try:
             if key_path.stat().st_size <= 1024 * 1024:
-                legacy_key = key_path.read_text(encoding="utf-8").strip()
+                legacy_key = read_bounded_text(key_path, 1024 * 1024).strip()
         except OSError:
             legacy_key = ""
     rows = _load_rows(directory)

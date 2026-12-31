@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Set
 from .heartbeat_value import heartbeat_text, now_or_default
 from .pairing_value import device_id_or_none
 from .token_value import optional_label_or_none
-from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import true_bool as _true_bool, HTTP_SCHEME_PREFIXES
 true_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 _HASH_RE = re.compile(r"[^\s]{16,128}")
@@ -371,7 +371,7 @@ def snapshot_urls(value: Any) -> List[str]:
             continue
         text = raw
         if text.lower().startswith(
-                ("http://", "https://")) and text not in out:
+                HTTP_SCHEME_PREFIXES) and text not in out:
             out.append(text)
     return out
 

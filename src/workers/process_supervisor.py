@@ -60,6 +60,7 @@ supervisord 之下的**内层重启引擎**，补齐三件事：
 """
 
 from __future__ import annotations
+from src.common.atomic_write import read_bounded_text
 from src.common.cli_value import argv_or_raise
 
 import argparse
@@ -215,7 +216,7 @@ def read_status(state_dir: Path | str, name: str) -> dict[str, Any] | None:
         if path.stat().st_size > 1024 * 1024:
             logger.error("supervisor state file too large: %s", path)
             return None
-        parsed = _sv.parse_state_text(path.read_text(encoding="utf-8"))
+        parsed = _sv.parse_state_text(read_bounded_text(path, 1024 * 1024))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):

@@ -14,7 +14,7 @@ kwargs 绝不覆盖具名字段、approval_id 绝不进载荷、空应答
 影子 kwargs 拒绝、垃圾前缀不藏真行、err 信封不假成功。
 """
 from __future__ import annotations
-from src.common.policy_value import int_in_range_or_raise
+from src.common.policy_value import int_in_range_or_raise, DOT_SEGMENTS
 
 from .crm_value import nested_dict_value as _nested_dict_value
 from .enum_value import enum_raw_or_none
@@ -77,7 +77,7 @@ def _clean(value: Any, limit: int,
     text = value.strip()
     if not text or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co")
            and ch not in allowed for ch in text):
         return None
@@ -364,7 +364,8 @@ def clickup_rows(result: Any, key: str) -> list:
     clickup-check-b：1000 条垃圾前缀吃光切片帽，真行全藏；
     evil dict 子类行照骑。
     """
-    rows = result.get(key) if type(result) is dict else None
+    rows = result.get(key) if type(result) is dict \
+        and type(key) is str else None
     if type(rows) is not list:
         return []
     out = []
@@ -450,7 +451,7 @@ def clickup_attachment_or_raise(filename: Any, file_data: Any,
                                 content_type: Any) -> tuple:
     """附件写面：文件名无路径/CRLF，字节非空有界，MIME 形状。"""
     name = clickup_text_or_raise(filename, "filename")
-    if any(ch in name for ch in "/\\") or name in (".", ".."):
+    if any(ch in name for ch in "/\\") or name in DOT_SEGMENTS:
         raise ValueError("invalid clickup filename")
     if type(file_data) not in (bytes, bytearray) \
             or not 0 < len(file_data) <= 50 * 1024 * 1024:

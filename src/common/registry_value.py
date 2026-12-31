@@ -73,9 +73,9 @@ def _secret_shaped(text: str) -> bool:
 def _invisible(ch: str, *, body: bool = False) -> bool:
     if ch in JOINER_CHARS:
         return False
-    if body and ch in ("\n", "\t"):
+    if body is True and ch in ("\n", "\t"):
         return False
-    if body and ("\ufe00" <= ch <= "\ufe0f"):
+    if body is True and ("\ufe00" <= ch <= "\ufe0f"):
         return False
     category = _unicodedata.category(ch)
     if category in UNSAFE_TEXT_CATEGORIES:
@@ -222,7 +222,7 @@ def _identity_text(value: Any, cap: int,
             or _secret_shaped(text) \
             or _space_token_identity_refused(text) \
             or _shadow_identity_refused(text) \
-            or (shape and _identity_shape_refused(text)):
+            or (shape is not False and _identity_shape_refused(text)):
         return None
     return text
 

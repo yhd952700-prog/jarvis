@@ -31,7 +31,7 @@ Telegram Secret/webhook URL 不跨 IPC，文本与密钥塑形留本地）。
 
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES, DOT_SEGMENTS
 
 from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import finite_number_or_none
@@ -376,7 +376,7 @@ def _url_tail_shadow(tail: str) -> bool:
     path, _, query = tail.partition("?")
     for segment in path.split("/"):
         plain = unquote_to_bytes(segment).decode("utf-8", "replace")
-        if plain in (".", ".."):
+        if plain in DOT_SEGMENTS:
             return True
     # callback-check-f: wrapped/namespace/space-token/glued-label
     # path segments (``【alice】.txt`` / ``account:alice`` /

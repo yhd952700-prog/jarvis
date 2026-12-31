@@ -34,6 +34,7 @@ from src.common.atomic_write import (
     atomic_write_text,
     load_json_file,
     read_bounded_bytes,
+    read_bounded_text,
 )
 from src.common.backup_value import judged_backup_id
 from src.common.env_compat import get_env, platform_data_dir
@@ -2223,7 +2224,7 @@ class UpgradeManager:
         """
         path = self._installed_files_path()
         try:
-            raw = path.read_text(encoding="utf-8")
+            raw = read_bounded_text(path)
         except FileNotFoundError:
             return None
         except OSError as exc:

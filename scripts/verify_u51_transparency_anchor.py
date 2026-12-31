@@ -109,7 +109,7 @@ def main() -> int:
 
     # Rewrite the file with a tampered anchored root -> load must refuse.
     with open(tmp.name, "r", encoding="utf-8") as fh:
-        lines = fh.readlines()
+        lines = fh.read(1 << 20).splitlines(True)  # bounded (A27)
     obj = json.loads(lines[0])
     obj["notary_root_hash"] = "z" * 64
     lines[0] = json.dumps(obj) + "\n"

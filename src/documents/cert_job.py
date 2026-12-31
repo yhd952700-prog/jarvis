@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
+from src.common.atomic_write import read_bounded_bytes as _read_bounded_bytes
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -97,7 +98,7 @@ def export_cert_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         try:
             if path.stat().st_size > MAX_BYTES:
                 raise ValueError("too large")
-            raw = path.read_bytes()
+            raw = _read_bounded_bytes(path, MAX_BYTES)
             rows = _certs(raw)
         except Exception as exc:
             failed += 1

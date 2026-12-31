@@ -45,7 +45,7 @@ def _judged_high(high: Any) -> float:
 def _usable(value: Any, high: float, *, allow_text: bool = False) -> float | None:
     # Exact/canonical only (duration authority): shadow-digit
     # text and evil subclass hooks forged timeouts via float().
-    if type(value) is str and not allow_text:
+    if type(value) is str and allow_text is not True:
         return None
     number = judged_duration_number(value)
     if number is None or not 0 < number <= _judged_high(high):
@@ -110,7 +110,7 @@ def timeout_seconds_clamped(
         # Finite over-cap values clamp (shipped contract), they
         # do not fall back: re-judge against the day ceiling.
         number = None
-        if allow_text or type(value) in (int, float):
+        if allow_text is True or type(value) in (int, float):
             number = judged_duration_number(value)
         if number is not None and number > cap:
             judged = cap

@@ -117,7 +117,7 @@ def _identity_refused(text: str, *, reserved: bool = True) -> bool:
         or _labelled_bad(text)
         or identity_edge_refused(text)
         or _VARIANT_GLUED.search(text)
-        or (reserved and reserved_principal_identity(text)))
+        or (reserved is not False and reserved_principal_identity(text)))
 
 
 def judged_id(value: Any) -> Optional[str]:

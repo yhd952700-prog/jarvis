@@ -28,7 +28,7 @@ from typing import Any, Dict, Optional
 from .catalog_value import (
     label_or_empty, label_or_none, registry_label_or_none)
 from .log_value import judged_jsonable as _judged_jsonable
-from .policy_value import strict_bool, strict_int, true_bool
+from .policy_value import strict_bool, strict_int, true_bool, DOT_SEGMENTS
 from .org_value import _shadow_text, _split_secret
 from .path_value import (
     _windows_alias_stem, filler_or_noncharacter, mixed_homoglyph)
@@ -157,7 +157,7 @@ def executor_label_or_none(value: Any) -> Optional[str]:
             or _windows_alias_stem(label.split(":", 1)[0]) \
             or _ENCODED_SHADOW.search(label) \
             or "\\" in label or label.startswith("../") \
-            or label in (".", "..") or label.endswith(".") \
+            or label in DOT_SEGMENTS or label.endswith(".") \
             or ":$" in label or label.casefold().endswith(":ads") \
             or _shadow_text(label) or mixed_homoglyph(label) \
             or _split_secret(label):
@@ -704,7 +704,7 @@ def artifact_path_or_none(value: Any) -> Optional[str]:
                           text, _re.IGNORECASE):
         return None
     for component in _re.split(r"[/\\]", text):
-        if component.endswith(".") and component not in (".", ".."):
+        if component.endswith(".") and component not in DOT_SEGMENTS:
             return None
         if component and _windows_alias_stem(component):
             return None

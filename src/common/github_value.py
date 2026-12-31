@@ -18,7 +18,7 @@ def text(value, maximum=2000, *, allow_newline=False):
     if type(value) is not str or type(maximum) is not int \
             or maximum < 0 or len(value) > maximum:
         return ""
-    if any(ord(c) < 32 and not (allow_newline and c in "\n\t\r") for c in value):
+    if any(ord(c) < 32 and not (allow_newline is True and c in "\n\t\r") for c in value):
         return ""
     return value
 

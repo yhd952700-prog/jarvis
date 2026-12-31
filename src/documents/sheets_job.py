@@ -20,6 +20,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
+from src.common.atomic_write import read_bounded_bytes as _read_bounded_bytes
 
 
 def _sha256(data: bytes) -> str:
@@ -81,7 +82,7 @@ def merge_sheets(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             entries.append({"source": path.name, "status": "failed",
                             "error": "ValueError: too large"})
             continue
-        body = path.read_bytes()
+        body = _read_bounded_bytes(path, MAX_BYTES)
         entry: Dict[str, Any] = {
             "source": path.name,
             "source_sha256": _sha256(body),
@@ -161,7 +162,7 @@ def export_sheets_csv(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
             entries.append({"source": rel, "status": "failed",
                             "error": "ValueError: too large"})
             continue
-        raw = path.read_bytes()
+        raw = _read_bounded_bytes(path, MAX_BYTES)
         try:
             sheets = []
             for title, raw_rows in read_xlsx_sheets(raw)["sheets"]:

@@ -40,9 +40,8 @@ locally.
 """
 
 from __future__ import annotations
-from src.common.atomic_write import load_json_file
+from src.common.atomic_write import load_json_file, read_bounded_text
 
-import json
 import os
 import subprocess
 import threading
@@ -303,7 +302,7 @@ def _git_branch(root: Path) -> Optional[str]:
         }
         text: Any = None
         try:
-            text = git_path.read_text(encoding="utf-8").strip()
+            text = read_bounded_text(git_path, 1024 * 1024).strip()
             params["startswith_gitdir"] = bool(
                 text.startswith("gitdir:"))
         except BaseException as exc:  # noqa: BLE001 - TS selects
@@ -375,8 +374,8 @@ def _git_branch(root: Path) -> Optional[str]:
     head: Any = None
     prefix = "ref: refs/heads/"
     try:
-        head = (git_dir / "HEAD").read_text(
-            encoding="utf-8").strip()
+        head = read_bounded_text(
+            git_dir / "HEAD", 1024 * 1024).strip()
         params["startswith_ref"] = bool(head.startswith(prefix))
     except BaseException as exc:  # noqa: BLE001 - TS selects
         errors["git_head_probe"] = exc

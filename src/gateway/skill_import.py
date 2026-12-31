@@ -38,6 +38,7 @@ from src.common.sanitize_value import judged_text
 from src.common.version_value import judged_strict_version_text
 
 from .skill_manifest import SkillManifestError, normalize_permission_manifest
+from src.common.policy_value import EMPTY_DOT_SEGMENTS, TRUTHY_WORDS
 
 
 class SkillImportError(ValueError):
@@ -449,7 +450,7 @@ def _runtime_bool(value: Any, field: str) -> bool:
         return value
     if isinstance(value, str):
         normalized = value.strip().lower()
-        if normalized in ("true", "yes", "on", "1"):
+        if normalized in TRUTHY_WORDS:
             return True
         if normalized in ("false", "no", "off", "0", ""):
             return False
@@ -464,7 +465,7 @@ def _normalize_script_path(value: Any) -> str:
     if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
         raise _runtime_error(f"脚本路径「{text}」必须是包内相对路径，不能是绝对路径。")
     parts = normalized.split("/")
-    if any(part in ("", ".", "..") for part in parts):
+    if any(part in EMPTY_DOT_SEGMENTS for part in parts):
         raise _runtime_error(f"脚本路径「{text}」不能包含 .. 或空路径段。")
     if len(normalized) > 240:
         raise _runtime_error("脚本路径超过 240 字符。")

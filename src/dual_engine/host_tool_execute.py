@@ -9,6 +9,7 @@ from the dispatcher binding, never sidecar payload claims.
 agent.step stays 503 until ruling acceptance is green.
 """
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import json
 import os
@@ -38,7 +39,7 @@ def tool_execute_enabled() -> bool:
 
     return truthy_in(
         os.environ.get("JARVIS_OPENCLAW_TOOL_EXECUTE", ""),
-        ("1", "true", "on", "yes"))
+        TRUTHY_WORDS)
 
 
 def _default_registry_factory(employee_id: str) -> Any:

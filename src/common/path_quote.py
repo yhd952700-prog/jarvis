@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS
+
 from urllib.parse import quote
 
 from .path_value import quote_value_or_none
@@ -21,7 +23,7 @@ def quote_segment(value) -> str:
     text = quote_value_or_none(value)
     if text is None:
         raise ValueError("invalid URL path segment")
-    if text in (".", ".."):
+    if text in DOT_SEGMENTS:
         return "%2E" * len(text)
     return quote(text, safe="")
 

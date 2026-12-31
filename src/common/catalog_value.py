@@ -17,7 +17,7 @@ judgement with ``skill.library`` -- neither is redone here.
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES, DOT_SEGMENTS
 
 from src.common.principal_names import RESERVED_SPACE_IDS
 
@@ -458,7 +458,7 @@ def registry_label_or_none(
                     for c in label[i + 1:i + 3])
                 for i, ch in enumerate(label[:-2]) if ch == "%") \
             or "\\" in label or label.startswith("../") \
-            or label in (".", "..") or label.endswith(".") \
+            or label in DOT_SEGMENTS or label.endswith(".") \
             or ":$" in label or label.casefold().endswith(":ads") \
             or _shadow_text(label) or mixed_homoglyph(label) \
             or (_split_secret(label) and not _bare_email(label)):
@@ -768,7 +768,7 @@ def decoded_squashed_key(text: str, leet=None) -> str:
             decoded = re.sub(
                 r"=([0-9a-fA-F]{2})",
                 lambda m: chr(int(m.group(1), 16)), decoded)
-    if leet is None:
+    if type(leet) is not dict:
         return squashed_key(decoded)
     # Leet table applied on the shadow-folded spelling
     # before the alnum filter (ci-guard-value-cluster8):

@@ -285,7 +285,7 @@ def _canonical_label(value: Any, cap: int,
     # ci34: exact wildcard scope "*" (fullwidth spelling folds to
     # it) is a legitimate scope identity; session_label_or_none
     # refuses pure punctuation generally, so admit it here only.
-    if allow_wildcard and type(value) is str \
+    if allow_wildcard is True and type(value) is str \
             and unicodedata.normalize("NFKC", value).strip() == "*":
         return "*"
     # A bare email is a legitimate identity (principal keep
@@ -293,7 +293,7 @@ def _canonical_label(value: Any, cap: int,
     # the session label refuses it and the secret scan reads
     # the email shape as PII (auth-check-k).  Admit the exact
     # shape only; a secret-shaped local part still refuses.
-    if identity and type(value) is str:
+    if identity is True and type(value) is str:
         email = unicodedata.normalize("NFKC", value).strip()
         if len(email) <= cap and re.fullmatch(
                 r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
@@ -323,7 +323,7 @@ def _canonical_label(value: Any, cap: int,
                     or any(unicodedata.category(ch)[0] in "LN"
                            for ch in canonical)) \
             or _shadow_identity(canonical) \
-            or (identity and (_reserved_identity(canonical)
+            or (identity is not False and (_reserved_identity(canonical)
                               or _alias_identity(canonical))) \
             or _split_secret(canonical):
         return None
@@ -950,7 +950,7 @@ def api_key_scopes_or_none(value: Any, allowed: Any,
     (their ``value`` is passed in as a plain string).
     """
     if value is None:
-        return [] if stored else None
+        return [] if stored is True else None
     # Exact allowed set only: an evil __contains__ granted any
     # scope name (auth-check-c).
     if type(allowed) not in (set, frozenset, list, tuple) \
@@ -962,7 +962,7 @@ def api_key_scopes_or_none(value: Any, allowed: Any,
     allowed_names = frozenset(
         _canonical_label(item, 128, allow_wildcard=True).lower()
         for item in allowed)
-    if type(value) is str and not stored:
+    if type(value) is str and stored is not True:
         value = [value]
     if type(value) not in (list, tuple) or len(value) > 32:
         return None

@@ -85,6 +85,8 @@ def read_bounded_json_dict(path: Any, max_bytes: int) -> Optional[dict]:
     Symlinks, non-regular files, oversize, duplicate keys and
     NaN constants are all rejected without following or echoing.
     """
+    if type(max_bytes) is not int or max_bytes < 0:
+        return None
     try:
         text_path = os.fspath(path)
     except TypeError:

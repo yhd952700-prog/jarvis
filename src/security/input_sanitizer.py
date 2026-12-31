@@ -20,6 +20,7 @@ from src.common.email_check import is_valid_email
 
 from src.common.sanitize_value import judged_text, windows_reserved
 from src.common.url_parse import UrlParseError, parse_absolute_url
+from src.common.policy_value import HTTP_SCHEMES
 
 
 # ---------------------------------------------------------------------------
@@ -797,7 +798,7 @@ class InputValidator:
         if not result.is_valid:
             return result
 
-        allowed = allowed_schemes or ["http", "https"]
+        allowed = allowed_schemes or HTTP_SCHEMES
 
         try:
             parse_absolute_url(url, allowed_schemes=allowed)

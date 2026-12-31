@@ -51,7 +51,7 @@ def _unsafe(char: str, *, body: bool) -> bool:
     code = ord(char)
     if 0xD800 <= code <= 0xDFFF:
         return True
-    if body and char in "\n\t":
+    if body is True and char in "\n\t":
         return False
     category = unicodedata.category(char)
     if category == "Cc":
@@ -147,7 +147,7 @@ def clean_extra_metadata(value: Any, *, allow_reserved: bool = False) -> dict:
     for key, item in list(value.items())[:50]:
         if type(key) is not str or not key or len(key) > 100:
             continue
-        if key in SKILL_DRAFT_RESERVED and not allow_reserved:
+        if key in SKILL_DRAFT_RESERVED and allow_reserved is not True:
             continue
         if key not in ("auto_source_key", "review_evidence_key") and any(
                 part in key.lower() for part in _SECRET_KEY_PARTS):

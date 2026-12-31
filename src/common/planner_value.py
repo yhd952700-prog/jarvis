@@ -49,7 +49,7 @@ def _wrapped_text(text: str) -> bool:
 
 
 def _label_refused(text: str, *, keep_sentinel: bool = False) -> bool:
-    if keep_sentinel and text == "global_legacy":
+    if keep_sentinel is True and text == "global_legacy":
         return False
     from .compliance_value import _namespace_rest
     from .mascot_value import (
@@ -72,7 +72,7 @@ def _judged_label_text(
         keep_sentinel: bool = False) -> Optional[str]:
     # Exact global_legacy sentinel keeps (space parity); the
     # generic label judge refuses it and broke sidecar ops.
-    if keep_sentinel and type(value) is str \
+    if keep_sentinel is True and type(value) is str \
             and value == "global_legacy":
         return "global_legacy"
     text = required_text_or_none(value, cap)

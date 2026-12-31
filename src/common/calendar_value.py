@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from src.common.policy_value import HTTP_SCHEMES
+from src.common.policy_value import HTTP_SCHEMES, DOT_SEGMENTS
 
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
@@ -70,7 +70,7 @@ def text_or_none(value: Any, max_len: int, *,
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in text)
     if not text:
-        return "" if allow_empty else None
+        return "" if allow_empty is True else None
     # calendar-check-f: a leading combining mark has no base
     # glyph; it only splits a shadow spelling.
     if unicodedata.category(text[0]).startswith("M"):
@@ -365,7 +365,7 @@ def caldav_url_or_none(value: Any) -> Optional[str]:
     segments = parts.path.split("/")
     for index, segment in enumerate(segments):
         decoded = unquote(segment)
-        if decoded in (".", "..") or "/" in decoded \
+        if decoded in DOT_SEGMENTS or "/" in decoded \
                 or "\\" in decoded:
             return None
         if segment == "" and 0 < index < len(segments) - 1:

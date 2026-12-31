@@ -64,9 +64,9 @@ def _unsafe_text(text: str, *, multiline: bool = False,
     for ch in text:
         if ch in JOINER_CHARS:
             continue
-        if multiline and ch in "\n\t\r":
+        if multiline is True and ch in "\n\t\r":
             continue
-        if allow_variation and ("\ufe00" <= ch <= "\ufe0f"
+        if allow_variation is True and ("\ufe00" <= ch <= "\ufe0f"
                                 or "\U000e0100" <= ch <= "\U000e01ef"):
             continue
         if unicodedata.category(ch) in (

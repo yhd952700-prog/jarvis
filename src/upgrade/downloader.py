@@ -26,6 +26,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
+from src.common.atomic_write import read_bounded_bytes
 from src.common.file_hash import sha256_file as _sha256_file
 
 from .errors import ChecksumMismatch, ManifestError, SignatureError
@@ -183,7 +184,13 @@ def verify_signature(
     except (ValueError, binascii.Error) as exc:
         raise SignatureError(f"发布清单 signature 不是合法 base64：{exc}") from exc
     try:
-        key.verify(signature_bytes, artifact.read_bytes())
+        # stat 判过上限仍有 TOCTOU：读本身按同一上限有界。
+        artifact_bytes = read_bounded_bytes(
+            artifact, _MAX_IN_MEMORY_SIGNATURE_BYTES)
+    except OSError as exc:
+        raise SignatureError(f"发布包无法读取，签名未验证：{exc}") from exc
+    try:
+        key.verify(signature_bytes, artifact_bytes)
     except InvalidSignature as exc:
         raise SignatureError("签名验证失败：发布包与签名不匹配，可能被篡改") from exc
     return True, "已使用配置的 Ed25519 公钥验证签名"

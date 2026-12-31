@@ -788,7 +788,7 @@ def judged_vuln_report(report: Any, *, source: Any) -> dict[str, Any]:
                 def by_score(score: Any, *,
                              allow_str: bool = False) -> None:
                     nonlocal unjudged
-                    if allow_str and type(score) is str \
+                    if allow_str is True and type(score) is str \
                             and re.fullmatch(
                                 r"\d{1,2}(?:\.\d{1,2})?", score):
                         score = float(score)

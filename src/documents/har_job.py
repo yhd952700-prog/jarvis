@@ -25,6 +25,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from src.common.json_codec import loads_json
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
+from src.common.atomic_write import read_bounded_bytes as _read_bounded_bytes
+from src.common.policy_value import HTTP_SCHEMES
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -50,7 +52,7 @@ def _clean_url(url: Any) -> str:
     if not isinstance(url, str) or not url:
         raise ValueError("entry request has no url")
     parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.netloc:
+    if parts.scheme not in HTTP_SCHEMES or not parts.netloc:
         raise ValueError(f"entry url is not http(s): {url[:60]!r}")
     # Query and fragment stripped: captures routinely carry tokens.
     return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
@@ -117,7 +119,7 @@ def export_har_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         try:
             if path.stat().st_size > MAX_BYTES:
                 raise ValueError("too large")
-            raw = path.read_bytes()
+            raw = _read_bounded_bytes(path, MAX_BYTES)
             file_rows = [_row(e, rel) for e in _entries(loads_json(raw))]
         except Exception as exc:
             failed += 1

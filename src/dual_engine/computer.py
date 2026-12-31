@@ -23,6 +23,7 @@ Dates cross the wire as epoch milliseconds; ``None`` is JSON null.
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import errno
 import json
@@ -430,7 +431,7 @@ def ensure_default_supervisor(
     # 280s。改后台线程预热，调用方快速 fail-closed（判定读
     # 默认值），预热完成后续调用走正常 ensure。默认关不变。
     if (os.environ.get("JARVIS_LAZY_ROUTES", "").strip().lower()
-            in ("1", "true", "yes", "on")
+            in TRUTHY_WORDS
             and not supervisor.ever_started):
         with _sidecar_warmup_lock:
             warming = id(supervisor) in _sidecar_warming

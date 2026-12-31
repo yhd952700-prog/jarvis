@@ -42,7 +42,7 @@ def alert_id_or_none(value: Any) -> Optional[str]:
 
 def label_or_none(value: Any, *, allow_empty: bool = False) -> Optional[str]:
     """名称/来源/指标/接收渠道：单行有界。"""
-    if allow_empty and type(value) is str and not value.strip():
+    if allow_empty is True and type(value) is str and not value.strip():
         return ""
     return _clean_single(value, _LABEL_MAX)
 

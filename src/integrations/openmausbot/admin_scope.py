@@ -37,6 +37,7 @@ and token fingerprint); flag off keeps ask-every-poll behaviour.
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import os
 import time
@@ -70,7 +71,7 @@ def admin_scope_enabled() -> bool:
         return True
     from src.common.env_parse import truthy_in
 
-    return truthy_in(value, {"1", "true", "yes", "on"})
+    return truthy_in(value, TRUTHY_WORDS)
 
 
 def _require_enabled() -> None:

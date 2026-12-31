@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
+from src.common.atomic_write import read_bounded_text
+
 try:  # 保留边界唯一真相源，不在本模块复制第二份判定表
     from src.common.gate_value import (
         gate_enforce, gate_identity_or_none, gate_path_segment,
@@ -417,7 +419,7 @@ def assert_sidecar_no_second_truth(paths: Sequence[str | Path]) -> None:
         if not isinstance(path, (str, Path)) or not str(path).strip() \
                 or "\x00" in str(path):
             raise ValueError("sidecar second-truth guard: unreadable path")
-        text = Path(path).read_text(encoding="utf-8", errors="strict")
+        text = read_bounded_text(path)
         for name in scan_sidecar_source(text):
             problems.append(f"{path}: {name}")
     if problems:

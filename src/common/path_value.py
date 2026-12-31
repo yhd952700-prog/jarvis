@@ -45,7 +45,8 @@ components and padded path text refuse here too.
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import (
+    JOINER_CHARS, UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS, CONCRETE_PATH_TYPE_NAMES)
 
 import glob as _glob
 import re
@@ -239,7 +240,7 @@ def component_or_none(value: Any) -> Optional[str]:
     text = _canonical_identity(raw)
     if _ENCODED_SHAPE.search(text):
         return None
-    if not text or text in (".", "..") \
+    if not text or text in DOT_SEGMENTS \
             or "/" in text or "\\" in text \
             or text.endswith((".", " ")) or text.startswith(" ") \
             or _ILLEGAL_COMPONENT.intersection(text) \
@@ -276,7 +277,7 @@ def alias_component_or_none(value: Any) -> Optional[str]:
     real name (``报告（最终）.txt``) keeps its spelling.
     """
     text = _exact_text(value, _MAX_FILENAME_CHARS)
-    if text is None or not text or text in (".", "..") \
+    if text is None or not text or text in DOT_SEGMENTS \
             or "/" in text or "\\" in text \
             or text.endswith((".", " ")) or ":" in text \
             or _shadow_shape(text) or _split_secret_shape(text) \
@@ -313,7 +314,7 @@ def path_text_or_none(value: Any) -> Optional[str]:
     """Exact bounded path text (or exact ``Path``); garbage None."""
     if type(value) in (Path,):
         value = str(value)
-    elif type(value).__name__ in ("PosixPath", "WindowsPath") \
+    elif type(value).__name__ in CONCRETE_PATH_TYPE_NAMES \
             and type(value).__module__ == "pathlib":
         value = str(value)
     text = _exact_text(value, _MAX_PATH_CHARS)

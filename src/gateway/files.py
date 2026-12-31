@@ -63,7 +63,12 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from ..common.atomic_write import atomic_write_bytes, atomic_write_text
+from ..common.atomic_write import (
+    StorageWriteError,
+    atomic_write_bytes,
+    atomic_write_text,
+    read_bounded_bytes,
+)
 from ..common.excerpt_value import excerpt_text as _excerpt_text
 from ..common.restore_value import clean_trash_record as _clean_trash_record
 from ..common.trash_value import (
@@ -79,6 +84,7 @@ from . import file_space
 from .account_context import AccountContext, deny, require_account_principal
 from .decision_approval import create_decision_approval, decision_status
 from .idempotency import idempotent_response
+from ..common.policy_value import DOT_SEGMENTS, EMPTY_DOT_SEGMENTS
 
 router = APIRouter(prefix="/v1/files", tags=["files"])
 
@@ -201,8 +207,7 @@ def _content_snippet(abs_path: str, needle: str) -> Optional[str]:
     if size > _MAX_CONTENT_SEARCH_BYTES:
         return None
     try:
-        with open(abs_path, "rb") as handle:
-            raw = handle.read()
+        raw = read_bounded_bytes(abs_path, _MAX_CONTENT_SEARCH_BYTES)
     except OSError:
         return None
     try:
@@ -287,7 +292,7 @@ def _assert_safe_new_dir_path(rel: str) -> None:
     from src.common.sanitize_value import judged_text
 
     for part in (judged_text(rel) or "").replace("\\", "/").split("/"):
-        if part not in ("", ".", ".."):
+        if part not in EMPTY_DOT_SEGMENTS:
             _assert_safe_new_name(part, file=False)
 
 
@@ -1275,8 +1280,12 @@ def read_file(
             % (size, _MAX_READ_BYTES),
         )
     try:
-        with open(abs_path, "rb") as handle:
-            raw = handle.read()
+        raw = read_bounded_bytes(abs_path, _MAX_READ_BYTES)
+    except StorageWriteError:
+        raise HTTPException(
+            status_code=413,
+            detail="文件过大，拒绝整块读入：上限 %d 字节" % _MAX_READ_BYTES,
+        )
     except OSError as exc:
         # 同上：路径与 errno 只进日志，响应体只保留人话。
         logger.warning("读取文件失败 path=%s: %s", abs_path, exc, exc_info=True)
@@ -1428,8 +1437,13 @@ def save_file_content(
             % _MAX_READ_BYTES,
         )
     try:
-        with open(abs_path, "rb") as handle:
-            current = handle.read()
+        current = read_bounded_bytes(abs_path, _MAX_READ_BYTES)
+    except StorageWriteError:
+        raise HTTPException(
+            status_code=413,
+            detail="现有文件过大，拒绝整块读入比对：上限 %d 字节"
+            % _MAX_READ_BYTES,
+        )
     except OSError as exc:
         logger.warning("保存前读取文件失败 path=%s: %s", abs_path, exc, exc_info=True)
         raise HTTPException(
@@ -1507,7 +1521,7 @@ async def upload_file(
       再原子改名，失败不留半截文件。
     """
     filename = (file.filename or "").strip().replace("\\", "/").split("/")[-1].strip()
-    if not filename or filename in (".", ".."):
+    if not filename or filename in DOT_SEGMENTS:
         raise HTTPException(status_code=422, detail="请选择要上传的文件")
     _assert_safe_new_name(filename)
     route = _route(context, account, path, for_write=True)
@@ -1644,7 +1658,7 @@ def rename_file(
     new_name = str(body.new_name or "").strip()
     if (
         not new_name
-        or new_name in (".", "..")
+        or new_name in DOT_SEGMENTS
         or "/" in new_name
         or "\\" in new_name
     ):

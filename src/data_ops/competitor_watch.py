@@ -47,7 +47,6 @@ from src.common.atomic_write import load_json_file
 
 import hashlib
 import ipaddress
-import json
 import threading
 import time
 from pathlib import Path

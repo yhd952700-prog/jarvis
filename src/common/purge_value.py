@@ -56,7 +56,10 @@ def judged_retention_number(value: Any, default: float) -> float:
     """Audit-record number: real finite >= 0 else the default."""
     if type(value) in (int, float) and math.isfinite(value) and value >= 0:
         return float(value)
-    return float(default)
+    if type(default) in (int, float) and math.isfinite(default) \
+            and default >= 0:
+        return float(default)
+    return 0.0
 
 
 def backfill_purge_rows(value: Any) -> List[Dict[str, str]]:

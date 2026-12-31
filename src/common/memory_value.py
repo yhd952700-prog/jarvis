@@ -171,7 +171,7 @@ def _unsafe(text: str, *, multiline: bool = True,
         return True
     prev = ""
     for ch in text:
-        if multiline and ch in "\n\t\r":
+        if multiline is True and ch in "\n\t\r":
             prev = ch
             continue
         if ch in JOINER_CHARS:  # ZWNJ/ZWJ: names, emoji

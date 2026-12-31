@@ -199,7 +199,7 @@ def pagerduty_email_or_raise(value: Any, what: str = "from_email",
                              required: bool = True) -> str:
     """From 头邮箱：CRLF 注入此前照进请求头。"""
     if value is None or (type(value) is str and not value.strip()):
-        if required:
+        if required is not False:
             raise ValueError(f"invalid pagerduty {what}")
         return ""
     text = _clean(value, 254)
@@ -424,7 +424,7 @@ def pagerduty_url_value(value: Any) -> str:
 
 def pagerduty_rows(result: Any, key: str) -> list:
     """应答行表：坏行跳过不崩整表，有界收集。"""
-    if type(result) is not dict:
+    if type(result) is not dict or type(key) is not str:
         return []
     rows = result.get(key)
     if type(rows) is not list:

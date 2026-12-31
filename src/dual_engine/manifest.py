@@ -15,6 +15,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import read_bounded_text
 
 import json
 import re
@@ -488,7 +489,7 @@ def _reject_surrogates(value: Any) -> None:
 def load_manifest(path: str | Path) -> dict[str, Any]:
     try:
         data = json.loads(
-            Path(path).read_text(encoding="utf-8"),
+            read_bounded_text(path),
             object_pairs_hook=_strict_object,
             parse_constant=_reject_constant)
         _reject_surrogates(data)

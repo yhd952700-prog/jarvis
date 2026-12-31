@@ -6288,7 +6288,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     return request("/v1/me/backup/restore-latest", { method: "POST", body: {} });
   }
   function backupExportBundle(passphrase, scope) {
-    return request("/v1/accounts/backup/export",
+    return request("/v1/owner/backup/export",
       { method: "POST", body: { scope: scope || "all", passphrase: needId(passphrase, "迁移包口令") } });
   }
   function submitFeedback(subject, body, category) {
@@ -6306,11 +6306,11 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   }
   function myDataExport() { return request("/v1/me/export"); }
   function deleteMyDataPreview() {
-    return request("/v1/accounts/delete-my-data",
+    return request("/v1/owner/delete-my-data",
       { method: "POST", body: { confirm: true, dry_run: true } });
   }
   function deleteMyDataConfirm() {
-    return request("/v1/accounts/delete-my-data",
+    return request("/v1/owner/delete-my-data",
       { method: "POST", body: { confirm: true, dry_run: false } });
   }
   function dashboardSummary() { return request("/v1/dashboard/summary"); }
@@ -6509,7 +6509,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   }
   
   function recoveryLocal() {
-    return request("/v1/accounts/recovery/local",
+    return request("/v1/owner/recovery/local",
       { method: "POST", body: {} });
   }
   function saveTimezone(timezone) {
@@ -6629,7 +6629,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     });
   }
   function downloadMyDataZip() {
-    return requestBlob("/v1/accounts/export/all",
+    return requestBlob("/v1/owner/export/all",
       { method: "POST", body: { include_files: true } });
   }
   function downloadOpsLedger(format) {
@@ -7245,7 +7245,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
       { method: "POST", body: {} });
   }
   function knowledgeQuery(query, topK, spaceId) {
-    return request("/v1/knowledge/query" + knQs(spaceId),
+    return request("/v1/knowledge/search" + knQs(spaceId),
       { method: "POST",
         body: { query: needId(query, "检索问题"), top_k: Number(topK) || 4 } });
   }
@@ -13972,9 +13972,9 @@ var knowledgeBridge={
    "入库任务已请求取消（后端已确认，取消在分块边界生效，未写入部分全回滚）。");
   else if(act==="knQuery")knRun("知识检索",
    function(A){return A.knowledgeQuery(a,8,sp)},
-   function(d){var src=(d&&d.sources)||[];
+   function(d){var src=(d&&d.hits)||[];
     st.kn.detail=src.map(function(x,i){
-     return (i+1)+". "+String(x.content||"").slice(0,300)}).join("\n\n")||
+     return (i+1)+". "+String(x.text||"").slice(0,300)}).join("\n\n")||
      "没有检索到相关内容（后端真检索为空）。";
     return "检索完成（仅检索不生成回答），命中 "+src.length+" 条，见下方。";});
   else if(act==="knChunks")knRun("看文档分块",

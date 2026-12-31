@@ -14,6 +14,7 @@ Queue fairness/backpressure lives in tasks.local_scheduler (claim
 order by per-Space running count; global max_queue backpressure).
 """
 from __future__ import annotations
+from .atomic_write import read_bounded_text
 
 import json
 import re
@@ -288,7 +289,7 @@ class ContentAddressedStore:
 
     def _load(self) -> Dict[str, Any]:
         try:
-            data = json.loads(self.index_path.read_text(encoding="utf-8"))
+            data = json.loads(read_bounded_text(self.index_path))
             return data if isinstance(data, dict) else {"versions": {}}
         except Exception:
             return {"versions": {}}
@@ -322,7 +323,13 @@ class ContentAddressedStore:
     def get(self, name: str, version: int = -1) -> bytes:
         entry = self._load()["versions"][name]
         digest = entry[version]["sha256"]
-        return (self.blobs / digest[:2] / digest).read_bytes()
+        # 索引里记了 put 时的 size：blob 被换大/篡改后整读无界，
+        # 按声明大小有界读（垃圾 size 退回单权威默认上限）。
+        size = entry[version].get("size")
+        bound = size if type(size) is int and size >= 0 else 64 * 1024 * 1024
+        from .atomic_write import read_bounded_bytes
+
+        return read_bounded_bytes(self.blobs / digest[:2] / digest, bound)
 
     def gc(self) -> int:
         referenced = {

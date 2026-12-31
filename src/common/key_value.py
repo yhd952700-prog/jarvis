@@ -33,7 +33,7 @@ def _invisible_shadow(text: str, *, joiner: bool = True) -> bool:
 
     if _invisible(text):
         return True
-    return joiner and any(ch in JOINER_CHARS for ch in text)
+    return joiner is not False and any(ch in JOINER_CHARS for ch in text)
 
 
 def judged_integrity_key(value) -> Optional[str]:
@@ -159,7 +159,7 @@ def _exact_text(value, limit, *, single_line=True):
         return None
     if "\x00" in text:
         return None
-    if single_line and any(ord(c) < 0x20 or ord(c) == 0x7F for c in text):
+    if single_line is not False and any(ord(c) < 0x20 or ord(c) == 0x7F for c in text):
         return None
     return text
 

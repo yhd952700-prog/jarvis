@@ -358,14 +358,14 @@ def _check_integrity_key(data_dir: Path, target_version: str) -> CompatFinding:
     if fmt == "missing":
         return CompatFinding(
             component="integrity_key",
-            title="身份签名密钥 integrity.key",
+            title="身份签名密钥（integrity.key）",
             level=CompatLevel.DIRECT,
             detail="密钥文件不存在（尚未注册账号，或由账号备份包恢复）。",
         )
     if fmt != KEY_FORMAT_WRAPPED:
         return CompatFinding(
             component="integrity_key",
-            title="身份签名密钥 integrity.key",
+            title="身份签名密钥（integrity.key）",
             level=CompatLevel.DIRECT,
             detail=f"当前格式 {fmt}，旧版可读。",
             data={"key_format": fmt},
@@ -373,7 +373,7 @@ def _check_integrity_key(data_dir: Path, target_version: str) -> CompatFinding:
     if _target_is_legacy(target_version):
         return CompatFinding(
             component="integrity_key",
-            title="身份签名密钥 integrity.key",
+            title="身份签名密钥（integrity.key）",
             level=CompatLevel.DOWNGRADE,
             detail=(
                 "密钥已迁移为机器绑定包裹格式，旧版会把整段包裹文本当密钥，"
@@ -385,7 +385,7 @@ def _check_integrity_key(data_dir: Path, target_version: str) -> CompatFinding:
         )
     return CompatFinding(
         component="integrity_key",
-        title="身份签名密钥 integrity.key",
+        title="身份签名密钥（integrity.key）",
         level=CompatLevel.DIRECT,
         detail=f"目标版本 {target_version} 能读懂包裹格式。",
         data={"key_format": fmt},
@@ -397,7 +397,7 @@ def _check_model_key(data_dir: Path, target_version: str) -> CompatFinding:
     if not path.is_file():
         return CompatFinding(
             component="model_config_key",
-            title="模型主密钥 model_config.key",
+            title="模型主密钥（model_config.key）",
             level=CompatLevel.DIRECT,
             detail="密钥文件不存在（尚未保存任何模型凭据）。",
         )
@@ -406,7 +406,7 @@ def _check_model_key(data_dir: Path, target_version: str) -> CompatFinding:
     except OSError as exc:
         return CompatFinding(
             component="model_config_key",
-            title="模型主密钥 model_config.key",
+            title="模型主密钥（model_config.key）",
             level=CompatLevel.REFUSE,
             detail=f"密钥文件不可读（{type(exc).__name__}），无法判断/降级。",
             files=[str(path)],
@@ -414,7 +414,7 @@ def _check_model_key(data_dir: Path, target_version: str) -> CompatFinding:
     if not is_machine_bound_payload(raw):
         return CompatFinding(
             component="model_config_key",
-            title="模型主密钥 model_config.key",
+            title="模型主密钥（model_config.key）",
             level=CompatLevel.DIRECT,
             detail="密钥文件是旧版可读的原始 32 字节形态。",
             data={"wrapped": False},
@@ -428,14 +428,14 @@ def _check_model_key(data_dir: Path, target_version: str) -> CompatFinding:
     if not _target_is_legacy(target_version):
         return CompatFinding(
             component="model_config_key",
-            title="模型主密钥 model_config.key",
+            title="模型主密钥（model_config.key）",
             level=CompatLevel.DIRECT,
             detail=f"目标版本 {target_version} 能解包该密钥。",
             data={"wrapped": True, "encrypted_rows": encrypted},
         )
     return CompatFinding(
         component="model_config_key",
-        title="模型主密钥 model_config.key",
+        title="模型主密钥（model_config.key）",
         level=CompatLevel.DOWNGRADE,
         detail=(
             "密钥已包裹；旧版会把 447 字符的包裹文本当口令重新派生，"

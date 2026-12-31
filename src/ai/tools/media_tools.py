@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from src.common.engines import data_dir
-from src.common.atomic_write import atomic_write_bytes
+from src.common.atomic_write import atomic_write_bytes, read_bounded_bytes
 from src.common.image_value import image_int, image_kind, image_prompt
 from src.common.image_value import image_path as _path_shape
 from src.common.media_value import media_number
@@ -190,7 +190,7 @@ def image_generate(
         # 显式 out_path 当作最终名（后缀以调用方给的为准）；未给时沿用引擎
         # 自己的命名与后缀（fallback 到 procedural 时是 .png，不谎报 .jpg）。
         try:
-            atomic_write_bytes(target, result.path.read_bytes())
+            atomic_write_bytes(target, read_bounded_bytes(result.path))
             result.path.unlink(missing_ok=True)
             result.path = target
         except OSError as exc:

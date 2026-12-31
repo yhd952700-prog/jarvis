@@ -13,6 +13,7 @@ and scope-aware plugin activation.
 - Plugin version compatibility checking (semver-aware)
 """
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
@@ -937,7 +938,7 @@ def _plugins_auto_start(cfg: Dict[str, Any]) -> bool:
         # spellings read as themselves.
         from src.common.env_parse import truthy_in
 
-        if truthy_in(raw, {"1", "true", "yes", "on"}):
+        if truthy_in(raw, TRUTHY_WORDS):
             return True
         if truthy_in(raw, {"0", "false", "no", "off"}):
             return False

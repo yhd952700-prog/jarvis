@@ -2046,8 +2046,8 @@ def _collect_files(
                     # 把它拷走等于一份撕裂/偏旧的快照。VACUUM INTO 拿一致副本。
                     raw = _read_sqlite_snapshot(Path(absolute))
                 else:
-                    with open(absolute, "rb") as handle:
-                        raw = handle.read()
+                    raw = read_bounded_bytes(
+                        absolute, MAX_PAYLOAD_BYTES - total)
             except (OSError, sqlite3.Error):
                 skipped.append(rel)
                 continue

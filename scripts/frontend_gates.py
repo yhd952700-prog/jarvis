@@ -1185,6 +1185,62 @@ def _entry_static_imports(entry_src: str) -> int:
     Dynamic import() is the lazy path the budget exists to force
     and does not count.
     """
+    # cluster49: a BOM before the first declaration is stripped
+    # by bundlers, so the import still pulls; it read 0.
+    entry_src = entry_src.lstrip("\ufeff")
+    # cluster55: a unicode-escaped identifier (requ\\u0069re,
+    # def\\u0069ne, System.reg\\u0069ster, Reflect.\\u0061pply,
+    # {eag\\u0065r: true}) is the same name to the JS engine
+    # and pulls exactly like the plain spelling, but every
+    # pattern below knew only the plain form and all read 0.
+    # Normalise escapes that decode to a known pull name once,
+    # like the cluster54 bracket-key normalisation. import.meta
+    # itself must not contain escapes (SyntaxError), so meta is
+    # not a pull name here.
+    _pull_names = {
+        "require", "define", "requirejs", "importScripts",
+        "createRequire", "System", "Reflect", "Function",
+        "__webpack_require__",
+        "context", "include", "resolve", "register", "glob",
+        "globEager", "globEagerDefault", "call", "apply",
+        "bind", "construct", "prototype", "eager",
+        "ensure", "resolveWeak",
+    }
+
+    def _unescape_ident(m):
+        token = m.group(0)
+        try:
+            decoded = re.sub(
+                r"\\u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))",
+                lambda u: chr(int(u.group(1) or u.group(2), 16)),
+                token)
+        except (ValueError, OverflowError):
+            return token
+        return decoded if decoded in _pull_names else token
+
+    entry_src = re.sub(
+        r"(?:[A-Za-z_$][\w$]*)?"
+        r"(?:\\u(?:\{[0-9a-fA-F]+\}|[0-9a-fA-F]{4})[\w$]*)+",
+        _unescape_ident, entry_src)
+    # cluster54: bracket-access key spelling -- a template
+    # literal key (window[`require`], require[`context`],
+    # import.meta[`glob`], System[`register`], require[`call`],
+    # Reflect[`apply`], Function[`prototype`]) and whitespace/
+    # comment gaps inside the brackets (window[ 'require' ],
+    # require[/*c*/'context']) are the same member access as
+    # the tight quoted form, but every bracket pattern below
+    # only knew ['...'] and all of them read 0. Normalise the
+    # known pull key names to the tight form once, like the
+    # cluster52 ?. normalisation; resolveWeak/ensure are not
+    # pull keys and stay unnormalised (still uncounted).
+    entry_src = re.sub(
+        r"\[" + _CALL_GAP + r"['\"`]"
+        r"(require|define|requirejs|importScripts|Reflect|register"
+        r"|createRequire|__webpack_require__"
+        r"|context|include|resolve|glob(?:EagerDefault|Eager)?"
+        r"|call|apply|bind|construct|prototype)['\"`]"
+        + _CALL_GAP + r"\]",
+        r"['\1']", entry_src)
     count = 0
     lines = entry_src.splitlines()
     for i, line in enumerate(lines):
@@ -1231,7 +1287,7 @@ def _entry_static_imports(entry_src: str) -> int:
     # specifier pull like the spaced form but read 0 (fix24).
     count += len(re.findall(
         r"(?:^\s*|;[ \t]*)export" + _CALL_GAP + r"(?!type\b)"
-        r"(?:\*(?:(?:\s|/\*[^*]*\*/)+as(?:\s|/\*[^*]*\*/)+\w+)?"
+        r"(?:default|\*(?:(?:\s|/\*[^*]*\*/)+as(?:\s|/\*[^*]*\*/)+\w+)?"
         r"|\{[^}]*\})" + _CALL_GAP + r"from" + _CALL_GAP + r"['\"]",
         entry_src, re.M))
     # cluster48: a block comment or a closing brace before the
@@ -1249,7 +1305,7 @@ def _entry_static_imports(entry_src: str) -> int:
     count += len(re.findall(
         r"(?:/\*[^*]*\*/|\})[ \t]*(?:/\*[^*]*\*/[ \t]*)*export"
         + _CALL_GAP + r"(?!type\b)"
-        r"(?:\*(?:(?:\s|/\*[^*]*\*/)+as(?:\s|/\*[^*]*\*/)+\w+)?"
+        r"(?:default|\*(?:(?:\s|/\*[^*]*\*/)+as(?:\s|/\*[^*]*\*/)+\w+)?"
         r"|\{[^}]*\})" + _CALL_GAP + r"from" + _CALL_GAP + r"['\"]",
         entry_src))
     # A CJS require() in entry bundles the module exactly like a
@@ -1262,12 +1318,30 @@ def _entry_static_imports(entry_src: str) -> int:
     # fix27: require?.("./heavy") bundles like require(...).
     joined = "\n".join(
         line for line in entry_src.splitlines()
-        if not line.strip().startswith("import")).replace("?.(", "(")
+        if not line.strip().startswith("import"))
+    # cluster52: a spaced optional-chain call (require ?. (...),
+    # require.include ?. (...)) bundles like the tight ?.(
+    # form; only the tight spelling was normalised and the
+    # spaced form read 0.
+    joined = re.sub(r"\?\." + _CALL_GAP + r"\(", "(", joined)
     # require with a line/multiple-block comment gap
     # (require //x\n("./heavy")) pulls like require("./heavy")
     # but read 0 (fix24).
+    # cluster49: window['require'](...) and the parenthesised
+    # callee (require)('...') bundle exactly like require(...)
+    # and measured 0.
+    # cluster53: a comment gap or parentheses around the
+    # specifier (require(/*c*/'./x'), require(('./x'))) bundle
+    # exactly like require('./x'); both read 0.
+    # cluster55: __webpack_require__('./x') / (123) is the
+    # synchronous bundled-module pull itself and read 0;
+    # __webpack_require__.e (async chunk ensure) stays
+    # uncounted, like require.ensure.
     count += len(re.findall(
-        r"\brequire" + _CALL_GAP + r"\(\s*['\"`]", joined))
+        r"(?:\brequire|__webpack_require__"
+        r"|\[['\"](?:require|__webpack_require__)['\"]\])" + _CALL_GAP
+        + r"\)?" + _CALL_GAP + r"\(" + _CALL_GAP
+        + r"(?:\(" + _CALL_GAP + r")*(?:['\"`]|\d)", joined))
     # Eager glob/context pulls bundle every matched module into
     # the entry exactly like static imports, but measured 0:
     # import.meta.glob(p, {eager: true}) / globEager (Vite) and
@@ -1283,10 +1357,34 @@ def _entry_static_imports(entry_src: str) -> int:
     # 'eager' key pull exactly like the dotted/unquoted forms
     # and measured 0. cluster48: a computed ['eager'] key and
     # truthy !!1 / 1 values are the same eager pull.
+    # cluster50: whitespace/comment gaps around the member dots
+    # (import . meta . glob, require . context, System .
+    # register, spaced ?. and bracket access) are ordinary JS
+    # spelling and pull exactly like the tight forms; all read 0.
+    # cluster55: any truthy eager value pulls eagerly, not
+    # only true/1 -- eager: 2 / 10 / 0.5 / -1 / 'x' / [] / {}
+    # / Boolean(1) / !!'x' / !'' / ~0 / Symbol() all read 0
+    # (even eager: 10, where the old 1 alternative failed its
+    # word boundary). Falsy 0 / 0n / '' / null / undefined /
+    # NaN / false stay uncounted.
+    _eager_value = (
+        r"true(?![\w$])|!0|!!1|!false(?![\w$])|!!true(?![\w$])|Infinity(?![\w$])"
+        r"|-?(?:[1-9]\d*(?:\.\d*)?|0\.\d*[1-9]\d*"
+        r"|\.\d*[1-9]\d*|0[xX][0-9a-fA-F]*[1-9a-fA-F]"
+        r"[0-9a-fA-F]*)n?"
+        r"|'[^'\n]+'|\"[^\"\n]+\"|`[^`]+`"
+        r"|\[|\{|Boolean\s*\(|Symbol\s*\("
+        r"|!!\s*(?:'[^']+'|\"[^\"]+\"|`[^`]+`|\[|\{)"
+        r"|!\s*(?:''|\"\"|``|null|undefined|false|NaN"
+        r"|0(?![\d.]))"
+        r"|~\s*(?:0|[1-9]\d*)"
+        r"|function\b|class\b|new\s|/[^/\n]")
     for m in re.finditer(
-            r"import\.meta(?:(?:\?\.|\.)glob(EagerDefault|Eager)?"
-            r"|(?:\?\.)?\[['\"]glob(EagerDefault|Eager)?['\"]\])"
-            + _CALL_GAP + r"(?:\?\.)?\(", entry_src):
+            r"import" + _CALL_GAP + r"\." + _CALL_GAP + r"meta"
+            + _CALL_GAP + r"(?:(?:\?\.|\.)" + _CALL_GAP
+            + r"glob(EagerDefault|Eager)?"
+            r"|(?:\?\." + _CALL_GAP + r")?\[['\"]glob(EagerDefault|Eager)?['\"]\])"
+            + _CALL_GAP + r"(?:\?\." + _CALL_GAP + r")?\(", entry_src):
         depth, i = 1, m.end()
         while i < len(entry_src) and depth:
             depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
@@ -1294,13 +1392,15 @@ def _entry_static_imports(entry_src: str) -> int:
         if m.group(1) or m.group(2) or re.search(
                 r"(?:(?<![\w$'\"])['\"]?eager['\"]?"
                 r"|\[\s*['\"`]eager['\"`]\s*\])"
-                r"\s*:\s*(?:true|!0|!!1|1)\b",
+                + _CALL_GAP + r":" + _CALL_GAP
+                + r"(?:" + _eager_value + r")",
                 entry_src[m.end():i]):
             count += 1
     for m in re.finditer(
-            r"\brequire(?:(?:\?\.|\.)context"
-            r"|(?:\?\.)?\[['\"]context['\"]\])"
-            + _CALL_GAP + r"(?:\?\.)?\(", entry_src):
+            r"\brequire" + _CALL_GAP
+            + r"(?:(?:\?\.|\.)" + _CALL_GAP + r"context"
+            r"|(?:\?\." + _CALL_GAP + r")?\[['\"]context['\"]\])"
+            + _CALL_GAP + r"(?:\?\." + _CALL_GAP + r")?\(", entry_src):
         depth, i = 1, m.end()
         while i < len(entry_src) and depth:
             depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
@@ -1308,8 +1408,8 @@ def _entry_static_imports(entry_src: str) -> int:
         # 'weak' loads nothing new (like resolveWeak, cluster44);
         # only sync/eager context modes pull into the entry.
         if not re.search(
-                r"['\"](?:lazy|weak)['\"]"
-                r"|mode\s*:\s*['\"](?:lazy|weak)['\"]",
+                r"['\"`](?:lazy|lazy-once|weak)['\"`]"
+                r"|mode\s*:\s*['\"`](?:lazy|lazy-once|weak)['\"`]",
                 entry_src[m.end():i]):
             count += 1
     # Dynamic import() is the lazy path, but the webpack magic
@@ -1323,7 +1423,11 @@ def _entry_static_imports(entry_src: str) -> int:
         while i < len(entry_src) and depth:
             depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
             i += 1
-        if re.search(r"webpackMode\s*:\s*['\"]eager['\"]",
+        # cluster52: a backtick eager value and a comment gap
+        # before the colon are the same magic comment; both
+        # read 0 (backtick form was a recorded exclusion).
+        if re.search(r"webpackMode" + _CALL_GAP + r":" + _CALL_GAP
+                     + r"['\"`]eager['\"`]",
                      entry_src[m.end():i]):
             count += 1
     # require.include() folds the module into the current chunk
@@ -1334,9 +1438,55 @@ def _entry_static_imports(entry_src: str) -> int:
         r"\brequire" + _CALL_GAP
         + r"(?:(?:\?\.|\.)" + _CALL_GAP
         + r"(?:include|resolve)\b"
-        + r"|(?:\?\.)?\[['\"](?:include|resolve)['\"]\])"
-        + _CALL_GAP + r"(?:\?\.)?\(\s*['\"`]",
+        + r"|(?:\?\." + _CALL_GAP + r")?\[['\"](?:include|resolve)['\"]\])"
+        + _CALL_GAP + r"\)?" + _CALL_GAP
+        + r"(?:\?\." + _CALL_GAP + r")?\(" + _CALL_GAP
+        + r"(?:\(" + _CALL_GAP + r")*['\"`]",
         joined))
+    # cluster55: createRequire(import.meta.url)('./heavy') --
+    # Node's ESM require factory called in the same expression
+    # (also ?.() and .resolve('./heavy')) -- pulls exactly
+    # like require(...) and read 0. A bare createRequire(...)
+    # assignment pulls nothing yet; the alias call stays
+    # uncounted, like const r = require.
+    # cluster56: the factory callee itself in bracket-global
+    # (module['createRequire'](url)('./x')), optional-chain
+    # (createRequire?.(url)('./x')) and parenthesised
+    # ((createRequire)(url)('./x')) spelling, a bracket
+    # ['resolve'] tail, and indirect invocation of the
+    # factory result (.call/.apply(thisArg, './x'),
+    # .bind(thisArg, './x')()) pull exactly like the plain
+    # chained form; all read 0. A bare bind stays uncounted.
+    for m in re.finditer(
+            r"(?:\(" + _CALL_GAP + r")*"
+            r"(?:\bcreateRequire|\[['\"]createRequire['\"]\])"
+            + _CALL_GAP + r"\)*" + _CALL_GAP
+            + r"(?:\?\." + _CALL_GAP + r")?\(", entry_src):
+        depth, i = 1, m.end()
+        while i < len(entry_src) and depth:
+            depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
+            i += 1
+        if re.match(
+                _CALL_GAP + r"\)*" + _CALL_GAP
+                + r"(?:(?:(?:\?\.|\.)" + _CALL_GAP + r"resolve\b"
+                + r"|(?:\?\." + _CALL_GAP
+                + r")?\[['\"]resolve['\"]\])"
+                + _CALL_GAP + r"(?:\?\." + _CALL_GAP + r")?\("
+                + r"|(?:\?\." + _CALL_GAP + r")?\()"
+                + _CALL_GAP + r"(?:\(" + _CALL_GAP + r")*['\"`]"
+                + r"|(?:\?\.|\.)" + _CALL_GAP + r"(?:call|apply)\b"
+                + _CALL_GAP + r"(?:\?\." + _CALL_GAP + r")?\("
+                + _CALL_GAP + r"(?:null|undefined|this|[\w$]+)"
+                + _CALL_GAP + r"," + _CALL_GAP + r"\[?" + _CALL_GAP
+                + r"['\"`]"
+                + r"|(?:\?\.|\.)" + _CALL_GAP + r"bind\b"
+                + _CALL_GAP + r"(?:\?\." + _CALL_GAP + r")?\("
+                + _CALL_GAP + r"(?:null|undefined|this|[\w$]+)"
+                + _CALL_GAP + r"," + _CALL_GAP
+                + r"['\"`][^'\"`]*['\"`]" + _CALL_GAP + r"\)"
+                + _CALL_GAP + r"(?:\?\." + _CALL_GAP + r")?\(",
+                entry_src[i:]):
+            count += 1
     # AMD define()/requirejs() dependency arrays load eagerly
     # when the entry module runs, exactly like static imports,
     # but measured 0 (cluster45); count each dependency string
@@ -1356,10 +1506,12 @@ def _entry_static_imports(entry_src: str) -> int:
     # arrays are the same eager pull and measured 0.
     for m in re.finditer(
             r"\b(?:define|requirejs|require"
-            r"|System(?:(?:\?\.|\.)register"
-            r"|(?:\?\.)?\[['\"]register['\"]\])"
-            r"|\[['\"](?:define|requirejs)['\"]\])"
-            + _CALL_GAP + r"(?:\?\.)?\(", entry_src):
+            r"|System" + _CALL_GAP
+            + r"(?:(?:\?\.|\.)" + _CALL_GAP + r"register"
+            r"|(?:\?\." + _CALL_GAP + r")?\[['\"]register['\"]\])"
+            r"|\[['\"](?:define|requirejs|require)['\"]\])"
+            + _CALL_GAP + r"\)?" + _CALL_GAP
+            + r"(?:\?\." + _CALL_GAP + r")?\(", entry_src):
         depth, i = 1, m.end()
         while i < len(entry_src) and depth:
             depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
@@ -1379,13 +1531,425 @@ def _entry_static_imports(entry_src: str) -> int:
     # load synchronously like the bare form and measured 0.
     for m in re.finditer(
             r"(?:\bimportScripts|\[['\"]importScripts['\"]\])"
-            + _CALL_GAP + r"(?:\?\.)?\(", entry_src):
+            + _CALL_GAP + r"\)?" + _CALL_GAP
+            + r"(?:\?\." + _CALL_GAP + r")?\(", entry_src):
         depth, i = 1, m.end()
         while i < len(entry_src) and depth:
             depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
             i += 1
         count += len(re.findall(
             r"['\"`][^'\"`]*['\"`]", entry_src[m.end():i - 1]))
+    # cluster51: indirect invocation pulls exactly like the direct
+    # call but measured 0 -- require.call/apply/bind()(),
+    # define/requirejs/System.register/require.context/
+    # import.meta.glob/importScripts .call/.apply, and
+    # Reflect.apply(callee, thisArg, [args]). The thisArg is
+    # skipped; dependency arrays count their strings, context
+    # lazy modes and non-eager glob stay uncounted, and a bare
+    # bind without invocation pulls nothing yet.
+    _callee = (
+        r"(?:(?P<amd>define|requirejs)"
+        r"|System" + _CALL_GAP
+        + r"(?:(?:\?\.|\.)" + _CALL_GAP + r"(?P<reg>register)"
+        r"|(?:\?\." + _CALL_GAP + r")?\[[\"']register[\"']\])"
+        r"|require" + _CALL_GAP
+        + r"(?:(?:\?\.|\.)" + _CALL_GAP
+        + r"(?P<ctx>context|include|resolve)\b"
+        r"|(?:\?\." + _CALL_GAP
+        + r")?\[[\"'](?P<ctxb>context|include|resolve)[\"']\])"
+        r"|import" + _CALL_GAP + r"\." + _CALL_GAP + r"meta"
+        + _CALL_GAP
+        + r"(?:(?:\?\.|\.)" + _CALL_GAP
+        + r"(?P<glob>glob(?:EagerDefault|Eager)?)"
+        r"|(?:\?\." + _CALL_GAP
+        + r")?\[[\"'](?P<globb>glob(?:EagerDefault|Eager)?)[\"']\])"
+        r"|(?P<plain>require|importScripts|__webpack_require__)"
+        r"|\[[\"'](?P<plainb>require|importScripts|define|requirejs)[\"']\])")
+
+    def _args_from(pos):
+        depth, i = 1, pos
+        while i < len(entry_src) and depth:
+            depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
+            i += 1
+        return entry_src[pos:i - 1], i
+
+    def _indirect(kind, args):
+        if kind in ("define", "requirejs", "register"):
+            bracket = args.find("[")
+            if bracket < 0:
+                return 0
+            depth, j = 1, bracket + 1
+            while j < len(args) and depth:
+                depth += {"[": 1, "]": -1}.get(args[j], 0)
+                j += 1
+            return len(re.findall(
+                r"['\"`][^'\"`]*['\"`]", args[bracket:j]))
+        if kind == "context":
+            return 0 if re.search(
+                r"['\"`](?:lazy|lazy-once|weak)['\"`]", args) else 1
+        if kind.startswith("glob"):
+            if kind != "glob" or re.search(
+                    r"(?:(?<![\w$'\"])['\"]?eager['\"]?"
+                    r"|\[\s*['\"`]eager['\"`]\s*\])"
+                    + _CALL_GAP + r":" + _CALL_GAP
+                    + r"(?:" + _eager_value + r")", args):
+                return 1
+            return 0
+        strings = re.findall(r"['\"`][^'\"`]*['\"`]", args)
+        return len(strings) if kind == "importScripts" else min(
+            len(strings), 1)
+
+    def _kind_of(m):
+        return (m.group("amd") or m.group("reg") or m.group("ctx")
+                or m.group("ctxb") or m.group("glob")
+                or m.group("globb") or m.group("plain")
+                or m.group("plainb"))
+
+    for m in re.finditer(
+            _callee + _CALL_GAP
+            + r"(?:(?:\?\.|\.)" + _CALL_GAP
+            + r"(?P<verb>call|apply|bind)\b"
+            r"|(?:\?\." + _CALL_GAP
+            + r")?\[[\"'](?P<verbb>call|apply|bind)[\"']\])"
+            # cluster52: require.call?.(...) and the
+            # parenthesised (require.call)(...) invoke exactly
+            # like require.call(...); both read 0.
+            + _CALL_GAP + r"\)?" + _CALL_GAP
+            + r"(?:\?\." + _CALL_GAP + r")?\(", entry_src):
+        verb = m.group("verb") or m.group("verbb")
+        args, end = _args_from(m.end())
+        depth, cut = 0, None
+        for idx, ch in enumerate(args):
+            depth += {"(": 1, "[": 1, "{": 1,
+                      ")": -1, "]": -1, "}": -1}.get(ch, 0)
+            if ch == "," and depth == 0:
+                cut = idx + 1
+                break
+        rest = args[cut:] if cut is not None else ""
+        # cluster52: bind(...)?.() and bind(...).call/apply(...)
+        # invoke the bound pull like bind(...)(); only the
+        # immediate () spelling counted, the rest read 0.
+        if verb == "bind" and not re.match(
+                _CALL_GAP + r"(?:(?:\?\.)?" + _CALL_GAP + r"\("
+                r"|(?:\?\.|\.)" + _CALL_GAP + r"(?:call|apply)\b"
+                + _CALL_GAP + r"(?:\?\.)?" + _CALL_GAP + r"\()",
+                entry_src[end:]):
+            continue
+        count += _indirect(_kind_of(m), rest)
+    # cluster52: Reflect['apply'] / Reflect?.apply /
+    # Reflect.apply?.(...) / globalThis['Reflect'].apply and a
+    # qualified callee (Reflect.apply(window.define, ...),
+    # Reflect.apply(window['require'], ...)) pull exactly like
+    # Reflect.apply(define, ...); all read 0.
+    # cluster53: Reflect.construct(callee, [args]) invokes the
+    # callee exactly like Reflect.apply, and a parenthesised
+    # callee (Reflect.apply((require), ...)) is the same pull;
+    # both read 0.
+    # cluster55: a parenthesised Reflect callee
+    # ((Reflect.apply)(require, ...)) invokes exactly like
+    # Reflect.apply(...) and read 0.
+    for m in re.finditer(
+            r"(?:\(" + _CALL_GAP + r")*"
+            r"(?:\bReflect|\[['\"]Reflect['\"]\])" + _CALL_GAP
+            + r"(?:(?:\?\.|\.)" + _CALL_GAP + r"(?:apply|construct)\b"
+            r"|(?:\?\." + _CALL_GAP
+            + r")?\[[\"'](?:apply|construct)[\"']\])"
+            + _CALL_GAP + r"\)*" + _CALL_GAP
+            + r"(?:\?\." + _CALL_GAP + r")?\("
+            + _CALL_GAP, entry_src):
+        inner = re.match(
+            r"(?:\(" + _CALL_GAP + r")*(?:\w+" + _CALL_GAP
+            + r"(?:\?\.|\.)" + _CALL_GAP
+            + r"|\w+(?=\[))?" + _callee, entry_src[m.end():])
+        if not inner:
+            continue
+        args, _end = _args_from(m.end())
+        count += _indirect(_kind_of(inner), args[inner.end():])
+    # cluster52: double-indirect invocation --
+    # Function.prototype.call.call(require, null, './heavy'),
+    # require.call.call(require, null, './heavy'),
+    # Function.prototype.call.apply(require, [null, './heavy'])
+    # -- pulls exactly like require.call(...); all read 0.
+    # The first argument is the callee; an outer apply wraps
+    # [thisArg, ...args], an outer call passes thisArg first.
+    # cluster53: bracket verb access (require['call']['call'],
+    # Function.prototype['call'].call, Function['prototype']
+    # .call.call) and a parenthesised first-argument callee
+    # are the same double-indirect pull; all read 0.
+    # cluster55: a parenthesised double-indirect callee
+    # ((Function.prototype.call).call(require, ...),
+    # (require.call).call(...)) pulls exactly like the bare
+    # form and read 0.
+    for m in re.finditer(
+            r"(?:\(" + _CALL_GAP + r")*(?:Function" + _CALL_GAP
+            + r"(?:(?:\?\.|\.)" + _CALL_GAP + r"prototype"
+            r"|(?:\?\." + _CALL_GAP + r")?\[[\"']prototype[\"']\])|"
+            + _callee + r")" + _CALL_GAP
+            + r"(?:(?:\?\.|\.)" + _CALL_GAP + r"(?:call|apply)\b"
+            r"|(?:\?\." + _CALL_GAP
+            + r")?\[[\"'](?:call|apply)[\"']\])"
+            + _CALL_GAP + r"\)*" + _CALL_GAP
+            + r"(?:(?:\?\.|\.)" + _CALL_GAP
+            + r"(?P<outer>call|apply)\b"
+            r"|(?:\?\." + _CALL_GAP
+            + r")?\[[\"'](?P<outerb>call|apply)[\"']\])"
+            + _CALL_GAP + r"(?:\?\." + _CALL_GAP + r")?\("
+            + _CALL_GAP, entry_src):
+        inner = re.match(
+            r"(?:\(" + _CALL_GAP + r")*(?:\w+" + _CALL_GAP
+            + r"(?:\?\.|\.)" + _CALL_GAP
+            + r"|\w+(?=\[))?" + _callee, entry_src[m.end():])
+        if not inner:
+            continue
+        args, _end = _args_from(m.end())
+        # A parenthesised callee leaves its closing paren(s)
+        # before the comma; strip them or the thisArg cut
+        # below never sees a top-level comma.
+        rest = args[inner.end():].lstrip().lstrip(")").lstrip()
+        if rest.startswith(","):
+            rest = rest[1:].lstrip()
+        if (m.group("outer") or m.group("outerb")) == "call":
+            depth, cut = 0, None
+            for idx, ch in enumerate(rest):
+                depth += {"(": 1, "[": 1, "{": 1,
+                          ")": -1, "]": -1, "}": -1}.get(ch, 0)
+                if ch == "," and depth == 0:
+                    cut = idx + 1
+                    break
+            rest = rest[cut:] if cut is not None else ""
+        count += _indirect(_kind_of(inner), rest)
+    # cluster57: a wrapped callee expression pulls exactly
+    # like the bare callee but read 0 in every spelling where
+    # the callee is not immediately before the call paren:
+    # double-parenthesised ((require))('./x') / ((define))([...])
+    # / ((System.register))([...]), parenthesised or sequence
+    # member callees (require.context)(...) / (0, import.meta
+    # .glob)(..., {eager: true}) (the plain forms were already
+    # counted through the ) before (), the member forms were
+    # not), the then-branch of a conditional callee
+    # (cond ? require : fallback)('./x') (the else-branch form
+    # already counted), and a logical first operand
+    # (require || fallback)('./x') / (define ?? fallback)([...])
+    # / (importScripts && fallback)('./x') (the second-operand
+    # form already counted). Optional-call tails (cond ?
+    # require : fallback)?.('./x') pull the same way. Lazy
+    # context modes, non-eager glob and a factory-only define
+    # stay uncounted through _indirect; a wrapped call whose
+    # other branch/operand is itself a counted pull callee is
+    # one call site and is not double-counted.
+    _wrapped = (
+        r"(?:(?P<factory>createRequire)"
+        r"|(?:\w+" + _CALL_GAP + r"(?:\?\.|\.)" + _CALL_GAP
+        + r"|\w+(?=\[))?" + _callee + r")")
+    _tail = _CALL_GAP + r"(?:\?\." + _CALL_GAP + r")?\("
+    # cluster60: a branch/operand callee parenthesised in
+    # place ((require) || g)('./x'), (a ? (require) : g)('./x'),
+    # (g || (require.context))('./x') and an assignment-
+    # expression callee (a ? x = require : g)('./x'),
+    # (x = require || g)('./x'), (x = require.context)('./x')
+    # pull exactly like the bare branch/operand forms, but
+    # every wrapped pattern expected the callee immediately
+    # after '?' / ':' / the logical operator and all read 0
+    # (plain assignment callees already counted through the
+    # ')' before '('; member/glob assignment callees did
+    # not). _branch_open is the optional '(' run or
+    # assignment prefix before the callee; the matching
+    # closers are allowed after it in each pattern below.
+    _assign = (r"[\w$]+(?:\s*\.\s*[\w$]+)?" + _CALL_GAP
+               + r"(?:\|\|=|&&=|\?\?=|=(?![=>]))" + _CALL_GAP)
+    _branch_open = (r"(?:\(+(?:" + _assign + r")?|"
+                    + _assign + r"\(?)?")
+
+    def _wrapped_kind(m):
+        # System['register'] is the one _callee alternative
+        # without a named group; it is the register kind.
+        return m.group("factory") or _kind_of(m) or "register"
+
+    def _wrapped_count(m):
+        kind = _wrapped_kind(m)
+        args, end = _args_from(m.end())
+        if kind == "createRequire":
+            if re.match(
+                    _CALL_GAP + r"\)*" + _CALL_GAP
+                    + r"(?:(?:(?:\?\.|\.)" + _CALL_GAP
+                    + r"resolve\b"
+                    + r"|(?:\?\." + _CALL_GAP
+                    + r")?\[['\"]resolve['\"]\])"
+                    + _CALL_GAP + r"(?:\?\." + _CALL_GAP
+                    + r")?\("
+                    + r"|(?:\?\." + _CALL_GAP + r")?\()"
+                    + _CALL_GAP + r"(?:\(" + _CALL_GAP
+                    + r")*['\"`]"
+                    + r"|(?:\?\.|\.)" + _CALL_GAP
+                    + r"(?:call|apply)\b"
+                    + _CALL_GAP + r"(?:\?\." + _CALL_GAP
+                    + r")?\("
+                    + _CALL_GAP + r"(?:null|undefined|this|[\w$]+)"
+                    + _CALL_GAP + r"," + _CALL_GAP + r"\[?"
+                    + _CALL_GAP + r"['\"`]"
+                    + r"|(?:\?\.|\.)" + _CALL_GAP + r"bind\b"
+                    + _CALL_GAP + r"(?:\?\." + _CALL_GAP
+                    + r")?\("
+                    + _CALL_GAP + r"(?:null|undefined|this|[\w$]+)"
+                    + _CALL_GAP + r"," + _CALL_GAP
+                    + r"['\"`][^'\"`]*['\"`]" + _CALL_GAP
+                    + r"\)" + _CALL_GAP
+                    + r"(?:\?\." + _CALL_GAP + r")?\(",
+                    entry_src[end:]):
+                return 1
+            return 0
+        return _indirect(kind, args)
+
+    def _inner_branch_paren(pos):
+        before = entry_src[:pos].rstrip()
+        return before.endswith(("||", "&&", "??", "?", ":"))
+
+    def _other_branch_counted(rest, kind):
+        # The else-branch / second operand already counted
+        # through its own spelling (it sits right before the
+        # call paren), except context/glob member callees,
+        # whose patterns need the paren right after the name.
+        # An other branch ending in ')' is parenthesised or
+        # extra-paren wrapped: its own spelling is counted by
+        # the mirror pattern only when this branch is not a
+        # pull callee, so here it is not counted yet.
+        if rest.strip().endswith(")"):
+            return False
+        m = re.search(_wrapped + _CALL_GAP + r"$", rest.strip())
+        if not m:
+            return False
+        other = _wrapped_kind(m)
+        return not (other == "context"
+                    or other.startswith("glob"))
+
+    # cluster59: three or more wrapping parens
+    # (((require)))('./x') read 0 -- the loop above knew
+    # exactly two. Any depth >= 2 is the same callee.
+    for m in re.finditer(
+            r"\(\(+" + _CALL_GAP + _wrapped + _CALL_GAP
+            + r"\)\)+" + _tail, entry_src):
+        if m.group("factory"):
+            continue  # ((createRequire))(...) already counted
+        count += _wrapped_count(m)
+    for m in re.finditer(
+            r"\(" + _CALL_GAP + r"(?:0" + _CALL_GAP + r","
+            + _CALL_GAP + r")?" + _wrapped + _CALL_GAP
+            + r"\)" + _tail, entry_src):
+        kind = _wrapped_kind(m)
+        if kind == "context" or kind.startswith("glob"):
+            count += _wrapped_count(m)
+    # cluster58: the conditional patterns forbade parentheses
+    # in the condition, so the everyday spelling
+    # (check() ? require : fallback)('./x') read 0 in the
+    # then-branch, and its else-branch member mirror
+    # (check() ? fallback : require.context)(...) read 0 too
+    # (the plain else-branch already counted). The condition
+    # may contain nested parenthesised calls (bounded depth)
+    # and quoted strings; a top-level semicolon still ends
+    # it, so a match cannot cross statements.
+    _quoted = r"(?:'[^'\n]*'|\"[^\"\n]*\"|`[^`]*`)"
+    # cluster59: an optional chain in the condition
+    # (cond?.x ? require : fallback)('./x') read 0 in the
+    # then-branch and its else-member mirror, because the
+    # condition atom forbade every '?'. '?.' is one atom;
+    # the ternary '?' is still the one not followed by '.'.
+    _cond_atom = r"(?:" + _quoted + r"|\?\.|[^();?'\"`])"
+    _paren_atom = r"(?:" + _quoted + r"|[^()'\"`])"
+    _paren = r"\((?:" + _paren_atom + r")*\)"
+    for _depth in range(2):
+        _paren = (r"\((?:" + _paren_atom + r"|" + _paren
+                  + r")*\)")
+    _cond = r"(?:" + _cond_atom + r"|" + _paren + r")*?"
+
+    for m in re.finditer(
+            r"\(" + _cond + r"\?(?!\.)" + _CALL_GAP
+            + _branch_open + _wrapped
+            + _CALL_GAP + r"\)*" + _CALL_GAP
+            + r":(?P<rest>[^;]*?)\)" + _tail,
+            entry_src):
+        kind = _wrapped_kind(m)
+        if _other_branch_counted(m.group("rest"), kind):
+            continue
+        count += _wrapped_count(m)
+    for m in re.finditer(
+            r"\(" + _CALL_GAP + _branch_open + _wrapped
+            + _CALL_GAP + r"(?P<closers>\)*)" + _CALL_GAP
+            + r"(?:\|\||\?\?|&&)(?P<rest>[^;]*?)\)" + _tail,
+            entry_src):
+        # (g || (require) || h)('./x'): the inner '(require)'
+        # also matches as a phantom first operand; the middle
+        # pattern counts that call site. A nested logical
+        # branch (a ? (require || g) : h) has no closers
+        # after the callee and is a real call site.
+        if m.group("closers") and _inner_branch_paren(m.start()):
+            continue
+        kind = _wrapped_kind(m)
+        if _other_branch_counted(m.group("rest"), kind):
+            continue
+        count += _wrapped_count(m)
+    # The mirror image: a context/glob member callee in the
+    # else-branch or as the logical second operand
+    # ((cond ? fallback : require.context)(...),
+    # (fallback || import.meta.glob)(..., {eager: true}))
+    # also read 0, because the member patterns need the call
+    # paren right after the name; the plain callees in that
+    # position already counted. Skip when the other branch /
+    # first operand is itself a pull callee: that call site
+    # was already counted once above.
+    # cluster59: the else-branch / second operand wrapped in
+    # extra parens ((cond ? g : require))('./x') /
+    # ((g || require))('./x') read 0 for every kind, plain
+    # included: the then-branch / first-operand patterns
+    # above swallow the extra ')' into their rest group, but
+    # here the callee sits right before the closers. Allow
+    # extra closers; a plain callee counts only with them
+    # (the single-paren form already counted), a context/
+    # glob callee counts either way as before.
+    for pattern in (
+            r"\(" + _cond + r"\?(?!\.)(?P<prefix>[^;]*?):"
+            + _CALL_GAP + _branch_open + _wrapped + _CALL_GAP
+            + r"(?P<close>\)+)" + _tail,
+            r"\((?P<prefix>[^;]*?)(?:\|\||\?\?|&&)"
+            + _CALL_GAP + _branch_open + _wrapped + _CALL_GAP
+            + r"(?P<close>\)+)" + _tail):
+        for m in re.finditer(pattern, entry_src):
+            kind = _wrapped_kind(m)
+            if not (kind == "context"
+                    or kind.startswith("glob")
+                    or len(m.group("close")) > 1):
+                continue
+            if re.fullmatch(
+                    _wrapped,
+                    m.group("prefix").strip().strip("()").strip()):
+                continue
+            count += _wrapped_count(m)
+    # cluster59: a pull callee as a middle logical operand
+    # (g || require || fallback)('./x') read 0 -- the first
+    # operand and the last operand spellings counted, the
+    # middle one did not, for every kind and operator. Skip
+    # when an outer operand is itself a pull callee: that
+    # call site already counted once.
+    for m in re.finditer(
+            r"\(\(*(?P<prefix>[^;]*?)(?:\|\||\?\?|&&)"
+            + _CALL_GAP + _branch_open + _wrapped + _CALL_GAP
+            + r"\)*" + _CALL_GAP
+            + r"(?:\|\||\?\?|&&)(?P<rest>[^;]*?)\)\)*"
+            + _tail, entry_src):
+        if re.search(_wrapped, m.group("prefix")):
+            continue
+        if re.search(_wrapped + _CALL_GAP + r"$",
+                      m.group("rest").strip().rstrip(")").strip()):
+            continue
+        count += _wrapped_count(m)
+    for m in re.finditer(
+            r"\(" + _CALL_GAP + _assign + r"\(?"
+            + _wrapped + _CALL_GAP + r"\)+" + _tail,
+            entry_src):
+        if _inner_branch_paren(m.start()):
+            continue
+        kind = _wrapped_kind(m)
+        if kind == "context" or kind.startswith("glob"):
+            count += _wrapped_count(m)
     return count
 
 

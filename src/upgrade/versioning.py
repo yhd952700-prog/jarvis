@@ -27,7 +27,7 @@ core outage fails closed.
 """
 
 from __future__ import annotations
-from src.common.atomic_write import load_json_file
+from src.common.atomic_write import load_json_file, read_bounded_text
 
 import json
 import re
@@ -85,7 +85,7 @@ def _probe_src(app_root: Any):
     if not is_file:
         return facts, None, None
     try:
-        text = module.read_text(encoding="utf-8")
+        text = read_bounded_text(module)
     except (OSError, UnicodeDecodeError):
         facts["read_caught"] = True
         return facts, None, None
@@ -153,7 +153,7 @@ def _probe_stripped_value(value: Any, facts: dict[str, Any]):
 
 def _probe_pyproject(version_file: Any):
     try:
-        data = tomllib.loads(version_file.read_text(encoding="utf-8"))
+        data = tomllib.loads(read_bounded_text(version_file))
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
         return {"caught": True}, None, None
     except BaseException as exc:  # noqa: BLE001 - old-order probe

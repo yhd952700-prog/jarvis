@@ -41,10 +41,10 @@ def _clean(value: Any, limit: int,
         return None
     if type(value) is not str:
         return None
-    text = value if multiline else value.strip()
+    text = value if multiline is True else value.strip()
     if not text.strip() or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            and ch not in allowed for ch in text):
         return None
@@ -54,7 +54,7 @@ def _clean(value: Any, limit: int,
 def soc_text_or_raise(value: Any, what: str,
                       limit: int = 10000,
                       allow_empty: bool = False) -> str:
-    if allow_empty and type(value) is str and value == "":
+    if allow_empty is True and type(value) is str and value == "":
         return ""
     text = _clean(value, limit, multiline=True)
     if text is None:

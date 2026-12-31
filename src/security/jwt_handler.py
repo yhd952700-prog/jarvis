@@ -48,6 +48,7 @@ from ..common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
     read_bounded_bytes,
+    read_bounded_text,
 )
 from ..common.duration_value import bounded_duration
 from ..common.env_file import parse_env_line
@@ -1666,7 +1667,7 @@ def _migrate_app_env_secret(name: str, plain: str) -> bool:
             return False
         try:
             try:
-                original = path.read_text(encoding="utf-8")
+                original = read_bounded_text(path, 1_048_576)
             except OSError:
                 continue
             newline = "\r\n" if "\r\n" in original else "\n"

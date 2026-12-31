@@ -497,7 +497,7 @@ def _read_log_since(path: Path | None, offset: int) -> str:
             # that grew unbounded since offset must not load whole.
             start = max(max(0, offset), size - 4 * 1024 * 1024)
             handle.seek(start)
-            data = handle.read()
+            data = handle.read(4 * 1024 * 1024)
     except (OSError, ValueError):
         return ""
     return data.decode("utf-8", errors="replace")

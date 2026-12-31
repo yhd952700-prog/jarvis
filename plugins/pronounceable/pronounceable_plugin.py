@@ -21,6 +21,19 @@ from dataclasses import dataclass
 
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
+MAX_SYLLABLES = 100
+MAX_WORD_LENGTH = 1_000
+MAX_WORD_COUNT = 10_000
+MAX_PRODUCT_WORDS = 100
+MAX_SEPARATOR = 100
+
+
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
+
 
 @dataclass
 class GeneratedWord:
@@ -196,8 +209,9 @@ class PronounceablePlugin(BasePlugin):
         if syllables is None:
             syllables = self._rng.randint(2, 3)
 
-        if syllables < 1:
-            raise ValueError("Syllable count must be at least 1")
+        _check_int("syllables", syllables, 1, MAX_SYLLABLES)
+        if length is not None:
+            _check_int("length", length, 0, MAX_WORD_LENGTH)
 
         word_parts: List[str] = []
         pattern_parts: List[str] = []
@@ -264,6 +278,7 @@ class PronounceablePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_int("count", count, 0, MAX_WORD_COUNT)
         words: List[GeneratedWord] = []
         seen = set()
 
@@ -306,6 +321,10 @@ class PronounceablePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        if not isinstance(separator, str) or len(separator) > MAX_SEPARATOR:
+            raise ValueError(
+                f"separator must be a string of at most {MAX_SEPARATOR} chars"
+            )
         # Generate base word
         if style == "cool":
             word = self.generate_word(length=self._rng.randint(5, 8), syllables=2).word
@@ -343,6 +362,7 @@ class PronounceablePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_int("word_count", word_count, 0, MAX_PRODUCT_WORDS)
         words: List[str] = []
 
         for i in range(word_count):

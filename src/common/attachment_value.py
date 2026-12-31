@@ -20,7 +20,7 @@ staged facts.
 """
 from __future__ import annotations
 
-from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER, DOT_SEGMENTS
 
 import unicodedata
 from typing import Any, Dict, List, Optional
@@ -117,7 +117,7 @@ def attachment_name_or_none(value: Any) -> Optional[str]:
     name = _exact_text(value, CHAT_ATTACHMENT_NAME_MAX_CHARS)
     if name is None or not name.strip() or name != name.strip():
         return None
-    if name in (".", "..") or "/" in name or "\\" in name:
+    if name in DOT_SEGMENTS or "/" in name or "\\" in name:
         return None
     if _reserved_segment(name) or name.endswith("."):
         return None
@@ -168,7 +168,7 @@ def attachment_display_name(basename: Any) -> str:
         and not 0xD800 <= ord(char) <= 0xDFFF
         and unicodedata.category(char) not in ("Cf", "Cc"))
     clean = clean.strip()[:CHAT_ATTACHMENT_NAME_MAX_CHARS].strip()
-    if not clean or clean in (".", "..") or _secret_shaped(clean):
+    if not clean or clean in DOT_SEGMENTS or _secret_shaped(clean):
         return "attachment"
     return clean
 

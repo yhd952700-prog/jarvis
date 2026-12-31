@@ -74,7 +74,7 @@ def event_label(raw: Any, max_len: int = MAX_LABEL,
     label = usage_label_or_none(raw, max_len)
     if not label:
         return None
-    if not descriptive:
+    if descriptive is not True:
         from src.common.grant_value import _named_entity_shadow
         from src.common.principal_names import (
             identity_edge_refused, identity_shape_refused)

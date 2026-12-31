@@ -128,7 +128,11 @@ def _inspect(data, depth, acc, budget):
                         continue
                     try:
                         fh = t.extractfile(m)
-                        member = fh.read() if fh is not None else b""
+                        member = (fh.read(budget[0] + 1)
+                                  if fh is not None else b"")
+                        if len(member) > budget[0]:
+                            acc["corrupt"] = True
+                            continue
                     except (tarfile.TarError, EOFError, OSError):
                         acc["corrupt"] = True
                         continue

@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 from src.common import semaphore_value as _sv
 from src.security.rate_limit import MemoryRateLimitBackend, TokenBucketLimiter
+from src.common.policy_value import HTTP_SCHEMES
 
 
 # ---------------------------------------------------------------- 安全沙箱
@@ -128,7 +129,7 @@ def fetch_decision(url: Any, robots_text: Any,
         parsed = urlparse(url if type(url) is str else "")
     except ValueError:
         return {"allowed": False, "reason": "bad_url"}
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    if parsed.scheme not in HTTP_SCHEMES or not parsed.hostname:
         return {"allowed": False, "reason": "bad_url"}
     host = parsed.hostname.lower()
     try:

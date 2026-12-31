@@ -45,6 +45,7 @@ from src.common.integration_value import (
 from src.common.rate_value import rate_or_default
 from src.common.redirect_guard import credential_safe_urlopen  # (适配器重定向凭据唯一权威，redirect-sweep)
 from src.common.ttl_cache import BoundedTtlDict  # (适配器 _cached_* 唯一缓存权威，cache-sweep2)
+from src.common.policy_value import DOT_SEGMENTS, HTTP_SCHEMES
 __all__ = ["BoundedTtlDict"]
 
 
@@ -1213,7 +1214,7 @@ class BaseIntegrationAdapter(ABC):
             # %2e%2e%2f 与 ..; 此前整段不等于 .. 而放行，
             # 上游规范化后仍是父级穿越。
             decoded = _unquote(seg).split(";")[0]
-            return any(part in (".", "..")
+            return any(part in DOT_SEGMENTS
                        for part in decoded.split("/"))
         if any(_is_dot_segment(seg)
                for seg in _path_part.split("/")):
@@ -1225,9 +1226,9 @@ class BaseIntegrationAdapter(ABC):
 
             try:
                 target = parse_absolute_url(
-                    text, allowed_schemes=("http", "https"))
+                    text, allowed_schemes=HTTP_SCHEMES)
                 base = parse_absolute_url(
-                    base_url, allowed_schemes=("http", "https"))
+                    base_url, allowed_schemes=HTTP_SCHEMES)
             except UrlParseError as exc:
                 raise IntegrationError(
                     f"API URL rejected: {exc.reason}",

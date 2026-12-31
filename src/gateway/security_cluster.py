@@ -37,6 +37,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from ..common.atomic_write import read_bounded_text
 from .approvals import _no_viewer, require_root_principal
 
 _MAX_TEXT = 20000
@@ -127,7 +128,7 @@ class _Security6State:
                 PrivacyBudget, HardwareKeyRegistry, SessionRegistry)
         path = self._resolved_path()
         try:
-            text = path.read_text(encoding="utf-8")
+            text = read_bounded_text(path)
         except FileNotFoundError:
             return
         except OSError as exc:

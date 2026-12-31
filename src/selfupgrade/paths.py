@@ -14,6 +14,7 @@ from ..common.env_compat import (
     legacy_test_data_roots,
     legacy_test_install_roots,
 )
+from ..common.policy_value import DOT_SEGMENTS
 
 # 包根：开发机是仓库根，装机后是安装树根（其下同样有 src/）；按文件位置推算，
 # 不写死任何盘符。JARVIS_REPO_ROOT 仍然优先，语义不变。
@@ -71,7 +72,7 @@ def _norm(path: str | Path) -> Path:
     if judged is None or judged_cmd_path(judged) is None:
         raise UnsafeTargetError("目标目录不合法，已拒绝。")
     for segment in judged.replace("\\", "/").split("/"):
-        if segment.endswith((".", " ")) and segment not in (".", ".."):
+        if segment.endswith((".", " ")) and segment not in DOT_SEGMENTS:
             raise UnsafeTargetError("目标目录不合法，已拒绝。")
         if ":" in segment and not (
                 len(segment) == 2 and segment[1] == ":"

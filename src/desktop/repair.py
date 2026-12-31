@@ -17,7 +17,7 @@
 """
 
 from __future__ import annotations
-from src.common.atomic_write import load_json_file
+from src.common.atomic_write import load_json_file, read_bounded_text
 
 import contextlib
 import json
@@ -958,7 +958,7 @@ def _asset_references(dist: Path) -> list[str]:
     from .diagnostics import _ASSET_REF_RE, _local_asset_path
 
     try:
-        html = (dist / "index.html").read_text(encoding="utf-8", errors="replace")
+        html = read_bounded_text(dist / "index.html", errors="replace")
     except OSError:
         return []
     found: list[str] = []

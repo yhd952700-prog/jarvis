@@ -323,7 +323,7 @@ def _label_shadow(text: str, *, display: bool = False) -> bool:
     if _encoded_variant_refused(text):
         # Display names keep typographic dashes (company-
         # check-e); identity faces refuse them outright.
-        if not display:
+        if display is not True:
             return True
         twin = "".join(
             "-" if ch in "\u2010\u2011\u2012\u2013\u2014"
@@ -1680,7 +1680,7 @@ def rel_path_or_none(value: Any, *, allow_empty: bool = False
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in text)
     if not text:
-        return "" if allow_empty else None
+        return "" if allow_empty is True else None
     if len(text) > 1024 or "\\" in text or text.startswith("/") \
             or _has_invisible(text) or _shadow_glyph(text) \
             or any(ch in text for ch in "∕⁄⧵⧸╱╲／＼"):

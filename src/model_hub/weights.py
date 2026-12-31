@@ -33,6 +33,7 @@ from src.common.hub_value import (
 )
 from src.common.path_guard import resolve_guarded
 from src.common.size_value import bounded_size, size_or_default
+from src.common.policy_value import HTTP_SCHEMES
 
 #: 权重目录环境变量（默认数据目录下 local-weights/）。
 WEIGHTS_DIR_ENV = "JARVIS_LOCAL_WEIGHTS_DIR"
@@ -332,7 +333,7 @@ class LocalWeightsManager:
                  space_id: Optional[str] = None) -> Dict[str, Any]:
         name = _safe_filename(filename)
         url = str(url or "").strip()
-        if urlsplit(url).scheme not in ("http", "https"):
+        if urlsplit(url).scheme not in HTTP_SCHEMES:
             raise WeightsError("下载地址必须是 http/https",
                                code="bad_download_url")
         if expected_sha256 is not None and expected_sha256 != "" \

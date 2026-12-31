@@ -79,7 +79,7 @@ _MAX_TS = 4102444800  # 2100-01-01
 
 
 def _unsafe(text: str, multiline: bool = False) -> bool:
-    allowed = "\n\t\r" if multiline else "\t"
+    allowed = "\n\t\r" if multiline is True else "\t"
     for ch in text:
         if ch in allowed:
             continue
@@ -158,7 +158,7 @@ def _clean(value: Any, limit: int,
         return None
     if _shadow_blank(value) or _unsafe(value, multiline):
         return None
-    text = value if multiline else value.strip(" \t")
+    text = value if multiline is True else value.strip(" \t")
     if not text.strip() or len(text) > limit:
         return None
     return text
@@ -168,7 +168,7 @@ def slk_text_or_raise(value: Any, what: str,
                       limit: int = 40000,
                       multiline: bool = True,
                       allow_empty: bool = False) -> str:
-    if allow_empty and type(value) is str and value == "":
+    if allow_empty is True and type(value) is str and value == "":
         return ""
     text = _clean(value, limit, multiline)
     if text is None or secret_shaped(text) or _labelled(text):
@@ -193,7 +193,7 @@ def _identity_or_raise(value: Any, what: str,
             or _shadow_blank(value) or _unsafe(value):
         raise ValueError(f"invalid slack {what}")
     text = value
-    body = text[1:] if channel and text.startswith("#") else text
+    body = text[1:] if channel is True and text.startswith("#") else text
     if not body or any(ch.isspace() or ch in "/\\;|<>?#,"
                        for ch in body) \
             or unicodedata.normalize("NFKC", body) != body \
@@ -432,7 +432,7 @@ def slk_dict_value(value: Any) -> dict:
 
 def slk_page(data: Any, key: str) -> tuple:
     """列表页：垃圾前缀不藏真行，id 去重，secret 不骑行。"""
-    if type(data) is not dict:
+    if type(data) is not dict or type(key) is not str:
         return [], None
     rows = data.get(key)
     out, seen = [], set()

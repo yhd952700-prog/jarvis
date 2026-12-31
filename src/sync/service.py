@@ -26,6 +26,7 @@ from .engine import build_bundle, bundle_sha, merge_bundle
 from src.common.bool_value import parse_bool
 from src.common.sync_value import count_of, label_or_none, peer_rows
 from src.common.pairing_value import principal_or_none
+from src.common.policy_value import HTTP_SCHEMES
 
 _TIMEOUT_SECONDS = 30
 
@@ -142,7 +143,7 @@ def _validate_base_url(base: str) -> str:
         raise RuntimeError("对端地址必须是 http/https 链接")
     try:
         parsed = parse_absolute_url(
-            base.strip(), allowed_schemes=("http", "https"))
+            base.strip(), allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         raise RuntimeError("对端地址必须是 http/https 链接") from None
     if parsed.has_userinfo:

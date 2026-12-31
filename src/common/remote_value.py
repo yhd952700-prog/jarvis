@@ -249,9 +249,9 @@ def lan_host_or_none(value: Any, *,
         return private
     if type(value) is str:
         host = value.strip()
-        if allow_wildcard and host in ("", "0.0.0.0", "::"):
+        if allow_wildcard is True and host in ("", "0.0.0.0", "::"):
             return host
-        if allow_loopback and host in _LOOPBACK_BACKEND_HOSTS:
+        if allow_loopback is True and host in _LOOPBACK_BACKEND_HOSTS:
             return host
     return None
 

@@ -60,10 +60,10 @@ def _clean(value: Any, limit: int,
         return None
     if not type(value) is str:
         return None
-    text = value.strip() if not multiline else value
+    text = value.strip() if multiline is not True else value
     if not text.strip() or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            and ch not in allowed for ch in text):
         return None
@@ -171,7 +171,7 @@ def ntn_dict_or_raise(value: Any, what: str,
     """properties/filter/icon/cover 等 dict 载荷：list/
     字符串照发与不可序列化值此前直达服务端。"""
     if not isinstance(value, dict) \
-            or (not allow_empty and not value):
+            or (allow_empty is not True and not value):
         raise ValueError(f"invalid notion {what}")
     return ntn_json_or_raise(value, what)
 

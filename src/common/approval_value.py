@@ -304,13 +304,13 @@ _FILLERS = frozenset(
 def _invisible(text: str, *, body: bool = False) -> bool:
     for char in text:
         code = ord(char)
-        if body and char in "\n\t":
+        if body is True and char in "\n\t":
             continue
         if char in _FILLERS:
             return True
         if code == 0x034F or 0xE0000 <= code <= 0xE01EF:
             return True
-        if not body and 0xFE00 <= code <= 0xFE0F:
+        if body is not True and 0xFE00 <= code <= 0xFE0F:
             return True
         category = unicodedata.category(char)
         # Me enclosing marks (U+20D0-U+20F0) are shadow
@@ -709,7 +709,7 @@ def binding_record_or_none(value: Any) -> Optional[dict]:
                          and not _component_identity(text))
                      or not _has_substance(text)):
             return None
-        if not text and not allow_empty:
+        if not text and allow_empty is not True:
             return None
         out[name] = text
     created = dict.get(value, "created_at")
@@ -1245,7 +1245,7 @@ def row_field(row: Any, key: str) -> Any:
     face or echo a secret; unbound ``dict.get`` reads the real cell.
     Non-dict rows read missing.
     """
-    if type(row) is not dict:
+    if type(row) is not dict or type(key) is not str:
         return None
     return dict.get(row, key)
 

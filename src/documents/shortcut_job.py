@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Any, Dict, List
 from urllib.parse import urlsplit
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
+from src.common.atomic_write import read_bounded_bytes as _read_bounded_bytes
+from src.common.policy_value import HTTP_SCHEMES
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -44,7 +46,7 @@ def _shortcut(raw: bytes, suffix: str) -> Dict[str, Any]:
     if not isinstance(url, str) or not url.strip():
         raise ValueError("no URL found")
     parts = urlsplit(url.strip())
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
         raise ValueError("URL is not http(s) with a host")
     return {"scheme": parts.scheme, "host": parts.hostname,
             "path": parts.path or "/"}
@@ -76,7 +78,7 @@ def export_shortcut_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         try:
             if path.stat().st_size > MAX_BYTES:
                 raise ValueError("too large")
-            raw = path.read_bytes()
+            raw = _read_bounded_bytes(path, MAX_BYTES)
             row = _shortcut(raw, suffix)
         except Exception as exc:
             failed += 1

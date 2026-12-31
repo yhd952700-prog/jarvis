@@ -34,7 +34,7 @@ from typing import Any, List, Optional, Tuple
 from .org_value import _shadow_text, _split_secret
 from .path_value import _windows_alias_stem
 from .principal_names import _INVISIBLE_FILLERS
-from .policy_value import int_in_range_or_default
+from .policy_value import int_in_range_or_default, DOT_SEGMENTS
 
 _METHOD_RE = re.compile(r"^[A-Z][A-Z0-9_-]{0,31}$")
 _EPOCH_TEXT_RE = re.compile(r"^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?$")
@@ -110,7 +110,7 @@ def template_or_none(value: Any) -> Optional[str]:
     if segments and segments[-1] == "":
         segments = segments[:-1]  # one trailing slash is a real route
     for segment in segments:
-        if not segment or segment in (".", ".."):
+        if not segment or segment in DOT_SEGMENTS:
             return None
         if ":" in segment or segment.endswith("."):
             return None  # ADS / Windows-trimmed alias segment

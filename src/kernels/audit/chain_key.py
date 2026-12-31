@@ -33,6 +33,7 @@
     ``auto``（默认，生产开）/ ``on`` / ``off``。
 """
 from __future__ import annotations
+from src.common.policy_value import OFF_WORDS
 
 import base64
 import binascii
@@ -108,7 +109,7 @@ def key_mode() -> str:
     raw = (os.environ.get(_MODE_ENV) or "auto").strip().lower()
     if raw in ("1", "on", "true", "yes", "required"):
         return "on"
-    if raw in ("0", "off", "false", "no", "disabled"):
+    if raw in OFF_WORDS:
         return "off"
     return "on" if _is_production() else "off"
 

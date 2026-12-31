@@ -29,7 +29,8 @@ import unicodedata
 from enum import Enum
 from typing import Any, Optional
 
-from src.common.policy_value import JOINER_CHARS, bounded_value_ok, int_in_range_or_none, strict_int
+from src.common.policy_value import (
+    JOINER_CHARS, bounded_value_ok, int_in_range_or_none, strict_int, CONCRETE_PATH_TYPE_NAMES)
 from src.common.redaction import contains_secret, redact_text
 from src.common.retention_value import epoch_or_none
 
@@ -55,7 +56,7 @@ def _unsafe(char: str, *, body: bool = False) -> bool:
     from src.common.principal_names import _INVISIBLE_FILLERS
     if char in _INVISIBLE_FILLERS:
         return True
-    if body and char in "\n\t\r":
+    if body is True and char in "\n\t\r":
         return False
     category = unicodedata.category(char)
     if category in ("Cc", "Co"):
@@ -976,8 +977,7 @@ def _path_secret_shape(value: str) -> bool:
 def db_path_or_none(value: Any) -> Optional[str]:
     """DB 路径只认非空文本/PathLike，容器/空串读 None 不回吐。"""
     import os
-    if type(value) in (os.PathLike,) or type(value).__name__ in (
-            "PosixPath", "WindowsPath"):
+    if type(value) in (os.PathLike,) or type(value).__name__ in CONCRETE_PATH_TYPE_NAMES:
         value = os.fspath(value)
     if type(value) is not str or not value.strip() or "\x00" in value \
             or any(_unsafe(c) for c in value) \

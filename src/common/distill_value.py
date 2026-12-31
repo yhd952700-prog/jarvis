@@ -45,7 +45,7 @@ def exact_text(value: Any, max_len: int = MAX_META,
                allow_empty: bool = False) -> Optional[str]:
     if type(value) is not str or len(value) > max_len:
         return None
-    if not allow_empty and not value.strip():
+    if allow_empty is not True and not value.strip():
         return None
     return value
 

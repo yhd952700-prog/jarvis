@@ -75,6 +75,7 @@ from ..ai.vendor_presets import (  # - re-export 供 HTTP 层与测试用
     _OPENAI_COMPATIBLE_PRESETS,
     _PROVIDER_PRESETS,
 )
+from src.common.policy_value import HTTP_SCHEMES
 __all__ = ["_OPENAI_COMPATIBLE_PRESETS"]
 
 _local_ollama_urls = local_ollama_urls  # 旧名保留（身份契约再导出）
@@ -194,7 +195,7 @@ def _origin_of(raw: Optional[str]) -> str:
         port = parsed.port
     except ValueError:
         return ""
-    if scheme not in ("http", "https") or not host:
+    if scheme not in HTTP_SCHEMES or not host:
         return ""
     if port is None:
         port = 443 if scheme == "https" else 80
@@ -1075,7 +1076,7 @@ def _assert_url_allowed(
     if not value:
         return ""
     parsed = urlparse(value)
-    if parsed.scheme not in ("http", "https"):
+    if parsed.scheme not in HTTP_SCHEMES:
         raise HTTPException(
             status_code=400,
             detail=f"base_url 仅支持 http/https，收到：{parsed.scheme or '(空)'}",

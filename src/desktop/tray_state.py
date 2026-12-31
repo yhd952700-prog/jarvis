@@ -26,6 +26,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import read_bounded_text
 
 import asyncio
 import hashlib
@@ -57,6 +58,7 @@ from src.common.tray_value import (
 )
 
 from .tray import STATE_ERROR, STATE_IDLE, STATE_WAITING, STATE_WORKING
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +93,7 @@ def read_paused(data_dir: Path | str) -> bool:
         if path.stat().st_size > 65536:
             return False
         pairs = json.loads(
-            path.read_text(encoding="utf-8"),
+            read_bounded_text(path, 65536),
             object_pairs_hook=lambda items: items,
             parse_constant=_reject_constant,
         )
@@ -195,7 +197,7 @@ def _judged_tray_path(path: Any) -> bool:
             or len(path) > 1024 or "\\" in path or "?" in path \
             or "#" in path or "//" in path:
         return False
-    return all(segment not in ("", ".", "..")
+    return all(segment not in EMPTY_DOT_SEGMENTS
                and "%2e" not in segment.casefold()
                and "%2f" not in segment.casefold()
                and "%5c" not in segment.casefold()

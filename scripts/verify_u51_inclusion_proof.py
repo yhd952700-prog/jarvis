@@ -93,7 +93,7 @@ def main() -> int:
     tmp.close()
     notary.save(tmp.name)
     with open(tmp.name, "r", encoding="utf-8") as fh:
-        lines = fh.readlines()
+        lines = fh.read(1 << 20).splitlines(True)  # bounded (A27)
     for i, line in enumerate(lines):
         obj = json.loads(line)
         if obj.get("t") == "root":

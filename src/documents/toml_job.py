@@ -17,6 +17,7 @@ import tomllib
 from pathlib import Path
 from typing import Any, Dict
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
+from src.common.atomic_write import read_bounded_bytes as _read_bounded_bytes
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -58,7 +59,7 @@ def convert_toml_folder(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
             entries.append({"source": path.name, "status": "failed",
                             "error": "ValueError: too large"})
             continue
-        source_bytes = path.read_bytes()
+        source_bytes = _read_bounded_bytes(path, MAX_BYTES)
         entry: Dict[str, Any] = {
             "source": path.name,
             "source_sha256": _sha256(source_bytes),

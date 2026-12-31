@@ -105,6 +105,7 @@ from src.common.filetype_value import (
     source_or_none,
     suffix_or_empty,
 )
+from src.common.atomic_write import StorageWriteError, read_bounded_bytes
 from src.common.text_value import filename_or_none
 from src.common.spreadsheet_value import (
     MAX_SHEET_CELL_TEXT,
@@ -386,11 +387,27 @@ def _source_size(source: ExtractionSource) -> int:
     return Path(source).stat().st_size
 
 
-def _read_source_bytes(source: ExtractionSource) -> bytes:
-    """只有文本类格式需要整份字节（解码后就是要入库的正文）。"""
+def _read_source_bytes(source: ExtractionSource, max_bytes: int) -> bytes:
+    """只有文本类格式需要整份字节（解码后就是要入库的正文）。
+
+    入口 ``_check_size`` 先 stat 判 ``max_file_bytes``，但整读本身无界：
+    stat 后文件被换大（TOCTOU）照样整份物化。读走有界单权威，超限
+    读既有 ``FileTooLarge`` 形，不漏 OSError 原形给调用方。
+    """
     if isinstance(source, (bytes, bytearray)):
+        if len(source) > max_bytes:
+            raise FileTooLarge(
+                f"文件过大：{len(source) // (1024 * 1024)}MB，上限 "
+                f"{max_bytes // (1024 * 1024)}MB；请压缩或拆分后再上传"
+            )
         return bytes(source)
-    return Path(source).read_bytes()
+    try:
+        return read_bounded_bytes(Path(source), max_bytes)
+    except StorageWriteError:
+        raise FileTooLarge(
+            f"文件过大，上限 {max_bytes // (1024 * 1024)}MB；"
+            "请压缩或拆分后再上传"
+        ) from None
 
 
 def _parser_source(source: ExtractionSource):
@@ -514,7 +531,7 @@ def _extract_image_ocr(
     from src.common.engines import EngineUnavailableError
     from src.ocr import ocr_image_bytes
 
-    data = _read_source_bytes(source)
+    data = _read_source_bytes(source, limits.max_file_bytes)
     if len(data) > 20 * 1024 * 1024:
         raise FileTooLarge("图片太大（上限 20MB），请压缩后再上传")
     try:
@@ -546,7 +563,7 @@ def _extract_plain_text(
     allow_low_quality: bool,
 ) -> ExtractedDocument:
     try:
-        text = decode_text_bytes(_read_source_bytes(source))
+        text = decode_text_bytes(_read_source_bytes(source, limits.max_file_bytes))
     except TextDecodeError as exc:
         raise EmptyDocument(
             f"文件编码无法识别：{exc}；请另存为 UTF-8 后重新上传"
@@ -584,7 +601,7 @@ def _guard_pdf_decompression(
     只处理 Flate（PDF 解压炸弹的主流编码）；LZW/ASCII85 等仍由 pypdf 自身上限
     约束。这里只做边界检查，不修改源文件。
     """
-    raw = _read_source_bytes(source)
+    raw = _read_source_bytes(source, limits.max_file_bytes)
     per_stream = limits.max_pdf_stream_uncompressed_bytes
     total_limit = limits.max_pdf_total_uncompressed_bytes
     total = 0
@@ -841,7 +858,7 @@ def _extract_scanned_pdf_ocr(
             f"{limits.max_pdf_ocr_pages} 页，请拆分后再上传")
     if not ocr_available():
         raise ScannedPdfError(SCANNED_PDF_MESSAGE)
-    data = _read_source_bytes(source)
+    data = _read_source_bytes(source, limits.max_file_bytes)
     ocr_pages: List[Tuple[int, str]] = []
     for index in range(page_count):
         if cancel_event is not None and cancel_event.is_set():
@@ -1090,7 +1107,7 @@ def _extract_docx(
 def _extract_html(
     source: ExtractionSource, limits: ExtractionLimits, allow_low_quality: bool = False
 ) -> ExtractedDocument:
-    raw_bytes = _read_source_bytes(source)
+    raw_bytes = _read_source_bytes(source, limits.max_file_bytes)
     try:
         raw = decode_text_bytes(raw_bytes)
     except TextDecodeError as exc:
@@ -1517,7 +1534,7 @@ def _extract_csv(
     source: ExtractionSource, limits: ExtractionLimits, allow_low_quality: bool = False
 ) -> ExtractedDocument:
     try:
-        text = decode_text_bytes(_read_source_bytes(source))
+        text = decode_text_bytes(_read_source_bytes(source, limits.max_file_bytes))
     except TextDecodeError as exc:
         raise EmptyDocument(
             f"CSV 编码无法识别：{exc}；请另存为 UTF-8 后重新上传"
@@ -1704,7 +1721,7 @@ def _extract_eml(
     import email
     from email import policy
 
-    raw = _read_source_bytes(source)
+    raw = _read_source_bytes(source, limits.max_file_bytes)
     try:
         message = email.message_from_bytes(raw, policy=policy.default)
     except Exception as exc:
@@ -1800,7 +1817,7 @@ def _extract_msg(
         raise CorruptedDocument(
             f"MSG 解析器未安装（olefile）：{exc}；请执行 pip install olefile"
         ) from exc
-    data = _read_source_bytes(source)
+    data = _read_source_bytes(source, limits.max_file_bytes)
     if not olefile.isOleFile(io.BytesIO(data)):
         raise CorruptedDocument("MSG 文件损坏（不是有效的 Outlook OLE 容器）")
     try:
@@ -1818,7 +1835,12 @@ def _extract_msg(
                 raise FileTooLarge(
                     f"MSG 内嵌流 {'/'.join(path)} 过大，已拒绝解析"
                 )
-            return ole.openstream(list(path)).read()
+            data = ole.openstream(list(path)).read(cap + 1)
+            if len(data) > cap:
+                raise FileTooLarge(
+                    f"MSG 内嵌流 {'/'.join(path)} 过大，已拒绝解析"
+                )
+            return data
 
         headers: Dict[str, str] = {}
         body_text = ""
@@ -1881,7 +1903,11 @@ def _extract_msg(
                         attachments.append((name, payload))
                         payload = None
                         break
-                    payload = ole.openstream(list(path)).read()
+                    payload = ole.openstream(list(path)).read(
+                        limits.max_attachment_total_bytes + 1)
+                    if len(payload) > limits.max_attachment_total_bytes:
+                        payload = b""
+                        name = name or "attachment"
             else:
                 if payload is not None:
                     attachments.append((name or "attachment", payload))

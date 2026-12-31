@@ -518,6 +518,8 @@ def judged_enforced_actions(value: Any) -> tuple:
 
 def enforcement_text_echo(value: Any, cap: int, fallback: str) -> str:
     """Bounded safe echo of snapshot text; unsafe reads ``fallback``."""
+    if type(cap) is not int:
+        return fallback
     if type(value) is not str or not value.strip():
         return fallback
     if _unsafe_echo_text(value):

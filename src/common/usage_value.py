@@ -37,7 +37,7 @@ import datetime as _datetime
 import math as _math
 import unicodedata
 from typing import Any, Optional
-from src.common.policy_value import JOINER_CHARS, int_in_range_or_none
+from src.common.policy_value import JOINER_CHARS, int_in_range_or_none, DOT_SEGMENTS
 from src.common.policy_value import TREND_WORDS as _REPORT_TRENDS
 
 
@@ -341,7 +341,7 @@ def _usage_identity_or_none(value: Any,
                 label):
         return None
     segments = label.replace("\\", "/").split("/")
-    if any(seg in (".", "..") for seg in segments) \
+    if any(seg in DOT_SEGMENTS for seg in segments) \
             or label.endswith(".") or label.startswith(":") \
             or label.endswith(":") or ":$" in label \
             or (":" in label

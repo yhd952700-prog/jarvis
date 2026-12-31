@@ -270,7 +270,7 @@ def _judged_label(
             or _space_or_labelled(judged) \
             or _namespace_identity(judged):
         return None
-    if not descriptive and judged:
+    if descriptive is not True and judged:
         from src.common.principal_names import identity_edge_refused
         if any(char in ";|?#,<>" for char in judged) \
                 or identity_edge_refused(judged):
@@ -743,7 +743,7 @@ def _clean_enum(
     word = _shadow_word(item.get(key))
     if word in allowed:
         item[key] = word
-    elif keep_unknown:
+    elif keep_unknown is True:
         item[key] = _judged_label(item.get(key)) or ""
     else:
         item[key] = ""

@@ -637,8 +637,9 @@ class PDFPlugin(BasePlugin):
         without external libraries. Quality may be limited.
         """
         try:
-            with open(path, "rb") as f:
-                content = f.read()
+            from src.common.atomic_write import read_bounded_bytes
+
+            content = read_bounded_bytes(path)
 
             # Try to find text between BT (Begin Text) and ET (End Text) markers
             text_parts: List[str] = []
@@ -718,33 +719,34 @@ class PDFPlugin(BasePlugin):
         author = ""
 
         try:
-            with open(path, "rb") as f:
-                header = f.read(100)
+            from src.common.atomic_write import (
+                read_bounded_bytes, read_prefix_bytes)
 
-                # Parse version from header
-                version_match = re.search(rb'%PDF-(\d+\.\d+)', header)
-                if version_match:
-                    pdf_version = version_match.group(1).decode("ascii")
+            header = read_prefix_bytes(path, 100)
 
-                # Count page objects
-                f.seek(0)
-                content = f.read()
-                page_count = self._count_pages_from_raw(content)
+            # Parse version from header
+            version_match = re.search(rb'%PDF-(\d+\.\d+)', header)
+            if version_match:
+                pdf_version = version_match.group(1).decode("ascii")
 
-                # Try to extract metadata
-                info_match = re.search(rb'/Title\s*\(([^)]*)\)', content)
-                if info_match:
-                    try:
-                        title = info_match.group(1).decode("latin-1", errors="replace")
-                    except Exception:
-                        pass
+            # Count page objects
+            content = read_bounded_bytes(path)
+            page_count = self._count_pages_from_raw(content)
 
-                author_match = re.search(rb'/Author\s*\(([^)]*)\)', content)
-                if author_match:
-                    try:
-                        author = author_match.group(1).decode("latin-1", errors="replace")
-                    except Exception:
-                        pass
+            # Try to extract metadata
+            info_match = re.search(rb'/Title\s*\(([^)]*)\)', content)
+            if info_match:
+                try:
+                    title = info_match.group(1).decode("latin-1", errors="replace")
+                except Exception:
+                    pass
+
+            author_match = re.search(rb'/Author\s*\(([^)]*)\)', content)
+            if author_match:
+                try:
+                    author = author_match.group(1).decode("latin-1", errors="replace")
+                except Exception:
+                    pass
         except Exception:
             pass
 

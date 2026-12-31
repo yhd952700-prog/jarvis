@@ -10,7 +10,7 @@
 """
 
 from __future__ import annotations
-from src.common.atomic_write import load_json_file, read_bounded_bytes
+from src.common.atomic_write import load_json_file, read_bounded_bytes, read_bounded_text
 
 import difflib
 import hashlib
@@ -206,7 +206,7 @@ def verify_manifest(
     prev = ""
     last_seq = None
     try:
-        lines = log_path.read_text(encoding="utf-8-sig").splitlines()
+        lines = read_bounded_text(log_path, encoding="utf-8-sig").splitlines()
     except (OSError, ValueError):
         lines = []
         result.problems.append("STAMP-LOG 读不了")
@@ -284,7 +284,7 @@ def verify_manifest(
             result.problems.append(f"缺少盖章副本 {target}")
             continue
         try:
-            actual_raw = path.read_bytes()
+            actual_raw = read_bounded_bytes(path)
         except OSError:
             result.problems.append(f"盖章副本读不了 {target}")
             continue
@@ -327,7 +327,7 @@ def verify_manifest(
                 result.source_drift.append(f"{source}（源码缺失）")
                 continue
             try:
-                source_raw = source_path.read_bytes()
+                source_raw = read_bounded_bytes(source_path)
             except OSError:
                 result.source_drift.append(f"{source}（源码读不了）")
                 continue

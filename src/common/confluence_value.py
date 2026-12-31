@@ -9,6 +9,7 @@ path_quote。垃圾写形状抛 ValueError，零调用拒绝；读面
 """
 from __future__ import annotations
 from .enum_value import canonical_enum_folded_or_none
+from .policy_value import HTTP_SCHEME_PREFIXES
 
 import re
 import unicodedata
@@ -64,10 +65,10 @@ def _clean(value: Any, limit: int,
         return None
     if not type(value) is str:
         return None
-    text = value.strip() if not multiline else value
+    text = value.strip() if multiline is not True else value
     if not text.strip() or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if any(unicodedata.category(ch) in ("Cc", "Cs")
            and ch not in allowed for ch in text):
         return None
@@ -227,7 +228,8 @@ def confluence_content_type_header_or_raise(value: Any) -> str:
 
 def confluence_rows(data: Any, key: str = "results") -> list:
     """列表读面：坏行跳过，容器垃圾读空表不崩整表。"""
-    rows = data.get(key) if isinstance(data, dict) else None
+    rows = data.get(key) if isinstance(data, dict) \
+        and type(key) is str else None
     if type(rows) is not list:
         return []
     return [r for r in rows if isinstance(r, dict)]
@@ -264,7 +266,7 @@ def confluence_url_value(value: Any) -> str:
     text = crm_text_value(value, 2048).strip()
     if any(ch.isspace() for ch in text):
         return ""
-    if text.startswith(("https://", "http://")):
+    if text.startswith(HTTP_SCHEME_PREFIXES):
         return text
     if text.startswith("/") and not text.startswith("//"):
         return text

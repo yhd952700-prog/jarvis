@@ -12,6 +12,7 @@
   不缓存、不写第二份。
 """
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import base64
 import json
@@ -23,7 +24,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from ..common.atomic_write import atomic_write_bytes, read_bounded_bytes
+from ..common.atomic_write import (
+    atomic_write_bytes, read_bounded_bytes, read_bounded_text)
 from ..common.windows_acl import (
     acl_is_current_user_only,
     tighten_current_user_only,
@@ -97,7 +99,7 @@ def _env_truthy(name: str) -> bool:
     from src.common.env_parse import truthy_in
 
     return truthy_in(os.environ.get(name) or "",
-                     {"1", "true", "on", "yes"})
+                     TRUTHY_WORDS)
 
 
 def remote_recovery_enabled() -> bool:
@@ -385,7 +387,7 @@ def migrate_legacy_plaintext(manager) -> str:
             or info.st_size > 65536:
         return "kept"
     try:
-        text = path.read_text(encoding="utf-8")
+        text = read_bounded_text(path, 65536)
     except (OSError, UnicodeDecodeError):
         logger.warning("读取旧恢复码文件失败")
         return "kept"

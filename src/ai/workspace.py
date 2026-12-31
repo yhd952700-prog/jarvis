@@ -30,6 +30,7 @@ import os
 import re
 import sys
 from typing import Optional
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 __all__ = [
     "WorkspaceViolation",
@@ -134,7 +135,7 @@ def sanitize_workspace_path(path: str) -> str:
     parts = normalized.split("/")
     cleaned_parts = []
     for part in parts:
-        if part in ("", ".", ".."):
+        if part in EMPTY_DOT_SEGMENTS:
             cleaned_parts.append(part)
             continue
         cleaned = part.rstrip(" .")

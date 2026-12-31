@@ -33,6 +33,7 @@ IPC，本地回填。Python 旧判定已删除，核心不可用 fail-closed：
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import json
 import logging
@@ -67,7 +68,7 @@ MAILBOX_NOT_CONNECTED = (
 #: 规则轮询开关的环境变量：默认关，开了才真的拉邮件建草稿计划。
 EMAIL_RULES_ENABLED_ENV = "JARVIS_EMAIL_RULES_ENABLED"
 
-_ENABLED_CANDIDATES = ("1", "true", "yes", "on")
+_ENABLED_CANDIDATES = TRUTHY_WORDS
 _ACTION_CANDIDATES = ("create_task", "create_task_and_summarize")
 
 

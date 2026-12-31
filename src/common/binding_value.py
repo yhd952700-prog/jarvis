@@ -106,7 +106,7 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
     if _split_secret(text):
         return True
     for index, char in enumerate(text):
-        if multiline and char in "\n\t":
+        if multiline is True and char in "\n\t":
             continue
         # CGJ (Mn) split one visual name into shadow identities
         # and rode goal/result text (c); variation selectors are
@@ -116,7 +116,7 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
             return True
         if "\ufe00" <= char <= "\ufe0f" or \
                 "\U000e0100" <= char <= "\U000e01ef":
-            if not multiline or index == 0 or \
+            if multiline is not True or index == 0 or \
                     ord(text[index - 1]) < 128:
                 return True
             continue

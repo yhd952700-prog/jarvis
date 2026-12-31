@@ -41,6 +41,7 @@ from src.common.deliverable_value import (
 )
 
 from .index import ArtifactIndex, ArtifactRecord, _normalize_workspace, _row_to_record
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 __all__ = [
     "ArtifactReportError",
@@ -262,7 +263,7 @@ def _judged_records(records: Any) -> List[ArtifactRecord]:
             raise ArtifactReportError("artifact records shape invalid")
         parts = record.path.split("/")
         if record.path.startswith("/") or "\\" in record.path \
-                or any(part in ("", ".", "..") for part in parts) \
+                or any(part in EMPTY_DOT_SEGMENTS for part in parts) \
                 or not os.path.isabs(record.workspace) \
                 or not os.path.isabs(record.abs_path):
             raise ArtifactReportError("artifact records shape invalid")

@@ -16,7 +16,7 @@ always persist them.
 
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import math
@@ -172,7 +172,7 @@ def _encoded_shadow(text: str) -> bool:
     from src.common.principal_names import (
         reserved_principal_identity)
     return reserved_principal_identity(decoded) \
-        or decoded.strip() in (".", "..")
+        or decoded.strip() in DOT_SEGMENTS
 
 
 def _colon_shadow(text: str) -> bool:

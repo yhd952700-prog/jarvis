@@ -7,7 +7,8 @@ path_quote 既有权威。
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+from src.common.policy_value import (
+    JOINER_CHARS, HTTP_SCHEMES, DOT_SEGMENTS, HTTP_SCHEME_PREFIXES)
 from src.common.policy_value import int_in_range_or_raise
 
 from decimal import Decimal
@@ -57,7 +58,7 @@ def bool_or_default(value: Any, default: bool = False) -> bool:
 def nested_dict_value(result: Any, key: str) -> dict:
     """Nested response object: non-dict reads empty, never crashes
     .get (sole authority, ci-other-cluster-a16)."""
-    if type(result) is not dict:
+    if type(result) is not dict or type(key) is not str:
         return {}
     data = result.get(key)
     return data if type(data) is dict else {}
@@ -349,7 +350,7 @@ def crm_form_or_raise(name: Any, fields: Any, action: Any,
     for key, value in (("action", action), ("redirect", redirect)):
         text = crm_optional_text_or_raise(value, key, 2048)
         if text:
-            if not text.startswith(("https://", "http://")) \
+            if not text.startswith(HTTP_SCHEME_PREFIXES) \
                     or any(ch.isspace() for ch in text):
                 raise ValueError(f"invalid crm form {key}")
             form[key] = text
@@ -463,7 +464,7 @@ def filename_or_raise(text: Any, family: str,
     """Single filename, no path separators (sole authority,
     ci-guard-value-cluster24)."""
     if text is None or any(ch in text for ch in forbidden) \
-            or text in (".", ".."):
+            or text in DOT_SEGMENTS:
         raise ValueError(f"invalid {family} filename")
     return text
 
@@ -545,7 +546,7 @@ def crm_record_fields(data: Any) -> dict:
 
 def crm_page(data: Any, key: str = "results") -> tuple:
     """列表页读面：坏行跳过，paging 垃圾读无下一页。"""
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or type(key) is not str:
         return [], None, False
     rows = data.get(key)
     rows = [r for r in rows if isinstance(r, dict)] \
@@ -561,14 +562,15 @@ def crm_page(data: Any, key: str = "results") -> tuple:
 
 
 def crm_total_value(data: Any, key: str = "total") -> int:
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or type(key) is not str:
         return 0
     total = crm_int_value(data.get(key))
     return total if total >= 0 else 0
 
 
 def crm_dict_rows(data: Any, key: str) -> list:
-    rows = data.get(key) if type(data) is dict else None
+    rows = data.get(key) if type(data) is dict \
+        and type(key) is str else None
     if type(rows) is not list:
         return []
     return [crm_deep_copy(r) for r in rows if type(r) is dict]

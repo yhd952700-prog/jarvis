@@ -63,7 +63,7 @@ def _clean(value: Any, limit: int,
     text = value.strip()
     if not text or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if any(unicodedata.category(ch) in ("Cc", "Cs")
            and ch not in allowed for ch in text):
         return None
@@ -312,6 +312,8 @@ def jira_base_url(value: Any) -> str:
 
 def jira_rows(data: Any, key: Optional[str] = None) -> list:
     """列表读面：坏行跳过，容器垃圾读空表不崩整表。"""
+    if key is not None and type(key) is not str:
+        return []
     rows = data.get(key) if key is not None and isinstance(data, dict) \
         else data
     if type(rows) is not list:

@@ -106,7 +106,7 @@ def test_vendor_preset_shapes():
 
 def test_free_local_mcp_presets_c():
     ids = [p["id"] for p in mp.PRESETS]
-    assert len(ids) == 15 and len(set(ids)) == 15
+    assert len(ids) == 16 and len(set(ids)) == 16  # +context7 (hot-2026 batch6), apps guard同批
     for pid in ("markitdown", "excel", "duckduckgo"):
         preset = mp.get_preset(pid)
         assert preset["command"] == "uvx"

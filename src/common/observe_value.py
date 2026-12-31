@@ -11,14 +11,14 @@ import os
 from typing import Any, Mapping, Optional
 
 from .metrics_value import label as _label
-from src.common.policy_value import mapping_or_empty
+from src.common.policy_value import mapping_or_empty, CONCRETE_PATH_TYPE_NAMES
 from src.common.policy_value import int_in_range_or_none
 
 MAX_TEXT = 500
 
 
 def path_text(value: Any) -> Optional[str]:
-    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         text = os.fspath(value)
         if type(text) is str and text and len(text) <= 4096 \
                 and "\x00" not in text:
@@ -69,7 +69,9 @@ def env_mapping(value: Any) -> Mapping[str, Any]:
 
 
 def env_text(env: Mapping[str, Any], key: str) -> str:
-    value = env.get(key)
+    if type(env) is not dict or type(key) is not str:
+        return ""
+    value = dict.get(env, key)
     return value if isinstance(value, str) else ""
 
 

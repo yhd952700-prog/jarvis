@@ -13,7 +13,7 @@ stop state crashed shutdown. Garbage now fails closed: it stops
 nothing extra, never proves stopped, and never echoes.
 """
 from __future__ import annotations
-from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import finite_number_or_none, CONCRETE_PATH_TYPE_NAMES
 
 from src.common.policy_value import port_or_none as _port_or_none
 from src.common.policy_value import int_in_range_or_default
@@ -39,7 +39,7 @@ _MAX_PID = 2**31 - 1
 
 def root_or_none(value: Any) -> Optional[Path]:
     """Install root: real str/Path text only, else None."""
-    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         text = str(value)
     elif type(value) is str:
         text = value

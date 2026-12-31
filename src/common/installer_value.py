@@ -22,7 +22,7 @@ before the release venv exists.
 """
 from __future__ import annotations
 
-from src.common.policy_value import HTTP_SCHEMES
+from src.common.policy_value import HTTP_SCHEMES, DOT_SEGMENTS
 
 from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
 
@@ -138,7 +138,7 @@ def judged_backup_root(value: Any) -> Optional[str]:
     segments = [seg for seg in match.group(2).split("\\") if seg]
     if not segments:
         return None
-    if any(seg in (".", "..") or seg != seg.strip() or seg.endswith(".")
+    if any(seg in DOT_SEGMENTS or seg != seg.strip() or seg.endswith(".")
            for seg in segments):
         return None
     if segments[0].lower() in _SYSTEM_DIRS:
@@ -150,6 +150,8 @@ def env_text(env: Any, name: str) -> Optional[str]:
     """Exact env value or None when absent; garbage reads as '' sentinel
     via the caller distinguishing presence.  Returns None if absent or
     not exact text."""
+    if type(name) is not str:
+        return None
     if type(env) is dict:
         # unbound get: evil dict subclasses must not run hooks
         value = dict.get(env, name)

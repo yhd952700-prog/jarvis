@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from src.documents.convert_job import _atomic_write, _sha256
+from src.common.atomic_write import read_bounded_bytes as _read_bounded_bytes
 
 MAX_FILES = 5000
 
@@ -51,7 +52,7 @@ def zip_folder(src_dir: Any, out_file: Any) -> Dict[str, Any]:
                 size = path.stat().st_size
                 if total + size > MAX_TOTAL_BYTES:
                     raise ValueError("total size limit")
-                body = path.read_bytes()
+                body = _read_bounded_bytes(path, MAX_TOTAL_BYTES - total)
                 zf.writestr(rel, body)
             except Exception as exc:  # unreadable: record, never abort
                 failed += 1

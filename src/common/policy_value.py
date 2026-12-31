@@ -101,24 +101,58 @@ RISK_LEVEL_NAMES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 SEVERITY_WORDS = ("low", "medium", "high", "critical")
 SPACE_FAILURE_REASONS = ("space_missing", "space_mismatch",
                          "unknown_method")
+# Truthy/off env words (cluster44): cluster33 aliased the
+# judgement faces, but thirty-two literal copies in thirty
+# faces outside src/common kept spelling them inline (gateway,
+# kernels, dual_engine, upgrade, tasks); faces reference these
+# directly, membership semantics unchanged. The hermes
+# arg_coercion port stays stdlib-only by design (registered
+# exception in the cluster44 guard).
 TRUTHY_WORDS = frozenset({"1", "true", "yes", "on"})
 OFF_WORDS = ("0", "false", "no", "off", "disabled")
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 TREND_WORDS = frozenset({"increasing", "decreasing", "stable"})
 
-# Empty/dot path segments (ci-guard-value-cluster37): thirty
+# Empty/dot path segments (ci-guard-value-cluster37/43): thirty
 # judgement faces spelled ("", ".", "..") inline beside this leaf;
 # one authority so a segment judged traversal in one slice cannot
 # read as a plain name in the next. Faces reference it directly.
 EMPTY_DOT_SEGMENTS = ("", ".", "..")
 
-# HTTP(S) URL schemes (ci-guard-value-cluster38): forty-five
-# judgement faces spelled ("http", "https") inline beside this
-# leaf (one reversed); one authority so a scheme judged
+# Dot path segments (ci-guard-value-cluster40/43): forty-eight
+# judgement faces spelled (".", "..") inline beside this leaf;
+# one authority so a segment judged traversal in one slice
+# cannot read as a plain name in the next. Faces reference it
+# directly; membership semantics unchanged.
+DOT_SEGMENTS = (".", "..")
+
+# Concrete pathlib type names (ci-guard-value-cluster41):
+# twenty-five judgement faces spelled ("PosixPath", "WindowsPath")
+# inline beside this leaf to accept exact concrete paths while
+# refusing Path subclasses/fakes; one authority so a face cannot
+# drift (PurePosixPath creeping in, WindowsPath dropped) and judge
+# the same path object differently per slice. Faces reference it
+# directly; membership semantics unchanged. The ("Path", ...)
+# triple is a different judgement and stays separate.
+CONCRETE_PATH_TYPE_NAMES = ("PosixPath", "WindowsPath")
+
+# HTTP(S) URL schemes (ci-guard-value-cluster38/42): forty-five
+# judgement faces inside src/common and twenty-two copies in
+# nineteen faces outside it spelled ("http", "https") inline
+# (three reversed/list forms); one authority so a scheme judged
 # web-safe in one slice cannot drift (ws/ftp creeping in,
 # https dropped) in the next. Faces reference it directly;
 # membership semantics unchanged.
 HTTP_SCHEMES = ("http", "https")
+
+# HTTP(S) URL scheme prefixes (ci-guard-value-cluster45): fifteen
+# faces spelled ("http://", "https://") inline for startswith
+# checks (four reversed) beside HTTP_SCHEMES; one authority so a
+# prefix judged web-safe in one slice cannot drift (ws:// creeping
+# in, https:// dropped) in the next. Faces reference it directly;
+# startswith semantics unchanged. Superset tuples carrying extra
+# schemes (//, data:, mailto:) are different judgements.
+HTTP_SCHEME_PREFIXES = ("http://", "https://")
 
 # Windows reserved device stems (ci-guard-value-cluster36): fifteen
 # judgement faces copied this table beside this leaf and drifted --
@@ -296,7 +330,7 @@ def bounded_plain_text_or_none(value: Any, limit: int, *,
     if type(value) is not str or type(limit) is not int \
             or len(value) > limit:
         return None
-    if not allow_empty and not value:
+    if allow_empty is not True and not value:
         return None
     if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
         return None
@@ -446,7 +480,7 @@ def clean_text_or_none(value: Any, limit: int,
     text = value.strip()
     if not text or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if any(_unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
            and ch not in allowed for ch in text):
         return None
@@ -680,7 +714,7 @@ def canonical_rel_path(value: Any, *, allow_parent: bool = False):
         if seg in ("", "."):
             continue
         if seg == "..":
-            if not allow_parent:
+            if allow_parent is not True:
                 return None
             parts.append(seg)
             continue
@@ -1115,9 +1149,17 @@ def installed_version_or_none(distribution: Any,
     import importlib.util
     from importlib import metadata
 
-    if module is not None and \
-            importlib.util.find_spec(module) is None:
+    if type(distribution) is not str or not distribution:
         return None
+    if module is not None:
+        if type(module) is not str or not module:
+            return None
+        try:
+            if importlib.util.find_spec(module) is None:
+                return None
+        except (ImportError, ValueError, AttributeError,
+                TypeError):
+            return None
     try:
         return metadata.version(distribution)
     except metadata.PackageNotFoundError:

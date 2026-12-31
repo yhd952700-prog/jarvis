@@ -267,13 +267,13 @@ def limits_ok(limits: Any) -> bool:
         if type(v) not in (int, float):
             return False
         n = float(v)
-        return math.isfinite(n) and (0 <= n <= high if allow_zero
+        return math.isfinite(n) and (0 <= n <= high if allow_zero is True
                                      else 0 < n <= high)
 
     def _int(v, high, allow_zero=False):
         if type(v) is not int:
             return False
-        return 0 <= v <= high if allow_zero else 1 <= v <= high
+        return 0 <= v <= high if allow_zero is True else 1 <= v <= high
 
     return bool(
         _num(getattr(limits, "timeout_seconds", None), 86_400.0)

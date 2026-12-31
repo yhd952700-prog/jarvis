@@ -48,6 +48,7 @@ never crosses IPC. Core unavailable fails closed --
 no disk-full verdict is fabricated either way.
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import errno
 import logging
@@ -238,7 +239,7 @@ def probe_write(probe_dir: str | Path, *, min_free_bytes: int = 0) -> None:
     用户配额，永远只是附加项，写探针才是权威判定。
     """
     if type(probe_dir) is not str and not (
-            type(probe_dir).__name__ in ("PosixPath", "WindowsPath")
+            type(probe_dir).__name__ in CONCRETE_PATH_TYPE_NAMES
             and type(probe_dir).__module__ == "pathlib") \
             or not str(probe_dir).strip():
         raise ValueError("invalid probe dir")

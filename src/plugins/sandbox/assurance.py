@@ -33,6 +33,7 @@ silently. See docs/blueprint-upgrades/UBX-002-sandbox-fail-closed/ADR.md.
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import logging
 import os
@@ -76,7 +77,7 @@ def _enforce_default() -> bool:
     from src.common.env_parse import truthy_in
 
     return truthy_in(os.environ.get("JARVIS_SANDBOX_ENFORCE", ""),
-                     ("on", "1", "true", "yes"))
+                     TRUTHY_WORDS)
 
 
 def genuine_isolation_available(manager: SandboxBackendManager) -> bool:

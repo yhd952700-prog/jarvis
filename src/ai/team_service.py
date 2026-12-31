@@ -44,7 +44,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, read_bounded_text
 from src.common.data_paths import repo_root, resolve_store_path
 
 from .employee import Agent, AgentStatus
@@ -55,6 +55,7 @@ from .providers import (
 from .team_store import STORE_MODULE_IMPORTED_AT, get_team_store
 from src.kernels.audit.state_change import make_state_auditor
 from src.common.state_audit import emit_avatar_event_safe
+from src.common.policy_value import DOT_SEGMENTS
 
 logger = logging.getLogger(__name__)
 
@@ -1180,7 +1181,7 @@ class TeamService:
 
     def read_artifact(self, task_id: str, name: str) -> Dict[str, Any]:
         """读一条任务的产物文件（只许在队员工作区里读，防穿越）。"""
-        if not name or "/" in name or "\\" in name or name in (".", ".."):
+        if not name or "/" in name or "\\" in name or name in DOT_SEGMENTS:
             raise ValueError(f"产物文件名不合法：{name!r}")
         task = self._store.get_task(task_id)
         artifacts = task.get("artifacts") or []
@@ -1198,7 +1199,7 @@ class TeamService:
             "name": name,
             "agent_id": agent_id,
             "path": str(path),
-            "content": path.read_text(encoding="utf-8"),
+            "content": read_bounded_text(path),
         }
 
     # ── 队员换模型（P6）──

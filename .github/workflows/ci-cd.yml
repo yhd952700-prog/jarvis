@@ -317,6 +317,24 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+      # Unified hard gate, same as ci.yml security (cluster52 twin gap):
+      # this job ran the individual scanners but never the summary, so
+      # the zizmor workflow audit + fake-secret self-test never ran on
+      # the tagged commit being published and a missing scanner tool
+      # would read as silence. security_gate.py self-installs its
+      # pinned tools via uv (already set up above); missing tool = red.
+      - name: Security gate summary (blocking)
+        if: always()  # ci38 twin: one scanner red must not skip the verdict
+        run: python scripts/security_gate.py --hard --self-test-fake-secret
+      - name: Upload Security Gate Report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: security-gate-report
+          path: security-gate-report/
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
   build:
     # signing-pipeline is a publish gate, not a parallel bystander:

@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, read_bounded_text
 
 from . import paths
 from .manifest import sha256_file
@@ -61,7 +61,7 @@ def installed_version(install_dir: Path) -> str:
     """读安装树里的 ``src/version.py``；读不到返回空串，由调用方判失败。"""
     path = Path(install_dir) / "src" / "version.py"
     try:
-        text = path.read_text(encoding="utf-8")
+        text = read_bounded_text(path)
     except OSError:
         return ""
     match = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', text, re.MULTILINE)

@@ -11,7 +11,7 @@ excerpt_value，不各写一份。垃圾写形状抛 ValueError
 """
 from __future__ import annotations
 
-from src.common.policy_value import HTTP_SCHEMES
+from src.common.policy_value import HTTP_SCHEMES, HTTP_SCHEME_PREFIXES
 
 import re
 import unicodedata
@@ -60,7 +60,7 @@ def _clean(value: Any, limit: int,
     text = value.strip()
     if not text or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     # caption-check: bidi overrides spoof displayed caption
     # order; Zl/Zp forge line breaks. ZWJ/ZWNJ stay (emoji /
     # Persian text are legitimate caption content).
@@ -219,7 +219,7 @@ def wp_rows(data: Any) -> list:
 
 def wp_total_value(headers: Any, key: str) -> int:
     """分页头：垃圾读 0（此前 int("x") 崩整表）。"""
-    if type(headers) is not dict:
+    if type(headers) is not dict or type(key) is not str:
         return 0
     total = crm_int_value(headers.get(key))
     return total if total >= 0 else 0
@@ -232,7 +232,7 @@ def wp_id_value(value: Any) -> int:
 
 def wp_url_value(value: Any) -> str:
     text = excerpt_text(value, 2048).strip()
-    if not text.startswith(("https://", "http://")) \
+    if not text.startswith(HTTP_SCHEME_PREFIXES) \
             or any(ch.isspace() for ch in text):
         return ""
     return text

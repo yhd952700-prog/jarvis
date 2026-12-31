@@ -79,7 +79,7 @@ def attr_value_or_none(value: Any, allow_list: bool = True) -> Optional[Any]:
         return value if finite_number_or_none(value) is not None else None
     if type(value) is str:
         return value if len(value) <= MAX_ATTR_CHARS else None
-    if allow_list and type(value) in (list, tuple) and len(value) <= 256:
+    if allow_list is True and type(value) in (list, tuple) and len(value) <= 256:
         # A container item is refused outright below, so never
         # recurse into it -- a 3000-deep nested list crashed
         # RecursionError before the refusal (a25).

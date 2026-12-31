@@ -20,6 +20,12 @@ from dataclasses import dataclass
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
 
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
+
 @dataclass
 class CipherResult:
     """Result of a cipher operation."""
@@ -700,6 +706,7 @@ class EncryptionClassicPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_int("length", length, 0, 100000)
         import secrets
         return ''.join(secrets.choice('ABCDEFGHIJKLMNOPQRSTUVWXYZ') for _ in range(length))
 

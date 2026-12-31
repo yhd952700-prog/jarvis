@@ -231,7 +231,7 @@ def gitlab_labels_or_raise(value: Any,
     if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple) \
-            or not (0 if allow_empty else 1) <= len(value) \
+            or not (0 if allow_empty is True else 1) <= len(value) \
             <= _MAX_ITEMS:
         raise ValueError("invalid gitlab labels")
     out, seen = [], set()
@@ -253,7 +253,7 @@ def gitlab_id_list_or_raise(value: Any, what: str = "ids",
     if value is None:
         return None
     if type(value) not in (list, tuple) \
-            or not (0 if allow_empty else 1) <= len(value) \
+            or not (0 if allow_empty is True else 1) <= len(value) \
             <= _MAX_ITEMS:
         raise ValueError(f"invalid gitlab {what}")
     out = []

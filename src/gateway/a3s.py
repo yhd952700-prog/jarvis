@@ -57,6 +57,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ..common.filter_value import exact_tag_like_pattern
+from ..common.policy_value import HTTP_SCHEME_PREFIXES
 from ..common.memory_value import (
     judged_identity, judged_recall_limit, judged_recall_query,
     judged_str_list, recall_fold)
@@ -216,7 +217,7 @@ def _validate_custom_endpoint(name: str, base_url: str, model: str,
     clean_name = normalize_required_text(name, "名称", max_chars=64)
     clean_model = normalize_required_text(model, "模型名", max_chars=128)
     url = str(base_url or "").strip()
-    if not url.startswith(("http://", "https://")):
+    if not url.startswith(HTTP_SCHEME_PREFIXES):
         raise ValueError("自定义地址必须以 http:// 或 https:// 开头")
     host = (urlparse(url).hostname or "").strip().lower()
     if not host:

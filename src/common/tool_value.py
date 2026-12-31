@@ -37,7 +37,7 @@ def _invisible(ch: str, body: bool = False) -> bool:
     # variation selectors. CGJ / bidi / noncharacters never ride.
     if ch in JOINER_CHARS:
         return False
-    if body and "\ufe00" <= ch <= "\ufe0f":
+    if body is True and "\ufe00" <= ch <= "\ufe0f":
         return False
     return unicodedata.category(ch) in (
         "Cf", "Cs", "Zl", "Zp") or ch == "\u034f" or (

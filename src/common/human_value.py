@@ -42,7 +42,7 @@ _FORMAT_KEEP = frozenset(JOINER_CHARS)
 
 
 def _unsafe_char(c: str, *, multiline: bool, identity: bool) -> bool:
-    if multiline and c in "\n\t":
+    if multiline is True and c in "\n\t":
         return False
     # Human-check-d: noncharacters render as nothing/replacement
     # and split one visual identity into two stock identities.

@@ -156,6 +156,8 @@ def _reserved_identity(text: str) -> bool:
 
 def text_or_empty(value: Any, max_len: int = MAX_FIELD, *,
                   single_line: bool = False) -> str:
+    if type(max_len) is not int:
+        return ""
     if type(value) is not str or len(value) > 8192:
         return ""
     text = unicodedata.normalize("NFC", value)

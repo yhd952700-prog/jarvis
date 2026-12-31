@@ -21,6 +21,7 @@ delegates to ``failure_value``. The content-patrol dual-engine
 contract (patrol-check) is not redone.
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import math
 import os
@@ -148,7 +149,7 @@ def content_notes(value: Any) -> List[str]:
 
 def content_path_or_none(value: Any) -> Optional[Path]:
     """Real bounded path text / PathLike only; garbage reads None."""
-    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         value = os.fspath(value)
     text = failure_text_or_empty(value, 2000)
     if not text:

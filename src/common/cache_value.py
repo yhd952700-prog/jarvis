@@ -17,7 +17,7 @@ is True or a positive count, a redis key list is a real sequence of
 text/bytes keys. Garbage never rides into errors or stats.
 """
 from __future__ import annotations
-from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import int_in_range_or_none, DOT_SEGMENTS, CONCRETE_PATH_TYPE_NAMES
 
 import math
 import os
@@ -161,7 +161,7 @@ def cache_dir_or_raise(value: Any) -> str:
         return value
     # Exact pathlib paths only; PathLike hooks never run.
     if type(value).__module__ == "pathlib" \
-            and type(value).__name__ in ("PosixPath", "WindowsPath"):
+            and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES:
         text = os.fspath(value)
         if type(text) is str and text and len(text) <= 4096:
             return text
@@ -310,7 +310,7 @@ def redis_url_or_none(value: Any) -> Optional[str]:
         if parts.netloc or not path.startswith("/") or path == "/" \
                 or path.endswith("/") or "%" in path \
                 or "//" in path \
-                or any(seg in (".", "..") for seg in path.split("/")):
+                or any(seg in DOT_SEGMENTS for seg in path.split("/")):
             return None
         return value
     return None

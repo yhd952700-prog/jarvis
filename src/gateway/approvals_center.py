@@ -82,6 +82,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import read_bounded_text
 
 import hashlib
 import json
@@ -89,7 +90,6 @@ import logging
 import math
 import time
 import uuid
-from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
@@ -224,7 +224,7 @@ def approval_fingerprint(
 
 def _load_rules(path: str) -> List[Dict[str, Any]]:
     try:
-        raw = Path(path).read_text(encoding="utf-8")
+        raw = read_bounded_text(path)
     except FileNotFoundError:
         return []
     except OSError as exc:

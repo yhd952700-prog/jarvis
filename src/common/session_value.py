@@ -988,7 +988,7 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
                        for ch in value) \
                 or any(_noncharacter(ch) for ch in value):
             return _INVALID
-        if not secret_context and value and _secret_shaped(value):
+        if secret_context is not True and value and _secret_shaped(value):
             return _INVALID
         return value
     if type(value) is int:
@@ -1502,7 +1502,7 @@ def scope_id_or_none(value: Any,
     ``allow_global_legacy=True`` and only the exact canonical
     spelling passes -- shadow/fullwidth spellings stay refused.
     """
-    if allow_global_legacy and type(value) is str \
+    if allow_global_legacy is True and type(value) is str \
             and value == "global_legacy":
         return value
     return session_id_or_none(value, max_chars)

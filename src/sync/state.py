@@ -8,7 +8,7 @@ SHA-256 哈希；发起方保存的对端令牌是凭据，落盘前经机器绑
 并删除。同步总开关默认关（``enabled: false``）——用户显式开启才跑。
 """
 from __future__ import annotations
-from src.common.atomic_write import load_json_file
+from src.common.atomic_write import load_json_file, read_tail_bytes
 
 import hashlib
 import hmac
@@ -369,7 +369,14 @@ def read_conflicts(limit: int = 50) -> List[Dict[str, Any]]:
         return []
     judged_limit = limit if isinstance(limit, int) and not isinstance(
         limit, bool) and limit > 0 else 50
-    lines = path.read_text(encoding="utf-8").splitlines()[-judged_limit:]
+    # Bounded tail: only the newest conflicts are shown, so a huge
+    # conflicts.jsonl must not load whole to keep the last lines.
+    try:
+        tail = read_tail_bytes(path, 4 * 1024 * 1024).decode(
+            "utf-8", errors="replace")
+    except OSError:
+        return []
+    lines = tail.splitlines()[-judged_limit:]
     out: List[Dict[str, Any]] = []
     for line in lines:
         try:

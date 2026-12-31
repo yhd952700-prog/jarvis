@@ -28,6 +28,8 @@ wcmatch（MIT，随包锁 requirements.txt wcmatch==13.0.1、SBOM/清单在册�
 
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS
+
 import re
 import unicodedata
 from typing import Iterable
@@ -83,7 +85,7 @@ def _alias_parts(parts, *, pattern=False):
     """
     out = []
     for part in parts:
-        if part in (".", ".."):
+        if part in DOT_SEGMENTS:
             out.append(part)
         elif pattern and "[" in part:
             out.append(part.rstrip(". "))

@@ -6,6 +6,7 @@ consume, stored switch only a real bool may disable
 confirmation, updated_by bounded single-line.
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import math
 import os
@@ -35,7 +36,7 @@ def expiry_ok(created: Any, expires: Any, now: float,
 
 
 def db_path_or_none(value: Any) -> Optional[str]:
-    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         value = os.fspath(value)
     if type(value) is not str or not value.strip():
         return None

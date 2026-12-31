@@ -441,7 +441,7 @@ def judged_count(value: Any) -> Optional[int]:
 def port_or_none(value: Any, *, allow_zero: bool = False) -> Optional[int]:
     if type(value) is not int:
         return None
-    low = 0 if allow_zero else 1
+    low = 0 if allow_zero is True else 1
     return value if low <= value <= 65535 else None
 
 

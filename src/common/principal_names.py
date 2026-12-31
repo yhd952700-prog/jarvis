@@ -12,7 +12,7 @@ Casbin policy 里角色主体写作 ``role:<role>``。若账号名本身可以�
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import itertools
@@ -306,9 +306,9 @@ def identity_shape_refused(text: str) -> bool:
     # Traversal / empty segments, ;params dot segments, drive
     # and UNC spellings address a different place than spelled.
     if any(seg in EMPTY_DOT_SEGMENTS
-           or seg.split(";", 1)[0] in (".", "..")
+           or seg.split(";", 1)[0] in DOT_SEGMENTS
            for seg in segments) and len(segments) > 1 \
-            or text.split(";", 1)[0] in (".", "..") \
+            or text.split(";", 1)[0] in DOT_SEGMENTS \
             or len(text) > 2 and text[1] == ":" \
             and text[0].isalpha() and text[2] in "/\\":
         return True

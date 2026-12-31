@@ -126,7 +126,7 @@ def clean_label(value: Any, fallback: str = "该字段") -> str:
 
 def valid_bound(value: Any, *, allow_none: bool = False) -> bool:
     if value is None:
-        return allow_none
+        return allow_none is True
     return type(value) is int and value >= 0
 
 

@@ -11,6 +11,7 @@ bounded real paths and the two real runner verdicts
 Icon byte judgement stays with icon_value.
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import os
 from pathlib import Path
@@ -24,7 +25,7 @@ _VERDICTS = {"saved", "foreign"}
 
 def shortcut_path_or_none(value: Any) -> Optional[Path]:
     """Bounded real str/PathLike only; garbage reads None."""
-    if type(value) is not str and not (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if type(value) is not str and not (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         return None
     try:
         text = os.fspath(value)

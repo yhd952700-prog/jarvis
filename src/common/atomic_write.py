@@ -601,6 +601,27 @@ def read_tail_bytes(path: str | os.PathLike[str], max_bytes: int) -> bytes:
         return handle.read(max_bytes)
 
 
+def read_bounded_text(
+    path: str | os.PathLike[str],
+    max_bytes: int = _MAX_READ_BYTES,
+    encoding: str = "utf-8",
+    errors: str = "strict",
+) -> str:
+    """Bounded whole-file text read (single authority, backend A39).
+
+    ``Path.read_text()`` materialises the whole file before any size
+    judgement runs -- and a stat-first cap in front of it is only a
+    TOCTOU check, not a read bound: the file can grow (or be swapped
+    for a non-regular file) between stat and read. Read through
+    ``read_bounded_bytes`` with the caller's existing cap (oversize /
+    non-regular raises ``StorageWriteError``, an ``OSError`` existing
+    handlers already catch; missing raises ``FileNotFoundError``).
+    Decode keeps ``Path.read_text`` semantics: strict raises
+    ``UnicodeDecodeError`` unchanged, ``errors`` passes through.
+    """
+    return read_bounded_bytes(path, max_bytes).decode(encoding, errors)
+
+
 def _read_bounded_text(target: Path, max_bytes: int, encoding: str = "utf-8") -> str:
     """Bounded whole-file read with the replace-race short retry."""
     raw = read_bounded_bytes(target, max_bytes)

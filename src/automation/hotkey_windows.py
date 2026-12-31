@@ -11,6 +11,7 @@
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import os
 import threading
@@ -22,7 +23,7 @@ import time
 from typing import Dict, Optional, Sequence, Tuple
 
 HOTKEY_ENV = "JARVIS_AUTOMATION_HOTKEY_ENABLED"
-_TRUE_VALUES = {"1", "true", "yes", "on"}
+_TRUE_VALUES = TRUTHY_WORDS
 
 # Win32 常量（避免在模块 import 时就依赖 pywin32）。
 WM_HOTKEY = 0x0312

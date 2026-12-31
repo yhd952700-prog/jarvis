@@ -63,7 +63,7 @@ def _bad_chars(text: str, multiline: bool = False) -> bool:
         cat = unicodedata.category(ch)
         if cat in ("Cs", "Cf"):
             return True
-        if cat == "Cc" and not (multiline and ch in "\n\t\r"):
+        if cat == "Cc" and not (multiline is True and ch in "\n\t\r"):
             return True
     return False
 

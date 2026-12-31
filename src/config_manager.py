@@ -17,6 +17,7 @@ from typing import Any, Dict
 # pyyaml>=6.0.1、锁 6.0.3、oss-registry used:yes，logging_config/
 # skill_import/gateway 等处同为此权威）。只用 safe_load，绝不 load。
 
+from .common.atomic_write import read_bounded_bytes
 from .common.config_value import (
     judged_config_mapping, key_or_none,
     parse_json_config_mapping)
@@ -104,8 +105,12 @@ class ConfigManager(SingletonMixin):
         # outside the project and loaded as live config.
         if ENV_FILE.exists() and not ENV_FILE.is_symlink() \
                 and ENV_FILE.stat().st_size <= 1_048_576:
-            with open(ENV_FILE, 'r', encoding='utf-8') as f:
-                self._env_configs.update(parse_env_text(f.read()))
+            try:
+                content = read_bounded_bytes(
+                    ENV_FILE, 1_048_576).decode('utf-8')
+            except (OSError, UnicodeDecodeError):
+                return
+            self._env_configs.update(parse_env_text(content))
 
     def _load_environment_variables(self):
         """加载环境变量（优先级高于 .env 文件）"""
@@ -136,8 +141,8 @@ class ConfigManager(SingletonMixin):
                 if config_file.is_symlink() \
                         or config_file.stat().st_size > 1_048_576:
                     continue
-                with open(config_file, 'r', encoding='utf-8') as f:
-                    content = f.read()
+                content = read_bounded_bytes(
+                    config_file, 1_048_576).decode('utf-8')
 
                 if config_file.suffix == '.json':
                     file_config = parse_json_config_mapping(content)

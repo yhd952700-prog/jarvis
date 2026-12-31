@@ -28,7 +28,7 @@ the member plan and readable-header judgement live here.
 """
 from __future__ import annotations
 
-from src.common.policy_value import WINDOWS_RESERVED_STEMS
+from src.common.policy_value import WINDOWS_RESERVED_STEMS, CONCRETE_PATH_TYPE_NAMES
 
 import os
 import re
@@ -194,7 +194,7 @@ def open_fresh_file(path: Path) -> BinaryIO:
     overwriting an existing backup or a planted link target.
     """
     if type(path) not in (Path,) and not (
-            type(path).__name__ in ("PosixPath", "WindowsPath")
+            type(path).__name__ in CONCRETE_PATH_TYPE_NAMES
             and type(path).__module__ == "pathlib"):
         raise ValueError("invalid backup path")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL

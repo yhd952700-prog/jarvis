@@ -85,11 +85,14 @@ def judged_checklist(value: Any, keys: Sequence[str]) -> list[bool]:
     """验收/八件套逐项真值：非 exact dict 全 False，值只有真 True；
     影子拼写键与 exact 键双存即该项冲突读 False，敏感键在场
     全 False（第二数据集绝不静默忽略）。"""
+    if type(keys) not in (list, tuple):
+        return []
+    keys = [key if type(key) is str else None for key in keys]
     if type(value) is not dict or len(value) > _MAX_KEYS:
         return [False] * len(keys)
     from src.common.privacy_value import _is_plaintext_field
     from src.common.retention_value import shadow_word
-    expected = {shadow_word(key): key for key in keys}
+    expected = {shadow_word(key): key for key in keys if key is not None}
     conflict: set[str] = set()
     for key in value:
         if type(key) is not str:
@@ -99,8 +102,8 @@ def judged_checklist(value: Any, keys: Sequence[str]) -> list[bool]:
         exact = expected.get(shadow_word(key))
         if exact is not None and key != exact:
             conflict.add(exact)
-    return [judged_flag(value.get(key)) and key not in conflict
-            for key in keys]
+    return [key is not None and judged_flag(value.get(key))
+            and key not in conflict for key in keys]
 
 
 def judged_record_json(text: Any) -> Optional[dict]:

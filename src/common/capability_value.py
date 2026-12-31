@@ -140,13 +140,13 @@ def text_or_none(value: Any, max_chars: int = MAX_TEXT_CHARS,
     if cap is None or type(allow_empty) is not bool:
         return None
     if value is None:
-        return "" if allow_empty else None
+        return "" if allow_empty is True else None
     if type(value) is not str or len(value) > cap \
             or "\x00" in value \
             or any(_noncharacter(ch) for ch in value) \
             or any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         return None
-    if not allow_empty and not value.strip():
+    if allow_empty is not True and not value.strip():
         return None
     return value
 

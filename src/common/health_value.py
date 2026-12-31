@@ -84,9 +84,18 @@ def judged_disk_usage(usage: Any) -> tuple:
     property/descriptor hooks never run, garbage/negative/
     used>total never fabricate."""
     raw = None
-    if type(usage) is tuple \
-            and getattr(type(usage), "_fields", None) == \
-            ("total", "used", "free"):
+    # shutil.disk_usage returns the namedtuple subclass shutil.usage,
+    # never a bare tuple: exact-type judgement rejected every real
+    # measurement and all four callers reported (-1.0, -1.0) forever.
+    # Accept a tuple subclass whose declared fields are exactly
+    # (total, used, free); slots are read via tuple.__getitem__ so
+    # subclass hooks never run, and slot values are judged below.
+    try:
+        fields = getattr(type(usage), "_fields", None)
+    except Exception:
+        fields = None
+    if isinstance(usage, tuple) and fields == ("total", "used", "free") \
+            and tuple.__len__(usage) == 3:
         raw = tuple.__getitem__(usage, slice(3))
     else:
         stored = getattr(usage, "__dict__", None)

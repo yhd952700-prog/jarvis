@@ -86,6 +86,8 @@ def group_flag_or_none(value: Any) -> Optional[bool]:
 
 
 def clean_group_chat_row(row: Dict[str, Any], member_ids: Any) -> Dict[str, Any]:
+    if type(row) is not dict:
+        row = {}
     def _ts(v: Any) -> str:
         return v if type(v) is str and len(v) <= 64 else ""
     return {

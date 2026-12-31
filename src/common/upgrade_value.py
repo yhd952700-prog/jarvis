@@ -7,7 +7,7 @@ download/version 已覆盖下载与版本一致性；本模块管升级模型直
 判定委托 download_value，不另立副本。
 """
 from __future__ import annotations
-from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import finite_number_or_none, DOT_SEGMENTS
 
 import math
 from typing import Any, Optional
@@ -150,7 +150,7 @@ def judged_port(value: Any, *, allow_zero: bool = False) -> Optional[int]:
         value = int(text)
     if not isinstance(value, int):
         return None
-    low = 0 if allow_zero else 1
+    low = 0 if allow_zero is True else 1
     return value if low <= value <= 65535 else None
 
 
@@ -630,7 +630,7 @@ def judged_lock_files(value: Any) -> Optional[list]:
         if text.startswith(("/", "\\")) or ":" in text:
             return None
         segments = text.replace("\\", "/").split("/")
-        if any(not seg or seg in (".", "..") or seg.endswith((".", " "))
+        if any(not seg or seg in DOT_SEGMENTS or seg.endswith((".", " "))
                or windows_reserved(seg) for seg in segments):
             return None
         key = text.replace("\\", "/").casefold()

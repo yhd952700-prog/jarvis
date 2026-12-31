@@ -42,7 +42,7 @@ def ent_text(value: Any, what: str, limit: int = 1000,
     text = value.strip()
     if required and not text:
         raise ValueError(f"invalid enterprise {what}")
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if type(limit) is not int or len(text) > limit or any(
             unicodedata.category(ch) in ("Cc", "Cs")
             and ch not in allowed for ch in text):
@@ -94,7 +94,7 @@ def ent_mail_host(value: Any, required: bool = True) -> str:
     此前下划线/首连字符/空标签照收进 DNS 与 SSRF 守卫，
     容器 str() 化 repr 骑行。尾点 FQDN 归一去尾点。
     """
-    text = ent_text(value, "mail host", 253, required=required,
+    text = ent_text(value, "mail host", 253, required=required is not False,
                     no_space=True)
     if not text:
         return ""

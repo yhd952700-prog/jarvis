@@ -47,6 +47,7 @@ from typing import Any
 from src.common.iso_time import parse_iso_or_none as _parse_iso
 from src._time import utc_now_iso_z as _now_iso
 from src.common import observe_value as _ov
+from src.common.policy_value import DOT_SEGMENTS
 
 SCHEMA_VERSION = 1
 LOG_TAIL_LINES = 50
@@ -190,7 +191,7 @@ def tail_log(path: Path | str | None, lines: int = LOG_TAIL_LINES) -> list[str]:
             fh.seek(0, os.SEEK_END)
             size = fh.tell()
             fh.seek(max(0, size - LOG_TAIL_MAX_BYTES))
-            chunk = fh.read().decode("utf-8", "replace")
+            chunk = fh.read(LOG_TAIL_MAX_BYTES).decode("utf-8", "replace")
     except OSError:
         return []
     text_lines = chunk.splitlines()
@@ -701,7 +702,7 @@ def latest_report(report_dir: Path | str, name: str) -> dict[str, Any] | None:
     directory = _ov.path_text(report_dir)
     judged_name = _ov.bounded_text(name, "")
     if directory is None or not judged_name or "/" in judged_name \
-            or "\\" in judged_name or judged_name in (".", ".."):
+            or "\\" in judged_name or judged_name in DOT_SEGMENTS:
         return None
     path = Path(directory) / f"{judged_name}-latest.json"
     try:

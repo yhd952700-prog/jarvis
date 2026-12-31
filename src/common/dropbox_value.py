@@ -10,6 +10,8 @@ approval_id 绝不进载荷。
 """
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS
+
 from src.common.crm_value import bool_or_default as _bool_or_default
 
 import json
@@ -80,11 +82,11 @@ def _clean(value: Any, limit: int,
     text = value.strip()
     if not text or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            and ch not in allowed for ch in text):
         return None
-    if not allow_secret and contains_secret(text):
+    if allow_secret is not True and contains_secret(text):
         return None
     return text
 
@@ -120,7 +122,7 @@ def dbx_path_or_raise(value: Any, what: str = "path",
                       allow_root: bool = False) -> str:
     """Dropbox 路径：根 ""（仅 allow_root）、/绝对路径或
     id:/rev: 引用（此前 list path 照发、相对路径照发）。"""
-    if allow_root and type(value) is str and value == "":
+    if allow_root is True and type(value) is str and value == "":
         return ""
     text = _clean(value, 1024)
     if text is None:
@@ -135,7 +137,7 @@ def dbx_path_or_raise(value: Any, what: str = "path",
         raise ValueError(f"invalid dropbox {what}")
     for seg in text.split("/"):
         decoded = unquote(seg)
-        if decoded in (".", "..") or "/" in decoded \
+        if decoded in DOT_SEGMENTS or "/" in decoded \
                 or "\\" in decoded:
             raise ValueError(f"invalid dropbox {what}")
     return text

@@ -50,6 +50,7 @@ from src.common.ops_value import (
     judged_method_or_none, judged_params_or_none,
     judged_request_body_or_none,
     judged_space_or_none, judged_timeout_or_none, judged_url_or_none)
+from src.common.policy_value import HTTP_SCHEMES
 
 # 公开名保留给既有调用方/测试；判定上限的唯一
 # 权威在 TS 核心，本模块不以这两个值做判定
@@ -161,7 +162,7 @@ def execute(space_id: str, spec: Dict[str, Any], *,
     loopback = is_loopback_host(host) if host else False
     in_allowlist = False
     if host and not loopback \
-            and parsed.scheme in ("http", "https") \
+            and parsed.scheme in HTTP_SCHEMES \
             and not (parsed.username or parsed.password):
         in_allowlist = host in judged_allowlist(allowlist)
     try:

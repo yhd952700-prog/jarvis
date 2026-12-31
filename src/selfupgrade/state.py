@@ -328,7 +328,7 @@ class StateStore:
                     handle.seek(0, os.SEEK_END)
                     size = handle.tell()
                     handle.seek(max(0, size - 65536))
-                    tail = handle.read().decode(
+                    tail = handle.read(65536).decode(
                         "utf-8-sig", errors="replace")
                 lines = [ln for ln in tail.splitlines() if ln.strip()]
                 if lines:

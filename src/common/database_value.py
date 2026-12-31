@@ -29,7 +29,8 @@ import os
 import re
 from typing import Any, Optional
 
-from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+from src.common.policy_value import (
+    finite_number_or_none as _finite_number_or_none, CONCRETE_PATH_TYPE_NAMES)
 
 MAX_BUSY_TIMEOUT_MS = 600_000
 MAX_CONNECT_TIMEOUT_S = 3600.0
@@ -40,7 +41,7 @@ _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 def db_path_or_none(value: Any) -> Optional[str]:
     """Non-empty text/PathLike path; int fd/container reads None."""
-    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         value = os.fspath(value)
     if type(value) is not str or not value.strip():
         return None

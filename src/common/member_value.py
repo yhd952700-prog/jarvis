@@ -434,6 +434,8 @@ TEAM_MEMBER_STATUSES = ("idle", "running", "failed")
 def _judged_label(value: Any, cap: int, *, fold: bool = False,
                   identity: bool = False,
                   component: bool = False) -> Optional[str]:
+    if type(cap) is not int:
+        return None
     if fold and type(value) is str and len(value) <= cap + 1024:
         value = unicodedata.normalize("NFKC", value)
     text = label_or_none(value, cap)

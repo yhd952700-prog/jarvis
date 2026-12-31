@@ -132,7 +132,7 @@ def cost_label_or_none(value: Any, cap: int,
             r"(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?", value):
         return value
     label = usage_label_or_none(value, cap)
-    if label is None or (required and not label) \
+    if label is None or (required is not False and not label) \
             or _unsafe_text(label) or _labelled_bad(label):
         return None
     if label:
@@ -140,7 +140,7 @@ def cost_label_or_none(value: Any, cap: int,
         squashed = "".join(shadow_fold_text(label).split())
         if squashed in ("null", "none", "undefined", "n/a"):
             return None
-        if identity:
+        if identity is not False:
             from .approval_value import _reserved_identity
             from .grant_value import (
                 _colon_shadow, _encoded_shadow,

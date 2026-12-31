@@ -191,7 +191,7 @@ def score_or_none(value: Any, allow_none: bool = True) -> Any:
     Exact int/float only: bool/string/container/NaN/inf refuse.
     """
     if value is None:
-        return None if allow_none else False
+        return None if allow_none is True else False
     if type(value) not in (int, float):
         return False
     # Range-check ints before float(): 10**400 crashed the sole
@@ -309,7 +309,7 @@ def _critique_text_or_none_scan(value: Any, allow_empty: bool = True):
     if type(value) is not str or len(value) > MAX_CRITIQUE_TEXT:
         return None
     if not value:
-        return value if allow_empty else None
+        return value if allow_empty is True else None
     if not value.strip():
         # Whitespace-only text is an invisible verdict, same
         # as filler glyphs (critique-check-b); empty stays.

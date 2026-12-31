@@ -17,7 +17,7 @@ and safe-echo shapes.
 """
 from __future__ import annotations
 
-from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES, DOT_SEGMENTS
 
 import math
 import re
@@ -206,7 +206,7 @@ def entry_or_none(value: Any) -> Optional[str]:
     # on a workspace root stays legitimate.
     parts = re.split(r"[/\\\\]", entry)
     for index, part in enumerate(parts):
-        if not part or part in (".", ".."):
+        if not part or part in DOT_SEGMENTS:
             continue
         if index == 0 and re.fullmatch(r"[A-Za-z]:", part):
             continue

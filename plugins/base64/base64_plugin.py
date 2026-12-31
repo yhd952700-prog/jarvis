@@ -435,8 +435,9 @@ class Base64Plugin(BasePlugin):
                     variant=variant,
                 )
 
-            with open(filepath, "rb") as f:
-                file_data = f.read()
+            from src.common.atomic_write import read_bounded_bytes
+
+            file_data = read_bounded_bytes(filepath)
 
             encoded = self._encode_bytes(file_data, variant, padding)
 

@@ -338,9 +338,16 @@ def _copy_and_verify(source: Path, target: Path, *, kind: str) -> None:
                     f"迁移副本行数不一致：期望 {expected[1]}，实际 {actual[1]}"
                 )
         else:
-            payload = source.read_bytes()
-            staging.write_bytes(payload)
-            if staging.read_bytes() != payload:
+            # 流式复制+哈希校验：整读两份 payload 进内存，队列文件
+            # 多大就占多少内存；分块读任意大小都只占一块。
+            digest = hashlib.sha256()
+            with open(source, "rb") as src, open(staging, "wb") as dst:
+                while chunk := src.read(1024 * 1024):
+                    digest.update(chunk)
+                    dst.write(chunk)
+            with open(staging, "rb") as check:
+                actual = hashlib.file_digest(check, "sha256").hexdigest()
+            if actual != digest.hexdigest():
                 raise OSError(f"迁移副本内容不一致：{target}")
         _fsync_file(staging)
         _replace_with_retry(staging, target)

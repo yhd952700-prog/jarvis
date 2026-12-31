@@ -14,7 +14,7 @@ from src.common.principal_names import RESERVED_SPACE_IDS
 
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 
-from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import hashlib
@@ -310,7 +310,7 @@ def _invisible(text: str, *, allow_vs: bool = False) -> bool:
                 or 0xFDD0 <= code <= 0xFDEF \
                 or code & 0xFFFE == 0xFFFE:
             return True
-        if not allow_vs and (0xFE00 <= code <= 0xFE0F
+        if allow_vs is not True and (0xFE00 <= code <= 0xFE0F
                              or 0xE0100 <= code <= 0xE01EF):
             return True
         if ch in _FILLERS:
@@ -432,7 +432,7 @@ def _path_text(value: Any) -> Optional[str]:
                 index == 0
                 and re.fullmatch(r"[A-Za-z]:", segment)):
             return None
-        if segment not in (".", "..") and segment.endswith(
+        if segment not in DOT_SEGMENTS and segment.endswith(
                 (".", " ")):
             return None
         # restore-check-j: variant slash/bullet and overlay
@@ -462,7 +462,7 @@ def _path_text(value: Any) -> Optional[str]:
         # edge identity and refused beside the relative
         # spelling; only the leading empty segment skips,
         # internal/trailing empty segments still refuse.
-        if segment not in (".", "..") \
+        if segment not in DOT_SEGMENTS \
                 and not (index == 0 and (
                     segment == ""
                     or re.fullmatch(r"[A-Za-z]:", segment))) and (
@@ -475,7 +475,7 @@ def _path_text(value: Any) -> Optional[str]:
         folded = segment
         for variant in ("。", "｡", "․"):
             folded = folded.replace(variant, ".")
-        if folded in (".", "..") and segment not in (".", ".."):
+        if folded in DOT_SEGMENTS and segment not in DOT_SEGMENTS:
             return None
     try:
         text.encode("utf-8")

@@ -809,7 +809,7 @@ def judged_licence_payload(payload: Any, *,
         # is not a judged licence shape (d probe); a past expiry
         # stays judged so the caller reports expired, not invalid.
         if expires_date is None or (expires_date < issued_date
-                                    and not allow_expired_before_issue):
+                                    and allow_expired_before_issue is not True):
             return None
     features = payload.get("features")
     if type(features) is not list or len(features) > MAX_FEATURES:

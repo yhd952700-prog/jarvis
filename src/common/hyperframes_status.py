@@ -13,6 +13,7 @@ renders video, never launches a browser, never touches the
 network, and composition HTML goes via stdin only.
 """
 from __future__ import annotations
+from .atomic_write import read_bounded_text
 
 import json
 import os
@@ -51,8 +52,7 @@ def _package_dir() -> Optional[Path]:
         manifest = cand / "package.json"
         if manifest.is_file():
             try:
-                name = json.loads(manifest.read_text(
-                    encoding="utf-8")).get("name")
+                name = json.loads(read_bounded_text(manifest)).get("name")
             except (OSError, ValueError, RecursionError):
                 continue
             if name == _PACKAGE:
@@ -62,8 +62,7 @@ def _package_dir() -> Optional[Path]:
 
 def _installed_version(pkg: Path) -> Optional[str]:
     try:
-        data = json.loads((pkg / "package.json").read_text(
-            encoding="utf-8"))
+        data = json.loads(read_bounded_text(pkg / "package.json"))
         return data.get("version")
     except (OSError, ValueError, RecursionError):
         return None

@@ -8,7 +8,7 @@ def _mgr(store, monkeypatch, task=None):
     monkeypatch.setattr(
         "src.integrations.paperclip.task_dispatch.get_dispatch_store",
         lambda: store)
-    mgr = AIStateManager.__new__(AIStateManager)
+    mgr = object.__new__(AIStateManager)  # bypass SingletonMixin: shard-order singleton carries _goals, precheck then 404s stub goal
     import threading
     mgr._goal_lock = threading.Lock()
     mgr._goal_run_claims = set()

@@ -38,7 +38,11 @@ from typing import Any
 
 from functools import partial
 from .common.env_parse import env_int
-from .common.atomic_write import atomic_write_text, exclusive_file_lock
+from .common.atomic_write import (
+    atomic_write_text,
+    exclusive_file_lock,
+    read_bounded_bytes,
+)
 from .common.env_compat import app_data_dir, get_env
 from .common.redaction import REDACTION_VERSION, redact_log_text
 from .common.journal_value import (
@@ -764,8 +768,8 @@ def scrub_log_file(path: Path, *, max_bytes: int = _MAX_SCRUB_BYTES) -> bool:
     except OSError:
         return False
     try:
-        with path.open("r", encoding="utf-8", errors="replace", newline="") as handle:
-            original = handle.read()
+        original = read_bounded_bytes(path, max_bytes).decode(
+            "utf-8", errors="replace")
     except OSError:
         return False
     cleaned = redact_log_text(original)

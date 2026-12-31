@@ -67,7 +67,7 @@ def _unsafe(char: str, *, body: bool) -> bool:
     code = ord(char)
     if 0xD800 <= code <= 0xDFFF:
         return True
-    if body and char in "\n\t\r":
+    if body is True and char in "\n\t\r":
         return False
     category = unicodedata.category(char)
     if category == "Cc":

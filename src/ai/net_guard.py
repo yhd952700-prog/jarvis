@@ -82,6 +82,7 @@ from src.common.admin_value import (
 from src.common.idna_host import to_ascii_hostname
 from src.common.iso_time import parse_iso_datetime
 from src.common.refresh_value import allowlist_cache_or_none
+from src.common.policy_value import HTTP_SCHEMES, HTTP_SCHEME_PREFIXES
 
 _logger = logging.getLogger(__name__)
 
@@ -715,7 +716,7 @@ def local_ollama_urls() -> set:
     configured = url_text_or_none(
         os.environ.get("OLLAMA_BASE_URL") or os.environ.get("OLLAMA_HOST") or ""
     ) or ""
-    if configured and not configured.startswith(("http://", "https://")):
+    if configured and not configured.startswith(HTTP_SCHEME_PREFIXES):
         configured = f"http://{configured}"
     urls = {"http://127.0.0.1:11434", "http://localhost:11434"}
     if configured:
@@ -779,7 +780,7 @@ def is_local_inference_port(raw: Optional[str]) -> bool:
     except ValueError:
         return False
     # egress-check-d: ftp:// loopback read as local inference.
-    if parsed.scheme not in ("http", "https"):
+    if parsed.scheme not in HTTP_SCHEMES:
         return False
     if not _host_is_loopback(parsed.hostname):
         return False
@@ -1016,7 +1017,7 @@ def assert_safe_runtime_target(
         raise RuntimeTargetRejected(
             f"{context}地址形状不合法，已拒绝请求。", kind="hostname"
         ) from None
-    if parsed.scheme not in ("http", "https"):
+    if parsed.scheme not in HTTP_SCHEMES:
         raise RuntimeTargetRejected(
             f"{context}地址只支持 http/https，已按安全策略拒绝。",
             kind="scheme",

@@ -68,7 +68,7 @@ def _unsafe_text(text: str, *, identity: bool = True) -> bool:
         if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return True
         if _invisible_identity_char(ch) and (
-                identity or not (0xFE00 <= ord(ch) <= 0xFE0F
+                identity is not False or not (0xFE00 <= ord(ch) <= 0xFE0F
                                  or 0xE0100 <= ord(ch) <= 0xE01EF)):
             return True
     return False

@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from src.common.policy_value import HTTP_SCHEMES
 
 logger = logging.getLogger("jarvis.ai.sensitive_routing")
 SENSITIVE = "sensitive"
@@ -110,7 +111,7 @@ def _default_fetch(base_url: str) -> List[str]:
     # (2026-12-24, run 51649606731) even though Ollama is plain HTTP on
     # loopback. http.client only builds an SSL context for https URLs.
     parts = urlsplit(base_url.rstrip("/") + "/api/tags")
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
         raise ValueError(f"unsupported Ollama base URL: {base_url!r}")
     path = parts.path or "/"
     if parts.query:

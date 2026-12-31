@@ -20,6 +20,7 @@ authority only judges bytes a local caller holds, and
 the adapters feed its verdict as the hit fact.
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import binascii
 import os
@@ -173,7 +174,7 @@ def _bounded_file_bytes(path: Any, limit: int) -> bytes | None:
     try:
         if type(path) is str:
             target = Path(path)
-        elif (type(path).__module__ == "pathlib" and type(path).__name__ in ("PosixPath", "WindowsPath")):
+        elif (type(path).__module__ == "pathlib" and type(path).__name__ in CONCRETE_PATH_TYPE_NAMES):
             target = Path(str(path))
         else:
             return None

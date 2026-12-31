@@ -38,6 +38,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from src.common.atomic_write import read_bounded_text
 from src.common.ratio_value import ratio_or_default, unit_ratio
 from src.common.money_amount import decimal_of_int as _overview_decimal_of_int
 from src.common.singleton import LazySingleton
@@ -128,7 +129,7 @@ class OpsStateStore:
             if self.path.is_dir() or self.path.stat().st_size > STATE_MAX_BYTES:
                 return None
             return state_data_or_none(
-                self.path.read_text(encoding="utf-8"))
+                read_bounded_text(self.path, STATE_MAX_BYTES))
         except Exception:  # noqa: BLE001 - unreadable = fail closed
             return None
 

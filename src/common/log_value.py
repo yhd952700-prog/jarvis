@@ -25,7 +25,7 @@ from urllib.parse import unquote
 from typing import Any, Callable, Optional
 
 from .journal_value import event_type_or_none, log_field_key_or_none
-from .policy_value import plain_text_or_none
+from .policy_value import plain_text_or_none, DOT_SEGMENTS
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import exact_bool_or_none
 from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
@@ -86,7 +86,7 @@ def _unsafe_text(text: str, allow_newline: bool = False) -> bool:
         if char in _UNSAFE_TEXT:
             return True
         if ord(char) < 0x20 or ord(char) == 0x7F:
-            if allow_newline and char in "\n\t":
+            if allow_newline is True and char in "\n\t":
                 continue
             return True
     return False
@@ -170,7 +170,7 @@ def _bad_path_component(piece: str) -> bool:
             break
         decoded = nxt
     folded = unicodedata.normalize("NFKC", decoded)
-    if folded in ("..", ".") and piece not in ("..", "."):
+    if folded in DOT_SEGMENTS and piece not in DOT_SEGMENTS:
         return True
     if "/" in decoded or "\\" in decoded:
         return True
@@ -296,7 +296,8 @@ def judged_jsonable(
     access reads the stored value, so an evil dict/list/str
     subclass cannot crash the cleaner or throw its secret."""
     if type(max_depth) is not int or type(max_items) is not int \
-            or type(max_string_chars) is not int:
+            or type(max_string_chars) is not int \
+            or not callable(redact):
         return None
     # log-check-c: total budget, not only per-container caps --
     # 20x1000x20k strings judged to 400MB of JSON. Wider explicit

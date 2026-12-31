@@ -21,4 +21,8 @@ def test_console_readability_enables_lazy_routes():
     s = (ROOT / ".github/workflows/ci.yml").read_text()
     job = s.split("console-readability:", 1)[1].split("\n  frontend-gates:", 1)[0]
     assert 'JARVIS_LAZY_ROUTES: "1"' in job
-    assert "seq 1 90" in job  # health wait not inflated
+    # a34: ci51 widened the wait 90 -> 300 (health first, routes
+    # backfill in background; business probe needs routes ready),
+    # guard still pinned 90. Pin the registered 300 exactly.
+    assert "seq 1 300" in job
+    assert "seq 1 90" not in job

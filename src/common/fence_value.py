@@ -31,7 +31,7 @@ text.  Shape judgement delegates to ``principal_names`` and
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES, DOT_SEGMENTS
 
 import json
 import re
@@ -128,7 +128,7 @@ def identity_or_none(value: Any) -> Optional[str]:
             or _windows_alias_stem(text) \
             or _ENCODED_SHADOW.search(text) \
             or "\\" in text or text.startswith("../") \
-            or text in (".", "..") or text.endswith(".") \
+            or text in DOT_SEGMENTS or text.endswith(".") \
             or ":$" in text or text.casefold().endswith(":ads"):
         return None
     stem = text.split(":", 1)[0]

@@ -6,6 +6,8 @@ module only judges the verdict shape backfilled into Python state.
 """
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS
+
 import math
 import re
 import unicodedata
@@ -22,7 +24,7 @@ def exact_text(value, maximum, *, allow_newline=False):
         return None
     if type(value) is not str or len(value) > maximum:
         return None
-    if any(ord(c) < 32 and not (allow_newline and c in "\n\t")
+    if any(ord(c) < 32 and not (allow_newline is True and c in "\n\t")
            or 0x7F <= ord(c) <= 0x9F or 0xD800 <= ord(c) <= 0xDFFF
            or ord(c) in (0x200E, 0x200F, 0xFEFF)
            or 0x202A <= ord(c) <= 0x202E
@@ -49,11 +51,11 @@ def display_text(value, maximum, *, allow_newline=False):
 
 def repo_part(value):
     text = exact_text(value, 100)
-    if text is None or text in (".", "..") or not _PART.match(text):
+    if text is None or text in DOT_SEGMENTS or not _PART.match(text):
         return None
     if text.endswith(".git"):
         text = text[:-4]
-    return text if text and text not in (".", "..") else None
+    return text if text and text not in DOT_SEGMENTS else None
 
 
 def parse_repo(value):
@@ -153,7 +155,7 @@ def package_name(value):
         if len(segments) != 2 or not _PKG_SEG.match(segments[0][1:]):
             return None
         segments = segments[1:]
-    if any(not _PKG_SEG.match(seg) or seg in (".", "..")
+    if any(not _PKG_SEG.match(seg) or seg in DOT_SEGMENTS
            or ".." in seg for seg in segments):
         return None
     return text

@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from typing import Any, Optional
-from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import int_in_range_or_none, DOT_SEGMENTS
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 __all__ = [
@@ -40,7 +40,7 @@ def share_text(value: Any, limit: int = 500) -> Optional[str]:
 
 def share_skill_id(value: Any) -> Optional[str]:
     text = _clean(value, 128)
-    if text is None or "/" in text or "\\" in text or text in (".", ".."):
+    if text is None or "/" in text or "\\" in text or text in DOT_SEGMENTS:
         return None
     if text != text.strip() or text.endswith((".", " ")):
         return None

@@ -43,6 +43,7 @@ from src.common.atomic_write import (
     atomic_write_text,
     load_json_file,
     read_bounded_bytes,
+    read_bounded_text,
 )
 from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src.common.pagination import clamp_page
@@ -262,7 +263,7 @@ def _open_archive(path: Path, *, password: str) -> bytes:
             "备份包超过大小上限，无法恢复；现有数据未被改动。"
             "请回源机重新导出。")
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = read_bounded_text(path, _MAX_SEALED_BYTES)
         document = json.loads(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(
@@ -1523,7 +1524,7 @@ def handle_backup_command(
             else:
                 result = import_recovery_key(
                     manager._data_dir,
-                    Path(args.input).read_text(encoding="utf-8"),
+                    read_bounded_text(args.input, 1024 * 1024),
                     passphrase,
                     overwrite=bool(getattr(args, "overwrite", False)),
                 )

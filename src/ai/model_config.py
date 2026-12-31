@@ -66,6 +66,7 @@ from src._time import utc_now_iso_aware_seconds as _now_iso
 from src.common.singleton import LazySingleton
 from src.common.base64_codec import b64_decode
 from src.common.timeout_value import timeout_seconds_judged
+from src.common.policy_value import HTTP_SCHEME_PREFIXES
 
 logger = logging.getLogger("jarvis.ai.model_config")
 
@@ -2085,7 +2086,7 @@ def migrate_env_config_to_store(
             if (
                 provider == "ollama"
                 and base_url
-                and not base_url.startswith(("http://", "https://"))
+                and not base_url.startswith(HTTP_SCHEME_PREFIXES)
             ):
                 base_url = f"http://{base_url}"
 

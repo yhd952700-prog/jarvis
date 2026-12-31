@@ -21,7 +21,7 @@ def _clean_text(value: Any, *, allow_empty: bool = False) -> str | None:
     # Exact str only: subclass strip/encode hooks must never run.
     if type(value) is not str or len(value) > _MAX_TEXT:
         return None
-    if not allow_empty and not value.strip():
+    if allow_empty is not True and not value.strip():
         return None
     if "\x00" in value:
         return None
@@ -204,7 +204,7 @@ def argv_items_or_none(value: Any, *, allow_empty: bool = True,
     """
     if type(value) not in (list, tuple) or len(value) > max_items:
         return None
-    if not value and not allow_empty:
+    if not value and allow_empty is not True:
         return None
     out = []
     for item in value:

@@ -41,6 +41,7 @@ Do not change the model without changing the thresholds.
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import hashlib
 import json
@@ -303,7 +304,7 @@ KNOWLEDGE_ALLOW_MOCK_ENV = "JARVIS_KNOWLEDGE_ALLOW_MOCK"
 EMBEDDING_TIMEOUT_ENV = "JARVIS_EMBEDDING_TIMEOUT"
 
 _DEV_ENVIRONMENTS = frozenset({"development", "dev", "test", "local"})
-_TRUTHY = frozenset({"1", "true", "yes", "on"})
+_TRUTHY = TRUTHY_WORDS
 
 
 class EmbeddingUnavailableError(RuntimeError):

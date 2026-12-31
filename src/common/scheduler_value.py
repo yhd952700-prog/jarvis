@@ -766,7 +766,7 @@ def minutes_or_none(value: Any, *, maximum: float,
         return None
     if judged < 0 or judged > judged_max:
         return None
-    if judged == 0 and not allow_zero:
+    if judged == 0 and allow_zero is not True:
         return None
     return judged + 0.0 if judged else 0.0
 

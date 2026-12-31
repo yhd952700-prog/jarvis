@@ -27,8 +27,18 @@ def _funcs(rel):
     return {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
 
 
+def _exported(rel):
+    """Function defs plus import aliases (authority may be a re-export)."""
+    tree = ast.parse((ROOT / rel).read_text())
+    names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for n in tree.body:
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            names |= {a.asname or a.name.split(".")[0] for a in n.names}
+    return names
+
+
 def test_copies_are_aliases_of_sole_authorities():
-    assert "numeric_probe_fact" in _funcs("src/common/count_value.py")
+    assert "numeric_probe_fact" in _exported("src/common/count_value.py")
     assert "labelled_error_parts" in _funcs("src/common/failure_value.py")
     for mod in FACTS:
         assert "_fact" not in _funcs(f"src/common/{mod}.py"), mod

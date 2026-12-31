@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.common.atomic_write import read_bounded_text
 from src.intel.models import Candidate, GapRecord, GapStatus
 
 CAPABILITY_MAP_RELATIVE = "docs/capability-map.md"
@@ -118,7 +119,7 @@ def load_capability_map(
     if map_path.stat().st_size > 4 * 1024 * 1024:
         raise ValueError("能力地图过大")
     rows = parse_capability_map(
-        map_path.read_text(encoding="utf-8"), client=client, space_id=space_id
+        read_bounded_text(map_path, 4 * 1024 * 1024), client=client, space_id=space_id
     )
     if not rows:
         raise ValueError(f"能力地图 {map_path} 中没有可解析的能力行")

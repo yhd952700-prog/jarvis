@@ -22,6 +22,7 @@ when a write failed mid-batch and silently replaced symlink/FIFO
 targets.
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import math
 import os
@@ -87,7 +88,7 @@ def safe_finding_id_or_none(value: Any) -> Optional[str]:
 
 def path_or_none(value: Any) -> Optional[Path]:
     """Real path shape only: str/PathLike text, no NUL/surrogate/control."""
-    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         try:
             text = os.fspath(value)
         except (TypeError, ValueError):

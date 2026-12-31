@@ -74,7 +74,7 @@ def squad_kind_or_none(value: Any) -> Optional[str]:
 
 def squad_text_or_none(value: Any, cap: int) -> Optional[str]:
     """Bounded detail/message text (newlines/tabs allowed)."""
-    if not isinstance(value, str):
+    if type(cap) is not int or not isinstance(value, str):
         return None
     text = unicodedata.normalize("NFC", value).strip()
     if len(text) > cap:

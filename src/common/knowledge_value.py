@@ -116,7 +116,7 @@ def _secret(text: str) -> bool:
 
 def _unsafe(text: str, *, multiline: bool = False) -> bool:
     for ch in text:
-        if multiline and ch in "\n\t\r":
+        if multiline is True and ch in "\n\t\r":
             continue
         # ZWNJ/ZWJ are legitimate in names and emoji sequences.
         if ch in JOINER_CHARS:
@@ -126,7 +126,7 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
         # (emoji presentation) but never in a label/identity.
         if ch == "\u034f":
             return True
-        if not multiline and (
+        if multiline is not True and (
                 "\ufe00" <= ch <= "\ufe0f"
                 or "\U000e0100" <= ch <= "\U000e01ef"):
             return True

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from src._time import utc_now_iso_aware as _utc_now
-from src.common.atomic_write import atomic_write_bytes, load_json_file
+from src.common.atomic_write import atomic_write_bytes, load_json_file, read_bounded_text
 from src.common.selfmod_value import (
     backup_entries_or_none, bounded_positive_int, edit_shape_ok,
     limits_ok, text_or_none, true_only)
@@ -86,7 +86,7 @@ def _read_project_version(workspace: Path) -> Optional[str]:
     if not pyproject.is_file():
         return None
     try:
-        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        data = tomllib.loads(read_bounded_text(pyproject))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return None
     project = data.get("project") if isinstance(data, dict) else None

@@ -66,7 +66,7 @@ def _shadow_identity(text: str, *,
     copies to grant, labelled shape to budget; a bare email
     and phrase text (``[draft] report``) keep, as does the
     ``global_legacy`` Space sentinel where allowed."""
-    if allow_global and text == "global_legacy":
+    if allow_global is True and text == "global_legacy":
         return False
     from src.common.budget_value import _labelled_or_secret
     from src.common.catalog_value import _leet_reserved_refused

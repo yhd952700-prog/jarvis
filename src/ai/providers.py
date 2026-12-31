@@ -41,6 +41,7 @@ from .net_guard import (
     resolve_connection_target,
 )
 from .observability import observe
+from src.common.policy_value import HTTP_SCHEMES
 
 logger = logging.getLogger("jarvis.ai.providers")
 
@@ -3548,7 +3549,7 @@ def _guarded_transport_cls(module):
 
         def handle_request(self, request):
             scheme = request.url.scheme
-            if scheme not in ("http", "https"):
+            if scheme not in HTTP_SCHEMES:
                 return super().handle_request(request)
             targets = self._validated_targets(request)
             if self._proxied or not targets:

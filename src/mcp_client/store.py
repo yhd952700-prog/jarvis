@@ -13,6 +13,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import read_bounded_text
 
 import json
 import os
@@ -296,7 +297,7 @@ def load_servers(path: Optional[Path] = None) -> List[Dict[str, Any]]:
         # Duplicate keys last-write-won (mcp-check-e):
         # ``"enabled":false,"enabled":true`` silently enabled
         # a disabled server; refuse the file readably.
-        data = json.loads(target.read_text(encoding="utf-8"),
+        data = json.loads(read_bounded_text(target),
                           object_pairs_hook=_no_duplicate_keys)
     except (OSError, ValueError) as exc:
         raise MCPConfigError(
@@ -616,7 +617,7 @@ def load_discovered(path: Optional[Path] = None) -> Dict[str, Any]:
     if not target.exists():
         return {}
     try:
-        data = json.loads(target.read_text(encoding="utf-8"),
+        data = json.loads(read_bounded_text(target),
                           object_pairs_hook=_no_duplicate_keys)
     except (OSError, ValueError):
         return {}

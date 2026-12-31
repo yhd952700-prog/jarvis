@@ -263,7 +263,7 @@ def secret_value(value, *, allow_empty: bool = False) -> Optional[str]:
     value = _exact_text(value, _MAX_VALUE)
     if value is None:
         return None
-    if not value and not allow_empty:
+    if not value and allow_empty is not True:
         return None
     return value
 

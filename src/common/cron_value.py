@@ -214,7 +214,7 @@ def epoch_or_none(value: Any) -> Optional[float]:
     return moment + 0.0 if moment == 0 else moment
 
 
-from src.common.policy_value import stored_flag_or_none as _stored_flag_or_none
+from src.common.policy_value import stored_flag_or_none as _stored_flag_or_none, DOT_SEGMENTS
 flag_or_none = _stored_flag_or_none  # sole authority (ci-other-cluster-b13)
 
 
@@ -237,7 +237,7 @@ def timezone_name_or_none(value: Any) -> Optional[str]:
     # the shape gate and rode into ZoneInfo / error text verbatim;
     # existence judgement stays with ZoneInfo.
     for segment in name.split("/"):
-        if not segment or segment in (".", "..") \
+        if not segment or segment in DOT_SEGMENTS \
                 or not segment[0].isascii() \
                 or not segment[0].isalnum() \
                 or segment.endswith(".") \

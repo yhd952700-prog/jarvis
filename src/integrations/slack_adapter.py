@@ -38,6 +38,7 @@ from src.common.slack_value import (
     slk_text_value, slk_ts_or_raise, slk_ts_value,
     slk_url_or_raise, slk_url_value, slk_user_row,
 )
+from src.common.policy_value import DOT_SEGMENTS
 
 
 class SlackMessageType(str, Enum):
@@ -157,7 +158,7 @@ class SlackInteractiveComponent:
 def _slack_filename(value):
     text = slk_text_or_raise(
         value, "filename", 512, multiline=False)
-    if "/" in text or "\\" in text or text in (".", ".."):
+    if "/" in text or "\\" in text or text in DOT_SEGMENTS:
         raise ValueError("invalid slack filename")
     return text
 

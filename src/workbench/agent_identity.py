@@ -202,10 +202,9 @@ def rollback_file(path: str, backup_path: str) -> None:
     # 唯一权威原子写：随机临时名+fsync+目录fsync+Windows共享冲突
     # 重试+孤儿清理；旧手写固定名临时文件会被预埋符号链接跟随
     # 写穿目标，且无 fsync。备份保留不删，既有文件权限保留。
-    from src.common.atomic_write import atomic_write_bytes
+    from src.common.atomic_write import atomic_write_bytes, read_bounded_bytes
 
-    with open(backup_path, "rb") as fh:
-        atomic_write_bytes(path, fh.read())
+    atomic_write_bytes(path, read_bounded_bytes(backup_path))
 
 
 #: 回填备份保留策略（n-retention）：整文件备份是回填回滚凭据，

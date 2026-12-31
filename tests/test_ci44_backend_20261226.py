@@ -24,7 +24,7 @@ MOD97_HEX_IDS = (
 
 
 def test_egress_registry_imports_all_entries():
-    assert len(EGRESS_REGISTRY) == 104
+    assert len(EGRESS_REGISTRY) == 109
     for host in ("api.openai.com", "auth.openai.com",
                  "console.anthropic.com"):
         assert host in EGRESS_REGISTRY

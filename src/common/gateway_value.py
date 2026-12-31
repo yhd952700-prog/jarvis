@@ -146,7 +146,11 @@ def prefixes_or_default(value: Any,
         text = path_label(entry)
         if text.startswith("/") and text not in prefixes:
             prefixes.append(text)
-    return tuple(prefixes) if prefixes else tuple(default)
+    if prefixes:
+        return tuple(prefixes)
+    if type(default) not in (list, tuple):
+        return ()
+    return tuple(e for e in default if type(e) is str)
 
 
 from src.common.policy_value import clamped_int as _clamped_int
@@ -286,7 +290,7 @@ def rate_verdict(value: Any) -> Tuple[bool, dict]:
 
 def info_count(info: Any, key: str) -> int:
     """Bounded count from limiter info for logs; garbage reads 0."""
-    if type(info) is not dict:
+    if type(info) is not dict or type(key) is not str:
         return 0
     return int_or_default(info.get(key), 0, low=0, high=10**9)
 

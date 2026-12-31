@@ -46,14 +46,15 @@ def golden_state(value: Any) -> str:
     return text if text in _STATES else "unknown"
 
 
-from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+from src.common.policy_value import (
+    finite_number_or_none as _finite_number_or_none, CONCRETE_PATH_TYPE_NAMES)
 golden_finite_or_none = _finite_number_or_none  # sole authority (ci-other-cluster-b13)
 
 
 def golden_store_path(value: Any) -> Optional[str]:
     if value is None:
         return None
-    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in CONCRETE_PATH_TYPE_NAMES):
         text = str(value)
     elif type(value) is str:
         text = value.strip()

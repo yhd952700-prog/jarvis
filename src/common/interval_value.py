@@ -72,7 +72,7 @@ def interval_seconds_or_default(
         return fallback if fallback is not None else 1.0
     number = _number(value)
     if number is not None:
-        if allow_zero and number <= 0:
+        if allow_zero is True and number <= 0:
             return 0.0
         if lo <= number <= hi:
             return number

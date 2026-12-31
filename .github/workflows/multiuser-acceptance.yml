@@ -91,5 +91,11 @@ jobs:
             .acceptance/multiuser-ci/**/server.log
             .acceptance/readable_export/report.json
           if-no-files-found: error
+          # Reports live under the hidden .acceptance/ directory;
+          # upload-artifact excludes hidden files by default
+          # (include-hidden-files defaults false), so without this
+          # the step finds zero files and fails on error above even
+          # when acceptance passes (workflow cluster57).
+          include-hidden-files: true
           retention-days: 14
           overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s

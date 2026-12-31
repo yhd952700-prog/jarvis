@@ -62,6 +62,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.atomic_write import read_bounded_text
 from src.common.env_parse import env_int
 from src.common.expiry import epoch_expired, finite_epoch
 from src.common.context_value import (
@@ -516,7 +517,7 @@ class SpaceOriginalStore:
                     path.unlink(missing_ok=True)
                     continue
                 data = strict_json_object(
-                    path.read_text(encoding="utf-8"))
+                    read_bounded_text(path, MAX_ORIGINAL_FILE_BYTES))
             except Exception:  # noqa: BLE001 - 坏条目直接清
                 path.unlink(missing_ok=True)
                 continue
@@ -550,7 +551,7 @@ class SpaceOriginalStore:
                 if path.stat().st_size > MAX_ORIGINAL_FILE_BYTES:
                     return None
                 data = strict_json_object(
-                    path.read_text(encoding="utf-8"))
+                    read_bounded_text(path, MAX_ORIGINAL_FILE_BYTES))
             except Exception:  # noqa: BLE001 - 坏条目中立失败
                 return None
             judged_space = bounded_id(space_id)

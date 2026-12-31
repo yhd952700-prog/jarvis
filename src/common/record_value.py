@@ -87,7 +87,7 @@ def _unsafe(char: str, *, body: bool) -> bool:
     code = ord(char)
     if 0xD800 <= code <= 0xDFFF or _noncharacter(code):
         return True
-    if body and char in "\n\t\r":
+    if body is True and char in "\n\t\r":
         return False
     if char in _INVISIBLE_FILLERS or char == "\u034f":
         return True

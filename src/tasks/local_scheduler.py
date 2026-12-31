@@ -97,6 +97,7 @@ APScheduler 的 cron 型 trigger 不进产品，不双跑。
 """
 
 from __future__ import annotations
+from src.common.policy_value import OFF_WORDS
 
 import asyncio
 import contextlib
@@ -414,7 +415,7 @@ def _judged_job_timeout(job: Any, default: Any) -> float:
 
 
 _TRUTHY = {"1", "true", "yes", "on", "enabled"}
-_FALSY = {"0", "false", "no", "off", "disabled"}
+_FALSY = OFF_WORDS
 
 
 def local_scheduler_enabled() -> bool:

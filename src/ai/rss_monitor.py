@@ -69,6 +69,7 @@ from src.common.redirect_guard import CredentialSafeRedirectHandler
 from src.common.bool_value import parse_bool
 from src.common.poll_value import poll_count, poll_enabled, poll_now_or_raise
 from src.common.deadline_value import monotonic_deadline, wait_seconds_or_default
+from src.common.policy_value import HTTP_SCHEMES
 
 logger = logging.getLogger("jarvis.rss_monitor")
 
@@ -315,7 +316,7 @@ def validate_feed_url(url: Any) -> str:
     if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in value):
         raise RssError("订阅源地址包含非法空白/控制字符，已拒绝。")
     parsed = urlparse(value)
-    if parsed.scheme not in ("http", "https"):
+    if parsed.scheme not in HTTP_SCHEMES:
         raise RssError("订阅源只支持 http/https 地址，已拒绝。")
     if parsed.username or parsed.password:
         raise RssError("订阅源地址不能包含用户名或密码，已拒绝。")

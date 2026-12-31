@@ -43,6 +43,8 @@ import ast
 from pathlib import Path
 from typing import Any
 
+from src.common.atomic_write import read_bounded_text
+
 from .base_adapter import AuthType
 from .connection_center import PROVIDERS, oauth_available
 from .registry import ADAPTER_CLASS_NAMES
@@ -51,7 +53,7 @@ from .write_registry import coverage_report
 
 def _declared_auth(key: str) -> str | None:
     path = Path(__file__).resolve().parent / f"{key}_adapter.py"
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    tree = ast.parse(read_bounded_text(path))
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and isinstance(
                 node.value, ast.Attribute):

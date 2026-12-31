@@ -19,6 +19,25 @@ from dataclasses import dataclass
 
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
+MAX_WORDS = 100_000
+MAX_SENTENCES = 10_000
+MAX_PARAGRAPHS = 1_000
+MAX_SENTENCES_PER_PARAGRAPH = 100
+MAX_HEADING = 1_000
+
+
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
+
+def _check_language(language):
+    if language is not None and not isinstance(language, str):
+        raise ValueError("language must be a string")
+    return language
+
+
 
 @dataclass
 class LoremResult:
@@ -213,8 +232,8 @@ class LoremIpsumPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if count < 1:
-            raise ValueError("Word count must be at least 1")
+        _check_int("count", count, 1, MAX_WORDS)
+        _check_language(language)
 
         lang = (language or self._default_language).lower()
         words = self._get_words(lang)
@@ -262,8 +281,8 @@ class LoremIpsumPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if count < 1:
-            raise ValueError("Sentence count must be at least 1")
+        _check_int("count", count, 1, MAX_SENTENCES)
+        _check_language(language)
 
         lang = (language or self._default_language).lower()
         sentences: List[str] = []
@@ -341,8 +360,18 @@ class LoremIpsumPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if count < 1:
-            raise ValueError("Paragraph count must be at least 1")
+        _check_int("count", count, 1, MAX_PARAGRAPHS)
+        _check_language(language)
+        if sentences_per_paragraph:
+            _check_int(
+                "sentences_per_paragraph", sentences_per_paragraph,
+                1, MAX_SENTENCES_PER_PARAGRAPH,
+            )
+            if count * sentences_per_paragraph > MAX_SENTENCES:
+                raise ValueError(
+                    "count * sentences_per_paragraph exceeds "
+                    f"{MAX_SENTENCES} sentences"
+                )
 
         lang = (language or self._default_language).lower()
         paragraphs: List[str] = []
@@ -391,6 +420,10 @@ class LoremIpsumPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        if heading is not None and (
+            not isinstance(heading, str) or len(heading) > MAX_HEADING
+        ):
+            raise ValueError(f"heading must be a string of at most {MAX_HEADING} chars")
         text = self.generate_paragraphs(
             count=paragraphs,
             language=language,

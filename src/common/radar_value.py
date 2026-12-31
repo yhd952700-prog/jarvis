@@ -12,6 +12,7 @@ radar-assessment）：垃圾在进 IPC/账本前 fail-closed，
 绝不回吐容器 repr。文本判定委托 signal_value。
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import math
 import os
@@ -76,7 +77,7 @@ def ingest_shape_error(
 
 def judged_store_path(raw: Any) -> Optional[Path]:
     """账本路径：真文本/PathLike 有界无控制字符，否则 None。"""
-    if (type(raw).__module__ == "pathlib" and type(raw).__name__ in ("PosixPath", "WindowsPath")):
+    if (type(raw).__module__ == "pathlib" and type(raw).__name__ in CONCRETE_PATH_TYPE_NAMES):
         raw = os.fspath(raw)
     text = bounded_text(raw, 1024)
     return Path(text) if text else None

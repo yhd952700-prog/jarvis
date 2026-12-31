@@ -48,7 +48,7 @@ from src.common.principal_names import (
     reserved_principal_identity,
 )
 from src.common.mascot_value import _labelled_bad_text
-from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import true_bool as _true_bool, DOT_SEGMENTS
 judged_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_CHANNEL_TEXT = 10000
@@ -65,7 +65,7 @@ _EXACT_CONTAINERS = (list, tuple, set, frozenset)
 
 def _unsafe(text: str, *, body: bool = False) -> bool:
     for char in text:
-        if body and char in "\n\t\u200c\u200d":
+        if body is True and char in "\n\t\u200c\u200d":
             continue
         code = ord(char)
         if char in _FILLERS or code == 0x034F \
@@ -149,7 +149,7 @@ def store_path_or_none(value: Any) -> Optional[Path]:
     from src.common.archive_value import (
         _namespace_leet_labelled, _variant_wrapped_overlay)
     for part in text.replace("\\", "/").split("/"):
-        if not part or part in (".", ".."):
+        if not part or part in DOT_SEGMENTS:
             continue
         stem = part.rsplit(".", 1)[0] if "." in part else part
         if _namespace_leet_labelled(part) \
@@ -279,7 +279,7 @@ def telegram_id_or_empty(value: Any, *,
     id may be a negative group id.
     """
     text = telegram_target_or_none(value)
-    if text is None or (text.startswith("-") and not allow_negative):
+    if text is None or (text.startswith("-") and allow_negative is not True):
         return ""
     return text
 

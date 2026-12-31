@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
-from src.common.policy_value import nonneg_int_or_none
+from src.common.policy_value import nonneg_int_or_none, DOT_SEGMENTS
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _MAX_VERSION = 128
@@ -24,7 +24,7 @@ def clean_relpath(value: Any) -> str | None:
         return None
     normalized = value.replace("\\", "/")
     segments = normalized.split("/")
-    if any(not seg or seg in (".", "..") or ":" in seg for seg in segments):
+    if any(not seg or seg in DOT_SEGMENTS or ":" in seg for seg in segments):
         return None
     return normalized
 

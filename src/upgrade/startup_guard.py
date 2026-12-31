@@ -23,6 +23,7 @@
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -127,7 +128,7 @@ def allow_downgrade_requested() -> bool:
     from src.common.env_parse import truthy_in
 
     return truthy_in(get_env(ALLOW_ENV) or "",
-                     {"1", "true", "yes", "on"})
+                     TRUTHY_WORDS)
 
 
 def _launch_command(app_root: Optional[Union[str, Path]]) -> str:

@@ -20,6 +20,8 @@ Space 主张走 global_legacy 信封由 TS 按探针事实裁定。核心不可�
 """
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS
+
 import hashlib
 import secrets
 from typing import Any
@@ -89,7 +91,7 @@ class UploadLedger:
                                         "\\" in filename)
                                     if not filename_has_backslash:
                                         filename_is_dot = bool(
-                                            filename in (".", ".."))
+                                            filename in DOT_SEGMENTS)
         verdict = _judge(_envelope(space_id), {
             "phase": "create",
             "space_truthy": space_truthy,

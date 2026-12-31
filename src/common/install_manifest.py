@@ -20,6 +20,7 @@ throw），不验"对不对"——文件损坏 / 错版 / 被旧文件顶替时�
 """
 
 from __future__ import annotations
+from .atomic_write import read_bounded_text
 
 import hashlib
 import json
@@ -147,7 +148,7 @@ def load_install_manifest(base: Path) -> dict[str, Any]:
             "无法校验文件哈希——请用同一个安装包重新安装。"
         )
     try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
+        raw = json.loads(read_bounded_text(target))
     except (OSError, ValueError, RecursionError) as exc:
         raise InstallManifestError(
             f"安装清单损坏：{INSTALL_MANIFEST_NAME} 无法解析"

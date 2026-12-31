@@ -543,7 +543,7 @@ class TestNoFabrication:
         """任务名/描述/指派理由上屏前走同一份白名单。"""
         from src.gateway.ai_management import AIStateManager
 
-        manager = AIStateManager.__new__(AIStateManager)
+        manager = object.__new__(AIStateManager)  # bypass SingletonMixin, fresh stub
         manager._agent_employee_map = lambda: {"agent-1": "小研"}  # type: ignore[method-assign]
         entry = {
             "tasks": [

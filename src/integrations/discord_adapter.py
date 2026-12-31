@@ -43,6 +43,7 @@ from src.common.channel_value import (
     webhook_url_or_none,
 )
 from src.common.path_quote import quote_segment
+from src.common.policy_value import DOT_SEGMENTS
 
 
 class DiscordEmbedType(str, Enum):
@@ -899,7 +900,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
                 or "?" in path or "#" in path or "\\" in path \
                 or any(ord(ch) <= 0x20 or ord(ch) == 0x7F
                        for ch in path) \
-                or any(seg in (".", "..")
+                or any(seg in DOT_SEGMENTS
                        for seg in path.split("/")):
             raise self._handle_error("Discord path shape invalid")
         try:

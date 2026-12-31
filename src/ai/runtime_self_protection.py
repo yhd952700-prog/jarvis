@@ -42,6 +42,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple, Optional
 
+from src.common.atomic_write import read_bounded_text
+
 # Split a command line into individually-analyzable commands. Newlines, `;`,
 # `&&`, `||` and `|` each start a fresh command whose own name decides whether
 # it deletes anything.
@@ -115,7 +117,7 @@ def _normalize_path(raw: str) -> str:
 def _pyvenv_home(prefix: str) -> str:
     """The ``home =`` base-interpreter directory from ``<prefix>/pyvenv.cfg``."""
     try:
-        lines = (Path(prefix) / "pyvenv.cfg").read_text(encoding="utf-8-sig", errors="replace").splitlines()
+        lines = read_bounded_text(Path(prefix) / "pyvenv.cfg", 1024 * 1024, encoding="utf-8-sig", errors="replace").splitlines()
     except Exception:
         return ""
     for line in lines:

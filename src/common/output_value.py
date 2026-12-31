@@ -22,7 +22,8 @@ import json
 import math
 import unicodedata
 from typing import Any
-from src.common.policy_value import JOINER_CHARS, int_in_range_or_none
+from src.common.policy_value import (
+    JOINER_CHARS, int_in_range_or_none, HTTP_SCHEME_PREFIXES)
 
 _MAX_TEXT = 20000
 _MAX_DUMP = 2000
@@ -55,7 +56,7 @@ def _clean(value: Any, cap: int, *, multiline: bool = False) -> str:
         code = ord(char)
         if 0xD800 <= code <= 0xDFFF:
             continue
-        if multiline and char in "\n\t":
+        if multiline is True and char in "\n\t":
             out.append(char)
             continue
         if unicodedata.category(char) in ("Cc", "Cf") \
@@ -64,7 +65,7 @@ def _clean(value: Any, cap: int, *, multiline: bool = False) -> str:
         else:
             out.append(char)
     text = "".join(out)
-    if not multiline:
+    if multiline is not True:
         text = " ".join(text.split())
     return text.strip()[:cap].strip()
 
@@ -216,7 +217,7 @@ def result_sources(value: Any) -> list:
             continue
         url = url.strip()
         if len(url) > 2048 or not url.lower().startswith(
-                ("http://", "https://")):
+                HTTP_SCHEME_PREFIXES):
             continue
         if any(c.isspace() or unicodedata.category(c) in ("Cc", "Cf")
                for c in url):

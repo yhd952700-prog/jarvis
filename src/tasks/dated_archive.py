@@ -36,7 +36,8 @@ import operator
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from src.common.atomic_write import atomic_write_text, exclusive_file_lock
+from src.common.atomic_write import (
+    atomic_write_text, exclusive_file_lock, read_bounded_text)
 
 __all__ = ["DatedArchive"]
 
@@ -111,7 +112,7 @@ class DatedArchive:
             errors)
         if verdict.get("action") == "return_none":
             return None
-        return path.read_text(encoding="utf-8")
+        return read_bounded_text(path)
 
     def list_dates(self) -> List[str]:
         errors: dict[str, BaseException] = {}
@@ -193,7 +194,7 @@ class DatedArchive:
         parsed: list[Any] = []
         rows: list[dict[str, Any]] = []
         errors = {}
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = read_bounded_text(path).splitlines()
         for index, line in enumerate(lines):
             row: dict[str, Any] = {"blank": None,
                                    "parse_ok": None,

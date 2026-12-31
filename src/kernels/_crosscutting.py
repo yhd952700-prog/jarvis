@@ -86,6 +86,7 @@ package (which has no ``__init__.py``).
 """
 
 from __future__ import annotations
+from src.common.policy_value import TRUTHY_WORDS
 
 import logging
 import os
@@ -989,7 +990,7 @@ def _fence_enabled_for(action: str) -> bool:
     # arm the fence for non-listed actions; truthy_in sole word.
     from src.common.env_parse import truthy_in
     if truthy_in(os.environ.get("JARVIS_EXECUTOR_FENCE", ""),
-                 ("on", "1", "true", "yes")):
+                 TRUTHY_WORDS):
         return True
     return action in _FENCE_ACTIONS
 

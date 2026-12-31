@@ -38,7 +38,7 @@
 """
 
 from __future__ import annotations
-from src.common.atomic_write import load_json_file
+from src.common.atomic_write import load_json_file, read_bounded_text
 
 import json
 import logging
@@ -256,7 +256,7 @@ def load_allowlist() -> Tuple[List[Dict[str, Any]], bool]:
         if path.stat().st_size > ALLOWLIST_MAX_FILE_BYTES:
             logger.warning("host-command allowlist over size limit (%s)", path)
             return [], True
-        raw = path.read_text(encoding="utf-8")
+        raw = read_bounded_text(path, ALLOWLIST_MAX_FILE_BYTES)
     except FileNotFoundError:
         return [], False
     except (OSError, UnicodeDecodeError) as exc:
@@ -427,7 +427,7 @@ def save_allowlist(entries: List[Dict[str, Any]], *, principal: str) -> Dict[str
                     try:
                         atomic_write_text(
                             backup,
-                            path.read_text(encoding="utf-8"),
+                            read_bounded_text(path, ALLOWLIST_MAX_FILE_BYTES),
                             encoding="utf-8")
                         backup_name = backup.name
                     except (OSError, UnicodeDecodeError) as exc:

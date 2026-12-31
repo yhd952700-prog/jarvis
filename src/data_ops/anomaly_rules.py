@@ -43,7 +43,6 @@ inf cooldown 抑制其后任意 stamp；NaN stamp
 from __future__ import annotations
 from src.common.atomic_write import load_json_file
 
-import json
 import math
 import threading
 import time

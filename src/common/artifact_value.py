@@ -82,7 +82,7 @@ def _indices(value: Any, count: int, *, allow_empty: bool = True,
         return None
     if type(value) is not list or len(value) > count:
         return None
-    if not allow_empty and not value:
+    if allow_empty is not True and not value:
         return None
     out = []
     seen = set()

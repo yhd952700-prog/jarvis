@@ -57,7 +57,7 @@ def test_config_manager_reads_yaml_and_rejects_dup(tmp_path, monkeypatch):
     (tmp_path / "bad.yml").write_text("a: 1\na: 2\n", encoding="utf-8")
     monkeypatch.setattr(cm, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(cm, "ENV_FILE", tmp_path / "none.env")
-    mgr = cm.ConfigManager.__new__(cm.ConfigManager)
+    mgr = object.__new__(cm.ConfigManager)  # bypass SingletonMixin, fresh stub
     mgr._env_configs, mgr._file_configs = {}, {}
     mgr._load_config_files()
     assert mgr._file_configs.get("app") == {"feature": {"enabled": True}}

@@ -296,7 +296,7 @@ def iso_expiry_or_none(
     if type(parsed) is not datetime:
         return None
     if parsed.tzinfo is None:
-        if require_tz:
+        if require_tz is not False:
             return None
         parsed = parsed.replace(tzinfo=timezone.utc)
     try:

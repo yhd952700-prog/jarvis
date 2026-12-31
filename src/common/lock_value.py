@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import finite_number_or_none, DOT_SEGMENTS
 
 _SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SECRET_WORDS = (
@@ -30,7 +30,7 @@ def _exact_str(value: Any) -> bool:
 def lock_name_or_none(value: Any) -> Optional[str]:
     if not _exact_str(value) or not _SEGMENT.match(value):
         return None
-    if value in (".", "..") or ".." in value:
+    if value in DOT_SEGMENTS or ".." in value:
         return None
     return value
 

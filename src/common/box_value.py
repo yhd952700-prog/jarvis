@@ -11,6 +11,8 @@ search/user/group 的写面形状与读面解析同走本模块。通用
 """
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS
+
 from src.common.crm_value import bool_or_default as _bool_or_default
 
 import json
@@ -74,11 +76,11 @@ def _clean(value: Any, limit: int,
     text = value.strip()
     if not text or len(text) > limit:
         return None
-    allowed = "\n\t\r" if multiline else ""
+    allowed = "\n\t\r" if multiline is True else ""
     if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
            and ch not in allowed for ch in text):
         return None
-    if not allow_secret and contains_secret(text):
+    if allow_secret is not True and contains_secret(text):
         return None
     return text
 
@@ -434,7 +436,7 @@ def box_upload_name_or_raise(value: Any,
     if type(value) is not str or not value.strip() \
             or len(value) > 255 or "\x00" in value \
             or "/" in value or "\\" in value \
-            or value.strip() in (".", "..") \
+            or value.strip() in DOT_SEGMENTS \
             or contains_secret(value) or any(
                 unicodedata.category(ch) in ("Cc", "Cs", "Cf")
                 and ch not in "\r\n" for ch in value):

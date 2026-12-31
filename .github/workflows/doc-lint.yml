@@ -36,6 +36,16 @@ on:
       - 'scripts/check_docs_ui_terms.py'
       - 'ui2-clean/index.html'
       - 'frontend/src/**'
+      # The checkers read code, not just docs (workflow cluster56):
+      # check_docs_ui_terms judges REQUIRED_BACKEND_TERMS against
+      # every src/**/*.py, check_docs_commands validates documented
+      # commands against argparse/script files under src/ + scripts/.
+      # Without these, a backend term / CLI flag / script rename
+      # triggered no doc-lint on the PR or the merge push (no
+      # schedule leg either) and broke docs silently until some
+      # later unrelated docs change.
+      - 'src/**/*.py'
+      - 'scripts/**/*.py'
       - 'installer/assets/BEFORE-INSTALL.txt'
       - '.github/workflows/doc-lint.yml'
       - 'oss-ecosystem/**/*.md'
@@ -70,6 +80,16 @@ on:
       - 'scripts/check_docs_ui_terms.py'
       - 'ui2-clean/index.html'
       - 'frontend/src/**'
+      # The checkers read code, not just docs (workflow cluster56):
+      # check_docs_ui_terms judges REQUIRED_BACKEND_TERMS against
+      # every src/**/*.py, check_docs_commands validates documented
+      # commands against argparse/script files under src/ + scripts/.
+      # Without these, a backend term / CLI flag / script rename
+      # triggered no doc-lint on the PR or the merge push (no
+      # schedule leg either) and broke docs silently until some
+      # later unrelated docs change.
+      - 'src/**/*.py'
+      - 'scripts/**/*.py'
       - 'installer/assets/BEFORE-INSTALL.txt'
       - '.github/workflows/doc-lint.yml'
 

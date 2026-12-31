@@ -20,8 +20,15 @@ def test_template_frontend_section_matches_docs():
     tline = [l for l in tpl.splitlines() if l.startswith("- 前端 bundle")][0]
     dline = [l for l in docs.splitlines() if l.startswith("- 前端 bundle")][0]
     assert tline == dline
-    assert "32 个" in tline
-    # section 4 rows 1..32 all present in template
+    # a34: table grew 32 -> 51 rows (frontend batches) without the
+    # guard following; derive the count from the summary line and
+    # pin section-4 rows 1..N in both copies instead of hardcoding.
+    n = int(re.search(r"前端 bundle 依赖：(\d+) 个", tline).group(1))
+    assert n >= 51, n
+    for text in (tpl, docs):
+        sec = text.split("## 4.", 1)[1].split("## 5.", 1)[0]
+        rows = [int(r) for r in re.findall(r"^\| (\d+) \|", sec, re.M)]
+        assert rows == list(range(1, n + 1)), rows[-3:]
     for name in ("monaco-editor", "@xterm/xterm", "pdfjs-dist", "highlight.js",
                  "@fullcalendar/react", "worker-f"):
         assert name in tpl, name

@@ -22,7 +22,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 from .catalog_value import label_or_none, shadow_known_key, squashed_key
-from .policy_value import strict_bool
+from .policy_value import strict_bool, DOT_SEGMENTS, HTTP_SCHEME_PREFIXES
 from .session_value import secret_shaped_text
 
 MAX_FIELDS = 256
@@ -1131,7 +1131,7 @@ def _local_ref_ok(text: str) -> bool:
 
     for segment in text[2:].split("/"):
         decoded = unquote(segment)
-        if decoded in (".", "..") \
+        if decoded in DOT_SEGMENTS \
                 or any(ch in decoded for ch in "/\\\x00"):
             return False
         if re.search(r"%(2e|2f|5c)", decoded, re.IGNORECASE):
@@ -1414,7 +1414,7 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
                             and "#" in judged.rstrip("#"):
                         raise ValueError
                     if judged_key == "$schema" and not (
-                            judged.startswith(("http://", "https://"))
+                            judged.startswith(HTTP_SCHEME_PREFIXES)
                             and _openapi_url_ok(judged)):
                         raise ValueError
                     if judged_key in ("format", "contentEncoding") \
@@ -1636,7 +1636,7 @@ def _openapi_path_ok(path: str) -> bool:
 
     for segment in path.split("/"):
         decoded = unquote(segment)
-        if decoded in (".", "..") \
+        if decoded in DOT_SEGMENTS \
                 or any(ch in decoded for ch in "/\\\x00"):
             return False
         if re.search(r"%(2e|2f|5c)", decoded, re.IGNORECASE):
@@ -1784,7 +1784,7 @@ def _openapi_url_ok(url: Any) -> bool:
             return False
         else:
             index += 1
-    if url.startswith(("http://", "https://")):
+    if url.startswith(HTTP_SCHEME_PREFIXES):
         authority = url.split("://", 1)[1].split("/", 1)[0]
         if not authority or "@" in authority or "%" in authority:
             return False
@@ -1812,7 +1812,7 @@ def _openapi_url_ok(url: Any) -> bool:
         return False
     from urllib.parse import unquote
 
-    return all(unquote(segment) not in (".", "..")
+    return all(unquote(segment) not in DOT_SEGMENTS
                and not re.search(r"%(2e|2f|5c)", segment,
                                  re.IGNORECASE)
                for segment in url.split("/"))

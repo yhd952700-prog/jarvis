@@ -154,7 +154,7 @@ def clean_seconds(value: Any, *, minimum: float = 0.0,
 def clean_multiplier(value: Any, *, capped: bool = True) -> float | None:
     return clean_seconds(
         value, minimum=1.0,
-        maximum=MAX_MULTIPLIER if capped else None)
+        maximum=MAX_MULTIPLIER if capped is not False else None)
 
 
 def clean_rss_limit_kb(value: Any) -> int | None:

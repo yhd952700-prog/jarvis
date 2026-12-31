@@ -2113,3 +2113,68 @@ governing permissions and limitations under the License. 上游逐技能
 | aws-cloudwatch-investigation | github/awesome-copilot | 1ce755abcc76d8139848ccb1b6a5f4674e8b09bc | skills/aws-cloudwatch-investigation/SKILL.md (+references/*.md) | MIT © GitHub, Inc. | hot-2026 skills10; docs only, scripts/hooks/host refs stripped |
 | aws-cost-optimize | github/awesome-copilot | 1ce755abcc76d8139848ccb1b6a5f4674e8b09bc | skills/aws-cost-optimize/SKILL.md (+references/*.md) | MIT © GitHub, Inc. | hot-2026 skills10; docs only, scripts/hooks/host refs stripped |
 | aws-resource-health-diagnose | github/awesome-copilot | 1ce755abcc76d8139848ccb1b6a5f4674e8b09bc | skills/aws-resource-health-diagnose/SKILL.md (+references/*.md) | MIT © GitHub, Inc. | hot-2026 skills10; docs only, scripts/hooks/host refs stripped |
+
+## pstack skills (Lauren Tan)
+
+58 pstack skills adapted from cursor/plugins pstack 0.15.51, MIT © Lauren Tan; docs only, scripts/hooks/host references stripped. tdd/teach keep the existing Matt Pocock authority and are not dual-written.
+
+| skill | upstream | version | source path | license | changes |
+|---|---|---|---|---|---|
+| architect | cursor/plugins (pstack) | 0.15.51 | pstack/skills/architect/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| arena | cursor/plugins (pstack) | 0.15.51 | pstack/skills/arena/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| automate-me | cursor/plugins (pstack) | 0.15.51 | pstack/skills/automate-me/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| benchmark-checklist | cursor/plugins (pstack) | 0.15.51 | pstack/skills/benchmark-checklist/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| blast-radius | cursor/plugins (pstack) | 0.15.51 | pstack/skills/blast-radius/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| bro | cursor/plugins (pstack) | 0.15.51 | pstack/skills/bro/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| correct | cursor/plugins (pstack) | 0.15.51 | pstack/skills/correct/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| create-formal-verification-skill | cursor/plugins (pstack) | 0.15.51 | pstack/skills/create-formal-verification-skill/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| create-verification-skill | cursor/plugins (pstack) | 0.15.51 | pstack/skills/create-verification-skill/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| figure-it-out | cursor/plugins (pstack) | 0.15.51 | pstack/skills/figure-it-out/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| how | cursor/plugins (pstack) | 0.15.51 | pstack/skills/how/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| in-your-own-words | cursor/plugins (pstack) | 0.15.51 | pstack/skills/in-your-own-words/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| interrogate | cursor/plugins (pstack) | 0.15.51 | pstack/skills/interrogate/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| ketchup | cursor/plugins (pstack) | 0.15.51 | pstack/skills/ketchup/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| ketchup-video | cursor/plugins (pstack) | 0.15.51 | pstack/skills/ketchup-video/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| maintain-formal-verification-skill | cursor/plugins (pstack) | 0.15.51 | pstack/skills/maintain-formal-verification-skill/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| maintain-verification-skill | cursor/plugins (pstack) | 0.15.51 | pstack/skills/maintain-verification-skill/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| make-bot-ui | cursor/plugins (pstack) | 0.15.51 | pstack/skills/make-bot-ui/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| no-comments | cursor/plugins (pstack) | 0.15.51 | pstack/skills/no-comments/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| no-prose | cursor/plugins (pstack) | 0.15.51 | pstack/skills/no-prose/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| poteto-help | cursor/plugins (pstack) | 0.15.51 | pstack/skills/poteto-help/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| poteto-mode | cursor/plugins (pstack) | 0.15.51 | pstack/skills/poteto-mode/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| recall | cursor/plugins (pstack) | 0.15.51 | pstack/skills/recall/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| reflect | cursor/plugins (pstack) | 0.15.51 | pstack/skills/reflect/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| reframe | cursor/plugins (pstack) | 0.15.51 | pstack/skills/reframe/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| setup-pstack | cursor/plugins (pstack) | 0.15.51 | pstack/skills/setup-pstack/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| sharpen | cursor/plugins (pstack) | 0.15.51 | pstack/skills/sharpen/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| show-me-your-work | cursor/plugins (pstack) | 0.15.51 | pstack/skills/show-me-your-work/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| statechart | cursor/plugins (pstack) | 0.15.51 | pstack/skills/statechart/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| swarm | cursor/plugins (pstack) | 0.15.51 | pstack/skills/swarm/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| technical-writing | cursor/plugins (pstack) | 0.15.51 | pstack/skills/technical-writing/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| typescript-best-practices | cursor/plugins (pstack) | 0.15.51 | pstack/skills/typescript-best-practices/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| unslop | cursor/plugins (pstack) | 0.15.51 | pstack/skills/unslop/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| why | cursor/plugins (pstack) | 0.15.51 | pstack/skills/why/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-attack-the-premise | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-attack-the-premise/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-boundary-discipline | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-boundary-discipline/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-build-the-lever | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-build-the-lever/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-encode-lessons-in-structure | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-encode-lessons-in-structure/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-exhaust-the-design-space | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-exhaust-the-design-space/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-experience-first | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-experience-first/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-explain-the-number | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-explain-the-number/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-fix-root-causes | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-fix-root-causes/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-foundational-thinking | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-foundational-thinking/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-guard-the-context-window | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-guard-the-context-window/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-laziness-protocol | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-laziness-protocol/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-make-operations-idempotent | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-make-operations-idempotent/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-migrate-callers-then-delete-legacy-apis | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-minimize-reader-load | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-minimize-reader-load/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-model-the-domain | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-model-the-domain/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-never-block-on-the-human | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-never-block-on-the-human/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-outcome-oriented-execution | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-outcome-oriented-execution/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-prove-it-works | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-prove-it-works/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-redesign-from-first-principles | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-redesign-from-first-principles/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-separate-before-serializing-shared-state | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-separate-before-serializing-shared-state/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-sequence-verifiable-units | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-sequence-verifiable-units/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-subtract-before-you-add | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-subtract-before-you-add/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-test-behavior-not-implementation | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-test-behavior-not-implementation/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |
+| principle-type-system-discipline | cursor/plugins (pstack) | 0.15.51 | pstack/skills/principle-type-system-discipline/SKILL.md | MIT © Lauren Tan | docs only, scripts/hooks/host refs stripped |

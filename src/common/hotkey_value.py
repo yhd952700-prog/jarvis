@@ -35,7 +35,7 @@ MAX_HOTKEY_ID = 0xBFFF
 
 def env_flag(env: Any, name: str) -> bool:
     """Only an explicit true string in a mapping enables."""
-    if type(env) is not dict:
+    if type(env) is not dict or type(name) is not str:
         return False
     value = env.get(name, "")
     return type(value) is str and value.strip().lower() in _TRUE_VALUES

@@ -118,7 +118,7 @@ def optional_minor_amount(value: Any) -> Optional[int]:
 def require_minor_amount(value: Any, *, allow_zero: bool = False) -> int:
     """Write-side amount: refuse junk before it reaches Stripe."""
     amount = _integral(value)
-    floor = 0 if allow_zero else 1
+    floor = 0 if allow_zero is True else 1
     if amount is None or amount < floor or amount > MAX_MINOR_AMOUNT:
         raise ValueError(
             f"amount must be an integer of minor units >= {floor}")

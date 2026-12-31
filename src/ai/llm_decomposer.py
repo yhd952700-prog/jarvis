@@ -328,7 +328,14 @@ class LLMTaskDecomposer:
             timeout=self._timeout if self._timeout is not None else model_timeout_seconds(),
         )
         try:
-            payload = parse_json_payload(raw)
+            # Secret-shaped values in model output are refused by the
+            # parse judgement as not-JSON, which misreports a contract
+            # failure and feeds the retry the wrong error. Redact the
+            # parse copy (same pattern as the rejection log); the raw
+            # kept for the log is unchanged and still redacted there.
+            payload = parse_json_payload(
+                _SECRET_PATTERN.sub("[REDACTED]", raw)
+                if isinstance(raw, str) else raw)
             # 结构化校验唯一真相：structured_output.PlanTaskSpec
             # （pydantic 本体，运行期依赖；与 Pydantic AI output_type
             # 路径共用同一模型，不双校验）。
@@ -552,11 +559,17 @@ class LLMTaskDecomposer:
         return list(tasks)
 
     def _expected_space_id(self) -> str:
+        # The global_legacy bucket is the blank expected Space for the
+        # structured-output validator (its identity judgement refuses
+        # the reserved bucket name); passing it through rejected every
+        # model plan in an unscoped runtime as a shape error.
         if self._space_id:
-            return self._space_id
+            return "" if self._space_id == "global_legacy" \
+                else self._space_id
         scope = current_scope()
-        return space_ref_or_invalid(scope.space) \
-            if scope is not None else ""
+        if scope is None or scope.space == "global_legacy":
+            return ""
+        return space_ref_or_invalid(scope.space)
 
     def _build_tasks(
         self,

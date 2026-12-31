@@ -20,7 +20,7 @@ def judged_text(value: Any, *, allow_int: bool = False) -> Optional[str]:
         return ""
     if type(value) is str:
         return value
-    if allow_int and type(value) is int:
+    if allow_int is True and type(value) is int:
         return str(value)
     return None
 

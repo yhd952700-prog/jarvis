@@ -90,7 +90,7 @@ def _labelled_bad_text(text: str, *, copies: bool = True) -> bool:
     from src.common.privacy_value import _is_plaintext_field
     from src.common.redaction import _is_pii_key, pii_violations
     from src.common.retention_value import _joined_secret
-    if copies:
+    if copies is not False:
         for copy in {text, text.replace("-", " "),
                      text.replace("_", " ")}:
             if pii_violations(copy) or _joined_secret(copy):

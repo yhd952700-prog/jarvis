@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from .atomic_write import atomic_write_text
+from .atomic_write import atomic_write_text, read_bounded_text
 from .env_compat import get_env, platform_data_dir
 from .key_value import (
     integrity_tag_state,
@@ -211,7 +211,7 @@ def _load_registry(path: Path) -> Tuple[Optional[Union[Dict[str, Any], List[Any]
         if path.stat().st_size > 16 * 1024 * 1024:
             raise ValueError("registry too large")
         payload = json.loads(
-            path.read_text(encoding="utf-8"),
+            read_bounded_text(path, 16 * 1024 * 1024),
             object_pairs_hook=_no_dupes)
     except Exception as exc:  # noqa: BLE001 - 登记表损坏不是崩溃理由
         logger.warning("读取身份登记表 %s 失败（%s）", path, type(exc).__name__)

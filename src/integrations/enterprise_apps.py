@@ -23,6 +23,7 @@ from src.common.enterprise_value import (
     ent_error_message, ent_limit, ent_plain, ent_service, ent_text,
 )
 from .base_adapter import AuthType, IntegrationConfig, IntegrationError
+from src.common.policy_value import HTTP_SCHEMES
 
 SERVICES = ("jira", "hubspot", "zendesk")
 
@@ -52,7 +53,7 @@ def _guard_base_url(base_url: str, allow_private: bool) -> str:
     from src.common.url_parse import UrlParseError, parse_absolute_url
 
     try:
-        parsed = parse_absolute_url(url, allowed_schemes=("https", "http"))
+        parsed = parse_absolute_url(url, allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         raise EnterpriseAppError(
             "config_error", "服务地址必须是完整的 https 地址") from None

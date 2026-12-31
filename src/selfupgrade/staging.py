@@ -48,7 +48,6 @@ def prepare_staging(repo: Path, commit: str, lock_dir: Path, staging_root: Path)
         raise RuntimeError(f"git worktree add 失败：{proc.stderr.strip()}")
 
     files_spec = lock_dir / "FILES.json"
-    import json
 
     spec = load_json_file(files_spec, encoding="utf-8-sig")
     old = datetime.now() - timedelta(minutes=10)

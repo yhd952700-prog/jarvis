@@ -195,6 +195,8 @@ def verdict_field(verdict: Any, field: str) -> Any:
     Returns the _MISSING sentinel on a conflict or a
     non-dict verdict so callers fail closed instead of
     reading a hidden shadow value as absent."""
+    if type(field) is not str:
+        return _CONFLICT
     fields = _shadow_fields(verdict, {field})
     if fields is None:
         return _CONFLICT

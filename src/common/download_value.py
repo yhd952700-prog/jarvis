@@ -7,7 +7,7 @@ filename/http/url-check 已覆盖文件名清洗与 URL 判定；本模块管升
 """
 from __future__ import annotations
 
-from src.common.policy_value import HTTP_SCHEMES
+from src.common.policy_value import HTTP_SCHEMES, DOT_SEGMENTS
 from src.common.policy_value import finite_number_or_none
 
 import os as _os
@@ -96,8 +96,10 @@ def judged_target_dir(value: Any) -> Optional[Path]:
 
 def artifact_filename(version: Any, location: str) -> str:
     """发布包落盘名：basename 清洗 + 255 字节封顶；坏 version 不骑行。"""
+    if type(location) is not str:
+        location = ""
     name = Path(location.split("?", 1)[0]).name
-    if not name or name in (".", ".."):
+    if not name or name in DOT_SEGMENTS:
         ver = judged_text(version) or "release"
         name = f"jarvis-{ver}.zip"
     name = "".join(ch for ch in name if ch.isalnum() or ch in "._-")

@@ -409,7 +409,7 @@ def meta_extra_or_empty(
         if key.lower() in RESERVED_META_KEYS or _is_secret_key(key):
             continue
         if key == "documents":
-            if allow_documents and type(value) is int \
+            if allow_documents is True and type(value) is int \
                     and 0 <= value <= MAX_DOCS:
                 out[key] = value
             continue

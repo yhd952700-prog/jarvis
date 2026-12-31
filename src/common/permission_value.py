@@ -34,7 +34,7 @@ from src.common.principal_names import (
     identity_edge_refused, identity_shape_refused, shadow_fold_text)
 from src.common.profile_value import judge_single_line
 from .distill_value import bare_email_text as _bare_email
-from src.common.policy_value import JOINER_CHARS
+from src.common.policy_value import JOINER_CHARS, DOT_SEGMENTS
 
 MAX_NAME_CHARS = 128
 MAX_DESCRIPTION_CHARS = 2000
@@ -125,10 +125,10 @@ def _alias_identity(text: str, *, slash: bool = False) -> bool:
             or any(ch in JOINER_CHARS for ch in text) \
             or any(ch in _UNICODE_SLASHES for ch in text):
         return True
-    if not slash and ("/" in text or "\\" in text):
+    if slash is not True and ("/" in text or "\\" in text):
         return True
     segments = text.replace("\\", "/").split("/")
-    return any(seg in (".", "..") for seg in segments)
+    return any(seg in DOT_SEGMENTS for seg in segments)
 
 
 def _homoglyph_shadow(text: str) -> bool:
@@ -414,7 +414,7 @@ def id_or_none(value: Any) -> Optional[str]:
     # them). Slash/colon resource shapes (vault/entry) keep:
     # only a traversal segment or device stem refuses.
     segments = folded.replace("\\", "/").split("/")
-    if any(seg in (".", "..") for seg in segments) \
+    if any(seg in DOT_SEGMENTS for seg in segments) \
             or folded.endswith(".") \
             or any(ch in JOINER_CHARS for ch in folded) \
             or any(ch in _UNICODE_SLASHES for ch in folded):
@@ -490,7 +490,7 @@ def operation_or_none(value: Any) -> Optional[str]:
             or _invisible(op) or _secret_shaped(op) \
             or not any(ch.isalnum() for ch in op) \
             or op.endswith(".") \
-            or any(seg in (".", "..")
+            or any(seg in DOT_SEGMENTS
                    for seg in op.replace("\\", "/").split("/")):
         return None
     return op
@@ -766,9 +766,10 @@ def agent_ids_or_empty(value: Any) -> Set[str]:
                 judged = id_or_none(item)
                 cache[item] = judged
             if judged:
+                # No output cap: 10001 valid filler ids masked a
+                # real id after them (permission-check-k); the
+                # 100000-row scan cap already bounds the work.
                 out.add(judged)
-                if len(out) >= 10000:
-                    break
         return out
     return set()
 
@@ -798,8 +799,6 @@ def claim_ids_or_empty(value: Any) -> List[str]:
             if judged and judged not in seen:
                 seen.add(judged)
                 out.append(judged)
-                if len(out) >= 10000:
-                    break
         return out
     return []
 

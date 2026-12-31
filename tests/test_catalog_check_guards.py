@@ -97,7 +97,7 @@ def test_model_catalog_owner_scope_not_split():
 
 
 def test_capability_validate_and_cache_copy():
-    mgr = AIStateManager.__new__(AIStateManager)
+    mgr = object.__new__(AIStateManager)  # bypass SingletonMixin, fresh stub
     mgr._capability_catalog_cache = [{"id": "read"}, {"id": "write"}]
     assert mgr._validate_capabilities("read") == ["read"]
     assert mgr._validate_capabilities(["read", "read"]) == ["read"]
@@ -119,7 +119,7 @@ def test_capability_catalog_failure_not_cached(monkeypatch):
         raise RuntimeError("registry down")
 
     monkeypatch.setattr(tools_local, "build_local_tool_registry", boom)
-    mgr = AIStateManager.__new__(AIStateManager)
+    mgr = object.__new__(AIStateManager)  # bypass SingletonMixin, fresh stub
     mgr._capability_catalog_cache = None
     assert mgr.capability_catalog() == []
     assert mgr._capability_catalog_cache is None

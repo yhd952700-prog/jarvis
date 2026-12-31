@@ -488,7 +488,7 @@ def judged_e6_dict(value: Any, *, strict_condition: bool = True) -> Optional[dic
             if type(item) is not str:
                 return None
             cond = item.strip().lower()
-            if strict_condition and cond not in ("", "weekday", "weekend"):
+            if strict_condition is not False and cond not in ("", "weekday", "weekend"):
                 return None
             if _secret(cond):
                 return None

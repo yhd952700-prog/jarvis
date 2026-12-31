@@ -16,6 +16,7 @@ IP 回环，必须再加一层**进程级证明**：
 :mod:`src.gateway.local_proof`，避免桌面端 import 网关模块。
 """
 from __future__ import annotations
+from src.common.policy_value import CONCRETE_PATH_TYPE_NAMES
 
 import hashlib
 import os
@@ -60,7 +61,7 @@ class LocalProofUnavailable(RuntimeError):
 def _resolve(data_dir: Optional[Path]) -> Path:
     if data_dir is not None:
         if type(data_dir) is not str and not (
-                type(data_dir).__name__ in ("PosixPath", "WindowsPath")
+                type(data_dir).__name__ in CONCRETE_PATH_TYPE_NAMES
                 and type(data_dir).__module__ == "pathlib") \
                 or len(str(data_dir)) > 4096:
             raise LocalProofUnavailable("本机证明数据目录无效")

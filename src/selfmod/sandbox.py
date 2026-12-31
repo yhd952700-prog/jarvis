@@ -99,7 +99,7 @@ def _tail(path: Path, max_bytes: int) -> str:
         with open(path, "rb") as handle:
             if size > max_bytes:
                 handle.seek(size - max_bytes)
-            data = handle.read()
+            data = handle.read(max_bytes)
         text = data.decode("utf-8", errors="replace")
         if size > max_bytes:
             text = "…(输出已截断，仅保留末尾)\n" + text

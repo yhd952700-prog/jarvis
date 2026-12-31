@@ -47,6 +47,7 @@ Single channel (POC 直调入口已删):
 """
 
 from __future__ import annotations
+from src.common.atomic_write import read_bounded_text
 
 import ipaddress
 import json
@@ -130,7 +131,7 @@ def runtime_available(node_bin: str = "node") -> bool:
     if not shutil.which(node_bin) or not pkg.is_file():
         return False
     try:
-        meta = json.loads(pkg.read_text(encoding="utf-8"))
+        meta = json.loads(read_bounded_text(pkg))
     except (OSError, ValueError):
         return False
     return (meta.get("name") == PIECE_NAME

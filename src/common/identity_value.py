@@ -154,7 +154,7 @@ def _identity_shape_bad(text: str, namespace: bool = True) -> bool:
     if identity_shape_refused(text) \
             or _encoded_variant_refused(text) \
             or overlay_mark_refused(text) \
-            or (namespace and reserved_principal_identity(text)) \
+            or (namespace is not False and reserved_principal_identity(text)) \
             or (len(text) > 2 and text[0] + text[-1]
                 in ("[]", "«»")) \
             or text[:1] in "•·・" or text[-1:] in "•·・":

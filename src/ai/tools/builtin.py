@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional
 from pathlib import Path
 
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, read_bounded_text
 
 from .base import (
     BaseTool,
@@ -1211,7 +1211,9 @@ class FileTool(BaseTool):
                     f"File size ({size} bytes) exceeds "
                     f"max_size ({max_size} bytes)"
                 )
-            file_content = resolved.read_text(encoding="utf-8")
+            file_content = read_bounded_text(
+                resolved,
+                max_size if type(max_size) is int and max_size >= 0 else 100000)
             return {
                 "operation": "read",
                 "path": path,

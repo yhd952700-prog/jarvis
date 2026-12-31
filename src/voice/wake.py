@@ -52,7 +52,8 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional
 
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import (
+    atomic_write_text, read_bounded_bytes, read_bounded_text)
 from src.common.download_value import (
     judged_content_length, judged_download_state, open_fresh_download_file)
 from src.common.engines import EngineUnavailableError, data_dir
@@ -523,7 +524,7 @@ def _ensure_keywords_file(model_dir: Optional[Path] = None) -> None:
     丢了也能补，不用重下模型）。"""
     path = (model_dir or kws_model_dir()) / "keywords.txt"
     try:
-        current = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+        current = read_bounded_text(path, 1024 * 1024).strip() if path.is_file() else ""
     except OSError:
         current = ""
     if current == KWS_KEYWORDS:
@@ -762,7 +763,8 @@ def spot_wav_file(path: Path) -> bool:
         raise ValueError("自检只认 wav 文件，请传 wav 格式的录音。")
     from src.voice.audio_decode import decode_to_16k_mono
 
-    return spot_samples(decode_to_16k_mono(path.read_bytes()), 16000)
+    return spot_samples(
+        decode_to_16k_mono(read_bounded_bytes(path, CHECK_MAX_AUDIO_BYTES)), 16000)
 
 
 def check_recording(data: bytes, filename: str = "recording.wav") -> Dict[str, Any]:

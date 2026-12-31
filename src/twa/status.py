@@ -26,7 +26,6 @@ next_steps 选择序、ready_to_build）唯一权威是 TS 核心
 from __future__ import annotations
 from src.common.atomic_write import load_json_file
 
-import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 

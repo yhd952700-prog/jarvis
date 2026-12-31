@@ -19,7 +19,7 @@ caller raises); read faces clean garbage to empty/unknown and
 never match a real grant, approval or root.
 """
 from __future__ import annotations
-from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import finite_number_or_none, DOT_SEGMENTS
 
 import math
 import re
@@ -100,7 +100,7 @@ def token_or_none(value: Any, max_chars: int = 128) -> Optional[str]:
 def program_or_none(value: Any) -> Optional[str]:
     """A grant names one program, never a path or shell fragment."""
     program = token_or_none(value, 128)
-    if program is None or program in (".", "..") \
+    if program is None or program in DOT_SEGMENTS \
             or _PROGRAM_BAD.search(program):
         return None
     return program
@@ -148,7 +148,7 @@ def string_list_or_none(value: Any, *, max_items: int = MAX_LIST_ITEMS,
     if value is None:
         return None
     if type(value) is str:
-        if not allow_bare:
+        if allow_bare is not True:
             return None
         items: List[Any] = [value]
     elif type(value) in (list, tuple):

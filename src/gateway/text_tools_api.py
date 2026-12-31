@@ -72,6 +72,7 @@ from typing import Any, Callable, Dict
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from src.common.policy_value import DOT_SEGMENTS
 
 router = APIRouter(prefix="/v1/text-tools", tags=["text-tools"])
 
@@ -3610,9 +3611,8 @@ def _run_path_glob_check(text: str,
 
 def _run_oid_check(text: str,
                    options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
-
     from src.common.asn1_der import DerError, encode_oid
+    from src.common.base64_codec import b64_encode
 
     if options:
         raise _bad("oid-check takes no options")
@@ -3628,7 +3628,7 @@ def _run_oid_check(text: str,
         "oid": oid,
         "arcs": [int(part) for part in oid.split(".")],
         "der_hex": der.hex(),
-        "der_base64": base64.b64encode(der).decode("ascii"),
+        "der_base64": b64_encode(der),
         "byte_length": len(der),
     }
 
@@ -3689,7 +3689,7 @@ def _run_platform_dirs_check(text: str,
     if options:
         raise _bad("platform-dirs-check takes no options")
     app = text.strip()
-    if (not app or len(app) > 128 or app in (".", "..")
+    if (not app or len(app) > 128 or app in DOT_SEGMENTS
             or "/" in app or "\\" in app or "\x00" in app):
         raise _bad("text must be a single app name, e.g. Jarvis")
     __import__("platformdirs")  # (absent -> honest 503 upstream)
@@ -3714,7 +3714,7 @@ def _run_instance_lock_check(text: str,
     if options:
         raise _bad("instance-lock-check takes no options")
     name = text.strip()
-    if (not name or len(name) > 64 or name in (".", "..")
+    if (not name or len(name) > 64 or name in DOT_SEGMENTS
             or "/" in name or "\\" in name or "\x00" in name):
         raise _bad("text must be a single lock name, e.g. jarvis")
     __import__("portalocker")  # (absent -> honest 503 upstream)

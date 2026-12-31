@@ -7,6 +7,8 @@ sanitize-check 已覆盖 safe_name/input_sanitizer 清洗面；本模块管其�
 """
 from __future__ import annotations
 
+from src.common.policy_value import DOT_SEGMENTS
+
 import re
 import secrets
 from typing import Any, Iterable, Optional
@@ -30,7 +32,7 @@ def single_component_name(value: Any) -> Optional[str]:
     """合法单分量文件名原样返回；坏形状/分隔符/非法字符/保留名/
     尾点尾空格/超长一律 None（调用方按各自错误口径拒绝）。"""
     text = judged_text(value)
-    if not text or text in (".", ".."):
+    if not text or text in DOT_SEGMENTS:
         return None
     if "/" in text or "\\" in text:
         return None
@@ -69,7 +71,7 @@ def clean_download_name(value: Any, fallback: str = "download") -> str:
         return fallback
     base = text.replace("\\", "/").rsplit("/", 1)[-1].strip()
     base = "".join(ch for ch in base if not _bad_char(ch)).rstrip(". ")
-    if not base or base in (".", ".."):
+    if not base or base in DOT_SEGMENTS:
         return fallback
     if windows_reserved(base):
         base = "_" + base

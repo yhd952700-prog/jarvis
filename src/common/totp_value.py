@@ -180,6 +180,8 @@ def digit_code_or_none(
     (code-check-b); there is no ascii-only second judgement
     on the TOTP/pairing verify faces.
     """
+    if type(min_len) is not int or type(max_len) is not int:
+        return None
     text = _plain(value)
     if text is None or len(text) > 8 * max_len + 16:
         return None

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .vector_value import timeout_or_default
+from .policy_value import HTTP_SCHEME_PREFIXES
 
 MAX_CHUNK_SIZE = 1_000_000
 
@@ -26,7 +27,7 @@ def name_or_raise(value: Any, field: str) -> str:
 
 def base_url_or_raise(value: Any) -> str:
     url = name_or_raise(value, "base_url")
-    if not url.lower().startswith(("http://", "https://")):
+    if not url.lower().startswith(HTTP_SCHEME_PREFIXES):
         raise ValueError("base_url must be an http(s) URL")
     return url.rstrip("/")
 

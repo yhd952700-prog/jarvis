@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 from typing import MutableMapping, Optional
 
-from ..common.atomic_write import atomic_write_text, exclusive_file_lock
+from ..common.atomic_write import atomic_write_text, exclusive_file_lock, read_bounded_text
 from ..common.env_file import parse_env_line
 from .encryption import (
     MachineBoundKeyError,
@@ -76,7 +76,7 @@ def _migrate_plain_line_locked(path: Path, name: str, plain: str) -> bool:
     try:
         if path.stat().st_size > 1_048_576:
             return False
-        original = path.read_text(encoding="utf-8")
+        original = read_bounded_text(path, 1_048_576)
     except OSError:
         return False
     newline = "\r\n" if "\r\n" in original else "\n"
@@ -138,7 +138,7 @@ def ensure_secret_key(
     try:
         if path.stat().st_size > 1_048_576:
             return None
-        text = path.read_text(encoding="utf-8")
+        text = read_bounded_text(path, 1_048_576)
     except OSError:
         explicit = env.get(SECRET_KEY_ENV)
         return explicit if isinstance(explicit, str) and explicit else None
