@@ -18,7 +18,16 @@ ln -s "$(git rev-parse --show-toplevel)/scripts/pre-commit-lint.sh" \
 chmod +x "$(git rev-parse --show-toplevel)/scripts/pre-commit-lint.sh"
 ```
 
-The hook lints every **staged `*.md`** file before a commit and blocks the commit
+The hook first runs the merge gate (`scripts/merge_gate.py --staged`): four
+companion checks on the staged diff — test collection zero errors, dependency
+changes carrying lock/requirements/NOTICE/SBOM in the same diff, deleted src
+modules carrying a tests change with no stale references, and docs commands
+matching real CLI parameters. Missing one refuses the commit. CI runs the same
+gate as the `merge-gate` job (`--base/--head` form) on every push/PR, so the
+ci-watch public-sync path cannot merge a companion-less diff either. Lines
+landing via CAS plumbing must run one of the two forms before `update-ref`.
+
+The hook also lints every **staged `*.md`** file before a commit and blocks the commit
 if an un-caveated audit claim is found. The same guard also runs in CI
 (`.github/workflows/doc-lint.yml`) on every PR that touches `docs/**/*.md`, so the
 hook is a fast local check, not a substitute for the gate.

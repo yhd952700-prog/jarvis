@@ -14,6 +14,11 @@ companion hard gate in the machine merge mouth:
      scripts/check_docs_commands.py (real CLI parameters).
 Usage: python scripts/merge_gate.py --base REF --head REF
        [--repo PATH] [--json]
+       python scripts/merge_gate.py --staged [--repo PATH]
+Callers (wired, not decoration): CI merge-gate job runs the
+--base/--head form on every push/PR (ci-watch public path);
+scripts/pre-commit-lint.sh runs --staged on every local commit.
+CAS plumbing lines must run one of the two before update-ref.
 Exit 0 = merge allowed; 1 = refused, reasons printed.
 The repo working tree must be the head tree for collect/docs.
 """
@@ -35,8 +40,7 @@ def _git(repo, *args):
                           capture_output=True, text=True)
 
 
-def _diff(repo, base, head):
-    out = _git(repo, "diff", "--name-status", f"{base}..{head}").stdout
+def _parse_name_status(out):
     changed, deleted = [], []
     for line in out.splitlines():
         parts = line.split("\t")
@@ -47,6 +51,11 @@ def _diff(repo, base, head):
         if status.startswith("D"):
             deleted.append(path)
     return changed, deleted
+
+
+def _diff(repo, base, head):
+    out = _git(repo, "diff", "--name-status", f"{base}..{head}").stdout
+    return _parse_name_status(out)
 
 
 def _module_names(deleted):
@@ -63,6 +72,18 @@ def _module_names(deleted):
 def check_diff(repo, base, head):
     repo = Path(repo)
     changed, deleted = _diff(repo, base, head)
+    return _check(repo, changed, deleted, head)
+
+
+def check_staged(repo):
+    """Same four checks on the staged (index) diff, pre-commit."""
+    repo = Path(repo)
+    out = _git(repo, "diff", "--cached", "--name-status").stdout
+    changed, deleted = _parse_name_status(out)
+    return _check(repo, changed, deleted, None)
+
+
+def _check(repo, changed, deleted, head):
     changed_set = set(changed)
     fails = []
 
@@ -76,7 +97,8 @@ def check_diff(repo, base, head):
                 f"change in same diff: {sorted(p for p, _ in modules)}")
         for path, dotted in modules:
             for needle in (dotted, path):
-                hit = _git(repo, "grep", "-l", "-F", needle, head,
+                rev = [head] if head else []
+                hit = _git(repo, "grep", "-l", "-F", needle, *rev,
                            "--", "tests", "src", ".github")
                 for line in hit.stdout.splitlines():
                     ref = line.split(":", 1)[-1]
@@ -127,11 +149,18 @@ def check_diff(repo, base, head):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", default=".")
-    ap.add_argument("--base", required=True)
+    ap.add_argument("--base")
     ap.add_argument("--head", default="HEAD")
+    ap.add_argument("--staged", action="store_true",
+                    help="check the staged diff (pre-commit caller)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
-    fails = check_diff(args.repo, args.base, args.head)
+    if args.staged:
+        fails = check_staged(args.repo)
+    elif args.base:
+        fails = check_diff(args.repo, args.base, args.head)
+    else:
+        ap.error("--base is required unless --staged")
     if args.json:
         print(json.dumps({"allowed": not fails, "fails": fails},
                          ensure_ascii=False))

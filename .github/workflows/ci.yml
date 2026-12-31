@@ -13,6 +13,41 @@ on:
     branches: [ '**' ]
 
 jobs:
+  merge-gate:
+    # 配套硬门调用方 (Hughes 2026-12-30 backlog): ci-watch 推公开 /
+    # PR 合并口强制四查 (collect/deps/delete/docs), 缺一拒合.
+    # 本地 pre-commit 跑同一门 --staged 形.
+    name: Merge Gate (companion checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run merge gate (four companion checks)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "merge-gate: no base sha (new branch); checking HEAD~1..HEAD"
+            BASE_SHA="HEAD~1"
+          fi
+          python scripts/merge_gate.py --base "$BASE_SHA" --head "$GITHUB_SHA" --json
+
   test:
     # 分片并行（2026-12-18 根因修复，公开仓 run 50256207369）：
     # 原单 job 串行跑全量 `pytest tests/` + timeout 30min，而套件已约
