@@ -558,6 +558,9 @@ _CATALOG = [
     ("creole-check", "WikiCreole 标记检查（粘贴 .creole 内容，"
      "查标题/列表/表格/链接个数，只回计数，标题正文不回显）",
      "creoleparser", "MIT"),
+    ("tex-check", "LaTeX 文档检查（粘贴 .tex 内容，"
+     "查章节/图表/公式/引用个数，只回计数，标题正文不回显）",
+     "pylatexenc", "MIT"),
 ]
 
 
@@ -1073,6 +1076,9 @@ _EXAMPLES: Dict[str, Any] = {
     "creole-check": ("粘贴 .creole 内容，如 = 标题",
                      "= Example\n\nPara with **bold** and "
                      "[[https://example.com|link]]\n\n* item", {}),
+    "tex-check": ("粘贴 .tex 内容，如 \\documentclass{article}",
+                  "\\documentclass{article}\n\\begin{document}\n"
+                  "\\section{Example}\nText.\n\\end{document}", {}),
 }
 
 
@@ -4780,6 +4786,26 @@ def _run_creole_check(text: str,
         raise _bad("not valid WikiCreole markup with headings")
     return result
 
+def _run_tex_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """LaTeX structure counts only (wiring27, pylatexenc).
+
+    pylatexenc is the declared LaTeX parsing authority (tex_job)
+    with no daily entry; single exit src.common.tex_summary counts
+    sections/figures/tables/equations/citations, titles, headings
+    and body text never echo.
+    """
+    from src.common.tex_summary import summarize_tex
+
+    if options:
+        raise _bad("tex-check takes no options")
+    import pylatexenc  # noqa: F401  (absent -> honest 503)
+    result = summarize_tex(text)
+    if result is None:
+        raise _bad("not valid LaTeX document")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -4972,6 +4998,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "textile-check": _run_textile_check,
     "musicxml-check": _run_musicxml_check,
     "creole-check": _run_creole_check,
+    "tex-check": _run_tex_check,
 }
 
 
