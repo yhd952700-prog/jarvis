@@ -7930,5 +7930,185 @@
   "zarr-python": [
     "Zarr 数组存储",
     "用 Zarr 存取分块多维数组。"
+  ],
+  "3d-printing": [
+    "3D 打印",
+    "设计可打印零件并切片检查。"
+  ],
+  "acquire-codebase-knowledge": [
+    "代码库知识获取",
+    "摸清陌生代码库结构与约定。"
+  ],
+  "acreadiness-assess": [
+    "智能体就绪评估",
+    "评估仓库的智能体就绪程度。"
+  ],
+  "acreadiness-generate-instructions": [
+    "就绪指令生成",
+    "生成智能体就绪指令文件。"
+  ],
+  "acreadiness-policy": [
+    "就绪策略",
+    "定智能体就绪策略与门槛。"
+  ],
+  "activity-log": [
+    "活动日志",
+    "记录与整理活动日志。"
+  ],
+  "ad-campaign-analyzer": [
+    "广告活动分析",
+    "分析广告活动效果。"
+  ],
+  "add-educational-comments": [
+    "教学注释",
+    "给代码加教学式注释。"
+  ],
+  "adobe-after-effects-integrations": [
+    "After Effects 集成",
+    "把 After Effects 接进工作流。"
+  ],
+  "adobe-after-effects-scripting": [
+    "After Effects 脚本",
+    "写 After Effects 自动化脚本。"
+  ],
+  "adobe-illustrator-integrations": [
+    "Illustrator 集成",
+    "把 Illustrator 接进工作流。"
+  ],
+  "adobe-illustrator-scripting": [
+    "Illustrator 脚本",
+    "写 Illustrator 自动化脚本。"
+  ],
+  "agent-architecture": [
+    "智能体架构",
+    "设计智能体系统架构。"
+  ],
+  "agent-governance": [
+    "智能体治理",
+    "给智能体加治理与信任控制。"
+  ],
+  "agent-owasp-compliance": [
+    "智能体 OWASP 合规",
+    "按 OWASP 查智能体安全合规。"
+  ],
+  "agent-skill-stack": [
+    "智能体技能栈",
+    "组装智能体技能栈。"
+  ],
+  "agent-supply-chain": [
+    "智能体供应链",
+    "审智能体供应链风险。"
+  ],
+  "agentic-eval": [
+    "智能体评测",
+    "评测智能体表现。"
+  ],
+  "ai-prompt-engineering-safety-review": [
+    "提示词安全审查",
+    "审查提示词工程安全性。"
+  ],
+  "ai-ready": [
+    "AI 就绪",
+    "让项目做好 AI 就绪。"
+  ],
+  "anti-ui-slop": [
+    "反界面糊弄",
+    "去掉界面里的糊弄感。"
+  ],
+  "api-breaking-change-detector": [
+    "API 破坏性变更检测",
+    "检测 API 破坏性变更。"
+  ],
+  "appinsights-instrumentation": [
+    "App Insights 埋点",
+    "给应用加 App Insights 埋点。"
+  ],
+  "apple-appstore-reviewer": [
+    "App Store 审核",
+    "按 App Store 规则自查。"
+  ],
+  "arch-linux-triage": [
+    "Arch Linux 排查",
+    "排查 Arch Linux 问题。"
+  ],
+  "architecture-blueprint-generator": [
+    "架构蓝图生成",
+    "生成架构蓝图文档。"
+  ],
+  "arduino-azure-iot-edge-integration": [
+    "Arduino 物联网边缘集成",
+    "把 Arduino 接入 Azure IoT Edge。"
+  ],
+  "arize-ai-provider-integration": [
+    "Arize AI 集成",
+    "接入 Arize AI 可观测。"
+  ],
+  "arize-annotation": [
+    "Arize 标注",
+    "用 Arize 做数据标注。"
+  ],
+  "arize-dataset": [
+    "Arize 数据集",
+    "管理 Arize 数据集。"
+  ],
+  "arize-evaluator": [
+    "Arize 评测器",
+    "用 Arize 评测器打分。"
+  ],
+  "arize-experiment": [
+    "Arize 实验",
+    "跑 Arize 评测实验。"
+  ],
+  "arize-instrumentation": [
+    "Arize 埋点",
+    "给应用加 Arize 埋点。"
+  ],
+  "arize-link": [
+    "Arize 链接",
+    "生成 Arize 追踪链接。"
+  ],
+  "arize-prompt-optimization": [
+    "Arize 提示词优化",
+    "用 Arize 优化提示词。"
+  ],
+  "arize-trace": [
+    "Arize 追踪",
+    "查 Arize 追踪记录。"
+  ],
+  "aspire": [
+    "Aspire 编排",
+    "用 .NET Aspire 编排应用。"
+  ],
+  "aspnet-minimal-api-openapi": [
+    "ASP.NET 最小 API",
+    "写 ASP.NET 最小 API 与 OpenAPI。"
+  ],
+  "audit-integrity": [
+    "审计完整性",
+    "核查审计记录完整性。"
+  ],
+  "automate-this": [
+    "自动化这件事",
+    "把重复活自动化。"
+  ],
+  "autoresearch": [
+    "自动研究",
+    "自动做研究迭代。"
+  ],
+  "aws-cdk-python-setup": [
+    "AWS CDK Python",
+    "搭 AWS CDK Python 项目。"
+  ],
+  "aws-cloudwatch-investigation": [
+    "CloudWatch 排查",
+    "用 CloudWatch 排查问题。"
+  ],
+  "aws-cost-optimize": [
+    "AWS 成本优化",
+    "优化 AWS 成本。"
+  ],
+  "aws-resource-health-diagnose": [
+    "AWS 资源健康诊断",
+    "诊断 AWS 资源健康。"
   ]
 }
