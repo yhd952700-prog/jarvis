@@ -585,6 +585,9 @@ _CATALOG = [
     ("rst-check", "reStructuredText 文档检查（粘贴 .rst 内容，"
      "查标题/章节/指令/列表/表格/链接个数，只回计数，标题正文不回显）",
      "docutils", "public domain / BSD-0-Clause"),
+    ("pod-check", "Perl POD 文档检查（粘贴 .pod 内容，"
+     "查标题/列表/链接个数，只回计数，标题正文不回显）",
+     "tree-sitter-pod", "Artistic-2.0"),
 ]
 
 
@@ -1130,6 +1133,10 @@ _EXAMPLES: Dict[str, Any] = {
                   "Example\n=======\n\nSection\n-------\n\n"
                   "Para with `link <https://example.com>`_\n\n"
                   "- item", {}),
+    "pod-check": ("粘贴 .pod 内容，如 =head1 标题",
+                  "=pod\n\n=head1 Example\n\n"
+                  "Para B<bold> L<https://example.com>\n\n"
+                  "=cut", {}),
 }
 
 
@@ -4986,6 +4993,26 @@ def _run_rst_check(text: str,
     return result
 
 
+
+def _run_pod_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """Perl POD structure counts only (wiring29, tree-sitter-pod).
+
+    tree-sitter-pod is the declared POD parsing authority
+    (pod_job) with no daily entry; single exit
+    src.common.pod_summary counts heads/items/overs/begins/fors/
+    links/bold/code, heading, link and body text never echo.
+    """
+    from src.common.pod_summary import summarize_pod
+
+    if options:
+        raise _bad("pod-check takes no options")
+    import tree_sitter_pod  # noqa: F401  (absent -> honest 503)
+    result = summarize_pod(text)
+    if result is None:
+        raise _bad("not valid Perl POD with headings")
+    return result
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -5187,6 +5214,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "svg-check": _run_svg_check,
     "adoc-check": _run_adoc_check,
     "rst-check": _run_rst_check,
+    "pod-check": _run_pod_check,
 }
 
 
