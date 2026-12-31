@@ -894,6 +894,59 @@ components:
       2026-12-30 Hughes 全球热门巡逻随 faststream 直接
       登记；同批 uv.lock/requirements/NOTICE/许可证清单/
       SBOM 再生对齐。
+  - name: minio
+    import_name: minio
+    license: Apache-2.0
+    category: storage
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      minio 7.2.20 Apache-2.0 wheel LICENSE 原文实读，传递
+      argon2-cffi/argon2-cffi-bindings MIT、pycryptodome
+      BSD-2-Clause/public domain；全球巡逻补给，队列/数据库
+      客户端已有但 S3 对象存储器官此前缺失。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
+      src/common/minio_endpoint.py 用上游 Minio 构造器与
+      check_bucket_name 校验端点/桶只校验不连接，入口
+      text-tools minio-endpoint-check；同批 uv.lock/
+      requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: argon2-cffi
+    import_name: argon2
+    license: MIT
+    category: storage
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      argon2-cffi 25.1.0 MIT wheel LICENSE 原文实读；minio
+      必需传递依赖，同批登记。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻随 minio 直接登记；同批
+      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: argon2-cffi-bindings
+    import_name: _argon2_cffi_bindings
+    license: MIT
+    category: storage
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      argon2-cffi-bindings 26.2.0 MIT wheel LICENSE 原文
+      实读；argon2-cffi 必需传递依赖，同批登记。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻随 minio 直接登记；同批
+      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: pycryptodome
+    import_name: Crypto
+    license: BSD-2-Clause
+    category: storage
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      pycryptodome 4.8.1 BSD-2-Clause/public domain wheel
+      LICENSE.rst 原文实读；minio 必需传递依赖，同批登记。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻随 minio 直接登记；同批
+      uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
   - name: Faker
     import_name: faker
     license: MIT

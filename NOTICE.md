@@ -1200,6 +1200,11 @@ Copyright (c) 2025 Pastukhov Nikita, 3.1.0): typed message
 framework / AsyncAPI generation for
 `src/common/faststream_spec.py`, used unmodified as a
 library; declared in pyproject.toml.
+minio (Apache-2.0, 7.2.20) with argon2-cffi (MIT, 25.1.0),
+argon2-cffi-bindings (MIT, 26.2.0) and pycryptodome
+(BSD-2-Clause/public domain, 4.8.1): S3 endpoint/bucket
+validation for `src/common/minio_endpoint.py`, used
+unmodified as a library; declared in pyproject.toml.
 Faker (MIT, Copyright (c) 2012 Daniele Faraglia, 40.83.0): seeded
 fake test-data generation for `src/common/fake_data.py`, used
 unmodified as a library; declared in pyproject.toml.

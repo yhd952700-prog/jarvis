@@ -923,6 +923,13 @@ dependencies = [
     # faststream-spec-check; same-batch lock/requirements/
     # NOTICE/registry/SBOM.
     "faststream>=0.7.9",
+    # minio: S3 object-storage sole authority (2026-12-30
+    # Hughes global hot patrol9; 1,078 stars Apache-2.0 wheel
+    # LICENSE read; queue/db clients shipped but no S3 organ);
+    # single exit src/common/minio_endpoint.py, entry
+    # minio-endpoint-check; same-batch lock/requirements/
+    # NOTICE/registry/SBOM.
+    "minio>=7.2.20",
     # latex2mathml: LaTeX math to MathML sole authority
     # (2026-12-30 patrol-entry-wiring11; MIT, locked 3.81.1,
     # formerly only a docling-core transitive dependency with

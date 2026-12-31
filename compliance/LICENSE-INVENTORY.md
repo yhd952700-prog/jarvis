@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 454 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 458 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -24,6 +24,8 @@
 | anyio | 4.16.0 | MIT | low |
 | apprise | 2.4.0 | BSD-2-Clause | low |
 | apscheduler | 3.11.4 | MIT | low |
+| argon2-cffi | 25.1.0 | MIT | low |
+| argon2-cffi-bindings | 26.2.0 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
 | astral | 3.2 | Apache-2.0 | low |
 | asyncpg | 0.32.0 | Apache-2.0 | low |
@@ -200,6 +202,7 @@
 | mdurl | 0.1.2 | MIT License | low |
 | mem0ai | 2.2.1 | Apache-2.0 | low |
 | meteorjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | low |
+| minio | 7.2.20 | Apache-2.0 | low |
 | mistune | 3.4.0 | BSD-3-Clause | low |
 | more-itertools | 11.2.1 | MIT | low |
 | mpmath | 1.3.0 | BSD | low |
@@ -287,6 +290,7 @@
 | pycasbin | 2.8.0 | Apache-2.0 | low |
 | pycparser | 3.12 | BSD-3-Clause | low |
 | pycrdt | 0.14.13 | MIT | low |
+| pycryptodome | 4.8.1 | BSD-2-Clause | low |
 | pydantic | 2.14.4 | MIT | low |
 | pydantic-core | 2.50.5 | MIT | low |
 | pydantic-monty-client | 1.6.0 | MIT License | low |

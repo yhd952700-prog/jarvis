@@ -1091,6 +1091,7 @@ import pika  # noqa: F401
 import kafka  # noqa: F401
 import nats  # noqa: F401
 import faststream  # noqa: F401
+import minio  # noqa: F401
 import tzfpy  # noqa: F401
 import parsel  # noqa: F401
 import pptx  # noqa: F401

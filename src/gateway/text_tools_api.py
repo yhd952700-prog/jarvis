@@ -473,6 +473,11 @@ _CATALOG = [
      "NATS subject 列表，逗号或换行分隔，用上游框架生成 "
      "AsyncAPI 规格查通道/操作个数，只生成不连接）",
      "faststream", "Apache-2.0"),
+    ("minio-endpoint-check", "MinIO/S3 端点检查（粘贴 "
+     "https://host:9000/bucket 端点列表，逗号或换行分隔，"
+     "查主机/端口/加密/桶名对不对，只校验不连接，"
+     "绝不回显账号密码）",
+     "minio", "Apache-2.0"),
     ("diff-summary", "补丁变更摘要（粘贴 .patch/.diff 内容，"
      "查改了哪些文件、增删多少行，只回路径与计数不回正文，"
      "审供应商/外包交付的补丁用）",
@@ -937,6 +942,9 @@ _EXAMPLES: Dict[str, Any] = {
                        "tls://nats2.example.com:4222", {}),
     "faststream-spec-check": ("粘贴 NATS subject 列表",
                               "orders.created,orders.shipped", {}),
+    "minio-endpoint-check": ("粘贴 S3 端点列表",
+                             "https://s3.example.com:9000/my-bucket",
+                             {}),
 "psutil-check": ("填 status 查主机指标采样状态", "status", {}),
     "latex-mathml": ("粘贴 LaTeX 公式，如 x^2 + \\frac{1}{2}",
                      r"x^2 + \frac{1}{2}", {}),
@@ -4252,6 +4260,20 @@ def _run_faststream_spec_check(text: str,
     return out
 
 
+def _run_minio_endpoint_check(text: str,
+                              options: Dict[str, Any]
+                              ) -> Dict[str, Any]:
+    from src.common.minio_endpoint import minio_endpoint_check
+
+    if options:
+        raise _bad("minio-endpoint-check takes no options")
+    import minio  # noqa: F401  (absent -> honest 503)
+    out = minio_endpoint_check(text)
+    if out is None:
+        raise _bad("not a valid S3 endpoint list")
+    return out
+
+
 def _run_chart_spec(text: str,
                     options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.chart_spec import chart_spec
@@ -4901,6 +4923,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "kafka-bootstrap-check": _run_kafka_bootstrap_check,
     "nats-url-check": _run_nats_url_check,
     "faststream-spec-check": _run_faststream_spec_check,
+    "minio-endpoint-check": _run_minio_endpoint_check,
     "psutil-check": _run_psutil_check,
     "latex-mathml": _run_latex_mathml,
     "qr-generate": _run_qr_generate,
