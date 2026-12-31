@@ -371,10 +371,7 @@ def test_task_set_shape_and_coverage():
 
 # Known gaps found by this task set (2026-12-31): strict xfail so a fix
 # turns XPASS and forces removal of the marker. Never weaken the task.
-KNOWN_GAPS = {
-    "par-03": "nested JSON-schema validation not enforced by "
-              "ToolRegistry.execute (cfg.n str accepted for integer)",
-}
+KNOWN_GAPS = {}  # par-03 fixed 2026-12-31: nested schema recursion
 
 
 @pytest.mark.parametrize("task", TASKS, ids=[t["id"] for t in TASKS])

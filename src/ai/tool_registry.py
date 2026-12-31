@@ -306,6 +306,32 @@ def validate_tool_inputs(
                         type(value) is type(item) and value == item)
                         for item in enum):
                     errors.append(f"参数 {key} 取值不在允许范围")
+            # Nested object/array schemas must be enforced recursively
+            # (route I par-03): a declared sub-schema that is never
+            # checked lets wrong-typed nested values reach the tool fn.
+            if isinstance(value, Mapping) and (
+                    "properties" in spec or "required" in spec):
+                for sub in validate_tool_inputs(spec, value):
+                    errors.append(f"参数 {key}：{sub}")
+            items = spec.get("items")
+            if isinstance(value, (list, tuple)) and isinstance(
+                    items, Mapping):
+                for idx, item in enumerate(value):
+                    if item is None:
+                        continue
+                    itype = items.get("type")
+                    if itype is not None:
+                        itypes = itype if isinstance(
+                            itype, (list, tuple)) else [itype]
+                        if not any(_type_matches(item, t) for t in itypes):
+                            errors.append(
+                                f"参数 {key}[{idx}] 类型错误：期望 {itype}，"
+                                f"实际 {type(item).__name__}")
+                            continue
+                    if isinstance(item, Mapping) and (
+                            "properties" in items or "required" in items):
+                        for sub in validate_tool_inputs(items, item):
+                            errors.append(f"参数 {key}[{idx}]：{sub}")
     return errors
 
 
