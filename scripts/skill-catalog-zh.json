@@ -7570,5 +7570,185 @@
   "neurokit2": [
     "NeuroKit2 生理信号",
     "处理生理时间序列信号。"
+  ],
+  "neuropixels-analysis": [
+    "Neuropixels 神经记录",
+    "分析 Neuropixels 胞外记录。"
+  ],
+  "nextflow": [
+    "Nextflow 流水线",
+    "构建调试 Nextflow DSL2 流水线。"
+  ],
+  "nmrglue": [
+    "nmrglue 核磁处理",
+    "处理 NMR 自由感应衰减数据。"
+  ],
+  "nwb-conversion": [
+    "NWB 数据转换",
+    "把神经科学数据转成 NWB 格式。"
+  ],
+  "omero-integration": [
+    "OMERO 显微数据",
+    "操作 OMERO 显微镜数据工作流。"
+  ],
+  "onekgpd": [
+    "1KGPD 基因组",
+    "查询千人基因组相关数据。"
+  ],
+  "ontology-term-resolution": [
+    "本体术语解析",
+    "把自由文本解析成本体术语编号。"
+  ],
+  "open-notebook": [
+    "Open Notebook 笔记",
+    "用自托管 Open Notebook 整理研究。"
+  ],
+  "openpiv": [
+    "OpenPIV 粒子测速",
+    "做粒子图像测速分析。"
+  ],
+  "opentrons-integration": [
+    "Opentrons 移液机器人",
+    "编写模拟 Opentrons 实验协议。"
+  ],
+  "optimize-for-gpu": [
+    "GPU 加速优化",
+    "用 NVIDIA GPU 加速科学 Python。"
+  ],
+  "pacsomatic": [
+    "pacsomatic 肿瘤流程",
+    "准备 nf-core 肿瘤配对分析。"
+  ],
+  "paper-lookup": [
+    "论文检索",
+    "跨学术接口查论文与引用。"
+  ],
+  "paperclip": [
+    "Paperclip 生物医学论文",
+    "检索阅读生物医学论文文档。"
+  ],
+  "paperzilla": [
+    "Paperzilla 项目论文",
+    "查项目论文动态与推荐。"
+  ],
+  "parallel-web": [
+    "Parallel 网页检索",
+    "用 Parallel 做网页搜索抽取。"
+  ],
+  "pathml": [
+    "PathML 病理计算",
+    "做计算病理学研究分析。"
+  ],
+  "pathogen-variant-surveillance": [
+    "病原变异监测",
+    "查病原基因组变异数据。"
+  ],
+  "pathway-enrichment": [
+    "通路富集分析",
+    "做通路与基因集富集分析。"
+  ],
+  "peer-review": [
+    "同行评审",
+    "写有证据边界的评审稿。"
+  ],
+  "pennylane": [
+    "PennyLane 量子线路",
+    "构建微分 PennyLane 量子线路。"
+  ],
+  "phylogenetics": [
+    "系统发育分析",
+    "构建分析系统发育树。"
+  ],
+  "pi-agent": [
+    "Pi 编码代理",
+    "使用 Pi 终端编码代理。"
+  ],
+  "pkpd-modeling": [
+    "PKPD 药代建模",
+    "做药代药效建模模拟。"
+  ],
+  "polars": [
+    "Polars 数据框",
+    "用 Polars 做高性能数据处理。"
+  ],
+  "polars-bio": [
+    "Polars-Bio 基因区间",
+    "做基因组区间运算分析。"
+  ],
+  "pptx-posters": [
+    "科学海报制作",
+    "制作审核可编辑科学海报。"
+  ],
+  "primekg": [
+    "PrimeKG 知识图谱",
+    "查询精准医学知识图谱。"
+  ],
+  "primer-design": [
+    "引物设计",
+    "设计审核 PCR 引物。"
+  ],
+  "protocolsio-integration": [
+    "protocols.io 协议",
+    "安全导出 protocols.io 数据。"
+  ],
+  "pufferlib": [
+    "PufferLib 强化学习",
+    "用 PufferLib 做强化学习。"
+  ],
+  "pybamm": [
+    "PyBaMM 电池模拟",
+    "模拟锂电池充放电实验。"
+  ],
+  "pycalphad": [
+    "pycalphad 相图计算",
+    "计算 CALPHAD 相平衡。"
+  ],
+  "pydeseq2": [
+    "PyDESeq2 差异表达",
+    "做 RNA-seq 差异表达分析。"
+  ],
+  "pydicom": [
+    "pydicom 医学影像",
+    "读写检查 DICOM 文件。"
+  ],
+  "pyhealth": [
+    "PyHealth 临床机器学习",
+    "构建临床机器学习流水线。"
+  ],
+  "pylabrobot": [
+    "PyLabRobot 实验室自动化",
+    "开发实验室自动化资源。"
+  ],
+  "pymatgen": [
+    "pymatgen 材料分析",
+    "分析变换材料结构数据。"
+  ],
+  "pymc": [
+    "PyMC 贝叶斯建模",
+    "用 PyMC 建贝叶斯模型。"
+  ],
+  "pymoo": [
+    "pymoo 多目标优化",
+    "解多目标优化问题。"
+  ],
+  "pyopenms": [
+    "pyOpenMS 质谱分析",
+    "处理质谱数据。"
+  ],
+  "pysam": [
+    "pysam 基因组文件",
+    "处理基因组比对文件。"
+  ],
+  "pytdc": [
+    "PyTDC 治疗数据",
+    "用治疗数据 commons 做研究。"
+  ],
+  "pytorch-lightning": [
+    "PyTorch Lightning 训练",
+    "用 Lightning 训练深度模型。"
+  ],
+  "pyzotero": [
+    "pyzotero 文献库",
+    "操作 Zotero 文献库。"
   ]
 }
