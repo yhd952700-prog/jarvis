@@ -65,6 +65,7 @@ from src.common.anchor_value import (
     token_text_or_none,
 )
 from src.common.base64_codec import b64_decode
+from src.common.atomic_write import atomic_write_text
 
 _GENESIS_PREV = "0" * 64
 
@@ -357,9 +358,10 @@ class TransparencyAnchorLog:
         ok, reason = self.verify_consistency()
         if not ok:
             raise ValueError("refusing to save an inconsistent anchor log: %s" % reason)
-        with open(path, "w", encoding="utf-8") as fh:
-            for entry in self._entries:
-                fh.write(json.dumps({"t": "anchor", **entry.to_record()}) + "\n")
+        atomic_write_text(path, "".join(
+            json.dumps({"t": "anchor", **entry.to_record()}) + "\n"
+            for entry in self._entries
+        ))
 
     @classmethod
     def load(cls, path: str, anchor_pub: bytes, sig_alg: str = DEFAULT_SIGN_ALG) -> "TransparencyAnchorLog":

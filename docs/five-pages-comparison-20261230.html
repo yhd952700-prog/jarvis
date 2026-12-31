@@ -46,7 +46,7 @@ batch19 实查：连接应用/技能/工具的动态路径段都过 encodeURICom
   宿主页面切换；真后端未切换前点不到实机，如实标欠账。</p></section>
 </div>
 <h2>真截图（每页桌面浅色 + 手机深色，其余 10 张在 five-pages-shots/）</h2><div class="grid"><section><h3>连接应用</h3><img src="five-pages-shots/apps-desktop-light.png" alt="连接应用桌面浅色截图"><img src="five-pages-shots/apps-mobile-dark.png" alt="连接应用手机深色截图"></section><section><h3>技能</h3><img src="five-pages-shots/skills-desktop-light.png" alt="技能桌面浅色截图"><img src="five-pages-shots/skills-mobile-dark.png" alt="技能手机深色截图"></section><section><h3>工具</h3><img src="five-pages-shots/tools-desktop-light.png" alt="工具桌面浅色截图"><img src="five-pages-shots/tools-mobile-dark.png" alt="工具手机深色截图"></section><section><h3>聊天渠道</h3><img src="five-pages-shots/channels-desktop-light.png" alt="聊天渠道桌面浅色截图"><img src="five-pages-shots/channels-mobile-dark.png" alt="聊天渠道手机深色截图"></section><section><h3>记忆·知识</h3><img src="five-pages-shots/memory-desktop-light.png" alt="记忆·知识桌面浅色截图"><img src="five-pages-shots/memory-mobile-dark.png" alt="记忆·知识手机深色截图"></section></div>
-<h2>宿主切换对照（batch10 实查调用点 · batch11 实查 bundle · batch12 实查源码链 · batch13 实查后端路由 · batch14 实查后端注册 · batch15 实查调用契约 · batch16 实查鉴权头 · batch17 实查响应形状 · batch18 实查请求形状 · batch19 实查路径编码 · batch20 实查错误原因）</h2>
+<h2>宿主切换对照（batch10 实查调用点 · batch11 实查 bundle · batch12 实查源码链 · batch13 实查后端路由 · batch14 实查后端注册 · batch15 实查调用契约 · batch16 实查鉴权头 · batch17 实查响应形状 · batch18 实查请求形状 · batch19 实查路径编码 · batch20 实查错误原因 · batch21 实查防重复点击 · batch22 实查请求超时 · batch23 实查未连接判定 · batch24 实查搜索入口 · batch25 实查截断明示 · batch26 实查高风险确认）</h2>
 <p>五岛 mount 均已在源码导出，宿主目前只调连接应用；其余四岛等点头未调，
 且四岛不在宿主 bundle 也不在 secondary-islands chunk 里（batch11 实查，
 只有连接应用两处都在），点头后须先重建 islands bundle 才有得调。
@@ -72,16 +72,39 @@ batch19 实查：连接应用/技能/工具路径编码齐；聊天渠道 ch.nam
 batch20 实查：后端错误都带 detail 原因，连接应用/技能/工具/聊天渠道
 都会把原因显示出来，错误原因齐；记忆 api() 只报 HTTP 状态码、
 不读 detail，错误原因缺，点头接线时须一并解析 detail。
+batch21 实查：连接应用/技能/工具写按钮在请求飞行中禁用，防重复点击齐；
+聊天渠道/记忆 act() 没有 busy 守卫，防重复点击缺，双击记忆「记住」会重复记一条、
+渠道开启/白名单会发两次请求并跟刷新打架，点头接线时须一并禁用。
+batch22 实查：连接应用走宿主 bridge，请求默认 15 秒超时断开，请求超时齐；
+其余四岛 api() 的 fetch 没有超时信号，请求超时缺，后端挂住页面就永远转圈、
+不出错也不能重试，点头接线时须一并加超时。
+batch23 实查：四岛 load() 靠错误文字里有没有 404/401 判未连接还是出错，
+但技能/工具/聊天渠道 api() 把 HTTP 状态码换成 detail 原因再抛，状态码丢了，
+未连接判定缺——鉴权头缺点的 401 只会显示成普通出错、永远进不了未连接态；
+记忆保留裸状态码未连接判定齐（代价是错误原因缺），连接应用由宿主
+live/err 快照判定齐。点头接线时须把状态码留在错误上。
+batch24 实查：连接应用/工具/记忆都有搜索框，搜索入口齐；技能是五页里
+目录最长的一页却没有搜索框、聊天渠道也没有，搜索入口缺，点头切换后
+找一个技能只能整页往下滚，点头接线时须一并加搜索框。
+batch25 实查：记忆页只取 limit=100 且不读后端 has_more，超 100 条的记忆
+静默看不见、没有总数也没有加载更多，截断明示缺，Hughes 会以为贾维斯
+忘了；连接应用有总数+查看全部、技能/工具显示后端总数、聊天渠道整表
+加载不设上限，截断明示齐。点头接线时须把 has_more 显示出来。
+batch26 实查：每页最高风险的写操作要不要二次确认——连接应用撤销连接
+有确认弹窗、记忆删条目两步确认、工具没有破坏性写操作，高风险确认齐；
+技能「记住授权」是长期授权却一键生效（紧挨「只批准这次」，误点即长期
+放行）、聊天渠道移出白名单一键把人踢出，高风险确认缺，点头接线时
+须一并加确认步。
 点头前不合入。复核：<code>python3 scripts/five_pages_host_switch.py --check</code>，
 点头接完后 <code>--require-all</code> 全绿才算切换落地。</p>
 <div class="grid">
-<section><h3>连接应用</h3><p><code>mountAppsIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头齐 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 在宿主 bundle · 宿主已调</p></section>
-<section><h3>技能</h3><p><code>mountSkillRunIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 不在宿主 bundle · 等点头未调</p></section>
-<section><h3>工具</h3><p><code>mountToolsRunIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 不在宿主 bundle · 等点头未调</p></section>
-<section><h3>聊天渠道</h3><p><code>mountChannelsIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码缺 · 错误原因齐 · 不在宿主 bundle · 等点头未调</p></section>
-<section><h3>记忆·知识</h3><p><code>mountMemoryIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码缺 · 错误原因缺 · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>连接应用</h3><p><code>mountAppsIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头齐 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 防重复点击齐 · 请求超时齐 · 未连接判定齐 · 搜索入口齐 · 截断明示齐 · 高风险确认齐 · 在宿主 bundle · 宿主已调</p></section>
+<section><h3>技能</h3><p><code>mountSkillRunIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 防重复点击齐 · 请求超时缺 · 未连接判定缺 · 搜索入口缺 · 截断明示齐 · 高风险确认缺 · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>工具</h3><p><code>mountToolsRunIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 防重复点击齐 · 请求超时缺 · 未连接判定缺 · 搜索入口齐 · 截断明示齐 · 高风险确认齐 · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>聊天渠道</h3><p><code>mountChannelsIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码缺 · 错误原因齐 · 防重复点击缺 · 请求超时缺 · 未连接判定缺 · 搜索入口缺 · 截断明示齐 · 高风险确认缺 · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>记忆·知识</h3><p><code>mountMemoryIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码缺 · 错误原因缺 · 防重复点击缺 · 请求超时缺 · 未连接判定齐 · 搜索入口齐 · 截断明示缺 · 高风险确认齐 · 不在宿主 bundle · 等点头未调</p></section>
 <section><h3>点头后四步</h3><p>①<code>npm --prefix frontend run build:secondary</code> +
-<code>build:islands</code> 重建 bundle 让四岛进 secondary chunk 与宿主 boot ②宿主接四岛调用并把 token/bridge request 接进四岛 api()、聊天渠道 ch.name 与记忆 en.id 过 encodeURIComponent（现有入口体系、形状不变）
+<code>build:islands</code> 重建 bundle 让四岛进 secondary chunk 与宿主 boot ②宿主接四岛调用并把 token/bridge request 接进四岛 api()、聊天渠道 ch.name 与记忆 en.id 过 encodeURIComponent、记忆解析 detail 错误原因、聊天渠道与记忆写按钮飞行中禁用防重复点击、四岛 api() 加请求超时断开挂住的后端、技能/工具/聊天渠道 api() 把 HTTP 状态码留在错误上让未连接判定判得到、技能与聊天渠道加搜索框、记忆页把 has_more 显示为总数/加载更多不静默截断、技能记住授权与渠道移出白名单加二次确认步（现有入口体系、形状不变）
 ③真后端切换后逐页真点 ④宿主五岛实机双端截图。</p></section>
 </div>
 </body>

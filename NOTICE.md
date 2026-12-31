@@ -613,6 +613,124 @@ ANONYMIZED_TELEMETRY=false is hard-required, running a
 browser task needs Hughes approval and own/authorised
 sites only.
 
+REA (morluto/rea, npm rea-agents 7.2.0, MIT): optional
+dev-time reverse-engineering preset, pinned version, status
+entry only; not bundled, installed or redistributed (npm
+unpacked about 210MB), upstream DISCLAIMER forbids
+DRM/anti-cheat bypass, cloning and unauthorised targets,
+running needs Hughes approval and own/authorised systems
+only.
+
+freefall (walidboulanouar/freefall, MIT): optional dev-time
+desktop-agent preset, status entry only; not bundled,
+installed or redistributed (whole-machine agent would be a
+second authority, upstream 6 security advisories dated
+2026-12-26), running needs Hughes approval and a fresh
+advisory re-check.
+
+OpenClaw (openclaw/openclaw, MIT): optional dev-time
+whole-machine assistant preset, status entry only; not
+bundled, installed or redistributed (its own gateway would
+be a second authority, about 200MB binary and over 1GB
+RAM), learn design and extract parts only, running needs
+Hughes approval.
+
+Hermes Agent (NousResearch/hermes-agent, MIT Copyright (c)
+2025 Nous Research): optional dev-time whole-machine
+assistant preset, status entry only; not bundled, installed
+or redistributed (its own gateway would be a second
+authority, installer pulls uv/Python/Node/ripgrep/ffmpeg/
+MinGit), learn design and extract parts only, forks must
+use their own Google OAuth client, running needs Hughes
+approval.
+
+OpenCode (anomalyco/opencode, MIT): optional dev-time
+whole-machine coding-agent preset, status entry only; not
+bundled, installed or redistributed (its own TUI/desktop/
+server would be a second authority, npm package about
+216MB), learn design and extract parts only, running needs
+Hughes approval.
+
+Orca (stablyai/orca, MIT): optional dev-time whole-machine
+agent-development-environment preset, status entry only;
+not bundled, installed or redistributed (its own ADE fleet/
+desktop/mobile/remote runtime would be a second authority,
+Linux AppImage about 352MB), learn design and extract parts
+only, running needs Hughes approval.
+
+DeepSeek Harness (deepseek-ai/deepseek-harness, MIT):
+optional dev-time whole-machine agent-harness preset, status
+entry only; not bundled, installed or redistributed (its own
+plugin runtime/local Web UI/MCP import/computer use would be
+a second authority, repository about 550MB, developer preview
+with breaking changes), learn design and extract parts only,
+running needs Hughes approval.
+
+goose (aaif-goose/goose, Apache-2.0): optional dev-time
+whole-machine local AI agent preset, status entry only;
+not bundled, installed or redistributed (its own agent
+loop would be a second authority), learn design and
+extract parts only, running needs Hughes approval.
+
+T3 Code (pingdotgg/t3code, MIT): optional dev-time
+whole-machine coding-agent control plane preset, status
+entry only; not bundled, installed or redistributed (its
+control plane would be a second authority), learn design
+and extract parts only, running needs Hughes approval.
+
+Paperclip (paperclipai/paperclip, MIT): optional dev-time
+whole-machine agent management app preset, status entry
+only; not bundled, installed or redistributed (its agent
+management would be a second authority), learn design and
+extract parts only, running needs Hughes approval.
+
+Rakazo (elie222/rakazo, Apache-2.0): optional dev-time
+whole-machine Grok Bot alternative preset, status entry
+only; not bundled, installed or redistributed (its own
+bots/chosen model/sandbox workspace would be a second
+authority, repository about 452MB), learn design and
+extract parts only, running needs Hughes approval.
+
+Agent-Reach (Panniantong/Agent-Reach, MIT): optional
+dev-time internet-eyes part preset (one CLI to search and
+read web/YouTube/GitHub/V2EX/social), status entry only;
+not bundled, installed or redistributed, cookie channels
+carry account-ban risk and stay off, installing and any
+read need Hughes approval.
+
+Horizon (Thysrael/Horizon, MIT): optional dev-time
+news-radar part preset (AI-filtered daily news signal
+briefing), status entry only; not bundled, installed
+or redistributed, fetching and model calls stay off,
+installing and any run need Hughes approval.
+
+OR-Tools (google/or-tools, Apache-2.0): optional dev-time
+optimization part preset (CP-SAT/routing/scheduling),
+status entry only; not bundled, installed or
+redistributed (wheel about 30MB plus pandas/numpy/
+protobuf), installing and solver runs need Hughes
+approval.
+
+Biome (biomejs/biome, MIT OR Apache-2.0): optional dev-time
+frontend formatter/linter part preset (JS/TS/JSON/CSS),
+status entry only; not bundled, installed or
+redistributed (platform binary about 86MB), installing
+and format/lint runs need Hughes approval.
+
+ty (astral-sh/ty, MIT): optional dev-time Python type
+checker part preset, status entry only; not bundled,
+installed or redistributed (wheel about 18MB),
+installing and type-check runs need Hughes approval.
+
+OpenMausBot (milind-soni/OpenMausBot, Apache-2.0 core;
+enterprise/ under a separate enterprise licence, never
+taken): optional dev-time whole-machine Grok Bot
+alternative preset, status entry only; not bundled,
+installed or redistributed (its own bots/model/virtual
+machine would be a second authority, repository about
+1.28GB), learn design and extract parts only, running
+needs Hughes approval.
+
 HyperFrames parsers (@hyperframes/parsers 0.10.83, Apache-2.0,
 HeyGen): optional composition HTML validator invoked via node
 when installed, pinned; full CLI/render (puppeteer) not bundled
@@ -1055,6 +1173,17 @@ pika (BSD-3-Clause, Copyright (c) 2009-2021 Tony Garnock-Jones,
 Gavin M. Roy, Pivotal Software, Inc and others, 1.5.2): AMQP URL
 parsing for `src/common/amqp_url.py`, used unmodified as a
 library; declared in pyproject.toml.
+kafka-python (Apache-2.0, 3.0.13): Kafka bootstrap parsing
+for `src/common/kafka_bootstrap.py`, used unmodified as a
+library; declared in pyproject.toml.
+nats-py (Apache-2.0, 2.17.0): NATS server URL parsing for
+`src/common/nats_url.py`, used unmodified as a library;
+declared in pyproject.toml.
+faststream (Apache-2.0, 0.7.9) with fast-depends (MIT,
+Copyright (c) 2025 Pastukhov Nikita, 3.1.0): typed message
+framework / AsyncAPI generation for
+`src/common/faststream_spec.py`, used unmodified as a
+library; declared in pyproject.toml.
 Faker (MIT, Copyright (c) 2012 Daniele Faraglia, 40.83.0): seeded
 fake test-data generation for `src/common/fake_data.py`, used
 unmodified as a library; declared in pyproject.toml.
@@ -1100,6 +1229,9 @@ library, offline check only; declared in pyproject.toml.
 tzfpy (MIT, Copyright (c) 2022 ringsaturn): offline lat/lon to IANA
 timezone lookup for `src/common/tz_lookup.py`, used unmodified as a
 library; declared in pyproject.toml.
+parsel (BSD-3-Clause, Copyright Scrapy developers): HTML
+CSS/XPath selector extraction for `src/common/html_select.py`,
+used unmodified as a library; declared in pyproject.toml.
 validators (MIT, Copyright (c) 2013-2026 Konsta Vesterinen):
 IBAN/card-number validation for `src/common/payment_id.py`, used
 unmodified as a library; declared in pyproject.toml.

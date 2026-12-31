@@ -32,7 +32,7 @@ from typing import List, Optional, Protocol
 
 from src._time import utc_now
 from src.common.as_dict import AsDictMixin
-from src.common.atomic_write import exclusive_file_lock
+from src.common.atomic_write import atomic_write_text, exclusive_file_lock
 
 _TRUTHY = {"1", "true", "yes", "on", "enabled"}
 
@@ -226,8 +226,7 @@ class WindowsBalloonNotifier:
         directory = tempfile.gettempdir()
         path = os.path.join(directory, f"jarvis_reminder_balloon_{os.getpid()}.ps1")
         self._sweep_stale_scripts(directory, keep=path)
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(_PS_SCRIPT)
+        atomic_write_text(path, _PS_SCRIPT)
         self._script_path = path
         return path
 
@@ -331,8 +330,7 @@ class WindowsBalloonNotifier:
         )
         os.close(handle)
         try:
-            with open(payload_path, "w", encoding="utf-8") as stream:
-                json.dump(payload, stream, ensure_ascii=False)
+            atomic_write_text(payload_path, json.dumps(payload, ensure_ascii=False))
             completed = subprocess.run(
                 [
                     executable,

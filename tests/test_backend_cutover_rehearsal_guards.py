@@ -4941,3 +4941,530 @@ def test_preflight_refuses_scheduler_startup_shadow_env():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_STARTUP_STATUS": ok}) == []
+
+
+def test_preflight_refuses_goal_budget_shadow_env():
+    import socket
+    # Goal budget shadow env probed armed [] (next134):
+    # JARVIS_GOAL_MAX_SECONDS=86400 (kernels/execution
+    # budget guard, default 600, clamp [1,86400]) and
+    # JARVIS_GOAL_MAX_ATTEMPTS=1000 (default 16, clamp
+    # [1,1000]) raise the per-goal cost caps 144x/62x;
+    # ambient raise rides the cutover unpinned. Reader
+    # garbage/nan/inf read the default, never
+    # false-refuse; at-or-below default is tightening.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("601", "86400", " 3600 ", "+7200",
+                  "1e4", "86_400"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_GOAL_MAX_SECONDS": value})
+        assert any("JARVIS_GOAL_MAX_SECONDS" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "600", "599.9", "0", "-5",
+               "garbage", "nan", "inf", "1e400"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_GOAL_MAX_SECONDS": ok}) == []
+    for value in ("17", "1000", " 100 ", "+64", "1_000"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_GOAL_MAX_ATTEMPTS": value})
+        assert any("JARVIS_GOAL_MAX_ATTEMPTS" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "16", "1", "0", "-3",
+               "garbage", "100.0", "1e3"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_GOAL_MAX_ATTEMPTS": ok}) == []
+
+
+def test_preflight_refuses_load_shed_shadow_env():
+    import socket
+    # Load-shed shadow env probed armed [] (next135):
+    # JARVIS_SHED_MAX_INFLIGHT=100000 (gateway/load_shed
+    # default 150) and JARVIS_SHED_MAX_QUEUE=10000
+    # (default 4) raise the overload-shed thresholds so
+    # shedding never fires on the 1.5-core host; ambient
+    # raise rides the cutover unpinned. Reader env_int
+    # strict: garbage/+n/1_000/0151/1e3 read the
+    # default, never false-refuse; at-or-below default
+    # is tightening.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("151", "100000", " 1000 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SHED_MAX_INFLIGHT": value})
+        assert any("JARVIS_SHED_MAX_INFLIGHT" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "150", "1", "0", "-3",
+               "garbage", "+151", "1_000", "0151", "1e3",
+               "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SHED_MAX_INFLIGHT": ok}) == []
+    for value in ("5", "10000", " 64 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SHED_MAX_QUEUE": value})
+        assert any("JARVIS_SHED_MAX_QUEUE" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "4", "0", "-1",
+               "garbage", "+5", "1_0", "05", "1e2"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SHED_MAX_QUEUE": ok}) == []
+
+
+def test_preflight_refuses_inflight_parallel_shadow_env():
+    import socket
+    # Inflight/parallel shadow env probed armed []
+    # (next136): JARVIS_MAX_INFLIGHT=100000 (gateway
+    # OverloadGuardMiddleware default 150, separate
+    # from load_shed) disables the fast-fail overload
+    # gate, and JARVIS_EXECUTION_MAX_PARALLEL=32
+    # (kernels/execution default 4, bounded_workers
+    # cap 32) raises goal-task threads 8x on the
+    # 1.5-core host; ambient raise rides the cutover
+    # unpinned. Both readers are plain int(): shadow
+    # spellings (+n, 0n, 1_0) parse and must refuse,
+    # garbage/empty read the default, never
+    # false-refuse; at-or-below default tightens.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("151", "100000", " 1000 ", "+151",
+                  "0151", "1_000"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_MAX_INFLIGHT": value})
+        assert any("JARVIS_MAX_INFLIGHT" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "150", "1", "0", "-3",
+               "garbage", "1e3", "15.1"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_MAX_INFLIGHT": ok}) == []
+    for value in ("5", "32", " 32 ", "+5", "05", "1_0"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_EXECUTION_MAX_PARALLEL": value})
+        assert any("JARVIS_EXECUTION_MAX_PARALLEL" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "4", "1", "0", "-1",
+               "garbage", "1e2", "4.5"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_EXECUTION_MAX_PARALLEL": ok}) == []
+
+
+def test_preflight_refuses_session_cost_shadow_env():
+    import socket
+    # Session/cost shadow env probed armed [] (next137):
+    # JARVIS_CHAT_MAX_SESSIONS=10000 (gateway/chat default
+    # 128, clamp high 10000) keeps 78x sessions/providers
+    # resident, and JARVIS_DEFAULT_COST_QUOTA=1000000
+    # (kernels/resource default 100.0, judged ceiling 1e9)
+    # raises the system cost budget 10000x; ambient raise
+    # rides the cutover unpinned. Sessions reader is plain
+    # int() (shadow spellings parse, garbage reads default);
+    # cost reader is bounded ASCII numeric finite >=0 and
+    # <=1e9 (garbage/negative/inf/underscore/over-ceiling
+    # read the default, never false-refuse); at-or-below
+    # default only tightens.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("129", "10000", " 1000 ", "+129",
+                  "0129", "1_000"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_CHAT_MAX_SESSIONS": value})
+        assert any("JARVIS_CHAT_MAX_SESSIONS" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "128", "1", "0", "-3",
+               "garbage", "1e3", "12.8"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_CHAT_MAX_SESSIONS": ok}) == []
+    for value in ("100.01", "1000000", " 1e6 ", "+101",
+                  "0101", "1e9"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_DEFAULT_COST_QUOTA": value})
+        assert any("JARVIS_DEFAULT_COST_QUOTA" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "100", "100.0", "0", "-5",
+               "garbage", "inf", "nan", "1_000",
+               "10000000000", "1e10"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_DEFAULT_COST_QUOTA": ok}) == []
+
+
+def test_preflight_refuses_rss_goals_shadow_env():
+    import socket
+    # RSS/goals shadow env probed armed [] (next138):
+    # JARVIS_SHED_MAX_RSS_MB=100000 (gateway/load_shed
+    # default 1000, env_int strict) disables the RSS
+    # load-shed signal 100x, and JARVIS_GOALS_MAX_ACTIVE
+    # =10000 (gateway/ai_management default 128, clamp
+    # high 10000) keeps 78x goals in the hot set;
+    # ambient raise rides the cutover unpinned. RSS
+    # reader env_int strict semantics mirrored: only
+    # canonical int spelling within 10**18 parses,
+    # garbage reads the default, never false-refuse.
+    # Goals reader is plain int() (shadow spellings
+    # parse, garbage reads the default); at-or-below
+    # default only tightens.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("1001", "100000", " 2000 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_SHED_MAX_RSS_MB": value})
+        assert any("JARVIS_SHED_MAX_RSS_MB" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "1000", "1", "0", "-3",
+               "garbage", "+1001", "01001", "1_001",
+               "1001.0", "1e3", "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_SHED_MAX_RSS_MB": ok}) == []
+    for value in ("129", "10000", " 1000 ", "+129",
+                  "0129", "1_000"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_GOALS_MAX_ACTIVE": value})
+        assert any("JARVIS_GOALS_MAX_ACTIVE" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "128", "16", "0", "-3",
+               "garbage", "1e3", "12.8"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_GOALS_MAX_ACTIVE": ok}) == []
+
+
+def test_preflight_refuses_ingest_scheduler_queue_shadow_env():
+    import socket
+    # Ingest/scheduler queue shadow env probed armed []
+    # (next139): JARVIS_INGEST_MAX_QUEUED=100000
+    # (knowledge/ingest_jobs default 32, plain int()
+    # reader, clamp min 1, no maximum) queues 3125x
+    # unfinished ingest jobs, and
+    # JARVIS_LOCAL_SCHEDULER_MAX_QUEUE=100000
+    # (tasks/local_scheduler default 5000,
+    # env_failfast_int strict canonical spelling,
+    # maximum 100000) queues 20x scheduler jobs on
+    # the 1.5-core host; ambient raise rides the
+    # cutover unpinned. Ingest reader plain int()
+    # (shadow spellings parse, garbage reads the
+    # default); scheduler reader strict (only
+    # canonical int spelling within 10**18 parses,
+    # garbage/shadow fail-fast at the reader, never
+    # false-refuse here); at-or-below default only
+    # tightens. No echo of the value.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("33", "100000", " 1000 ", "+33",
+                  "033", "1_000"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_INGEST_MAX_QUEUED": value})
+        assert any("JARVIS_INGEST_MAX_QUEUED" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "32", "1", "0", "-3",
+               "garbage", "1e3", "3.2"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_INGEST_MAX_QUEUED": ok}) == []
+    for value in ("5001", "100000", " 20000 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LOCAL_SCHEDULER_MAX_QUEUE": value})
+        assert any("JARVIS_LOCAL_SCHEDULER_MAX_QUEUE" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "5000", "1", "0", "-3",
+               "garbage", "+5001", "05001", "5_001",
+               "5001.0", "1e4", "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LOCAL_SCHEDULER_MAX_QUEUE": ok}) == []
+
+
+def test_preflight_refuses_scheduler_concurrency_context_entries_shadow_env():
+    import socket
+    # Scheduler-concurrency/context-entries shadow env
+    # probed armed [] (next140):
+    # JARVIS_LOCAL_SCHEDULER_CONCURRENCY=1024
+    # (tasks/local_scheduler default 4,
+    # env_failfast_int strict canonical spelling,
+    # maximum 1024) runs 256x scheduler jobs at once
+    # and JARVIS_CONTEXT_COMPRESSION_MAX_ENTRIES=10000
+    # (ai/context_compression default 64, env_int
+    # strict canonical spelling, clamp maximum 10000)
+    # keeps 156x context originals resident on the
+    # 1.5-core host; ambient raise rides the cutover
+    # unpinned. Both readers are strict (only
+    # canonical int spelling within 10**18 parses;
+    # concurrency garbage/shadow fail-fast at the
+    # reader, entries garbage/shadow read the
+    # default, never false-refuse here);
+    # at-or-below default only tightens. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("5", "1024", " 64 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LOCAL_SCHEDULER_CONCURRENCY": value})
+        assert any("JARVIS_LOCAL_SCHEDULER_CONCURRENCY" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "4", "1", "0", "-3",
+               "garbage", "+5", "05", "5_0", "5.0",
+               "1e2", "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LOCAL_SCHEDULER_CONCURRENCY": ok}) == []
+    for value in ("65", "10000", " 1000 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_CONTEXT_COMPRESSION_MAX_ENTRIES": value})
+        assert any("JARVIS_CONTEXT_COMPRESSION_MAX_ENTRIES" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "64", "1", "0", "-3",
+               "garbage", "+65", "065", "6_5", "65.0",
+               "1e3", "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_CONTEXT_COMPRESSION_MAX_ENTRIES": ok}) == []
+
+
+def test_preflight_refuses_context_bytes_tool_output_shadow_env():
+    import socket
+    # Context-bytes/tool-output shadow env probed armed []
+    # (next141): JARVIS_CONTEXT_COMPRESSION_MAX_BYTES=
+    # 1073741824 (ai/context_compression default
+    # 33554432, env_int strict canonical spelling, clamp
+    # maximum 1073741824) keeps 32x context originals on
+    # disk and JARVIS_TOOL_OUTPUT_LIMIT=1000000
+    # (ai/jarvis default 32000, env_int strict canonical
+    # spelling, clamp maximum 1000000) feeds 31x tool
+    # output back to the model per call; ambient raise
+    # rides the cutover unpinned. Both readers are strict
+    # (only canonical int spelling within 10**18 parses;
+    # garbage/shadow read the default, never
+    # false-refuse here); at-or-below default only
+    # tightens. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("33554433", "1073741824", " 67108864 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_CONTEXT_COMPRESSION_MAX_BYTES": value})
+        assert any("JARVIS_CONTEXT_COMPRESSION_MAX_BYTES" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "33554432", "1024", "0", "-3",
+               "garbage", "+33554433", "033554433",
+               "33_554_433", "33554433.0", "1e9",
+               "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_CONTEXT_COMPRESSION_MAX_BYTES": ok}) == []
+    for value in ("32001", "1000000", " 64000 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_TOOL_OUTPUT_LIMIT": value})
+        assert any("JARVIS_TOOL_OUTPUT_LIMIT" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "32000", "1000", "0", "-3",
+               "garbage", "+32001", "032001", "32_001",
+               "32001.0", "1e6", "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_TOOL_OUTPUT_LIMIT": ok}) == []
+
+
+def test_preflight_refuses_llm_timeout_shadow_env():
+    import socket
+    # LLM-timeout shadow env probed armed [] (next142):
+    # JARVIS_LLM_TIMEOUT_SECONDS=3600 (ai/llm_support
+    # default 60.0, timeout_seconds_judged canonical
+    # decimal text, high 3600) stretches every model
+    # call 60x and JARVIS_LLM_TOOL_TIMEOUT_SECONDS=3600
+    # (default 150.0, same reader) stretches prose/tool
+    # calls 24x; ambient raise rides the cutover
+    # unpinned (1.5-core host hangs instead of failing
+    # fast). Reader is canonical decimal only (strip
+    # space/tab, <=32 chars, no sign-plus/leading-zero/
+    # underscore/exponent/inf); value outside (0, 3600]
+    # or garbage reads the default, never false-refuse
+    # here; at-or-below default only tightens. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("61", "60.5", "3600", " 300 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LLM_TIMEOUT_SECONDS": value})
+        assert any("JARVIS_LLM_TIMEOUT_SECONDS" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "60", "60.0", "30", "0", "-3",
+               "garbage", "+61", "061", "6_1", "61e0",
+               "inf", "nan", "3600.1", "7200",
+               "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LLM_TIMEOUT_SECONDS": ok}) == []
+    for value in ("151", "150.5", "3600", " 600 "):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LLM_TOOL_TIMEOUT_SECONDS": value})
+        assert any("JARVIS_LLM_TOOL_TIMEOUT_SECONDS" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "150", "150.0", "60", "0", "-3",
+               "garbage", "+151", "0151", "15_1", "151e0",
+               "inf", "nan", "3600.1", "7200",
+               "9999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_LLM_TOOL_TIMEOUT_SECONDS": ok}) == []

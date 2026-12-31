@@ -63,7 +63,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictBool
 
-from ..common.atomic_write import atomic_write_bytes
+from ..common.atomic_write import atomic_write_bytes, atomic_write_text
 from ..common.excerpt_value import excerpt_text as _excerpt_text
 from ..common.restore_value import clean_trash_record as _clean_trash_record
 from ..common.trash_value import (
@@ -1932,8 +1932,9 @@ def execute_delete_file(
         "stored_name": stored_name,
     }
     try:
-        with open(_trash_record_path(backup_id), "w", encoding="utf-8") as handle:
-            json.dump(record, handle, ensure_ascii=False)
+        atomic_write_text(
+            _trash_record_path(backup_id),
+            json.dumps(record, ensure_ascii=False))
     except OSError as exc:
         # 记录写失败的条目在列表/恢复里不存在，报 deleted 即假成功：
         # 把文件移回原地并诚实报错（trash-check）。

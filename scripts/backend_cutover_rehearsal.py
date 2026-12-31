@@ -2976,6 +2976,347 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
             "for cutover (ambient startup-status "
             "switch disarmed rides the cutover "
             "unpinned)")
+    # Goal budget shadow env probed armed [] (next134):
+    # JARVIS_GOAL_MAX_SECONDS=86400 (src/kernels/execution
+    # per-goal budget guard, default 600, reader clamps
+    # [1,86400]) and JARVIS_GOAL_MAX_ATTEMPTS=1000
+    # (default 16, reader clamps [1,1000]) raise the
+    # per-goal wall-clock/attempt cost caps 144x/62x;
+    # ambient raise rides the cutover unpinned, a goal
+    # then burns for a day before the guard fires.
+    # Reader semantics mirrored: seconds garbage/nan/inf
+    # read the 600 default and attempts garbage reads
+    # 16, never false-refuse; at-or-below default only
+    # tightens. No echo of the value.
+    gb_raw = env.get("JARVIS_GOAL_MAX_SECONDS")
+    if gb_raw is not None and str(gb_raw).strip():
+        try:
+            gb_val = float(str(gb_raw).strip())
+        except (TypeError, ValueError):
+            gb_val = 600.0
+        if gb_val == gb_val and gb_val not in (
+                float("inf"), float("-inf")) \
+                and gb_val > 600.0:
+            reasons.append(
+                "JARVIS_GOAL_MAX_SECONDS must not exceed "
+                "the 600 default for cutover (ambient "
+                "goal budget cap raised rides the "
+                "cutover unpinned)")
+    ga_raw = env.get("JARVIS_GOAL_MAX_ATTEMPTS")
+    if ga_raw is not None and str(ga_raw).strip():
+        try:
+            ga_val = int(str(ga_raw).strip())
+        except (TypeError, ValueError):
+            ga_val = 16
+        if ga_val > 16:
+            reasons.append(
+                "JARVIS_GOAL_MAX_ATTEMPTS must not exceed "
+                "the 16 default for cutover (ambient "
+                "goal attempt cap raised rides the "
+                "cutover unpinned)")
+    # Load-shed shadow env probed armed [] (next135):
+    # JARVIS_SHED_MAX_INFLIGHT=100000 (gateway/load_shed
+    # default 150) and JARVIS_SHED_MAX_QUEUE=10000
+    # (default 4) raise the overload-shed thresholds so
+    # shedding never fires on the 1.5-core host; ambient
+    # raise rides the cutover unpinned and the new
+    # gateway drowns instead of shedding. Reader env_int
+    # strict semantics mirrored: only canonical int
+    # spelling (no +, underscore, leading zero, float)
+    # within 10**18 parses, garbage reads the default,
+    # never false-refuse; at-or-below default only
+    # tightens. No echo of the value.
+    for shed_name, shed_default in (
+            ("JARVIS_SHED_MAX_INFLIGHT", 150),
+            ("JARVIS_SHED_MAX_QUEUE", 4)):
+        shed_raw = env.get(shed_name)
+        if shed_raw is None:
+            continue
+        shed_text = str(shed_raw).strip(" \t")
+        shed_digits = shed_text[1:] if shed_text.startswith(
+            "-") else shed_text
+        if not (shed_digits.isascii()
+                and shed_digits.isdigit()
+                and (shed_digits == "0"
+                     or not shed_digits.startswith("0"))):
+            continue
+        shed_val = int(shed_text)
+        if abs(shed_val) > 10 ** 18:
+            continue
+        if shed_val > shed_default:
+            reasons.append(
+                f"{shed_name} must not exceed the "
+                f"{shed_default} default for cutover "
+                "(ambient load-shed threshold raised "
+                "rides the cutover unpinned)")
+    # Inflight/parallel shadow env probed armed []
+    # (next136): JARVIS_MAX_INFLIGHT=100000 (gateway
+    # OverloadGuardMiddleware default 150, separate
+    # from load_shed above) disables the fast-fail
+    # overload gate and JARVIS_EXECUTION_MAX_PARALLEL
+    # =32 (kernels/execution default 4, bounded cap
+    # 32) raises goal-task threads 8x on the 1.5-core
+    # host; ambient raise rides the cutover unpinned.
+    # Both readers are plain int() with garbage/empty
+    # reading the default, so shadow spellings (+n,
+    # 0n, 1_0) parse and refuse while garbage never
+    # false-refuses; at-or-below default only
+    # tightens. No echo of the value.
+    for cap_name, cap_default in (
+            ("JARVIS_MAX_INFLIGHT", 150),
+            ("JARVIS_EXECUTION_MAX_PARALLEL", 4)):
+        cap_raw = env.get(cap_name)
+        if cap_raw is None or not str(cap_raw).strip():
+            continue
+        try:
+            cap_val = int(str(cap_raw).strip())
+        except (TypeError, ValueError):
+            continue
+        if cap_val > cap_default:
+            reasons.append(
+                f"{cap_name} must not exceed the "
+                f"{cap_default} default for cutover "
+                "(ambient concurrency cap raised rides "
+                "the cutover unpinned)")
+    # Session/cost shadow env probed armed []
+    # (next137): JARVIS_CHAT_MAX_SESSIONS=10000
+    # (gateway/chat default 128, clamp high 10000)
+    # keeps 78x sessions/providers resident and
+    # JARVIS_DEFAULT_COST_QUOTA=1000000
+    # (kernels/resource default 100.0, judged
+    # ceiling 1e9) raises the system cost budget
+    # 10000x; ambient raise rides the cutover
+    # unpinned. Sessions reader is plain int()
+    # (shadow spellings parse, garbage reads the
+    # default); cost reader is bounded ASCII
+    # numeric finite >=0 and <=1e9 (garbage,
+    # negative, inf, underscore and over-ceiling
+    # read the default, never false-refuse);
+    # at-or-below default only tightens. No echo.
+    sess_raw = env.get("JARVIS_CHAT_MAX_SESSIONS")
+    if sess_raw is not None and str(sess_raw).strip():
+        try:
+            sess_val = int(str(sess_raw).strip())
+        except (TypeError, ValueError):
+            sess_val = None
+        if sess_val is not None and sess_val > 128:
+            reasons.append(
+                "JARVIS_CHAT_MAX_SESSIONS must not "
+                "exceed the 128 default for cutover "
+                "(ambient session cap raised rides "
+                "the cutover unpinned)")
+    cost_raw = env.get("JARVIS_DEFAULT_COST_QUOTA")
+    if cost_raw is not None and str(cost_raw).strip():
+        cost_text = str(cost_raw).strip()
+        cost_val = None
+        if len(cost_text) <= 64 and all(
+                ch in "0123456789+-.eE"
+                for ch in cost_text):
+            try:
+                cost_val = float(cost_text)
+            except ValueError:
+                cost_val = None
+        if (cost_val is not None
+                and 100.0 < cost_val <= 1e9):
+            reasons.append(
+                "JARVIS_DEFAULT_COST_QUOTA must not "
+                "exceed the 100.0 default for cutover "
+                "(ambient cost quota raised rides "
+                "the cutover unpinned)")
+    # RSS/goals shadow env probed armed [] (next138):
+    # JARVIS_SHED_MAX_RSS_MB=100000 (gateway/load_shed
+    # default 1000) disables the RSS load-shed signal
+    # 100x on the 1.5-core host and
+    # JARVIS_GOALS_MAX_ACTIVE=10000 (gateway/
+    # ai_management default 128, clamp high 10000)
+    # keeps 78x goals resident in the hot set;
+    # ambient raise rides the cutover unpinned. RSS
+    # reader is env_int strict (next135 semantics:
+    # only canonical int spelling within 10**18
+    # parses, garbage reads the default, never
+    # false-refuse); goals reader is plain int()
+    # (shadow spellings parse, garbage reads the
+    # default); at-or-below default only tightens.
+    # No echo of the value.
+    rss_raw = env.get("JARVIS_SHED_MAX_RSS_MB")
+    if rss_raw is not None:
+        rss_text = str(rss_raw).strip(" \t")
+        rss_digits = rss_text[1:] if rss_text.startswith(
+            "-") else rss_text
+        if (rss_digits.isascii() and rss_digits.isdigit()
+                and (rss_digits == "0"
+                     or not rss_digits.startswith("0"))):
+            rss_val = int(rss_text)
+            if abs(rss_val) <= 10 ** 18 and rss_val > 1000:
+                reasons.append(
+                    "JARVIS_SHED_MAX_RSS_MB must not "
+                    "exceed the 1000 default for cutover "
+                    "(ambient RSS load-shed threshold "
+                    "raised rides the cutover unpinned)")
+    goals_raw = env.get("JARVIS_GOALS_MAX_ACTIVE")
+    if goals_raw is not None and str(goals_raw).strip():
+        try:
+            goals_val = int(str(goals_raw).strip())
+        except (TypeError, ValueError):
+            goals_val = None
+        if goals_val is not None and goals_val > 128:
+            reasons.append(
+                "JARVIS_GOALS_MAX_ACTIVE must not "
+                "exceed the 128 default for cutover "
+                "(ambient goals hot-set cap raised "
+                "rides the cutover unpinned)")
+    # Ingest/scheduler queue shadow env probed armed []
+    # (next139): JARVIS_INGEST_MAX_QUEUED=100000
+    # (knowledge/ingest_jobs default 32, plain int()
+    # reader, clamp min 1, no maximum) queues 3125x
+    # unfinished ingest jobs and
+    # JARVIS_LOCAL_SCHEDULER_MAX_QUEUE=100000
+    # (tasks/local_scheduler default 5000,
+    # env_failfast_int strict canonical spelling,
+    # maximum 100000) queues 20x scheduler jobs on
+    # the 1.5-core host; ambient raise rides the
+    # cutover unpinned. Ingest reader is plain int()
+    # (shadow spellings parse, garbage reads the
+    # default); scheduler reader is strict (only
+    # canonical int spelling within 10**18 parses,
+    # garbage/shadow fail-fast at the reader, never
+    # false-refuse here); at-or-below default only
+    # tightens. No echo of the value.
+    ingest_raw = env.get("JARVIS_INGEST_MAX_QUEUED")
+    if ingest_raw is not None and str(ingest_raw).strip():
+        try:
+            ingest_val = int(str(ingest_raw).strip())
+        except (TypeError, ValueError):
+            ingest_val = None
+        if ingest_val is not None and ingest_val > 32:
+            reasons.append(
+                "JARVIS_INGEST_MAX_QUEUED must not "
+                "exceed the 32 default for cutover "
+                "(ambient ingest queue cap raised "
+                "rides the cutover unpinned)")
+    sched_raw = env.get("JARVIS_LOCAL_SCHEDULER_MAX_QUEUE")
+    if sched_raw is not None:
+        sched_text = str(sched_raw).strip(" \t")
+        sched_digits = sched_text[1:] if sched_text.startswith(
+            "-") else sched_text
+        if (sched_digits.isascii() and sched_digits.isdigit()
+                and (sched_digits == "0"
+                     or not sched_digits.startswith("0"))):
+            sched_val = int(sched_text)
+            if abs(sched_val) <= 10 ** 18 and sched_val > 5000:
+                reasons.append(
+                    "JARVIS_LOCAL_SCHEDULER_MAX_QUEUE "
+                    "must not exceed the 5000 default "
+                    "for cutover (ambient scheduler "
+                    "queue cap raised rides the "
+                    "cutover unpinned)")
+    # Scheduler-concurrency/context-entries shadow
+    # env probed armed [] (next140):
+    # JARVIS_LOCAL_SCHEDULER_CONCURRENCY=1024
+    # (tasks/local_scheduler default 4,
+    # env_failfast_int strict canonical spelling,
+    # maximum 1024) runs 256x scheduler jobs at once
+    # and JARVIS_CONTEXT_COMPRESSION_MAX_ENTRIES=10000
+    # (ai/context_compression default 64, env_int
+    # strict canonical spelling, clamp maximum
+    # 10000) keeps 156x context originals resident
+    # on the 1.5-core host; ambient raise rides the
+    # cutover unpinned. Both readers are strict
+    # (only canonical int spelling within 10**18
+    # parses; concurrency garbage/shadow fail-fast
+    # at the reader, entries garbage/shadow read
+    # the default, never false-refuse here);
+    # at-or-below default only tightens. No echo.
+    for _name, _default, _what in (
+            ("JARVIS_LOCAL_SCHEDULER_CONCURRENCY", 4,
+             "scheduler concurrency cap"),
+            ("JARVIS_CONTEXT_COMPRESSION_MAX_ENTRIES", 64,
+             "context store entries cap")):
+        _raw = env.get(_name)
+        if _raw is None:
+            continue
+        _text = str(_raw).strip(" \t")
+        _digits = _text[1:] if _text.startswith("-") else _text
+        if (_digits.isascii() and _digits.isdigit()
+                and (_digits == "0"
+                     or not _digits.startswith("0"))):
+            _val = int(_text)
+            if abs(_val) <= 10 ** 18 and _val > _default:
+                reasons.append(
+                    f"{_name} must not exceed the "
+                    f"{_default} default for cutover "
+                    f"(ambient {_what} raised rides "
+                    "the cutover unpinned)")
+    # Context-bytes/tool-output shadow env probed
+    # armed [] (next141):
+    # JARVIS_CONTEXT_COMPRESSION_MAX_BYTES=1073741824
+    # (ai/context_compression default 33554432,
+    # env_int strict canonical spelling, clamp maximum
+    # 1073741824) keeps 32x context originals on disk
+    # and JARVIS_TOOL_OUTPUT_LIMIT=1000000 (ai/jarvis
+    # default 32000, env_int strict canonical spelling,
+    # clamp maximum 1000000) feeds 31x tool output back
+    # to the model per call; ambient raise rides the
+    # cutover unpinned. Both readers are strict (only
+    # canonical int spelling within 10**18 parses;
+    # garbage/shadow read the default, never
+    # false-refuse here); at-or-below default only
+    # tightens. No echo.
+    for _name, _default, _what in (
+            ("JARVIS_CONTEXT_COMPRESSION_MAX_BYTES",
+             33554432, "context store bytes cap"),
+            ("JARVIS_TOOL_OUTPUT_LIMIT", 32000,
+             "tool output limit")):
+        _raw = env.get(_name)
+        if _raw is None:
+            continue
+        _text = str(_raw).strip(" \t")
+        _digits = _text[1:] if _text.startswith("-") else _text
+        if (_digits.isascii() and _digits.isdigit()
+                and (_digits == "0"
+                     or not _digits.startswith("0"))):
+            _val = int(_text)
+            if abs(_val) <= 10 ** 18 and _val > _default:
+                reasons.append(
+                    f"{_name} must not exceed the "
+                    f"{_default} default for cutover "
+                    f"(ambient {_what} raised rides "
+                    "the cutover unpinned)")
+    # LLM-timeout shadow env probed armed [] (next142):
+    # JARVIS_LLM_TIMEOUT_SECONDS=3600 (ai/llm_support
+    # default 60.0, timeout_seconds_judged canonical
+    # decimal text, high 3600) stretches every model
+    # call 60x and JARVIS_LLM_TOOL_TIMEOUT_SECONDS=3600
+    # (default 150.0, same reader) stretches prose/tool
+    # calls 24x; ambient raise rides the cutover
+    # unpinned. Reader is canonical decimal only (strip
+    # space/tab, <=32 chars, no sign-plus/leading-zero/
+    # underscore/exponent/inf); value outside (0, 3600]
+    # or garbage reads the default, never false-refuse
+    # here; at-or-below default only tightens. No echo.
+    for _name, _default, _what in (
+            ("JARVIS_LLM_TIMEOUT_SECONDS", 60.0,
+             "model call timeout"),
+            ("JARVIS_LLM_TOOL_TIMEOUT_SECONDS", 150.0,
+             "tool call timeout")):
+        _raw = env.get(_name)
+        if _raw is None:
+            continue
+        _text = str(_raw).strip(" \t")
+        _body = _text[1:] if _text.startswith("-") else _text
+        _int, _dot, _frac = _body.partition(".")
+        if (len(_text) <= 32 and _int.isascii()
+                and _int.isdigit()
+                and (_int == "0" or not _int.startswith("0"))
+                and (not _dot or (_frac.isascii()
+                                  and _frac.isdigit()))):
+            _val = float(_text)
+            if _default < _val <= 3600.0:
+                reasons.append(
+                    f"{_name} must not exceed the "
+                    f"{_default:g} default for cutover "
+                    f"(ambient {_what} raised rides "
+                    "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

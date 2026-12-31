@@ -46,6 +46,7 @@ import uuid
 import zipfile
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from src.common.atomic_write import atomic_write_bytes
 from src.common.file_hash import sha256_file as _sha256_file
 from src.common.install_value import (
     install_bytes,
@@ -382,8 +383,7 @@ def _stage_single_file(filename: str, data: bytes, space_id=None) -> StagedPacka
         main_path = _guarded(staging, main)
         if main_path is None:
             _fail(f"文件「{main}」落到了技能目录之外，拒绝安装。")
-        with open(main_path, "wb") as handle:
-            handle.write(data)
+        atomic_write_bytes(main_path, data)
         staged = StagedPackage(
             staging,
             filename or main,

@@ -70,6 +70,64 @@ never reads the body, so memory failures would show a bare code
 with no reason after the nod switch; error_detail is honestly
 False for memory until the nod wiring parses detail there too.
 Detail parsing in source is still not a switched backend.
+Batch21: a readable failure is still not a safe click -- a write
+button that stays live during its POST double-fires on a double
+click. Apps guards with busyRef + disabled={busy}, skills with a
+busy key, tools with busy; channels and memory act() has no busy
+guard at all, so memory add duplicates the entry and channels
+enable/whitelist POST twice and race the reload after the nod
+switch; double_submit_guard is honestly False for those two until
+the nod wiring disables their write buttons in flight. A busy
+guard in source is still not a switched backend.
+Batch22: a guarded click is still not a bounded wait -- apps
+rides the host bridge whose request() defaults rawFetch to a
+15000ms AbortController timeout, but the other four islands'
+api() fetch carries no signal and no timeout, so a hung backend
+leaves their loading skeleton spinning forever, no error and no
+retry, after the nod switch; request_timeout is honestly False
+for those four until the nod wiring gives api() an abort
+timeout. A timeout in source is still not a switched backend.
+Batch23: a bounded wait is still not an honest offline state --
+the four islands' load() decides offline vs error by checking
+String(e).includes("404"/"401"), but skills/tools/channels
+api() replaces "HTTP <status>" with body.detail.message before
+throwing, so the status never reaches that check and a 401
+(exactly what the missing auth header causes after the nod)
+renders as a generic error instead of the offline state;
+offline_detection is honestly False for those three until the
+nod wiring preserves the status (e.g. on the error object).
+Memory keeps the bare status, so its detection works -- at the
+cost of batch20's missing detail; apps receives live/err from
+the host snapshot. Detection in source is still not a switched
+backend.
+Batch24: an honest offline state is still not a findable list --
+apps, tools and memory carry a type="search" box, but skills
+(the longest catalogue of the five) and channels render their
+whole list with no search input at all, so after the nod switch
+Hughes must scroll the full skills list to find one skill;
+search_entry is honestly False for those two until the nod
+wiring adds a search box there. A search box in source is still
+not a switched backend.
+Batch25: a findable list is still not a complete list -- memory
+loads entries?limit=100 and never reads the backend has_more
+flag, so entries past the first 100 are silently invisible: no
+total, no load-more, no truncation notice, and Hughes would
+think Jarvis forgot them. Apps shows totalApps with view-all,
+skills/tools show the backend total, channels loads its full
+list with no limit parameter; truncation_notice is honestly
+False for memory until the nod wiring surfaces has_more (total
+or load-more). A notice in source is still not a switched
+backend.
+Batch26: a complete list is still not a safe misclick -- the
+highest-risk write on each page needs an explicit confirm step.
+Apps revoke sits behind a confirm modal, memory delete is
+two-step, tools has no destructive write at all; but skills
+approve-always grants standing execution permission on one
+click beside approve-once, and channels whitelist-remove kicks
+a sender out on one click, neither with a confirm step, so
+destructive_confirm is honestly False for those two until the
+nod wiring adds a confirm there. A confirm in source is still
+not a switched backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -230,6 +288,150 @@ ERRORS = {
 }
 
 
+# page -> (frontend file, busy-guard needles); a page is guarded
+# only if its write buttons disable while a POST is in flight.
+BUSY = {
+    "apps": ("frontend/src/workbench/apps-island.tsx",
+             ("if (busyRef.current) return;", "disabled={busy}")),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ("const [busy, setBusy]", "disabled={busy === key}")),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ("const [busy, setBusy] = useState(false);",
+               "disabled={busy}")),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ("const [busy, setBusy]", "disabled={busy}")),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ("const [busy, setBusy]", "disabled={busy}")),
+}
+
+
+# page -> (frontend file, timeout needles); a page is bounded
+# only if its fetch aborts instead of hanging forever. Apps goes
+# through the host bridge request() default 15000ms rawFetch
+# timeout; the other four must carry their own AbortController.
+TIMEOUT = {
+    "apps": ("ui2-clean/index.html",
+             ("rawFetch(path, o, o.timeoutMs || 15000)",
+              "ctl.abort()")),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ("AbortController", "signal:")),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ("AbortController", "signal:")),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ("AbortController", "signal:")),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ("AbortController", "signal:")),
+}
+
+
+# page -> (frontend file, needles); a page detects offline only
+# if the HTTP status survives api()'s throw into load()'s
+# includes("404"/"401") check (apps: host live/err snapshot).
+OFFLINE = {
+    "apps": ("frontend/src/workbench/apps-island.tsx",
+             ("未连接后端", "snap.err")),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ('includes("401")', "err.status = res.status")),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ('includes("401")', "err.status = res.status")),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ('includes("401")', "err.status = res.status")),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ('throw new Error("HTTP " + res.status)',
+                'includes("401")')),
+}
+
+
+# page -> (frontend file, search-box needles); a page is findable
+# only if its list carries a real search input, not just rows.
+SEARCH = {
+    "apps": ("frontend/src/workbench/apps-island.tsx",
+             ('type="search"', 'placeholder="在应用中搜索"')),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ('type="search"',)),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ('type="search"', 'placeholder="名字 / 编号 / 库"')),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ('type="search"',)),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ('type="search"', 'aria-label="搜索记忆"')),
+}
+
+
+# page -> (frontend file, completeness needles); a page is
+# honest about truncation only if it shows the backend total /
+# view-all, loads the full list with no limit, or surfaces the
+# backend has_more flag instead of silently capping the list.
+TRUNCATION = {
+    "apps": ("frontend/src/workbench/apps-island.tsx",
+             ("snap.totalApps", "查看全部应用")),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ("后端共 {total} 个技能",)),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ("后端共 {total} 个工具",)),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ('api("/v1/channels")', "channels.map")),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ("data.has_more",)),
+}
+
+
+# page -> (frontend file, confirm-step needles, destructive
+# needles); a page is guarded only if its highest-risk write
+# sits behind an explicit confirm step, or the page has no
+# destructive write at all (tools).
+CONFIRM = {
+    "apps": ("frontend/src/workbench/apps-island.tsx",
+             ("确认撤销",), ("撤销连接",)),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ("确认记住授权",), ('"approve-always"',)),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              (), ("DELETE", "/remove", "撤销")),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ("确认移出",), ("/whitelist/remove",)),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ("确认删掉",), ('method: "DELETE"',)),
+}
+
+
+def _confirm_match(root, page):
+    front_file, confirm, destructive = CONFIRM[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    if not any(n in front for n in destructive):
+        return True
+    return bool(confirm) and all(n in front for n in confirm)
+
+
+def _truncation_match(root, page):
+    front_file, needles = TRUNCATION[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return all(n in front for n in needles)
+
+
+def _search_match(root, page):
+    front_file, needles = SEARCH[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return all(n in front for n in needles)
+
+
+def _offline_match(root, page):
+    front_file, needles = OFFLINE[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return all(n in front for n in needles)
+
+
+def _timeout_match(root, page):
+    front_file, needles = TIMEOUT[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return all(n in front for n in needles)
+
+
+def _busy_match(root, page):
+    front_file, needles = BUSY[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return all(n in front for n in needles)
+
+
 def _error_match(root, page, route_file):
     front_file, front_needles, back_needles = ERRORS[page]
     front = (root / front_file).read_text(encoding="utf-8")
@@ -314,6 +516,12 @@ def scan(root):
             "request_shape": _request_match(root, page, route_file),
             "path_encoding": _encoding_match(root, page),
             "error_detail": _error_match(root, page, route_file),
+            "double_submit_guard": _busy_match(root, page),
+            "request_timeout": _timeout_match(root, page),
+            "offline_detection": _offline_match(root, page),
+            "search_entry": _search_match(root, page),
+            "truncation_notice": _truncation_match(root, page),
+            "destructive_confirm": _confirm_match(root, page),
             "auth_header": (
                 'headers["Authorization"] = "Bearer " + token' in host
                 if page == "apps" else
@@ -356,9 +564,22 @@ def main(argv=None):
                    else "路径编码缺")
             err = ("错误原因齐" if r["error_detail"]
                    else "错误原因缺")
+            busy = ("防重复点击齐" if r["double_submit_guard"]
+                    else "防重复点击缺")
+            tout = ("请求超时齐" if r["request_timeout"]
+                    else "请求超时缺")
+            off = ("未连接判定齐" if r["offline_detection"]
+                   else "未连接判定缺")
+            srch = ("搜索入口齐" if r["search_entry"]
+                    else "搜索入口缺")
+            trunc = ("截断明示齐" if r["truncation_notice"]
+                     else "截断明示缺")
+            conf = ("高风险确认齐" if r["destructive_confirm"]
+                    else "高风险确认缺")
             print(f"{r['title']} {r['mount']} exported="
                   f"{r['exported']} {chain} {route} {reg} {calls} {auth} "
-                  f"{shape} {req} {enc} {err} "
+                  f"{shape} {req} {enc} {err} {busy} {tout} {off} "
+                  f"{srch} {trunc} {conf} "
                   f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
@@ -371,6 +592,12 @@ def main(argv=None):
                    or not r["request_shape"]
                    or not r["path_encoding"]
                    or not r["error_detail"]
+                   or not r["double_submit_guard"]
+                   or not r["request_timeout"]
+                   or not r["offline_detection"]
+                   or not r["search_entry"]
+                   or not r["truncation_notice"]
+                   or not r["destructive_confirm"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]

@@ -46,6 +46,7 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
+from src.common.atomic_write import atomic_write_text
 from src.common.bool_value import parse_bool
 from src.common.hash_value import sha256_matches
 from src.common.sandbox_value import (
@@ -197,8 +198,7 @@ def run_entrypoint_sandboxed(
     run_dir = os.path.join(run_root, "workspace")
     os.makedirs(run_dir, exist_ok=True)
     input_path = os.path.join(run_root, "input.json")
-    with open(input_path, "w", encoding="utf-8") as handle:
-        json.dump(dict_or_empty(params), handle, ensure_ascii=False)
+    atomic_write_text(input_path, json.dumps(dict_or_empty(params), ensure_ascii=False))
 
     env = {
         "PATH": os.environ.get("PATH", ""),

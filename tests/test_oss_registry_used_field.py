@@ -464,9 +464,32 @@ def _ast_register(chains, kind, arg_index=0, kwargs=()):
         _AST_CALLS[chain] = (kind, arg_index, kwargs)
 
 
-_ast_register(["__import__", "import_module", "importlib.import_module",
-               "find_spec", "importlib.util.find_spec"], "module", 0, ("name",))
+# 等价名余面（registry83）：builtins/__builtins__ 前缀的
+# __import__ name= 形、pydoc.Helper.help 类限定形、
+# pkgutil.iter_importers 按包名导入、code.compile_command
+# （codeop 同一函数再导出）都是已登记本体的等价名，只登记
+# 本体漏认假绿。实跑 builtins.__import__/Helper.help/
+# iter_importers('email.parser') 后 sys.modules 有该模块
+# （iter_importers 导入包含包）；code.compile_command is
+# codeop.compile_command 实查同一函数。普通对象与变量不认。
+_ast_register(["__import__", "builtins.__import__",
+               "__builtins__.__import__", "import_module",
+               "_import_module", "importlib.import_module",
+               "find_spec", "_find_spec",
+               "importlib.util.find_spec"], "module", 0, ("name",))
+_ast_register(["Helper.help", "pydoc.Helper.help"],
+              "module", 1, ("request",))
+_ast_register(["pkgutil.iter_importers", "_pkgutil.iter_importers"],
+              "module", 0, ("fullname",))
 _ast_register(["runpy.run_module", "_runpy.run_module"], "module", 0, ("mod_name",))
+# pytest 按名导入面（registry85）：pytest.importorskip 的
+# modname 按点分名字面量真导入模块（缺失才 skip），是
+# import_module/find_spec 同族，只登记 import 行漏认假绿。
+# 签名 inspect 实查 importorskip(modname, minversion=None,
+# reason=None)；实跑 importorskip('email.parser') 后
+# sys.modules 有该模块。普通对象与变量不认。
+_ast_register(["importorskip", "pytest.importorskip"],
+              "module", 0, ("modname",))
 _ast_register(["spec_from_file_location", "importlib.util.spec_from_file_location",
                "SourceFileLoader", "ExtensionFileLoader", "SourcelessFileLoader",
                "importlib.machinery.SourceFileLoader",
@@ -573,6 +596,13 @@ _ast_register(["pydoc.render_doc", "pydoc.writedoc"],
 # 实查 help(request=...)；实跑 pydoc.help(request=
 # 'json.decoder') 后 sys.modules 有该模块。
 _ast_register(["pydoc.help"], "module", 0, ("request",))
+# 内置 help 按名导入面（registry79）：裸 help/builtins.help
+# 的 request 按点分名字面量经 pydoc.Helper/locate 真导入
+# 模块，是 pydoc.help 同族，只登记 pydoc.help 漏认假绿。
+# 实跑 help('json.decoder') 与 help(request='json.decoder')
+# 后 sys.modules 有该模块；签名 inspect 实查 (*args, **kwds)。
+_ast_register(["help", "builtins.help", "__builtins__.help"],
+              "module", 0, ("request",))
 # pydoc doc/writedocs 按名导入面（registry76）：pydoc.doc
 # 的 thing 经 render_doc/locate 真导入模块、pydoc.writedocs
 # 的 pkgpath 是包名前缀字面量（walk_packages 前缀），是
@@ -582,6 +612,23 @@ _ast_register(["pydoc.help"], "module", 0, ("request",))
 # pydoc.doc('json.decoder') 后 sys.modules 有该模块。
 _ast_register(["pydoc.doc"], "module", 0, ("thing",))
 _ast_register(["pydoc.writedocs"], "module", 1, ("pkgpath",))
+# mock.patch 按名导入面（registry77）：unittest.mock.patch
+# 的 target 按点分名字面量经 _get_target/__import__ 真导入
+# 目标模块，是 pydoc.locate/unittest 按名加载同族，只登记
+# import 行漏认假绿。实跑 mock.patch(
+# 'json.decoder.JSONDecoder.decode') 后 sys.modules 有
+# json.decoder；patch.object/patch.dict 不按名导入不登记。
+_ast_register(["patch", "mock.patch", "unittest.mock.patch"],
+              "module", 0, ("target",))
+# mock.patch.multiple 按名导入面（registry78）：patch.multiple
+# 的 target 传字符串时经 _patch/_get_target 真导入目标模块，
+# 是 mock.patch 同族，只登记 patch 本体漏认假绿。实跑
+# patch.multiple('json.decoder', JSONDecoder=DEFAULT).start()
+# 后 sys.modules 有 json.decoder；签名 inspect 实查
+# multiple(target, spec=None, ...)。
+_ast_register(["patch.multiple", "mock.patch.multiple",
+               "unittest.mock.patch.multiple"],
+              "module", 0, ("target",))
 # doctest 按名导入面（registry73）：doctest.DocTestSuite
 # 的 module 参传字符串时内部 __import__ 该模块，是
 # unittest 按名加载/pydoc.locate 同族，漏认假绿。签名
@@ -802,23 +849,86 @@ def _roots_from_ast(text):
             # 与普通对象不认。eval 靠嵌套 exec 进模块，builtins.
             # 前缀形与裸名等价；source= 关键字形只有 compile 与
             # codeop.compile_command 有（eval/exec 签名无关键字）。
+            # runner 字符串代码面（registry80）：timeit 的
+            # stmt/setup、cProfile/profile/pdb 的 statement、
+            # Trace.run 的 cmd 字面量真执行，是 exec/compile
+            # 内联同族，只认 exec/eval/compile 漏认假绿。签名
+            # inspect 实查 timeit(stmt, setup)、run(statement)、
+            # Trace.run(cmd)；实跑 setup/statement import 后
+            # sys.modules 有该模块。普通对象与变量代码不认。
+            # 调试/剖析/交互解释器实例方法面（registry81）：
+            # bdb.Bdb.run/runeval/runctx、pdb.Pdb.run、
+            # profile/cProfile.Profile.run 的 cmd/expr 与
+            # code.InteractiveInterpreter.runsource、
+            # InteractiveConsole.push/runsource 的 source/line
+            # 字面量真执行，是 runner 字符串代码同族，只登记
+            # 模块级 pdb.run/profile.run 漏认假绿。签名 inspect
+            # 实查 Bdb.run(cmd)、Profile.run(cmd)、
+            # runsource(source)、push(line)；实跑四形 import
+            # 后 sys.modules 有该模块。类限定形代码在第二参。
+            # runctx 余面（registry82）：cProfile/profile 模块级
+            # runctx 的 statement、Profile/Trace/Pdb 类限定
+            # runctx 的 cmd 字面量真执行，是 runner 字符串代码
+            # 同族，只登记 run/runeval 与 Bdb.runctx 漏认假绿。
+            # 签名 inspect 实查 runctx(statement, globals,
+            # locals)、Profile.runctx(cmd, ...)、Trace.runctx
+            # (cmd, ...)、Pdb.runctx 继承 Bdb.runctx(cmd, ...)；
+            # 实跑 cProfile.runctx/Trace.runctx import 后
+            # sys.modules 有该模块。普通对象与变量代码不认。
             if spec is None and chain in (
                     "exec", "eval", "compile",
                     "builtins.exec", "builtins.eval",
                     "builtins.compile", "__builtins__.exec",
                     "__builtins__.eval", "__builtins__.compile",
                     "codeop.compile_command",
-                    "_codeop.compile_command"):
-                code_arg = node.args[0] if node.args else None
-                if code_arg is None and chain.endswith(
-                        ("compile", "compile_command")):
-                    for kw in node.keywords:
-                        if kw.arg == "source":
-                            code_arg = kw.value
-                            break
-                if isinstance(code_arg, ast.Constant) and isinstance(
-                        code_arg.value, str):
-                    roots |= _roots_from_ast(code_arg.value)
+                    "_codeop.compile_command",
+                    "code.compile_command",
+                    "timeit.timeit", "timeit.repeat", "timeit.Timer",
+                    "cProfile.run", "profile.run",
+                    "cProfile.runctx", "profile.runctx",
+                    "pdb.run", "pdb.runeval",
+                    "Trace.run", "trace.Trace.run",
+                    "Trace.runctx", "trace.Trace.runctx",
+                    "Bdb.run", "bdb.Bdb.run", "Bdb.runeval",
+                    "bdb.Bdb.runeval", "Bdb.runctx", "bdb.Bdb.runctx",
+                    "Pdb.run", "pdb.Pdb.run", "Pdb.runeval",
+                    "pdb.Pdb.runeval", "Pdb.runctx", "pdb.Pdb.runctx",
+                    "Profile.run", "profile.Profile.run",
+                    "cProfile.Profile.run",
+                    "Profile.runctx", "profile.Profile.runctx",
+                    "cProfile.Profile.runctx",
+                    "InteractiveInterpreter.runsource",
+                    "code.InteractiveInterpreter.runsource",
+                    "InteractiveConsole.runsource",
+                    "code.InteractiveConsole.runsource",
+                    "InteractiveConsole.push",
+                    "code.InteractiveConsole.push"):
+                if chain.startswith("timeit."):
+                    code_args = list(node.args[:2]) + [
+                        kw.value for kw in node.keywords
+                        if kw.arg in ("stmt", "setup")]
+                elif chain in ("Trace.run", "trace.Trace.run",
+                               "Trace.runctx", "trace.Trace.runctx") or (
+                        "." in chain and chain.split(".")[-2] in (
+                            "Bdb", "Pdb", "Profile",
+                            "InteractiveInterpreter",
+                            "InteractiveConsole")):
+                    code_args = list(node.args[1:2]) + [
+                        kw.value for kw in node.keywords
+                        if kw.arg in ("cmd", "expr", "source", "line")]
+                else:
+                    code_args = list(node.args[:1])
+                    if not code_args and chain.endswith(
+                            ("compile", "compile_command")):
+                        code_args = [kw.value for kw in node.keywords
+                                     if kw.arg == "source"]
+                    if not code_args:
+                        code_args = [kw.value for kw in node.keywords
+                                     if kw.arg == "statement"]
+                for code_arg in code_args:
+                    if isinstance(code_arg, ast.Constant) and isinstance(
+                            code_arg.value, str):
+                        roots |= _roots_from_ast(code_arg.value)
                 continue
             if spec is None:
                 continue
@@ -843,15 +953,23 @@ def _roots_from_ast(text):
                         root = _ast_root(kw.value.value, "exe")
                         if root:
                             roots.add(root)
-            # import_module/find_spec 的 package= 是相对导入锚点
-            # 包名字面量，与 name 同批提取，漏认会假绿。
-            if chain in ("import_module", "importlib.import_module",
-                         "find_spec", "importlib.util.find_spec"):
-                for kw in node.keywords:
-                    if kw.arg == "package" and isinstance(
-                            kw.value, ast.Constant) and isinstance(
-                            kw.value.value, str):
-                        root = _ast_root(kw.value.value, "module")
+            # import_module/find_spec 的 package 是相对导入锚点
+            # 包名字面量（位置第二参或 package=，registry84：
+            # 此前只认 package=，位置形漏认），与 name 同批
+            # 提取，漏认会假绿。签名 inspect 实查两者
+            # (name, package=None)；实跑 import_module(
+            # '.decoder', 'json') 后 sys.modules 有 json.decoder。
+            if chain in ("import_module", "_import_module",
+                         "importlib.import_module",
+                         "find_spec", "_find_spec",
+                         "importlib.util.find_spec"):
+                pkg_nodes = list(node.args[1:2]) + [
+                    kw.value for kw in node.keywords
+                    if kw.arg == "package"]
+                for pkg_node in pkg_nodes:
+                    if isinstance(pkg_node, ast.Constant) and isinstance(
+                            pkg_node.value, str):
+                        root = _ast_root(pkg_node.value, "module")
                         if root:
                             roots.add(root)
             # resolve_name 的 package 是相对名锚点包名字面量
@@ -2606,6 +2724,253 @@ def test_scanner_detects_pydoc_doc_name_literals():
         "e = cache.doc('not_a_module')\n"
         "f = pydoc.doc(modname)\n"
         "g = pydoc.writedocs('docs', pkgpath=modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+    }
+
+
+def test_scanner_detects_mock_patch_name_literals():
+    # unittest.mock.patch 按点分名字面量真导入模块
+    # （registry77）：target 经 _get_target/__import__ 导入
+    # 目标模块，是 pydoc.locate/unittest 按名加载同族，只
+    # 登记 import 行时 used:no 只被这样引用会假绿。实跑
+    # mock.patch('json.decoder.JSONDecoder.decode') 后
+    # sys.modules 有 json.decoder。普通对象同名方法与变量
+    # 参数不认。src/scripts 内此形零命中（git grep 核）。
+    text = (
+        "a = mock.patch('probepkg.sub.attr')\n"
+        "b = unittest.mock.patch('secondpkg.attr')\n"
+        "c = patch('thirdpkg.attr')\n"
+        "d = mock.patch(target='fourthpkg.attr')\n"
+        "e = cache.patch('not_a_module')\n"
+        "f = mock.patch(modname)\n"
+        "g = mock.patch(target=modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+    }
+
+
+def test_scanner_detects_mock_patch_multiple_name_literals():
+    # unittest.mock.patch.multiple 按点分名字面量真导入模块
+    # （registry78）：target 传字符串时经 _patch/_get_target
+    # 真导入目标模块，是 mock.patch 同族，只登记 patch
+    # 本体漏认假绿。实跑 patch.multiple('json.decoder',
+    # JSONDecoder=DEFAULT).start() 后 sys.modules 有
+    # json.decoder；签名 inspect 实查 multiple(target,
+    # spec=None, ...)。普通对象同名方法与变量参数不认；
+    # patch.object/patch.dict 不按名导入不登记。src/scripts
+    # 内此形零命中（git grep 核）。
+    text = (
+        "a = mock.patch.multiple('probepkg.sub', x=1)\n"
+        "b = unittest.mock.patch.multiple('secondpkg', y=2)\n"
+        "c = patch.multiple('thirdpkg.sub', z=3)\n"
+        "d = mock.patch.multiple(target='fourthpkg', w=4)\n"
+        "e = cache.patch.multiple('not_a_module', v=5)\n"
+        "f = mock.patch.multiple(modname, u=6)\n"
+        "g = mock.patch.multiple(target=modname, t=7)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+    }
+
+
+def test_scanner_detects_builtin_help_name_literals():
+    # 内置 help 按点分名字面量真导入模块（registry79）：
+    # 裸 help/builtins.help 的 request 经 pydoc.Helper/locate
+    # 真导入模块，是 pydoc.help 同族，只登记 pydoc.help 时
+    # used:no 只被这样引用会假绿。实跑 help('json.decoder')
+    # 与 help(request='json.decoder') 后 sys.modules 有该
+    # 模块。普通对象同名方法与变量参数不认。src/scripts 内
+    # 此形零命中（git grep 核）。
+    text = (
+        "a = help('probepkg.sub')\n"
+        "b = builtins.help('secondpkg')\n"
+        "c = __builtins__.help('thirdpkg.sub')\n"
+        "d = help(request='fourthpkg')\n"
+        "e = cache.help('not_a_module')\n"
+        "f = help(modname)\n"
+        "g = help(request=modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+    }
+
+
+def test_scanner_detects_runner_string_code_imports():
+    # timeit/cProfile/profile/pdb/Trace 的字符串代码里写的
+    # import 是 exec/compile 内联同族（registry80）：stmt/setup/
+    # statement/cmd 字面量真执行，模块名只出现在字符串里，
+    # 只认 exec/eval/compile 时 used:no 只被这样导入会假绿。
+    # 实跑 timeit.timeit(setup='import json.decoder') 与
+    # cProfile.run('import email.parser') 后 sys.modules 有该
+    # 模块；签名 inspect 实查 timeit(stmt, setup)、
+    # cProfile.run(statement)、pdb.run(statement)、
+    # Trace.run(cmd)。普通对象同名方法与变量代码不认。
+    # src/scripts 内此形零命中（git grep 核）。
+    text = (
+        "a = timeit.timeit('pass', setup='import probepkg')\n"
+        "b = timeit.repeat(stmt='import secondpkg.sub')\n"
+        "c = timeit.Timer('import thirdpkg', 'import fourthpkg')\n"
+        "d = cProfile.run('import fifthpkg')\n"
+        "e = profile.run(statement='from sixthpkg import x')\n"
+        "f = pdb.run('import seventhpkg')\n"
+        "g = pdb.runeval('__import__(\"eighthpkg\")')\n"
+        "h = Trace.run(tracer, cmd='import ninthpkg')\n"
+        "i = trace.Trace.run(tracer, 'import tenthpkg')\n"
+        "j = cache.run('import not_a_pkg')\n"
+        "k = timeit.timeit(code)\n"
+        "l = cProfile.run(code)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
+        "ninthpkg", "tenthpkg",
+    }
+
+
+def test_scanner_detects_debugger_profile_console_string_code():
+    # bdb.Bdb/pdb.Pdb/profile.Profile/cProfile.Profile 的
+    # run/runeval/runctx 与 code.InteractiveInterpreter/
+    # InteractiveConsole 的 runsource/push 字符串代码里写的
+    # import 是 runner 字符串代码同族（registry81）：cmd/
+    # expr/source/line 字面量真执行，模块名只出现在字符串
+    # 里，只登记模块级 pdb.run/profile.run 时 used:no 只被
+    # 这样导入会假绿。实跑 Bdb.run/Profile.run/
+    # InteractiveInterpreter.runsource/InteractiveConsole.push
+    # import 后 sys.modules 有该模块；签名 inspect 实查
+    # Bdb.run(cmd)、Profile.run(cmd)、runsource(source)、
+    # push(line)。普通对象同名方法与变量代码不认。
+    # src/scripts 内此形零命中（git grep 核）。
+    text = (
+        "a = bdb.Bdb.run(dbg, 'import probepkg')\n"
+        "b = Bdb.runeval(dbg, expr='__import__(\"secondpkg\")')\n"
+        "c = bdb.Bdb.runctx(dbg, cmd='import thirdpkg.sub')\n"
+        "d = pdb.Pdb.run(dbg, 'from fourthpkg import x')\n"
+        "e = profile.Profile.run(prof, cmd='import fifthpkg')\n"
+        "f = cProfile.Profile.run(prof, 'import sixthpkg')\n"
+        "g = code.InteractiveInterpreter.runsource(it, 'import seventhpkg')\n"
+        "h = InteractiveConsole.push(con, line='import eighthpkg')\n"
+        "i = code.InteractiveConsole.runsource(con, source='import ninthpkg')\n"
+        "j = cache.run(dbg, 'import not_a_pkg')\n"
+        "k = bdb.Bdb.run(dbg, code)\n"
+        "l = profile.Profile.run(prof, code)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
+        "ninthpkg",
+    }
+
+
+def test_scanner_detects_runctx_string_code():
+    # cProfile/profile 模块级 runctx 的 statement 与
+    # Profile/Trace/Pdb 类限定 runctx 的 cmd 字符串代码里写
+    # 的 import 是 runner 字符串代码同族（registry82）：
+    # statement/cmd 字面量真执行，模块名只出现在字符串里，
+    # 只登记 run/runeval 与 Bdb.runctx 时 used:no 只被这样
+    # 导入会假绿。实跑 cProfile.runctx/Trace.runctx import
+    # 后 sys.modules 有该模块；签名 inspect 实查
+    # runctx(statement, globals, locals)、Profile.runctx
+    # (cmd, ...)、Trace.runctx(cmd, ...)。普通对象同名
+    # 方法与变量代码不认。src/scripts 内此形零命中
+    # （git grep 核）。
+    text = (
+        "a = cProfile.runctx('import probepkg.sub', {}, {})\n"
+        "b = profile.runctx(statement='from secondpkg import x',"
+        " globals={}, locals={})\n"
+        "c = cProfile.Profile.runctx(prof, 'import thirdpkg')\n"
+        "d = profile.Profile.runctx(prof, cmd='import fourthpkg')\n"
+        "e = Profile.runctx(prof, 'import fifthpkg')\n"
+        "f = trace.Trace.runctx(tracer, cmd='import sixthpkg.sub')\n"
+        "g = Trace.runctx(tracer, 'import seventhpkg')\n"
+        "h = pdb.Pdb.runctx(dbg, 'import eighthpkg')\n"
+        "i = Pdb.runctx(dbg, cmd='__import__(\"ninthpkg\")')\n"
+        "j = cache.runctx('import not_a_pkg', {}, {})\n"
+        "k = cProfile.runctx(code, {}, {})\n"
+        "l = trace.Trace.runctx(tracer, code)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
+        "ninthpkg",
+    }
+
+
+def test_scanner_detects_equivalent_name_imports():
+    # 等价名余面（registry83）：builtins/__builtins__ 前缀
+    # __import__ 的 name= 形、pydoc.Helper.help 类限定形、
+    # pkgutil.iter_importers 按包名导入、code.compile_command
+    # 字符串代码都是已登记本体的等价名，只登记本体时
+    # used:no 只被这样引用会假绿。实跑 builtins.__import__/
+    # Helper.help/iter_importers 后 sys.modules 有该模块；
+    # code.compile_command is codeop.compile_command 同一
+    # 函数。普通对象同名方法与变量参数不认。src/scripts 内
+    # 此形零命中（git grep 核）。
+    text = (
+        "a = builtins.__import__(name='probepkg.sub')\n"
+        "b = __builtins__.__import__(name='secondpkg')\n"
+        "c = pydoc.Helper.help(h, 'thirdpkg.sub')\n"
+        "d = Helper.help(h, request='fourthpkg')\n"
+        "e = pkgutil.iter_importers('fifthpkg.sub')\n"
+        "f = _pkgutil.iter_importers(fullname='sixthpkg')\n"
+        "g = code.compile_command('import seventhpkg')\n"
+        "h = code.compile_command(source='from eighthpkg import x')\n"
+        "i = cache.help(h, 'not_a_pkg')\n"
+        "j = cache.iter_importers('not_b_pkg')\n"
+        "k = builtins.__import__(name=modname)\n"
+        "l = pkgutil.iter_importers(modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg", "eighthpkg",
+    }
+
+
+def test_scanner_detects_positional_package_anchor_imports():
+    # 位置形 package 锚点面（registry84）：import_module/
+    # find_spec 的第二参 package 按包名字面量定相对导入根，
+    # 此前只认 package= 关键字形，位置形漏认；src 内
+    # _import_module 别名形（from importlib import
+    # import_module as _import_module）同族。签名 inspect
+    # 实查 (name, package=None)；实跑 import_module(
+    # '.decoder', 'json') 后 sys.modules 有 json.decoder。
+    # 普通对象同名方法与变量参数不认。
+    text = (
+        "a = importlib.import_module('.sub', 'probepkg')\n"
+        "b = import_module('.sub', 'secondpkg')\n"
+        "c = importlib.util.find_spec('.sub', 'thirdpkg')\n"
+        "d = find_spec('.sub', 'fourthpkg')\n"
+        "e = _import_module('.sub', 'fifthpkg')\n"
+        "f = _find_spec('.sub', package='sixthpkg')\n"
+        "g = _import_module('seventhpkg.sub')\n"
+        "h = cache.import_module('.sub', 'not_a_pkg')\n"
+        "i = importlib.import_module('.sub', pkg_var)\n"
+        "j = cache.find_spec('.sub', 'not_b_pkg')\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg",
+    }
+
+
+def test_scanner_detects_pytest_importorskip_imports():
+    # pytest 按名导入面（registry85）：pytest.importorskip
+    # 的 modname 按点分名字面量真导入模块（缺失才 skip），
+    # 是 import_module/find_spec 同族，只登记 import 行时
+    # used:no 只被这样引用会假绿。签名 inspect 实查
+    # importorskip(modname, minversion=None, reason=None)；
+    # 实跑 importorskip('email.parser') 后 sys.modules 有
+    # 该模块。普通对象同名方法与变量参数不认。src/scripts
+    # 内此形零命中（git grep 核）。
+    text = (
+        "a = pytest.importorskip('probepkg.sub')\n"
+        "b = importorskip('secondpkg')\n"
+        "c = pytest.importorskip(modname='thirdpkg.sub')\n"
+        "d = importorskip(modname='fourthpkg')\n"
+        "e = cache.importorskip('not_a_pkg')\n"
+        "f = pytest.importorskip(modname)\n"
     )
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",

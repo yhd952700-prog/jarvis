@@ -735,10 +735,7 @@ def _quarantine_and_maybe_restore(
             os.path.join(quarantine_dir, "QUARANTINE.json"),
             db_path + ".quarantined.json"):
         try:
-            with open(marker_path, "w", encoding="utf-8") as fh:
-                json.dump(marker, fh, ensure_ascii=False, indent=2)
-                fh.flush()
-                os.fsync(fh.fileno())
+            atomic_write_json(marker_path, marker)
         except OSError:
             pass  # marker is evidence aid; the move itself already landed
     _fsync_dir(quarantine_dir)

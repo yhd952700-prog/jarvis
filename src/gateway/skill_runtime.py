@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .skill_import import DEFAULT_LIMITS, resolve_source_tier
 from .skill_store import SkillStore
 from src.common.atomic_write import atomic_write_json as _atomic_write
+from src.common.atomic_write import atomic_write_text
 from src.common.atomic_write import exclusive_file_lock
 from src.common.iso_time import parse_iso_or_none as _parse_iso
 from src._time import utc_now_iso_z as _now
@@ -1365,8 +1366,7 @@ def run_package(
     input_path = os.path.join(run_root, "input.json")
     stdout_path = os.path.join(run_root, "stdout.txt")
     stderr_path = os.path.join(run_root, "stderr.txt")
-    with open(input_path, "w", encoding="utf-8") as handle:
-        json.dump(params, handle, ensure_ascii=False)
+    atomic_write_text(input_path, json.dumps(params, ensure_ascii=False))
 
     cwd = run_dir if str(entry.get("cwd") or "workspace") != "skill" else install_dir
     env = _env_for_run(

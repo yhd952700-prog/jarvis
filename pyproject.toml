@@ -901,6 +901,28 @@ dependencies = [
     # single exit src/common/amqp_url.py, entry amqp-url-check;
     # same-batch lock/requirements/NOTICE/registry/SBOM.
     "pika>=1.5.2",
+    # kafka-python: Kafka client sole authority (2026-12-30
+    # Hughes global hot patrol6; 5,902 stars Apache-2.0 wheel
+    # LICENSE read; no Kafka organ in repo, zero required deps);
+    # single exit src/common/kafka_bootstrap.py, entry
+    # kafka-bootstrap-check; same-batch lock/requirements/
+    # NOTICE/registry/SBOM.
+    "kafka-python>=3.0.13",
+    # nats-py: NATS client sole authority (2026-12-30 Hughes
+    # global hot patrol7; 1,277 stars Apache-2.0 wheel LICENSE
+    # read; no NATS organ in repo, zero required deps);
+    # single exit src/common/nats_url.py, entry nats-url-check;
+    # same-batch lock/requirements/NOTICE/registry/SBOM.
+    "nats-py>=2.17.0",
+    # faststream: typed message framework sole authority
+    # (2026-12-30 Hughes global hot patrol8; 5,414 stars
+    # Apache-2.0 wheel LICENSE read; queue clients shipped
+    # but no typed framework/AsyncAPI organ; NATS broker on
+    # shipped nats-py, no extra); single exit
+    # src/common/faststream_spec.py, entry
+    # faststream-spec-check; same-batch lock/requirements/
+    # NOTICE/registry/SBOM.
+    "faststream>=0.7.9",
     # latex2mathml: LaTeX math to MathML sole authority
     # (2026-12-30 patrol-entry-wiring11; MIT, locked 3.81.1,
     # formerly only a docling-core transitive dependency with
@@ -942,6 +964,18 @@ dependencies = [
     # their faces, no dual authority; same-batch lock/
     # requirements/NOTICE/registry/SBOM).
     "tzfpy>=2.2.0",
+    # parsel: HTML CSS/XPath selector sole authority
+    # (2026-12-30 patrol takeover111 direct use; BSD-3-Clause
+    # LICENSE original read Copyright Scrapy developers,
+    # 1.12.1, transitive cssselect/w3lib BSD-3-Clause,
+    # frostwork Apache-2.0, jmespath/lxml already in tree,
+    # previously absent from lock; workalendar rejected:
+    # transitive lunardate GPL-3.0; extruct rejected: heavier
+    # chain for same face); single exit
+    # src/common/html_select.py pasted-HTML only never fetches,
+    # daily entry html-select same batch; same-batch lock/
+    # requirements/NOTICE/registry/SBOM).
+    "parsel>=1.12.0",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

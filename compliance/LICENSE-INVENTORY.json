@@ -1,5 +1,5 @@
 {
-  "count": 446,
+  "count": 454,
   "items": [
     {
       "license": "Apache-2.0",
@@ -429,6 +429,13 @@
       "version": "50.0.2"
     },
     {
+      "license": "BSD-3-Clause",
+      "name": "cssselect",
+      "registered": true,
+      "risk": "low",
+      "version": "1.6.0"
+    },
+    {
       "license": "MIT",
       "name": "cua-computer",
       "registered": true,
@@ -626,6 +633,13 @@
     },
     {
       "license": "MIT",
+      "name": "fast-depends",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.0"
+    },
+    {
+      "license": "MIT",
       "name": "fastapi",
       "registered": true,
       "risk": "low",
@@ -644,6 +658,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.1.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "faststream",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.9"
     },
     {
       "license": "BSD-2-Clause",
@@ -714,6 +735,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.1.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "frostwork",
+      "registered": true,
+      "risk": "low",
+      "version": "0.2.2"
     },
     {
       "license": "Apache-2.0",
@@ -1164,6 +1192,13 @@
       "version": "5.9.1"
     },
     {
+      "license": "Apache-2.0",
+      "name": "kafka-python",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.13"
+    },
+    {
       "license": "MIT",
       "name": "keyring",
       "registered": true,
@@ -1386,6 +1421,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.31.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "nats-py",
+      "registered": true,
+      "risk": "low",
+      "version": "2.17.0"
     },
     {
       "license": "MIT",
@@ -1659,6 +1701,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.22.4"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "parsel",
+      "registered": true,
+      "risk": "low",
+      "version": "1.12.1"
     },
     {
       "license": "Apache Software License",
@@ -3031,6 +3080,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.16"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "w3lib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.6.0"
     },
     {
       "license": "MIT License",

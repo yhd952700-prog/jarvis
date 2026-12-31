@@ -39,3 +39,15 @@
 宿主切换对照深化（batch19）：scripts/five_pages_host_switch.py 加查路径编码——连接应用/技能/工具的动态路径段都过 encodeURIComponent（路径编码齐），聊天渠道把 ch.name、记忆把 en.id 裸拼进路径（路径编码缺），名字/id 带斜杠、空格或 # 就会点错路由，点头接线时须一并编码；--require-all 同时要求路径编码齐。编码在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
 
 宿主切换对照深化（batch20）：scripts/five_pages_host_switch.py 加查错误原因——后端错误都带 detail（字符串或 {code,message}，HTTPException/deny），连接应用宿主 parseError 与技能/工具/聊天渠道 api() 都解析 body.detail 显示原因（错误原因齐），记忆 api() 只抛 HTTP 状态码不读 body（错误原因缺），失败时 Hughes 只看到裸码看不到原因，点头接线时须一并解析 detail；--require-all 同时要求错误原因齐。解析在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch21）：scripts/five_pages_host_switch.py 加查防重复点击——连接应用 busyRef、技能 busy key、工具 busy 都在请求飞行中禁用写按钮（防重复点击齐），聊天渠道与记忆 act() 没有 busy 守卫（防重复点击缺），双击记忆「记住」会重复记一条、渠道开启/白名单会发两次请求并跟刷新打架，点头接线时须一并禁用；--require-all 同时要求防重复点击齐。守卫在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch22）：scripts/five_pages_host_switch.py 加查请求超时——连接应用走宿主 bridge，request() 默认 rawFetch 15000ms AbortController 超时（请求超时齐），其余四岛 api() 的 fetch 没有 signal/超时（请求超时缺），后端挂住页面永远转圈、不出错也不能重试，点头接线时须一并加超时；--require-all 同时要求请求超时齐。超时在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch23）：scripts/five_pages_host_switch.py 加查未连接判定——四岛 load() 靠 String(e).includes("404"/"401") 分未连接/出错，但技能/工具/聊天渠道 api() 把 "HTTP <status>" 换成 body.detail.message 再抛、状态码丢失（未连接判定缺），鉴权头缺点的 401 只显示普通出错、进不了未连接态；记忆保留裸状态码判定齐（代价错误原因缺）、连接应用由宿主 live/err 快照判定齐，点头接线时须把状态码留在错误上；--require-all 同时要求未连接判定齐。判定在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch24）：scripts/five_pages_host_switch.py 加查搜索入口——连接应用/工具/记忆都有 type="search" 搜索框（搜索入口齐），技能是五页目录最长的一页却没有搜索框、聊天渠道也没有（搜索入口缺），点头切换后找一个技能只能整页往下滚，点头接线时须一并加搜索框；--require-all 同时要求搜索入口齐。搜索框在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch25）：scripts/five_pages_host_switch.py 加查截断明示——记忆页 load 只取 entries?limit=100 且不读后端返回的 has_more/count（截断明示缺），超 100 条的记忆静默看不见、没有总数也没有加载更多，Hughes 会以为贾维斯忘了；连接应用显示 totalApps+查看全部、技能/工具显示后端总数、聊天渠道整表加载不设 limit（截断明示齐），点头接线时须把 has_more 显示为总数/加载更多；--require-all 同时要求截断明示齐。明示在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch26）：scripts/five_pages_host_switch.py 加查高风险确认——连接应用撤销连接有确认弹窗、记忆删条目两步确认、工具没有破坏性写操作（高风险确认齐），技能「记住授权」长期授权一键生效紧挨「只批准这次」误点即长期放行、聊天渠道移出白名单一键踢人（高风险确认缺），点头接线时须一并加确认步；--require-all 同时要求高风险确认齐。确认在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。

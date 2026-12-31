@@ -830,6 +830,70 @@ components:
       src/common/amqp_url.py 解析连接串绝不回显凭据，入口
       text-tools amqp-url-check；同批 uv.lock/requirements/
       NOTICE/许可证清单/SBOM 再生对齐。
+  - name: freefall
+    version: preset
+    license: MIT
+    category: desktop-agent
+    shipped: false
+    source: https://github.com/walidboulanouar/freefall
+    evidence: walidboulanouar/freefall about 47702 stars MIT read 2026-12-30 batch6, Python brain loop.py 748231 bytes gate.py 348940 bytes, whole-machine desktop voice/screen agent plus 6 security advisories 2026-12-26; pinned dev preset single exit src/common/freefall_status.py, status entry freefall-check only, never imports installs or runs freefall, not bundled, not a second desktop authority, any run needs Hughes approval and advisory re-check.
+  - name: kafka-python
+    import_name: kafka
+    license: Apache-2.0
+    category: messaging
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      kafka-python 3.0.13 Apache-2.0 wheel LICENSE 原文实读；
+      全球巡逻补给，Kafka 客户端器官此前缺失，零必需依赖。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
+      src/common/kafka_bootstrap.py 解析代理列表只解析不连接，
+      入口 text-tools kafka-bootstrap-check；同批 uv.lock/
+      requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: nats-py
+    import_name: nats
+    license: Apache-2.0
+    category: messaging
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      nats-py 2.17.0 Apache-2.0 wheel LICENSE 原文实读；
+      全球巡逻补给，NATS 客户端器官此前缺失，零必需依赖。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
+      src/common/nats_url.py 解析服务器地址只解析不连接，
+      入口 text-tools nats-url-check；同批 uv.lock/
+      requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: faststream
+    import_name: faststream
+    license: Apache-2.0
+    category: messaging
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      faststream 0.7.9 Apache-2.0 wheel LICENSE 原文实读，
+      传递 fast-depends 3.1.0 MIT；全球巡逻补给，队列客户端
+      已有但类型化消息框架/AsyncAPI 器官此前缺失。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻直接依赖；单出口
+      src/common/faststream_spec.py 用上游 NatsBroker 生成
+      AsyncAPI 规格只生成不连接，入口 text-tools
+      faststream-spec-check；同批 uv.lock/requirements/
+      NOTICE/许可证清单/SBOM 再生对齐。
+  - name: fast-depends
+    import_name: fast_depends
+    license: MIT
+    category: messaging
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      fast-depends 3.1.0 MIT wheel LICENSE 原文实读；
+      faststream 必需传递依赖，同批登记。
+    action: >-
+      2026-12-30 Hughes 全球热门巡逻随 faststream 直接
+      登记；同批 uv.lock/requirements/NOTICE/许可证清单/
+      SBOM 再生对齐。
   - name: Faker
     import_name: faker
     license: MIT
@@ -1417,6 +1481,53 @@ components:
       导入 DLL, 正式包验货真用得上), 压缩包解析各归其出口
       不双权威, bytes-only 不读路径不执行, 原样使用不修改;
       同批 uv.lock/requirements/NOTICE/许可证清单/SBOM 再生对齐。
+  - name: parsel
+    import_name: parsel
+    license: BSD-3-Clause
+    category: web
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 line6 patrol takeover111 direct dependency
+      (isolated target 1.12.1 LICENSE original read BSD-3-Clause
+      Copyright Scrapy developers, previously absent from lock;
+      workalendar rejected transitive lunardate GPL-3.0, extruct
+      rejected heavier chain); single exit
+      src/common/html_select.py HTML CSS/XPath selector sole
+      authority, pasted HTML only never fetches URL, daily entry
+      html-select same batch, used unmodified; same-batch
+      uv.lock/requirements/NOTICE/licence inventory/SBOM.
+  - name: cssselect
+    import_name: cssselect
+    license: BSD-3-Clause
+    category: web
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 patrol takeover111 parsel transitive 1.6.0
+      BSD-3-Clause, no direct src import; same-batch lock/
+      requirements/NOTICE/licence inventory/SBOM.
+  - name: w3lib
+    import_name: w3lib
+    license: BSD-3-Clause
+    category: web
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 patrol takeover111 parsel transitive 2.6.0
+      BSD-3-Clause, no direct src import; same-batch lock/
+      requirements/NOTICE/licence inventory/SBOM.
+  - name: frostwork
+    import_name: frostwork
+    license: Apache-2.0
+    category: web
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-30 patrol takeover111 w3lib transitive 0.2.2
+      Apache-2.0 native wheels, no direct src import;
+      same-batch lock/requirements/NOTICE/licence
+      inventory/SBOM.
   - name: tzfpy
     import_name: tzfpy
     license: MIT
@@ -5796,6 +5907,118 @@ non_python_components:
     shipped: false
     source: https://github.com/browser-use/browser-use
     evidence: PyPI browser-use 1.0.12 wheel 311804 bytes 10 declared deps, LICENSE in wheel MIT Copyright (c) 2024 Gregor Zunic, telemetry ON by default in shipped config.py ANONYMIZED_TELEMETRY defaults true and false turns it off; pinned dev preset single exit src/common/browser_use_status.py, status entry browser-use-check only, never imports browser_use, not bundled, cdp-use stays shipped CDP exit, browser runs need Hughes approval own/authorised sites with telemetry hard off. freefall remains whole desktop agent not taken (6 security advisories, second authority), REA remains own/authorised approval-gated not hard-installed (npm unpacked about 210MB).
+  - name: rea-agents
+    version: 7.2.0
+    license: MIT
+    category: reverse-engineering
+    shipped: false
+    source: https://github.com/morluto/rea
+    evidence: npm rea-agents 7.2.0 MIT unpacked 209872602 bytes 44 declared deps read from npm registry 2026-12-30, upstream DISCLAIMER forbids DRM/anti-cheat bypass cloning and unauthorised targets own/authorised only; pinned dev preset single exit src/common/rea_status.py, status entry rea-check only, never installs or runs REA, not bundled, any run needs Hughes approval own/authorised systems. freefall remains whole desktop agent not taken (6 security advisories, second authority).
+  - name: openclaw
+    version: preset
+    license: MIT
+    category: whole-machine-assistant
+    shipped: false
+    source: https://github.com/openclaw/openclaw
+    evidence: openclaw/openclaw about 397071 stars MIT read 2026-12-30, whole-machine personal AI assistant with own gateway 20+ chat channels and native apps, binary about 200MB and over 1GB RAM; pinned dev preset single exit src/common/openclaw_status.py, status entry openclaw-check only, never imports installs or runs OpenClaw, never starts its gateway, not bundled, not a second gateway authority, learn design and extract parts only, any run needs Hughes approval.
+  - name: hermes-agent
+    version: preset
+    license: MIT
+    category: whole-machine-assistant
+    shipped: false
+    source: https://github.com/NousResearch/hermes-agent
+    evidence: NousResearch/hermes-agent about 277k stars MIT Copyright (c) 2025 Nous Research read 2026-12-30, whole-machine self-improving assistant with own gateway across chat channels and installer pulling uv Python Node ripgrep ffmpeg MinGit, LICENSE bars forks reusing Nous Google OAuth credentials; pinned dev preset single exit src/common/hermes_status.py, status entry hermes-check only, never imports installs or runs Hermes, never starts its gateway, not bundled, not a second gateway authority, learn design and extract parts only, any run needs Hughes approval and own OAuth client.
+  - name: opencode
+    version: preset
+    license: MIT
+    category: whole-machine-assistant
+    shipped: false
+    source: https://github.com/anomalyco/opencode
+    evidence: anomalyco/opencode about 237k stars MIT read 2026-12-30, whole-machine coding agent with own TUI desktop app and server, npm package about 216MB including platform binary; pinned dev preset single exit src/common/opencode_status.py, status entry opencode-check only, never imports installs or runs OpenCode, never starts its server, not bundled, not a second agent authority, learn design and extract parts only, any run needs Hughes approval.
+  - name: orca
+    version: preset
+    license: MIT
+    category: whole-machine-assistant
+    shipped: false
+    source: https://github.com/stablyai/orca
+    evidence: stablyai/orca 225831 stars MIT read 2026-12-30, whole-machine agent development environment running a fleet of coding agents in parallel worktrees on desktop mobile and remote runtime, Linux AppImage about 352MB and deb about 264MB at v1.4.328; pinned dev preset single exit src/common/orca_status.py, status entry orca-check only, never imports installs or runs Orca, never starts its fleet or remote runtime, not bundled, not a second agent authority, learn design and extract parts only, any run needs Hughes approval.
+  - name: deepseek-harness
+    version: preset
+    license: MIT
+    category: whole-machine-assistant
+    shipped: false
+    source: https://github.com/deepseek-ai/deepseek-harness
+    evidence: deepseek-ai/deepseek-harness 302989 stars MIT and about 550MB repository read 2026-12-30, whole-machine plugin-first agent harness with own runtime local Web UI MCP import and computer use, developer preview with compatibility-breaking changes promised; pinned dev preset single exit src/common/deepseek_harness_status.py, status entry deepseek-harness-check only, never imports installs or runs DeepSeek Harness, never starts its runtime or Web UI, not bundled, not a second agent authority, learn design and extract parts only, any run needs Hughes approval.
+  - name: goose
+    version: preset
+    license: Apache-2.0
+    category: whole-machine-agent
+    shipped: false
+    source: https://github.com/aaif-goose/goose
+    evidence: aaif-goose/goose about 58k stars Apache-2.0 read 2026-12-30, whole-machine local AI agent desktop app plus CLI with MCP extensions and own agent loop; pinned dev preset single exit src/common/goose_status.py, status entry goose-check only, never imports installs or runs goose, never starts its agent loop, not bundled, not a second agent authority, learn design and extract parts only, any run needs Hughes approval.
+  - name: t3code
+    version: preset
+    license: MIT
+    category: whole-machine-agent
+    shipped: false
+    source: https://github.com/pingdotgg/t3code
+    evidence: pingdotgg/t3code about 118k stars MIT read 2026-12-30, whole-machine control plane running coding agents from desktop web and phone clients; pinned dev preset single exit src/common/t3code_status.py, status entry t3code-check only, never imports installs or runs T3 Code, never starts its server or drives any coding agent, not bundled, not a second agent authority, learn design and extract parts only, any run needs Hughes approval.
+  - name: paperclip
+    version: preset
+    license: MIT
+    category: whole-machine-agent
+    shipped: false
+    source: https://github.com/paperclipai/paperclip
+    evidence: paperclipai/paperclip 125720 stars MIT repo 719567 KB read 2026-12-30, whole-machine app to manage agents at work; pinned dev preset single exit src/common/paperclip_status.py, status entry paperclip-check only, never imports installs or runs Paperclip, never starts its server or manages any agent, not bundled, not a second agent authority, learn design and extract parts only, any run needs Hughes approval.
+  - name: rakazo
+    version: preset
+    license: Apache-2.0
+    category: whole-machine-assistant
+    shipped: false
+    source: https://github.com/elie222/rakazo
+    evidence: elie222/rakazo 12879 stars Apache-2.0 and about 452MB repository read 2026-12-30, whole-machine open-source Grok Bot alternative with own bots chosen model and sandbox workspace; pinned dev preset single exit src/common/rakazo_status.py, status entry rakazo-check only, never imports installs or runs Rakazo, never starts its bots or sandbox, not bundled, not a second agent authority, learn design and extract parts only, any run needs Hughes approval.
+  - name: agent-reach
+    version: preset
+    license: MIT
+    category: internet-reader
+    shipped: false
+    source: https://github.com/Panniantong/Agent-Reach
+    evidence: Panniantong/Agent-Reach 131240 stars MIT and about 3.6MB repository read 2026-12-30, PyPI agent-reach 1.6.3 with requests loguru pyyaml yt-dlp deps; pinned dev preset single exit src/common/agent_reach_status.py, status entry agent-reach-check only, never imports agent_reach or runs a reader, never reads cookies, cookie channels carry account-ban risk and stay off, not bundled, install and any read need Hughes approval.
+  - name: horizon
+    version: preset
+    license: MIT
+    category: news-radar
+    shipped: false
+    source: https://github.com/Thysrael/Horizon
+    evidence: Thysrael/Horizon 24564 stars MIT and about 20MB repository read 2026-12-30, personal AI news radar aggregating and filtering news into a daily signal briefing; pinned dev preset single exit src/common/horizon_status.py, status entry horizon-check only, never imports horizon or fetches news or calls a model, not bundled, install and any run need Hughes approval.
+  - name: ortools
+    version: preset
+    license: Apache-2.0
+    category: optimization
+    shipped: false
+    source: https://github.com/google/or-tools
+    evidence: google/or-tools 16979 stars Apache-2.0 read 2026-12-30, PyPI ortools 9.15.6755 manylinux x86_64 wheel 29802795 bytes plus pandas numpy protobuf absl-py; pinned dev preset single exit src/common/ortools_status.py, status entry ortools-check only, never imports ortools or runs a solver, not bundled, install and solver runs need Hughes approval.
+  - name: biome
+    version: preset
+    license: MIT OR Apache-2.0
+    category: frontend-tooling
+    shipped: false
+    source: https://github.com/biomejs/biome
+    evidence: biomejs/biome 26613 stars MIT OR Apache-2.0 read 2026-12-30, npm @biomejs/biome 2.6.12 unpacked 1239519 bytes and platform binary @biomejs/cli-linux-x64 unpacked 86377478 bytes; pinned dev preset single exit src/common/biome_status.py, status entry biome-check only, never imports installs or runs Biome, never formats or lints files, not bundled, install and format/lint runs need Hughes approval.
+  - name: ty
+    version: preset
+    license: MIT
+    category: python-tooling
+    shipped: false
+    source: https://github.com/astral-sh/ty
+    evidence: astral-sh/ty 20791 stars MIT read 2026-12-30, PyPI ty 1.5.0 manylinux x86_64 wheel 17705492 bytes; pinned dev preset single exit src/common/ty_status.py, status entry ty-check only, never imports installs or runs ty, never type-checks files, not bundled, install and type-check runs need Hughes approval.
+  - name: openmausbot
+    version: preset
+    license: Apache-2.0
+    category: whole-machine-assistant
+    shipped: false
+    source: https://github.com/milind-soni/OpenMausBot
+    evidence: milind-soni/OpenMausBot 33688 stars Apache-2.0 core and about 1.28GB repository read 2026-12-30, whole-machine open-source Grok Bot alternative where each bot has own model connected apps and virtual machine, enterprise/ under separate enterprise licence never taken; pinned dev preset single exit src/common/openmausbot_status.py, status entry openmausbot-check only, never imports installs or runs OpenMausBot, never starts its bots or virtual machine, not bundled, not a second agent authority, learn design and extract parts only, any run needs Hughes approval.
   - name: hyperframes-parsers
     version: 0.10.83
     license: Apache-2.0

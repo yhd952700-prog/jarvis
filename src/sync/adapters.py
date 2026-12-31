@@ -19,6 +19,7 @@ import json
 import os
 from typing import Any, Dict, List, Optional
 
+from ..common.atomic_write import atomic_write_text
 from ..common.iso_time import iso_epoch_or_none, iso_order_key
 from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..common.sync_value import clean_turns, label_or_none, payload_or_none, scrub_credentials
@@ -524,8 +525,8 @@ class SyncAdapter:
 
             path = _settings_path()
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(payload, fh, ensure_ascii=False, indent=1)
+            atomic_write_text(
+                path, json.dumps(payload, ensure_ascii=False, indent=1))
             stamp = str(entity.get("updated_at") or "")
             state = sync_state.load_state()
             state["settings_stamp"] = stamp

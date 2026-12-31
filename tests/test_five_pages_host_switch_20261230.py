@@ -111,6 +111,68 @@ def test_scan_reports_real_host_call_sites():
     for page in ("apps", "skills", "tools", "channels"):
         assert by[page]["error_detail"] is True, page
     assert by["memory"]["error_detail"] is False
+    # batch21: readable failure is not a safe click -- a write
+    # button that stays live during its POST double-fires on a
+    # double click (memory add duplicates the entry, channels
+    # enable/whitelist POST twice and race the reload). Apps
+    # busyRef, skills busy key and tools busy disable their
+    # buttons in flight; channels/memory act() has no busy
+    # guard at all, so their write buttons stay clickable.
+    for page in ("apps", "skills", "tools"):
+        assert by[page]["double_submit_guard"] is True, page
+    for page in ("channels", "memory"):
+        assert by[page]["double_submit_guard"] is False, page
+    # batch22: guarded click is not a bounded wait -- apps rides
+    # the host bridge whose request() defaults rawFetch to a
+    # 15000ms AbortController timeout, but the other four islands'
+    # api() fetch has no signal/timeout at all, so a hung backend
+    # leaves the loading skeleton spinning forever with no error
+    # and no retry after the nod switch.
+    assert by["apps"]["request_timeout"] is True
+    for page in ("skills", "tools", "channels", "memory"):
+        assert by[page]["request_timeout"] is False, page
+    # batch23: bounded wait is not an honest offline state -- the
+    # four islands' load() decides offline vs error by
+    # String(e).includes("404"/"401"), but skills/tools/channels
+    # api() replaces "HTTP <status>" with body.detail.message, so
+    # the status is lost and a 401 (exactly what the missing auth
+    # header causes) shows as a generic error, never offline.
+    # Memory keeps the bare status so its offline detection works
+    # (at the cost of batch20 error_detail); apps gets live/err
+    # from the host snapshot.
+    for page in ("apps", "memory"):
+        assert by[page]["offline_detection"] is True, page
+    for page in ("skills", "tools", "channels"):
+        assert by[page]["offline_detection"] is False, page
+    # batch24: honest offline state is not a findable list -- apps,
+    # tools and memory carry a type="search" box, but skills (the
+    # longest catalogue of the five) and channels render their
+    # whole list with no search input at all, so after the nod
+    # switch Hughes must scroll the full skills list to find one.
+    for page in ("apps", "tools", "memory"):
+        assert by[page]["search_entry"] is True, page
+    for page in ("skills", "channels"):
+        assert by[page]["search_entry"] is False, page
+    # batch25: findable list is not a complete list -- memory
+    # loads limit=100 and ignores the backend has_more flag, so
+    # entries past 100 are silently invisible (no total, no
+    # load-more, no truncation notice). Apps shows totalApps +
+    # view-all, skills/tools show backend total, channels loads
+    # the full list with no limit parameter.
+    for page in ("apps", "skills", "tools", "channels"):
+        assert by[page]["truncation_notice"] is True, page
+    assert by["memory"]["truncation_notice"] is False
+    # batch26: complete list is not a safe misclick -- the
+    # highest-risk write on each page needs an explicit confirm
+    # step. Apps revoke is a confirm modal, memory delete is
+    # two-step, tools has no destructive write at all; but skills
+    # "approve-always" (standing grant, one click beside
+    # approve-once) and channels whitelist-remove fire on a
+    # single click with no confirm after the nod switch.
+    for page in ("apps", "tools", "memory"):
+        assert by[page]["destructive_confirm"] is True, page
+    for page in ("skills", "channels"):
+        assert by[page]["destructive_confirm"] is False, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -151,6 +213,24 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch18" in html
     assert "batch19" in html
     assert "batch20" in html
+    assert "batch21" in html
+    assert "batch22" in html
+    assert "batch23" in html
+    assert "batch24" in html
+    assert "batch25" in html
+    assert "batch26" in html
+    assert "高风险确认齐" in html
+    assert "高风险确认缺" in html
+    assert "截断明示齐" in html
+    assert "截断明示缺" in html
+    assert "搜索入口齐" in html
+    assert "搜索入口缺" in html
+    assert "未连接判定齐" in html
+    assert "未连接判定缺" in html
+    assert "请求超时齐" in html
+    assert "请求超时缺" in html
+    assert "防重复点击齐" in html
+    assert "防重复点击缺" in html
     assert "错误原因齐" in html
     assert "错误原因缺" in html
     assert "路径编码齐" in html
@@ -178,4 +258,10 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch18" in doc
     assert "batch19" in doc
     assert "batch20" in doc
+    assert "batch21" in doc
+    assert "batch22" in doc
+    assert "batch23" in doc
+    assert "batch24" in doc
+    assert "batch25" in doc
+    assert "batch26" in doc
     assert "five_pages_host_switch.py" in doc

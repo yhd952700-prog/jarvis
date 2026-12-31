@@ -214,6 +214,9 @@ _CATALOG = [
      "distro", "Apache-2.0"),
     ("tz-lookup", "经纬度查时区（输入 纬度, 经度，离线查 IANA 时区名）",
      "tzfpy", "MIT"),
+    ("html-select", "网页内容提取（粘贴网页 HTML，用 CSS/XPath"
+     "选择器抽价格/链接/标题，不抓取网址）",
+     "parsel", "BSD-3-Clause"),
     ("email-check", "邮箱格式校验（粘贴买家邮箱，查格式对不对并规范化，"
      "只验语法不查 DNS、不发邮件）",
      "email-validator", "Unlicense"),
@@ -264,6 +267,9 @@ _CATALOG = [
      "只查状态不启动浏览器不读网页，遥测默认开须硬关，"
      "运行浏览器任务须批准）",
      "browser-use", "MIT"),
+    ("rea-check", "逆向分析状态（REA 钉版预置、只查状态不安装"
+     "不运行不碰目标，自有/授权系统专用，运行须批准）",
+     "rea-agents", "MIT"),
     ("five-pages-check", "五页热门装没装（连接应用/技能/工具/"
      "聊天渠道/记忆知识热门开源逐家真探测装没装、许可证、"
      "风险与默认开关，微信桥封号风险默认关）",
@@ -387,6 +393,77 @@ _CATALOG = [
      "amqps:// 连接串，查主机/端口/虚拟主机/TLS 对不对，"
      "只解析不连接，绝不回显账号密码）",
      "pika", "BSD-3-Clause"),
+    ("freefall-check", "桌面智能体状态（freefall 预置、只查状态"
+     "不安装不运行不控桌面，6 条安全公告，运行须批准）",
+     "freefall", "MIT"),
+    ("openclaw-check", "整机助手状态（OpenClaw 预置、只查状态"
+     "不安装不运行不起网关，整机对手只学设计抽零件，"
+     "运行须批准）",
+     "openclaw", "MIT"),
+    ("hermes-check", "整机助手状态（Hermes 预置、只查状态"
+     "不安装不运行不起网关，整机对手只学设计抽零件，"
+     "运行须批准）",
+     "hermes-agent", "MIT"),
+    ("opencode-check", "整机助手状态（OpenCode 预置、只查状态"
+     "不安装不运行不起服务，整机对手只学设计抽零件，"
+     "运行须批准）",
+     "opencode", "MIT"),
+    ("orca-check", "整机助手状态（Orca 预置、只查状态"
+     "不安装不运行不起舰队，整机对手只学设计抽零件，"
+     "运行须批准）",
+     "orca", "MIT"),
+    ("deepseek-harness-check", "整机智能体状态（DeepSeek Harness 预置、"
+     "只查状态不安装不运行不起运行时，整机对手只学设计抽零件，"
+     "运行须批准）",
+     "deepseek-harness", "MIT"),
+    ("goose-check", "整机智能体状态（goose 预置、只查状态"
+     "不安装不运行不起智能体，整机对手只学设计抽零件，"
+     "运行须批准）",
+     "goose", "Apache-2.0"),
+    ("t3code-check", "整机智能体状态（T3 Code 预置、只查状态"
+     "不安装不运行不起服务，整机对手只学设计抽零件，"
+     "运行须批准）",
+     "t3code", "MIT"),
+    ("paperclip-check", "整机智能体状态（Paperclip 预置、只查状态"
+     "不安装不运行不起服务，整机对手只学设计抽零件，"
+     "运行须批准）",
+     "paperclip", "MIT"),
+    ("rakazo-check", "整机智能体状态（Rakazo 预置、只查状态"
+     "不安装不运行不起机器人，整机对手只学设计抽零件，"
+     "运行须批准）",
+     "rakazo", "Apache-2.0"),
+    ("ortools-check", "优化求解器状态（OR-Tools 预置、只查状态"
+     "不安装不运行不求解，热门零件运行须批准）",
+     "ortools", "Apache-2.0"),
+    ("biome-check", "前端格式化检查状态（Biome 预置、只查状态"
+     "不安装不运行不格式化，热门零件运行须批准）",
+     "biome", "MIT OR Apache-2.0"),
+    ("ty-check", "Python 类型检查状态（ty 预置、只查状态"
+     "不安装不运行不查类型，热门零件运行须批准）",
+     "ty", "MIT"),
+    ("agent-reach-check", "互联网之眼状态（Agent-Reach 预置、"
+     "只查状态不安装不运行不读 cookie，热门零件运行须批准）",
+     "agent-reach", "MIT"),
+    ("horizon-check", "新闻雷达状态（Horizon 预置、"
+     "只查状态不安装不运行不抓新闻不调模型，热门零件运行须批准）",
+     "horizon", "MIT"),
+    ("openmausbot-check", "整机智能体状态（OpenMausBot 预置、"
+     "只查状态不安装不运行不起机器人/虚拟机，整机对手只学"
+     "设计抽零件，运行须批准）",
+     "openmausbot", "Apache-2.0"),
+    ("kafka-bootstrap-check", "Kafka 代理地址检查（粘贴 "
+     "host:port,host:port 代理列表，查每个代理主机/端口/"
+     "地址族对不对，只解析不连接）",
+     "kafka-python", "Apache-2.0"),
+    ("nats-url-check", "NATS 服务器地址检查（粘贴 "
+     "nats://host:4222,tls://host:4222 地址列表，查每个"
+     "服务器协议/主机/端口/TLS 对不对，只解析不连接，"
+     "绝不回显账号密码）",
+     "nats-py", "Apache-2.0"),
+    ("faststream-spec-check", "FastStream 消息规格检查（粘贴 "
+     "NATS subject 列表，逗号或换行分隔，用上游框架生成 "
+     "AsyncAPI 规格查通道/操作个数，只生成不连接）",
+     "faststream", "Apache-2.0"),
     ("diff-summary", "补丁变更摘要（粘贴 .patch/.diff 内容，"
      "查改了哪些文件、增删多少行，只回路径与计数不回正文，"
      "审供应商/外包交付的补丁用）",
@@ -422,6 +499,42 @@ _CATALOG = [
     ("geojson-check", "GeoJSON 地图数据检查（粘贴 GeoJSON 内容，"
      "查要素/几何个数与类型，只回计数，坐标与属性值不回显）",
      "geojson", "BSD-3-Clause"),
+    ("vcard-check", "vCard 名片检查（粘贴 .vcf 内容，查名片张数"
+     "与字段名/计数，只回字段名，姓名邮箱电话不回显）",
+     "vobject", "Apache-2.0"),
+    ("org-check", "Org 笔记检查（粘贴 .org 内容，查标题/TODO/"
+     "排期个数，只回计数，标题标签日期不回显）",
+     "orgparse", "BSD-2-Clause"),
+    ("nbib-check", "PubMed 文献条目检查（粘贴 .nbib 内容，查条目/"
+     "期刊/综述个数，只回计数，作者与 PMID/DOI 不回显）",
+     "biopython", "Biopython License Agreement"),
+    ("mediawiki-check", "MediaWiki 维基文本检查（粘贴 .mediawiki "
+     "内容，查标题/链接/模板个数，只回计数，标题链接不回显）",
+     "mwparserfromhell", "MIT"),
+    ("gpx-check", "GPX 轨迹检查（粘贴 .gpx 内容，查航点/轨迹点/"
+     "路线点个数，只回计数，名称与坐标不回显）",
+     "lxml", "BSD-3-Clause"),
+    ("kml-check", "KML 地图标记检查（粘贴 .kml 内容，查标记/"
+     "文件夹/坐标个数，只回计数，名称与坐标不回显）",
+     "lxml", "BSD-3-Clause"),
+    ("gemtext-check", "Gemtext 胶囊文本检查（粘贴 .gmi 内容，"
+     "查标题/链接/列表/引用个数，只回计数，标题链接不回显）",
+     "gemtext", "MIT"),
+    ("fountain-check", "Fountain 剧本检查（粘贴 .fountain 内容，"
+     "查场景/角色/对白个数，只回计数，标题对白不回显）",
+     "fountain-parser", "MIT"),
+    ("opml-check", "OPML 订阅清单检查（粘贴 .opml 内容，查大纲/"
+     "订阅源/文件夹个数，只回计数，标题与网址不回显）",
+     "lxml", "BSD-3-Clause"),
+    ("tcx-check", "TCX 运动记录检查（粘贴 .tcx 内容，查活动/圈/"
+     "轨迹点个数，只回计数，心率坐标时间不回显）",
+     "lxml", "BSD-3-Clause"),
+    ("osm-check", "OSM 地图数据检查（粘贴 .osm 内容，查节点/路/"
+     "关系个数，只回计数，坐标与标签值不回显）",
+     "lxml", "BSD-3-Clause"),
+    ("textile-check", "Textile 标记检查（粘贴 .textile 内容，查标题/"
+     "段落/列表/表格/链接个数，只回计数，标题正文不回显）",
+     "textile", "BSD-3-Clause"),
 ]
 
 
@@ -659,6 +772,8 @@ _EXAMPLES: Dict[str, Any] = {
                       "status", {}),
     "browser-use-check": ("输入 status 查 Browser Use 浏览器智能体预置状态",
                           "status", {}),
+    "rea-check": ("输入 status 查 REA 逆向分析预置状态",
+                  "status", {}),
     "docling-doc": ("粘贴 DoclingDocument JSON 全文", '{"schema_name": "DoclingDocument", "version": "1.13.0", "name": "t", "origin": null, "furniture": {"self_ref": "#/furniture", "parent": null, "children": [], "content_layer": "furniture", "name": "_root_", "label": "unspecified"}, "body": {"self_ref": "#/body", "parent": null, "children": [{"cref": "#/texts/0"}], "content_layer": "body", "name": "_root_", "label": "unspecified"}, "groups": [], "texts": [{"self_ref": "#/texts/0", "parent": {"cref": "#/body"}, "children": [], "content_layer": "body", "label": "text", "prov": [], "orig": "hello jarvis", "text": "hello jarvis"}], "pictures": [], "tables": [], "key_value_items": [], "form_items": [], "pages": {}}', {}),
     "html-date": ("粘贴网页 HTML 全文；只抽发布日期，不抓取网址",
                   '<html><head><meta property="article:published_time" '
@@ -690,6 +805,10 @@ _EXAMPLES: Dict[str, Any] = {
                      "ID_LIKE=debian\nVERSION_CODENAME=noble", {}),
     "tz-lookup": ("输入纬度, 经度，如北京 39.9042, 116.4074",
                   "39.9042, 116.4074", {}),
+    "html-select": ("粘贴网页 HTML；options selector 填 CSS"
+                    "选择器如 .price::text，或 XPath 如 //a/@href",
+                    '<div class="price">US$7.50</div>',
+                    {"selector": ".price::text"}),
     "email-check": ("粘贴买家邮箱，如 info@liuhaoglobal.com",
                     "info@liuhaoglobal.com", {}),
     "five-pages-check": ("不用填，点运行看五页热门逐家装没装",
@@ -757,6 +876,46 @@ _EXAMPLES: Dict[str, Any] = {
                    {"x": "month", "y": "sales", "mark": "bar"}),
         "amqp-url-check": ("粘贴 AMQP 连接串",
                        "amqp://mq.example.com:5672/prod", {}),
+    "freefall-check": ("输入 status 查 freefall 桌面智能体预置状态",
+                       "status", {}),
+    "openclaw-check": ("输入 status 查 OpenClaw 整机助手预置状态",
+                       "status", {}),
+    "hermes-check": ("输入 status 查 Hermes 整机助手预置状态",
+                       "status", {}),
+    "opencode-check": ("输入 status 查 OpenCode 整机助手预置状态",
+                       "status", {}),
+    "orca-check": ("输入 status 查 Orca 整机助手预置状态",
+                   "status", {}),
+    "deepseek-harness-check": ("输入 status 查 DeepSeek Harness 预置状态",
+                               "status", {}),
+    "goose-check": ("输入 status 查 goose 整机智能体预置状态",
+                       "status", {}),
+    "t3code-check": ("输入 status 查 T3 Code 整机控制面预置状态",
+                       "status", {}),
+    "paperclip-check": ("输入 status 查 Paperclip 整机管理面预置状态",
+                          "status", {}),
+    "rakazo-check": ("输入 status 查 Rakazo 整机智能体预置状态",
+                       "status", {}),
+    "ortools-check": ("输入 status 查 OR-Tools 优化求解器预置状态",
+                        "status", {}),
+    "biome-check": ("输入 status 查 Biome 前端格式化检查预置状态",
+                      "status", {}),
+    "ty-check": ("输入 status 查 ty Python 类型检查预置状态",
+                      "status", {}),
+    "agent-reach-check": ("输入 status 查 Agent-Reach 互联网之眼"
+                            "预置状态", "status", {}),
+    "horizon-check": ("输入 status 查 Horizon 新闻雷达"
+                        "预置状态", "status", {}),
+    "openmausbot-check": ("输入 status 查 OpenMausBot 整机"
+                            "智能体预置状态", "status", {}),
+    "kafka-bootstrap-check": ("粘贴 Kafka 代理列表",
+                              "broker1.example.com:9092,"
+                              "broker2.example.com:9092", {}),
+    "nats-url-check": ("粘贴 NATS 服务器地址列表",
+                       "nats://nats1.example.com:4222,"
+                       "tls://nats2.example.com:4222", {}),
+    "faststream-spec-check": ("粘贴 NATS subject 列表",
+                              "orders.created,orders.shipped", {}),
 "psutil-check": ("填 status 查主机指标采样状态", "status", {}),
     "latex-mathml": ("粘贴 LaTeX 公式，如 x^2 + \\frac{1}{2}",
                      r"x^2 + \frac{1}{2}", {}),
@@ -824,6 +983,53 @@ _EXAMPLES: Dict[str, Any] = {
                       '{"type": "Point", "coordinates": '
                       '[121.5, 31.2]}, "properties": '
                       '{"name": "depot"}}]}', {}),
+    "vcard-check": ("粘贴 .vcf 内容，如 BEGIN:VCARD ... END:VCARD",
+                    "BEGIN:VCARD\nVERSION:3.0\nFN:Example Person\n"
+                    "EMAIL:person@example.com\nEND:VCARD\n", {}),
+    "org-check": ("粘贴 .org 内容，如 * TODO 任务",
+                  "#+TITLE: Example\n* TODO Example task\n"
+                  "** DONE Example subtask\n", {}),
+    "mediawiki-check": ("粘贴 .mediawiki 内容，如 = 标题 =",
+                        "= Example =\n== Section ==\n"
+                        "* item\n[[Page]]\n", {}),
+    "nbib-check": ("粘贴 PubMed .nbib，如 PMID- 行后接 PT  - 行",
+                   "PMID- 12345678\nTI  - Example Title\n"
+                   "PT  - Journal Article\n\n", {}),
+    "gpx-check": ("粘贴 .gpx 内容，如 <gpx> 里带 <wpt>/<trkpt>",
+                  '<gpx version="1.1" '
+                  'xmlns="http://www.topografix.com/GPX/1/1">'
+                  '<wpt lat="31.2" lon="121.5"/></gpx>', {}),
+    "kml-check": ("粘贴 .kml 内容，如 <kml> 里带 <Placemark>",
+                  '<kml xmlns="http://www.opengis.net/kml/2.2">'
+                  '<Document><Placemark><Point>'
+                  '<coordinates>121.5,31.2,0</coordinates>'
+                  '</Point></Placemark></Document></kml>', {}),
+    "gemtext-check": ("粘贴 .gmi 内容，如 # 标题",
+                      "# Example\n## Section\n"
+                      "=> gemini://example.com Example\n"
+                      "* item\n", {}),
+    "fountain-check": ("粘贴 .fountain 内容，如 INT. 房间 - 白天",
+                       "Title: Example\n\nINT. ROOM - DAY\n\n"
+                       "HERO\nHello.\n", {}),
+    "opml-check": ("粘贴 .opml 内容，如 <opml> 里带订阅 outline",
+                   '<opml version="2.0"><head><title>Example</title>'
+                   '</head><body><outline text="Example Feed" '
+                   'type="rss" xmlUrl="https://example.com/feed.xml"/>'
+                   '</body></opml>', {}),
+    "tcx-check": ("粘贴 .tcx 内容，如 <TrainingCenterDatabase> 里带活动",
+                  '<TrainingCenterDatabase '
+                  'xmlns="http://www.garmin.com/xmlschemas/'
+                  'TrainingCenterDatabase/v2"><Activities>'
+                  '<Activity Sport="Running"><Lap><Track>'
+                  '<Trackpoint/></Track></Lap></Activity>'
+                  '</Activities></TrainingCenterDatabase>', {}),
+    "osm-check": ("粘贴 .osm 内容，如 <osm> 里带节点",
+                  '<osm version="0.6"><node id="1" lat="31.2" '
+                  'lon="121.5"><tag k="name" v="Example"/></node>'
+                  '</osm>', {}),
+    "textile-check": ("粘贴 .textile 内容，如 h1. 标题",
+                      "h1. Example\n\np. Para with "
+                      "\"link\":https://example.com\n\n* item", {}),
 }
 
 
@@ -2814,6 +3020,26 @@ def _run_tz_lookup(text: str,
             "timezone": name}
 
 
+def _run_html_select(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    """Pasted HTML + CSS/XPath selector entry (patrol111)."""
+    from src.common.html_select import html_select
+
+    if set(options) - {"selector"}:
+        raise _bad("html-select options: only selector")
+    selector = options.get("selector")
+    if not isinstance(selector, str) or not selector.strip():
+        raise _bad("html-select needs options.selector")
+    if not text.strip():
+        raise _bad("text must be non-empty HTML")
+    import parsel  # noqa: F401  (absent -> honest 503 upstream)
+    matches = html_select(text, selector)
+    if matches is None:
+        raise _bad("invalid selector or unparseable HTML")
+    return {"selector": selector, "count": len(matches),
+            "matches": matches}
+
+
 def _run_distro_check(text: str,
                       options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.os_distro import parse_os_release
@@ -3021,6 +3247,24 @@ def _run_browser_use_check(text: str,
     if text.strip().lower() != "status":
         raise _bad("browser-use-check text must be: status")
     return browser_use_status()
+
+
+def _run_rea_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.rea_status import rea_boundary_check, rea_status
+
+    mode = text.strip().lower()
+    if mode == "status":
+        if options:
+            raise _bad("rea-check status takes no options")
+        return rea_status()
+    if mode != "check":
+        raise _bad("rea-check text must be: status or check")
+    if set(options) - {"ownership", "purpose", "approved"}:
+        raise _bad("rea-check options: ownership/purpose/approved")
+    return rea_boundary_check(options.get("ownership"),
+                              options.get("purpose"),
+                              options.get("approved"))
 
 
 def _run_docling_doc(text: str,
@@ -3718,6 +3962,232 @@ def _run_amqp_url_check(text: str,
     return out
 
 
+def _run_freefall_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.freefall_status import freefall_status
+
+    if options:
+        raise _bad("freefall-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("freefall-check text must be: status")
+    return freefall_status()
+
+
+def _run_openclaw_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.openclaw_status import openclaw_status
+
+    if options:
+        raise _bad("openclaw-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("openclaw-check text must be: status")
+    return openclaw_status()
+
+
+def _run_hermes_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.hermes_status import hermes_status
+
+    if options:
+        raise _bad("hermes-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("hermes-check text must be: status")
+    return hermes_status()
+
+
+def _run_opencode_check(text: str,
+                        options: Dict[str, Any]
+                        ) -> Dict[str, Any]:
+    from src.common.opencode_status import opencode_status
+
+    if options:
+        raise _bad("opencode-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("opencode-check text must be: status")
+    return opencode_status()
+
+
+def _run_orca_check(text: str,
+                    options: Dict[str, Any]
+                    ) -> Dict[str, Any]:
+    from src.common.orca_status import orca_status
+
+    if options:
+        raise _bad("orca-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("orca-check text must be: status")
+    return orca_status()
+
+
+def _run_deepseek_harness_check(text: str,
+                                options: Dict[str, Any]
+                                ) -> Dict[str, Any]:
+    from src.common.deepseek_harness_status import (
+        deepseek_harness_status)
+
+    if options:
+        raise _bad("deepseek-harness-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("deepseek-harness-check text must be: status")
+    return deepseek_harness_status()
+
+
+def _run_goose_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.goose_status import goose_status
+
+    if options:
+        raise _bad("goose-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("goose-check text must be: status")
+    return goose_status()
+
+
+def _run_t3code_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.t3code_status import t3code_status
+
+    if options:
+        raise _bad("t3code-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("t3code-check text must be: status")
+    return t3code_status()
+
+
+def _run_paperclip_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.paperclip_status import paperclip_status
+
+    if options:
+        raise _bad("paperclip-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("paperclip-check text must be: status")
+    return paperclip_status()
+
+
+def _run_rakazo_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.rakazo_status import rakazo_status
+
+    if options:
+        raise _bad("rakazo-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("rakazo-check text must be: status")
+    return rakazo_status()
+
+
+def _run_ortools_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.ortools_status import ortools_status
+
+    if options:
+        raise _bad("ortools-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("ortools-check text must be: status")
+    return ortools_status()
+
+
+def _run_agent_reach_check(text: str,
+                           options: Dict[str, Any]
+                           ) -> Dict[str, Any]:
+    from src.common.agent_reach_status import agent_reach_status
+
+    if options:
+        raise _bad("agent-reach-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("agent-reach-check text must be: status")
+    return agent_reach_status()
+
+
+def _run_horizon_check(text: str,
+                       options: Dict[str, Any]
+                       ) -> Dict[str, Any]:
+    from src.common.horizon_status import horizon_status
+
+    if options:
+        raise _bad("horizon-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("horizon-check text must be: status")
+    return horizon_status()
+
+
+def _run_biome_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.biome_status import biome_status
+
+    if options:
+        raise _bad("biome-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("biome-check text must be: status")
+    return biome_status()
+
+
+def _run_ty_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.ty_status import ty_status
+
+    if options:
+        raise _bad("ty-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("ty-check text must be: status")
+    return ty_status()
+
+
+def _run_openmausbot_check(text: str,
+                           options: Dict[str, Any]
+                           ) -> Dict[str, Any]:
+    from src.common.openmausbot_status import openmausbot_status
+
+    if options:
+        raise _bad("openmausbot-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("openmausbot-check text must be: status")
+    return openmausbot_status()
+
+
+def _run_kafka_bootstrap_check(text: str,
+                               options: Dict[str, Any]
+                               ) -> Dict[str, Any]:
+    from src.common.kafka_bootstrap import kafka_bootstrap_check
+
+    if options:
+        raise _bad("kafka-bootstrap-check takes no options")
+    import kafka  # noqa: F401  (absent -> honest 503 upstream)
+    out = kafka_bootstrap_check(text)
+    if out is None:
+        raise _bad("not a valid Kafka bootstrap servers list")
+    return out
+
+
+def _run_nats_url_check(text: str,
+                        options: Dict[str, Any]
+                        ) -> Dict[str, Any]:
+    from src.common.nats_url import nats_url_check
+
+    if options:
+        raise _bad("nats-url-check takes no options")
+    import nats  # noqa: F401  (absent -> honest 503 upstream)
+    out = nats_url_check(text)
+    if out is None:
+        raise _bad("not a valid NATS server URL list")
+    return out
+
+
+def _run_faststream_spec_check(text: str,
+                               options: Dict[str, Any]
+                               ) -> Dict[str, Any]:
+    from src.common.faststream_spec import (
+        faststream_spec_check)
+
+    if options:
+        raise _bad("faststream-spec-check takes no options")
+    import faststream  # noqa: F401  (absent -> honest 503)
+    out = faststream_spec_check(text)
+    if out is None:
+        raise _bad("not a valid NATS subject list")
+    return out
+
+
 def _run_chart_spec(text: str,
                     options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.chart_spec import chart_spec
@@ -3934,6 +4404,240 @@ def _run_geojson_check(text: str,
     return result
 
 
+def _run_vcard_check(text: str,
+                     options: Dict[str, Any]) -> Dict[str, Any]:
+    """vCard field names/counts only (wiring19, vobject).
+
+    vobject is the declared vCard parsing authority with no daily
+    entry; single exit src.common.vcard_summary lists field
+    names/counts, personal values never echo.
+    """
+    from src.common.vcard_summary import summarize_vcard
+
+    if options:
+        raise _bad("vcard-check takes no options")
+    import vobject  # noqa: F401  (absent -> honest 503)
+    result = summarize_vcard(text)
+    if result is None:
+        raise _bad("not valid vCard with named cards")
+    return result
+
+
+def _run_org_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """Org counts/presence only (wiring20, orgparse).
+
+    orgparse is the declared Org-mode parsing authority with no
+    daily entry; single exit src.common.org_summary counts
+    headlines/TODO/schedules, headline text/tags/dates never echo.
+    """
+    from src.common.org_summary import summarize_org
+
+    if options:
+        raise _bad("org-check takes no options")
+    import orgparse  # noqa: F401  (absent -> honest 503)
+    result = summarize_org(text)
+    if result is None:
+        raise _bad("not valid Org text with headlines")
+    return result
+
+
+def _run_nbib_check(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    """MEDLINE entry counts only (wiring85, biopython).
+
+    biopython is the declared .nbib parsing authority with no
+    daily entry; single exit src.common.nbib_summary counts
+    entries/journal/review, authors/PMID/DOI never echo.
+    """
+    from src.common.nbib_summary import summarize_nbib
+
+    if options:
+        raise _bad("nbib-check takes no options")
+    import Bio  # noqa: F401  (absent -> honest 503)
+    result = summarize_nbib(text)
+    if result is None:
+        raise _bad("not valid MEDLINE records")
+    return result
+
+
+def _run_mediawiki_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    """MediaWiki counts/presence only (wiring21, mwparserfromhell).
+
+    mwparserfromhell is the declared MediaWiki parsing authority
+    with no daily entry; single exit src.common.mediawiki_summary
+    counts headings/links/templates, heading/link text never echo.
+    """
+    from src.common.mediawiki_summary import summarize_mediawiki
+
+    if options:
+        raise _bad("mediawiki-check takes no options")
+    import mwparserfromhell  # noqa: F401  (absent -> honest 503)
+    result = summarize_mediawiki(text)
+    if result is None:
+        raise _bad("not valid MediaWiki text with headings")
+    return result
+
+
+def _run_gpx_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """GPX point/track counts only (wiring86, lxml).
+
+    lxml via src.common.xml_parse is the declared GPX parsing
+    authority with no daily entry; single exit
+    src.common.gpx_summary counts points/tracks, names and
+    coordinates never echo.
+    """
+    from src.common.gpx_summary import summarize_gpx
+
+    if options:
+        raise _bad("gpx-check takes no options")
+    import lxml  # noqa: F401  (absent -> honest 503)
+    result = summarize_gpx(text)
+    if result is None:
+        raise _bad("not valid GPX with points")
+    return result
+
+
+def _run_kml_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """KML placemark/folder/coordinate counts only (wiring87, lxml).
+
+    lxml via src.common.xml_parse is the declared KML parsing
+    authority with no daily entry; single exit
+    src.common.kml_summary counts placemarks/folders/coordinates,
+    names and coordinates never echo.
+    """
+    from src.common.kml_summary import summarize_kml
+
+    if options:
+        raise _bad("kml-check takes no options")
+    import lxml  # noqa: F401  (absent -> honest 503)
+    result = summarize_kml(text)
+    if result is None:
+        raise _bad("not valid KML with placemarks")
+    return result
+
+
+def _run_gemtext_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    """Gemtext counts only (wiring22, gemtext).
+
+    gemtext is the declared Gemtext parsing authority with no
+    daily entry; single exit src.common.gemtext_summary counts
+    headings/links/lists/quotes, heading/link text never echo.
+    """
+    from src.common.gemtext_summary import summarize_gemtext
+
+    if options:
+        raise _bad("gemtext-check takes no options")
+    import gemtext  # noqa: F401  (absent -> honest 503)
+    result = summarize_gemtext(text)
+    if result is None:
+        raise _bad("not valid Gemtext with headings or links")
+    return result
+
+
+def _run_fountain_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    """Fountain counts only (wiring23, fountain-parser).
+
+    fountain-parser is the declared Fountain parsing authority with
+    no daily entry; single exit src.common.fountain_summary counts
+    scenes/characters/dialogue, title/dialogue text never echo.
+    """
+    from src.common.fountain_summary import summarize_fountain
+
+    if options:
+        raise _bad("fountain-check takes no options")
+    import fountain_parser  # noqa: F401  (absent -> honest 503)
+    result = summarize_fountain(text)
+    if result is None:
+        raise _bad("not valid Fountain with scene headings")
+    return result
+
+
+def _run_opml_check(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    """OPML counts only (wiring24, lxml via xml_parse).
+
+    OPML subscription outlines parse through the existing xml_parse
+    single exit (see opml_job) with no daily entry; single exit
+    src.common.opml_summary counts outlines/feeds/folders, titles
+    and URLs never echo.
+    """
+    from src.common.opml_summary import summarize_opml
+
+    if options:
+        raise _bad("opml-check takes no options")
+    import lxml  # noqa: F401  (absent -> honest 503)
+    result = summarize_opml(text)
+    if result is None:
+        raise _bad("not valid OPML with feed outlines")
+    return result
+
+
+def _run_tcx_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """TCX activity/lap/trackpoint counts only (wiring88, lxml).
+
+    lxml via src.common.xml_parse is the declared TCX parsing
+    authority with no daily entry; single exit
+    src.common.tcx_summary counts activities/laps/trackpoints,
+    heart-rate values, coordinates and timestamps never echo.
+    """
+    from src.common.tcx_summary import summarize_tcx
+
+    if options:
+        raise _bad("tcx-check takes no options")
+    import lxml  # noqa: F401  (absent -> honest 503)
+    result = summarize_tcx(text)
+    if result is None:
+        raise _bad("not valid TCX with activities and trackpoints")
+    return result
+
+
+def _run_osm_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """OSM node/way/relation counts only (wiring89, lxml).
+
+    lxml via src.common.xml_parse is the declared OSM parsing
+    authority with no daily entry; single exit
+    src.common.osm_summary counts nodes/ways/relations/tags,
+    coordinates, tag values and usernames never echo.
+    """
+    from src.common.osm_summary import summarize_osm
+
+    if options:
+        raise _bad("osm-check takes no options")
+    import lxml  # noqa: F401  (absent -> honest 503)
+    result = summarize_osm(text)
+    if result is None:
+        raise _bad("not valid OSM with nodes, ways or relations")
+    return result
+
+
+
+def _run_textile_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    """Textile structure counts only (wiring25, textile).
+
+    textile is the declared Textile parsing authority (textile_job)
+    with no daily entry; single exit src.common.textile_summary
+    counts headings/paragraphs/lists/tables/links/images, heading
+    and body text never echo.
+    """
+    from src.common.textile_summary import summarize_textile
+
+    if options:
+        raise _bad("textile-check takes no options")
+    import textile  # noqa: F401  (absent -> honest 503)
+    result = summarize_textile(text)
+    if result is None:
+        raise _bad("not valid Textile markup")
+    return result
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -4039,9 +4743,11 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "litellm-check": _run_litellm_check,
     "ragflow-check": _run_ragflow_check,
     "browser-use-check": _run_browser_use_check,
+    "rea-check": _run_rea_check,
     "font-check": _run_font_check,
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,
+    "html-select": _run_html_select,
     "email-check": _run_email_check,
     "five-pages-check": _run_five_pages_check,
     "doc-to-markdown": _run_doc_to_markdown,
@@ -4069,6 +4775,25 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "postgres-dsn-check": _run_postgres_dsn_check,
     "chart-spec": _run_chart_spec,
     "amqp-url-check": _run_amqp_url_check,
+    "freefall-check": _run_freefall_check,
+    "openclaw-check": _run_openclaw_check,
+    "hermes-check": _run_hermes_check,
+    "opencode-check": _run_opencode_check,
+    "orca-check": _run_orca_check,
+    "deepseek-harness-check": _run_deepseek_harness_check,
+    "goose-check": _run_goose_check,
+    "t3code-check": _run_t3code_check,
+    "paperclip-check": _run_paperclip_check,
+    "rakazo-check": _run_rakazo_check,
+    "ortools-check": _run_ortools_check,
+    "biome-check": _run_biome_check,
+    "ty-check": _run_ty_check,
+    "agent-reach-check": _run_agent_reach_check,
+    "horizon-check": _run_horizon_check,
+    "openmausbot-check": _run_openmausbot_check,
+    "kafka-bootstrap-check": _run_kafka_bootstrap_check,
+    "nats-url-check": _run_nats_url_check,
+    "faststream-spec-check": _run_faststream_spec_check,
     "psutil-check": _run_psutil_check,
     "latex-mathml": _run_latex_mathml,
     "qr-generate": _run_qr_generate,
@@ -4086,6 +4811,18 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "enw-check": _run_enw_check,
     "ged-check": _run_ged_check,
     "geojson-check": _run_geojson_check,
+    "vcard-check": _run_vcard_check,
+    "org-check": _run_org_check,
+    "nbib-check": _run_nbib_check,
+    "mediawiki-check": _run_mediawiki_check,
+    "gpx-check": _run_gpx_check,
+    "kml-check": _run_kml_check,
+    "gemtext-check": _run_gemtext_check,
+    "fountain-check": _run_fountain_check,
+    "opml-check": _run_opml_check,
+    "tcx-check": _run_tcx_check,
+    "osm-check": _run_osm_check,
+    "textile-check": _run_textile_check,
 }
 
 

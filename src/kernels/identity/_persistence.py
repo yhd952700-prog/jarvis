@@ -944,8 +944,7 @@ class JsonFileStore:
         sidecar = f"{self.location}.torn-{torn_at}"
         try:
             if not os.path.exists(sidecar):
-                with open(sidecar, "w", encoding="utf-8") as handle:
-                    handle.write(text[torn_at:])
+                atomic_write_text(sidecar, text[torn_at:])
         except Exception:  # noqa: BLE001 - quarantine is evidence, not a gate
             logger.warning("could not write torn-tail quarantine %r", sidecar)
 

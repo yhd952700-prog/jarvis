@@ -1869,10 +1869,10 @@ class AIStateManager(SingletonMixin):
             ensure_ascii=False,
         )
         try:
-            with open(sentinel, "w", encoding="utf-8") as fh:
-                fh.write(payload)
-                fh.flush()
-                os.fsync(fh.fileno())
+            # shard92: sole authority atomic_write_text (tmp+fsync+replace);
+            # a crash mid-write must not leave a half sentinel that the
+            # reader then cannot parse for its detail.
+            atomic_write_text(sentinel, payload)
         except OSError as exc:
             # 哨兵写不进去也要让本次保存显式失败；后续保存仍有隔离文件兜底。
             logger.error("AIStateManager: cannot write goal sentinel %s: %s", sentinel, exc)

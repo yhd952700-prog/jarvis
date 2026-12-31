@@ -57,6 +57,7 @@ from src.common.anchor_value import (
     signature_text_or_none,
     token_text_or_none,
 )
+from src.common.atomic_write import atomic_write_text
 from src.common.base64_codec import b64_decode
 
 
@@ -506,12 +507,14 @@ class ExternalTransparencyAnchor:
         ok, reason = self.verify_consistency()
         if not ok:
             raise ValueError("refusing to save an inconsistent external anchor: %s" % reason)
-        with open(path, "w", encoding="utf-8") as fh:
-            for root_hex, receipt in self._anchored:
-                fh.write(
-                    json.dumps({"t": "extanchor", "root": root_hex, **receipt.to_record()})
-                    + "\n"
-                )
+        atomic_write_text(
+            path,
+            "".join(
+                json.dumps({"t": "extanchor", "root": root_hex, **receipt.to_record()})
+                + "\n"
+                for root_hex, receipt in self._anchored
+            ),
+        )
 
     @classmethod
     def load(

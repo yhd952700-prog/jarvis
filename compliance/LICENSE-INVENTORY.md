@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 446 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 454 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -68,6 +68,7 @@
 | cron-descriptor | 2.3.27 | MIT | low |
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
+| cssselect | 1.6.0 | BSD-3-Clause | low |
 | cua-computer | 0.5.19 | MIT | medium |
 | cua-core | 0.3.2 | MIT | medium |
 | culsans | 0.11.0 | ISC | low |
@@ -96,9 +97,11 @@
 | ezdxf | 1.4.5 | MIT | low |
 | face | 26.0.1 | BSD-3-Clause | low |
 | faker | 40.83.0 | MIT | low |
+| fast-depends | 3.1.0 | MIT | low |
 | fastapi | 0.162.5 | MIT | low |
 | fastjsonschema | 2.22.3 | BSD-3-Clause | low |
 | fastmcp-slim | 4.1.2 | Apache-2.0 | low |
+| faststream | 0.7.9 | Apache-2.0 | low |
 | feedparser | 6.0.14 | BSD-2-Clause | low |
 | feedparser-sgmllib | 2.1.0 | PSF-2.0 | low |
 | filelock | 4.3.3 | MIT | low |
@@ -109,6 +112,7 @@
 | flexparser | 0.4 | BSD-3-Clause | low |
 | fonttools | 4.69.1 | MIT | low |
 | fountain-parser | 0.1.1 | MIT | low |
+| frostwork | 0.2.2 | Apache-2.0 | low |
 | frozenlist | 1.8.0 | Apache-2.0 | low |
 | ftfy | 6.3.1 | Apache-2.0 | low |
 | gedcom7 | 1.4.0 | MIT | low |
@@ -173,6 +177,7 @@
 | jsonschema-path | 0.5.0 | Apache Software License | low |
 | jsonschema-specifications | 2025.9.1 | MIT | low |
 | jupyter-core | 5.9.1 | BSD-3-Clause | low |
+| kafka-python | 3.0.13 | Apache-2.0 | low |
 | keyring | 25.7.0 | MIT | low |
 | langcodes | 3.5.2 | MIT | low |
 | langfuse | 5.4.0 | MIT | low |
@@ -205,6 +210,7 @@
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | mypy-extensions | 1.2.0 | MIT | low |
 | narwhals | 2.31.0 | MIT | low |
+| nats-py | 2.17.0 | Apache-2.0 | low |
 | natsort | 8.4.0 | MIT | low |
 | nbformat | 5.11.1 | BSD-3-Clause | low |
 | neo4j | 6.4.1 | Apache-2.0 | low |
@@ -244,6 +250,7 @@
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
 | pangu | 7.0.0 | MIT | low |
 | parse | 1.22.4 | MIT | low |
+| parsel | 1.12.1 | BSD-3-Clause | low |
 | pathable | 0.6.0 | Apache Software License | low |
 | pathspec | 1.1.1 | MPL-2.0 | review |
 | pathvalidate | 3.3.1 | MIT | low |
@@ -440,6 +447,7 @@
 | validators | 0.36.0 | MIT | low |
 | vobject | 0.9.13 | Apache-2.0 | low |
 | vulture | 2.16 | MIT | low |
+| w3lib | 2.6.0 | BSD-3-Clause | low |
 | watchfiles | 1.3.0 | MIT License | low |
 | wcmatch | 13.0.2 | MIT | low |
 | wcwidth | 0.9.6 | MIT | low |
