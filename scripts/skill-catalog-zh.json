@@ -7750,5 +7750,185 @@
   "pyzotero": [
     "pyzotero 文献库",
     "操作 Zotero 文献库。"
+  ],
+  "qiime2-amplicon": [
+    "QIIME2 扩增子分析",
+    "用 QIIME2 做 16S/ITS 扩增子测序分析。"
+  ],
+  "qiskit": [
+    "Qiskit 量子计算",
+    "用 Qiskit 建量子电路并在本地或云端运行。"
+  ],
+  "qutip": [
+    "QuTiP 量子动力学",
+    "用 QuTiP 模拟开放量子系统动力学。"
+  ],
+  "rdkit": [
+    "RDKit 化学信息学",
+    "用 RDKit 处理分子结构、描述符与相似度。"
+  ],
+  "relion": [
+    "RELION 冷冻电镜",
+    "用 RELION 做冷冻电镜单颗粒重构。"
+  ],
+  "relsa-severity-assessment": [
+    "RELSA 严重度评估",
+    "按 RELSA 框架评估队列严重度并留证据。"
+  ],
+  "research-grants": [
+    "科研基金申请",
+    "写科研基金申请与预算说明。"
+  ],
+  "research-lookup": [
+    "科研文献检索",
+    "检索并核实科研文献与引用。"
+  ],
+  "rowan": [
+    "Rowan 计算化学",
+    "用 Rowan 做计算化学与分子性质预测。"
+  ],
+  "scanpy": [
+    "Scanpy 单细胞分析",
+    "用 Scanpy 做单细胞 RNA 测序分析。"
+  ],
+  "scholar-evaluation": [
+    "学者评估",
+    "按证据评估学者与研究产出。"
+  ],
+  "scientific-brainstorming": [
+    "科研头脑风暴",
+    "系统发散科研想法并评估筛选。"
+  ],
+  "scientific-critical-thinking": [
+    "科研批判性思维",
+    "批判性审查科研主张与证据。"
+  ],
+  "scientific-schematics": [
+    "科研示意图",
+    "绘制科研机制与流程示意图。"
+  ],
+  "scientific-slides": [
+    "科研幻灯片",
+    "制作科研汇报幻灯片。"
+  ],
+  "scientific-visualization": [
+    "科研可视化",
+    "做出版级科研图表与可视化。"
+  ],
+  "scientific-writing": [
+    "科研写作",
+    "写结构严谨的科研论文与报告。"
+  ],
+  "scikit-bio": [
+    "scikit-bio 生物信息",
+    "用 scikit-bio 做生物序列与生态分析。"
+  ],
+  "scikit-learn": [
+    "scikit-learn 机器学习",
+    "用 scikit-learn 建经典机器学习流水线。"
+  ],
+  "scikit-survival": [
+    "scikit-survival 生存分析",
+    "用 scikit-survival 做生存分析建模。"
+  ],
+  "scvelo": [
+    "scVelo RNA 速率",
+    "用 scVelo 做单细胞 RNA 速率分析。"
+  ],
+  "scvi-tools": [
+    "scvi-tools 单细胞模型",
+    "用 scvi-tools 训练单细胞概率模型。"
+  ],
+  "seaborn": [
+    "Seaborn 统计绘图",
+    "用 Seaborn 画统计图表。"
+  ],
+  "shap": [
+    "SHAP 模型解释",
+    "用 SHAP 解释机器学习模型预测。"
+  ],
+  "simpy": [
+    "SimPy 离散事件仿真",
+    "用 SimPy 建离散事件仿真。"
+  ],
+  "stable-baselines3": [
+    "Stable-Baselines3 强化学习",
+    "用 Stable-Baselines3 训练强化学习智能体。"
+  ],
+  "statistical-power": [
+    "统计功效分析",
+    "计算样本量与统计功效。"
+  ],
+  "statsmodels": [
+    "statsmodels 统计建模",
+    "用 statsmodels 做统计模型与检验。"
+  ],
+  "sympy": [
+    "SymPy 符号计算",
+    "用 SymPy 做符号数学推导。"
+  ],
+  "tamarind": [
+    "Tamarind 生物计算",
+    "用 Tamarind 做蛋白与生物计算任务。"
+  ],
+  "tellurium": [
+    "Tellurium 系统生物学",
+    "用 Tellurium 建系统生物学模型。"
+  ],
+  "tiledbvcf": [
+    "TileDB-VCF 变异存储",
+    "用 TileDB-VCF 存取基因组变异。"
+  ],
+  "timesfm-forecasting": [
+    "TimesFM 时序预测",
+    "用 TimesFM 做时间序列预测。"
+  ],
+  "torch-geometric": [
+    "PyTorch Geometric 图学习",
+    "用 PyTorch Geometric 做图神经网络。"
+  ],
+  "torchdrug": [
+    "TorchDrug 药物发现",
+    "用 TorchDrug 做分子与药物发现建模。"
+  ],
+  "transformers": [
+    "Transformers 模型库",
+    "用 Hugging Face Transformers 加载与微调模型。"
+  ],
+  "treatment-plans": [
+    "治疗计划",
+    "起草有证据的治疗计划草案。"
+  ],
+  "umap-learn": [
+    "UMAP 降维",
+    "用 UMAP 做高维数据降维可视化。"
+  ],
+  "uncertainty-and-units": [
+    "不确定度与单位",
+    "核查测量不确定度与单位一致性。"
+  ],
+  "usfiscaldata": [
+    "美国财政数据",
+    "查美国财政部公开财政数据。"
+  ],
+  "vaex": [
+    "Vaex 大表分析",
+    "用 Vaex 分析超大表格数据。"
+  ],
+  "venue-templates": [
+    "投稿模板",
+    "按会议期刊模板排版稿件。"
+  ],
+  "waypoint-bio": [
+    "Waypoint Bio 空间组学",
+    "用 Waypoint Bio 做空间组学分析。"
+  ],
+  "what-if-oracle": [
+    "假设情景推演",
+    "做 what-if 情景推演与敏感性分析。"
+  ],
+  "zarr-python": [
+    "Zarr 数组存储",
+    "用 Zarr 存取分块多维数组。"
   ]
 }
