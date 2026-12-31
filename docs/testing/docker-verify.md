@@ -5,7 +5,8 @@ never pulls large images, and is never disk-cleaned for this. Real
 container verification runs on GitHub Actions hosted runners via
 `.github/workflows/docker-verify.yml`.
 
-Layers: static `compose config` for all 11 compose files (parse only,
+Layers: static `compose config` for the 10 compose files with services
+(kafka is comments-only, labelled NOT_VERIFIED; parse only,
 never counted as a pass on its own); infra stack
 (postgres/redis/qdrant/etcd) real start + read/write probes +
 persistence across down/up + restart recovery; cluster stacks

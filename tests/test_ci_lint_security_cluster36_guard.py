@@ -14,9 +14,11 @@ secret from one of the two places it was printed. Feed redis its
 ``requirepass`` through the stdin config (``redis-server -``, with
 backslash/quote escaping so the exact password survives), give
 redis-cli its documented ``REDISCLI_AUTH`` environment variable, and
-give wget its header through a 0600 ``WGETRC`` file on the bounded
-tmpfs that is removed after the probe. Pin all three forms and ban
-the argv forms everywhere in compose.
+give the qdrant healthcheck its header over bash ``/dev/tcp`` (the
+qdrant image ships no wget/curl at all, so the earlier 0600
+``WGETRC`` form could never pass; the key still expands from the
+environment inside the container and never rides in argv). Pin all
+three forms and ban the argv forms everywhere in compose.
 """
 import pathlib
 import re
@@ -86,10 +88,11 @@ def test_compose_secrets_not_in_argv():
                         "environment, not redis-cli -a argv")
             if image.startswith("qdrant/qdrant:"):
                 qdrant += 1
-                if "WGETRC=" not in text or "umask 077" not in text:
+                if "/dev/tcp/127.0.0.1/6333" not in text \
+                        or "api-key: %s" not in text or "wget --" in text or "WGETRC=" in text:
                     bad.append(
                         f"{where} qdrant healthcheck must pass api-key via "
-                        "0600 WGETRC file on tmpfs, not --header argv")
+                        "bash /dev/tcp (image has no wget), not --header argv")
     assert not bad, "\n".join(bad)
     assert services >= 35, f"only {services} services; stack deleted?"
     assert redis >= 8, f"only {redis} redis services; stack deleted?"

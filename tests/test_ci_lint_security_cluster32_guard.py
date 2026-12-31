@@ -64,9 +64,13 @@ def test_every_qdrant_service_requires_api_key():
             qdrant += 1
             if not API_KEY_ENV.search(text):
                 bad.append(f"{compose.name}:{name} no fail-closed API key")
-            if "header = api-key: %s" not in text \
-                    or "WGETRC=" not in text \
-                    or "$$QDRANT__SERVICE__API_KEY" not in text:
+            # The qdrant image ships no wget/curl, only bash: the
+            # healthcheck speaks HTTP over /dev/tcp and expands the
+            # api-key from the environment inside the container.
+            if "api-key: %s" not in text \
+                    or "/dev/tcp/127.0.0.1/6333" not in text \
+                    or "$$QDRANT__SERVICE__API_KEY" not in text \
+                    or "wget --" in text or "WGETRC=" in text:
                 bad.append(f"{compose.name}:{name} healthcheck unauthenticated")
     assert services >= 35, f"only {services} services found, stack deleted?"
     assert qdrant >= 2, f"only {qdrant} qdrant services found"

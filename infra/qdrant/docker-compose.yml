@@ -43,8 +43,11 @@ services:
       - QDRANT__TELEMETRY_DISABLED=true
       - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env - no default for security}
       - QDRANT__CONFIG__PROTECTED_URL_PATHS=/api/
+    # The qdrant image ships no wget/curl/nc, only bash: speak HTTP
+    # over bash /dev/tcp. The api-key value expands from the
+    # environment inside the container, never rides in argv.
     healthcheck:
-      test: ["CMD-SHELL", "umask 077; printf 'header = api-key: %s\\n' \"$$QDRANT__SERVICE__API_KEY\" > /tmp/.wgetrc-health; WGETRC=/tmp/.wgetrc-health wget --no-verbose --tries=1 --spider http://localhost:6333/healthz; rc=$$?; rm -f /tmp/.wgetrc-health; exit $$rc"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /healthz HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\napi-key: %s\\r\\nConnection: close\\r\\n\\r\\n' \"$$QDRANT__SERVICE__API_KEY\" >&3 && head -n 1 <&3 | grep -q ' 200 '"]
       interval: 10s
       timeout: 5s
       retries: 5

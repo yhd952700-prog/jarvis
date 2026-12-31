@@ -37,7 +37,7 @@ services:
       --advertise-client-urls=http://jarvis-etcd-0:2379
       --listen-peer-urls=http://0.0.0.0:2380
       --initial-advertise-peer-urls=http://jarvis-etcd-0:2380
-      --initial-cluster=jarvis-etcd-0=http://jarvis-etcd-0:2380
+      --initial-cluster=jarvis-etcd-0=http://jarvis-etcd-0:2380,jarvis-etcd-1=http://jarvis-etcd-1:2380,jarvis-etcd-2=http://jarvis-etcd-2:2380
       --initial-cluster-token=jarvis-etcd-cluster
       --initial-cluster-state=new
       --auto-compaction-mode=periodic
@@ -92,8 +92,8 @@ services:
     command: etcd
       --name=jarvis-etcd-1
       --data-dir=/etcd-data-1
-      --listen-client-urls=http://0.0.0.0:2378
-      --advertise-client-urls=http://jarvis-etcd-1:2378
+      --listen-client-urls=http://0.0.0.0:2379
+      --advertise-client-urls=http://jarvis-etcd-1:2379
       --listen-peer-urls=http://0.0.0.0:2380
       --initial-advertise-peer-urls=http://jarvis-etcd-1:2380
       --initial-cluster=jarvis-etcd-0=http://jarvis-etcd-0:2380,jarvis-etcd-1=http://jarvis-etcd-1:2380,jarvis-etcd-2=http://jarvis-etcd-2:2380

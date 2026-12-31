@@ -69,7 +69,7 @@ jobs:
                  docker-compose.observability.yml infra/postgres/docker-compose.yml \
                  infra/redis/docker-compose.yml infra/qdrant/docker-compose.yml \
                  infra/etcd/docker-compose.yml infra/observability/docker-compose.yml \
-                 infra/staging/docker-compose.yml infra/kafka/docker-compose.yml"
+                 infra/staging/docker-compose.yml"
           for f in $files; do
             echo "== $f"
             docker compose -p "${PROJECT_PREFIX}-static" -f "$f" config -q
@@ -82,6 +82,10 @@ jobs:
             --profile phoenix --profile host-metrics config -q
           docker compose -p "${PROJECT_PREFIX}-static" -f docker-compose.prod.yml \
             --profile infra config -q
+          # infra/kafka/docker-compose.yml is comments-only (0 services);
+          # compose config rejects an empty file, so it stays out of the
+          # loop and labelled NOT_VERIFIED below (ROUTE-D #11), not green.
+          echo "== infra/kafka/docker-compose.yml NOT_VERIFIED (0 services, comments-only)"
       - name: Layered summary
         if: always()
         run: |
@@ -90,7 +94,7 @@ jobs:
             echo '| Layer | State |'
             echo '|---|---|'
             echo '| docker/compose versions | checked above |'
-            echo '| compose config (11 files, incl. profiles) | this job |'
+            echo '| compose config (10 files, incl. profiles; kafka excluded) | this job |'
             echo '| phoenix runtime | NOT_VERIFIED - image unpinned (ROUTE-D #2) |'
             echo '| kafka runtime | NOT_VERIFIED - compose file has 0 services (ROUTE-D #11) |'
             echo '| alertmanager notification delivery | NOT_VERIFIED - no destination configured (ROUTE-D #9) |'
@@ -117,7 +121,6 @@ jobs:
             echo "::add-mask::$val"; echo "$v=$val" >> "$GITHUB_ENV"
           done
           echo "POSTGRES_USER=jarvis" >> "$GITHUB_ENV"
-          echo "POSTGRES_DB=jarvis_test" >> "$GITHUB_ENV"
       - name: Versions, config, real start, wait for health
         run: |
           docker --version; docker compose version
@@ -128,7 +131,7 @@ jobs:
         run: |
           set -euo pipefail
           C="docker compose -f docker-compose.infra.yml"
-          $C exec -T postgres psql -U jarvis -d jarvis_test -v ON_ERROR_STOP=1 \
+          $C exec -T postgres psql -U jarvis -d jarvis_ai_os -v ON_ERROR_STOP=1 \
             -c "CREATE TABLE IF NOT EXISTS ci_probe(id int primary key, v text);" \
             -c "INSERT INTO ci_probe VALUES (1,'persist-me') ON CONFLICT (id) DO UPDATE SET v=EXCLUDED.v;"
           $C exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning SET ci:probe persist-me'
@@ -153,7 +156,7 @@ jobs:
             [ "$h" -ge 4 ] && break; sleep 5
           done
           $C ps
-          [ "$($C exec -T postgres psql -U jarvis -d jarvis_test -tAc "SELECT v FROM ci_probe WHERE id=1")" = "persist-me" ]
+          [ "$($C exec -T postgres psql -U jarvis -d jarvis_ai_os -tAc "SELECT v FROM ci_probe WHERE id=1")" = "persist-me" ]
           [ "$($C exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning GET ci:probe')" = "persist-me" ]
           curl -fsS -X POST http://127.0.0.1:6333/collections/ci_probe/points/search \
             -H "api-key: $QDRANT_API_KEY" -H 'Content-Type: application/json' \
@@ -208,7 +211,6 @@ jobs:
             echo "::add-mask::$val"; echo "$v=$val" >> "$GITHUB_ENV"
           done
           echo "POSTGRES_USER=jarvis" >> "$GITHUB_ENV"
-          echo "POSTGRES_DB=jarvis_test" >> "$GITHUB_ENV"
           printf '%s' "$(openssl rand -hex 16)" > infra/observability/.metrics_token
       - name: Config, real start, wait for health
         run: |
@@ -222,11 +224,11 @@ jobs:
           C="docker compose -f ${{ matrix.file }}"
           case "${{ matrix.stack }}" in
             postgres)
-              $C exec -T postgres-primary psql -U jarvis -d jarvis_test -v ON_ERROR_STOP=1 \
+              $C exec -T postgres-primary psql -U jarvis -d jarvis_ai_os -v ON_ERROR_STOP=1 \
                 -c "CREATE TABLE IF NOT EXISTS ci_probe(id int primary key);" \
                 -c "INSERT INTO ci_probe VALUES (1) ON CONFLICT DO NOTHING;"
               for i in $(seq 1 30); do
-                n=$($C exec -T postgres-primary psql -U jarvis -d jarvis_test -tAc \
+                n=$($C exec -T postgres-primary psql -U jarvis -d jarvis_ai_os -tAc \
                   "SELECT count(*) FROM pg_stat_replication" || echo 0)
                 [ "$n" -ge 1 ] && break; sleep 5
               done
