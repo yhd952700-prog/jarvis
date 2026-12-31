@@ -774,6 +774,18 @@ _ast_register(["Requirement", "pkg_resources.Requirement",
                "_pkg_resources.Requirement",
                "packaging.requirements.Requirement"],
               "dist", 0, ("requirement_string",))
+# Requirement.parse 按发行名面（registry91）：
+# pkg_resources.Requirement.parse(s) 是 Requirement(s)
+# 构造的类方法等价面、parse_requirements(strs) 按发行名
+# 字面量列表批量解析，是 Requirement 构造/get_distribution
+# 同族，只登记构造漏认假绿。签名 inspect 实查 parse(s)、
+# parse_requirements(strs)；实跑 parse('probepkg>=1') 与
+# parse_requirements(['secondpkg']) 均得 Requirement。
+# 裸 parse_requirements 是自家函数名不认，普通对象与
+# 变量参数不认。
+_ast_register(["Requirement.parse", "pkg_resources.Requirement.parse",
+               "_pkg_resources.Requirement.parse"],
+              "dist", 0, ("s",))
 _ast_register(["shutil.which", "_shutil.which"], "exe", 0, ("cmd",))
 _ast_register(["find_library", "ctypes.util.find_library"], "exe", 0, ("name",))
 for _fn in ("CDLL", "WinDLL", "PyDLL", "OleDLL"):
@@ -947,6 +959,24 @@ def _roots_from_ast(text):
                         root = _ast_root(name_node.value, "module")
                         if root:
                             roots.add(root)
+                continue
+            # parse_requirements 列表形（registry91）：
+            # pkg_resources.parse_requirements(strs) 的 strs
+            # 是发行名字面量列表/元组，逐项提取；裸名是自家
+            # 函数不认，单字符串形是误用（逐字迭代）不认。
+            if spec is None and chain in (
+                    "pkg_resources.parse_requirements",
+                    "_pkg_resources.parse_requirements"):
+                seq = node.args[0] if node.args else next(
+                    (kw.value for kw in node.keywords
+                     if kw.arg == "strs"), None)
+                if isinstance(seq, (ast.List, ast.Tuple)):
+                    for elt in seq.elts:
+                        if isinstance(elt, ast.Constant) and isinstance(
+                                elt.value, str):
+                            root = _ast_root(elt.value, "dist")
+                            if root:
+                                roots.add(root)
                 continue
             # exec/eval/compile/codeop.compile_command 的代码
             # 字面量里写的 import 是真引用（与 "-c" 内联同族，
@@ -3218,4 +3248,29 @@ def test_scanner_detects_pkg_resources_provider_script_name_literals():
     )
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "third_pkg", "fourthpkg",
+    }
+
+
+def test_scanner_detects_requirement_parse_name_literals():
+    # Requirement.parse/parse_requirements 按发行名面
+    # （registry91）：Requirement.parse(s) 是 Requirement(s)
+    # 构造的类方法等价面、parse_requirements(strs) 按发行名
+    # 字面量列表批量解析，是 Requirement 构造同族，只登记
+    # 构造漏认假绿。裸 parse_requirements 是自家函数名、
+    # 普通对象与变量参数不认。src/scripts 内此形零命中
+    # （裸 parse_requirements 为自家函数）。
+    text = (
+        "a = pkg_resources.Requirement.parse('probepkg>=1')\n"
+        "b = _pkg_resources.Requirement.parse(s='secondpkg')\n"
+        "c = Requirement.parse('third-pkg>=2')\n"
+        "d = list(pkg_resources.parse_requirements("
+        "['fourthpkg>=1', 'fifth-pkg']))\n"
+        "e = list(_pkg_resources.parse_requirements(strs=('sixthpkg',)))\n"
+        "f = cache.Requirement.parse('not_a_pkg')\n"
+        "g = pkg_resources.Requirement.parse(reqname)\n"
+        "h = list(parse_requirements(['ownpkg']))\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "third_pkg", "fourthpkg",
+        "fifth_pkg", "sixthpkg",
     }
