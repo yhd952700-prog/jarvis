@@ -576,6 +576,9 @@ _CATALOG = [
     ("svg-check", "SVG 图形检查（粘贴 .svg 内容，查形状/文字/"
      "图片/链接个数，只回计数，标题文字链接不回显）",
      "svgelements", "MIT"),
+    ("adoc-check", "AsciiDoc 文档检查（粘贴 .adoc 内容，"
+     "查标题/章节/列表/表格/链接个数，只回计数，标题正文不回显）",
+     "all2md", "MIT"),
 ]
 
 
@@ -1111,6 +1114,10 @@ _EXAMPLES: Dict[str, Any] = {
                   '<svg xmlns="http://www.w3.org/2000/svg" '
                   'viewBox="0 0 10 10">'
                   '<rect width="5" height="5"/></svg>', {}),
+    "adoc-check": ("粘贴 .adoc 内容，如 = 标题",
+                   "= Example\n\n== Section\n\n"
+                   "Para with link:https://example.com[link]\n\n"
+                   "* item", {}),
 }
 
 
@@ -4915,6 +4922,26 @@ def _run_svg_check(text: str,
         raise _bad("not valid SVG with shapes")
     return result
 
+def _run_adoc_check(text: str,
+                    options: Dict[str, Any]) -> Dict[str, Any]:
+    """AsciiDoc structure counts only (wiring28, all2md).
+
+    all2md is the declared AsciiDoc parsing authority (adoc_job)
+    with no daily entry; single exit src.common.adoc_summary
+    counts titles/sections/lists/tables/links/images, headings,
+    link targets and body text never echo.
+    """
+    from src.common.adoc_summary import summarize_adoc
+
+    if options:
+        raise _bad("adoc-check takes no options")
+    import all2md  # noqa: F401  (absent -> honest 503)
+    result = summarize_adoc(text)
+    if result is None:
+        raise _bad("not valid AsciiDoc with headings")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -5113,6 +5140,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "creole-check": _run_creole_check,
     "tex-check": _run_tex_check,
     "svg-check": _run_svg_check,
+    "adoc-check": _run_adoc_check,
 }
 
 
