@@ -51,7 +51,7 @@ DUTIES = {
     },
     "runtime": {
         "engine": "node_sidecar", "label": "Runtime（Agent 执行运行时/loop）",
-        "authority": "目标：sidecar agent loop 为唯一执行循环；现状：runtime.agent 契约已注册（35 方法之一）、agent.step 未接线 fail-closed 如实拒绝，Python loop 仍在跑，替换序停写删除未完成（见 RUNTIME_CONTRACT）",
+        "authority": "目标：sidecar agent loop 为唯一执行循环；现状：runtime.agent 契约已注册（359 方法之一）、agent.step 未接线 fail-closed 如实拒绝，Python loop 仍在跑，替换序停写删除未完成（见 RUNTIME_CONTRACT）",
         "borrow": "Hermes Python 件只作 Python 侧辅助，不保留第二 loop",
         "candidates": [
             "1 OpenClaw packages/agent-core + embedded-agent-runner（MIT 66c4daa）",

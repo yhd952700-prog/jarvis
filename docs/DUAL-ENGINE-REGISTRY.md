@@ -14,7 +14,7 @@ Node 24.24.0 钉版，15 批收敛唯一宿主；治理枝 B-15
 `js.syntax_check`/信封/禁状态写契约已收编入 `job.execute`，
 不建第二 sidecar 进程，`runtime.agent` 只登记契约、`agent.step` 未接线 fail-closed 如实拒绝）。IPC 契约
 唯一权威 `src/dual_engine/`（protocol/supervisor/client），与
-`sidecar/src/protocol.ts` 由 parity 测试锁定（30 方法：含 data.retention、job.execute 与 runtime.agent）。
+`sidecar/src/protocol.ts` 由 parity 测试锁定（359 方法：含 data.retention、job.execute 与 runtime.agent）。
 `X-Jarvis-Client: node-sidecar` 为调用方契约（常量单源
 `dual_engine_registry.GATEWAY_CLIENT_HEADER/SIDECAR_CLIENT_VALUE`，
 api_usage 已 import 单源计数，本地常量已删）。
@@ -149,7 +149,7 @@ sidecar 零 npm 依赖（无 dependencies 故无 lockfile，manifest
 ## TS Runtime 契约（核心融合第四批分片 D，2026-12-19）
 
 Runtime 只登记契约、未接线：方法 `runtime.agent` / 能力
-`agent.step`（30 方法之一），契约面
+`agent.step`（359 方法之一），契约面
 `sidecar/src/runtime/runtime-contract.ts`（零依赖
 `dispatchRuntime` + `RUNTIME_METHOD_SCHEMA`；`protocol.ts` 一
 schema、`server.ts` 一 case 注册，收敛 sidecar op 登记形状

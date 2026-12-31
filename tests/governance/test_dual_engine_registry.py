@@ -181,3 +181,24 @@ def test_dual_engine_one_domain_header_single_source():
             continue
         assert GATEWAY_CLIENT_HEADER not in ts.read_text(
             encoding="utf-8"), ts
+
+
+def test_method_count_claims_match_protocol_authority():
+    """Registry/doc method counts must equal METHOD_SCHEMAS.
+
+    Drift found 2026-12-31: registry runtime authority said 35 and
+    the registry doc said 30 while the protocol authority (and the
+    parity test) held 359. Any future ``N 方法`` claim in these two
+    surfaces must move with the authority in the same batch.
+    """
+    from src.common.dual_engine_registry import DUTIES, EXISTING_NODE_SURFACES
+    from src.dual_engine.protocol import METHOD_SCHEMAS
+
+    expected = len(METHOD_SCHEMAS)
+    surfaces = [str(DUTIES), str(EXISTING_NODE_SURFACES),
+                (REPO / "docs" / "DUAL-ENGINE-REGISTRY.md").read_text(
+                    encoding="utf-8")]
+    claims = [int(n) for text in surfaces
+              for n in re.findall(r"(\d+) 方法", text)]
+    assert claims, "method-count claim missing from registry surfaces"
+    assert set(claims) == {expected}, (claims, expected)
