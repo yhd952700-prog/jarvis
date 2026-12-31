@@ -31,7 +31,7 @@ NEW_WORKFLOWS = ("scorecard.yml", "codeql.yml", "supply-chain-audit.yml")
 
 # (ecosystem, directory, manifest that must exist in that directory)
 DEPENDABOT_COVERAGE = (
-    ("pip", "/", "pyproject.toml"),
+    ("uv", "/", "uv.lock"),
     ("github-actions", "/", ".github/workflows/ci.yml"),
     ("npm", "/frontend", "frontend/package.json"),
     ("npm", "/sidecar", "sidecar/package.json"),

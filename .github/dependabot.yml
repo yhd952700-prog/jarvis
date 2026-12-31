@@ -1,6 +1,10 @@
 # Dependabot hosted updates (whitehat suitable-47 CI batch, 2026-12-25).
 # Directories verified against the tree at integration/jarvis-2.0 3b7cd9b23:
-#   pip             /                      pyproject.toml + requirements.txt
+#   uv              /                      pyproject.toml + uv.lock
+#     (pip ecosystem failed every push 2026-12-30: hashed
+#     uv-generated requirements.txt is not pip-updater native;
+#     uv ecosystem is GA and updates manifest + lockfile.
+#     requirements.txt regen stays a review配套 step.)
 #   github-actions  /                      .github/workflows/*.yml
 #   npm             /frontend              package.json + package-lock.json
 #   npm             /sidecar               package.json, zero third-party deps
@@ -20,7 +24,7 @@
 # PR is reviewed separately from the safe minor/patch PR.
 version: 2
 updates:
-  - package-ecosystem: pip
+  - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
