@@ -1,6 +1,6 @@
 """路线H守卫：连接纪律单权威普查棘轮 + db_only 26表登记。
 
-存量裸连接文件清单锁定于2026-12-31实测81文件，首批8+第二批37自有store+第三批15只读探针+第四批读写混合4文件只读站点+第五批备份/快照11文件逐站点分源只读/目标读写已迁单入口，余4（单入口本体2+基准/演练登记不迁2），逐类迁移见 docs/H-READONLY-PROBE-DESIGN-20261231.md 不盲迁：新增裸连接
+存量裸连接文件清单锁定于2026-12-31实测81文件，首批8+第二批37自有store+第三批15只读探针+第四批读写混合4文件只读站点+第五批备份/快照11文件逐站点分源只读/目标读写已迁单入口，余3（单入口本体2+演练登记不迁1，第六批基准临时库已迁），逐类迁移见 docs/H-READONLY-PROBE-DESIGN-20261231.md 不盲迁：新增裸连接
 文件即红，迁入 src.common.sqlite_connection 后从清单删行。
 登记表与 alembic 006 CREATE TABLE 集合逐字对账。
 """
@@ -11,7 +11,6 @@ import sqlite3
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 LEGACY_BARE_CONNECT = frozenset({
-    "src/benchmarks/sizing.py",
     "src/common/sqlite_connection.py",
     "src/common/sqlite_no_mmap.py",
     "src/reliability/chaos_drill.py",
@@ -177,7 +176,7 @@ def test_migrated_batch3_ro_probes_use_readonly_entry():
         assert "sqlite3.connect" not in text, rel
         assert "connect_sqlite_readonly" in text, rel
         assert rel not in LEGACY_BARE_CONNECT, rel
-    assert len(LEGACY_BARE_CONNECT) == 4
+    assert len(LEGACY_BARE_CONNECT) == 3
 
 MIGRATED_BATCH5_BACKUP = (
     "src/backup/path_rewrite.py",
@@ -377,3 +376,19 @@ def test_db_only_owner_columns_covered_by_alembic_chain():
         assert not missing, (table, missing)
         extra = [c for c in chain[table] if c not in owner_cols]
         assert extra in ([], ["api_key_enc"]), (table, extra)
+
+
+def test_migrated_batch6_benchmark_and_drill_exemption():
+    text = (ROOT / "src/benchmarks/sizing.py").read_text()
+    assert "sqlite3.connect" not in text
+    assert "connect_sqlite" in text
+    assert "src/benchmarks/sizing.py" not in LEGACY_BARE_CONNECT
+    # 演练文件唯一登记不迁: 短 timeout 制造锁竞争是演练目的本身,
+    # 理由必须写在代码里, 防止后人误迁掩盖 busy 分类。
+    drill = (ROOT / "src/reliability/chaos_drill.py").read_text()
+    assert "登记不迁" in drill and "timeout=0.2" in drill
+    assert LEGACY_BARE_CONNECT == frozenset({
+        "src/common/sqlite_connection.py",
+        "src/common/sqlite_no_mmap.py",
+        "src/reliability/chaos_drill.py",
+    })

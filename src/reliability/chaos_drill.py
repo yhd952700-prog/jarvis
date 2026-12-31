@@ -338,6 +338,8 @@ def _drill_db_lock(work: Path) -> Dict[str, Any]:
     """临时库独占锁 -> 写被拒且分类为 busy -> 释放后写成功、完整性 ok。"""
     work.mkdir(parents=True)
     db = work / "drill.db"
+    # 路线H登记不迁: 本演练故意裸连接短 timeout=0.2 制造锁竞争,
+    # 单入口 busy_timeout=10000 会掩盖 busy 分类, 迁入即毁演练目的。
     holder = sqlite3.connect(str(db), timeout=5)
     writer = sqlite3.connect(str(db), timeout=0.2)
     try:

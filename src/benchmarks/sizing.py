@@ -199,6 +199,9 @@ def harness_temp_db() -> Tuple[str, sqlite3.Connection]:
     """
     fd, path = tempfile.mkstemp(suffix=".db", prefix="jarvis_bench_")
     os.close(fd)
-    conn = sqlite3.connect(path)
+    # 路线H第六批: 临时基准库同走连接纪律单入口 (FK/busy_timeout/
+    # journal DELETE), 不再裸连接; 基准语义不变 (单写者逐事件提交)。
+    from src.common.sqlite_connection import connect_sqlite
+    conn = connect_sqlite(path)
     build_schema(conn)
     return path, conn
