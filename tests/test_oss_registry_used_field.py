@@ -509,6 +509,29 @@ _ast_register(["_find_and_load",
 _ast_register(["_run_module_as_main", "runpy._run_module_as_main",
                "_runpy._run_module_as_main"],
               "module", 0, ("mod_name",))
+# bootstrap 内部按名余面（registry87）：_gcd_import 是
+# __import__ 的引擎本体、_find_and_load_unlocked 是
+# _find_and_load 的无锁体、_builtin_from_name 按名造
+# builtin 模块、_bootstrap._resolve_name 的 package 是
+# 相对名锚点，都是 registry86 私有面的同族，只登记
+# _find_and_load/_find_spec 漏认假绿。签名 inspect 实查
+# _gcd_import(name, package=None, level=0)、
+# _find_and_load_unlocked(name, import_)、
+# _builtin_from_name(name)、_resolve_name(name, package,
+# level)；实跑 _gcd_import('email.parser') 后 sys.modules
+# 有该模块。裸 _resolve_name 与 src 自家函数同名不登记，
+# 只认限定形。普通对象与变量参数不认。
+_ast_register(["_gcd_import", "importlib._bootstrap._gcd_import",
+               "_bootstrap._gcd_import",
+               "_find_and_load_unlocked",
+               "importlib._bootstrap._find_and_load_unlocked",
+               "_bootstrap._find_and_load_unlocked",
+               "_builtin_from_name",
+               "importlib._bootstrap._builtin_from_name",
+               "_bootstrap._builtin_from_name",
+               "importlib._bootstrap._resolve_name",
+               "_bootstrap._resolve_name"],
+              "module", 0, ("name",))
 _ast_register(["spec_from_file_location", "importlib.util.spec_from_file_location",
                "SourceFileLoader", "ExtensionFileLoader", "SourcelessFileLoader",
                "importlib.machinery.SourceFileLoader",
@@ -993,7 +1016,12 @@ def _roots_from_ast(text):
                             roots.add(root)
             # resolve_name 的 package 是相对名锚点包名字面量
             # （位置第二参或 package=），与 name 同批提取。
-            if chain in ("resolve_name", "importlib.util.resolve_name"):
+            if chain in ("resolve_name", "importlib.util.resolve_name",
+                         "_gcd_import",
+                         "importlib._bootstrap._gcd_import",
+                         "_bootstrap._gcd_import",
+                         "importlib._bootstrap._resolve_name",
+                         "_bootstrap._resolve_name"):
                 pkg_arg = node.args[1] if len(node.args) > 1 else None
                 if pkg_arg is None:
                     for kw in node.keywords:
@@ -3020,4 +3048,32 @@ def test_scanner_detects_bootstrap_private_name_imports():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg",
+    }
+
+
+def test_scanner_detects_bootstrap_engine_name_imports():
+    # bootstrap 内部按名余面（registry87）：_gcd_import
+    # （__import__ 引擎本体）/_find_and_load_unlocked/
+    # _builtin_from_name/_bootstrap._resolve_name 的
+    # name/package 按点分名字面量真导入/锚定模块，是
+    # registry86 私有面同族，只登记 _find_and_load/
+    # _find_spec 漏认假绿。签名 inspect 实查见登记处
+    # 注释；实跑 _gcd_import('email.parser') 后
+    # sys.modules 有该模块。裸 _resolve_name 与 src
+    # 自家函数同名不登记。普通对象与变量参数不认。
+    # src/scripts 内此形零命中（git grep 核，
+    # _resolve_name 命中均为自家函数定义/调用）。
+    text = (
+        "a = importlib._bootstrap._gcd_import('probepkg.sub')\n"
+        "b = _gcd_import(name='secondpkg')\n"
+        "c = importlib._bootstrap._find_and_load_unlocked('thirdpkg.sub', __import__)\n"
+        "d = _builtin_from_name('fourthpkg')\n"
+        "e = importlib._bootstrap._resolve_name('.sub', 'fifthpkg', 1)\n"
+        "f = _bootstrap._gcd_import('.sub', package='sixthpkg')\n"
+        "g = cache._gcd_import('not_a_pkg')\n"
+        "h = _gcd_import(modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg",
     }
