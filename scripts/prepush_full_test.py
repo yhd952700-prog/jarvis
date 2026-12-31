@@ -27,8 +27,10 @@ from __future__ import annotations
 import argparse
 import re
 import shutil
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 STEPS = ["collection", "flake8", "wf-refs", "visual", "compose",
@@ -51,9 +53,44 @@ def _tail(proc, n=5):
 
 
 def step_collection(repo):
-    r = _run([sys.executable, "-m", "pytest", "--collect-only",
-              "-q", "tests/"], repo, 1800)
-    return r.returncode == 0, _tail(r)
+    # True full collection, streamed to a file under repo/.tmp --
+    # never capture_output: ~39k nodeids in RAM plus pytest's own
+    # collection footprint OOM-killed a local run (rc=137, 2m50s,
+    # 2026-12-31) and a tail-only detail hid count/timing. Prefer
+    # the repo .venv (locked [tests]+[migrations] env CI uses);
+    # fall back to the invoking interpreter, labelled.
+    venv_py = repo / ".venv" / "bin" / "python"
+    exe = str(venv_py) if venv_py.exists() else sys.executable
+    tmp = repo / ".tmp"
+    tmp.mkdir(exist_ok=True)
+    log = tmp / "prepush-collect.log"
+    env = {**os.environ, "TMPDIR": str(tmp)}
+    start = time.monotonic()
+    try:
+        with open(log, "wb") as fh:
+            r = subprocess.run(
+                [exe, "-m", "pytest", "tests/", "--collect-only",
+                 "-q", "-p", "no:cacheprovider"],
+                cwd=repo, stdout=fh, stderr=subprocess.STDOUT,
+                timeout=1800, env=env)
+        rc = r.returncode
+    except subprocess.TimeoutExpired:
+        rc = 124
+    except OSError as exc:
+        return False, f"collection could not start: {exc}"
+    secs = round(time.monotonic() - start, 1)
+    text = log.read_text(errors="replace")
+    m = re.search(r"(\d+) tests? collected", text)
+    collected = int(m.group(1)) if m else 0
+    errors = len(re.findall(r"^ERROR ", text, re.M))
+    detail = (f"collected={collected} errors={errors} rc={rc} "
+              f"secs={secs} exe={exe} log={log}")
+    if rc == 124:
+        detail += " (collection timed out at 1800s; wedged, not slow-pass)"
+    elif rc == 137:
+        detail += " (OOM-killed during collection; free memory / use repo .venv, do not shrink scope)"
+    ok = rc == 0 and collected > 0 and errors == 0
+    return ok, detail
 
 
 def step_flake8(repo):

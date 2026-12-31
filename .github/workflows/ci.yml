@@ -81,6 +81,20 @@ jobs:
     # （ci48）另把 bounded-store 类慢测从分钟级压回秒级。
     name: Run Tests (shard ${{ matrix.shard }} of 32)
     runs-on: ubuntu-24.04
+    env:
+      # Run 53004424497 root cause: 7/8 shard timeouts were single
+      # tests hanging 21-45min with zero progress (collection ~4min,
+      # not slow); no per-test cap meant one hang ate the whole
+      # 3000s shard and named no culprit. pytest-timeout is in the
+      # locked [tests] extra; 300s mirrors verify_readiness C3.
+      # A hanging test now FAILs by name in 300s -- verdict, not
+      # a bigger shard timeout masking it.
+      PYTEST_ADDOPTS: "--timeout=300"
+      # CI-only test signing secret (not a credential): without it
+      # jwt_handler warns per-process ephemeral keys, tokens do not
+      # survive restart / are not shared across workers.
+      JWT_SECRET_KEY: "ci-test-only-jwt-secret-not-a-credential-0123456789"
+      JARVIS_JWT_SECRET: "ci-test-only-jwt-secret-not-a-credential-0123456789"
     # cluster46: 80 = collect cap 15m + shard run cap 50m
     # (ci_pytest_shard.py) + setup/deps overhead; at 60 the
     # runner cancelled heavy shards before rc=124 verdict.
@@ -161,7 +175,9 @@ jobs:
 
       - name: Install Dependencies (locked)
         run: |
-          bash scripts/ci/bootstrap-test-env.sh
+          # --extra postgres: locked psycopg v3 driver declaration
+          # (pyproject [postgres]); never psycopg2 (repo unified v3).
+          bash scripts/ci/bootstrap-test-env.sh --extra postgres
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # 装 [tests] extra 才会带上 fakeredis + lupa，让
           # TestRedisLuaScriptsActuallyExecute 在 CI 上**真正执行**（不再 skip）。
@@ -2085,7 +2101,11 @@ jobs:
       - name: Committed built assets match source (no stale shipped bundle)
         run: |
           git status --porcelain -- ui2-clean ui2-workbench
-          test -z "$(git status --porcelain -- ui2-clean ui2-workbench)"
+          if [ -n "$(git status --porcelain -- ui2-clean ui2-workbench)" ]; then
+            git diff --stat -- ui2-clean ui2-workbench
+            echo "::error::stale committed bundle (run 53004424497: ui2-clean/assets/secondary-islands.js): source edited without rebuilding shipped assets. Fix: cd frontend && npm run build:islands build:sw build:monaco build:file-preview, then python3 ui2-clean/sync-workbench.py, commit rebuilt ui2-clean+ui2-workbench in the same batch."
+            exit 1
+          fi
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:

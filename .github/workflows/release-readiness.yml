@@ -128,11 +128,21 @@ jobs:
 
       - name: Install Dependencies (locked)
         run: |
-          bash scripts/ci/bootstrap-test-env.sh
+          bash scripts/ci/bootstrap-test-env.sh --extra postgres # locked psycopg v3 [postgres] extra; never psycopg2
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # [migrations] 必须装：本 workflow 真跑全量 pytest（--full），含 alembic
           # 迁移/startup_migration 用例；只装 [tests] 时它们只会诚实
           # skip 而非真跑（与 ci.yml 同一安装面，q 批实测 21 passed）。
+
+      - name: Docker daemon condition (true label, never assumed)
+        run: |
+          if docker info >/dev/null 2>&1; then
+            echo "JARVIS_DOCKER_DAEMON=available" >> "$GITHUB_ENV"
+            docker version --format 'docker daemon API {{.Server.APIVersion}}'
+          else
+            echo "JARVIS_DOCKER_DAEMON=unavailable" >> "$GITHUB_ENV"
+            echo "::warning::Docker daemon unavailable on this runner: docker-dependent conditions are NOT VERIFIED, not PASS"
+          fi
 
       - name: Run release-readiness contract (full — executes the suite for C3/C12)
         # --full makes check_tests / check_no_major_failures actually EXECUTE the
@@ -146,6 +156,10 @@ jobs:
         # pass (this includes C7, which stays NOT_VERIFIED on Linux by design).
         env:
           JARVIS_READINESS_SHARD: ${{ matrix.shard }}/32
+          # CI-only test signing secret (not a credential); C10/C3
+          # legs must not run on per-process ephemeral JWT keys.
+          JWT_SECRET_KEY: "ci-test-only-jwt-secret-not-a-credential-0123456789"
+          JARVIS_JWT_SECRET: "ci-test-only-jwt-secret-not-a-credential-0123456789"
         run: |
           set +e
           if [ "${{ matrix.shard }}" = "0" ]; then
