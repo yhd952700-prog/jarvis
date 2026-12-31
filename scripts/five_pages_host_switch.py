@@ -161,6 +161,16 @@ nothing" after the nod switch; empty_context is honestly
 False for those two until the nod wiring splits the empty
 state by cause. A split in source is still not a switched
 backend.
+Batch30: an honest empty state is still not the latest data --
+the four islands' load() carries no sequence guard, so a slow
+earlier response can overwrite a newer one: memory search A
+then B with A landing last shows A's results under B's query,
+and a pre-write reload landing after the post-write reload
+resurrects the old list. Apps is prop-driven from the host
+snapshot with no island fetch to race, so stale_response_guard
+is honestly False for the four until the nod wiring stamps
+each load with a sequence and drops stale landings. A guard in
+source is still not a switched backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -483,6 +493,30 @@ EMPTY = {
 }
 
 
+# page -> (frontend file, stale-guard needles); a page drops
+# stale landings only if each load is sequence-stamped and a
+# late earlier response is discarded (apps: prop-driven host
+# snapshot, no island fetch to race).
+STALE = {
+    "apps": ("frontend/src/workbench/apps-island.tsx",
+             ("{ snap: AppsSnapshot; bridge: AppsBridge }",)),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ("loadSeq.current",)),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ("loadSeq.current",)),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ("loadSeq.current",)),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ("loadSeq.current",)),
+}
+
+
+def _stale_match(root, page):
+    front_file, needles = STALE[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return all(n in front for n in needles)
+
+
 def _empty_match(root, page):
     front_file, needles = EMPTY[page]
     front = (root / front_file).read_text(encoding="utf-8")
@@ -632,6 +666,7 @@ def scan(root):
             "success_feedback": _feedback_match(root, page),
             "ready_refresh": _refresh_match(root, page),
             "empty_context": _empty_match(root, page),
+            "stale_response_guard": _stale_match(root, page),
             "auth_header": (
                 'headers["Authorization"] = "Bearer " + token' in host
                 if page == "apps" else
@@ -692,10 +727,13 @@ def main(argv=None):
                      else "就绪刷新缺")
             empty = ("空态分因齐" if r["empty_context"]
                      else "空态分因缺")
+            stale = ("旧响应不盖新齐" if r["stale_response_guard"]
+                     else "旧响应不盖新缺")
             print(f"{r['title']} {r['mount']} exported="
                   f"{r['exported']} {chain} {route} {reg} {calls} {auth} "
                   f"{shape} {req} {enc} {err} {busy} {tout} {off} "
                   f"{srch} {trunc} {conf} {feed} {fresh} {empty} "
+                  f"{stale} "
                   f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
@@ -717,6 +755,7 @@ def main(argv=None):
                    or not r["success_feedback"]
                    or not r["ready_refresh"]
                    or not r["empty_context"]
+                   or not r["stale_response_guard"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]

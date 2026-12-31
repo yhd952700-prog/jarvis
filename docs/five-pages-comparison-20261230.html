@@ -46,7 +46,7 @@ batch19 实查：连接应用/技能/工具的动态路径段都过 encodeURICom
   宿主页面切换；真后端未切换前点不到实机，如实标欠账。</p></section>
 </div>
 <h2>真截图（每页桌面浅色 + 手机深色，其余 10 张在 five-pages-shots/）</h2><div class="grid"><section><h3>连接应用</h3><img src="five-pages-shots/apps-desktop-light.png" alt="连接应用桌面浅色截图"><img src="five-pages-shots/apps-mobile-dark.png" alt="连接应用手机深色截图"></section><section><h3>技能</h3><img src="five-pages-shots/skills-desktop-light.png" alt="技能桌面浅色截图"><img src="five-pages-shots/skills-mobile-dark.png" alt="技能手机深色截图"></section><section><h3>工具</h3><img src="five-pages-shots/tools-desktop-light.png" alt="工具桌面浅色截图"><img src="five-pages-shots/tools-mobile-dark.png" alt="工具手机深色截图"></section><section><h3>聊天渠道</h3><img src="five-pages-shots/channels-desktop-light.png" alt="聊天渠道桌面浅色截图"><img src="five-pages-shots/channels-mobile-dark.png" alt="聊天渠道手机深色截图"></section><section><h3>记忆·知识</h3><img src="five-pages-shots/memory-desktop-light.png" alt="记忆·知识桌面浅色截图"><img src="five-pages-shots/memory-mobile-dark.png" alt="记忆·知识手机深色截图"></section></div>
-<h2>宿主切换对照（batch10 实查调用点 · batch11 实查 bundle · batch12 实查源码链 · batch13 实查后端路由 · batch14 实查后端注册 · batch15 实查调用契约 · batch16 实查鉴权头 · batch17 实查响应形状 · batch18 实查请求形状 · batch19 实查路径编码 · batch20 实查错误原因 · batch21 实查防重复点击 · batch22 实查请求超时 · batch23 实查未连接判定 · batch24 实查搜索入口 · batch25 实查截断明示 · batch26 实查高风险确认 · batch27 实查成功反馈 · batch28 实查就绪刷新 · batch29 实查空态分因）</h2>
+<h2>宿主切换对照（batch10 实查调用点 · batch11 实查 bundle · batch12 实查源码链 · batch13 实查后端路由 · batch14 实查后端注册 · batch15 实查调用契约 · batch16 实查鉴权头 · batch17 实查响应形状 · batch18 实查请求形状 · batch19 实查路径编码 · batch20 实查错误原因 · batch21 实查防重复点击 · batch22 实查请求超时 · batch23 实查未连接判定 · batch24 实查搜索入口 · batch25 实查截断明示 · batch26 实查高风险确认 · batch27 实查成功反馈 · batch28 实查就绪刷新 · batch29 实查空态分因 · batch30 实查旧响应不盖新）</h2>
 <p>五岛 mount 均已在源码导出，宿主目前只调连接应用；其余四岛等点头未调，
 且四岛不在宿主 bundle 也不在 secondary-islands chunk 里（batch11 实查，
 只有连接应用两处都在），点头后须先重建 islands bundle 才有得调。
@@ -111,16 +111,21 @@ batch29 实查：空列表有没有说清为什么空——连接应用分搜索
 的工具，换个词试试」，记忆搜索没找到也显示「还没有记住的事」，空态
 分因缺，Hughes 分不清是贾维斯忘了还是没搜到，点头接线时须一并按因
 分空态。
+batch30 实查：慢的旧响应会不会盖掉新数据——连接应用由宿主快照单向
+喂数据、岛内没有 fetch 可竞态，旧响应不盖新齐；其余四岛 load() 没有
+序号守卫，旧响应不盖新缺，记忆先搜 A 再搜 B、A 晚到就把 A 的结果
+显示在 B 的搜索词下，写前重载晚于写后重载还会把旧列表复活，点头
+接线时须一并给每次 load 打序号、丢弃过期落地。
 点头前不合入。复核：<code>python3 scripts/five_pages_host_switch.py --check</code>，
 点头接完后 <code>--require-all</code> 全绿才算切换落地。</p>
 <div class="grid">
-<section><h3>连接应用</h3><p><code>mountAppsIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头齐 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 防重复点击齐 · 请求超时齐 · 未连接判定齐 · 搜索入口齐 · 截断明示齐 · 高风险确认齐 · 成功反馈齐 · 就绪刷新缺 · 空态分因齐 · 在宿主 bundle · 宿主已调</p></section>
-<section><h3>技能</h3><p><code>mountSkillRunIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 防重复点击齐 · 请求超时缺 · 未连接判定缺 · 搜索入口缺 · 截断明示齐 · 高风险确认缺 · 成功反馈齐 · 就绪刷新缺 · 空态分因齐 · 不在宿主 bundle · 等点头未调</p></section>
-<section><h3>工具</h3><p><code>mountToolsRunIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 防重复点击齐 · 请求超时缺 · 未连接判定缺 · 搜索入口齐 · 截断明示齐 · 高风险确认齐 · 成功反馈齐 · 就绪刷新缺 · 空态分因缺 · 不在宿主 bundle · 等点头未调</p></section>
-<section><h3>聊天渠道</h3><p><code>mountChannelsIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码缺 · 错误原因齐 · 防重复点击缺 · 请求超时缺 · 未连接判定缺 · 搜索入口缺 · 截断明示齐 · 高风险确认缺 · 成功反馈缺 · 就绪刷新缺 · 空态分因齐 · 不在宿主 bundle · 等点头未调</p></section>
-<section><h3>记忆·知识</h3><p><code>mountMemoryIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码缺 · 错误原因缺 · 防重复点击缺 · 请求超时缺 · 未连接判定齐 · 搜索入口齐 · 截断明示缺 · 高风险确认齐 · 成功反馈缺 · 就绪刷新齐 · 空态分因缺 · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>连接应用</h3><p><code>mountAppsIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头齐 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 防重复点击齐 · 请求超时齐 · 未连接判定齐 · 搜索入口齐 · 截断明示齐 · 高风险确认齐 · 成功反馈齐 · 就绪刷新缺 · 空态分因齐 · 旧响应不盖新齐 · 在宿主 bundle · 宿主已调</p></section>
+<section><h3>技能</h3><p><code>mountSkillRunIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 防重复点击齐 · 请求超时缺 · 未连接判定缺 · 搜索入口缺 · 截断明示齐 · 高风险确认缺 · 成功反馈齐 · 就绪刷新缺 · 空态分因齐 · 旧响应不盖新缺 · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>工具</h3><p><code>mountToolsRunIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码齐 · 错误原因齐 · 防重复点击齐 · 请求超时缺 · 未连接判定缺 · 搜索入口齐 · 截断明示齐 · 高风险确认齐 · 成功反馈齐 · 就绪刷新缺 · 空态分因缺 · 旧响应不盖新缺 · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>聊天渠道</h3><p><code>mountChannelsIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码缺 · 错误原因齐 · 防重复点击缺 · 请求超时缺 · 未连接判定缺 · 搜索入口缺 · 截断明示齐 · 高风险确认缺 · 成功反馈缺 · 就绪刷新缺 · 空态分因齐 · 旧响应不盖新缺 · 不在宿主 bundle · 等点头未调</p></section>
+<section><h3>记忆·知识</h3><p><code>mountMemoryIsland</code> · 源码链齐 · 后端路由齐 · 后端已注册 · 调用契约齐 · 鉴权头缺 · 响应形状齐 · 请求形状齐 · 路径编码缺 · 错误原因缺 · 防重复点击缺 · 请求超时缺 · 未连接判定齐 · 搜索入口齐 · 截断明示缺 · 高风险确认齐 · 成功反馈缺 · 就绪刷新齐 · 空态分因缺 · 旧响应不盖新缺 · 不在宿主 bundle · 等点头未调</p></section>
 <section><h3>点头后四步</h3><p>①<code>npm --prefix frontend run build:secondary</code> +
-<code>build:islands</code> 重建 bundle 让四岛进 secondary chunk 与宿主 boot ②宿主接四岛调用并把 token/bridge request 接进四岛 api()、聊天渠道 ch.name 与记忆 en.id 过 encodeURIComponent、记忆解析 detail 错误原因、聊天渠道与记忆写按钮飞行中禁用防重复点击、四岛 api() 加请求超时断开挂住的后端、技能/工具/聊天渠道 api() 把 HTTP 状态码留在错误上让未连接判定判得到、技能与聊天渠道加搜索框、记忆页把 has_more 显示为总数/加载更多不静默截断、技能记住授权与渠道移出白名单加二次确认步、聊天渠道与记忆写后加role="status" 成功反馈、连接应用/技能/工具/聊天渠道加就绪态刷新入口、工具与记忆空态按搜索无果/目录为空分因（现有入口体系、形状不变）
+<code>build:islands</code> 重建 bundle 让四岛进 secondary chunk 与宿主 boot ②宿主接四岛调用并把 token/bridge request 接进四岛 api()、聊天渠道 ch.name 与记忆 en.id 过 encodeURIComponent、记忆解析 detail 错误原因、聊天渠道与记忆写按钮飞行中禁用防重复点击、四岛 api() 加请求超时断开挂住的后端、技能/工具/聊天渠道 api() 把 HTTP 状态码留在错误上让未连接判定判得到、技能与聊天渠道加搜索框、记忆页把 has_more 显示为总数/加载更多不静默截断、技能记住授权与渠道移出白名单加二次确认步、聊天渠道与记忆写后加role="status" 成功反馈、连接应用/技能/工具/聊天渠道加就绪态刷新入口、工具与记忆空态按搜索无果/目录为空分因、四岛 load() 打序号丢弃过期落地防旧响应盖新（现有入口体系、形状不变）
 ③真后端切换后逐页真点 ④宿主五岛实机双端截图。</p></section>
 </div>
 </body>
