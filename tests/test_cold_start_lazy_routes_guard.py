@@ -22,8 +22,11 @@ def test_health_registered_before_deferred_routes():
     src = _src()
     assert "routes_loading" in src
     # health include must appear in the lazy branch before thread start
-    lazy = src.index("JARVIS_LAZY_ROUTES")
-    assert "health_router" in src[lazy:lazy + 2000]
+    # (first JARVIS_LAZY_ROUTES hit is the _lazy_routes_enabled helper,
+    # not the registration branch -- anchor to the branch itself)
+    lazy = src.index("if _lazy_routes:")
+    thread = src.index("threading.Thread(", lazy)
+    assert "app.include_router(health_router)" in src[lazy:thread]
 
 
 def test_avatar_attach_not_synchronous_in_get_app():
