@@ -128,7 +128,7 @@ jobs:
 
       - name: Install Dependencies (locked)
         run: |
-          uv sync --frozen --no-dev --extra tests --extra migrations
+          bash scripts/ci/bootstrap-test-env.sh
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # [migrations] 必须装：本 workflow 真跑全量 pytest（--full），含 alembic
           # 迁移/startup_migration 用例；只装 [tests] 时它们只会诚实
@@ -250,7 +250,7 @@ jobs:
 
       - name: Install Dependencies (locked)
         run: |
-          uv sync --frozen --no-dev --extra tests --extra migrations
+          bash scripts/ci/bootstrap-test-env.sh
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # [migrations] 必须装：本 workflow 真跑全量 pytest（--full），含 alembic
           # 迁移/startup_migration 用例；只装 [tests] 时它们只会诚实

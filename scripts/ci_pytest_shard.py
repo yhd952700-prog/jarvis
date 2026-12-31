@@ -72,6 +72,18 @@ if str(REPO_ROOT) not in sys.path:
 
 _COLLECTED_RE = re.compile(r"(\d+)(?:/\d+)?\s+tests?\s+collected")
 
+# Timeout arithmetic, single authority (docs/testing/CI-TEST-ENVIRONMENT.md):
+# collect cap 900s (15m) + shard run cap 3000s (50m) + setup/deps overhead
+# budget 900s (15m) = 4800s = job timeout-minutes 80 in ci.yml / ci-cd.yml /
+# release-readiness.yml shard jobs. Guarded by
+# tests/test_ci_test_env_contract.py; change all four numbers together.
+COLLECT_TIMEOUT_S = 900
+SHARD_RUN_TIMEOUT_S = 3000
+JOB_OVERHEAD_BUDGET_S = 900
+JOB_TIMEOUT_MINUTES = 80
+assert (COLLECT_TIMEOUT_S + SHARD_RUN_TIMEOUT_S + JOB_OVERHEAD_BUDGET_S
+        == JOB_TIMEOUT_MINUTES * 60)
+
 
 def collect_nodeids(target: str) -> list[str]:
     """Collect the full suite and return its sorted, unique nodeids.
@@ -84,7 +96,7 @@ def collect_nodeids(target: str) -> list[str]:
             [sys.executable, "-m", "pytest", target, "--collect-only", "-q",
              "-p", "no:cacheprovider"],
             cwd=str(REPO_ROOT), capture_output=True, text=True,
-            timeout=900)
+            timeout=COLLECT_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         # A wedged collection must produce a loud verdict, not a bare
         # traceback (cluster61: readiness legs call this before the
@@ -193,12 +205,12 @@ def main(argv: list[str] | None = None) -> int:
         cmd += ["--cov=src"]
         env = {**os.environ, "COVERAGE_FILE": args.coverage_data}
     try:
-        proc = subprocess.run(cmd, cwd=str(REPO_ROOT), timeout=3000,
+        proc = subprocess.run(cmd, cwd=str(REPO_ROOT), timeout=SHARD_RUN_TIMEOUT_S,
                               env=env)
     except subprocess.TimeoutExpired:
         # A hung shard must produce a verdict, not burn the whole job
         # budget and die with no result (Release Readiness #13 shape).
-        print("::error::ci_pytest_shard: shard timed out after 3000s",
+        print(f"::error::ci_pytest_shard: shard timed out after {SHARD_RUN_TIMEOUT_S}s",
               file=sys.stderr)
         return 124
     return proc.returncode

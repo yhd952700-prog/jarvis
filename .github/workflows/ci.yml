@@ -161,7 +161,7 @@ jobs:
 
       - name: Install Dependencies (locked)
         run: |
-          uv sync --frozen --no-dev --extra tests --extra migrations
+          bash scripts/ci/bootstrap-test-env.sh
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # 装 [tests] extra 才会带上 fakeredis + lupa，让
           # TestRedisLuaScriptsActuallyExecute 在 CI 上**真正执行**（不再 skip）。

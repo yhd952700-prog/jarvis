@@ -97,7 +97,7 @@ jobs:
 
       - name: Install dependencies (locked)
         run: |
-          uv sync --frozen --no-dev --extra tests --extra migrations --extra google
+          bash scripts/ci/bootstrap-test-env.sh --extra google
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # Same install surface as ci.yml's test job (tests extra for
           # fakeredis/lupa, migrations for alembic, google extra is the

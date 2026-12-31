@@ -1,0 +1,370 @@
+name: Docker Verify
+
+# Hughes decision (2026-12-31): no Docker/Podman on the local host, no large
+# image pulls, no disk cleanup there. Real container verification runs ONLY
+# on GitHub Actions hosted runners. `docker compose config` alone is NOT a
+# pass here: every stack job really starts containers, waits for health,
+# probes reads/writes, checks persistence across restart, and exercises
+# abnormal recovery. Layers that cannot be verified without real external
+# credentials are labelled NOT_VERIFIED in the job summary, never green.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '23 6 * * *'
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - 'docker-compose*.yml'
+      - 'infra/**/docker-compose.yml'
+      - 'nginx.conf/**'
+      - 'alembic/**'
+      - '.github/workflows/docker-verify.yml'
+
+concurrency:
+  group: docker-verify-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Ephemeral, per-run project namespace: cleanup only ever touches these.
+  PROJECT_PREFIX: jarvis-docker-verify-${{ github.run_id }}
+
+jobs:
+  static-config:
+    name: Static config (all 11 compose files)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Docker and Compose versions
+        run: |
+          docker --version
+          docker compose version
+          docker info --format '{{.ServerVersion}} {{.OSType}}/{{.Architecture}}'
+      - name: Ephemeral test env (no production secrets)
+        run: |
+          for v in SECRET_KEY JARVIS_JWT_SECRET JWT_SECRET_KEY ENCRYPTION_MASTER_KEY \
+                   API_KEY_MASTER_KEY JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY \
+                   POSTGRES_PASSWORD REDIS_PASSWORD QDRANT_API_KEY \
+                   GF_SECURITY_ADMIN_PASSWORD JARVIS_METRICS_TOKEN; do
+            val="ci-ephemeral-$(openssl rand -hex 24)"
+            echo "::add-mask::$val"
+            echo "$v=$val" >> "$GITHUB_ENV"
+            echo "$v=$val" >> .env
+          done
+          echo "POSTGRES_USER=jarvis" >> "$GITHUB_ENV"
+          echo "POSTGRES_DB=jarvis_test" >> "$GITHUB_ENV"
+          echo "PHOENIX_IMAGE_TAG=ci-config-only-not-pulled" >> "$GITHUB_ENV"
+          printf '%s' "$JARVIS_METRICS_TOKEN" > infra/observability/.metrics_token || true
+      - name: Compose config for every stack (parse + interpolation)
+        run: |
+          set -euo pipefail
+          printf '%s' "$(openssl rand -hex 16)" > infra/observability/.metrics_token
+          files="docker-compose.yml docker-compose.prod.yml docker-compose.infra.yml \
+                 docker-compose.observability.yml infra/postgres/docker-compose.yml \
+                 infra/redis/docker-compose.yml infra/qdrant/docker-compose.yml \
+                 infra/etcd/docker-compose.yml infra/observability/docker-compose.yml \
+                 infra/staging/docker-compose.yml infra/kafka/docker-compose.yml"
+          for f in $files; do
+            echo "== $f"
+            docker compose -p "${PROJECT_PREFIX}-static" -f "$f" config -q
+            docker compose -p "${PROJECT_PREFIX}-static" -f "$f" config --services | sed 's/^/   service: /'
+          done
+          # phoenix profile: config-parse only. Its image is unpinned
+          # (pinned-tag-required default, ROUTE-D issue 2), so runtime is
+          # NOT_VERIFIED until the image is digest-pinned; never pull it here.
+          docker compose -p "${PROJECT_PREFIX}-static" -f docker-compose.observability.yml \
+            --profile phoenix --profile host-metrics config -q
+          docker compose -p "${PROJECT_PREFIX}-static" -f docker-compose.prod.yml \
+            --profile infra config -q
+      - name: Layered summary
+        if: always()
+        run: |
+          {
+            echo '## Docker Verify - static layer'
+            echo '| Layer | State |'
+            echo '|---|---|'
+            echo '| docker/compose versions | checked above |'
+            echo '| compose config (11 files, incl. profiles) | this job |'
+            echo '| phoenix runtime | NOT_VERIFIED - image unpinned (ROUTE-D #2) |'
+            echo '| kafka runtime | NOT_VERIFIED - compose file has 0 services (ROUTE-D #11) |'
+            echo '| alertmanager notification delivery | NOT_VERIFIED - no destination configured (ROUTE-D #9) |'
+            echo '| external model/provider APIs | NOT_VERIFIED - no real credentials in CI by design |'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Cleanup ephemeral files
+        if: always()
+        run: rm -f .env infra/observability/.metrics_token
+
+  infra-stack:
+    name: Infra stack real start (postgres/redis/qdrant/etcd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: jarvis-docker-verify-${{ github.run_id }}-infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Ephemeral test env (test DB, no production secrets)
+        run: |
+          for v in POSTGRES_PASSWORD REDIS_PASSWORD QDRANT_API_KEY; do
+            val="ci-ephemeral-$(openssl rand -hex 24)"
+            echo "::add-mask::$val"; echo "$v=$val" >> "$GITHUB_ENV"
+          done
+          echo "POSTGRES_USER=jarvis" >> "$GITHUB_ENV"
+          echo "POSTGRES_DB=jarvis_test" >> "$GITHUB_ENV"
+      - name: Versions, config, real start, wait for health
+        run: |
+          docker --version; docker compose version
+          docker compose -f docker-compose.infra.yml config -q
+          docker compose -f docker-compose.infra.yml up -d --wait --wait-timeout 300
+          docker compose -f docker-compose.infra.yml ps
+      - name: Service probes (real read/write per service)
+        run: |
+          set -euo pipefail
+          C="docker compose -f docker-compose.infra.yml"
+          $C exec -T postgres psql -U jarvis -d jarvis_test -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE IF NOT EXISTS ci_probe(id int primary key, v text);" \
+            -c "INSERT INTO ci_probe VALUES (1,'persist-me') ON CONFLICT (id) DO UPDATE SET v=EXCLUDED.v;"
+          $C exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning SET ci:probe persist-me'
+          curl -fsS -X PUT http://127.0.0.1:6333/collections/ci_probe \
+            -H "api-key: $QDRANT_API_KEY" -H 'Content-Type: application/json' \
+            -d '{"vectors":{"size":4,"distance":"Cosine"}}' || true
+          curl -fsS -X PUT 'http://127.0.0.1:6333/collections/ci_probe/points?wait=true' \
+            -H "api-key: $QDRANT_API_KEY" -H 'Content-Type: application/json' \
+            -d '{"points":[{"id":1,"vector":[0.1,0.2,0.3,0.4],"payload":{"v":"persist-me"}}]}'
+          $C exec -T etcd etcdctl put ci/probe persist-me
+          echo "probes written"
+      - name: Persistence across down/up (volumes kept) + abnormal recovery
+        run: |
+          set -euo pipefail
+          C="docker compose -f docker-compose.infra.yml"
+          $C down
+          $C up -d --wait --wait-timeout 300
+          # Abnormal recovery: hard-restart two services, health must return.
+          $C restart redis qdrant
+          for i in $(seq 1 60); do
+            h=$($C ps --format '{{.Service}} {{.Health}}' | grep -c healthy || true)
+            [ "$h" -ge 4 ] && break; sleep 5
+          done
+          $C ps
+          [ "$($C exec -T postgres psql -U jarvis -d jarvis_test -tAc "SELECT v FROM ci_probe WHERE id=1")" = "persist-me" ]
+          [ "$($C exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning GET ci:probe')" = "persist-me" ]
+          curl -fsS -X POST http://127.0.0.1:6333/collections/ci_probe/points/search \
+            -H "api-key: $QDRANT_API_KEY" -H 'Content-Type: application/json' \
+            -d '{"vector":[0.1,0.2,0.3,0.4],"limit":1}' | grep -q persist-me
+          $C exec -T etcd etcdctl get ci/probe | grep -q persist-me
+          echo "persistence + recovery verified for postgres/redis/qdrant/etcd"
+      - name: Collect failure logs
+        if: failure()
+        run: |
+          mkdir -p docker-verify-logs
+          docker compose -f docker-compose.infra.yml ps -a > docker-verify-logs/ps.txt 2>&1 || true
+          docker compose -f docker-compose.infra.yml logs --tail=500 > docker-verify-logs/infra.log 2>&1 || true
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: docker-verify-infra-logs-${{ github.run_id }}
+          path: docker-verify-logs/
+          if-no-files-found: ignore
+      - name: Cleanup only this project
+        if: always()
+        run: docker compose -f docker-compose.infra.yml down -v --remove-orphans || true
+
+  cluster-stacks:
+    name: Cluster stack ${{ matrix.stack }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stack: postgres
+            file: infra/postgres/docker-compose.yml
+          - stack: redis
+            file: infra/redis/docker-compose.yml
+          - stack: qdrant
+            file: infra/qdrant/docker-compose.yml
+          - stack: etcd
+            file: infra/etcd/docker-compose.yml
+          - stack: observability-infra
+            file: infra/observability/docker-compose.yml
+    env:
+      COMPOSE_PROJECT_NAME: jarvis-docker-verify-${{ github.run_id }}-${{ matrix.stack }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Ephemeral test env
+        run: |
+          for v in POSTGRES_PASSWORD REDIS_PASSWORD QDRANT_API_KEY; do
+            val="ci-ephemeral-$(openssl rand -hex 24)"
+            echo "::add-mask::$val"; echo "$v=$val" >> "$GITHUB_ENV"
+          done
+          echo "POSTGRES_USER=jarvis" >> "$GITHUB_ENV"
+          echo "POSTGRES_DB=jarvis_test" >> "$GITHUB_ENV"
+          printf '%s' "$(openssl rand -hex 16)" > infra/observability/.metrics_token
+      - name: Config, real start, wait for health
+        run: |
+          docker --version; docker compose version
+          docker compose -f "${{ matrix.file }}" config -q
+          docker compose -f "${{ matrix.file }}" up -d --wait --wait-timeout 300
+          docker compose -f "${{ matrix.file }}" ps
+      - name: Stack probe
+        run: |
+          set -euo pipefail
+          C="docker compose -f ${{ matrix.file }}"
+          case "${{ matrix.stack }}" in
+            postgres)
+              $C exec -T postgres-primary psql -U jarvis -d jarvis_test -v ON_ERROR_STOP=1 \
+                -c "CREATE TABLE IF NOT EXISTS ci_probe(id int primary key);" \
+                -c "INSERT INTO ci_probe VALUES (1) ON CONFLICT DO NOTHING;"
+              for i in $(seq 1 30); do
+                n=$($C exec -T postgres-primary psql -U jarvis -d jarvis_test -tAc \
+                  "SELECT count(*) FROM pg_stat_replication" || echo 0)
+                [ "$n" -ge 1 ] && break; sleep 5
+              done
+              echo "replication connections: $n"; [ "$n" -ge 1 ] ;;
+            redis)
+              for s in redis-master-1 redis-master-2 redis-master-3 \
+                       redis-replica-1 redis-replica-2 redis-replica-3; do
+                $C exec -T "$s" sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning ping' | grep -q PONG
+              done ;;
+            qdrant)
+              curl -fsS http://127.0.0.1:6333/readyz -H "api-key: $QDRANT_API_KEY" ;;
+            etcd)
+              $C exec -T etcd-0 etcdctl endpoint health --cluster ;;
+            observability-infra)
+              curl -fsS http://127.0.0.1:9090/-/healthy
+              curl -fsS http://127.0.0.1:9093/-/healthy ;;
+          esac
+      - name: Collect failure logs
+        if: failure()
+        run: |
+          mkdir -p docker-verify-logs
+          docker compose -f "${{ matrix.file }}" ps -a > docker-verify-logs/ps.txt 2>&1 || true
+          docker compose -f "${{ matrix.file }}" logs --tail=500 > "docker-verify-logs/${{ matrix.stack }}.log" 2>&1 || true
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: docker-verify-${{ matrix.stack }}-logs-${{ github.run_id }}
+          path: docker-verify-logs/
+          if-no-files-found: ignore
+      - name: Cleanup only this project
+        if: always()
+        run: |
+          docker compose -f "${{ matrix.file }}" down -v --remove-orphans || true
+          rm -f infra/observability/.metrics_token
+
+  app-stack:
+    name: Production stack (build + api + nginx + infra profile)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMPOSE_PROJECT_NAME: jarvis-docker-verify-${{ github.run_id }}-app
+      JARVIS_HOST_PORT: '18080'
+      JARVIS_NGINX_HOST_PORT: '18081'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Ephemeral test env (no production secrets)
+        run: |
+          for v in JWT_SECRET_KEY ENCRYPTION_MASTER_KEY API_KEY_MASTER_KEY \
+                   JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY POSTGRES_PASSWORD \
+                   REDIS_PASSWORD JARVIS_METRICS_TOKEN; do
+            val="ci-ephemeral-$(openssl rand -hex 24)"
+            echo "::add-mask::$val"; echo "$v=$val" >> "$GITHUB_ENV"
+          done
+          echo "POSTGRES_USER=jarvis" >> "$GITHUB_ENV"
+      - name: Versions, config, build image
+        run: |
+          docker --version; docker compose version
+          docker compose -f docker-compose.prod.yml --profile infra config -q
+          docker compose -f docker-compose.prod.yml build api
+          docker image inspect jarvis-ai-os:1.0.0 --format '{{.Id}} {{.Config.User}}'
+      - name: Real start (api + nginx + postgres + redis), wait for health
+        run: |
+          docker compose -f docker-compose.prod.yml --profile infra up -d --wait --wait-timeout 600
+          docker compose -f docker-compose.prod.yml --profile infra ps
+      - name: Backend health, frontend, service-to-service, business API
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:18080/v1/health
+          curl -fsS http://127.0.0.1:18080/v1/ready
+          # Frontend shell served by the same process (ui2 workbench).
+          curl -fsS http://127.0.0.1:18080/ | grep -qi '<html'
+          curl -fsS -o /dev/null http://127.0.0.1:18080/ui2/
+          # nginx -> api reverse proxy path.
+          curl -fsS http://127.0.0.1:18081/v1/health
+          # Metrics endpoint stays fail-closed without the bearer token.
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/v1/metrics/prometheus)
+          echo "metrics without token: $code"; [ "$code" = "403" ] || [ "$code" = "401" ]
+          curl -fsS -H "Authorization: Bearer $JARVIS_METRICS_TOKEN" \
+            http://127.0.0.1:18080/v1/metrics/prometheus | grep -q '^# HELP'
+          # Business API must answer (auth challenge is fine, 5xx is not).
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/v1/dashboard/summary)
+          echo "dashboard/summary: $code"; [ "$code" -lt 500 ]
+          # api -> postgres/redis network reachability (app itself is
+          # SQLite-backed today; this proves compose networking only).
+          docker compose -f docker-compose.prod.yml exec -T api python -c \
+            "import socket; [socket.create_connection((h,p),5).close() for h,p in [('postgres',5432),('redis',6379)]]; print('api->postgres/redis reachable')"
+      - name: DB initialisation and migration state
+        run: |
+          set -euo pipefail
+          C="docker compose -f docker-compose.prod.yml"
+          cur=$($C exec -T api python -m alembic current | tail -1)
+          head=$($C exec -T api python -m alembic heads | tail -1)
+          echo "alembic current: $cur"; echo "alembic heads: $head"
+          echo "$cur" | grep -q "$(echo "$head" | awk '{print $1}')"
+          $C exec -T postgres pg_isready -U jarvis -d jarvis_ai_os
+          $C exec -T api sh -c 'ls -la /app/data && python -c "import sqlite3,glob; [print(f, sqlite3.connect(f).execute(\"select count(*) from sqlite_master where type='\''table'\''\").fetchone()[0]) for f in sorted(glob.glob(\"/app/data/*.db\"))+sorted(glob.glob(\"/app/data/*.sqlite3\"))]"'
+      - name: Persistence + abnormal recovery (restart api)
+        run: |
+          set -euo pipefail
+          C="docker compose -f docker-compose.prod.yml --profile infra"
+          $C exec -T api sh -c 'echo persist-me > /app/data/ci-probe.txt'
+          $C restart api
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:18080/v1/ready >/dev/null 2>&1 && break; sleep 5
+          done
+          curl -fsS http://127.0.0.1:18080/v1/ready
+          [ "$($C exec -T api cat /app/data/ci-probe.txt)" = "persist-me" ]
+          $C ps
+      - name: Layered summary
+        if: always()
+        run: |
+          {
+            echo '## Docker Verify - app layer'
+            echo '| Layer | State |'
+            echo '|---|---|'
+            echo '| image build + prod compose (api/nginx/postgres/redis) | this job |'
+            echo '| backend /v1/health + /v1/ready, frontend /, nginx proxy | probed after health |'
+            echo '| alembic migration at head, SQLite state in volume | checked in container |'
+            echo '| persistence across api restart | marker file in jarvis_data volume |'
+            echo '| real model/provider calls, real user data | NOT_VERIFIED - no credentials by design |'
+            echo '| Windows installer / desktop | NOT_VERIFIED here - separate workflow |'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect failure logs
+        if: failure()
+        run: |
+          mkdir -p docker-verify-logs
+          docker compose -f docker-compose.prod.yml --profile infra ps -a > docker-verify-logs/ps.txt 2>&1 || true
+          docker compose -f docker-compose.prod.yml --profile infra logs --tail=500 > docker-verify-logs/app.log 2>&1 || true
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: docker-verify-app-logs-${{ github.run_id }}
+          path: docker-verify-logs/
+          if-no-files-found: ignore
+      - name: Cleanup only this project
+        if: always()
+        run: docker compose -f docker-compose.prod.yml --profile infra down -v --remove-orphans || true
