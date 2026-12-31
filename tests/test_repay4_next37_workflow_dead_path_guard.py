@@ -39,3 +39,30 @@ def test_workflow_pytest_listed_tests_exist():
             if not (ROOT / p).exists():
                 bad.append(f"{wf.name}:{p}")
     assert not bad, f"deleted tests still listed in workflows: {sorted(set(bad))}"
+
+
+def test_dual_engine_listed_tests_trigger_covered():
+    """Every test the Dual-Engine pytest step runs must also be in both
+    trigger path lists (push + pull_request); otherwise editing that test
+    never fires the workflow and drift lands silently (2026-12-30:
+    test_go_engine_file_hash.py / test_desktop_stop_dual_engine.py were
+    run but not trigger-covered)."""
+    import fnmatch
+
+    wf = ROOT / ".github" / "workflows" / "dual-engine-contract.yml"
+    text = wf.read_text(encoding="utf-8")
+    listed = PYTEST_TEST_RE.findall(text.split("python -m pytest", 1)[1])
+    assert listed, "no pytest-listed tests parsed - guard would pass vacuously"
+    head = text.split("\njobs:", 1)[0]
+    push, _, pr = head.partition("  pull_request:")
+    sections = {
+        "push": re.findall(r'^\s+- "([^"]+)"', push, re.M),
+        "pull_request": re.findall(r'^\s+- "([^"]+)"', pr, re.M),
+    }
+    bad = []
+    for name, paths in sections.items():
+        assert paths, f"no {name} trigger paths parsed"
+        for t in listed:
+            if not any(fnmatch.fnmatch(t, p) for p in paths):
+                bad.append(f"{name}:{t}")
+    assert not bad, f"dual-engine tests run but not trigger-covered: {sorted(set(bad))}"
