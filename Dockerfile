@@ -69,7 +69,7 @@ RUN pip install --no-cache-dir --user --no-deps -e .
 # ---------- 阶段 2：运行镜像 ----------
 # 双引擎 sidecar 运行时：钉版 Node 24.24.0（packaging/dual-engine-manifest.json），
 # 只拷 node 二进制进运行镜像（sidecar 零第三方依赖，TS 源码直跑）。
-FROM node:24.24.0-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS node-runtime
+FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node-runtime
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 WORKDIR /app
