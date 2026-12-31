@@ -20,11 +20,11 @@ Gem::Specification.new do |spec|
 
   spec.add_dependency "faraday", "~> 2.0"
   spec.add_dependency "faraday-net_http", "~> 3.0"
-  spec.add_dependency "json", "~> 2.0"
+  spec.add_dependency "json", ">= 2", "< 4"
 
-  spec.add_development_dependency "bundler", "~> 2.0"
+  spec.add_development_dependency "bundler", "~> 4.1"
   spec.add_development_dependency "rake", "~> 13.0"
   spec.add_development_dependency "rspec", "~> 3.0"
-  spec.add_development_dependency "webmock", "~> 3.0"
+  spec.add_development_dependency "webmock", "~> 6.0"
   spec.add_development_dependency "pry", "~> 0.14"
 end
