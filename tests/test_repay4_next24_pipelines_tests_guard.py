@@ -38,3 +38,30 @@ def test_shard_lists_have_no_deleted_tests():
                 if line.strip() in FILES:
                     offenders.append(f"{p.name}:{line.strip()}")
     assert offenders == []
+
+
+def test_shard_and_workflow_test_refs_exist():
+    """CI collection/孤儿簇硬门（2026-12-30）：分片清单与
+    workflow 里写死的 tests/*.py 路径必须真实存在。删测试
+    不同批删引用，pytest 收集期 exit 4 整片红（dual-engine
+    breach_window、testshards S6-S9 九个已删文件即此病）。
+    """
+    import re
+
+    offenders = []
+    shards = ROOT / "scripts/testshards/shards"
+    if shards.is_dir():
+        for p in sorted(shards.glob("*.txt")):
+            for line in p.read_text(encoding="utf-8").splitlines():
+                rel = line.strip()
+                if rel and not (ROOT / rel).exists():
+                    offenders.append(f"{p.name}:{rel}")
+    workflows = ROOT / ".github/workflows"
+    if workflows.is_dir():
+        for p in sorted(workflows.glob("*.yml")) + sorted(
+                workflows.glob("*.yaml")):
+            for rel in re.findall(r"tests/[\w./-]+\.py",
+                                   p.read_text(encoding="utf-8")):
+                if not (ROOT / rel).exists():
+                    offenders.append(f"{p.name}:{rel}")
+    assert offenders == []

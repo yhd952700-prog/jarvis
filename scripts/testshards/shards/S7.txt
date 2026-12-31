@@ -44,13 +44,11 @@ tests/test_knowledge_live.py
 tests/test_knowledge_memory.py
 tests/test_l10k.py
 tests/test_lan_relay.py
-tests/test_lcore.py
 tests/test_load_soak_probe.py
 tests/test_local_tool_execution.py
 tests/test_mcp_adapter.py
 tests/test_mcp_full_chain_s3_3.py
 tests/test_migrations_runtime_baseline.py
-tests/test_mlops_deep.py
 tests/test_model_config.py
 tests/test_model_config_secure_delete.py
 tests/test_model_gateway_deep.py

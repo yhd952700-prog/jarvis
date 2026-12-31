@@ -528,7 +528,7 @@ EXCLUDE_GLOBS = [
 # those two files reported 4 un-caveated claims, while a CI-mode run reported
 # `targets: 0 ... PASS` — the guard could not see the two documents most likely
 # to be read as a readiness claim. Any future top-level *.md MUST be added here
-# in the same commit that creates it; `tests/test_lint_audit_claims_surface.py`
+# in the same commit that creates it; `tests/scripts/test_lint_audit_claims_surface.py`
 # fails when a root-level markdown file exists that this tuple does not name, so
 # the surface cannot silently shrink again.
 OUTWARD_SURFACE_PREFIXES = ("apps/", "libs/", "oss-ecosystem/", "skills/", "Jarvis-O/")

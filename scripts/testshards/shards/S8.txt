@@ -35,7 +35,6 @@ tests/test_release_reproducibility.py
 tests/test_resilience_comprehensive.py
 tests/test_resilience_health.py
 tests/test_resource_steward.py
-tests/test_retriever_metadata_shadowing.py
 tests/test_routines_dst_fold_r3.py
 tests/test_routines_logic_round2.py
 tests/test_run_watchdog_script.py

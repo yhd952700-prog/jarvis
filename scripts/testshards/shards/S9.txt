@@ -51,10 +51,8 @@ tests/test_verify_audit_integrity.py
 tests/test_verify_go_readiness.py
 tests/test_verify_u51_external_anchor_ceremony.py
 tests/test_version_consistency.py
-tests/test_vhl_benchmark.py
 tests/test_voice_logic_round2.py
 tests/test_workflow_api.py
-tests/test_workflow_checkpoint_types.py
 tests/test_workflow_engine.py
 tests/test_workflow_engine_authority.py
 tests/test_workspace_guard.py

@@ -40,7 +40,6 @@ tests/test_check_hold_gate.py
 tests/test_check_unknown_register.py
 tests/test_cleanup_localappdata_leftovers.py
 tests/test_cli_extended.py
-tests/test_collaboration.py
 tests/test_connection_center_github_wiring.py
 tests/test_connection_center_notion.py
 tests/test_connection_center_slack_wiring.py
@@ -63,11 +62,8 @@ tests/test_data_retention.py
 tests/test_data_root_isolation.py
 tests/test_dependency_declaration_surface.py
 tests/test_deployment_gate_vars_judgement.py
-tests/test_domain_templates.py
-tests/test_e2e_integration.py
 tests/test_economy.py
 tests/test_employee_entities.py
-tests/test_error_codes_comprehensive.py
 tests/test_evaluation_deep.py
 tests/test_evolution.py
 tests/test_execution_tool_bridge.py
