@@ -1,0 +1,37 @@
+name: tools-verify
+on:
+  pull_request:
+    paths: ['.github/workflows/tools-verify.yml']
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: runner info
+        run: echo "runner=$RUNNER_OS $RUNNER_ARCH sha=$GITHUB_SHA"; uname -a
+      - name: fd yq uv
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fd-find
+          fdfind --version; fdfind -t f -e md . | head -3
+          pip install -q uv yq
+          uv --version; echo 'a: 1' | yq .a -
+      - name: actionlint zizmor
+        run: |
+          bash <(curl -s https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) latest /tmp
+          /tmp/actionlint --version; /tmp/actionlint -version
+          pip install -q zizmor; zizmor --version; zizmor --help | head -3
+      - name: gitleaks syft grype
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/gitleaks/gitleaks/master/scripts/install.sh | sh -s -- -b /tmp
+          /tmp/gitleaks version
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /tmp
+          /tmp/syft version; /tmp/syft dir:. -o syft-json=/tmp/sbom.json && head -c 300 /tmp/sbom.json; echo
+          curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh -s -- -b /tmp
+          /tmp/grype version; /tmp/grype sbom:/tmp/sbom.json --fail-on critical || true
+      - name: mypy playwright
+        run: |
+          pip install -q mypy playwright
+          mypy --version; echo 'x: int = 1' > /tmp/t.py; mypy /tmp/t.py
+          playwright --version; python -m playwright install --dry-run chromium | head -5
