@@ -490,6 +490,25 @@ _ast_register(["runpy.run_module", "_runpy.run_module"], "module", 0, ("mod_name
 # sys.modules 有该模块。普通对象与变量不认。
 _ast_register(["importorskip", "pytest.importorskip"],
               "module", 0, ("modname",))
+# bootstrap/runpy 私有按名面（registry86）：
+# importlib._bootstrap._find_and_load/_find_spec 与
+# runpy._run_module_as_main 的 name/mod_name 按点分名
+# 字面量真导入/探活模块，是 import_module/find_spec/
+# runpy.run_module 同族，只登记公开名漏认假绿。签名
+# inspect 实查 _find_and_load(name, import_)、
+# _find_spec(name, path, target=None)、
+# _run_module_as_main(mod_name, alter_argv=True)；实跑
+# _find_and_load('email.parser', __import__) 后
+# sys.modules 有该模块。普通对象与变量参数不认。
+_ast_register(["_find_and_load",
+               "importlib._bootstrap._find_and_load",
+               "_bootstrap._find_and_load",
+               "importlib._bootstrap._find_spec",
+               "_bootstrap._find_spec"],
+              "module", 0, ("name",))
+_ast_register(["_run_module_as_main", "runpy._run_module_as_main",
+               "_runpy._run_module_as_main"],
+              "module", 0, ("mod_name",))
 _ast_register(["spec_from_file_location", "importlib.util.spec_from_file_location",
                "SourceFileLoader", "ExtensionFileLoader", "SourcelessFileLoader",
                "importlib.machinery.SourceFileLoader",
@@ -2974,4 +2993,31 @@ def test_scanner_detects_pytest_importorskip_imports():
     )
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+    }
+
+
+def test_scanner_detects_bootstrap_private_name_imports():
+    # bootstrap/runpy 私有按名面（registry86）：
+    # importlib._bootstrap._find_and_load/_find_spec 与
+    # runpy._run_module_as_main 的 name/mod_name 按点分名
+    # 字面量真导入/探活模块，是 import_module/find_spec/
+    # runpy.run_module 同族，只登记公开名漏认假绿。签名
+    # inspect 实查 _find_and_load(name, import_)、
+    # _find_spec(name, path, target=None)、
+    # _run_module_as_main(mod_name, alter_argv=True)；实跑
+    # _find_and_load('email.parser', __import__) 后
+    # sys.modules 有该模块。普通对象与变量参数不认。
+    # src/scripts 内此形零命中（git grep 核）。
+    text = (
+        "a = importlib._bootstrap._find_and_load('probepkg.sub', __import__)\n"
+        "b = _find_and_load('secondpkg', __import__)\n"
+        "c = importlib._bootstrap._find_spec('thirdpkg.sub', None)\n"
+        "d = runpy._run_module_as_main('fourthpkg')\n"
+        "e = _run_module_as_main(mod_name='fifthpkg.sub')\n"
+        "f = cache._find_and_load('not_a_pkg', __import__)\n"
+        "g = runpy._run_module_as_main(mod_name)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg",
     }
