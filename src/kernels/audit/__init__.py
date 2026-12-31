@@ -778,6 +778,12 @@ _SCHEMA_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS idx_scope ON audit_events(scope)",
     "CREATE INDEX IF NOT EXISTS idx_timestamp ON audit_events(timestamp)",
     "CREATE INDEX IF NOT EXISTS idx_correlation ON audit_events(correlation_id)",
+    # get_stats() GROUP BY (event_type, outcome) runs on every /v1/ready
+    # probe; without this covering index it full-scans audit_events
+    # including the details payload (~3.6s degraded probe on a large
+    # chain). Covering index keeps it index-only.
+    "CREATE INDEX IF NOT EXISTS idx_event_type_outcome "
+    "ON audit_events(event_type, outcome)",
     """CREATE TABLE IF NOT EXISTS chain_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         last_seq INTEGER NOT NULL,
@@ -5563,8 +5569,9 @@ class AuditStore(Kernel):
                 "FROM audit_events GROUP BY event_type, outcome"
             ).fetchall():
                 breakdown[f"{row[0]}:{row[1]}"] = row[2]
-            total = conn.execute(
-                "SELECT COUNT(*) FROM audit_events").fetchone()[0]
+            # Breakdown already counted every row on this snapshot;
+            # a second COUNT(*) was another full scan per ready probe.
+            total = sum(breakdown.values())
             lease = conn.execute(
                 "SELECT writer_id, writer_epoch FROM writer_lease WHERE id = 1"
             ).fetchone()
