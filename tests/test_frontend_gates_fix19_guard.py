@@ -38,6 +38,11 @@ def _measure(mod, tmp_path, html, entry_src=""):
     (root / "ui2-workbench" / "rig").mkdir(parents=True, exist_ok=True)
     (root / "ui2-workbench" / "sw.js").write_text("x")
     (root / "ui2-workbench" / "rig" / "x.bin").write_bytes(b"x")
+    # measure_budget fail-closed on missing PWA manifests /
+    # twin index (cluster26/43): fixture must carry them.
+    for tree in ("ui2-clean", "ui2-workbench"):
+        (root / tree / "manifest.webmanifest").write_text("{}")
+    (root / "ui2-workbench" / "index.html").write_text("<html></html>")
     (root / "ui2-clean" / "index.html").write_text(
         html + mod.ISLANDS_START + mod.ISLANDS_END, encoding="utf-8")
     return mod.measure_budget(root)

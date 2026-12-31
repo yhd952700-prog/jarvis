@@ -404,8 +404,11 @@ def test_step3_frontend_guardrails_gate_ui2_not_legacy(
                 '<link rel="manifest" href="manifest.webmanifest">',
                 encoding="utf-8",
             )
+            (ui2_dir / "icons").mkdir(exist_ok=True)
+            (ui2_dir / "icons" / "icon-192.png").write_bytes(b"x")
             (ui2_dir / "manifest.webmanifest").write_text(
-                "{}", encoding="utf-8"
+                '{"icons": [{"src": "icons/icon-192.png",'
+                ' "sizes": "192x192"}]}', encoding="utf-8"
             )
         if legacy == "broken":
             legacy_dir = base / "console"
