@@ -96,7 +96,8 @@ AUTO_ROLLBACK_GAP = {
         "跑 a3s.startup_self_check_and_rollback()，自检 fail 就自动回滚并留记录；"
         "10 分钟内已有回滚记录就跳过，防回滚循环。仍缺的一层在进程之外：网关"
         "进程自身起不来（端口被占、uvicorn 没起来）时，进程内自检跑不起来，"
-        "仍需启动器或运维调 POST /v1/a3s/upgrade/auto-rollback 手动触发。"
+        "仍需启动器或运维手动回滚：POST /v1/upgrade/rollback（回滚到最近"
+        "一次备份，需二次确认；旧 a3s auto-rollback 面已删，勿再调）。"
     ),
     "what_exists": (
         "evaluate_startup_and_rollback()：跑 A2a 启动自检，fail 项触发 "
@@ -1037,7 +1038,7 @@ def auto_rollback_status() -> Dict[str, Any]:
     return {
         "gap": AUTO_ROLLBACK_GAP,
         "records": list_rollback_records(),
-        "trigger": "POST /v1/a3s/upgrade/auto-rollback",
+        "trigger": "POST /v1/upgrade/rollback",
     }
 
 
@@ -1466,8 +1467,8 @@ def export_by_type(owner: str, types: Sequence[str]) -> Dict[str, Any]:
         "sections": sections,
         "notes": notes + [
             "文字类是易读文本（Markdown），结构是 JSON，不依赖贾维斯自己才能读的格式。",
-            "本导出不含任何 Key、口令、恢复码与凭据；自定义模型地址整条剔除，见 "
-            "GET /v1/a3s/models/custom/backup-view。",
+            "本导出不含任何 Key、口令、恢复码与凭据；自定义模型地址与 Key "
+            "整条剔除，换机后请在设置 → 模型与 Key 里重新添加并确认生效。",
             "想完整搬到另一台机器（会话、目标、员工、模型 Key）请用命令行加密备份，"
             "不要用这个通用导出。",
         ],
