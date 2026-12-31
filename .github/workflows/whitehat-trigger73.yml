@@ -41,7 +41,7 @@ concurrency:
 jobs:
   devskim:
     name: DevSkim over sdk/ (baseline)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     continue-on-error: true
     timeout-minutes: 20
     steps:
@@ -71,7 +71,7 @@ jobs:
 
   applicationinspector:
     name: ApplicationInspector over skills/ + sdk/ (baseline)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     continue-on-error: true
     timeout-minutes: 20
     steps:
@@ -101,7 +101,7 @@ jobs:
 
   spotbugs:
     name: SpotBugs over sdk/java (baseline, external LGPL tool)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     continue-on-error: true
     timeout-minutes: 20
     steps:

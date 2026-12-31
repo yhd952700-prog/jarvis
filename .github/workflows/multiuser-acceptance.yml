@@ -24,7 +24,7 @@ concurrency:
 jobs:
   acceptance:
     name: 单人 + Space 隔离验收
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 40
 
     steps:

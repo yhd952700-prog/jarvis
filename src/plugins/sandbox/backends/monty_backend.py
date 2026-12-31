@@ -55,7 +55,7 @@ def probe_monty() -> Optional[str]:
     刻意返回 None 而不是 bool —— 调用方必须能把原因转述给人类。
     """
     try:
-        import pydantic_monty as monty  # noqa: F401
+        import pydantic_monty as monty
     except ImportError:
         return (
             f"{DISTRIBUTION_NAME} 未安装（import {PACKAGE_NAME} 失败）。"

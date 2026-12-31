@@ -157,7 +157,7 @@ def coord_or_raise(value: Any, name: str) -> int:
 
 
 def button_or_raise(value: Any) -> str:
-    if value not in ("left", "right"):
+    if type(value) is not str or value not in ("left", "right"):
         raise ValueError("unsupported mouse button")
     return value  # type: ignore[return-value]
 

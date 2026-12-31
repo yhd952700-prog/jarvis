@@ -32,7 +32,7 @@ concurrency:
 jobs:
   readiness:
     name: Release Readiness Contract (C1..C12)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # 120 min = full-suite subprocess cap (90 min; _FULL_SUITE_TIMEOUT_S in
     # scripts/verify_readiness.py, ~2x the measured 44m38s suite runtime) plus
     # install/collection/other-check overhead. The job timeout must stay ABOVE
@@ -129,7 +129,7 @@ jobs:
 
   independent-verification:
     name: Independent Verification (C10 harness)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: readiness
     # CRITICAL-5: run even if 'readiness' failed, so this gate FAILS loudly
     # instead of being silently SKIPPED.

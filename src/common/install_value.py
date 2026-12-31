@@ -35,7 +35,7 @@ def install_text(value: Any, *, allow_empty: bool = False) -> Optional[str]:
     Surrogates are refused too: they cannot round-trip through the
     filesystem or JSON registries the install layer writes.
     """
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     if len(value) > _MAX_TEXT:
         return None

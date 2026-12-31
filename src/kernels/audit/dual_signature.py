@@ -42,7 +42,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from cryptography.hazmat.primitives import hashes, serialization
 
-from src.common.hash_chain import canonical_bytes  # noqa: F401  唯一权威（backend-five14：与本模块原实现逐字节同形）
+from src.common.hash_chain import canonical_bytes  # 唯一权威（backend-five14：与本模块原实现逐字节同形）
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from src.tasks._queue_paths import resolve_sqlite_store

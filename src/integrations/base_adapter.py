@@ -43,8 +43,9 @@ from src.common.integration_value import (
     true_flag,
 )
 from src.common.rate_value import rate_or_default
-from src.common.redirect_guard import credential_safe_urlopen  # noqa: F401  (适配器重定向凭据唯一权威，redirect-sweep)
-from src.common.ttl_cache import BoundedTtlDict  # noqa: F401  (适配器 _cached_* 唯一缓存权威，cache-sweep2)
+from src.common.redirect_guard import credential_safe_urlopen  # (适配器重定向凭据唯一权威，redirect-sweep)
+from src.common.ttl_cache import BoundedTtlDict  # (适配器 _cached_* 唯一缓存权威，cache-sweep2)
+__all__ = ["BoundedTtlDict"]
 
 
 class AuthType(str, Enum):

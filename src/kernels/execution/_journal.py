@@ -81,7 +81,7 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
-from src.common.ids import new_uuid as new_execution_id  # noqa: F401
+from src.common.ids import new_uuid as new_execution_id
 from ...common.close_context import CloseContextMixin
 from ...common.sqlite_no_mmap import apply_no_mmap
 from ...common.sqlite_store import SqliteCloseMixin
@@ -92,6 +92,7 @@ from ...common.journal_value import (
     older_than_or_none, payload_or_none, stored_json_or_none,
     stored_payload, task_name_or_none, total_expected_or_none,
     total_expected_valid)
+__all__ = ["new_execution_id"]
 
 
 _SCHEMA = """

@@ -17,7 +17,7 @@ __all__ = ["sandbox_status"]
 
 def sandbox_status() -> Optional[Dict[str, Any]]:
     try:
-        import e2b  # noqa: F401
+        __import__("e2b")
         from importlib.metadata import version
         ver = version("e2b")
     except Exception:

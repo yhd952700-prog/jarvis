@@ -228,6 +228,15 @@ def reserved_principal_identity(
     raw = _squashed_shadow(text)
     if raw in RESERVED_PRINCIPAL_IDENTITIES:
         return True
+    # Leet reserved spellings (ci-vault-security-cluster7):
+    # nu11/n0ne/undef1ned/gl0bal_legacy posed as real
+    # principals beside the exact placeholder this authority
+    # already refused; every delegating face inherited the
+    # hole.  Judgement delegates to the catalog leet
+    # authority (lazy: catalog delegates back here).
+    from src.common.catalog_value import _leet_reserved_refused
+    if _leet_reserved_refused(raw):
+        return True
     squashed = _variant_folded_squashed(text)
     if squashed in RESERVED_PRINCIPAL_IDENTITIES \
             or squashed.startswith(RESERVED_PRINCIPAL_NAMESPACES):

@@ -5,7 +5,7 @@
 1. 性能预算门 `budget`：首屏体积（raw+gzip）、islands bundle、作者源、
    内嵌图片（总量/单张/张数）、字体（@font-face/外链字体，系统字体栈）、
    外链脚本样式、PWA 图标、entry 静态 import 上限（新 island 超限须改
-   动态 import 懒加载分片）、懒加载分片（dist-islands 非入口 chunk 单片
+   动态 import 懒加载分片）、懒加载分片（出货 ui2-clean/assets/*.js 单片
    与总量）、非懒加载 <img> 上限。预算唯一来源
    frontend/gates/perf-budget.json，调预算须同提交登记原因。
 2. 视觉回归常驻门 `visual`：Playwright（仓内唯一浏览器栈，deploy-closure
@@ -45,7 +45,6 @@ MANIFEST_PATH = BASELINE_DIR / "manifest.json"
 REGISTER_PATH = BASELINE_DIR / "REGISTER.md"
 INDEX_HTML = ROOT / "ui2-clean/index.html"
 ENTRY_TS = ROOT / "frontend/src/workbench/entry.ts"
-DIST_DIR = ROOT / "frontend/dist-islands"
 ISLANDS_START = "/*__JARVIS_ISLANDS_START__*/"
 ISLANDS_END = "/*__JARVIS_ISLANDS_END__*/"
 
@@ -75,11 +74,14 @@ def measure_budget(root: Path = ROOT) -> dict:
     if not entry.exists():
         raise ValueError(f"entry 缺失: {entry}")
     entry_src = entry.read_text(encoding="utf-8")
-    lazy_sizes = []
-    dist = root / "frontend/dist-islands"
-    if dist.is_dir():
-        lazy_sizes = [p.stat().st_size for p in sorted(dist.glob("*.js"))
-                      if p.name != "islands.js"]
+    # 真懒 chunk 由各 vite config 出货到 ui2-clean/assets/*.js；
+    # 旧口径量构建中间目录 dist-islands（仓内不存在）恒为 0，
+    # 预算从未真拦（frontend-gates-fix13）。缺失/空 fail-closed。
+    assets = root / "ui2-clean/assets"
+    lazy_sizes = [p.stat().st_size for p in sorted(assets.glob("*.js"))] \
+        if assets.is_dir() else []
+    if not lazy_sizes:
+        raise ValueError(f"出货懒 chunk 缺失: {assets}（fail-closed）")
     icons = {}
     for name in ("icon-192.png", "icon-512.png"):
         p = root / "ui2-clean/icons" / name
@@ -132,8 +134,8 @@ def check_budget(root: Path = ROOT, budget: dict | None = None) -> list[str]:
         if value > limit:
             failures.append(f"{key} 超预算: {value} > {limit}")
     print(f"懒加载分片: {measured['_lazy_chunk_count']} 个"
-          f"（dist-islands 非入口 chunk；0 = 当前全静态，entry 静态 import "
-          f"上限守首屏，新重 island 须动态 import 分片或登记调预算）")
+          f"（出货 ui2-clean/assets/*.js；新重 island 须动态 import "
+          f"分片或登记调预算）")
     return failures
 
 

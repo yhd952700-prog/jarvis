@@ -31,7 +31,8 @@ from src.common.music_value import (
     midi_notes_or_raise,
     semitone_facts,
 )
-from src.common.tempo_value import DEFAULT_TEMPO_US  # noqa: F401
+from src.common.tempo_value import DEFAULT_TEMPO_US
+__all__ = ["DEFAULT_TEMPO_US"]
 
 
 class MidiError(ValueError):

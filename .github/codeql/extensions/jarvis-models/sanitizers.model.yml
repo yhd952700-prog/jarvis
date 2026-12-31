@@ -2,7 +2,7 @@
 # Sampling of the three big alert classes (424 alerts, 108 sinks read)
 # found ~97% false positives: exceptions pass the central handler
 # user_facing_detail, log text passes redact_log_text, file paths pass
-# _resolve/_inside guards, but CodeQL does not know these sanitizers.
+# _resolve/_guarded guards, but CodeQL does not know these sanitizers.
 #
 # Root cause of the first version having no effect on path-injection
 # (158 -> 159 on rescan): the type column was the installed-wheel
@@ -32,9 +32,9 @@ extensions:
       - ["src", "Member[backup].Member[backup_manager].Member[safe_join].ReturnValue", "path-injection"]
       - ["src", "Member[computer].Member[terminal].Member[workspace].Member[resolve_inside].ReturnValue", "path-injection"]
       - ["src", "Member[model_hub].Member[weights].Member[_safe_filename].ReturnValue", "path-injection"]
+      - ["src", "Member[gateway].Member[skill_install].Member[_guarded].ReturnValue", "path-injection"]
   - addsTo:
       pack: codeql/python-all
       extensible: barrierGuardModel
     data:
       - ["src", "Member[ai].Member[workspace].Member[is_inside].Argument[1]", "true", "path-injection"]
-      - ["src", "Member[gateway].Member[skill_install].Member[_inside].Argument[1]", "true", "path-injection"]

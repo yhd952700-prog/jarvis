@@ -49,7 +49,7 @@ def sms_content_or_raise(value: Any) -> str:
 
 
 def sms_type_or_raise(value: Any) -> str:
-    if value not in ("transactional", "marketing"):
+    if type(value) is not str or value not in ("transactional", "marketing"):
         raise ValueError("invalid sms type")
     return value
 

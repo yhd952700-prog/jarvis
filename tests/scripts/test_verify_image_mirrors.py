@@ -55,7 +55,7 @@ def _fake(routes):
 
 
 def gate_error(msg):
-    from scripts.verify_image_mirrors import HttpResponse  # noqa: F401  (unused guard)
+    from scripts.verify_image_mirrors import HttpResponse  # (unused guard)
     return HttpResponse(0, {}, "", msg)
 
 

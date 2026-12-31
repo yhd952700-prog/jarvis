@@ -261,12 +261,12 @@ def tts_status() -> dict:
     """语音合成可用状态（给 GET /v1/voice/status 用，不触发下载）。"""
     detected = _detect_onnx_model()
     try:
-        import kokoro_onnx  # noqa: F401
+        __import__("kokoro_onnx")
         onnx_installed = True
     except Exception:
         onnx_installed = False
     try:
-        import kokoro  # noqa: F401
+        __import__("kokoro")
         torch_installed = True
     except Exception:
         torch_installed = False

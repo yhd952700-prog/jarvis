@@ -26,7 +26,7 @@ from .episodic import (
     EpisodeSequence,
     ReplayResult,
 )
-from .episodic import EpisodeOutcome  # noqa: F401 - public re-export (tests import it here)
+from .episodic import EpisodeOutcome  # - public re-export (tests import it here)
 from .working_memory import (
     WorkingMemory,
     WorkingMemoryItem,
@@ -52,4 +52,5 @@ __all__ = [
     "MetaMemory",
     "MemoryConfidence",
     "KnowledgeGap",
+    "EpisodeOutcome",
 ]

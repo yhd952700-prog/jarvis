@@ -119,7 +119,7 @@ def resolve_log_dir(config: dict | None = None) -> Path:
     return LOG_DIR
 
 
-from ..common.loopback import is_loopback_host  # noqa: E402,F401  (唯一权威 common.loopback)
+from ..common.loopback import is_loopback_host  # noqa: E402  (唯一权威 common.loopback)
 
 
 def warn_if_exposed(host: str, port: int, remote_mode: str = "off") -> None:

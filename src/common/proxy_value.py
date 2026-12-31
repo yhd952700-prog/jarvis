@@ -181,6 +181,12 @@ def proxy_url_or_none(value: Any) -> Optional[str]:
     bare = host.lower().rstrip(".")
     if bare in ("null", "none", "undefined"):
         return None
+    # Leet reserved host (ci-vault-security-cluster7):
+    # nu11/n0ne/undef1ned posed beside the exact placeholder
+    # host already refused above.
+    from src.common.catalog_value import _leet_reserved_refused
+    if _leet_reserved_refused(bare):
+        return None
     if "." not in bare and bare.upper() in _RESERVED_STEMS:
         return None
     labels = bare.split(".")

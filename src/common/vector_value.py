@@ -212,7 +212,7 @@ MAX_BOUNDED_STALENESS_MS = 86_400_000
 
 def judged_consistency(level: Any, *, bounded_ms: Any = None,
                        session_id: Any = None) -> Optional[str]:
-    if level not in CONSISTENCY_LEVELS:
+    if type(level) is not str or level not in CONSISTENCY_LEVELS:
         return None
     if level == "bounded":
         if isinstance(bounded_ms, bool) \

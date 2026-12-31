@@ -19,7 +19,6 @@ __pycache__/
 *.pyc
 *.pyo
 .mypy_cache/
-.changes/
 
 # The image builds the console itself (node stage), so the local dependency
 # tree and any previous build output are pure weight in the build context.

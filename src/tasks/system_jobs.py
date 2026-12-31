@@ -41,10 +41,11 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.common.env_parse import env_failfast_int
-from src.workers._support import PRINCIPAL as _PRINCIPAL  # noqa: F401 - 旧名保留
+from src.workers._support import PRINCIPAL as _PRINCIPAL  # - 旧名保留
 from src.workers._support import audit as _audit
 from src.dual_engine import system_jobs_judgement as _contract
 from src.tasks.journal import get_execution_journal
+__all__ = ["_PRINCIPAL"]
 
 if TYPE_CHECKING:  # pragma: no cover - 类型标注专用，避免运行时耦合
     from src.tasks.local_scheduler import LocalScheduler

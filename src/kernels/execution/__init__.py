@@ -90,18 +90,19 @@ import contextvars
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeout
 
 # Import dependencies
-from src.kernels.context import ContextKernel, ContextInput, ContextInputType, create_context_kernel  # noqa: F401
+from src.kernels.context import ContextKernel, ContextInput, ContextInputType, create_context_kernel
 from src.kernels.capability import get_capability_registry, CapabilityScope, check_capability_scope
 from src.kernels.event import get_event_bus, publish_event, EventScope, EventPriority
-from src.kernels.resource import get_resource_manager, ResourceType, allocate_resource, release_resource  # noqa: F401
+from src.kernels.resource import get_resource_manager, ResourceType, allocate_resource, release_resource
 from src.kernels._crosscutting import kernel_action, kernel_action_correlation_id, task_attribution
-from ._journal import (  # noqa: F401
+from ._journal import (
     CheckpointCorruptError,
     CheckpointMissingError,
     ExecutionJournal,
     JournalEvent,
     new_execution_id,
 )
+__all__ = ["ContextInput", "ContextInputType", "get_resource_manager", "ResourceType", "allocate_resource", "release_resource", "JournalEvent", "new_execution_id"]
 
 logger = logging.getLogger("jarvis.kernel.execution")
 
@@ -257,7 +258,7 @@ def task_result_text(value: Any) -> Optional[str]:
 #
 # 新签名（推荐，显式关键字参数，不塞进 ``inputs``，避免被业务字段覆盖）::
 #
-#     def executor(capability_id, inputs, *, action_id: str | None = None) -> Any: ...
+#    def executor(capability_id, inputs, *, action_id: str | None = None) -> Any: ...
 #
 # 旧签名 ``executor(capability_id, inputs)`` 继续可用：调用前会做签名内省，
 # 老执行器不会因为多传一个关键字参数而 TypeError。
@@ -370,17 +371,17 @@ def invoke_capability_executor(
 # （发消息、调外部接口、发邮件）在崩溃重试后仍可能产生第二次副作用。
 #
 # 采取的分档策略（刻意选定，不是默认）：
-#   * **硬副作用能力**（``HARD_SIDE_EFFECT_CAPABILITIES``）→ **fail-closed**，
-#     拒绝执行。理由：消息发出去、钱花出去、文件删掉之后无法撤销；只写一行
-#     健康告警挡不住已经发生的外部后果。代价：没有接入 journal 的嵌入/库用法
-#     跑不动这些能力，必须先装配 ``ExecutionJournal``（网关部署默认已装配）。
-#   * **只读 / 明确可安全重入能力 / 名单外能力** → 不阻断执行，但留一条可被
-#     健康/就绪面读取的 advisory（``blocks_readiness=False``），并在首次发生时
-#     打一条中文告警。理由：这些能力重放不会产生额外外部后果，fail-closed 只会
-#     让没接账本的部署连只读动作都跑不动，代价大于收益。
-#   * journal 已接入但**写不进去**（磁盘只读/权限不足）→ **fail-closed**，
-#     拒绝执行不可重入动作。理由：账本不可写时无法证明「这次只执行一次」，
-#     执行下去就是拿外部副作用赌磁盘，代价比拒绝一次更高。
+#  * **硬副作用能力**（``HARD_SIDE_EFFECT_CAPABILITIES``）→ **fail-closed**，
+#    拒绝执行。理由：消息发出去、钱花出去、文件删掉之后无法撤销；只写一行
+#    健康告警挡不住已经发生的外部后果。代价：没有接入 journal 的嵌入/库用法
+#    跑不动这些能力，必须先装配 ``ExecutionJournal``（网关部署默认已装配）。
+#  * **只读 / 明确可安全重入能力 / 名单外能力** → 不阻断执行，但留一条可被
+#    健康/就绪面读取的 advisory（``blocks_readiness=False``），并在首次发生时
+#    打一条中文告警。理由：这些能力重放不会产生额外外部后果，fail-closed 只会
+#    让没接账本的部署连只读动作都跑不动，代价大于收益。
+#  * journal 已接入但**写不进去**（磁盘只读/权限不足）→ **fail-closed**，
+#    拒绝执行不可重入动作。理由：账本不可写时无法证明「这次只执行一次」，
+#    执行下去就是拿外部副作用赌磁盘，代价比拒绝一次更高。
 _DEDUPE_ADVISORY_LOCK = threading.Lock()
 _DEDUPE_ADVISORIES: Dict[str, Dict[str, Any]] = {}
 
@@ -1343,9 +1344,9 @@ class GoalDecomposer:
         # ("save this to memory"). Treating it as a memory verb unconditionally
         # meant every file-save goal silently grew a second task the user never
         # asked for -- and memory was written with the raw sentence as content:
-        #     "save a file named report.txt containing 'hello'"
-        #         -> [Memory Store(content="save a file named report.txt ..."),
-        #             WriteFile, WriteChecksum]
+        #    "save a file named report.txt containing 'hello'"
+        #        -> [Memory Store(content="save a file named report.txt ..."),
+        #            WriteFile, WriteChecksum]
         # When the goal is recognised as a file write, "save" is spent on the
         # file task; memory still fires on the UNAMBIGUOUS memory verbs
         # (remember / store / memory), so "save x.txt and remember it" works.
@@ -2445,14 +2446,14 @@ class Verifier:
         content-only criteria scored 1.0 with zero checks).
         """
         # 1) Detect claimed paths: prefer write-keys in the
-        #    action output, else in the expected criteria.
-        #    Verifier-check-b: shadow/encoded spellings and
-        #    garbage-typed claims were ignored beside a
-        #    matching status; judgement delegates to the
-        #    executor authority (False = invalid claim).
-        #    Verifier-check-c: namespace/leet spellings were
-        #    still ignored, and only the first alias was
-        #    checked -- every claimed alias must prove.
+        #   action output, else in the expected criteria.
+        #   Verifier-check-b: shadow/encoded spellings and
+        #   garbage-typed claims were ignored beside a
+        #   matching status; judgement delegates to the
+        #   executor authority (False = invalid claim).
+        #   Verifier-check-c: namespace/leet spellings were
+        #   still ignored, and only the first alias was
+        #   checked -- every claimed alias must prove.
         claimed_paths = _claimed_artifacts(output)
         if claimed_paths == []:
             claimed_paths = _claimed_artifacts(expected)
@@ -2471,8 +2472,8 @@ class Verifier:
             ), False
 
         # 4) Optional content verification. ``content`` is the
-        #    file's expected contents (not an output-dict key),
-        #    provided via criteria.
+        #   file's expected contents (not an output-dict key),
+        #   provided via criteria.
         expected_content = expected.get("content")
         if expected_content is not None \
                 and type(expected_content) is not str:
@@ -3070,12 +3071,12 @@ class ExecutionEngine(Kernel):
             if task.name not in done:
                 if task.name in started and task.name not in ctx.explicit_retry_names:
                     # TOOL-04 语义（定死，2026-11-08）：
-                    #   1) 任务已领取但执行尚未开始（只有 task_started，没有
-                    #      task_exec_started）-> 没有任何副作用，允许重跑；
-                    #   2) 执行已开始且能力天然幂等（file_write / 纯计算 / 只读）
-                    #      -> 重跑得到同一结果，允许重跑；
-                    #   3) 执行已开始且能力非幂等 -> 结果未知，必须转人工确认，
-                    #      不许自动重跑（TOOL-05 的核心诉求）。
+                    #  1) 任务已领取但执行尚未开始（只有 task_started，没有
+                    #     task_exec_started）-> 没有任何副作用，允许重跑；
+                    #  2) 执行已开始且能力天然幂等（file_write / 纯计算 / 只读）
+                    #     -> 重跑得到同一结果，允许重跑；
+                    #  3) 执行已开始且能力非幂等 -> 结果未知，必须转人工确认，
+                    #     不许自动重跑（TOOL-05 的核心诉求）。
                     if (
                         task.name not in exec_started
                         or capability_is_reentrant(task.capability_id)
@@ -3120,13 +3121,13 @@ class ExecutionEngine(Kernel):
             # the goal declared complete over work that is not there.
             #
             # Now a claim is only reclaimable when it is PROVEN:
-            #   * the task declared an artifact  -> the file must still exist and
-            #     be non-empty, else we do NOT reclaim (it stays PENDING and
-            #     re-executes, which is what actually restores the artifact);
-            #   * the task declared no artifact  -> there is no persistent side
-            #     effect that could have gone away, so there is nothing to prove.
-            #     Note this is NOT the same as "verified"; it is "nothing was
-            #     claimed", and it is kept distinct so the two are never conflated.
+            #  * the task declared an artifact  -> the file must still exist and
+            #    be non-empty, else we do NOT reclaim (it stays PENDING and
+            #    re-executes, which is what actually restores the artifact);
+            #  * the task declared no artifact  -> there is no persistent side
+            #    effect that could have gone away, so there is nothing to prove.
+            #    Note this is NOT the same as "verified"; it is "nothing was
+            #    claimed", and it is kept distinct so the two are never conflated.
             declared_path = artifacts.get(task.name)
             still_there = artifact_currently_exists(declared_path)
             if still_there is False:
@@ -3514,8 +3515,8 @@ class ExecutionEngine(Kernel):
         # TOOL-04: ``task_started`` 只表示「任务被领取」，不代表副作用已经开始。
         # 真正调用执行器之前再落一条 ``task_exec_started``（带 exec_started_at）。
         # 恢复时据此区分两件事：
-        #   * 只有 task_started        -> 没有任何副作用，允许重跑；
-        #   * task_exec_started 且非幂等 -> 结果未知，转人工确认、不许自动重跑。
+        #  * 只有 task_started        -> 没有任何副作用，允许重跑；
+        #  * task_exec_started 且非幂等 -> 结果未知，转人工确认、不许自动重跑。
         exec_started_marked = False
 
         # Execute with retries

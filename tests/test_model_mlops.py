@@ -613,7 +613,10 @@ class TestHumanEval:
 
         assert annotation is not None
         assert annotation.ratings["quality"] == 4.0
-        assert task.status == AnnotationStatus.SUBMITTED
+        # create_task returns an external copy; re-read the
+        # stored task to observe the submitted transition.
+        assert manager.get_task(task.task_id).status == \
+            AnnotationStatus.SUBMITTED
 
     def test_cohens_kappa_perfect(self):
         from src.evaluation.human_eval import cohens_kappa

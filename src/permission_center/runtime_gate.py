@@ -694,7 +694,7 @@ def check_tool(
                 or "保留边界操作未获权限授予")
         return _approval_path(
             evaluation.get("approval_reason")
-            or "保留边界（付款/购买/合同/支出/API Key），须 Hughes 审批")
+            or "保留边界（付款/购买/合同/支出/接口密钥），须 Hughes 审批")
 
     # 权限轴：已配置（或 enforce）严格，未配置 compat 放行。
     if strict_permission and not evaluation.get("allowed"):

@@ -54,8 +54,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.common.atomic_value import strict_json_loads  # noqa: E402
 from src.common.atomic_write import atomic_write_text  # noqa: E402
 from src.common.license_value import (  # noqa: E402
-    BLOCK_MARKERS,  # noqa: F401  (re-exported gate口径)
-    WARN_MARKERS,  # noqa: F401
+    BLOCK_MARKERS,  # (re-exported gate口径)
+    WARN_MARKERS,
     classify_scancode_expression,
     exact_text,
     judged_allowlist,

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from ..common.local_proof_ipc import (  # noqa: F401  re-export: src/gateway/owner_data.py 按属性引用
+from ..common.local_proof_ipc import (  # re-export: src/gateway/owner_data.py 按属性引用
     HANDOFF_HEADER,
     LEGACY_HANDOFF_HEADER,
     LEGACY_RESET_HEADER,
@@ -49,6 +49,7 @@ from ..common.windows_acl import (
     dacl_entries,
     dacl_is_current_user_only,
 )
+__all__ = ["HANDOFF_HEADER", "LEGACY_HANDOFF_HEADER", "LEGACY_RESET_HEADER", "RESET_HEADER"]
 
 logger = logging.getLogger(__name__)
 

@@ -38,11 +38,12 @@ from src.common.iso_time import parse_iso_or_none as _parse_iso
 from src._time import utc_now_iso_z as _now
 from src.common.file_hash import sha256_file as _sha256_file
 # 公开名再导出（供 skills.py 安装校验复用，backend-five16 单权威）。
-from src.common.file_hash import sha256_file  # noqa: F401
+from src.common.file_hash import sha256_file
 from src.common.bool_value import parse_bool as _parse_bool
 from src.common.cli_value import argv_items_or_none
 from src.common.hash_value import sha256_matches
 from src.common.sandbox_value import true_flag as _true_flag
+__all__ = ["sha256_file"]
 
 logger = logging.getLogger(__name__)
 
@@ -1216,7 +1217,7 @@ def build_command(kind: str, script_path: str, run_dir: str, input_path: str) ->
     if kind == "python":
         # -I：隔离模式（忽略 PYTHON* 环境变量、不把 cwd 放进 sys.path）。
         # -X utf8：-I 会顺带忽略 PYTHONIOENCODING，所以显式开 UTF-8 模式，
-        #          否则中文输出在 cp936 控制台下会变成乱码。
+        #         否则中文输出在 cp936 控制台下会变成乱码。
         return [
             exe, "-I", "-X", "utf8", "-c", _PY_RUNNER, script_path, run_dir,
             input_path,

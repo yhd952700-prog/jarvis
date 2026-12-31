@@ -73,7 +73,7 @@ def lease_dir(tmp_path):
 
 
 try:
-    import fakeredis  # noqa: F401
+    import fakeredis
 
     _HAS_FAKEREDIS = True
 except Exception:  # noqa: BLE001
@@ -391,7 +391,7 @@ class TestCrashRecoveryNoDoubleExecution:
         rec = FileLockLease("exec-crash", directory=db_dir)
         # No double-execution: action-1 was consumed by the dead process.
         # (The raw lease raises ValueError; the bridge converts it to
-        #  ReplayDetectedError -- either proves the dedup survived the crash.)
+        # ReplayDetectedError -- either proves the dedup survived the crash.)
         with pytest.raises((ReplayDetectedError, ValueError)):
             rec.consume("exec-crash", FencingToken(tok), "action-1")
         # No gap: action-2 (never consumed) is still executable.

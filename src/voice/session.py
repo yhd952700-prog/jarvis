@@ -94,7 +94,8 @@ STATE_SPEAKING = "speaking"
 
 #: 静音/语音判定唯一权威在 src.voice.vad（sherpa Silero 真 VAD，
 #: 模型未下载时如实回落 RMS）；此处仅 re-export 旧名供既有调用方。
-from .vad import SILENCE_RMS, create_speech_detector, rms as _rms  # noqa: E402,F401
+from .vad import SILENCE_RMS, create_speech_detector, rms as _rms  # noqa: E402
+__all__ = ["SILENCE_RMS", "_rms"]
 #: 命令最长收多少秒（超了截断转写，不无限收）。
 MAX_COMMAND_SECONDS = 30.0
 #: 唤醒后等开口的窗口：窗口内全是静音就当误唤/没想好，回常听。

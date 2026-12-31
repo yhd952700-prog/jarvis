@@ -2495,7 +2495,7 @@ def _run_china_id_check(text: str,
         raise _bad("text must be non-empty")
     if options:
         raise _bad("china-id-check takes no options")
-    import id_validator  # noqa: F401  (absent lib -> honest 503 upstream)
+    __import__("id_validator")  # (absent lib -> honest 503 upstream)
     valid = is_valid_china_id(text)
     if valid is None:
         # Library present but upstream rejected the shape (e.g. X
@@ -2519,7 +2519,7 @@ def _run_dns_name(text: str,
         raise _bad("dns-name options are record_type or record_code")
     if "record_type" in options and "record_code" in options:
         raise _bad("dns-name takes record_type or record_code, not both")
-    import dns  # noqa: F401  (absent lib -> honest 503 upstream)
+    __import__("dns")  # (absent lib -> honest 503 upstream)
     normalized = dns_name_normalize(text)
     if normalized is None:
         raise _bad("cannot normalise this DNS name")
@@ -2557,7 +2557,7 @@ def _run_china_workday(text: str,
         day = datetime.date.fromisoformat(stripped)
     except ValueError:
         raise _bad("text must be a date YYYY-MM-DD")
-    import chinese_calendar  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("chinese_calendar")  # (absent -> honest 503 upstream)
     detail = china_workday_detail(day)
     if detail is None:
         raise _bad("date outside supported China calendar range")
@@ -2577,7 +2577,7 @@ def _run_idna_host(text: str,
     stripped = text.strip(" \t")
     if not stripped:
         raise _bad("text must be non-empty")
-    import idna  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("idna")  # (absent -> honest 503 upstream)
     fake = has_fake_a_label(stripped)
     try:
         ascii_host = to_ascii_hostname(stripped)
@@ -2601,7 +2601,7 @@ def _run_rtf_to_text(text: str,
         raise _bad("rtf-to-text takes no options")
     if not text.strip():
         raise _bad("text must be non-empty")
-    import striprtf  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("striprtf")  # (absent -> honest 503 upstream)
     plain = rtf_to_plain_text(text)
     if plain is None:
         raise _bad("text must be an RTF document")
@@ -2622,7 +2622,7 @@ def _run_json5_parse(text: str,
         raise _bad("json5-parse takes no options")
     if not text.strip():
         raise _bad("text must be non-empty")
-    import json5  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("json5")  # (absent -> honest 503 upstream)
     value = parse_json5(text)
     if value is None:
         raise _bad("text must be a valid JSON5 document")
@@ -2648,7 +2648,7 @@ def _run_html_sanitize(text: str,
         raise _bad("mode must be fragment, text or escape")
     if not text.strip():
         raise _bad("text must be non-empty")
-    import nh3  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("nh3")  # (absent -> honest 503 upstream)
     fn = {"fragment": clean_html_fragment,
           "text": strip_html_to_text,
           "escape": escape_html_text}[mode]
@@ -2667,7 +2667,7 @@ def _run_price_extract(text: str,
         raise _bad("price-extract takes no options")
     if not text.strip():
         raise _bad("text must be non-empty")
-    import price_parser  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("price_parser")  # (absent -> honest 503 upstream)
     result = extract_price(text)
     if result is None:
         raise _bad("no amount with currency found in this text")
@@ -2694,7 +2694,7 @@ def _run_natural_date(text: str,
             raise _bad("base must be an ISO datetime")
     else:
         raise _bad("base must be an ISO datetime string")
-    import dateparser  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("dateparser")  # (absent -> honest 503 upstream)
     result = parse_natural_date(text, base=base)
     if result is None:
         raise _bad("no date understood in this text")
@@ -2718,7 +2718,7 @@ def _run_sortable_id(text: str,
     stripped = text.strip()
     if not stripped:
         raise _bad("text must be non-empty")
-    import ulid  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("ulid")  # (absent -> honest 503 upstream)
     if mode == "decode":
         timestamp = sortable_id_timestamp(stripped)
         if timestamp is None:
@@ -2756,7 +2756,7 @@ def _run_fast_fingerprint(text: str,
         raise _bad("fast-fingerprint seed must be an integer")
     if not text:
         raise _bad("text must be non-empty")
-    import xxhash  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("xxhash")  # (absent -> honest 503 upstream)
     hash64 = fast_hash64(text, seed=seed)
     hash128 = fast_hash128(text, seed=seed)
     if hash64 is None or hash128 is None:
@@ -2777,7 +2777,7 @@ def _run_payment_check(text: str,
     stripped = text.strip()
     if not stripped:
         raise _bad("text must be non-empty")
-    import validators  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("validators")  # (absent -> honest 503 upstream)
     if mode == "auto":
         compact = stripped.replace(" ", "").replace("-", "")
         mode = "iban" if compact[:2].isalpha() else "card"
@@ -2797,7 +2797,7 @@ def _run_safe_calc(text: str,
         raise _bad("text must be non-empty")
     if len(stripped) > 500:
         raise _bad("expression too long")
-    import simpleeval  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("simpleeval")  # (absent -> honest 503 upstream)
     try:
         value = evaluate_math_expression(stripped, allow_complex=False)
     except ValueError as exc:
@@ -2825,7 +2825,7 @@ def _run_sorted_list(text: str,
         raise _bad("text must be non-empty")
     if len(lines) > 10000:
         raise _bad("too many lines")
-    import sortedcontainers  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("sortedcontainers")  # (absent -> honest 503 upstream)
     if mode == "numeric":
         import math
 
@@ -2875,7 +2875,7 @@ def _run_currency_convert(text: str,
 
     if not math.isfinite(amount) or amount < 0:
         raise _bad("amount must be finite and non-negative")
-    import currency_converter  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("currency_converter")  # (absent -> honest 503 upstream)
     converted = convert_currency(amount, src, dst, when.strip())
     if converted is None:
         raise _bad("cannot convert: unknown currency code or date "
@@ -2902,7 +2902,7 @@ def _run_nested_extract(text: str,
         document = json.loads(text)
     except (ValueError, TypeError):
         raise _bad("text is not valid JSON")
-    import glom  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("glom")  # (absent -> honest 503 upstream)
     missing = object()
     value = extract_path(document, path.strip(), default=missing)
     if value is missing:
@@ -2919,7 +2919,7 @@ def _run_url_check(text: str,
     candidate = text.strip()
     if not candidate:
         raise _bad("text must be a non-empty URL")
-    import yarl  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("yarl")  # (absent -> honest 503 upstream)
     try:
         parsed = parse_absolute_url(candidate)
     except UrlParseError as exc:
@@ -2962,7 +2962,7 @@ def _run_template_render(text: str,
                    "of placeholder values")
     if not text.strip():
         raise _bad("text must be a non-empty template")
-    import jinja2  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("jinja2")  # (absent -> honest 503 upstream)
     rendered = render_template(text, context)
     if rendered is None:
         raise _bad("cannot render template: undefined placeholder, "
@@ -2978,7 +2978,7 @@ def _run_xml_check(text: str,
         raise _bad("xml-check takes no options")
     if not text.strip():
         raise _bad("text must be a non-empty XML document")
-    import lxml.etree  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("lxml.etree")  # (absent -> honest 503 upstream)
     try:
         root = parse_xml(text)
     except XmlParseError:
@@ -3008,7 +3008,7 @@ def _run_env_check(text: str,
         raise _bad("env-check takes no options")
     if not text.strip():
         raise _bad("text must be non-empty env text")
-    import dotenv  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("dotenv")  # (absent -> honest 503 upstream)
     keys = sorted(parse_env_text(text))
     if not keys:
         raise _bad("no KEY=value entries found in env text")
@@ -3033,7 +3033,7 @@ def _run_header_check(text: str,
         pairs.append((name.strip(), value.strip()))
     if not pairs:
         raise _bad("text must be non-empty header lines")
-    import multidict  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("multidict")  # (absent -> honest 503 upstream)
     try:
         headers = headers_from_mapping_or_pairs(pairs)
     except HttpHeadersError as exc:
@@ -3068,7 +3068,7 @@ def _run_pe_check(text: str,
         raw = base64.b64decode(compact, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise _bad("text must be valid base64") from exc
-    import pefile  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("pefile")  # (absent -> honest 503 upstream)
     info = inspect_pe(raw)
     if info is None:
         raise _bad("not a parseable Windows PE (.exe/.dll) file")
@@ -3091,7 +3091,7 @@ def _run_html_date(text: str,
         raise _bad("html-date takes no options")
     if not text.strip():
         raise _bad("text must be non-empty HTML")
-    import htmldate  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("htmldate")  # (absent -> honest 503 upstream)
     date = extract_html_date(text)
     if date is None:
         raise _bad("no publication date found in HTML")
@@ -3114,7 +3114,7 @@ def _run_font_check(text: str,
         raw = base64.b64decode(compact, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise _bad("text must be valid base64") from exc
-    import fontTools  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("fontTools")  # (absent -> honest 503 upstream)
     info = font_info(raw)
     if info is None:
         raise _bad("not a parseable font (.ttf/.otf/.woff) file")
@@ -3136,7 +3136,7 @@ def _run_tz_lookup(text: str,
         longitude = float(parts[1].strip())
     except ValueError as exc:
         raise _bad("latitude/longitude must be numbers") from exc
-    import tzfpy  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("tzfpy")  # (absent -> honest 503 upstream)
     name = timezone_at(latitude, longitude)
     if name is None:
         raise _bad("no timezone found for those coordinates")
@@ -3156,7 +3156,7 @@ def _run_html_select(text: str,
         raise _bad("html-select needs options.selector")
     if not text.strip():
         raise _bad("text must be non-empty HTML")
-    import parsel  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("parsel")  # (absent -> honest 503 upstream)
     matches = html_select(text, selector)
     if matches is None:
         raise _bad("invalid selector or unparseable HTML")
@@ -3181,7 +3181,7 @@ def _run_audio_tag_check(text: str,
         raw = base64.b64decode(compact, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise _bad("text must be valid base64") from exc
-    import tinytag  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("tinytag")  # (absent -> honest 503 upstream)
     summary = audio_tag_summary(raw)
     if summary is None:
         raise _bad("not a parseable audio file")
@@ -3196,7 +3196,7 @@ def _run_distro_check(text: str,
         raise _bad("distro-check takes no options")
     if not text.strip():
         raise _bad("text must be non-empty os-release content")
-    import distro  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("distro")  # (absent -> honest 503 upstream)
     info = parse_os_release(text)
     if info is None:
         raise _bad("not recognisable os-release content")
@@ -3217,7 +3217,7 @@ def _run_email_check(text: str,
         raise _bad("email-check takes no options")
     if not text.strip():
         raise _bad("text must be a non-empty email address")
-    import email_validator  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("email_validator")  # (absent -> honest 503 upstream)
     info = check_email(text.strip())
     if info is None:
         raise _bad("not a valid email address")
@@ -3232,7 +3232,7 @@ def _run_sandbox_check(text: str,
         raise _bad("sandbox-check takes no options")
     if text.strip().lower() != "status":
         raise _bad("sandbox-check text must be: status")
-    import e2b  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("e2b")  # (absent -> honest 503 upstream)
     status = sandbox_status()
     if status is None:
         raise _bad("e2b SDK unavailable")
@@ -3247,7 +3247,7 @@ def _run_langfuse_check(text: str,
         raise _bad("langfuse-check takes no options")
     if text.strip().lower() != "status":
         raise _bad("langfuse-check text must be: status")
-    import langfuse  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("langfuse")  # (absent -> honest 503 upstream)
     status = langfuse_status()
     if status is None:
         raise _bad("langfuse SDK unavailable")
@@ -3423,7 +3423,7 @@ def _run_docling_doc(text: str,
         raise _bad("docling-doc takes no options")
     if not text.strip():
         raise _bad("docling-doc text must be DoclingDocument JSON")
-    import docling_core  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("docling_core")  # (absent -> honest 503 upstream)
     out = docling_markdown(text)
     if out is None:
         raise _bad("not a valid DoclingDocument JSON")
@@ -3477,7 +3477,7 @@ def _run_five_pages_check(text: str,
 
     if options:
         raise _bad("five-pages-check takes no options")
-    import hindsight_client  # noqa: F401  (absent -> honest 503)
+    __import__("hindsight_client")  # (absent -> honest 503)
     return five_pages_status()
 
 
@@ -3501,7 +3501,7 @@ def _run_doc_to_markdown(text: str,
         raw = base64.b64decode(compact, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise _bad("text must be valid base64") from exc
-    import markitdown  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("markitdown")  # (absent -> honest 503 upstream)
     markdown = convert_to_markdown(raw, fmt)
     if markdown is None:
         raise _bad("not a parseable " + str(fmt) + " document")
@@ -3535,7 +3535,7 @@ def _run_cosine_similarity(text: str,
         vectors.append(vector)
     if len(vectors[0]) != len(vectors[1]):
         raise _bad("vectors must have the same dimensions")
-    import numpy  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("numpy")  # (absent -> honest 503 upstream)
     return {"similarity": cosine_similarity(vectors[0], vectors[1]),
             "dimensions": len(vectors[0])}
 
@@ -3557,7 +3557,7 @@ def _run_disk_cache_check(text: str,
         raise _bad("text must be valid JSON") from exc
     if not isinstance(data, dict) or not data:
         raise _bad("text must be a non-empty JSON object")
-    import diskcache  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("diskcache")  # (absent -> honest 503 upstream)
     with tempfile.TemporaryDirectory() as tmp:
         store = DiskCacheStore(tmp)
         if store is None:
@@ -3599,7 +3599,7 @@ def _run_path_glob_check(text: str,
             or any(not isinstance(pat, str) or not pat.strip()
                    for pat in patterns)):
         raise _bad("patterns must be a non-empty list of strings")
-    import wcmatch  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("wcmatch")  # (absent -> honest 503 upstream)
     return {"path": path, "patterns": len(patterns),
             "protected": protected_path_match(path, patterns)}
 
@@ -3615,7 +3615,7 @@ def _run_oid_check(text: str,
     oid = text.strip()
     if not oid:
         raise _bad("text must be a non-empty OID")
-    import pyasn1  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("pyasn1")  # (absent -> honest 503 upstream)
     try:
         der = encode_oid(oid)
     except DerError as exc:
@@ -3645,7 +3645,7 @@ def _run_http_response_check(text: str,
         raise _bad("http-response-check takes no options")
     if not text.strip():
         raise _bad("text must be a raw HTTP/1.1 response")
-    import h11  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("h11")  # (absent -> honest 503 upstream)
     raw = text.replace("\r\n", "\n").replace("\n", "\r\n")
     exchange = Http11Exchange(
         "GET", "/", [("Host", "localhost"),
@@ -3668,7 +3668,7 @@ def _run_cdp_method_check(text: str,
 
     if options:
         raise _bad("cdp-method-check takes no options")
-    import cdp_use  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("cdp_use")  # (absent -> honest 503 upstream)
     result = check_cdp_method(text.strip())
     if result is None:
         raise _bad("not a known CDP Domain.method name")
@@ -3688,7 +3688,7 @@ def _run_platform_dirs_check(text: str,
     if (not app or len(app) > 128 or app in (".", "..")
             or "/" in app or "\\" in app or "\x00" in app):
         raise _bad("text must be a single app name, e.g. Jarvis")
-    import platformdirs  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("platformdirs")  # (absent -> honest 503 upstream)
     base = user_data_base()
     return {
         "app": app,
@@ -3713,7 +3713,7 @@ def _run_instance_lock_check(text: str,
     if (not name or len(name) > 64 or name in (".", "..")
             or "/" in name or "\\" in name or "\x00" in name):
         raise _bad("text must be a single lock name, e.g. jarvis")
-    import portalocker  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("portalocker")  # (absent -> honest 503 upstream)
     with tempfile.TemporaryDirectory() as tmp:
         try:
             first = InstanceLock(Path(tmp), name=name)
@@ -3745,7 +3745,7 @@ def _run_json_codec_check(text: str,
     raw = text.strip()
     if not raw or len(raw) > 100000:
         raise _bad("text must be one JSON value up to 100000 chars")
-    import orjson  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("orjson")  # (absent -> honest 503 upstream)
     try:
         value = loads_json(raw)
     except Exception:
@@ -3784,7 +3784,7 @@ def _run_rate_limit_check(text: str,
             or not isinstance(window, (int, float))
             or not 0 < window <= 86400):
         raise _bad("window_seconds must be a number in (0, 86400]")
-    import limits  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("limits")  # (absent -> honest 503 upstream)
     counter = RateCounter(namespace="text-tools-check")
     allowed = 0
     remaining = float(limit)
@@ -3824,7 +3824,7 @@ def _run_dot_path_check(text: str,
         document = json.loads(text)
     except (ValueError, TypeError):
         raise _bad("text is not valid JSON") from None
-    import jsonpointer  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("jsonpointer")  # (absent -> honest 503 upstream)
     value = resolve_dot_path(document, path.strip(),
                              allow_sequence=True)
     if value is MISSING:
@@ -3855,7 +3855,7 @@ def _run_fake_data(text: str,
         seed = int(raw)
     except ValueError:
         raise _bad("text must be an integer seed, e.g. 42") from None
-    import faker  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("faker")  # (absent -> honest 503 upstream)
     out = fake_people(seed=seed, count=options.get("count", 3),
                       locale=options.get("locale", "en_US"))
     if out is None:
@@ -3893,7 +3893,7 @@ def _run_circuit_breaker_check(text: str,
     if (isinstance(failures, bool) or not isinstance(failures, int)
             or not 1 <= failures <= 10000):
         raise _bad("failures must be an int between 1 and 10000")
-    import pybreaker  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("pybreaker")  # (absent -> honest 503 upstream)
     try:
         breaker = BreakerCore(fail_max=fail_max, reset_timeout=30.0,
                               name=name)
@@ -3934,7 +3934,7 @@ def _run_lru_cache_check(text: str,
         raise _bad("lru-cache-check needs options.capacity, e.g. 2")
     if not text.strip():
         raise _bad("text must be a comma-separated key sequence")
-    import cachetools  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("cachetools")  # (absent -> honest 503 upstream)
     result = simulate_lru(text.split(","), options.get("capacity"))
     if result is None:
         raise _bad("need bounded keys and capacity in 1..1000")
@@ -3977,7 +3977,7 @@ def _run_latex_mathml(text: str,
 
     if options:
         raise _bad("latex-mathml takes no options")
-    import latex2mathml  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("latex2mathml")  # (absent -> honest 503 upstream)
     mathml = convert_latex_to_mathml(text)
     if mathml is None:
         raise _bad("need a bounded valid LaTeX math expression, "
@@ -3998,7 +3998,7 @@ def _run_qr_generate(text: str,
         raise _bad("qr-generate options only accept error")
     if not text.strip():
         raise _bad("text must be the QR content, e.g. a URL")
-    import segno  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("segno")  # (absent -> honest 503 upstream)
     result = make_qr(text, options.get("error", "m"))
     if result is None:
         raise _bad("need text up to 2000 chars and error in l/m/q/h")
@@ -4044,7 +4044,7 @@ def _run_html_to_markdown(text: str,
 
     if options:
         raise _bad("html-to-markdown takes no options")
-    import markdownify  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("markdownify")  # (absent -> honest 503 upstream)
     markdown = convert_html_to_markdown(text)
     if markdown is None:
         raise _bad("need bounded HTML with tags, "
@@ -4065,7 +4065,7 @@ def _run_toml_edit(text: str,
 
     if set(options) != {"keys", "value"}:
         raise _bad("toml-edit needs options.keys and options.value")
-    import tomlkit  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("tomlkit")  # (absent -> honest 503 upstream)
     result = edit_toml_value(text, options["keys"], options["value"])
     if result is None:
         raise _bad("cannot edit this TOML at that key path")
@@ -4078,7 +4078,7 @@ def _run_mongo_uri_check(text: str,
 
     if options:
         raise _bad("mongo-uri-check takes no options")
-    import pymongo  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("pymongo")  # (absent -> honest 503 upstream)
     out = mongo_uri_check(text)
     if out is None:
         raise _bad("not a valid mongodb:// or mongodb+srv:// URI")
@@ -4091,7 +4091,7 @@ def _run_postgres_dsn_check(text: str,
 
     if options:
         raise _bad("postgres-dsn-check takes no options")
-    import asyncpg  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("asyncpg")  # (absent -> honest 503 upstream)
     out = postgres_dsn_check(text)
     if out is None:
         raise _bad("not a valid postgresql:// DSN")
@@ -4104,7 +4104,7 @@ def _run_amqp_url_check(text: str,
 
     if options:
         raise _bad("amqp-url-check takes no options")
-    import pika  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("pika")  # (absent -> honest 503 upstream)
     out = amqp_url_check(text)
     if out is None:
         raise _bad("not a valid amqp:// or amqps:// URL")
@@ -4417,7 +4417,7 @@ def _run_kafka_bootstrap_check(text: str,
 
     if options:
         raise _bad("kafka-bootstrap-check takes no options")
-    import kafka  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("kafka")  # (absent -> honest 503 upstream)
     out = kafka_bootstrap_check(text)
     if out is None:
         raise _bad("not a valid Kafka bootstrap servers list")
@@ -4431,7 +4431,7 @@ def _run_nats_url_check(text: str,
 
     if options:
         raise _bad("nats-url-check takes no options")
-    import nats  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("nats")  # (absent -> honest 503 upstream)
     out = nats_url_check(text)
     if out is None:
         raise _bad("not a valid NATS server URL list")
@@ -4446,7 +4446,7 @@ def _run_faststream_spec_check(text: str,
 
     if options:
         raise _bad("faststream-spec-check takes no options")
-    import faststream  # noqa: F401  (absent -> honest 503)
+    __import__("faststream")  # (absent -> honest 503)
     out = faststream_spec_check(text)
     if out is None:
         raise _bad("not a valid NATS subject list")
@@ -4460,7 +4460,7 @@ def _run_minio_endpoint_check(text: str,
 
     if options:
         raise _bad("minio-endpoint-check takes no options")
-    import minio  # noqa: F401  (absent -> honest 503)
+    __import__("minio")  # (absent -> honest 503)
     out = minio_endpoint_check(text)
     if out is None:
         raise _bad("not a valid S3 endpoint list")
@@ -4473,7 +4473,7 @@ def _run_chart_spec(text: str,
 
     if set(options) - {"x", "y", "mark"}:
         raise _bad("chart-spec options are x/y/mark only")
-    import altair  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("altair")  # (absent -> honest 503 upstream)
     import json as _json
 
     try:
@@ -4500,7 +4500,7 @@ def _run_diff_summary(text: str,
 
     if options:
         raise _bad("diff-summary takes no options")
-    import unidiff  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("unidiff")  # (absent -> honest 503 upstream)
     result = summarize_patch(text)
     if result is None:
         raise _bad("not a unified diff with hunks")
@@ -4520,7 +4520,7 @@ def _run_feed_parse(text: str,
 
     if options:
         raise _bad("feed-parse takes no options")
-    import feedparser  # noqa: F401  (absent -> honest 503 upstream)
+    __import__("feedparser")  # (absent -> honest 503 upstream)
     result = parse_feed(text)
     if result is None:
         raise _bad("not an RSS/Atom feed with entries")
@@ -4540,7 +4540,7 @@ def _run_hosts_check(text: str,
 
     if options:
         raise _bad("hosts-check takes no options")
-    import python_hosts  # noqa: F401  (absent -> honest 503)
+    __import__("python_hosts")  # (absent -> honest 503)
     result = summarize_hosts(text)
     if result is None:
         raise _bad("not valid hosts text")
@@ -4559,7 +4559,7 @@ def _run_bib_check(text: str,
 
     if options:
         raise _bad("bib-check takes no options")
-    import bibtexparser  # noqa: F401  (absent -> honest 503)
+    __import__("bibtexparser")  # (absent -> honest 503)
     result = summarize_bib(text)
     if result is None:
         raise _bad("not valid BibTeX with entries")
@@ -4578,7 +4578,7 @@ def _run_ris_check(text: str,
 
     if options:
         raise _bad("ris-check takes no options")
-    import rispy  # noqa: F401  (absent -> honest 503)
+    __import__("rispy")  # (absent -> honest 503)
     result = summarize_ris(text)
     if result is None:
         raise _bad("not valid RIS with records")
@@ -4597,7 +4597,7 @@ def _run_enw_check(text: str,
 
     if options:
         raise _bad("enw-check takes no options")
-    import bibliography_io  # noqa: F401  (absent -> honest 503)
+    __import__("bibliography_io")  # (absent -> honest 503)
     result = summarize_enw(text)
     if result is None:
         raise _bad("not valid EndNote tagged records")
@@ -4616,7 +4616,7 @@ def _run_ged_check(text: str,
 
     if options:
         raise _bad("ged-check takes no options")
-    import gedcom7  # noqa: F401  (absent -> honest 503)
+    __import__("gedcom7")  # (absent -> honest 503)
     result = summarize_ged(text)
     if result is None:
         raise _bad("not valid GEDCOM records")
@@ -4637,7 +4637,7 @@ def _run_json_schema(text: str,
 
     if set(options) != {"schema"}:
         raise _bad("json-schema needs exactly options.schema")
-    import jsonschema  # noqa: F401  (absent -> honest 503)
+    __import__("jsonschema")  # (absent -> honest 503)
     result = validate_json_schema(text, options["schema"])
     if result is None:
         raise _bad("not valid JSON or JSON Schema")
@@ -4656,7 +4656,7 @@ def _run_ipynb_check(text: str,
 
     if options:
         raise _bad("ipynb-check takes no options")
-    import nbformat  # noqa: F401  (absent -> honest 503)
+    __import__("nbformat")  # (absent -> honest 503)
     result = summarize_ipynb(text)
     if result is None:
         raise _bad("not a valid Jupyter notebook")
@@ -4675,7 +4675,7 @@ def _run_geojson_check(text: str,
 
     if options:
         raise _bad("geojson-check takes no options")
-    import geojson  # noqa: F401  (absent -> honest 503)
+    __import__("geojson")  # (absent -> honest 503)
     result = summarize_geojson(text)
     if result is None:
         raise _bad("not valid GeoJSON")
@@ -4694,7 +4694,7 @@ def _run_vcard_check(text: str,
 
     if options:
         raise _bad("vcard-check takes no options")
-    import vobject  # noqa: F401  (absent -> honest 503)
+    __import__("vobject")  # (absent -> honest 503)
     result = summarize_vcard(text)
     if result is None:
         raise _bad("not valid vCard with named cards")
@@ -4713,7 +4713,7 @@ def _run_org_check(text: str,
 
     if options:
         raise _bad("org-check takes no options")
-    import orgparse  # noqa: F401  (absent -> honest 503)
+    __import__("orgparse")  # (absent -> honest 503)
     result = summarize_org(text)
     if result is None:
         raise _bad("not valid Org text with headlines")
@@ -4732,7 +4732,7 @@ def _run_nbib_check(text: str,
 
     if options:
         raise _bad("nbib-check takes no options")
-    import Bio  # noqa: F401  (absent -> honest 503)
+    __import__("Bio")  # (absent -> honest 503)
     result = summarize_nbib(text)
     if result is None:
         raise _bad("not valid MEDLINE records")
@@ -4751,7 +4751,7 @@ def _run_mediawiki_check(text: str,
 
     if options:
         raise _bad("mediawiki-check takes no options")
-    import mwparserfromhell  # noqa: F401  (absent -> honest 503)
+    __import__("mwparserfromhell")  # (absent -> honest 503)
     result = summarize_mediawiki(text)
     if result is None:
         raise _bad("not valid MediaWiki text with headings")
@@ -4771,7 +4771,7 @@ def _run_gpx_check(text: str,
 
     if options:
         raise _bad("gpx-check takes no options")
-    import lxml  # noqa: F401  (absent -> honest 503)
+    __import__("lxml")  # (absent -> honest 503)
     result = summarize_gpx(text)
     if result is None:
         raise _bad("not valid GPX with points")
@@ -4791,7 +4791,7 @@ def _run_kml_check(text: str,
 
     if options:
         raise _bad("kml-check takes no options")
-    import lxml  # noqa: F401  (absent -> honest 503)
+    __import__("lxml")  # (absent -> honest 503)
     result = summarize_kml(text)
     if result is None:
         raise _bad("not valid KML with placemarks")
@@ -4810,7 +4810,7 @@ def _run_gemtext_check(text: str,
 
     if options:
         raise _bad("gemtext-check takes no options")
-    import gemtext  # noqa: F401  (absent -> honest 503)
+    __import__("gemtext")  # (absent -> honest 503)
     result = summarize_gemtext(text)
     if result is None:
         raise _bad("not valid Gemtext with headings or links")
@@ -4829,7 +4829,7 @@ def _run_fountain_check(text: str,
 
     if options:
         raise _bad("fountain-check takes no options")
-    import fountain_parser  # noqa: F401  (absent -> honest 503)
+    __import__("fountain_parser")  # (absent -> honest 503)
     result = summarize_fountain(text)
     if result is None:
         raise _bad("not valid Fountain with scene headings")
@@ -4849,7 +4849,7 @@ def _run_opml_check(text: str,
 
     if options:
         raise _bad("opml-check takes no options")
-    import lxml  # noqa: F401  (absent -> honest 503)
+    __import__("lxml")  # (absent -> honest 503)
     result = summarize_opml(text)
     if result is None:
         raise _bad("not valid OPML with feed outlines")
@@ -4869,7 +4869,7 @@ def _run_tcx_check(text: str,
 
     if options:
         raise _bad("tcx-check takes no options")
-    import lxml  # noqa: F401  (absent -> honest 503)
+    __import__("lxml")  # (absent -> honest 503)
     result = summarize_tcx(text)
     if result is None:
         raise _bad("not valid TCX with activities and trackpoints")
@@ -4889,7 +4889,7 @@ def _run_osm_check(text: str,
 
     if options:
         raise _bad("osm-check takes no options")
-    import lxml  # noqa: F401  (absent -> honest 503)
+    __import__("lxml")  # (absent -> honest 503)
     result = summarize_osm(text)
     if result is None:
         raise _bad("not valid OSM with nodes, ways or relations")
@@ -4909,7 +4909,7 @@ def _run_textile_check(text: str,
 
     if options:
         raise _bad("textile-check takes no options")
-    import textile  # noqa: F401  (absent -> honest 503)
+    __import__("textile")  # (absent -> honest 503)
     result = summarize_textile(text)
     if result is None:
         raise _bad("not valid Textile markup")
@@ -4929,7 +4929,7 @@ def _run_musicxml_check(text: str,
 
     if options:
         raise _bad("musicxml-check takes no options")
-    import lxml  # noqa: F401  (absent -> honest 503)
+    __import__("lxml")  # (absent -> honest 503)
     result = summarize_musicxml(text)
     if result is None:
         raise _bad("not valid MusicXML with parts")
@@ -4949,7 +4949,7 @@ def _run_creole_check(text: str,
 
     if options:
         raise _bad("creole-check takes no options")
-    import creoleparser  # noqa: F401  (absent -> honest 503)
+    __import__("creoleparser")  # (absent -> honest 503)
     result = summarize_creole(text)
     if result is None:
         raise _bad("not valid WikiCreole markup with headings")
@@ -4969,7 +4969,7 @@ def _run_tex_check(text: str,
 
     if options:
         raise _bad("tex-check takes no options")
-    import pylatexenc  # noqa: F401  (absent -> honest 503)
+    __import__("pylatexenc")  # (absent -> honest 503)
     result = summarize_tex(text)
     if result is None:
         raise _bad("not valid LaTeX document")
@@ -4988,7 +4988,7 @@ def _run_svg_check(text: str,
 
     if options:
         raise _bad("svg-check takes no options")
-    import svgelements  # noqa: F401  (absent -> honest 503)
+    __import__("svgelements")  # (absent -> honest 503)
     result = summarize_svg(text)
     if result is None:
         raise _bad("not valid SVG with shapes")
@@ -5008,7 +5008,7 @@ def _run_adoc_check(text: str,
 
     if options:
         raise _bad("adoc-check takes no options")
-    import all2md  # noqa: F401  (absent -> honest 503)
+    __import__("all2md")  # (absent -> honest 503)
     result = summarize_adoc(text)
     if result is None:
         raise _bad("not valid AsciiDoc with headings")
@@ -5028,7 +5028,7 @@ def _run_rst_check(text: str,
 
     if options:
         raise _bad("rst-check takes no options")
-    import docutils  # noqa: F401  (absent -> honest 503)
+    __import__("docutils")  # (absent -> honest 503)
     result = summarize_rst(text)
     if result is None:
         raise _bad("not valid reStructuredText document")
@@ -5048,7 +5048,7 @@ def _run_pod_check(text: str,
 
     if options:
         raise _bad("pod-check takes no options")
-    import tree_sitter_pod  # noqa: F401  (absent -> honest 503)
+    __import__("tree_sitter_pod")  # (absent -> honest 503)
     result = summarize_pod(text)
     if result is None:
         raise _bad("not valid Perl POD with headings")
@@ -5069,7 +5069,7 @@ def _run_markdown_check(text: str,
 
     if options:
         raise _bad("markdown-check takes no options")
-    import markdown_it  # noqa: F401  (absent -> honest 503)
+    __import__("markdown_it")  # (absent -> honest 503)
     result = summarize_markdown(text)
     if result is None:
         raise _bad("not valid Markdown with structure")

@@ -88,3 +88,16 @@ def test_delete_list_registers_r39_batch():
     seg = doc.split("批 R39")[1][:1100]
     for token in ("44", "42", "归档留底", "重盖章", "Boss"):
         assert token in seg, token
+
+
+def test_policy_lock_files_match_files_spec():
+    # orphan-cluster10: policy.json 是 Boss 一眼清单, 必须与 FILES.json
+    # 盖章清单同集; 退役/改名只改 FILES 不改 policy 会让拒绝出包清单
+    # 指着死文件、漏掉现行 jarvis.iss。
+    spec = _spec()
+    policy = json.loads((ROOT / "release-lock/policy.json").read_bytes())
+    refusal = policy["package_refusal"]
+    assert set(refusal["lock_files"]) == {
+        "release-lock/" + e["target"] for e in spec}
+    for source in refusal["source_files"]:
+        assert _show(source) is not None, source

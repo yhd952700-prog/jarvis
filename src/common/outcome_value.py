@@ -79,4 +79,4 @@ def judged_outcome_close(worker, verifier, definition, evidence, verdict):
 
 
 def outcome_may_close(verdict):
-    return verdict == "close"
+    return type(verdict) is str and verdict == "close"

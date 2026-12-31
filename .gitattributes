@@ -15,3 +15,16 @@ requirements.txt text eol=lf
 src/integrations/*/SBOM-*.json text eol=lf
 *.ps1 text eol=crlf
 *.bat text eol=crlf
+# 前端/host 字节与哈希钉死文件同理: precache revision、copy/en-dict 孪生、
+# ui2-clean/ui2-workbench index 字节孪生、性能预算字节数都按 LF 字节核对,
+# Windows autocrlf 检出不得 CRLF 转换; png/glb/ttf 二进制原样, 防强制 text 损坏。
+frontend/** text eol=lf
+ui2-clean/** text eol=lf
+ui2-workbench/** text eol=lf
+frontend/**/*.png binary
+ui2-clean/**/*.png binary
+ui2-clean/**/*.glb binary
+ui2-clean/**/*.ttf binary
+ui2-workbench/**/*.png binary
+ui2-workbench/**/*.glb binary
+ui2-workbench/**/*.ttf binary

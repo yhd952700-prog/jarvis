@@ -56,7 +56,7 @@ def store_path_or_none(value: Any) -> Optional[str]:
         value = str(value)
     # Exact text only: an evil PathLike __fspath__ never runs, and a
     # secret-shaped/bidi path never rides logs or the store face.
-    if ev.text(value) != value or not value or len(value) > 4096:
+    if type(value) is not str or ev.text(value) != value or not value or len(value) > 4096:
         raise ValueError("store_path must be real path text")
     return value
 
@@ -148,7 +148,7 @@ def decision_or_raise(value: Any) -> str:
     """Gate decision: exact approved/rejected text only (an evil
     strip()/lower() must never turn rejected into approved)."""
     cleaned = ev.text(value, "")
-    if cleaned != value:
+    if type(value) is not str or cleaned != value:
         raise ValueError("unknown decision")
     decision = cleaned.strip().lower()
     if decision not in ("approved", "rejected"):

@@ -286,6 +286,16 @@ MAX_CRITIQUE_SCORES = 64
 
 
 def critique_text_or_none(value: Any, allow_empty: bool = True):
+    # One judgement tree: org/auth/mascot layers re-judge the
+    # same long body; keep the memo across the whole call so
+    # each distinct string scans once (critique long text).
+    from src.common.redaction import judgement_scope
+
+    with judgement_scope():
+        return _critique_text_or_none_scan(value, allow_empty)
+
+
+def _critique_text_or_none_scan(value: Any, allow_empty: bool = True):
     """Exact bounded critique text, else None.
 
     Newlines/tabs stay (feedback prose); other controls, bidi

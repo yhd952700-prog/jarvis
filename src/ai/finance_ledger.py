@@ -22,7 +22,8 @@ from uuid import uuid4
 
 # Sole type judgement lives in ledger_value
 # (account-check 2026-12-26); re-exported name kept.
-from src.common.ledger_value import ACCOUNT_TYPES  # noqa: E402,F401
+from src.common.ledger_value import ACCOUNT_TYPES  # noqa: E402
+__all__ = ["ACCOUNT_TYPES"]
 _lock = threading.Lock()
 _MONEY_SHAPE = re.compile(r"^-?\d+(\.\d+)?$")
 

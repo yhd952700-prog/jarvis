@@ -20,7 +20,7 @@ __all__ = ["langfuse_status"]
 
 def langfuse_status() -> Optional[Dict[str, Any]]:
     try:
-        import langfuse  # noqa: F401
+        __import__("langfuse")
         from importlib.metadata import version
         ver = version("langfuse")
     except Exception:

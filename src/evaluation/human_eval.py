@@ -626,6 +626,16 @@ class HumanEvaluationManager:
         self._tasks[task.task_id] = task
         return self._task_copy(task)
 
+    def get_task(self, task_id: str) -> Optional[AnnotationTask]:
+        """Judged external copy of one task, else None.
+
+        create/assign return copies (callers cannot poison the
+        stored row), so status transitions after submit need a
+        re-read face; without it the submitted state was
+        unobservable (test_model_mlops HumanEval)."""
+        task = self._live_task(task_id)
+        return self._task_copy(task) if task is not None else None
+
     def create_tasks(
         self, items: List[Dict[str, Any]], *, criteria: List[str],
         evaluation_id: str = "", item_id_key: str = "id",

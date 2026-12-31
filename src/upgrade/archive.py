@@ -69,12 +69,12 @@ _EXTRACT_MAX_BYTES = 2 * 1024 * 1024 * 1024
 def _supported_compression() -> frozenset:
     methods = {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
     try:
-        import bz2  # noqa: F401
+        __import__("bz2")
         methods.add(zipfile.ZIP_BZIP2)
     except ImportError:
         pass
     try:
-        import lzma  # noqa: F401
+        __import__("lzma")
         methods.add(zipfile.ZIP_LZMA)
     except ImportError:
         pass

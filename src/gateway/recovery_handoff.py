@@ -33,12 +33,13 @@ from src.common.base64_codec import b64_decode
 from src.common.ttl_value import env_ttl_seconds
 # Single ISO-parse authority alias (backend-five23 guard:
 # recovery_handoff._parse_time is parse_iso_utc_or_none).
-from src.common.iso_time import parse_iso_utc_or_none as _parse_time  # noqa: F401
+from src.common.iso_time import parse_iso_utc_or_none as _parse_time
 from src.common.handoff_value import (
     code_or_none, degradation_or_empty, parse_payload_bytes,
     read_notice_file, read_wrapper_file, wiped_bytes_or_zero,
 )
 from src.common.principal_names import principal_or_none
+__all__ = ["_parse_time"]
 
 logger = logging.getLogger(__name__)
 

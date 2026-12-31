@@ -59,7 +59,7 @@ def probe_url_or_none(value: Any) -> str | None:
     Probe targets are gateway base URLs (loopback or LAN); other
     schemes (file/ftp/data) are never probed.
     """
-    if not isinstance(value, str) or not value or len(value) > _MAX_URL:
+    if type(value) is not str or not value or len(value) > _MAX_URL:
         return None
     if value != value.strip() or any(ord(c) < 33 or ord(c) == 127 for c in value):
         return None

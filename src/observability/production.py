@@ -61,7 +61,7 @@ def prometheus_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
 def prometheus_available() -> Tuple[bool, str]:
     """检查 Prometheus 导出是否真的可用。返回 ``(可用, 原因)``，不抛异常。"""
     try:
-        from .metrics import generate_metrics  # noqa: F401
+        from .metrics import generate_metrics
     except Exception as exc:  # pragma: no cover - 环境相关
         return False, f"prometheus client 不可用: {exc}"
     try:

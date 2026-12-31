@@ -84,7 +84,7 @@ def judged_graph_envelope_space(value: Any) -> Optional[str]:
     global_legacy bucket an invalid claim travels under for
     the TS refusal. The bucket is never a claimed Space:
     consumer gates judge it blank/nonempty=False."""
-    if value == "global_legacy" and type(value) is str:
+    if type(value) is str and value == "global_legacy":
         return "global_legacy"
     return judged_graph_space(value)
 

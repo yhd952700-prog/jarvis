@@ -925,7 +925,7 @@ class PermissionCenterService(RequireAgentMixin):
         approval_denied = rule == "deny" and not reserved
         if reserved:
             requires_approval = True
-            approval_reason = "保留边界（付款/购买/合同/支出/API Key），须 Hughes 审批"
+            approval_reason = "保留边界（付款/购买/合同/支出/接口密钥），须 Hughes 审批"
         elif rule == "deny":
             allowed = False
             capability_state = "denied" if capability_state == "granted" else capability_state

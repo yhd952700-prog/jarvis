@@ -307,9 +307,9 @@ def warmup() -> None:
     失败，而且错误会在启动日志与 ``/v1/startup`` 的 background.errors 里
     出现，不会被拖到用户按下发送键才暴露。
     """
-    from ..ai.conversation_store import get_conversation_store as _store  # noqa: F401
-    from ..ai.jarvis import JarvisAssistant as _assistant  # noqa: F401
-    from ..ai.model_router import provider_for_task as _router  # noqa: F401
+    __import__("src.ai.conversation_store", fromlist=["get_conversation_store"])
+    __import__("src.ai.jarvis", fromlist=["JarvisAssistant"])
+    __import__("src.ai.model_router", fromlist=["provider_for_task"])
 
     # 历史全文搜索索引：存量库（换机恢复 / 老数据）第一次启动时在后台建，
     # 建完之前搜索接口会如实返回进度，不阻塞首屏。可用
@@ -1495,9 +1495,9 @@ def _mark_served_model_verified(assistant: JarvisAssistant, principal: str) -> N
 # 调用两次模型、写两条历史、记两笔用量。这里在**进入生成之前**做去重：
 #
 # * 显式幂等键（请求体 ``client_request_id`` 或 ``Idempotency-Key`` 头）：
-#   同一主体 + 同一键只执行一次，TTL 内重发直接拿到同一份回复；
+#  同一主体 + 同一键只执行一次，TTL 内重发直接拿到同一份回复；
 # * 无显式键：按「主体 + 会话 + 模型 + 知识开关 + 消息正文」指纹在短时间窗
-#   （默认 8 秒，``JARVIS_CHAT_DEDUP_WINDOW_SECONDS`` 可调）内去重；
+#  （默认 8 秒，``JARVIS_CHAT_DEDUP_WINDOW_SECONDS`` 可调）内去重；
 # * 并发重发：后来者等待首个请求完成并复用结果，**不会**各自调用模型；
 # * 失败不缓存：只有 ``completed`` 的结果会被复用，失败后重试仍会真实执行。
 #

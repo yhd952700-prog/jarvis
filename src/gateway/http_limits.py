@@ -51,7 +51,7 @@ DEFAULT_UPLOAD_PREFIXES: Tuple[str, ...] = (
 #: 备份包的导入路径不在 ``/v1/backup`` 下，且包本身允许到 ``MAX_BUNDLE_BYTES``
 #: （256 MiB，见 ``src/kernels/identity/_backup.py``），因此单独给一档上限。
 DEFAULT_BACKUP_PREFIXES: Tuple[str, ...] = (
-    "/v1/accounts/backup",
+    "/v1/owner/backup",
 )
 
 #: 单条消息上限（与 ``src/gateway/chat.py::ChatRequest.message`` 的

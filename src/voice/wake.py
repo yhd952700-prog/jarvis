@@ -167,7 +167,7 @@ def small_model_path() -> Path:
 
 def _vosk_installed() -> bool:
     try:
-        import vosk  # noqa: F401
+        __import__("vosk")
     except Exception:
         return False
     return True
@@ -176,7 +176,7 @@ def _vosk_installed() -> bool:
 def _mic_available() -> bool:
     """本机有没有麦克风采集路（sounddevice 能 import 就算有；没设备时监听仍会失败并报原因）。"""
     try:
-        import sounddevice  # noqa: F401
+        __import__("sounddevice")
     except Exception:
         return False
     return True

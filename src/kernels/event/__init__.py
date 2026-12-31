@@ -40,8 +40,9 @@ from collections import defaultdict
 import uuid
 import threading
 
-from src.common.ids import new_uuid as create_correlation_id  # noqa: F401
+from src.common.ids import new_uuid as create_correlation_id
 from src.kernels._crosscutting import kernel_action
+__all__ = ["create_correlation_id"]
 
 
 # --- Ported verbatim-semantics: OpenMausBot event-stream-cursor.ts ---

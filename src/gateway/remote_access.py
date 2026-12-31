@@ -297,7 +297,7 @@ def resolve_remote_mode() -> Tuple[str, str, str]:
     return mode, source, ""
 
 
-from ..common.loopback import is_loopback_host as _is_loopback_host  # noqa: E402,F401
+from ..common.loopback import is_loopback_host as _is_loopback_host  # noqa: E402
 
 
 def effective_bind_host(requested_host: str, mode: str) -> str:

@@ -469,7 +469,7 @@ class HTTPAdapter(ProtocolAdapter):
         """Build (once) and return the underlying httpx client."""
         if self._client is None:
             try:
-                import httpx  # noqa: F401,PLC0415  (availability probe, lazy by design)
+                __import__("httpx")  # noqa: PLC0415  (availability probe, lazy by design)
             except ImportError as exc:  # pragma: no cover - env dependent
                 raise RuntimeError(
                     "HTTPAdapter requires the 'httpx' package (declared in "

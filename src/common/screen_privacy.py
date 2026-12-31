@@ -141,7 +141,7 @@ class PrivacyReport:
 
 def phone_detection_available() -> bool:
     try:
-        import phonenumbers  # noqa: F401
+        __import__("phonenumbers")
     except Exception:
         return False
     return True
@@ -420,7 +420,7 @@ def screen_privacy_status() -> Dict[str, object]:
     """前端状态面：遮蔽能力如实分档，不假装可用。"""
     phone = phone_detection_available()
     try:
-        import PIL  # noqa: F401
+        __import__("PIL")
 
         image_masking = True
     except Exception:

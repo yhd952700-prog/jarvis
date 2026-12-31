@@ -52,7 +52,7 @@ from src.tasks.reminder_notify import (
     maybe_test_crash,
 )
 # 由本模块转出：tests/tasks/test_reminders.py 从这里导入它，删掉会断测试收集。
-from src.tasks.reminder_time import NeedsClarification  # noqa: F401
+from src.tasks.reminder_time import NeedsClarification
 from src.tasks.reminder_time import (
     WEEKDAY_NAMES,
     ReminderSpec,
@@ -105,11 +105,11 @@ DIGEST_JOB_KEY = f"{REMINDER_KEY_PREFIX}:digest"
 DIGEST_REMINDER_ID = "__digest__"
 
 # 投递前的幂等标记（"最多响一次"的结构性保证）：
-#   intent    —— 已领取、正在通知；进程在此时硬死 → 重启后不再重响，记 unknown
-#   delivered —— 已确认通知成功并落账
-#   failed    —— 所有通道都明确失败（没有响），允许下一次重试
-#   unknown   —— 进程死在投递中途，无法确认是否已响；按"宁可少响"封口，且可在
-#                `failures` 里查到
+#  intent    —— 已领取、正在通知；进程在此时硬死 → 重启后不再重响，记 unknown
+#  delivered —— 已确认通知成功并落账
+#  failed    —— 所有通道都明确失败（没有响），允许下一次重试
+#  unknown   —— 进程死在投递中途，无法确认是否已响；按"宁可少响"封口，且可在
+#               `failures` 里查到
 DISPATCH_INTENT = "intent"
 DISPATCH_DELIVERED = "delivered"
 DISPATCH_FAILED = "failed"
@@ -3123,4 +3123,5 @@ __all__ = [
     "get_reminder_service",
     "reminder_job_key",
     "reminder_key_prefix",
+    "NeedsClarification",
 ]

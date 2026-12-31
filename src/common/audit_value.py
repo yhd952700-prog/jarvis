@@ -88,6 +88,20 @@ def _exact_view(value: Any) -> Optional[dict]:
     return out
 
 
+def _strip_redacted_placeholders(text: str) -> str:
+    """Drop credential assignments whose value is already a
+    redaction placeholder: they are evidence of redaction,
+    not a labelled secret, and must not mask the surrounding
+    command (authority G5). A placeholder glued to a real
+    value is not stripped."""
+    return re.sub(
+        r"(?i)[A-Za-z0-9_-]*(?:password|passwd|token|secret|api-?key"
+        r"|otp|pin|cookie|dsn|credential|session|private-?key"
+        r"|access-?key)\s*[=:]\s*"
+        r"(?:\*\*\*REDACTED\*\*\*|\*\*\*|<redacted>|\[redacted\])"
+        r"(?=$|[\s\"'])", " ", text)
+
+
 def _split_secret(text: str) -> bool:
     """Split-secret judgement delegates to grant authority.
 
@@ -97,7 +111,8 @@ def _split_secret(text: str) -> bool:
     """
     from src.common.grant_value import _split_secret as _grant_split
     from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text) or _grant_split(text)
+    judged = _strip_redacted_placeholders(text)
+    return secret_shaped_text(judged) or _grant_split(judged)
 
 
 def _bare_email(text: str) -> bool:
@@ -139,6 +154,7 @@ def _labelled_bad_uncached(text: str) -> bool:
     credit-score/passw0rd rode text/message/details/export
     while mascot/grant/gdpr faces already refused them;
     token count/password manager prose keeps)."""
+    text = _strip_redacted_placeholders(text)
     if text.strip() == "global_legacy":
         # Exact sentinel keeps (space id定版); mascot labelled
         # judgement refuses it as a reserved spelling, which
@@ -844,6 +860,11 @@ def _trail_details_or_none_scoped(
                                 and _sensitive_key(k)))}
         if type(node) is list:
             return [_strip_masked(v, depth + 1) for v in node]
+        if type(node) is str:
+            # Bounds copy only: an already-redacted placeholder
+            # assignment is not a secret shape (authority G5
+            # command evidence); output keeps the placeholder.
+            return _strip_redacted_placeholders(node)
         return node
 
     if not bounded_value_ok(_strip_masked(redacted),

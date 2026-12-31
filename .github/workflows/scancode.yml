@@ -28,7 +28,7 @@ concurrency:
 jobs:
   scancode:
     name: scancode shard ${{ matrix.shard }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     continue-on-error: true
     timeout-minutes: 150
     strategy:
@@ -46,7 +46,7 @@ jobs:
           - shard: scripts-skills-ui
             targets: "scripts skills ui2-workbench ui2-clean"
           - shard: root-hidden
-            targets: ".changes .clusterfuzzlite .github .semgrep"
+            targets: ".clusterfuzzlite .github .semgrep"
           - shard: rest
             targets: "sdk frontend plugins release-lock w4-tools solutions Jarvis-O examples eap oss-ecosystem config infra configs alembic signing installer go-engine spikes skill_packages releases design nginx.conf migrations init-scripts fuzz assets"
           - shard: root-files

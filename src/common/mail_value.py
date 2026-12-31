@@ -91,7 +91,7 @@ def mail_recipient_or_raise(value: Any) -> dict:
 
 def mail_recipients_or_raise(value: Any, what: str,
                              required: bool = False) -> list:
-    if value is None or value == []:
+    if value is None or (type(value) is list and not value):
         if required:
             raise ValueError(f"invalid mail {what}")
         return []
@@ -118,7 +118,7 @@ def _reject_sensitive(value: Any, what: str) -> None:
 
 def mail_extra_or_raise(value: Any) -> dict:
     """extra/kwargs：保留键（覆盖/审批单漏入）一律拒绝。"""
-    if value is None or value == {}:
+    if value is None or (type(value) is dict and not value):
         return {}
     if not isinstance(value, dict):
         raise ValueError("invalid mail extra")
@@ -154,7 +154,7 @@ def mail_id_or_raise(value: Any, what: str = "id") -> int:
 
 
 def mail_id_list_or_raise(value: Any, what: str = "list_ids") -> list:
-    if value is None or value == []:
+    if value is None or (type(value) is list and not value):
         return []
     if not isinstance(value, (list, tuple)) or len(value) > 500:
         raise ValueError(f"invalid mail {what}")
@@ -163,7 +163,7 @@ def mail_id_list_or_raise(value: Any, what: str = "list_ids") -> list:
 
 def mail_str_list_or_raise(value: Any, what: str,
                            allowed: Optional[set] = None) -> list:
-    if value is None or value == []:
+    if value is None or (type(value) is list and not value):
         return []
     if not isinstance(value, (list, tuple)) or len(value) > 100:
         raise ValueError(f"invalid mail {what}")
@@ -180,7 +180,7 @@ def mail_str_list_or_raise(value: Any, what: str,
 
 
 def mail_headers_or_raise(value: Any) -> dict:
-    if value is None or value == {}:
+    if value is None or (type(value) is dict and not value):
         return {}
     if not isinstance(value, dict) or len(value) > 50:
         raise ValueError("invalid mail headers")

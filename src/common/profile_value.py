@@ -258,9 +258,14 @@ def _bare_identifier_shape(text: str) -> bool:
             "account", "credit", "national", "ssh", "sk", "ghp",
             "gho", "akia", "aiza", "xox", "bearer"):
         return True
-    return bool(re.fullmatch(
-        r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+"
-        r"\.[A-Za-z0-9]{1,10}:\d+(?:[/-]\d+)*", stripped))
+    # The path:line pattern needs "/" and ":"; without them
+    # the nested quantifiers backtrack quadratically over a
+    # long plain token (critique 4000-char strengths timed
+    # out in CI).  Cheap presence gate, same judgement.
+    return "/" in stripped and ":" in stripped and bool(
+        re.fullmatch(
+            r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+"
+            r"\.[A-Za-z0-9]{1,10}:\d+(?:[/-]\d+)*", stripped))
 
 
 def _labelled_bad_plain_scan(text: str) -> bool:

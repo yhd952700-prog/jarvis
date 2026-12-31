@@ -112,12 +112,13 @@ class SecretBackendUnavailable(RuntimeError):
 # resolver now lives in ``src/security/posture.py`` and reads
 # ``JARVIS_ENV`` > ``ENVIRONMENT`` > ``APP_ENV``. We re-export from there so
 # existing imports of ``is_production`` keep working unchanged.
-from .posture import (  # noqa: E402,F401  (re-export; SoT is posture.py)
+from .posture import (  # noqa: E402  (re-export; SoT is posture.py)
     PostureUndeterminable,
     deployment_posture,
     describe_posture,
     is_production,
 )
+__all__ = ["PostureUndeterminable", "deployment_posture", "describe_posture"]
 
 
 def _env_secret_passphrase() -> Optional[str]:

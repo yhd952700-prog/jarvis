@@ -141,7 +141,7 @@ def judged_limit(value: Any) -> Optional[int]:
 
 
 def db_path_or_raise(value: Any) -> str:
-    if value == ":memory:" and type(value) is str:
+    if type(value) is str and value == ":memory:":
         return value
     return exact_text(value, max_len=4096)
 

@@ -19,7 +19,7 @@ def judged_text(value: Any, *, allow_int: bool = False) -> Optional[str]:
     """str 原样；None 读 ""；allow_int 时 int（非 bool）转文本；其余 None=坏形状。"""
     if value is None:
         return ""
-    if isinstance(value, str):
+    if type(value) is str:
         return value
     if allow_int and isinstance(value, int) and not isinstance(value, bool):
         return str(value)

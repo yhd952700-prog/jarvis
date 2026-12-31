@@ -7,7 +7,7 @@ Provides:
 - Convenience functions
 """
 
-from .models import (  # noqa: F401
+from .models import (
     Span,
     SpanContext,
     AttributeValue,
@@ -24,12 +24,13 @@ from .models import (  # noqa: F401
     Status,
 )
 
-from .store import (  # noqa: F401
+from .store import (
     ObservabilityStore,
     emit_metric,
     emit_span,
     get_observability_store,
 )
+__all__ = ["Span", "SpanContext", "AttributeValue", "ObservabilityEvent", "Link", "Resource", "InstrumentationScope", "ScopeSpans", "Metric", "MetricPoint", "ResourceMetrics", "SpanKind", "Status", "ObservabilityStore", "emit_metric", "emit_span", "get_observability_store"]
 
 
 def setup_tracing(

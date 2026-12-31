@@ -236,9 +236,13 @@ def _split_secret(text: str) -> bool:
     # values rode text/metadata/claims verbatim (auth-check-j);
     # judgement delegates to compliance / redaction authorities.
     from src.common.compliance_value import _contains_secret_joined
-    if _contains_secret_joined(text) or _contains_secret_joined(
-            re.sub(r"(?i)\b(magic|invite|reset|verification)"
-                   r"[- ](link|code)\b", r"\1_\2", text)):
+    # The synonym fold only changes magic/invite/reset/
+    # verification spellings; re-judging the identical text
+    # reran the whole compliance ring (critique long text).
+    folded = re.sub(r"(?i)\b(magic|invite|reset|verification)"
+                    r"[- ](link|code)\b", r"\1_\2", text)
+    if _contains_secret_joined(text) or (
+            folded != text and _contains_secret_joined(folded)):
         return True
     from src.common.redaction import _is_pii_key, pii_violations
     if pii_violations(text):
@@ -1032,7 +1036,7 @@ def judged_step_up(*, sensitivity, auth_methods, auth_age_seconds,
 
 
 def step_up_may_proceed(outcome) -> bool:
-    return outcome == "proceed"
+    return type(outcome) is str and outcome == "proceed"
 
 
 # authentik audit (20261229, MIT core design learned, enterprise/
@@ -1084,4 +1088,4 @@ def judged_flow_stage(*, stage_kind, policy_bound, policy_evaluated,
 
 
 def flow_stage_may_skip(outcome) -> bool:
-    return outcome == "skip_stage"
+    return type(outcome) is str and outcome == "skip_stage"

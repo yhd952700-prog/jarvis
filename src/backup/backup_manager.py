@@ -43,7 +43,7 @@ from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
 from src.common.byte_format import ByteFormatError, format_byte_size
 from src.common.size_value import size_or_default
-from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # noqa: F401 - 旧名保留
+from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # - 旧名保留
 from src.common.sqlite_store import is_sqlite_file as _is_sqlite_file
 from src.common.env_file import parse_env_line
 from src.common.pagination import clamp_limit
@@ -70,6 +70,7 @@ from src.common.backup_value import (
     judged_text_or_empty,
     judged_timestamp,
 )
+__all__ = ["_SQLITE_MAGIC"]
 
 logger = logging.getLogger(__name__)
 
@@ -248,10 +249,10 @@ def _read_sqlite_snapshot(path: Path) -> bytes:
 # 换机迁移包必须能跨机器恢复，而 DPAPI 密文只有原机/原用户能解。因此：
 #
 # * **导出**：把 ``integrity.key`` 与 ``app.env`` 里的 JWT 密钥解包成原始材料
-#   再封进口令加密包——包里不再出现 ``JARVIS-DPAPI-1:`` 密文；模型 Key 文件
-#   （``model_config.key``、``model_registry.sqlite3``）**不进任何备份包**
-#   （2026-11-15 起的规矩；换机后 Key 到「设置 → 模型与 Key」重新填），
-#   走查时直接跳过，不进 ``extract_machine_bound_material``；
+#  再封进口令加密包——包里不再出现 ``JARVIS-DPAPI-1:`` 密文；模型 Key 文件
+#  （``model_config.key``、``model_registry.sqlite3``）**不进任何备份包**
+#  （2026-11-15 起的规矩；换机后 Key 到「设置 → 模型与 Key」重新填），
+#  走查时直接跳过，不进 ``extract_machine_bound_material``；
 # * **恢复**：用目标机 DPAPI 重新包裹，落盘形态与首次启动生成的一致；
 # * 只有确实解包过的条目才打 ``machine_bound`` 标记，历史明文/旧归档不受影响。
 

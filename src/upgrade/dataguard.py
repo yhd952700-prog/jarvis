@@ -18,11 +18,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List
 
-from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # noqa: F401 - 旧名保留
+from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # - 旧名保留
 from src.common.sqlite_store import is_sqlite_file
 from src.common.tally_value import judged_busy_timeout_ms, judged_expected, judged_paths
 
 from .models import DataGuardIssue, DataGuardReport
+__all__ = ["_SQLITE_MAGIC"]
 
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 

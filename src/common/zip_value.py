@@ -176,12 +176,12 @@ def zip_member_readable(flag_bits: Any, compress_type: Any) -> bool:
         return False
     supported = {0, 8}  # stored, deflated
     try:
-        import bz2  # noqa: F401
+        __import__("bz2")
         supported.add(12)
     except ImportError:
         pass
     try:
-        import lzma  # noqa: F401
+        __import__("lzma")
         supported.add(14)
     except ImportError:
         pass

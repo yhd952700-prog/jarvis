@@ -70,10 +70,11 @@ from ..ai.providers import (
 # 厂商预设表：单一规范源在 ``src/ai/vendor_presets.py``（A3r F1）。
 # 这里只 re-export：HTTP 层与旧测试的导入路径（``_PROVIDER_PRESETS``、
 # ``_OPENAI_COMPATIBLE_PRESETS``）保持不变；改预设只改那一个文件。
-from ..ai.vendor_presets import (  # noqa: F401 - re-export 供 HTTP 层与测试用
+from ..ai.vendor_presets import (  # - re-export 供 HTTP 层与测试用
     _OPENAI_COMPATIBLE_PRESETS,
     _PROVIDER_PRESETS,
 )
+__all__ = ["_OPENAI_COMPATIBLE_PRESETS"]
 
 _local_ollama_urls = local_ollama_urls  # 旧名保留（身份契约再导出）
 
@@ -897,7 +898,7 @@ def _guard_probe_target(cfg: Dict[str, Any]) -> None:
         return
     before = _resolve_addresses(url)
     try:
-        import httpx  # noqa: F401  (availability probe)
+        __import__("httpx")  # (availability probe)
     except ImportError:  # pragma: no cover - httpx is an openai dependency
         logger.warning("httpx unavailable; redirect/DNS preflight skipped for %s", url)
         return

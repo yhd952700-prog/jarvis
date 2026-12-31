@@ -4,4 +4,5 @@
 ``src/ai/knowledge/text.py``，生成与解析不双写、不互替。
 """
 
-from .generate import generate_pdf, generate_pptx, generate_xlsx  # noqa: F401
+from .generate import generate_pdf, generate_pptx, generate_xlsx
+__all__ = ["generate_pdf", "generate_pptx", "generate_xlsx"]

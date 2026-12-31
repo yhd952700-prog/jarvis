@@ -784,7 +784,7 @@ def judged_shell_capability(*, window_label, capability_windows,
 
 
 def shell_capability_may_invoke(outcome) -> bool:
-    return outcome == "invoke_allowed"
+    return type(outcome) is str and outcome == "invoke_allowed"
 # --- Electron audit (queue 101, 2026-12-29): renderer hardening ---
 # Electron's security checklist (MIT design): context isolation,
 # sandbox and webSecurity on, Node integration / insecure content /

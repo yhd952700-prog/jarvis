@@ -5,7 +5,7 @@
 只以「鸭子类型的事件源」接入 journal / 目标历史，因此可以独立单测。
 """
 
-from .index import (  # noqa: F401
+from .index import (
     ArtifactIndex,
     ArtifactRecord,
     ArtifactVerification,

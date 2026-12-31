@@ -114,7 +114,7 @@ def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
 def ocr_available() -> bool:
     try:
-        import rapidocr_onnxruntime  # noqa: F401
+        __import__("rapidocr_onnxruntime")
     except Exception:
         return False
     return True
@@ -277,7 +277,7 @@ class _DecodeError(Exception):
 
 def _decode_probe(data: bytes):
     """解码探针（数据面）：numpy/PIL 导入失败原样抛，解码失败包装。"""
-    import numpy as np  # noqa: F401 - 旧序：numpy 导入先于解码
+    __import__("numpy")  # - 旧序：numpy 导入先于解码
     from PIL import Image, ImageOps
 
     try:

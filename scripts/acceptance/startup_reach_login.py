@@ -115,7 +115,7 @@ def _port_open(port: int) -> bool:
 
 def _load_module():
     try:
-        import psutil  # noqa: F401
+        import psutil
     except ImportError:  # pragma: no cover - 只在没有 psutil 的环境出现
         return None
     return psutil

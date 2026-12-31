@@ -101,7 +101,7 @@ def judged_error_extra(extra: Any) -> Dict[str, Any]:
     for key, value in params.items():
         if len(out) >= _MAX_EXTRA_KEYS:
             break
-        if value is None or value == {} or value == [] \
+        if value is None or (type(value) is dict and not value) or (type(value) is list and not value) \
                 or not _extra_value_ok(value):
             continue
         out[key] = value

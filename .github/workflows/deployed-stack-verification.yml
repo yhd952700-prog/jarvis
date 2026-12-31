@@ -25,7 +25,7 @@ concurrency:
 jobs:
   observability-loop:
     name: Observability closed loop (exporter -> Prometheus -> Alertmanager)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     timeout-minutes: 30
@@ -111,7 +111,7 @@ jobs:
 
   deployed-product-closure:
     name: Deployed product closure (compose + headless browser)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     timeout-minutes: 45

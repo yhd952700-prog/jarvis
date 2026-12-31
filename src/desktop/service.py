@@ -263,7 +263,7 @@ SHUTDOWN_LOG_MARKER = "Application shutdown complete"
 SHUTDOWN_CANCEL_MARKER = "timeout graceful shutdown exceeded"
 
 
-from ..common.loopback import is_loopback_host  # noqa: E402,F401  (唯一权威 common.loopback)
+from ..common.loopback import is_loopback_host  # noqa: E402  (唯一权威 common.loopback)
 
 
 #: 网关子进程的 stdout/stderr 抓取文件上限与保留份数（10 MiB × 2）。

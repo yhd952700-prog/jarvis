@@ -492,9 +492,16 @@ def _scope_label(item: Any) -> Optional[str]:
         import re as _re_scope
         if _re_scope.fullmatch(
                 r"[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_-]{0,31}",
-                item) and not item.startswith(
-                _IDENTITY_NAMESPACES):
-            label = item
+                item):
+            # Identity namespace + action verb is a scope
+            # (agent:invoke, sec05), not an identity posing as
+            # a claim (agent:alice still refuses, token-check-m).
+            suffix = item.split(":", 1)[1]
+            if not item.startswith(_IDENTITY_NAMESPACES) or suffix in (
+                    "invoke", "read", "write", "admin", "manage",
+                    "execute", "run", "create", "delete", "update",
+                    "list", "view", "use", "call"):
+                label = item
     return label
 
 

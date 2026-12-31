@@ -1462,10 +1462,10 @@ def generate_key(length: int = 32) -> bytes:
 #
 # 为什么用「用户级」而不是「机器级」DPAPI：
 # * 用户级（CryptProtectData 默认作用域 / CurrentUser）只有**同一台机器上的
-#   同一个 Windows 用户**能解封。把整个数据目录拷到别的机器、或在本机换一个
-#   Windows 用户登录，都解不开。
+#  同一个 Windows 用户**能解封。把整个数据目录拷到别的机器、或在本机换一个
+#  Windows 用户登录，都解不开。
 # * 机器级（CRYPTPROTECT_LOCAL_MACHINE）允许**本机任何账户**解封；对"拷走
-#   数据目录"只能挡住换机器，挡不住同机其它用户，保护强度明显更弱。
+#  数据目录"只能挡住换机器，挡不住同机其它用户，保护强度明显更弱。
 # 因此这里统一使用用户级 DPAPI，并用 ``purpose`` 作为熵，避免不同用途的密文
 # 被互相挪用。
 
@@ -1534,7 +1534,7 @@ def dpapi_available() -> bool:
     if os.name != "nt":
         return False
     try:
-        import win32crypt  # noqa: F401
+        __import__("win32crypt")
     except Exception:  # noqa: BLE001 - 环境缺 pywin32
         return False
     return True

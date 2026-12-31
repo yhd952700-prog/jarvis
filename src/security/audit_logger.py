@@ -144,7 +144,7 @@ class CryptoAuditEvent:
 
 # redact_secrets 唯一权威在 src.common.redaction（通用 dict 脱敏）；
 # 此处再导出保既有导入面（tests / 调用方不变），不留第二份实现。
-from src.common.redaction import redact_secrets  # noqa: E402,F401
+from src.common.redaction import redact_secrets  # noqa: E402
 
 
 class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):

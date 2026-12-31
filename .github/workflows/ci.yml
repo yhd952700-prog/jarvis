@@ -22,7 +22,7 @@ jobs:
     # PR 合并口强制四查 (collect/deps/delete/docs), 缺一拒合.
     # 本地 pre-commit 跑同一门 --staged 形.
     name: Merge Gate (companion checks)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout Code
@@ -75,7 +75,7 @@ jobs:
     # 装依赖，60min 为留余量的有界上限而非放任。判定热路径负缓存
     # （ci48）另把 bounded-store 类慢测从分钟级压回秒级。
     name: Run Tests (shard ${{ matrix.shard }} of 32)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       # 3.12 = 唯一支持版本（pyproject: requires-python >=3.12,<3.13；
@@ -168,7 +168,7 @@ jobs:
       # 到 go-engine/bin/ 并真跑 hello 验协议，pytest 哈希路径真跑
       # 引擎不 skip、不回落第二实现。go vet/go test 由 Dual
       # workflow 拥有，此处不重复 12 份。
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go-engine/go.mod
           cache-dependency-path: go-engine/go.mod
@@ -257,6 +257,7 @@ jobs:
         # 这里并重跑；长期应进 dev 依赖组随 lock 一起锁，见 JOURNAL 方案）。
         run: |
           uv tool run --from "flake8==7.5.0" flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
+          uv tool run --from "flake8==7.5.0" flake8 tests/ scripts/ --select=F,E9
 
       - name: Build Application
         if: matrix.shard == 0
@@ -283,7 +284,7 @@ jobs:
   # 不改写 uv.lock；漂移即 exit != 0，本 job 红，P0 gate-check 也红。
   lockfile:
     name: Lockfile Freshness (uv lock --check)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout Code
@@ -307,7 +308,7 @@ jobs:
   # true-machine Windows verification still waits on Hughes (plan W5).
   windows-repro:
     name: Windows SBOM Repro (E26)
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 20
     steps:
       - name: Checkout Code
@@ -347,7 +348,7 @@ jobs:
   # Security scan job
   security:
     name: Security Scan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: test
     # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly instead
@@ -513,7 +514,7 @@ jobs:
   # Observability validation job
   observability:
     name: Observability Validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: security
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
@@ -587,7 +588,7 @@ jobs:
   # protects nothing. Keep the count honest when you add one.
   guardrails:
     name: Guardrails (Policy C-1..C-6, identity root, ORM, persistence)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: test
     # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly.
     if: ${{ always() && !cancelled() }}
@@ -1167,7 +1168,7 @@ jobs:
   #
   guardrails-extended:
     name: Guardrails Extended (audit/identity/execution/employee/user-surface)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: test
     # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly.
     if: ${{ always() && !cancelled() }}
@@ -1479,7 +1480,7 @@ jobs:
   # Linting job
   lint:
     name: Linting
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: test
     # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly.
     if: ${{ always() && !cancelled() }}
@@ -1507,7 +1508,9 @@ jobs:
 
       - name: Run Flake8
         # flake8 不在 uv.lock：钉版隔离运行（与 test job 同版）。
-        run: uv tool run --from "flake8==7.5.0" flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
+        run: |
+          uv tool run --from "flake8==7.5.0" flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
+          uv tool run --from "flake8==7.5.0" flake8 tests/ scripts/ --select=F,E9
 
       # Audit append performance / invariants gate.
       #
@@ -1578,7 +1581,7 @@ jobs:
   # Integration Tests
   integration:
     name: Integration Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: build
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
     # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
@@ -1630,7 +1633,7 @@ jobs:
   # Smoke Test
   smoke:
     name: Smoke Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: integration
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
     # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
@@ -1677,7 +1680,7 @@ jobs:
   # Build Verification
   build:
     name: Build Verification
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
@@ -1749,7 +1752,7 @@ jobs:
   # 测试依赖），只在 CI 这一步临时安装。
   architecture-gate:
     name: Architecture Gate (Semgrep)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -1810,7 +1813,7 @@ jobs:
   # a surface/page that never really renders is a failure, never a pass).
   console-readability:
     name: Console Readability Audit (WCAG-AA)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
@@ -1957,7 +1960,7 @@ jobs:
   # Pillow 为核心依赖；不引入第二套像素对比/预算工具。
   frontend-gates:
     name: Frontend Gates (perf budget + visual regression)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1976,6 +1979,14 @@ jobs:
           npm run build:monaco
           npm run build:file-preview
           npm run typecheck
+      # Committed shipped assets must equal a fresh build from source:
+      # budget/visual below run on the rebuilt workspace, so without
+      # this a stale committed bundle (src edited, assets not rebuilt)
+      # went green while the shipped ui2 trees carried the old code.
+      - name: Committed built assets match source (no stale shipped bundle)
+        run: |
+          git status --porcelain -- ui2-clean ui2-workbench
+          test -z "$(git status --porcelain -- ui2-clean ui2-workbench)"
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -2008,7 +2019,7 @@ jobs:
 # deploy runs on every push.
   gate-check:
     name: P0 Gate Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [test, security, observability, lockfile, frontend-gates]
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。

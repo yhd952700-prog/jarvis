@@ -75,19 +75,38 @@ def test_sanitizer_models_present():
             "Member[computer].Member[terminal].Member[workspace]"
             ".Member[resolve_inside].ReturnValue",
             "Member[model_hub].Member[weights]"
-            ".Member[_safe_filename].ReturnValue"):
+            ".Member[_safe_filename].ReturnValue",
+            "Member[gateway].Member[skill_install]"
+            ".Member[_guarded].ReturnValue"):
         assert ("src", path, "path-injection") in rows
     guards = {tuple(r) for r in exts["barrierGuardModel"]["data"]}
     assert all(r[0] == "src" for r in guards)
     assert ("src",
             "Member[ai].Member[workspace].Member[is_inside].Argument[1]",
             "true", "path-injection") in guards
-    assert ("src",
-            "Member[gateway].Member[skill_install]"
-            ".Member[_inside].Argument[1]",
-            "true", "path-injection") in guards
     pack = yaml.safe_load((
         ROOT / ".github/codeql/extensions/jarvis-models"
         / "qlpack.yml").read_text("utf-8"))
     assert pack["library"] is True
     assert "codeql/python-all" in pack["dependencies"]
+
+
+def test_every_model_row_resolves_to_a_real_function():
+    # A row naming a renamed/deleted function silently matches nothing
+    # (skill_install._inside -> _guarded did exactly that). Every
+    # Member[...] chain must resolve: src/<chain[:-1]>.py exists and
+    # defines chain[-1] at top level.
+    import re
+    model = yaml.safe_load((
+        ROOT / ".github/codeql/extensions/jarvis-models"
+        / "sanitizers.model.yml").read_text("utf-8"))
+    for ext in model["extensions"]:
+        for row in ext["data"]:
+            chain = re.findall(r"Member\[([^\]]+)\]", row[1])
+            assert len(chain) >= 2, row
+            module = ROOT / "src" / Path(*chain[:-1]).with_suffix(".py")
+            assert module.is_file(), (row, module)
+            src = module.read_text("utf-8")
+            assert re.search(
+                rf"^(?:async )?def {re.escape(chain[-1])}\b",
+                src, re.M), row

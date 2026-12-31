@@ -99,8 +99,8 @@ def local_embedding_model_dir() -> Path:
 def local_engine_available() -> bool:
     """onnxruntime + tokenizers 是否可导入（可选组件，探测不抛）。"""
     try:
-        import onnxruntime  # noqa: F401
-        import tokenizers  # noqa: F401
+        __import__("onnxruntime")
+        __import__("tokenizers")
     except Exception:  # noqa: BLE001 - 缺组件是正常状态，不是异常
         return False
     return True

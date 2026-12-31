@@ -50,7 +50,8 @@ from .common.log_value import (
     judged_level_name, judged_level_no, judged_log_path,
     judged_max_bytes_or_none, judged_message_or_none,
     judged_writer_text_or_none, log_tail_parts_or_none)
-from .common.stdio import ensure_utf8_streams  # noqa: F401  (re-export，旧调用点不变)
+from .common.stdio import ensure_utf8_streams  # (re-export，旧调用点不变)
+__all__ = ["ensure_utf8_streams"]
 
 #: Repo-root ``config/logging.yaml``. The installed build copies it into the
 #: user data directory and points ``JARVIS_LOG_CONFIG`` at that copy.

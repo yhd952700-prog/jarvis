@@ -19,5 +19,6 @@ Kokoro 中文发音要走 ``misaki[zh]``，它在个别生僻词上回落到系�
 降级成错音。
 """
 
-from .stt import transcribe_audio  # noqa: F401
-from .tts import synthesize_speech  # noqa: F401
+from .stt import transcribe_audio
+from .tts import synthesize_speech
+__all__ = ["transcribe_audio", "synthesize_speech"]

@@ -864,7 +864,7 @@ concurrency:
 
 jobs:
   contract:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       PYTHONUTF8: "1"
@@ -894,7 +894,7 @@ jobs:
       # 无二进制时哈希类测试（installer hash check）在 CI 全灭；
       # 按 go.mod 编译本机二进制到 go-engine/bin/ 并跑 go test，
       # pytest 哈希路径真跑引擎不 skip。
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go-engine/go.mod
           cache-dependency-path: go-engine/go.mod

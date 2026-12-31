@@ -13,9 +13,6 @@ from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Any
 
-# Add src to path
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-
 logger = logging.getLogger(__name__)
 
 

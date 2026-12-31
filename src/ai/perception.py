@@ -686,7 +686,7 @@ def multimodal_status() -> Dict[str, Any]:
     from src.ocr import ocr_status
     from src.voice.stt import stt_status
     try:
-        import av  # noqa: F401
+        __import__("av")
         video_ok = True
     except Exception:
         video_ok = False

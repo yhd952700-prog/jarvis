@@ -376,6 +376,17 @@ def _secret_shaped(text: str) -> bool:
     # for plain tokens -- secret-shaped text is never retained.
     # ci55: license version tail (incl. parenthesised abbrev)
     # is a license phrase, not a labelled secret value.
+    # Already-redacted placeholder assignments are evidence,
+    # not a secret: token placeholder forms must keep the
+    # surrounding command in audit/policy/chain faces
+    # (authority G5); a placeholder glued to a real value
+    # still refuses.
+    text = re.sub(
+        r"(?i)[A-Za-z0-9_-]*(?:password|passwd|token|secret|api-?key"
+        r"|otp|pin|cookie|dsn|credential|session|private-?key"
+        r"|access-?key)\s*[=:]\s*"
+        r"(?:\*\*\*REDACTED\*\*\*|\*\*\*|<redacted>|\[redacted\])"
+        r"(?=$|[\s\"'])", " ", text)
     text = re.sub(
         r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*\+?"
         r"(?:\s+or\s+later)?"
@@ -504,10 +515,13 @@ def _secret_shaped(text: str) -> bool:
                         "authorization"))))
             else token
             for index, token in enumerate(_tokens))
-        cleaned = re.sub(
-            r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+"
-            r"\.[A-Za-z0-9]{1,10}:\d+(?:[/-]\d+)*",
-            "x", cleaned)
+        # Same quadratic-backtracking gate as profile_value:
+        # the path:line mask cannot match without "/" and ":".
+        if "/" in cleaned and ":" in cleaned:
+            cleaned = re.sub(
+                r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+"
+                r"\.[A-Za-z0-9]{1,10}:\d+(?:[/-]\d+)*",
+                "x", cleaned)
         if cleaned != text:
             return _secret_shaped(cleaned)
     elif "/" in stripped and len(stripped) <= 4096:

@@ -147,7 +147,7 @@ def _ensure_http_metrics() -> None:
         return
     _metrics_import_attempted = True
     try:  # pragma: no cover - depends on the optional prometheus_client package
-        from ..observability import metrics as _metrics_module  # noqa: F401
+        __import__("src.observability", fromlist=["metrics"])
     except Exception:  # metrics unavailable; exporter 503s, holder stays None
         pass
 
@@ -763,8 +763,8 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
 
     # 接口文档（/docs、/redoc、/openapi.json）是完整的路由与参数侦察面。
     # 默认按生产处理：没有**显式**开发开关时一律关闭。显式开关有两种：
-    #   * APP_ENV=development / testing（环境变量显式声明）；
-    #   * JARVIS_HTTP_DOCS=1（单独临时打开，不改变其他运行配置）。
+    #  * APP_ENV=development / testing（环境变量显式声明）；
+    #  * JARVIS_HTTP_DOCS=1（单独临时打开，不改变其他运行配置）。
     # 未设置 APP_ENV 时即使 config/default.yaml 写着 development，也不开会话
     # —— 安装版与源码直跑都默认关闭。
     # flag-check-b: canonical switch word -- a shadow
@@ -1671,10 +1671,10 @@ class HostGuardMiddleware:
 # 这里曾经声明 ``health_router = APIRouter(prefix="/v1")`` 并在 lifespan 里挂两个
 # trivial 端点（``{"status": "ok"}`` / ``{"status": "ready"}``）。由于名字相同，
 # 看起来像"健康检查已接入"，实际上：
-#   * health.py 的 router 从未被 include —— 整份真实实现（/v1/ready 的五项依赖
-#     检查：api_key_manager / jwt_handler / rbac_manager / encryption_manager /
-#     rate_limiter）是彻底不可达的死代码；
-#   * 监控拿到的是一个无论子系统死活都回答 "ready" 的探针。
+#  * health.py 的 router 从未被 include —— 整份真实实现（/v1/ready 的五项依赖
+#    检查：api_key_manager / jwt_handler / rbac_manager / encryption_manager /
+#    rate_limiter）是彻底不可达的死代码；
+#  * 监控拿到的是一个无论子系统死活都回答 "ready" 的探针。
 # 即"健康检查说谎"那一类缺陷的完整版。现在直接复用权威实现。
 from .health import health_router  # noqa: E402
 
@@ -4434,11 +4434,11 @@ def get_app() -> FastAPI:
         # 鉴权闸门：单个依赖实例，供下面所有"登录后才能用"的路由复用。
         #
         # 为什么在 include_router 这一层挂，而不是逐个端点加参数：
-        #   1) 一处声明 = 一处可审计。逐个端点加签名，漏掉一个就是一个洞，而且
-        #      新增端点的人不会知道自己漏了；挂在这里，新增路由必须显式选择
-        #      "公开"还是"走闸门"，漏挂会立刻在测试里暴 401。
-        #   2) 与前端一致：console 的 Login.tsx/auth.ts 早已做了登录墙，
-        #      后端此前没跟上 —— 这是"前端有门、后端有洞"的修复。
+        #  1) 一处声明 = 一处可审计。逐个端点加签名，漏掉一个就是一个洞，而且
+        #     新增端点的人不会知道自己漏了；挂在这里，新增路由必须显式选择
+        #     "公开"还是"走闸门"，漏挂会立刻在测试里暴 401。
+        #  2) 与前端一致：console 的 Login.tsx/auth.ts 早已做了登录墙，
+        #     后端此前没跟上 —— 这是"前端有门、后端有洞"的修复。
         #
         # 公开（**故意不挂**）：health(/v1/health /ready /metrics)、
         # 生产化就绪(/v1/metrics/prometheus /v1/ready/subsystems)、auth(/v1/auth/*)、

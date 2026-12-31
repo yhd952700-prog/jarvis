@@ -167,7 +167,7 @@ def _sherpa_available() -> bool:
     import_error = False
     sherpa_onnx = None
     try:
-        import sherpa_onnx  # noqa: F401
+        import sherpa_onnx
     except Exception:  # noqa: BLE001 - old口径：导入失败即不可用
         import_error = True
     hasattr_result = False

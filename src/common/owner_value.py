@@ -17,10 +17,11 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, FrozenSet, List, Optional, Tuple
 
-from .principal_names import (  # noqa: F401
+from .principal_names import (
     MAX_PRINCIPAL_CHARS, MAX_PRINCIPALS, normalize_principal,
     principal_or_none, shadow_fold_text)
 from .profile_value import judge_single_line
+__all__ = ["MAX_PRINCIPAL_CHARS"]
 
 #: Human principal names: the owner deciding a same-named bot's
 #: request is not self-approval (approver comes from the viewer

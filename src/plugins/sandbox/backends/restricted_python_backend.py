@@ -202,7 +202,7 @@ def probe_restricted_python() -> Optional[str]:
     「装了但坏了」和「压根没装」是两件不同的事，压成布尔就是丢信息。
     """
     try:
-        import RestrictedPython  # noqa: F401
+        __import__("RestrictedPython")
     except ImportError:
         return (
             f"{DISTRIBUTION_NAME} 未安装（import {PACKAGE_NAME} 失败）。"
@@ -213,7 +213,7 @@ def probe_restricted_python() -> Optional[str]:
 
     # 可用性判据是"能不能真的受限编译一段代码"，只检查 import 成功会漏掉残废安装。
     try:
-        from RestrictedPython import compile_restricted  # noqa: F401
+        __import__("RestrictedPython", fromlist=["compile_restricted"])
     except Exception as exc:
         return f"{PACKAGE_NAME} 缺少 compile_restricted: {type(exc).__name__}: {exc}"
     return None

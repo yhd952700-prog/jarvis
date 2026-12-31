@@ -51,7 +51,7 @@ from src.common.oauth_value import (
     status_or_none,
     timeout_or_none, token_payload_judged,
 )
-from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
+from src.common.pkce import code_challenge_s256, generate_code_verifier
 from src.common.pkce_value import (
     challenge_or_none, declared_s256_or_none, verifier_or_none)
 from src.common.session_value import scope_id_or_none

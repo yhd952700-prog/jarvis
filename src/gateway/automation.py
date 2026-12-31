@@ -73,8 +73,8 @@ def _backend_status() -> Dict[str, Any]:
         detail["reason_code"] = "native_backend_unavailable: only runs on Windows"
         return detail
     try:
-        import pywinauto  # type: ignore[import-not-found]  # noqa: F401
-        import uiautomation  # type: ignore[import-not-found]  # noqa: F401
+        __import__("pywinauto")
+        __import__("uiautomation")
 
         detail["pywinauto"] = True
         detail["uiautomation"] = True
