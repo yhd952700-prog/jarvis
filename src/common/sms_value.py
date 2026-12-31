@@ -115,7 +115,7 @@ def sms_credits_or_raise(value: Any) -> float:
 
 def sms_response_fields(result: Any) -> dict:
     """发送回执读面清洗：负数/垃圾读 0，敏感键不骑行。"""
-    if not type(result) is dict:
+    if type(result) is not dict:
         raise ValueError("invalid sms response")
     credits = result.get("remainingCredits")
     return {
@@ -135,13 +135,13 @@ def sms_response_fields(result: Any) -> dict:
 
 def sms_events_value(result: Any) -> dict:
     """事件历史读面清洗：坏行丢弃，字段白名单标量。"""
-    if not type(result) is dict:
+    if type(result) is not dict:
         return {"events": [], "count": 0}
     rows = result.get("events")
     events = []
     if type(rows) in (list, tuple):
         for row in rows[:1000]:
-            if not type(row) is dict:
+            if type(row) is not dict:
                 continue
             event = row.get("event")
             phone = row.get("phoneNumber")

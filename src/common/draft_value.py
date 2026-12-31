@@ -128,7 +128,7 @@ def draft_grade_or_none(value: Any) -> Optional[str]:
 
 def record_metadata(record: Any) -> dict:
     """Metadata dict of a possibly tampered record, {} if garbage."""
-    if not type(record) is dict:
+    if type(record) is not dict:
         return {}
     metadata = record.get("metadata")
     return metadata if type(metadata) is dict else {}

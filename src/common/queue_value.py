@@ -165,7 +165,7 @@ def clean_queue_audience(value: Any) -> Dict[str, Any]:
     owner/bot_id 只认真文本，space_ids 走名单判定；全空
     即无标记受众（调用方据此 fail-closed 或不打标记）。
     """
-    if not type(value) is dict:
+    if type(value) is not dict:
         return {"owner": "", "space_ids": [], "bot_id": ""}
     return {
         "owner": judged_queue_id(value.get("owner")),

@@ -79,7 +79,7 @@ def _origin(item: Any) -> Optional[Dict[str, Any]]:
 
 def judged_storage_state(state: Any) -> Optional[Dict[str, Any]]:
     """Playwright storage_state 判定；垃圾读 None（fail-closed）。"""
-    if not type(state) is dict:
+    if type(state) is not dict:
         return None
     cookies = state.get("cookies", [])
     origins = state.get("origins", [])

@@ -129,7 +129,7 @@ def clean_restart_status(status: Any) -> Optional[dict]:
     a string pid, ``emergency_stopped="false"`` or a container
     orphan row is not clean evidence.
     """
-    if not type(status) is dict:
+    if type(status) is not dict:
         return None
     state = status.get("state")
     pid = status.get("pid")
@@ -175,7 +175,7 @@ def restart_outcome_ok(value: Any) -> bool:
     explicit failure marker. "false"/None/garbage, ok=False,
     restarted=False or a failed/stopped/down state is NOT a
     successful restart (never fake restarted/ok)."""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return False
     if value.get("ok") is False or value.get("restarted") is False:
         return False

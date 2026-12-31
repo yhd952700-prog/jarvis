@@ -73,7 +73,7 @@ snapshot_dict = exact_dict_copy
 
 def clean_dependency_check(value: Any) -> Optional[Dict[str, Any]]:
     """Dependency check copy: dict with dict ``missing`` rows only."""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     copied = dict(value)
     missing = value.get("missing")

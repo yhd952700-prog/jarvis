@@ -53,7 +53,7 @@ def judged_sizing_outcome(result: Any) -> Dict[str, Any]:
     (bool/string/container/NaN/inf/negative refuse) and a real
     bool bottleneck flag crosses; never a fabricated projection.
     """
-    if not type(result) is dict:
+    if type(result) is not dict:
         raise ValueError("invalid sizing estimate verdict")
     out: Dict[str, Any] = {}
     for key in _NUM_KEYS:

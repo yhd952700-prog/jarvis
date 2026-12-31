@@ -547,11 +547,11 @@ def judged_mcp_tool_exposure(
         toolset: Any, toolset_enabled: Any, read_only_tool: Any,
         read_only_mode: Any, write_approved: Any,
         untrusted_content: Any) -> Optional[str]:
-    if not type(toolset) is str or not toolset.strip():
+    if type(toolset) is not str or not toolset.strip():
         return None
     for flag in (toolset_enabled, read_only_tool, read_only_mode,
                  write_approved, untrusted_content):
-        if not type(flag) is bool:
+        if type(flag) is not bool:
             return None
     if not toolset_enabled:
         return "refuse_toolset_disabled"

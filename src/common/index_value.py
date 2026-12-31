@@ -619,7 +619,7 @@ def judged_local_index_claim(owner_scoped: Any,
     for value in (owner_scoped, data_dir_separate,
                   namespace_bound, embedder_download_consented,
                   auth_disabled, loopback_only):
-        if not type(value) is bool:
+        if type(value) is not bool:
             return None
     if source == "release_binary":
         return "refuse_release_binary_not_public_source"
@@ -683,7 +683,7 @@ def judged_code_graph_index(space_bound: Any, derivation: Any,
                             store: Any, freshness: Any,
                             tool_surface: Any, telemetry: Any,
                             install_route: Any) -> Optional[str]:
-    if not type(space_bound) is bool:
+    if type(space_bound) is not bool:
         return None
     if derivation not in CODE_GRAPH_DERIVATIONS \
             or store not in CODE_GRAPH_STORES \

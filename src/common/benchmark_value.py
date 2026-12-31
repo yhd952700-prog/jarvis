@@ -97,12 +97,12 @@ def params(value: Any) -> Optional[dict]:
 
 def error_parts(response: Any) -> Optional[tuple]:
     """(name, message, reason) judged, or None if not an error face."""
-    if not type(response) is dict:
+    if type(response) is not dict:
         return ("Error", "benchmark judgement core refused", None)
     if response.get("ok") is True:
         return None
     error = response.get("error")
-    if not type(error) is dict:
+    if type(error) is not dict:
         return ("Error", "benchmark judgement core refused", None)
     name = identity_text(error.get("name")) or "Error"
     message = identity_text(error.get("message")) \

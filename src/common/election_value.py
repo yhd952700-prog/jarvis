@@ -136,7 +136,7 @@ def duration_ms_or_none(value: Any) -> Optional[float]:
 
 def candidate_heartbeat_or_none(row: Any) -> Optional[float]:
     """Judged last-heartbeat epoch from a candidate row, or None."""
-    if not type(row) is dict:
+    if type(row) is not dict:
         return None
     return epoch_or_none(row.get("last_heartbeat"))
 

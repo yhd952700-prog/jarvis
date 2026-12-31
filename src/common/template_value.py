@@ -50,7 +50,7 @@ def judged_template(value: Any, allowed: Optional[Sequence[str]] = None,
     """Bounded real template with plain fields only; garbage None."""
     if type(max_chars) is not int:
         return None
-    if not type(value) is str or len(value) > min(
+    if type(value) is not str or len(value) > min(
             max_chars, MAX_TEMPLATE_CHARS):
         return None
     try:
@@ -102,7 +102,7 @@ def render_judged_template(
 
 def template_key_or_empty(value: Any) -> str:
     """Bounded single-token template id; containers/garbage empty."""
-    if not type(value) is str:
+    if type(value) is not str:
         return ""
     key = value.strip()
     if not key or len(key) > 128 or any(c.isspace() for c in key):

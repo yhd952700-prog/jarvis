@@ -162,10 +162,10 @@ def clean_account_trash_entry(key: Any, entry: Any) -> Optional[dict]:
 def clean_account_trash(state: Any) -> dict:
     """账号回收站登记表清洗：非 dict 状态/登记表读空表，
     垃圾条目跳过不回写。"""
-    if not type(state) is dict:
+    if type(state) is not dict:
         return {}
     trash = state.get("account_trash")
-    if not type(trash) is dict:
+    if type(trash) is not dict:
         return {}
     out = {}
     for key in sorted(trash, key=lambda item: str(item)):

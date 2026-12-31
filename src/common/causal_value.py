@@ -48,7 +48,7 @@ def verdict_or_none(value: Any) -> Optional[dict]:
 
     An unknown action previously fell through every phase
     check and read as proceed."""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     if value.get("action") not in CAUSAL_ACTIONS:
         return None
@@ -61,7 +61,7 @@ def causal_final_or_none(value: Any) -> Optional[dict]:
     ``identifiable`` must be a real bool and exactly
     "no reasons"; reasons are bounded single-line strings,
     never a bare string split into characters."""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     identifiable = value.get("identifiable")
     reasons = value.get("reasons")
@@ -86,7 +86,7 @@ def causal_final_or_none(value: Any) -> Optional[dict]:
 
 def sandbox_final_or_none(value: Any) -> Optional[dict]:
     """Sandbox final verdict: honest kind, never a world model."""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     if value.get("kind") != "deterministic_sandbox":
         return None

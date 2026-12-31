@@ -139,7 +139,7 @@ def sf_create_result(data: Any) -> tuple:
 
     返回 (ok, record_id, error_text)。
     """
-    if not type(data) is dict:
+    if type(data) is not dict:
         return False, "", "invalid create response"
     record_id = _token(data.get("id"), 255) or ""
     if data.get("success") is True and record_id:
@@ -161,7 +161,7 @@ def sf_create_result(data: Any) -> tuple:
 
 def sf_upsert_result(data: Any) -> tuple:
     """upsert 读面：created 只认真 True，id 垃圾读空。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         return "", False
     return _token(data.get("id"), 255) or "", data.get("created") is True
 
@@ -217,7 +217,7 @@ def sf_sobject_fields(data: Any, object_type: Any = "") -> dict:
 
 def sf_query_result_fields(data: Any) -> dict:
     """SOQL 结果读面清洗：坏行跳过、计数/完成/分页地址判定。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         data = {}
     raw_records = data.get("records")
     records = [sf_sobject_fields(rec) for rec in raw_records
@@ -272,7 +272,7 @@ def sf_post_payload_or_raise(parent_id: Any, text: Any,
 
 def sf_feed_item_fields(data: Any) -> dict:
     """Chatter 读面清洗：坏形状读空，extra 副本不别名。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         data = {}
     body = data.get("body") if type(data.get("body")) is dict else {}
     segments = body.get("messageSegments")

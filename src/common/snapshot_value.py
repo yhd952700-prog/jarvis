@@ -268,7 +268,7 @@ def judged_snapshot_params(value: Any) -> Optional[dict]:
     from src.common.token_value import judged_token_params
     if value is None:
         return {}
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     node_tokens = value.get("node_tokens")
     rest = {k: v for k, v in value.items() if k != "node_tokens"}
@@ -315,7 +315,7 @@ _ORG_CODES = frozenset({
 
 def kernels_snapshot_verdict_or_none(value: Any) -> Optional[dict]:
     """只认 TS 核真发形状（精确键值）；垃圾 None fail-closed。"""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     outcome = value.get("outcome")
     if not isinstance(outcome, str):
@@ -327,7 +327,7 @@ def kernels_snapshot_verdict_or_none(value: Any) -> Optional[dict]:
 
 
 def org_snapshot_verdict_or_none(value: Any) -> Optional[dict]:
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     if value == {"outcome": "ok"}:
         return {"outcome": "ok"}

@@ -50,7 +50,7 @@ def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
     if type(limit) is not int:
         return None
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -78,7 +78,7 @@ def asana_text_value(value: Any, limit: int = 10000) -> str:
     """读面文字：非文字/控制字符读空，绝不 repr 骑行。"""
     if type(limit) is not int:
         return ""
-    if not type(value) is str:
+    if type(value) is not str:
         return ""
     text = value.strip()
     if len(text) > limit:
@@ -277,7 +277,7 @@ def asana_string_list_value(value: Any) -> list:
 
 def asana_data_dict(result: Any) -> dict:
     """应答 data 对象：非 dict 读空，不崩 .get。"""
-    if not type(result) is dict:
+    if type(result) is not dict:
         return {}
     data = result.get("data")
     return data if type(data) is dict else {}
@@ -285,7 +285,7 @@ def asana_data_dict(result: Any) -> dict:
 
 def asana_data_rows(result: Any) -> list:
     """应答 data 行表：坏行/无 gid 行跳过不崩整表。"""
-    if not type(result) is dict:
+    if type(result) is not dict:
         return []
     rows = result.get("data")
     if type(rows) is not list:

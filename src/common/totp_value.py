@@ -277,7 +277,7 @@ def record_enabled_or_none(record: Any) -> Optional[bool]:
     ``"false"``/``1``/``["yes"]`` are malformed records, never
     truthiness-read as enabled (or as safely disabled).
     """
-    if not type(record) is dict:
+    if type(record) is not dict:
         return None
     enabled = record.get("enabled")
     if enabled is True or enabled is False:

@@ -64,7 +64,7 @@ def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
     if type(limit) is not int:
         return None
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     text = value.strip() if multiline is not True else value
     if not text.strip() or len(text) > limit:
@@ -205,7 +205,7 @@ def confluence_kwargs_or_raise(kwargs: Any, reserved: set,
     for key, item in kwargs.items():
         if key == "approval_id":
             continue
-        if not type(key) is str or not _IDENT.match(key) \
+        if type(key) is not str or not _IDENT.match(key) \
                 or key in reserved:
             raise ValueError(f"invalid confluence {what}")
         out[key] = _json_bounded(item, what)

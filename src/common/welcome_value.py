@@ -117,7 +117,7 @@ def model_item_enabled(item: Any) -> bool:
     ``enabled: "false"`` must not read as configured (the wizard
     would skip model setup and chat would stay unusable).
     """
-    if not type(item) is dict:
+    if type(item) is not dict:
         return False
     from src.common.bool_value import parse_bool
 

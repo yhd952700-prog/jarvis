@@ -26,7 +26,7 @@ MAX_EXPENSE_NOTE_CHARS = 500
 
 def note_or_none(value: Any, max_chars: int) -> Optional[str]:
     """Trimmed note within ``max_chars``, or None when invalid."""
-    if not type(value) is str or type(max_chars) is not int:
+    if type(value) is not str or type(max_chars) is not int:
         return None
     trimmed = value.strip()
     if len(trimmed) > max_chars:
@@ -55,7 +55,7 @@ def judged_meeting_capture(
         summary: Any) -> Optional[str]:
     if type(capture_mode) is not str or capture_mode not in CAPTURE_MODES:
         return None
-    if not type(participants_consented) is bool:
+    if type(participants_consented) is not bool:
         return None
     for face in (storage, transcription, summary):
         if type(face) is not str or face not in CAPTURE_FACES:
@@ -125,7 +125,7 @@ def judged_vault_file_write(
     for flag in (space_bound, properties_preserved,
                  structure_checked, owner_approved,
                  backup_point, external_as_data):
-        if not type(flag) is bool:
+        if type(flag) is not bool:
             return None
     if not space_bound:
         return "refuse_space_unbound"

@@ -113,14 +113,14 @@ def extra_or_empty(value: Any) -> Dict[str, Any]:
 
 
 def backup_entries_or_none(manifest: Any) -> Optional[List[Dict[str, Any]]]:
-    if not type(manifest) is dict:
+    if type(manifest) is not dict:
         return None
     entries = manifest.get("entries")
     if type(entries) is not list or len(entries) > MAX_SELFMOD_EDITS:
         return None
     rows = []
     for entry in entries:
-        if not type(entry) is dict:
+        if type(entry) is not dict:
             return None
         if not isinstance(entry.get("path"), str) or not entry["path"].strip():
             return None
@@ -159,7 +159,7 @@ _INPUT_MANIFEST_KEYS = frozenset(
 
 def input_manifest_problems(manifest: Any) -> List[str]:
     """G11 input manifest: dict shape, known keys, real fingerprint text."""
-    if not type(manifest) is dict:
+    if type(manifest) is not dict:
         return ["输入清单形状非法（须为对象）"]
     problems = []
     unknown = [k for k in manifest if k not in _INPUT_MANIFEST_KEYS]

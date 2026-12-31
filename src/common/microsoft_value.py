@@ -40,13 +40,13 @@ def ms_link_text(location: Any, description: Any) -> str:
 
 
 def ms_clean_url(url: Any) -> str:
-    if not type(url) is str:
+    if type(url) is not str:
         return ""
     return url.rstrip(_TRAILING)
 
 
 def ms_id_or_none(value: Any) -> Optional[str]:
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > 500 or _bad_chars(text):
@@ -65,7 +65,7 @@ def ms_text_or_raise(value: Any, what: str, limit: int = _MAX_ITEM,
                      allow_empty: bool = False) -> str:
     if allow_empty is True and (value is None or (type(value) is str and value == "")):
         return ""
-    if not type(value) is str or _bad_chars(value):
+    if type(value) is not str or _bad_chars(value):
         raise ValueError(f"invalid microsoft {what}")
     text = value.strip()
     if (not text and allow_empty is not True) or type(limit) is not int \

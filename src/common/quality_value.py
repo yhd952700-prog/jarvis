@@ -78,12 +78,12 @@ def error_parts(response: Any) -> Optional[tuple]:
 
     Container name/message never repr-ride; garbage params read {}.
     """
-    if not type(response) is dict:
+    if type(response) is not dict:
         return None
     if response.get("ok") is True:
         return None
     error = response.get("error")
-    if not type(error) is dict:
+    if type(error) is not dict:
         return ("Error", "quality core refused", None, {})
     name = _clean_text(error.get("name"), 100) or "Error"
     message = _clean_text(error.get("message"), MAX_LABEL_CHARS) \

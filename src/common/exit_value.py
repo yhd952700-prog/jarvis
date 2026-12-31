@@ -75,7 +75,7 @@ def terminal_result_or_invalid(result: Any) -> dict:
     ``timed_out`` only, output dicts cleaned, finite duration.
     Identity/secret/container fields never ride into history.
     """
-    if not type(result) is dict:
+    if type(result) is not dict:
         return {"exit_code": None, "timed_out": False,
                 "stdout": _output_or_empty(None),
                 "stderr": {"text": "runner result invalid",

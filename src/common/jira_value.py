@@ -59,7 +59,7 @@ def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
     if type(limit) is not int:
         return None
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -196,7 +196,7 @@ def jira_custom_fields_or_raise(value: Any) -> dict:
         raise ValueError("invalid jira custom_fields")
     out = {}
     for key, item in value.items():
-        if not type(key) is str or not _CUSTOM_FIELD.match(key):
+        if type(key) is not str or not _CUSTOM_FIELD.match(key):
             raise ValueError("invalid jira custom_fields")
         out[key] = _json_bounded(item, "custom_fields")
     return out
@@ -247,7 +247,7 @@ def jira_extra_value(value: Any) -> dict:
 def jira_identity_ok(value: Any) -> bool:
     """connect 身份：myself 须带合法 accountId，空 dict 此前
     读成 CONNECTED 假身份。"""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return False
     try:
         jira_account_id_or_raise(value.get("accountId"))
@@ -259,7 +259,7 @@ def jira_identity_ok(value: Any) -> bool:
 def jira_sprint_name(fields: Any) -> str:
     """议题冲刺名：customfield_10020 列表/ dict /裸串形状清洗，
     此前 sprint 恒空。"""
-    if not type(fields) is dict:
+    if type(fields) is not dict:
         return ""
     raw = fields.get("customfield_10020")
     if type(raw) is list:
@@ -326,7 +326,7 @@ def jira_adf_text(value: Any) -> str:
     """ADF 正文提取：嵌套垃圾跳过，只收真文字段。"""
     if type(value) is str:
         return value[:100000]
-    if not type(value) is dict:
+    if type(value) is not dict:
         return ""
     parts = []
 

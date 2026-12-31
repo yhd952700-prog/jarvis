@@ -72,7 +72,7 @@ def judged_minutes(value: Any) -> Optional[int]:
 
 def judged_record(value: Any) -> Optional[Dict[str, Any]]:
     """Whitelisted stored rollback record or None for garbage rows."""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     at = _text(value.get("at"), 64)
     if not at:
@@ -115,7 +115,7 @@ def judged_known_good(value: Any) -> Optional[Dict[str, str]]:
     garbage hash never means "skip verification" for the package
     that replaces the installed app.
     """
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     installer = _text(value.get("installer"), 4096)
     sha = value.get("sha256")

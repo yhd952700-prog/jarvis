@@ -109,7 +109,7 @@ def judged_text(value: Any, *, max_len: int = 512) -> Optional[str]:
 
 def header_info(info: Any) -> Tuple[int, int, int]:
     """(limit, remaining, reset) judged ints from limiter info."""
-    if not type(info) is dict:
+    if type(info) is not dict:
         return 100, 0, 0
     limit = rate_or_default(info.get("limit"), 100,
                             low=1, high=MAX_CAPACITY)

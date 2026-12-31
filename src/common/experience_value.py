@@ -100,7 +100,7 @@ def judged_row(row: Any) -> Optional[dict]:
     candidate is never applied, and past expiry reads
     ``expired``, not a live candidate.
     """
-    if not type(row) is dict:
+    if type(row) is not dict:
         return None
     rid = row.get("id")
     if type(rid) is not int or rid < 1:

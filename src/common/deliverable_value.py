@@ -140,7 +140,7 @@ def person_id_or_empty(value: Any) -> str:
 
 
 def is_review_step(step: Any) -> bool:
-    if not type(step) is dict:
+    if type(step) is not dict:
         return False
     inputs = step.get("inputs") if type(step.get("inputs")) is dict else {}
     return PEER_REVIEW_KIND in (

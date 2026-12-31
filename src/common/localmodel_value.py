@@ -49,7 +49,7 @@ def _clean_row(row: Any) -> Optional[dict[str, Any]]:
 
 def assess_verdict(raw: Any) -> dict[str, Any]:
     """Clean an assess verdict; garbage reads not-ready, never crashes."""
-    if not type(raw) is dict:
+    if type(raw) is not dict:
         raw = {}
     rows = []
     seen = set()
@@ -76,7 +76,7 @@ def assess_verdict(raw: Any) -> dict[str, Any]:
 
 def route_verdict(raw: Any) -> dict[str, Any]:
     """Clean a route verdict; garbage fails closed as unknown_backend."""
-    if not type(raw) is dict:
+    if type(raw) is not dict:
         raw = {}
     error = raw.get("error_code")
     chosen = raw.get("chosen")
@@ -94,7 +94,7 @@ def probe_first_model(models: Any) -> Optional[str]:
     if type(models) is not list or not models:
         return None
     first = models[0]
-    if not type(first) is str:
+    if type(first) is not str:
         return None
     cleaned = first.strip()
     if not cleaned or len(cleaned) > 200 or any(
@@ -123,8 +123,8 @@ MAX_KEEP_ALIVE_SECONDS = 3600
 def judged_local_model_load(owner_picked: Any, weights_licence_checked: Any,
                             model_mb: Any, free_mb: Any,
                             keep_alive_seconds: Any) -> Optional[str]:
-    if not type(owner_picked) is bool \
-            or not type(weights_licence_checked) is bool:
+    if type(owner_picked) is not bool \
+            or type(weights_licence_checked) is not bool:
         return None
     for value in (model_mb, free_mb, keep_alive_seconds):
         if type(value) is not int:
@@ -169,7 +169,7 @@ def judged_offline_session(provider: Any, model_downloaded: Any,
     if type(provider) is not str or provider not in OFFLINE_PROVIDERS:
         return None
     for value in (model_downloaded, remote_mcp, api_loopback_only):
-        if not type(value) is bool:
+        if type(value) is not bool:
             return None
     if provider == "cloud":
         return "refuse_cloud_provider"

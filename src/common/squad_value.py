@@ -112,7 +112,7 @@ def squad_limit(value: Any, fallback: int = 20) -> int:
 
 
 def squad_task_row_out(row: Any) -> Optional[Dict[str, Any]]:
-    if not type(row) is dict:
+    if type(row) is not dict:
         return None
     task_id = squad_id_or_none(row.get("task_id"))
     title = squad_title_or_none(row.get("title"))
@@ -130,7 +130,7 @@ def squad_task_row_out(row: Any) -> Optional[Dict[str, Any]]:
 
 
 def squad_subtask_row_out(row: Any) -> Optional[Dict[str, Any]]:
-    if not type(row) is dict:
+    if type(row) is not dict:
         return None
     subtask_id = squad_id_or_none(row.get("subtask_id"))
     task_id = squad_id_or_none(row.get("task_id"))
@@ -158,7 +158,7 @@ def squad_subtask_row_out(row: Any) -> Optional[Dict[str, Any]]:
 
 
 def squad_event_row_out(row: Any) -> Optional[Dict[str, Any]]:
-    if not type(row) is dict:
+    if type(row) is not dict:
         return None
     event_id = squad_id_or_none(row.get("event_id"))
     task_id = squad_id_or_none(row.get("task_id"))

@@ -62,7 +62,7 @@ def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
     if type(limit) is not int:
         return None
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -196,7 +196,7 @@ def zendesk_kwargs_or_raise(kwargs: Any, reserved: set,
     for key, item in kwargs.items():
         if key == "approval_id":
             continue
-        if not type(key) is str or not _IDENT.match(key) \
+        if type(key) is not str or not _IDENT.match(key) \
                 or key in reserved:
             raise ValueError(f"invalid zendesk {what}")
         out[key] = _json_bounded(item, what)

@@ -114,7 +114,7 @@ def children_list(value: Any) -> Optional[List[Any]]:
 
 
 def center_or_none(value: Any) -> Optional[Dict[str, int]]:
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     x, y = strict_int(value.get("x")), strict_int(value.get("y"))
     if x is None or y is None:

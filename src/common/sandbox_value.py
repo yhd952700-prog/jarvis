@@ -397,7 +397,7 @@ _DEFAULT_TIMEOUT_SECONDS = 300
 
 
 def judged_sandbox_lifecycle(spec: Any) -> Optional[dict]:
-    if not type(spec) is dict:
+    if type(spec) is not dict:
         return None
     space = spec.get("space")
     if type(space) is not str or not space.strip():

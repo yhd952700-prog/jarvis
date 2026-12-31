@@ -32,7 +32,7 @@ _MAX_TEXT = 10000
 
 
 def _clean_text(value: Any, limit: int) -> Optional[str]:
-    if not type(value) is str or type(limit) is not int:
+    if type(value) is not str or type(limit) is not int:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -76,7 +76,7 @@ def dict_copy_value(value: Any) -> dict:
 
 
 def crm_bool_or_raise(value: Any, what: str) -> bool:
-    if not type(value) is bool:
+    if type(value) is not bool:
         raise ValueError(f"crm {what} must be bool")
     return value
 
@@ -362,7 +362,7 @@ def crm_form_or_raise(name: Any, fields: Any, action: Any,
     if overlap:
         raise ValueError(f"crm form {sorted(overlap)[0]} given twice")
     for key in kwargs:
-        if not type(key) is str or not _IDENT.match(key):
+        if type(key) is not str or not _IDENT.match(key):
             raise ValueError("invalid crm form property name")
     form.update(kwargs)
     return _json_bounded(form, "form")
@@ -370,7 +370,7 @@ def crm_form_or_raise(name: Any, fields: Any, action: Any,
 
 def crm_webhook_timestamp_ok(value: Any, now: float) -> bool:
     """重放窗：时间戳须真有限数（秒或毫秒），垃圾/NaN 拒。"""
-    if not type(value) is str:
+    if type(value) is not str:
         return False
     try:
         ts = float(value.strip())
@@ -537,7 +537,7 @@ def crm_float_value(value: Any) -> float:
 
 def crm_record_fields(data: Any) -> dict:
     """CRM 记录读面：坏形状读空，archived 只认真 True，副本不别名。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         data = {}
     props = data.get("properties")
     props = crm_deep_copy(props) if type(props) is dict else {}

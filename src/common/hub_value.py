@@ -63,7 +63,7 @@ expires_at_or_none = finite_positive_number_or_none
 
 def bundle_or_none(bundle: Any) -> Optional[dict]:
     """Token bundle whitelist: judged access/refresh/expiry only."""
-    if not type(bundle) is dict:
+    if type(bundle) is not dict:
         return None
     access = token_or_none(bundle.get("access_token"))
     if access is None:
@@ -138,7 +138,7 @@ def size_or_zero(value: Any) -> int:
 
 def weight_source_or_empty(value: Any) -> dict:
     """Weights source whitelist; URL secrets stripped, rest dropped."""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return {}
     out: dict = {}
     kind = label_or_none(value.get("kind"), 64)

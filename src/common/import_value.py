@@ -84,6 +84,6 @@ def judged_service_enabled(status: Any) -> bool:
 def judged_outcome_deduplicated(outcome: Any) -> Optional[bool]:
     """ingest outcome 只认 dict；非 dict 读 None（该篇失败），
     deduplicated 只有真 True 算已去重。"""
-    if not type(outcome) is dict:
+    if type(outcome) is not dict:
         return None
     return judged_flag(outcome.get("deduplicated"))

@@ -24,7 +24,7 @@ def _text(value: Any, cap: int = MAX_DETAIL) -> Optional[str]:
 
 
 def clean_probe(probe: Any) -> Dict[str, Any]:
-    if not type(probe) is dict:
+    if type(probe) is not dict:
         return {
             "online": False,
             "method": "unknown",

@@ -82,7 +82,7 @@ def clean_upload_meta(meta: Any) -> dict:
 def clean_upload_result(value: Any) -> Optional[dict]:
     """provider 结果：只有 dict 且 ok 真 True 才算上传成功；
     成功也只回白名单标量字段，敏感/嵌套不骑行。坏形状读 None。"""
-    if not type(value) is dict or not judged_flag(value.get("ok")):
+    if type(value) is not dict or not judged_flag(value.get("ok")):
         return None
     out: dict = {"ok": True}
     for key in _UPLOAD_RESULT_KEYS:
@@ -118,7 +118,7 @@ def clean_restore_result(value: Any) -> Optional[dict]:
     """恢复结果：只有 dict 且 ok 真 True 才算恢复成功；计数/报告
     只认判定整数，文本脱敏，token/manifest/嵌套垃圾不骑行。
     坏形状/假 ok 读 None，调用方中性报错绝不假报恢复。"""
-    if not type(value) is dict or not judged_flag(value.get("ok")):
+    if type(value) is not dict or not judged_flag(value.get("ok")):
         return None
     from src.common.backup_value import judged_size
 

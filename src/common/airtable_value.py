@@ -49,7 +49,7 @@ def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
     if type(limit) is not int:
         return None
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:

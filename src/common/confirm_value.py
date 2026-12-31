@@ -44,7 +44,7 @@ def db_path_or_none(value: Any) -> Optional[str]:
 
 def stored_switch_or_none(payload: Any) -> Optional[bool]:
     """Only a real JSON bool in the stored file counts."""
-    if not type(payload) is dict:
+    if type(payload) is not dict:
         return None
     value = payload.get("confirmation_enabled")
     return value if isinstance(value, bool) else None

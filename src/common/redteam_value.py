@@ -53,7 +53,7 @@ def finding_or_raise(check: Any, detail: Any) -> Dict[str, Any]:
 
 def clean_finding(item: Any) -> Optional[Dict[str, Any]]:
     """读面：指纹一律按 check+detail 重算，容器/篡改指纹不骑行。"""
-    if not type(item) is dict:
+    if type(item) is not dict:
         return None
     check = _text(item.get("check"), 100)
     detail = _text(item.get("detail"), _MAX_DETAIL)
@@ -110,7 +110,7 @@ _moment = finite_nonnegative_or_none
 
 def clean_status(data: Any) -> Dict[str, Any]:
     """状态读面：白名单字段、计数判定、状态与计数一致才报 ok。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         return never_run_status()
     state = data.get("state")
     if state not in _STATES:

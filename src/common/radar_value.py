@@ -50,11 +50,11 @@ def ingest_shape_error(
     空值与语义合法性仍由 TS 核心裁定。
     """
     for raw in (space_id, kind, label, favorable):
-        if raw is not None and not type(raw) is str:
+        if raw is not None and type(raw) is not str:
             return "雷达信号字段形状非法"
         if type(raw) is str and raw and not _is_text(raw):
             return "雷达信号字段形状非法"
-    if file_path is not None and not type(file_path) is str:
+    if file_path is not None and type(file_path) is not str:
         return "雷达信号字段形状非法"
     if type(file_path) is str and file_path \
             and not _is_text(file_path):
@@ -74,7 +74,7 @@ def ingest_shape_error(
                 continue  # 非 dict 行语义归 TS 核心裁定
             for key in ("start", "end", "label"):
                 raw = row.get(key)
-                if raw is not None and not type(raw) is str:
+                if raw is not None and type(raw) is not str:
                     return "雷达日程区间形状非法"
     return None
 
@@ -89,7 +89,7 @@ def judged_store_path(raw: Any) -> Optional[Path]:
 
 def save_shape_error(state: Any) -> Optional[str]:
     """落账状态形状：dict 且 findings 真列表，否则中性错误。"""
-    if not type(state) is dict:
+    if type(state) is not dict:
         return "雷达账本状态形状非法"
     findings = state.get("findings")
     if findings is not None and type(findings) is not list:

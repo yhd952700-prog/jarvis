@@ -75,7 +75,7 @@ def ticket_row_or_none(value: Any) -> Optional[Dict[str, Any]]:
     Only known fields with judged shapes survive the read face;
     the stock file itself is never rewritten by a read.
     """
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     ticket_id = ticket_text_or_none(value.get("id"), 128)
     if ticket_id is None:
@@ -84,7 +84,7 @@ def ticket_row_or_none(value: Any) -> Optional[Dict[str, Any]]:
     raw_history = value.get("history")
     if type(raw_history) is list:
         for entry in raw_history[:1000]:
-            if not type(entry) is dict:
+            if type(entry) is not dict:
                 continue
             status = entry.get("status")
             at = ticket_text_or_none(entry.get("at"), 64)

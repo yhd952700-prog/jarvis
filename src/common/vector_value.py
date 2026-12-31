@@ -36,7 +36,7 @@ def texts_or_raise(value: Any) -> list:
         raise ValueError("texts must be a sequence of strings") from None
     if len(items) > MAX_TEXTS:
         raise ValueError("too many texts")
-    if any(not type(item) is str for item in items):
+    if any(type(item) is not str for item in items):
         raise ValueError("texts must be strings")
     return items
 
@@ -107,7 +107,7 @@ def index_meta_items(values: Any) -> list:
         raise ValueError("index meta must be a mapping")
     items = []
     for key, value in dict(values).items():
-        if not type(key) is str or not _META_KEY_RE.match(key):
+        if type(key) is not str or not _META_KEY_RE.match(key):
             raise ValueError("index meta key must be a token")
         if type(value) is str:
             text = value
@@ -176,7 +176,7 @@ def judged_payload_filter(value: Any, space_id: Any) -> Optional[dict]:
                     or set(condition) != {"key", "match"}:
                 return None
             key, match = condition["key"], condition["match"]
-            if not type(key) is str or not _META_KEY_RE.match(key):
+            if type(key) is not str or not _META_KEY_RE.match(key):
                 return None
             if type(match) is bool or type(match) is str:
                 if type(match) is str and len(match) > MAX_META_VALUE:
@@ -220,7 +220,7 @@ def judged_consistency(level: Any, *, bounded_ms: Any = None,
                 or not 1 <= bounded_ms <= MAX_BOUNDED_STALENESS_MS:
             return None
     if level == "session":
-        if not type(session_id) is str or not session_id \
+        if type(session_id) is not str or not session_id \
                 or len(session_id) > MAX_META_VALUE:
             return None
     return level
@@ -240,7 +240,7 @@ DISTANCE_METRICS = ("l2", "ip", "cosine")
 
 
 def _binding_model(value: Any) -> Optional[str]:
-    if not type(value) is str or not value.strip() \
+    if type(value) is not str or not value.strip() \
             or len(value) > MAX_META_VALUE:
         return None
     return value
@@ -306,7 +306,7 @@ def judged_vector_index(index_type: Any, *, metric: Any,
     if type(index_type) is not str or index_type not in INDEX_TYPES \
             or type(metric) is not str or metric not in INDEX_METRICS:
         return None
-    if space_filter_pinned is not True or not type(trained) is bool:
+    if space_filter_pinned is not True or type(trained) is not bool:
         return None
     try:
         dim = dimension_or_raise(dimension)
@@ -356,10 +356,10 @@ def judged_hybrid_alpha(alpha: Any, space_id: Any,
     weight = _finite_number_or_none(alpha)
     if weight is None or not 0.0 <= weight <= 1.0:
         return None
-    if not type(has_keyword) is bool \
-            or not type(has_vector) is bool:
+    if type(has_keyword) is not bool \
+            or type(has_vector) is not bool:
         return None
-    if not type(space_id) is str or not space_id:
+    if type(space_id) is not str or not space_id:
         return "refuse_no_space"
     if weight < 1.0 and not has_keyword:
         return "refuse_no_keyword"
@@ -394,7 +394,7 @@ def judged_table_version(requested: Any, *, latest_version: Any,
                          tag_version: Any = None) -> Optional[dict]:
     if not _bounded_int(latest_version, 1, MAX_TABLE_VERSION):
         return None
-    if not type(reproducible) is bool:
+    if type(reproducible) is not bool:
         return None
     if requested == "latest":
         if reproducible:
@@ -442,9 +442,9 @@ def judged_pgvector_index(column_type: Any, *, dimension: Any,
                           row_count: Any = None, lists: Any = None,
                           probes: Any = None,
                           ef_search: Any = None) -> Optional[dict]:
-    if not type(column_type) is str or column_type not in PGVECTOR_STORAGE_MAX:
+    if type(column_type) is not str or column_type not in PGVECTOR_STORAGE_MAX:
         return None
-    if not type(index_type) is str or index_type not in PGVECTOR_INDEX_TYPES:
+    if type(index_type) is not str or index_type not in PGVECTOR_INDEX_TYPES:
         return None
     if space_filter_pinned is not True:
         return None

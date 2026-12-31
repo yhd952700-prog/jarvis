@@ -311,7 +311,7 @@ def judged_phased_ranking(*, candidates: Any, rerank_count: Any,
     if any(c is None for c in counts):
         return None
     total, rerank, global_hits = counts
-    if not type(space_id) is str or not space_id:
+    if type(space_id) is not str or not space_id:
         return "refuse_no_space"
     if total == 0:
         return "refuse_no_candidates"
@@ -402,8 +402,8 @@ def judged_search_visibility(refresh: Any, *, refreshed: Any,
                              realtime_get: Any) -> Optional[str]:
     if type(refresh) is not str or refresh not in _REFRESH_MODES:
         return None
-    if not type(refreshed) is bool \
-            or not type(realtime_get) is bool:
+    if type(refreshed) is not bool \
+            or type(realtime_get) is not bool:
         return None
     if refreshed:
         return "searchable"
@@ -445,7 +445,7 @@ def judged_deep_paging(*, from_offset: Any, page_size: Any,
         return None
     if type(sort_has_unique_tiebreaker) is not bool:
         return None
-    if pit_id is not None and not type(pit_id) is str:
+    if pit_id is not None and type(pit_id) is not str:
         return None
     if space_filter_pinned is not True:
         return "refuse_no_space"
@@ -488,7 +488,7 @@ def judged_typo_expansion(term: Any, *,
                           disabled_terms: Any = (),
                           numeric_terms_allowed: Any = False
                           ) -> Optional[dict]:
-    if not type(term) is str or not term \
+    if type(term) is not str or not term \
             or len(term) > MAX_TYPO_TERM \
             or term != term.strip() \
             or any(ch.isspace() or ord(ch) < 0x20 for ch in term):
@@ -501,7 +501,7 @@ def judged_typo_expansion(term: Any, *,
         return None
     if isinstance(disabled_terms, (str, bytes)) \
             or type(disabled_terms) not in (list, tuple, set, frozenset) \
-            or any(not type(item) is str
+            or any(type(item) is not str
                    for item in disabled_terms):
         return None
     max_typos = 0
@@ -538,8 +538,8 @@ def judged_index_commit(mode: Any, *, completed: Any,
                         searcher_opened: Any) -> Optional[str]:
     if type(mode) is not str or mode not in _COMMIT_MODES:
         return None
-    if not type(completed) is bool \
-            or not type(searcher_opened) is bool:
+    if type(completed) is not bool \
+            or type(searcher_opened) is not bool:
         return None
     if mode == "none":
         return None if completed else "uncommitted"
@@ -581,7 +581,7 @@ _KNOWN_ASYMMETRIES = ("edge_ngram->standard", "standard->synonym")
 
 
 def _analyzer_name(value: Any) -> Optional[str]:
-    if not type(value) is str or not value \
+    if type(value) is not str or not value \
             or len(value) > 32 or value != value.strip() \
             or value != value.lower() \
             or any(not (ch.islower() or ch.isdigit() or ch == "_")
@@ -599,7 +599,7 @@ def judged_analyzer_pair(*, index_analyzer: Any,
     if index_name is None or query_name is None:
         return None
     if declared_asymmetry is not None \
-            and not type(declared_asymmetry) is str:
+            and type(declared_asymmetry) is not str:
         return None
     if space_filter_pinned is not True:
         return "refuse_no_space"

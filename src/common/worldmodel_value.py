@@ -100,7 +100,7 @@ def relation_or_none(value: Any) -> Optional[dict]:
     deep copy, ``source_observation`` is the caller's to stamp
     (a forged pre-set value never survives -- see WorldModel).
     """
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     row = {}
     for key in ("subject", "predicate", "object"):

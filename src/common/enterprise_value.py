@@ -38,7 +38,7 @@ def ent_text(value: Any, what: str, limit: int = 1000,
         if required:
             raise ValueError(f"invalid enterprise {what}")
         return ""
-    if not type(value) is str:
+    if type(value) is not str:
         raise ValueError(f"invalid enterprise {what}")
     text = value.strip()
     if required and not text:
@@ -129,7 +129,7 @@ def ent_mail_password(value: Any) -> str:
 
     此前容器/空密码照进 login，TypeError 崩面不分档。
     """
-    if not type(value) is str or not value or len(value) > 4096 \
+    if type(value) is not str or not value or len(value) > 4096 \
             or any(unicodedata.category(ch) in CONTROL_SURROGATE_CATEGORIES
                    for ch in value):
         raise ValueError("invalid enterprise mail password")
@@ -141,7 +141,7 @@ def ent_mail_message_id(value: Any) -> str:
 
     此前带空格/阿拉伯数字/巨长串照拼进 UID 命令面。
     """
-    if not type(value) is str or not value.isascii() \
+    if type(value) is not str or not value.isascii() \
             or not value.isdigit() or len(value) > 10 \
             or int(value) < 1:
         raise ValueError("invalid enterprise mail message id")
@@ -158,7 +158,7 @@ def ent_mail_limit(value: Any, cap: int = 50) -> int:
 
 def ent_mail_flag(value: Any) -> bool:
     """use_ssl 只认真 bool：\"false\"/1 此前真值读开 SSL。"""
-    if not type(value) is bool:
+    if type(value) is not bool:
         raise ValueError("invalid enterprise mail flag")
     return value
 

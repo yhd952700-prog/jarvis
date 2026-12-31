@@ -67,7 +67,7 @@ def args_or_none(value: Any) -> Optional[List[str]]:
 
 
 def var_name_or_none(value: Any) -> Optional[str]:
-    if not type(value) is str \
+    if type(value) is not str \
             or len(value) > MAX_VAR_NAME_CHARS \
             or not _VAR_NAME.match(value):
         return None
@@ -127,7 +127,7 @@ def command_fields_or_none(name: Any, description: Any,
     """ShellCommand direct construction judged whole: name and
     aliases normalize lower (lookup lowercases), handler must
     be callable, aliases bare string is one."""
-    if not type(name) is str or len(name) > 64 \
+    if type(name) is not str or len(name) > 64 \
             or not _COMMAND_NAME.match(name):
         return None
     desc = description_or_none(description)
@@ -145,7 +145,7 @@ def command_fields_or_none(name: Any, description: Any,
         return None
     clean_aliases: List[str] = []
     for alias in alias_items:
-        if not type(alias) is str or len(alias) > 64 \
+        if type(alias) is not str or len(alias) > 64 \
                 or not _COMMAND_NAME.match(alias):
             return None
         lowered = alias.lower()

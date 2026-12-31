@@ -60,7 +60,7 @@ def uninstall_plugin_record(row: Any) -> Optional[Dict[str, Any]]:
     container install_dir is garbage: uninstall must refuse before
     mutating the registry, not crash after saving it.
     """
-    if not type(row) is dict:
+    if type(row) is not dict:
         return None
     if install_text(row.get("id")) is None:
         return None

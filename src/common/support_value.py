@@ -68,7 +68,7 @@ def support_indices_or_none(value: Any, count: int) -> Optional[List[int]]:
 
 def support_row_or_none(value: Any) -> Optional[Dict[str, Any]]:
     """Clean known-field draft row; garbage/extra keys dropped."""
-    if not type(value) is dict:
+    if type(value) is not dict:
         return None
     from src.common.draft_value import (
         draft_body_or_none, draft_label_or_none)

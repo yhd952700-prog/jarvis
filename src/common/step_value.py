@@ -78,7 +78,7 @@ def _unsafe(char: str, *, body: bool) -> bool:
 
 
 def _single_line(value: Any, max_chars: int) -> Optional[str]:
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     text = value.strip()
     if len(text) > max_chars:
@@ -89,7 +89,7 @@ def _single_line(value: Any, max_chars: int) -> Optional[str]:
 
 
 def _body(value: Any, max_chars: int) -> Optional[str]:
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     if len(value) > max_chars:
         return None
@@ -162,7 +162,7 @@ def _json_native(value: Any, depth: int = 0) -> bool:
 
 
 def _plan_step_status(value: Any) -> Optional[str]:
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     status = value.strip().casefold()
     return status if status in PLAN_STEP_STATUSES else None
@@ -306,7 +306,7 @@ def judged_step_visibility(step_kind: Any, cot_mode: Any,
             or type(cot_mode) is not str or cot_mode not in COT_MODES:
         return None
     for value in (io_redacted, recorded):
-        if not type(value) is bool:
+        if type(value) is not bool:
             return None
     if not recorded:
         return "refuse_unrecorded"

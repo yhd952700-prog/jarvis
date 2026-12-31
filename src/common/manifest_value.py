@@ -181,7 +181,7 @@ def wrapper_error_parts(response: Any) -> tuple | None:
     name/message/reason never repr-ride.
     """
     from src.common.quality_value import error_parts
-    if not type(response) is dict or response.get("ok") is not True:
+    if type(response) is not dict or response.get("ok") is not True:
         parts = error_parts(response)
         if parts is None:
             return ("Error", "skill manifest core refused", None)

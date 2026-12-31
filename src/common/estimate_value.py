@@ -58,7 +58,7 @@ def epochs_or_none(value: Any) -> Optional[int]:
 def snapshot_jsonl_or_none(snapshot: Any) -> Optional[str]:
     """Dataset snapshot jsonl text; garbage shape reads None.
     A dict without jsonl keeps the legacy empty-text reading."""
-    if not type(snapshot) is dict:
+    if type(snapshot) is not dict:
         return None
     jsonl = snapshot.get("jsonl", "")
     return jsonl if isinstance(jsonl, str) else None

@@ -220,7 +220,7 @@ def clean_journal_data(data: Any, schema: str) -> dict:
 
 
 def clean_commit_marker(data: Any, schema: str) -> Optional[dict]:
-    if not type(data) is dict or data.get("schema") != schema:
+    if type(data) is not dict or data.get("schema") != schema:
         return None
     out = {"schema": schema}
     for key in ("committed_at", "from_version", "to_version", "backup_id"):
@@ -232,7 +232,7 @@ def clean_commit_marker(data: Any, schema: str) -> Optional[dict]:
 
 
 def clean_request(data: Any, schema: str) -> Optional[dict]:
-    if not type(data) is dict or data.get("schema") != schema:
+    if type(data) is not dict or data.get("schema") != schema:
         return None
     out = {"schema": schema}
     for key in ("request_id", "version", "app_root", "python", "created_at"):
@@ -351,7 +351,7 @@ def _clean_optional_field(data: dict, key: str) -> Optional[str]:
 
 def clean_status_data(data: Any) -> Optional[dict]:
     """状态文件读面清洗：非 dict 读 None，字段白名单、敏感键不骑行。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         return None
     detail = data.get("detail")
     return {
@@ -381,7 +381,7 @@ def clean_check_state(data: Any, schema: str) -> Optional[dict]:
     旧版程序目录迁移来的记录没有 schema 字段：只有 status 是
     已知检查状态时才按旧格式收敛（补 schema、白名单字段清洗
     同现行格式）；schema 写错、status 垃圾一律 None，不骑行。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         return None
     if data.get("schema") != schema:
         if "schema" in data or \
@@ -411,7 +411,7 @@ def clean_notify_results(value: Any) -> list:
 
 def clean_backup_migration(data: Any, schema: str) -> Optional[dict]:
     """旧备份迁移记录读面清洗：schema 精确、计数判定、敏感键不骑行。"""
-    if not type(data) is dict or data.get("schema") != schema:
+    if type(data) is not dict or data.get("schema") != schema:
         return None
     return {
         "schema": schema,
@@ -447,7 +447,7 @@ _API_RELEASE_TEXT = ("version", "channel", "artifact", "sha256",
 
 def clean_api_check(data: Any) -> dict:
     """升级 HTTP 检查结果白名单清洗：敏感/未知键不骑行，旗标只认真 True。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         return {}
     out: dict = {}
     for key in _API_CHECK_TEXT:
@@ -485,7 +485,7 @@ def clean_api_check(data: Any) -> dict:
 
 def clean_operation_record(data: Any) -> Optional[dict]:
     """升级历史行读面清洗：非 dict 读 None，字段有界文本不骑行。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         return None
     out = {key: judged_optional_bounded_text(data.get(key))
            for key in ("id", "kind", "status", "created_at",

@@ -58,7 +58,7 @@ def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
     if type(limit) is not int:
         return None
-    if not type(value) is str:
+    if type(value) is not str:
         return None
     text = value.strip() if multiline is not True else value
     if not text.strip() or len(text) > limit:
@@ -86,7 +86,7 @@ def ntn_query_or_raise(value: Any) -> str:
 def ntn_text_value(value: Any, limit: int = 10000) -> str:
     if type(limit) is not int:
         return ""
-    if not type(value) is str:
+    if type(value) is not str:
         return ""
     text = value.strip()
     if len(text) > limit:
@@ -239,7 +239,7 @@ def ntn_plain_text(value: Any) -> str:
 def ntn_page(data: Any) -> tuple:
     """列表页读面：坏行/无 id 行跳过不崩整表，cursor
     容器读 None，has_more 只有真 True。"""
-    if not type(data) is dict:
+    if type(data) is not dict:
         return [], None, False
     rows = data.get("results")
     out = []

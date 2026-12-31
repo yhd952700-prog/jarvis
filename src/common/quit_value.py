@@ -56,7 +56,7 @@ def quit_source_or_empty(value: Any) -> str:
 
 def stop_result_clean(result: Any) -> dict:
     """Stop result quit may read; garbage reads unknown/not stopped."""
-    if not type(result) is dict:
+    if type(result) is not dict:
         return {"stopped": False, "graceful": False, "forced": False,
                 "inflight_cancelled": False, "elapsed": None}
     elapsed = result.get("elapsed")
