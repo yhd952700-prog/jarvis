@@ -43,7 +43,7 @@ from .encryption import (
 from .secret_store import SecretBackendUnavailable
 from .posture import is_production  # unified posture source of truth
 from .._time import stable_now_epoch
-from ..common.atomic_write import atomic_write_text, exclusive_file_lock
+from ..common.atomic_write import atomic_write_bytes, atomic_write_text, exclusive_file_lock
 from ..common.duration_value import bounded_duration
 from ..common.env_file import parse_env_line
 from ..common.redaction import log_fingerprint
@@ -304,13 +304,12 @@ _LEGACY_REVOCATION_DB_PATH = os.path.join(
 def _adopt_legacy_revocation_db(new_path: str) -> None:
     """仓库根旧吊销库一次性领养（P0-8 同 pattern）。
 
-    只有新位置无库、仓库根有旧库时才复制（copy2，保留时间戳）；新位置
+    只有新位置无库、仓库根有旧库时才复制（atomic_write_bytes 唯一权威，
+    断电/强杀不留半截库被下次启动当真）；新位置
     已有库时不碰，旧文件留作备份不删除。复制失败只记日志、不阻断启动
     （新库空建；旧文件仍在原处可手工取回，但注意：领养失败时旧吊销
     记录不会生效，日志里会明确写出来）。
     """
-    import shutil
-
     if os.path.exists(new_path):
         return
     legacy = _LEGACY_REVOCATION_DB_PATH
@@ -322,7 +321,7 @@ def _adopt_legacy_revocation_db(new_path: str) -> None:
         directory = os.path.dirname(os.path.abspath(new_path))
         if directory:
             os.makedirs(directory, exist_ok=True)
-        shutil.copy2(legacy, new_path)
+        atomic_write_bytes(new_path, Path(legacy).read_bytes())
         logger.info(
             "jwt revocation store migrated from legacy repo-root DB: %s -> %s",
             log_fingerprint(legacy),
