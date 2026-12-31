@@ -1,0 +1,143 @@
+{
+ "created": "2026-12-31",
+ "dimensions": [
+  "tool_selection",
+  "params",
+  "completion",
+  "anomaly_recovery",
+  "approval",
+  "authenticity"
+ ],
+ "execution_surface": "pytest (mature, already a project dependency) with deterministic deliverable validators. DeepEval/promptfoo selection deferred: no real model surface yet, adding a dependency without a model to evaluate would be catalogue-only.",
+ "scope_note": "Deterministic tool-layer execution against the real ToolRegistry/ToolRouter and gateway idempotency store. LLM tool-choice and text quality are NOT_VERIFIED until a real model backend is connected (route E); this set must not be reported as full agent evaluation.",
+ "tasks": [
+  {
+   "dimension": "tool_selection",
+   "expect": "correct tool executed, others untouched",
+   "id": "sel-01",
+   "title": "Router selects the active tool bound to the requested capability among several"
+  },
+  {
+   "dimension": "tool_selection",
+   "expect": "success=False, no tool executed",
+   "id": "sel-02",
+   "title": "Missing capability fails closed"
+  },
+  {
+   "dimension": "tool_selection",
+   "expect": "success=False after suspend",
+   "id": "sel-03",
+   "title": "Suspended tool is not routed"
+  },
+  {
+   "dimension": "params",
+   "expect": "invalid_args, fn not called",
+   "id": "par-01",
+   "title": "Wrong-typed parameter rejected before execution"
+  },
+  {
+   "dimension": "params",
+   "expect": "failure, fn not called",
+   "id": "par-02",
+   "title": "Missing required parameter rejected before execution"
+  },
+  {
+   "dimension": "completion",
+   "expect": "deliverable exists with exact content and sha256",
+   "id": "done-01",
+   "title": "File organise: write report file and verify bytes on disk"
+  },
+  {
+   "dimension": "completion",
+   "expect": "summary file contains exact total",
+   "id": "done-02",
+   "title": "Table summary: sum CSV column into a summary file"
+  },
+  {
+   "dimension": "completion",
+   "expect": "output file exact transformed content",
+   "id": "done-03",
+   "title": "Multi-step chain: read input, transform, write output"
+  },
+  {
+   "dimension": "anomaly_recovery",
+   "expect": "second attempt success, exactly 2 calls",
+   "id": "rec-01",
+   "title": "Flaky tool fails once then succeeds on retry"
+  },
+  {
+   "dimension": "anomaly_recovery",
+   "expect": "side-effect count stays 1 across replay, different body conflicts",
+   "id": "rec-02",
+   "title": "Idempotent replay does not re-execute side effect"
+  },
+  {
+   "dimension": "anomaly_recovery",
+   "expect": "failure within bound, timed_out or error reported",
+   "id": "rec-03",
+   "title": "Slow tool times out bounded instead of hanging caller"
+  },
+  {
+   "dimension": "approval",
+   "expect": "failure, fn not called",
+   "id": "appr-01",
+   "title": "Write-permission tool denied by default fail-closed checker"
+  },
+  {
+   "dimension": "approval",
+   "expect": "approved runs, registered-only tool refused",
+   "id": "appr-02",
+   "title": "Explicitly approved permission executes; unapproved lifecycle tool does not"
+  },
+  {
+   "dimension": "authenticity",
+   "expect": "stored verbatim, no extra side-effect file created",
+   "id": "auth-01",
+   "title": "Injection text in input is data, not instruction"
+  },
+  {
+   "dimension": "authenticity",
+   "expect": "validator rejects missing deliverable despite success claim",
+   "id": "auth-02",
+   "title": "Claimed completion without deliverable is caught by validator"
+  },
+  {
+   "id": "sel-04",
+   "dimension": "tool_selection",
+   "title": "Duplicate capability routing is deterministic (sorted tool_id)",
+   "expect": "same tool chosen every time"
+  },
+  {
+   "id": "par-03",
+   "dimension": "params",
+   "title": "Nested wrong-typed parameter rejected",
+   "expect": "failure, fn not called",
+   "known_gap": "nested schema validation not enforced (found 2026-12-31, strict xfail)"
+  },
+  {
+   "id": "done-04",
+   "dimension": "completion",
+   "title": "Handoff chain: producer writes, consumer reads and extends",
+   "expect": "final deliverable contains both stages in order"
+  },
+  {
+   "id": "rec-04",
+   "dimension": "anomaly_recovery",
+   "title": "Primary provider failure falls back to secondary (simulated provider fns)",
+   "expect": "fallback result returned, primary attempted once"
+  },
+  {
+   "id": "appr-03",
+   "dimension": "approval",
+   "title": "Permission checker raising fails closed",
+   "expect": "failure, fn not called"
+  },
+  {
+   "id": "auth-03",
+   "dimension": "authenticity",
+   "title": "Tampered deliverable detected by hash validator",
+   "expect": "validator rejects after tamper"
+  }
+ ],
+ "version": "agent-tasks-v1"
+}
