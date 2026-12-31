@@ -97,7 +97,7 @@ services:
       - sh
       - -c
       - >-
-        printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
+        printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
     ports:
@@ -151,6 +151,9 @@ services:
       # No phone-home: Qdrant defaults to sending anonymous usage
       # statistics (system info, timings, crash reports) upstream.
       - QDRANT__TELEMETRY_DISABLED=true
+      # read_only rootfs: default ./snapshots is unwritable and
+      # qdrant panics at startup; keep snapshots in the volume.
+      - QDRANT__STORAGE__SNAPSHOTS_PATH=/qdrant/storage/snapshots
       - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env - no default for security}
     # The qdrant image ships no wget/curl/nc, only bash: speak HTTP
     # over bash /dev/tcp. The api-key value expands from the

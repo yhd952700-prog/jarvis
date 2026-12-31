@@ -101,3 +101,56 @@ def test_qdrant_healthcheck_uses_bash_tcp_not_wget():
             assert "/dev/tcp/127.0.0.1/6333" in test, (rel, name)
             assert "wget --" not in test and "curl" not in test, (rel, name)
     assert checked == 2
+
+
+def test_redis_starts_via_entrypoint_for_data_ownership():
+    # Run 53033434114: every redis crash-looped with "Can't open or
+    # create append-only dir appendonlydir: Permission denied" (and
+    # cluster nodes.conf likewise). The sh wrapper exec'd redis-server
+    # directly as root, bypassing the image entrypoint's chown of
+    # /data + gosu drop to the redis user; cap_drop: ALL leaves root
+    # without DAC_OVERRIDE, so it cannot write the redis-owned volume.
+    checked = 0
+    for rel in ("docker-compose.infra.yml", "docker-compose.prod.yml",
+                "infra/redis/docker-compose.yml"):
+        for name, svc in (_compose(rel).get("services") or {}).items():
+            if "redis:7" not in str((svc or {}).get("image", "")):
+                continue
+            checked += 1
+            text = " ".join(svc["command"])
+            assert "exec docker-entrypoint.sh redis-server -" in text, (
+                rel, name)
+            assert svc.get("cap_drop") == ["ALL"], (rel, name)
+    assert checked == 8, checked
+
+
+def test_qdrant_snapshots_path_inside_storage_volume():
+    # Run 53033434114: qdrant panicked "Can't create Snapshots
+    # directory: Read-only file system" -- read_only rootfs and the
+    # default ./snapshots is outside the storage volume.
+    checked = 0
+    for rel in ("docker-compose.infra.yml",
+                "infra/qdrant/docker-compose.yml"):
+        for name, svc in (_compose(rel).get("services") or {}).items():
+            if "qdrant/qdrant" not in str((svc or {}).get("image", "")):
+                continue
+            checked += 1
+            env = svc.get("environment") or []
+            assert ("QDRANT__STORAGE__SNAPSHOTS_PATH="
+                    "/qdrant/storage/snapshots") in env, (rel, name)
+            assert svc.get("read_only") is True, (rel, name)
+    assert checked == 2, checked
+
+
+def test_postgres_replica_entrypoint_runs_as_postgres():
+    # Run 53033434114: replica crash-looped -- as root without
+    # DAC_OVERRIDE/FOWNER (cap_drop: ALL) chmod after chown failed
+    # EPERM and the entrypoint's find over the 0700 data dir died
+    # with Permission denied after pg_basebackup had succeeded.
+    replica = _compose(
+        "infra/postgres/docker-compose.yml")["services"]["postgres-replica"]
+    text = " ".join(replica["command"])
+    assert "exec gosu postgres docker-entrypoint.sh postgres" in text
+    assert text.index("chmod 0600 /tmp/.pgpass") < text.index(
+        "chown postgres:postgres /tmp/.pgpass")
+    assert "chmod 0700 /var/lib/postgresql/data" not in text

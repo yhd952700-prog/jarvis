@@ -94,7 +94,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security}
     # Real standby: clone the primary with pg_basebackup -R on first
     # boot (writes standby.signal + primary_conninfo with the pgpass
-    # path, no secret), then run as hot standby. The old form ran
+    # path, no secret), then run as hot standby. cap_drop: ALL leaves
+    # root without DAC_OVERRIDE/FOWNER, so chmod must precede chown
+    # and the entrypoint must run as postgres (gosu) -- as root its
+    # find over the 0700 data dir dies with Permission denied
+    # (run 53033434114). The old form ran
     # initdb on an empty volume and passed the invalid GUC
     # -c replication=database, so it crash-looped and never replicated.
     depends_on:
@@ -106,8 +110,8 @@ services:
       - >-
         umask 077;
         printf 'jarvis-postgres-primary:5432:replication:jarvis:%s\n' "$$POSTGRES_PASSWORD" > /tmp/.pgpass;
-        chown postgres:postgres /tmp/.pgpass;
         chmod 0600 /tmp/.pgpass;
+        chown postgres:postgres /tmp/.pgpass;
         if [ ! -s /var/lib/postgresql/data/PG_VERSION ]; then
         for i in $$(seq 1 150); do
         pg_isready -h jarvis-postgres-primary -p 5432 -U jarvis && break;
@@ -115,12 +119,11 @@ services:
         done;
         pg_isready -h jarvis-postgres-primary -p 5432 -U jarvis || exit 1;
         chown postgres:postgres /var/lib/postgresql/data;
-        chmod 0700 /var/lib/postgresql/data;
         gosu postgres pg_basebackup
         -d 'host=jarvis-postgres-primary port=5432 user=jarvis passfile=/tmp/.pgpass'
         -D /var/lib/postgresql/data -R -X stream -P;
         fi;
-        exec docker-entrypoint.sh postgres -c hot_standby=on
+        exec gosu postgres docker-entrypoint.sh postgres -c hot_standby=on
     volumes:
       - postgres-replica-data:/var/lib/postgresql/data
     ports:

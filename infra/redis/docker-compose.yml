@@ -46,7 +46,7 @@ services:
       - sh
       - -c
       - >-
-        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
     volumes:
       - redis-master-1-data:/data
     ports:
@@ -99,7 +99,7 @@ services:
       - sh
       - -c
       - >-
-        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
     volumes:
       - redis-master-2-data:/data
     healthcheck:
@@ -150,7 +150,7 @@ services:
       - sh
       - -c
       - >-
-        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
     volumes:
       - redis-master-3-data:/data
     healthcheck:
@@ -201,7 +201,7 @@ services:
       - sh
       - -c
       - >-
-        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
     volumes:
       - redis-replica-1-data:/data
     healthcheck:
@@ -252,7 +252,7 @@ services:
       - sh
       - -c
       - >-
-        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
     volumes:
       - redis-replica-2-data:/data
     healthcheck:
@@ -303,7 +303,7 @@ services:
       - sh
       - -c
       - >-
-        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
     volumes:
       - redis-replica-3-data:/data
     healthcheck:
