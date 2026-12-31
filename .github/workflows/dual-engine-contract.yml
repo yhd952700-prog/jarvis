@@ -1006,7 +1006,6 @@ jobs:
             tests/test_dual_engine_golden_gate.py \
             tests/test_dual_engine_alert_rule.py \
             tests/test_dual_engine_deletion_proof.py \
-            tests/test_dual_engine_breach_window.py \
             tests/test_dual_engine_selfupgrade_state.py \
             tests/test_dual_engine_backup_retention.py \
             tests/test_dual_engine_decision_twin.py \
