@@ -31,6 +31,8 @@ from typing import Any, Optional
 
 from .grant_value import grant_id_or_none
 from .profile_value import judge_single_line, single_line_for_prompt
+from src.common.policy_value import true_bool as _true_bool
+paused_or_false = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 #: Counts beyond this are malformed by construction
 #: for a single-owner desktop tray menu.
@@ -43,9 +45,6 @@ MAX_TOKEN = 8192
 _STATE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
-def paused_or_false(value: Any) -> bool:
-    """Paused intent: only a real JSON ``true`` pauses."""
-    return value is True
 
 
 def count_or_none(value: Any) -> Optional[int]:

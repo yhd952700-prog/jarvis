@@ -21,12 +21,13 @@ module only judges shapes.  Identity names delegate to
 """
 from __future__ import annotations
 
-import math
 from typing import Any, List, Optional
 
 from src.common.policy_value import single_line_text
 from src.common.worldmodel_value import (
     finite_state_or_none, name_or_none)
+from src.common.policy_value import finite_nonnegative_or_none as _finite_nonnegative_or_none
+_finite_nonneg = _finite_nonnegative_or_none  # sole authority: policy_value.finite_nonnegative_or_none (ci-other-cluster-a20)
 
 MAX_SCENARIO_OPTIONS = 64
 MAX_SCENARIO_NAME_CHARS = 128
@@ -115,16 +116,6 @@ def scenario_name_or_none(value: Any) -> Optional[str]:
     return name_or_none(value, MAX_SCENARIO_NAME_CHARS)
 
 
-def _finite_nonneg(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    if not math.isfinite(number) or number < 0:
-        return None
-    return number
 
 
 def scenario_result_or_none(value: Any) -> Optional[dict]:

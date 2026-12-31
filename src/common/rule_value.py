@@ -5,8 +5,9 @@
 """
 
 from __future__ import annotations
-import math
+
 import unicodedata
+from src.common.policy_value import finite_nonnegative_or_none
 
 
 def _bad_char(ch: str, multiline: bool) -> bool:
@@ -35,10 +36,7 @@ def stored_text_or_empty(value, *, max_len: int, multiline: bool = False) -> str
     return text if text is not None else ""
 
 
-def finite_epoch_or_none(value):
-    if type(value) not in (int, float):
-        return None
-    return float(value) if math.isfinite(value) and value >= 0 else None
+finite_epoch_or_none = finite_nonnegative_or_none
 
 
 def single_line_for_block(value: str) -> str:
@@ -65,21 +63,13 @@ def single_line_for_block(value: str) -> str:
 # rule stores (rule-check 20261226) are not redone; the TS
 # cores stay the verdict authority.
 
-def judged_rule_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_rule_space  # noqa: F401
 
 
-def judged_rule_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_rule_method  # noqa: F401
 
 
-def judged_rule_params(value):
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_rule_params  # noqa: F401
 
 
 from src.common.failure_value import labelled_error_parts as rule_error_parts  # noqa: F401

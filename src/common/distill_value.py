@@ -7,9 +7,11 @@ redaction.contains_secret (sole secret authority)."""
 from __future__ import annotations
 
 import math
+import unicodedata as _unicodedata
 import re as _re
 from typing import Any, Optional
 from src.common.policy_value import exact_bool_or_none
+from src.common.policy_value import bounded_int_or_none
 
 MAX_BODY = 200_000
 MAX_META = 512
@@ -164,6 +166,9 @@ def labelled_bad_text(text: str) -> bool:
     (bank account explained, pin count) keeps."""
     import re
 
+    if not isinstance(text, str):
+        return True
+    text = str.__str__(text)
     from src.common.compliance_value import _labelled_bad
 
     # Production seed source_id (seed-<n>-<category>) is an
@@ -217,6 +222,29 @@ def labelled_bad_text(text: str) -> bool:
     return False
 
 
+def read_text_value(value: Any, limit: int = 100000) -> str:
+    """Read-face text: non-text/control/secret reads empty,
+    never repr-rides (sole authority, ci-other-cluster-b13).
+    Exact int within 10**15 reads as digits; non-exact limit
+    falls back to the default cap so evil int subclass
+    comparison hooks never run."""
+    if type(limit) is not int:
+        limit = 100000
+    if type(value) is int:
+        return str(value) if abs(value) <= 10 ** 15 else ""
+    if type(value) is not str:
+        return ""
+    text = value.strip()
+    if len(text) > limit:
+        text = text[:limit]
+    if any(_unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
+           and ch not in "\n\t\r" for ch in text):
+        return ""
+    if secret_shaped(text):
+        return ""
+    return text
+
+
 def bare_email_text(text: str) -> bool:
     """Exact bare email keeps (principal ruling, exam-check-g);
     labelled email still refuses via labelled/PII judgement."""
@@ -233,6 +261,9 @@ def namespace_identity_refused(text: str) -> bool:
     account:alice / human\u5bc6alice / nu11 posed as source_id
     beside the bare identity other faces refuse. seed-1-summary,
     chat:123, alice/bob keep."""
+    if not isinstance(text, str):
+        return True
+    text = str.__str__(text)
     from src.common.compliance_value import _namespace_rest
     from src.common.mascot_value import _leet_reserved
 
@@ -481,10 +512,7 @@ def cost_or_none(value: Any) -> Optional[float]:
     return number + 0.0  # -0.0 reads 0.0 (exam-check-c)
 
 
-def count_or_none(value: Any, maximum: int = 10000) -> Optional[int]:
-    if type(value) is not int or not 0 <= value <= maximum:
-        return None
-    return value
+count_or_none = bounded_int_or_none
 
 
 def judged_indices(value: Any, size: int, limit: int) -> list:

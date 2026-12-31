@@ -511,21 +511,13 @@ def custom_preset_item_or_none(item: Any) -> Optional[dict]:
 # vendor preset surfaces (preset-check 20261226) and the
 # TS mcp.presets core are not redone.
 
-def judged_preset_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_preset_space  # noqa: F401
 
 
-def judged_preset_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_preset_method  # noqa: F401
 
 
-def judged_preset_params(value):
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_preset_params  # noqa: F401
 
 
 from src.common.failure_value import labelled_error_parts as preset_error_parts  # noqa: F401

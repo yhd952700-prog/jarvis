@@ -50,6 +50,7 @@ import re
 import unicodedata
 from pathlib import Path
 from typing import Any, Optional
+from src.common.policy_value import true_bool
 
 __all__ = [
     "alias_component_or_none",
@@ -261,9 +262,7 @@ def _exact_text(value: Any, limit: int) -> Optional[str]:
     return value
 
 
-def exact_bool(value: Any) -> bool:
-    """Exact bool only; truthy garbage reads False."""
-    return value is True
+exact_bool = true_bool
 
 
 def alias_component_or_none(value: Any) -> Optional[str]:

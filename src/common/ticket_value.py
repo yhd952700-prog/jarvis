@@ -38,34 +38,19 @@ __all__ = [
 STATUSES = ("open", "in_progress", "closed")
 
 
-def judged_ticket_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_ticket_space  # noqa: F401
 
 
-def judged_ticket_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_ticket_method  # noqa: F401
 
 
-def judged_ticket_params(value: Any) -> Optional[Dict[str, Any]]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_ticket_params  # noqa: F401
 
 
 def ticket_error_parts(error: Any) -> Dict[str, Any]:
     """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "support ticket core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'support ticket core refused')
 
 
 ticket_verdict_or_none = mapping_verdict_or_none  # sole authority (ci-other-cluster-a18)
@@ -84,11 +69,8 @@ def ticket_text_or_none(value: Any, limit: int = 2000,
     return failure_text_or_empty(value, limit) or None
 
 
-def ticket_cap_or_none(value: Any) -> Optional[int]:
-    """Real int cap in a sane window; bool/str/huge read None."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 100000 else None
+from src.common.policy_value import bounded_positive_int_or_none as _bounded_positive_int_or_none
+ticket_cap_or_none = _bounded_positive_int_or_none  # sole authority (ci-other-cluster-b13)
 
 
 def ticket_row_or_none(value: Any) -> Optional[Dict[str, Any]]:

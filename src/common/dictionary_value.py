@@ -68,7 +68,8 @@ def _plain_text_or_none(
         value: object, limit: int) -> Optional[str]:
     """True str within bound, no surrogates, plain copy so a
     str subclass cannot ride exploding methods downstream."""
-    if not isinstance(value, str) or len(value) > limit:
+    if not isinstance(value, str) \
+            or str.__len__(value) > limit:
         return None
     plain = str.__str__(value)
     try:

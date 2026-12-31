@@ -159,21 +159,13 @@ def num_speakers_or_none(value: Any) -> Optional[int]:
 # and audio/subtitle are not redone.
 
 
-def judged_speech_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_speech_space  # noqa: F401
 
 
-def judged_speech_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_speech_method  # noqa: F401
 
 
-def judged_speech_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_speech_params  # noqa: F401
 
 
 from src.common.failure_value import labelled_error_parts as speech_error_parts  # noqa: F401

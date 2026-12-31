@@ -37,18 +37,20 @@ def zip_folder(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         p for p in src.rglob("*") if p.is_file() and not p.is_symlink()
     )[:MAX_FILES]
     entries = []
-    archived = failed = 0
+    archived = failed = total = 0
     # Build in memory, then land through the sole atomic authority
     # (convert_job._atomic_write): fsync + directory fsync, Windows
     # sharing-conflict replace retry, existing permissions preserved.
     # The hand-rolled temp+replace copy skipped fsync and silently
-    # tightened an existing 0644 output to 0600. The manifest read
-    # below already loads the whole ZIP, so this adds no new peak.
+    # tightened an existing 0644 output to 0600.
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in paths:
             rel = path.relative_to(src).as_posix()
             try:
+                size = path.stat().st_size
+                if total + size > MAX_TOTAL_BYTES:
+                    raise ValueError("total size limit")
                 body = path.read_bytes()
                 zf.writestr(rel, body)
             except Exception as exc:  # unreadable: record, never abort
@@ -56,16 +58,17 @@ def zip_folder(src_dir: Any, out_file: Any) -> Dict[str, Any]:
                 entries.append({"source": rel, "status": "failed",
                                 "error": f"{type(exc).__name__}: {exc}"})
                 continue
+            total += len(body)
             archived += 1
             entries.append({"source": rel, "status": "archived",
                             "sha256": _sha256(body), "bytes": len(body)})
-    _atomic_write(out, buffer.getvalue())
+    data = buffer.getvalue()
+    _atomic_write(out, data)
 
-    body = out.read_bytes()
     manifest: Dict[str, Any] = {
         "job": "archive-zip",
         "source_dir": str(src), "output": str(out),
-        "output_sha256": _sha256(body), "output_bytes": len(body),
+        "output_sha256": _sha256(data), "output_bytes": len(data),
         "archived": archived, "failed": failed,
         "files": entries,
     }

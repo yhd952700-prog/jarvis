@@ -44,6 +44,6 @@ def test_prose_kept_and_rescan_clean():
               "security question settings page", "public key fingerprint",
               "证书 颁发仪式", "签名 活动现场", "密保问题 设置页面"]:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "45"
+    assert REDACTION_VERSION == "53"
     out = redact_text(f"ticket {V} 证书 {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

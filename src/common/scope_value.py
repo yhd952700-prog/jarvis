@@ -29,6 +29,7 @@ import unicodedata
 from itertools import islice
 from typing import Any, Dict, Optional
 from urllib.parse import unquote
+from src.common.policy_value import is_noncharacter
 
 ROUTE_KEY_MAX_CHARS = 2048
 ROUTE_RAW_MAX_CHARS = ROUTE_KEY_MAX_CHARS + 4096
@@ -81,9 +82,7 @@ def _split_secret_shaped(text: str) -> bool:
     return False
 
 
-def _noncharacter(ch: str) -> bool:
-    code = ord(ch)
-    return 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
+_noncharacter = is_noncharacter
 
 
 def route_key_or_none(value: Any) -> Optional[str]:

@@ -33,6 +33,9 @@ from src.common.crm_value import (
     crm_cursor_or_none, crm_deep_copy, crm_email_or_raise,
     crm_limit_or_raise, crm_retry_after,
 )
+from src.common.crm_value import (
+    exact_enum_or_raise,
+)
 from src.common.distill_value import secret_shaped
 from src.common.principal_names import (
     identity_edge_refused, identity_shape_refused,
@@ -237,9 +240,7 @@ def slk_ts_value(value: Any) -> str:
 
 
 def slk_enum_or_raise(value: Any, enum_cls, what: str):
-    if type(value) is enum_cls:
-        return value
-    raise ValueError(f"invalid slack {what}")
+    return exact_enum_or_raise(value, enum_cls, "slack", what)
 
 
 def slk_url_or_raise(value: Any, what: str = "url") -> str:

@@ -55,6 +55,6 @@ def test_prose_kept_and_rescan_clean():
               "service code of conduct", "public key fingerprint",
               "授权码 使用说明", "身份证号 填写说明", "掌纹 识别功能介绍"]:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "45"
+    assert REDACTION_VERSION == "53"
     out = redact_text(f"nonce {V} 密匙 {V} admin code 123456")
     assert not leak_violations(out) and not total_hits(scan_text(out))

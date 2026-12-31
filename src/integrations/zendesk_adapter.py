@@ -537,7 +537,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
                 method="POST")
             with credential_safe_urlopen(
                     req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
+                resp_body = resp.read(16 * 1024 * 1024 + 1).decode("utf-8")
                 self._log_response("POST", url, resp.status, resp_body)
                 data = json.loads(resp_body)
                 upload = self._row(data, "upload")
@@ -548,7 +548,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
                     parsed.token = crm_text_value(upload.get("token"), 255)
                 return parsed
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
+            resp_body = e.read(1024 * 1024).decode("utf-8", errors="replace")
             raise self._handle_error(
                 f"Upload failed: {e.code}", status_code=e.code,
                 response_body=resp_body)
@@ -994,13 +994,13 @@ class ZendeskAdapter(BaseIntegrationAdapter):
                 full_url, data=data, headers=headers, method=method)
             with credential_safe_urlopen(
                     req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
+                resp_body = resp.read(16 * 1024 * 1024 + 1).decode("utf-8")
                 self._log_response(method, url, resp.status, resp_body)
                 if resp.status == 204 or not resp_body:
                     return {}
                 return json.loads(resp_body)
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
+            resp_body = e.read(1024 * 1024).decode("utf-8", errors="replace")
             self._log_response(method, url, e.code, resp_body)
             if e.code == 429:
                 retry_after = crm_retry_after(

@@ -342,13 +342,9 @@ class _CodeEncoder:
 
 
 def _sized_list(values: Any, name: str) -> list[Any]:
-    if isinstance(values, (str, bytes)):
+    if type(values) in (list, tuple, str, bytes):
         return list(values)
-    try:
-        len(values)
-    except TypeError:
-        raise TypeError(f"{name} must be a sized sequence") from None
-    return list(values)
+    raise TypeError(f"{name} must be a sized sequence")
 
 
 def _unhashable_type(values: Sequence[Any]) -> str | None:

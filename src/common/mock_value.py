@@ -12,6 +12,8 @@ fail-closed: only true True / stored 1 is mock.
 from __future__ import annotations
 
 from typing import Any, List, Optional
+from src.common.policy_value import true_bool as _true_bool
+is_mock_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_NOTICE = 2000
 MAX_MESSAGES = 256
@@ -32,9 +34,6 @@ def notice_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def is_mock_flag(value: Any) -> bool:
-    """Only true True is mock; "false"/1/garbage never mislabel."""
-    return value is True
 
 
 def stored_is_mock(value: Any) -> bool:

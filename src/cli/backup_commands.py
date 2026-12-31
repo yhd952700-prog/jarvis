@@ -44,7 +44,9 @@ from src.common.pagination import clamp_page
 from src.common.file_hash import sha256_file as _sha256_file
 from src.common.hash_value import judged_sha256, sha256_matches
 from src.backup.backup_manager import (
+    MAX_ARCHIVE_BYTES as _MAX_ARCHIVE_BYTES,
     BackupManager as _FileBackupManager,
+    bounded_gzip_decompress as _bounded_gzip_decompress,
     BackupMetadata,
     BackupSource as _FileBackupSource,
     BackupStatus as _FileBackupStatus,
@@ -163,6 +165,10 @@ _KDF_ITERATIONS = 600_000
 #: 旧包头部迭代数下限/上限：兼容 200k 旧包，拒绝篡改头部造成的弱派生或 DoS。
 _KDF_MIN_ITERATIONS = 100_000
 _KDF_MAX_ITERATIONS = 2_000_000
+
+#: .lhbak 是 base64 包裹的 gzip 归档：文件上限按 4/3 膨胀放宽，
+#: 解开后的归档仍受 _MAX_ARCHIVE_BYTES 封顶。
+_MAX_SEALED_BYTES = _MAX_ARCHIVE_BYTES * 4 // 3 + 1024 * 1024
 _PASSWORD_ENV = "JARVIS_BACKUP_PASSWORD"
 
 #: ``is_protected_state_file`` 之外的 CLI 专属禁打包项：``app.env`` 里有
@@ -246,6 +252,10 @@ def _open_archive(path: Path, *, password: str) -> bytes:
     三种情况都要给出可读原因，而不是把 ``JSONDecodeError`` 或
     ``InvalidTag`` 直接甩给用户。
     """
+    if Path(path).stat().st_size > _MAX_SEALED_BYTES:
+        raise ValueError(
+            "备份包超过大小上限，无法恢复；现有数据未被改动。"
+            "请回源机重新导出。")
     try:
         text = Path(path).read_text(encoding="utf-8")
         document = json.loads(text)
@@ -427,6 +437,11 @@ class BackupCommandManager:
     @staticmethod
     def _metadata_from_archive(path: Path) -> Optional[BackupMetadata]:
         try:
+            cap = (_MAX_SEALED_BYTES
+                   if path.suffix == _ENCRYPTED_SUFFIX
+                   else _MAX_ARCHIVE_BYTES)
+            if path.stat().st_size > cap:
+                return None
             if path.suffix == _ENCRYPTED_SUFFIX:
                 # 加密归档的头部是明文（只有 payload 是密文），因此无需口令
                 # 也能列出/校验它的存在与大小。
@@ -436,7 +451,7 @@ class BackupCommandManager:
             else:
                 raw = path.read_bytes()
                 if path.suffix == ".gz":
-                    raw = gzip.decompress(raw)
+                    raw = _bounded_gzip_decompress(raw)
                 payload = json.loads(raw.decode("utf-8"))
             if not isinstance(payload, dict):
                 return None
@@ -586,6 +601,8 @@ class BackupCommandManager:
     def _seal_archive_on_disk(self, meta: BackupMetadata, password: str) -> BackupMetadata:
         """把明文 gzip 归档替换为 ``.lhbak`` 加密归档，明文文件随即删除。"""
         plain_path = Path(meta.file_path)
+        if plain_path.stat().st_size > _MAX_ARCHIVE_BYTES:
+            raise ValueError("备份包超过大小上限，无法加密封存。")
         raw = plain_path.read_bytes()
         header = {
             "backup_id": meta.backup_id,
@@ -816,12 +833,23 @@ class BackupCommandManager:
                 )
             compressed = _open_archive(archive, password=password)
         else:
+            if archive.stat().st_size > _MAX_ARCHIVE_BYTES:
+                raise ValueError(
+                    "备份包超过大小上限，无法恢复；现有数据未被改动。")
             try:
                 compressed = archive.read_bytes()
             except OSError as exc:
                 raise ValueError(f"备份文件读取失败：{archive}（{exc}）") from exc
         try:
-            raw = gzip.decompress(compressed)
+            raw = _bounded_gzip_decompress(compressed)
+        except ValueError as exc:
+            if str(exc) == "backup archive too large":
+                raise ValueError(
+                    "备份包超过大小上限，无法恢复；现有数据未被改动。"
+                ) from exc
+            raise ValueError(
+                "备份包已损坏或未完整复制（压缩段无法解开），无法恢复；"
+                "现有数据未被改动。") from exc
         except (OSError, gzip.BadGzipFile, EOFError, zlib.error) as exc:
             raise ValueError(
                 "备份包已损坏或未完整复制（压缩段无法解开），无法恢复；"

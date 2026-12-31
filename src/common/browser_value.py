@@ -14,6 +14,7 @@ redaction missed dict keys, sets and bytes. Identity judgement
 delegates to ``session_value``; bounded text to ``action_value``.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 from .policy_value import http_status_or_none as _http_status_or_none
 
@@ -25,6 +26,11 @@ from typing import Any, Optional
 from .action_value import text_or_none
 from .session_value import session_id_or_none
 from src.common.policy_value import has_surrogate
+from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+consume_verdict = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
+submit_verdict_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
 
 MAX_URL_CHARS = 8192
 MAX_SELECTOR_CHARS = 4096
@@ -87,9 +93,7 @@ def url_or_none(value: Any) -> Optional[str]:
 
 def index_or_none(value: Any) -> Optional[int]:
     """True non-negative int index; bool/float/str never act."""
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 100_000 else None
+    return int_in_range_or_default(value, 0, 100_000, None)
 
 
 def wrapper_index_or_none(value: Any) -> Optional[int]:
@@ -292,11 +296,10 @@ def screenshot_png_or_none(value: Any) -> Optional[bytes]:
 
 
 def run_timeout_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
+    number = finite_number_or_none(value)
+    if number is None:
         return None
-    if type(value) is float and not math.isfinite(value):
-        return None
-    return max(0.1, min(float(value), 300.0))
+    return max(0.1, min(number, 300.0))
 
 
 def chosen_values(value: Any) -> list:
@@ -334,23 +337,8 @@ def is_absent(value: Any) -> bool:
     return value is None or (type(value) is str and value == "")
 
 
-def submit_verdict_or_none(value: Any) -> Optional[bool]:
-    """Page JS submit verdict: exact True/False only.
-
-    ``bool([])``/``bool("")`` read a submit control as ordinary
-    (click bypassed approval) and ``bool("false")`` read a delete
-    button as a submit control (approved submit clicked it).
-    """
-    return value if type(value) is bool else None
 
 
-def consume_verdict(value: Any) -> bool:
-    """Approval consume verdict: only exact True consumed.
-
-    ``bool("false")`` submitted without consuming the approval,
-    so one approval could be replayed.
-    """
-    return value is True
 
 
 _BLOCKED_SCHEMES = ("javascript:", "data:", "file:", "vbscript:")
@@ -379,9 +367,7 @@ def locator_count_or_none(value: Any) -> Optional[int]:
     count=-1/True passed the strict-locator gate and acted on an
     unproven element; count="1" crashed raw.
     """
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 100_000 else None
+    return int_in_range_or_default(value, 0, 100_000, None)
 
 
 def exact_choice_or_none(value: Any, choices: tuple) -> Optional[str]:

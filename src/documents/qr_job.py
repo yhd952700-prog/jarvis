@@ -20,6 +20,7 @@ from typing import Any, Dict, List
 from src.documents.convert_job import _atomic_write, _sha256
 
 MAX_ROWS = 500
+MAX_BYTES = 50 * 1024 * 1024
 _BAD_NAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
@@ -35,6 +36,8 @@ def _png_name(name: str, taken: set) -> str:
 
 
 def _read_rows(src: Path) -> List[Dict[str, str]]:
+    if src.stat().st_size > MAX_BYTES:
+        raise ValueError("too large")
     text = src.read_text(encoding="utf-8-sig")
     rows = [r for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
     if rows and [c.strip().lower() for c in rows[0][:2]] == ["name", "content"]:

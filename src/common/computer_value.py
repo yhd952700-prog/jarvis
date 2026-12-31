@@ -13,9 +13,10 @@ limits stay with ``rate_value``.
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple
 
 from .action_value import clean_text, finite_time_or_none, flag_or_false
+from src.common.policy_value import exact_dict_copy
 
 MAX_LABEL = 512
 MAX_TEXT = 100000
@@ -106,8 +107,7 @@ def text_or_none(value: Any, high: int = MAX_TEXT) -> Optional[str]:
     return value
 
 
-def clean_mapping(value: Any) -> Dict[str, Any]:
-    return dict(value) if isinstance(value, dict) else {}
+clean_mapping = exact_dict_copy
 
 
 def collect_marker_text(params: Any) -> Optional[str]:

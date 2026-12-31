@@ -189,17 +189,11 @@ def retry_after_seconds(value: Any) -> Optional[float]:
 
 
 def attempts_count(value: Any) -> int:
-    if type(value) is not int:
-        return 1
-    return value if 1 <= value <= 1000 else 1
+    return int_in_range_or_default(value, 1, 1000, 1)
 
 
-def exc_attr(exc: Any, name: str) -> Any:
-    """Read an exception attribute; evil properties read None."""
-    try:
-        return getattr(exc, name, None)
-    except Exception:
-        return None
+from src.common.policy_value import safe_attr as exc_attr  # noqa: F401
+from src.common.policy_value import int_in_range_or_default
 
 
 def safe_exc_text(exc: Any) -> str:

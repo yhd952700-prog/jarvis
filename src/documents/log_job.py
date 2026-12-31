@@ -18,6 +18,7 @@ from pygrok import Grok
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 FIELDS = ["source", "lines", "error_lines", "warning_lines",
           "first_timestamp", "last_timestamp"]
 _TS_GROK = Grok(r"^%{TIMESTAMP_ISO8601:ts}")
@@ -96,8 +97,10 @@ def export_log_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() != ".log":
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             row = _row(raw)
         except Exception as exc:
             failed += 1

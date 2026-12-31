@@ -85,13 +85,15 @@ _SECRET_VALUE_RE = re.compile(
 def _canonical(value):
     """规范化 args 供指纹哈希：dict 键排序、类型稳定、不可 JSON 化
     的值以类型名+repr 入账（同参重试指纹恒等，异参必异）。"""
-    if isinstance(value, dict):
-        return {str(k): _canonical(value[k]) for k in sorted(value, key=str)}
-    if isinstance(value, (list, tuple)):
+    if type(value) is dict:
+        items = [(k if type(k) is str else type(k).__name__, v)
+                 for k, v in value.items()]
+        return {k: _canonical(v) for k, v in sorted(items)}
+    if type(value) in (list, tuple):
         return [_canonical(v) for v in value]
-    if isinstance(value, (str, int, float, bool)) or value is None:
+    if type(value) in (str, int, float, bool) or value is None:
         return value
-    return {"__type__": type(value).__name__, "__repr__": repr(value)}
+    return {"__type__": type(value).__name__}
 
 
 def args_fingerprint(args) -> str:
@@ -109,23 +111,24 @@ def target_summary(args) -> str:
     """卡面目标摘要：标量参数截断展示，secret 字段一律打码，
     嵌套结构只报键名不展开值。Hughes 批的是哪个目标须看得见，
     但 secret 绝不上卡面。"""
-    if not isinstance(args, dict) or not args:
+    if type(args) is not dict or not args:
         return ""
     parts = []
-    for key in sorted(args, key=str):
+    for key in sorted(k for k in args if type(k) is str):
         value = args[key]
-        if _SECRET_KEY_RE.search(str(key)):
+        if _SECRET_KEY_RE.search(key):
             parts.append(f"{key}=***")
-        elif isinstance(value, (str, int, float, bool)) or value is None:
-            text = str(value)
+        elif type(value) in (str, int, float, bool) or value is None:
+            text = value if type(value) is str else str(value)
             if _SECRET_VALUE_RE.search(text):
                 text = _SECRET_VALUE_RE.sub("***", text)
             if len(text) > 80:
                 text = text[:77] + "..."
             parts.append(f"{key}={text}")
-        elif isinstance(value, dict):
-            parts.append(f"{key}={{{','.join(sorted(map(str, value)))}}}")
-        elif isinstance(value, (list, tuple)):
+        elif type(value) is dict:
+            inner = sorted(k for k in value if type(k) is str)
+            parts.append(f"{key}={{{','.join(inner)}}}")
+        elif type(value) in (list, tuple):
             parts.append(f"{key}=[{len(value)}项]")
         else:
             parts.append(f"{key}=<{type(value).__name__}>")
@@ -138,13 +141,13 @@ def utc_now_iso() -> str:
 
 def _dict_or_empty(value: Any) -> Dict[str, Any]:
     """Stored JSON shape: only a dict is grants/rules/detail."""
-    return value if isinstance(value, dict) else {}
+    return value if type(value) is dict else {}
 
 
 def _text_or_empty(value: Any) -> str:
     """Stored text shape: non-string (blob/list) reads empty,
     never str()-ified into a repr on a read face."""
-    return value if isinstance(value, str) else ""
+    return value if type(value) is str else ""
 
 
 def _flag_int(value: Any) -> int:

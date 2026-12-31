@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import sys
 from typing import Any, Iterable, Optional
+from src.common.policy_value import true_bool as _true_bool
+only_real_true = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [
     "is_forbidden_module",
@@ -51,9 +53,6 @@ def is_forbidden_module(name: Any, forbidden: Iterable[str]) -> bool:
     return False
 
 
-def only_real_true(value: Any) -> bool:
-    """Membership/flag gates: only a real True counts."""
-    return value is True
 
 
 def judged_token_count(value: Any) -> Optional[int]:

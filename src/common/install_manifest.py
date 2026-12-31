@@ -148,7 +148,7 @@ def load_install_manifest(base: Path) -> dict[str, Any]:
         )
     try:
         raw = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise InstallManifestError(
             f"安装清单损坏：{INSTALL_MANIFEST_NAME} 无法解析"
             f"（{type(exc).__name__}），无法校验文件哈希——"

@@ -76,6 +76,6 @@ def test_cn_labels_masked_and_scanned():
 def test_prose_kept_and_rescan_clean():
     for s in ['credit limit increase guide', 'loan amount calculator page', 'annual income survey form', 'retirement account options overview', 'wallet balance display widget', 'medical bill payment portal', 'patient name field label', 'mental health awareness campaign', 'criminal record check policy', 'credit report education article', 'login history settings page', 'background check process overview', 'garage code entry instructions', 'bluetooth address pairing guide', 'public key fingerprint', 'order number tracking page', '信用额度 提升指南', '贷款金额 计算器', '年收入 调查表', '退休账户 开户流程', '钱包余额 显示组件', '医疗账单 支付入口', '患者姓名 填写栏', '心理健康 宣传活动', '犯罪记录 查询政策', '信用报告 解读文章', '登录历史 设置页面', '背景调查 流程说明', '车库密码 输入说明', '蓝牙地址 配对指南', '订单号 查询页面']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "45"
+    assert REDACTION_VERSION == "53"
     out = redact_text(f"credit limit {V} 信用额度 {V} garage code {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

@@ -14,6 +14,7 @@ import json
 import math
 from typing import Any, Dict, List, Optional
 from src.common.policy_value import has_control
+from src.common.policy_value import int_in_range_or_default
 
 MAX_KEY = 4096
 MAX_KEYS = 1000
@@ -76,7 +77,7 @@ def artifact_key(item: Any) -> Optional[str]:
             return None
         try:
             text = json.dumps(item, ensure_ascii=False, sort_keys=True)
-        except (TypeError, ValueError, OverflowError):
+        except (TypeError, ValueError, OverflowError, RecursionError):
             return None
         return text if len(text) <= MAX_KEY else None
     if type(item) is int:
@@ -122,9 +123,7 @@ def token_or_empty(value: Any) -> str:
 
 
 def attempt_count_or_zero(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= MAX_ATTEMPTS else 0
+    return int_in_range_or_default(value, 0, MAX_ATTEMPTS, 0)
 
 
 def person_id_or_empty(value: Any) -> str:

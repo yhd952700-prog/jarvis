@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """合并门安全扫描单一入口（能力差距 P0-5，2026-12-20 分片A）。
 
-三面一门，本地与 CI 同一入口、同一口径：
+四面一门，本地与 CI 同一入口、同一口径：
 
 1. 密钥误提交 —— 复用 ``src/common/leak_scan.py`` 单出口（诊断包导出闸 /
    发布闸 / acceptance 验收共用的正向扫描规则表），逐行 ``scan_text``
@@ -12,6 +12,12 @@
 3. 依赖已知漏洞 —— pip-audit（Apache-2.0，钉版见 PIP_AUDIT_PIN），默认
    审 ``requirements.txt`` 锁版集合（``--no-deps`` 只审清单本身，与 CI
    既有口径一致：审的是发行那套，不是浮动现装一套）。
+4. Actions 工作流 —— zizmor（MIT，钉版见 ZIZMOR_PIN）离线审
+   ``.github/workflows`` + ``.github/actions``（template-injection /
+   unpinned-uses / cache-poisoning 等）。钉版 2026-12-25 进 dev extra
+   后一直无人真跑，2026-12-30 接线：Node 24 修复给发布工作流加的
+   setup-node 漏 ``package-manager-cache: false``、既有 cache-poisoning
+   守卫真红四处，正是无人跑审计器才漏到合并后。
 
 分档口径（写死，改口径须改本 docstring + 测试 + 日志）：
 
@@ -19,12 +25,12 @@
   私钥块/Bearer/Authorization/URL userinfo/脱敏残留/Cookie）与 KV 型
   字面量赋值（api_key = "..."）；Bandit HIGH（与 CI 既有门同硬度）；
   pip-audit 命中且有修复版的已知漏洞（锁版集合可直接升版修复，进合并
-  即挡）。pip-audit 上游 JSON 不提供 CVSS 严重度，故「高危硬挡」以
+  即挡）；zizmor High。pip-audit 上游 JSON 不提供 CVSS 严重度，故「高危硬挡」以
   「已知漏洞 + 有修复版」为可执行口径，不自造严重度评分。
 - ``WARN`` 只报不挡：KV 型表达式赋值（api_key=some_var，源码常态，
   2026-12-20 基线 src 610 命中中 467 为此类）；Bandit MEDIUM/LOW；
   pip-audit 无修复版的已知漏洞（挡了也无路，登记跟踪，上游出修复版
-  后自动转 BLOCK）。
+  后自动转 BLOCK）；zizmor Medium 及以下。
 - 密钥面默认只扫新增行（--base 的 base...HEAD + 工作区 diff +
   未跟踪文件全量）：存量基线（sparse 范围实测 1518 条）不挡无关合并，
   新引入密钥当场硬挡；``--all`` 全量审计整文件扫，存量靠豁免登记。
@@ -41,7 +47,7 @@
 （.gitleaks.toml + .gitleaks-baseline.json 登记既有误报、--redact 不回显），
 补熵检测面。两面同为硬挡，口径互补不重复：本地 diff 面挡新引入字面量，
 CI 全量面挡存量外新泄漏。--hard 入口为 CI 统一报告（bandit/pip-audit/
-gitleaks 三扫描 + 假密钥自检），与本地三面入口同一脚本同一钉版。
+gitleaks/zizmor 四扫描 + 假密钥自检），与本地四面入口同一脚本同一钉版。
 
 工具只进开发门禁：pyproject ``dev`` extra 钉版声明、uv.lock 锁定，
 不进运行期 dependencies、不进 requirements.txt（其生成口径只含
@@ -89,6 +95,7 @@ BANDIT_TARGETS = (
     "src", "plugins", "packaging", "scripts", "examples", "solutions", "Jarvis-O", "release-lock", "skills", "alembic", "sdk", "ui2-clean", "config", "ui2-workbench", "oss-ecosystem", "eap", "spikes", "fuzz", "main.py", "error_types.py",
 )
 PIP_AUDIT_PIN = "pip-audit==2.10.1"
+ZIZMOR_PIN = "zizmor==1.33.1"
 GITLEAKS_PIN = "8.24.3"  # MIT, Go binary; CI installs this pinned release.
 # pip-audit baseline (2026-12-20): orjson 3.13.0 has 4 PYSEC advisories
 # with NO fix version published. Reachability: JARVIS only calls
@@ -113,7 +120,7 @@ PIP_AUDIT_IGNORE = ["PYSEC-2026-4403", "PYSEC-2026-4404",
 
 
 
-SURFACES = ("secrets", "bandit", "pip-audit")
+SURFACES = ("secrets", "bandit", "pip-audit", "zizmor")
 _MAX_SECRET_FILE_BYTES = 2 * 1024 * 1024
 
 
@@ -402,6 +409,58 @@ def run_pip_audit(root: Path, audit_file: str, runner) -> list[Finding]:
     return parse_pip_audit(_run_json_tool("pip-audit", cmd, runner))
 
 
+def parse_zizmor(payload: list) -> list[Finding]:
+    findings = []
+    for item in payload:
+        severity = str((item.get("determinations") or {}).get("severity") or "")
+        location = ".github/workflows"
+        for loc in item.get("locations") or []:
+            symbolic = loc.get("symbolic") or {}
+            if symbolic.get("kind") != "Primary":
+                continue
+            key = (symbolic.get("key") or {}).get("Local") or {}
+            path = key.get("verbatim_path")
+            row = ((loc.get("concrete") or {}).get("location") or {}).get(
+                "start_point", {}).get("row")
+            if path:
+                location = f"{path}:{row + 1}" if isinstance(row, int) else path
+            break
+        findings.append(Finding(
+            surface="zizmor",
+            tier="BLOCK" if severity == "High" else "WARN",
+            location=location,
+            detail=f"{item.get('ident')} [{severity}] {item.get('desc')}",
+        ))
+    return findings
+
+
+def run_zizmor(root: Path, runner) -> list[Finding]:
+    if runner is _default_runner:
+        cmd = _tool_cmd("zizmor", "zizmor", ZIZMOR_PIN)
+    else:
+        cmd = ["zizmor"]
+    # --offline: no GitHub API/audit of remote state, local files only.
+    # --no-exit-codes: findings exit 0, tool failure exits nonzero --
+    # severity lives in the JSON, not in zizmor's 11-14 exit ladder.
+    cmd = [*cmd, "--offline", "--no-exit-codes", "--format", "json-v1",
+           str(root / ".github/workflows"), str(root / ".github/actions")]
+    rc, stdout, stderr = runner(cmd)
+    if rc != 0:
+        raise ToolError(f"zizmor exit {rc}: {(stderr or stdout).strip()[:300]}")
+    try:
+        payload = json.loads(stdout)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ToolError(f"zizmor 输出不是 JSON: {(stderr or stdout).strip()[:300]}") from exc
+    if not isinstance(payload, list):
+        raise ToolError("zizmor 输出不是 finding 列表")
+    findings = parse_zizmor(payload)
+    prefix = str(root) + "/"
+    for finding in findings:
+        if finding.location.startswith(prefix):
+            finding.location = finding.location[len(prefix):]
+    return findings
+
+
 # --------------------------------------------------------------------------- #
 # 豁免登记：逐项带理由，明示不吞
 # --------------------------------------------------------------------------- #
@@ -466,7 +525,7 @@ def main(argv: list[str] | None = None, runner=None) -> int:
     _argv = list(sys.argv[1:] if argv is None else argv)
     if any(x in _argv for x in ("--hard", "--self-test-fake-secret", "--out-dir")):
         return _main_hard_report(_argv)
-    parser = argparse.ArgumentParser(description="合并门安全扫描：密钥 + Bandit + pip-audit")
+    parser = argparse.ArgumentParser(description="合并门安全扫描：密钥 + Bandit + pip-audit + zizmor")
     parser.add_argument("--root", default=str(REPO_ROOT))
     parser.add_argument("--base", default=None, help="密钥面扫 base...HEAD + 工作区改动")
     parser.add_argument("--all", action="store_true", help="密钥面扫全部跟踪文件")
@@ -503,6 +562,10 @@ def main(argv: list[str] | None = None, runner=None) -> int:
             findings.extend(run_pip_audit(root, args.audit_file, run))
         else:
             notes.append("pip-audit 面被 --skip 跳过（明示，非扫过）")
+        if "zizmor" not in args.skip:
+            findings.extend(run_zizmor(root, run))
+        else:
+            notes.append("zizmor 面被 --skip 跳过（明示，非扫过）")
     except (ToolError, ValueError, json.JSONDecodeError) as exc:
         print(f"security-gate: 工具错误（没扫成 != 干净）: {exc}", file=sys.stderr)
         return 2
@@ -525,7 +588,7 @@ def main(argv: list[str] | None = None, runner=None) -> int:
             indent=2,
         ))
     else:
-        print("security-gate 合并门安全扫描（密钥 leak_scan + Bandit + pip-audit）")
+        print("security-gate 合并门安全扫描（密钥 leak_scan + Bandit + pip-audit + zizmor）")
         for note in notes:
             print(f"  note: {note}")
         for finding in findings:
@@ -623,6 +686,47 @@ def scan_pip_audit(root: Path) -> dict:
                 "detail": (proc.stderr or proc.stdout)[-500:]}
 
 
+def scan_zizmor(root: Path) -> dict:
+    uv = _uv()
+    if uv is None and shutil.which("zizmor") is None:
+        return {"tool": "zizmor", "status": "missing", "findings": None}
+    cmd = (
+        [uv, "tool", "run", "--from", ZIZMOR_PIN, "zizmor"]
+        if uv
+        else ["zizmor"]
+    ) + ["--offline", "--no-exit-codes", "--format", "json-v1",
+         ".github/workflows", ".github/actions"]
+    proc = _run(cmd, root)
+    try:
+        items = json.loads(proc.stdout or "[]")
+        if proc.returncode != 0 or not isinstance(items, list):
+            raise ValueError(proc.stderr[-300:])
+        detail = []
+        for item in items:
+            path = line = None
+            for loc in item.get("locations") or []:
+                symbolic = loc.get("symbolic") or {}
+                if symbolic.get("kind") != "Primary":
+                    continue
+                path = ((symbolic.get("key") or {}).get("Local") or {}).get(
+                    "verbatim_path")
+                row = ((loc.get("concrete") or {}).get("location") or {}).get(
+                    "start_point", {}).get("row")
+                line = row + 1 if isinstance(row, int) else None
+                break
+            detail.append({
+                "ident": item.get("ident"),
+                "severity": (item.get("determinations") or {}).get("severity"),
+                "file": path,
+                "line": line,
+            })
+        return {"tool": "zizmor", "status": "ok",
+                "findings": len(items), "detail": detail}
+    except (json.JSONDecodeError, ValueError):
+        return {"tool": "zizmor", "status": "error", "findings": None,
+                "detail": (proc.stderr or proc.stdout)[-500:]}
+
+
 def scan_gitleaks(root: Path, target: Path | None = None) -> dict:
     exe = shutil.which("gitleaks")
     if exe is None:
@@ -684,7 +788,8 @@ def _main_hard_report(argv: list[str] | None = None) -> int:
     ap.add_argument("--self-test-fake-secret", action="store_true")
     args = ap.parse_args(argv)
 
-    results = [scan_bandit(REPO_ROOT), scan_pip_audit(REPO_ROOT), scan_gitleaks(REPO_ROOT)]
+    results = [scan_bandit(REPO_ROOT), scan_pip_audit(REPO_ROOT),
+               scan_gitleaks(REPO_ROOT), scan_zizmor(REPO_ROOT)]
     if args.self_test_fake_secret:
         results.append(self_test_fake_secret(REPO_ROOT))
 

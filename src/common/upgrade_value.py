@@ -7,6 +7,7 @@ download/version 已覆盖下载与版本一致性；本模块管升级模型直
 判定委托 download_value，不另立副本。
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import math
 from typing import Any, Optional
@@ -14,6 +15,9 @@ from typing import Any, Optional
 from src.common.download_value import judged_release_size, judged_sha256, judged_signature
 from src.common.sanitize_value import judged_text
 from src.common.session_value import secret_shaped_text
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+judged_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 CHANNELS = ("stable", "testing")
 _INTERVAL_MIN = 60.0
@@ -22,9 +26,6 @@ _DELAY_CAP = 366 * 24 * 3600.0
 _COUNT_CAP = 10**9
 
 
-def judged_flag(value: Any) -> bool:
-    """只有真 True 为真；"false"/1/容器一律 False（fail-closed）。"""
-    return value is True
 
 
 def judged_count(value: Any) -> Optional[int]:
@@ -66,19 +67,15 @@ def judged_interval(value: Any) -> Optional[float]:
             value = float(value.strip())
         except ValueError:
             return None
-    if not isinstance(value, (int, float)):
-        return None
-    out = float(value)
-    if not math.isfinite(out) or out < _INTERVAL_MIN or out > _INTERVAL_CAP:
+    out = finite_number_or_none(value)
+    if out is None or out < _INTERVAL_MIN or out > _INTERVAL_CAP:
         return None
     return out
 
 
 def judged_delay(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    out = float(value)
-    if not math.isfinite(out) or out < 0 or out > _DELAY_CAP:
+    out = finite_number_or_none(value)
+    if out is None or out < 0 or out > _DELAY_CAP:
         return None
     return out
 
@@ -148,7 +145,7 @@ def judged_port(value: Any, *, allow_zero: bool = False) -> Optional[int]:
         return None
     if isinstance(value, str):
         text = value.strip()
-        if not text.isdigit():
+        if not text.isdecimal() or len(text) > 10:
             return None
         value = int(text)
     if not isinstance(value, int):
@@ -248,9 +245,7 @@ def clean_request(data: Any, schema: str) -> Optional[dict]:
 
 def judged_busy_timeout_ms(value: Any) -> Optional[int]:
     """SQLite busy_timeout 只认真 int 0..600000，绝不进 f-string 拼接垃圾。"""
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 600000 else None
+    return int_in_range_or_default(value, 0, 600000, None)
 
 
 def judged_dotted_name(value: Any) -> Optional[str]:
@@ -319,9 +314,7 @@ _BYTE_CAP = 64 * 1024 * 1024 * 1024
 
 def judged_byte_cap(value: Any) -> Optional[int]:
     """字节上限只认真 int 1..64GiB；NaN/负数/字符串/bool/天文一律 None。"""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= _BYTE_CAP else None
+    return int_in_range_or_default(value, 1, _BYTE_CAP, None)
 
 
 def judged_path_sequence(value: Any) -> Optional[tuple]:

@@ -17,6 +17,8 @@ import unicodedata
 import uuid
 from enum import Enum
 from typing import Any, Optional
+from src.common.policy_value import true_bool as _true_bool
+ent_allow_private = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 _MAX_DEPTH = 20
 _MAX_ITEMS = 1000
@@ -67,9 +69,6 @@ def ent_limit(value: Any) -> int:
     return max(1, min(value, 100))
 
 
-def ent_allow_private(value: Any) -> bool:
-    """本地放行开关只认真 True，假值字符串绝不开 SSRF 守卫。"""
-    return value is True
 
 
 def ent_approval_id(value: Any) -> Optional[str]:

@@ -28,6 +28,7 @@ from typing import Any, Optional
 from .atomic_value import strict_json_loads
 from .redaction import contains_secret
 from src.common.policy_value import exact_bool_or_none
+from src.common.policy_value import int_in_range_or_none
 
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_TEXT = 4096
@@ -165,9 +166,7 @@ def same_resolved_path(a: Any, b: Any) -> bool:
 
 
 def judged_cert_days(value: Any) -> Optional[int]:
-    if type(value) is not int or not 1 <= value <= MAX_CERT_DAYS:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, MAX_CERT_DAYS)
 
 
 def judged_san(value: Any) -> Optional[str]:

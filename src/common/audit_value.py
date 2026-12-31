@@ -115,15 +115,7 @@ def _split_secret(text: str) -> bool:
     return secret_shaped_text(judged) or _grant_split(judged)
 
 
-def _bare_email(text: str) -> bool:
-    # Bare-email judgement sole authority is
-    # distill_value.bare_email_text (ci-other-cluster-b11):
-    # the backup copy used a looser pattern, so
-    # password=<v>@x.yz / bank_account=<d>@x.yz / pin=<d>@x.yz
-    # read as a bare email and rode backup text past the
-    # secret/PII judgement every other face applies.
-    from .distill_value import bare_email_text
-    return bare_email_text(text)
+from src.common.distill_value import bare_email_text as _bare_email  # noqa: F401
 
 
 # Hot audit path re-judges the same plain ids (action /
@@ -644,6 +636,8 @@ def duration_ms_or_none(value: Any):
 # way redact_secrets (log surface, 512-char cap) does, so the
 # walk lives here over the shared key judgement + redact_text.
 from src.common.redaction import _is_secret_key  # noqa: E402
+from src.common.policy_value import true_bool as _true_bool
+flag_true = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 _SENSITIVE_SYNONYMS = frozenset(
     {"csrf", "jwt", "signature", "pass_word", "pass-word"})
@@ -805,9 +799,6 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
 # target plaintext; authority command redaction leaked env-assignment,
 # URL-userinfo, otp/cookie/dsn/pin forms.
 
-def flag_true(value: Any) -> bool:
-    """Only a real True is true; "false"/1 never open a gate."""
-    return value is True
 
 
 def trail_details_or_none(details: Any, reserved=(),

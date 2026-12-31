@@ -28,6 +28,8 @@ from src.common.principal_names import (
     reserved_principal_identity, shadow_fold_text)
 from src.common.session_value import secret_shaped_text
 from src.common.policy_value import exact_str_or_none
+from src.common.policy_value import exact_dict_or_none as _exact_dict_or_none
+exact_dict_or_none = _exact_dict_or_none  # sole authority: policy_value.exact_dict_or_none (ci-other-cluster-a21)
 
 MAX_REASON_CHARS = 512
 MAX_RESULT_CHARS = 20000
@@ -39,9 +41,6 @@ _BOT_KEYS = ("bot_id", "assignee_id", "employee_name", "bot")
 _GOAL_KEYS = ("description", "title", "goal")
 
 
-def exact_dict_or_none(value: Any) -> Optional[Dict[str, Any]]:
-    """Plain dict only; subclass ``get`` hooks never run."""
-    return value if type(value) is dict else None
 
 
 _exact_text = exact_str_or_none  # sole authority (ci-other-cluster-a18)

@@ -19,6 +19,7 @@ from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 FIELDS = ["source", "key_path", "value_name", "value_type", "action"]
 
 
@@ -134,8 +135,10 @@ def export_reg_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() != ".reg":
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             rows = _rows(raw)
         except Exception as exc:
             failed += 1

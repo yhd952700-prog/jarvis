@@ -40,6 +40,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 from .policy_value import exact_str_keys
+from src.common.policy_value import judged_cap_or_none as _judged_cap_or_none
+_judged_cap = _judged_cap_or_none  # sole authority: policy_value.judged_cap_or_none (ci-other-cluster-a20)
 
 #: ID3 标签有界读上限：data_bytes 以 JSON 数字列表过 IPC
 #: （1MB 体上限，每字节至多 4 字符），200KB 标签稳在限内；
@@ -110,10 +112,6 @@ def _ads_or_double_dot(judged: str) -> bool:
     return suffix in ("ads", "$data")
 
 
-def _judged_cap(cap: Any, ceiling: int) -> int | None:
-    if type(cap) is not int or not 1 <= cap <= ceiling:
-        return None
-    return cap
 
 
 def audio_text_or_raise(
@@ -404,10 +402,7 @@ def playlist_space_or_none(value: Any) -> str | None:
     return space
 
 
-def playlist_method_or_none(value: Any, methods: Any) -> str | None:
-    from src.common.failure_value import failure_method_or_none
-
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as playlist_method_or_none  # noqa: F401
 
 
 def playlist_params_or_none(value: Any) -> dict | None:

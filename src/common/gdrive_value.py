@@ -82,7 +82,7 @@ def gd_max_chars_or_raise(value: Any) -> int:
 def _size_value(value: Any) -> Optional[int]:
     if type(value) is int:
         return value if 0 <= value <= _MAX_SIZE else None
-    if type(value) is str and value.strip().isdigit() \
+    if type(value) is str and value.strip().isdecimal() \
             and len(value.strip()) <= 16:
         parsed = int(value.strip())
         return parsed if parsed <= _MAX_SIZE else None

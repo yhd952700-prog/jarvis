@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from typing import Any, Optional
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "judged_result_verdict", "result_error_code",
@@ -43,9 +44,7 @@ def _plain_dict(value: Any) -> bool:
 
 
 def _exact_int(value: Any) -> Optional[int]:
-    if type(value) is int and -_MAX_INT - 1 <= value <= _MAX_INT:
-        return value
-    return None
+    return int_in_range_or_none(value, -_MAX_INT - 1, _MAX_INT)
 
 
 def _verdict_int(value: Any) -> Optional[int]:

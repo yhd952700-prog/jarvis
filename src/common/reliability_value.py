@@ -24,6 +24,10 @@ from __future__ import annotations
 import math
 import unicodedata
 from typing import Any, Dict, Optional, Tuple
+from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+estop_active = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 STATES = ("ok", "degraded", "down", "unknown")
 MAX_DETAIL_CHARS = 500
@@ -104,16 +108,9 @@ def auto_states(value: Any) -> Tuple[str, ...]:
     return ()
 
 
-def estop_active(value: Any) -> bool:
-    """Only a real True is an active emergency stop."""
-    return value is True
 
 
-def clock_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    out = float(value)
-    return out if math.isfinite(out) else None
+clock_or_none = finite_number_or_none
 
 
 def components_slice(value: Any) -> list:
@@ -148,9 +145,7 @@ def restart_window_hist(value: Any, now: float,
 
 
 def pid_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 < value <= 2 ** 31 - 1 else None
+    return int_in_range_or_default(value, 1, 2 ** 31 - 1, None)
 
 
 def counts_or_none(value: Any) -> Optional[Dict[str, int]]:

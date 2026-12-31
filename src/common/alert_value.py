@@ -6,11 +6,12 @@ warning_value、投递归 delivery_value，本模块不重判。
 文本判定委托 warning_value，数值只认真有限数。
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
-import math
 from typing import Any, Optional
 
 from src.common.warning_value import label_or_none, message_or_none
+from src.common.policy_value import mapping_or_empty
 
 _TAG_MAX = 128
 
@@ -31,10 +32,8 @@ def alert_number_or_none(value: Any, *, low: float = 0.0,
                          high: float = 1e12,
                          exclusive_low: bool = False) -> Optional[float]:
     """有限真数值（bool/串/NaN/inf 读 None），有界。"""
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number):
+    number = finite_number_or_none(value)
+    if number is None:
         return None
     if number < low or number > high:
         return None
@@ -58,18 +57,12 @@ def alert_tag(prefix: str, identity: Any) -> str:
 
 def alert_count(value: Any) -> int:
     """事件计数：真非负 int 才认，垃圾/NaN/负读 0。"""
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= 10**9 else 0
+    return int_in_range_or_default(value, 0, 10**9, 0)
 
 
-def alert_flag(value: Any) -> bool:
-    """旗标只认真 True（"false"/1 不算）。"""
-    return value is True
 
 
-def alert_mapping_or_empty(value: Any) -> dict:
-    return value if isinstance(value, dict) else {}
+alert_mapping_or_empty = mapping_or_empty
 
 
 def alert_text_or_empty(value: Any) -> str:
@@ -128,22 +121,13 @@ def alert_operator_fact(value: Any) -> str:
     return label_or_none(value) or ""
 
 
-def alert_metrics_or_empty(value: Any) -> dict:
-    """指标快照：只认 dict，垃圾读空（缺指标跳过不触发）。"""
-    return value if isinstance(value, dict) else {}
+alert_metrics_or_empty = mapping_or_empty
 
 
-def judged_alert_space(value: Any) -> Optional[str]:
-    """双引擎告警信封 Space：有界单 token，垃圾读 None。"""
-    from src.common.failure_value import failure_space_or_none
-
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_alert_space  # noqa: F401
 
 
-def judged_alert_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_alert_method  # noqa: F401
 
 
 def judged_alert_params(value: Any) -> Optional[dict]:
@@ -154,3 +138,6 @@ def judged_alert_params(value: Any) -> Optional[dict]:
 
 
 from src.common.failure_value import fallback_error_parts as alert_error_parts  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+alert_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)

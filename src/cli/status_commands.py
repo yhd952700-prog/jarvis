@@ -36,12 +36,15 @@ def fetch_status_from_gateway(base_url: str, token: str | None = None) -> dict[s
         request.add_header("Authorization", f"Bearer {token}")
     try:
         with credential_safe_urlopen(request, timeout=15) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+            raw = response.read(4 * 1024 * 1024 + 1)
+            if len(raw) > 4 * 1024 * 1024:
+                raise RuntimeError("gateway status payload exceeds 4 MiB")
+            payload = json.loads(raw.decode("utf-8"))
             if not isinstance(payload, dict):
                 raise RuntimeError("gateway status payload is not an object")
             return payload
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="ignore")[:500]
+        detail = exc.read(4096).decode("utf-8", errors="ignore")[:500]
         raise RuntimeError(f"GET {url} 失败：HTTP {exc.code}：{detail}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"无法连接网关 {url}：{exc.reason}") from exc

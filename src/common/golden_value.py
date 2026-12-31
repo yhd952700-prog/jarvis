@@ -9,7 +9,6 @@ gate_value，不另立副本；TS 判定核心不动。
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Dict, Mapping, Optional
 
 from src.common.gate_value import (
@@ -47,11 +46,8 @@ def golden_state(value: Any) -> str:
     return text if text in _STATES else "unknown"
 
 
-def golden_finite_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+golden_finite_or_none = _finite_number_or_none  # sole authority (ci-other-cluster-b13)
 
 
 def golden_store_path(value: Any) -> Optional[str]:

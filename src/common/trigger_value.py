@@ -52,6 +52,8 @@ from src.common.mascot_value import (
     mascot_id_or_none,
 )
 from src.common.retention_value import shadow_word
+from src.common.policy_value import mapping_or_empty as _mapping_or_empty
+stored_config_or_empty = _mapping_or_empty  # sole authority: policy_value.mapping_or_empty (ci-other-cluster-a21)
 
 MAX_KEYWORD_CHARS = 200
 MAX_MESSAGE_ID_CHARS = 190
@@ -130,9 +132,6 @@ def keyword_or_none(value: Any) -> Optional[str]:
     return label
 
 
-def stored_config_or_empty(value: Any) -> dict:
-    """Stored trigger_config: only an exact dict is a config."""
-    return value if type(value) is dict else {}
 
 
 def email_rule_keywords(cfg: Any) -> Optional[dict]:

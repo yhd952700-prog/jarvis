@@ -14,6 +14,8 @@ import unicodedata
 from itertools import islice
 from typing import Any
 from urllib.parse import urlparse
+from src.common.policy_value import true_bool as _true_bool
+vault_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [
     "vault_segment", "vault_path", "vault_text", "vault_flag",
@@ -260,9 +262,6 @@ def vault_text(value: Any, *, cap: int = 4096) -> str:
     return text
 
 
-def vault_flag(value: Any) -> bool:
-    """旗标只有真 True 才真（"false"/1 读假）。"""
-    return value is True
 
 
 def vault_count(value: Any) -> int:

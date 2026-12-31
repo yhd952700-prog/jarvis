@@ -21,6 +21,10 @@ from src.common.plugin_value import (
     text_or_empty,
     true_flag,
 )
+from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+backup_flag = _flag_unless_exact_false  # sole authority: policy_value.flag_unless_exact_false (ci-other-cluster-a21)
+superior_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 STATUSES = frozenset({
     "migratable", "blocked_network", "blocked_third_party_deps",
@@ -244,13 +248,6 @@ def outcome_checks(value: Any) -> dict:
 
 # --- migration-check-c: shadow principal migration shapes ---
 
-def backup_flag(value: Any) -> bool:
-    """Pre-write backup stays on unless exactly False disables it.
-
-    A garbage ``backup=""``/``0`` must never silently skip the only
-    recovery copy while ``apply`` writes.
-    """
-    return value is not False
 
 
 def backend_or_none(value: Any, allowed: Any) -> Optional[str]:
@@ -281,13 +278,6 @@ def judged_time(value: Any) -> tuple[bool, Optional[float]]:
     return False, None
 
 
-def superior_flag(value: Any) -> bool:
-    """Stored superior-key-use: only exact True / integer 1 grant it.
-
-    Text ``"false"`` bool()-read as True and a migration re-sign
-    would legitimize the flip.
-    """
-    return value is True or (type(value) is int and value == 1)
 
 
 def sqlite_ro_uri(path: str) -> str:
@@ -303,6 +293,10 @@ def sqlite_ro_uri(path: str) -> str:
     if isinstance(path, (bytes, bytearray)):
         # memoryview copy: bytes(subclass) would run its __iter__ hook.
         path = memoryview(path).tobytes()
+    elif isinstance(path, str):
+        path = str.__str__(path)
+    else:
+        return "file:?mode=ro"
     return "file:" + quote(path) + "?mode=ro"
 
 

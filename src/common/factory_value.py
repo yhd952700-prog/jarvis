@@ -7,9 +7,9 @@ Exact types only; hooks never run; garbage reads None for callers to
 refuse neutrally. Scope vocabulary delegates to executor_value.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 from .enum_value import canonical_enum_or_none
 
-import math
 import re
 from enum import Enum
 from pathlib import Path, PosixPath, WindowsPath
@@ -58,10 +58,9 @@ def factory_token_or_none(value: Any,
 
 def timeout_seconds_or_none(value: Any) -> Optional[float]:
     """Exact finite seconds in (0, 300]; bool/str/negative is garbage."""
-    if type(value) is int:
-        value = float(value)
-    if type(value) is float and math.isfinite(value) and 0 < value <= 300:
-        return value
+    number = finite_number_or_none(value)
+    if number is not None and 0 < number <= 300:
+        return number
     return None
 
 

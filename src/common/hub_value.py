@@ -22,6 +22,8 @@ from typing import Any, Optional
 from src.common.catalog_value import (
     base_url_or_none, enabled_or_false, label_or_none,
 )
+from src.common.policy_value import finite_positive_number_or_none
+from src.common.policy_value import int_in_range_or_default
 
 MAX_TOKEN = 8192
 MAX_ID = 200
@@ -54,12 +56,7 @@ def token_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def expires_at_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    if not math.isfinite(value) or value <= 0:
-        return None
-    return float(value)
+expires_at_or_none = finite_positive_number_or_none
 
 
 def bundle_or_none(bundle: Any) -> Optional[dict]:
@@ -134,9 +131,7 @@ def sha256_or_none(value: Any) -> Optional[str]:
 
 
 def size_or_zero(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= 10 ** 15 else 0
+    return int_in_range_or_default(value, 0, 10 ** 15, 0)
 
 
 def weight_source_or_empty(value: Any) -> dict:

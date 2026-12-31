@@ -211,7 +211,7 @@ def run_selfcheck(
     findings: List[Dict[str, Any]] = []
     errors: Dict[str, str] = {}
     selected = CHECKS if checks is None else checks
-    if not isinstance(selected, dict) or not selected:
+    if type(selected) is not dict or not selected:
         # 空/垃圾检查集不得假报通过，也不得擅自跑全部
         errors["invalid_checks"] = "ValueError"
         selected = {}

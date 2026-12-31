@@ -28,6 +28,7 @@ from src.common.policy_value import (
     single_line_text,
     strict_int,
 )
+from src.common.policy_value import bytes_or_none
 
 MAX_RECORD_ID = 256
 MAX_TEXT = 512
@@ -144,16 +145,7 @@ def _space_or_labelled(text: str) -> bool:
         or _variant_or_wrapped_identity(text)
 
 
-def _pii(text: str) -> bool:
-    """Labelled PII in retention text (retention-check-f).
-
-    ``身份证：…`` / ``手机号 …`` / ``email: …`` rode hold
-    reason/warnings/extra/origin_hash while dataset/job faces
-    already refused them; judgement delegates the redaction
-    PII authority.  Litigation/prose text keeps.
-    """
-    from src.common.redaction import pii_violations
-    return bool(pii_violations(text))
+from src.common.distill_value import pii_shaped as _pii  # noqa: F401
 
 
 _LEET_WORD = str.maketrans({
@@ -422,10 +414,7 @@ def warnings_or_none(value: Any) -> Optional[list]:
     return out
 
 
-def payload_bytes_or_none(value: Any) -> Optional[bytes]:
-    if type(value) in (bytes, bytearray, memoryview):
-        return bytes(value)
-    return None
+payload_bytes_or_none = bytes_or_none
 
 
 MAX_RETENTION_DAYS = 36_500
@@ -604,9 +593,7 @@ def judged_retention_space(value: Any) -> Optional[str]:
     return failure_space_or_none(value)
 
 
-def judged_retention_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_retention_method  # noqa: F401
 
 
 def judged_retention_params(value: Any) -> Optional[dict]:

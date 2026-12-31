@@ -24,6 +24,7 @@ from typing import Any, Optional
 from src.common.journal_value import log_field_key_or_none
 from src.common.log_value import judged_jsonable
 from src.common.session_value import secret_shaped_text
+from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
     "metadata_appended_or_none", "metadata_key_or_none",
@@ -199,6 +200,4 @@ def metadata_appended_or_none(
 
 def metadata_keep_or_none(value: Any) -> Optional[int]:
     """append keep: exact int in [1, 1000], bool/subclass refuse."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= MAX_METADATA_KEEP else None
+    return int_in_range_or_default(value, 1, MAX_METADATA_KEEP, None)

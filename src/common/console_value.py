@@ -13,6 +13,7 @@ for the legacy NaN-constant carve-out); path text judgement
 delegates to atomic_value/path_value.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import math
 from pathlib import Path
@@ -180,10 +181,9 @@ def balance_cfg_or_empty(value: Any) -> Dict[str, Any]:
 
 def takeover_at_or_none(value: Any) -> Optional[float]:
     """Exact finite epoch seconds; garbage/inf None."""
-    if type(value) in (int, float) and not isinstance(value, bool):
-        stamp = float(value)
-        if math.isfinite(stamp) and 0 <= stamp <= 4102444800:
-            return stamp
+    stamp = finite_number_or_none(value)
+    if stamp is not None and 0 <= stamp <= 4102444800:
+        return stamp
     return None
 
 

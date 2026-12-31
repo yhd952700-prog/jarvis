@@ -10,8 +10,8 @@ truncated and newline-riding.  Text judgement delegates to
 canonical True/1.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
-import math
 import re
 import unicodedata
 from typing import Any, Optional
@@ -96,24 +96,18 @@ def org_sort_order(value: Any) -> int:
     return max(-1_000_000, min(1_000_000, value))
 
 
-def org_seq(value: Any) -> int:
-    if type(value) is not int or value < 0:
-        return 0
-    return min(value, 10**12)
+from src.common.policy_value import nonnegative_count_or_zero as _nonnegative_count_or_zero
+org_seq = _nonnegative_count_or_zero  # sole authority (ci-other-cluster-b13)
 
 
 def org_epoch(value: Any) -> float:
-    if type(value) not in (int, float):
-        return 0.0
-    result = float(value)
-    if not math.isfinite(result) or result < 0 or result > 4102444800:
+    result = finite_number_or_none(value)
+    if result is None or result < 0 or result > 4102444800:
         return 0.0
     return result + 0.0
 
 
-def _bare_email(text: str) -> bool:
-    from .approval_value import _bare_email as judge
-    return judge(text)
+from src.common.distill_value import bare_email_text as _bare_email  # noqa: F401
 
 
 def _enum_value(value: Any, allowed: tuple, fallback: str) -> str:
@@ -217,8 +211,8 @@ def org_capacity(value: Any) -> float:
     """Member capacity pct: finite true number in [0, 1000]."""
     if type(value) not in (int, float):
         raise ValueError("capacity_pct must be a finite number")
-    result = float(value)
-    if not math.isfinite(result) or result < 0 or result > 1000:
+    result = finite_number_or_none(value)
+    if result is None or result < 0 or result > 1000:
         raise ValueError("capacity_pct out of range")
     return result + 0.0
 

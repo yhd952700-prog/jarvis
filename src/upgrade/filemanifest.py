@@ -288,6 +288,16 @@ def manifest_digest(entries: Iterable[FileEntry]) -> str:
     return digest.hexdigest()
 
 
+def _sha256_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo):
+    digest = hashlib.sha256()
+    size = 0
+    with archive.open(info, "r") as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
 def build_file_manifest(archive: zipfile.ZipFile) -> List[Dict[str, Any]]:
     """从已打开的 ZIP 生成文件级清单（含清单文件自身）。"""
     entries: List[Dict[str, Any]] = []
@@ -295,14 +305,8 @@ def build_file_manifest(archive: zipfile.ZipFile) -> List[Dict[str, Any]]:
         if info.is_dir():
             continue
         rel = safe_relpath(info.filename)
-        payload = archive.read(info)
-        entries.append(
-            {
-                "path": rel,
-                "sha256": hashlib.sha256(payload).hexdigest(),
-                "size": len(payload),
-            }
-        )
+        sha256, size = _sha256_member(archive, info)
+        entries.append({"path": rel, "sha256": sha256, "size": size})
     entries.sort(key=lambda item: item["path"])
     return entries
 
@@ -472,11 +476,11 @@ def verify_file_manifest(
         if kind == "hash":
             ai = int(action["actual"])
             ei = int(action["expected"])
-            payload = archive.read(actual_infos[ai])
-            digest = hashlib.sha256(payload).hexdigest()
+            digest, payload_len = _sha256_member(
+                archive, actual_infos[ai])
             actual_sha[ai] = digest
             fact_h: dict[str, Any] = {
-                "index": ai, "payload_len": str(len(payload))}
+                "index": ai, "payload_len": str(payload_len)}
             if expected_facts[ei].get("sha_error"):
                 # Plan replay action after this hash raises the
                 # captured sha access error in old order.

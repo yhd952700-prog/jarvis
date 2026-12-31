@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from typing import Any, Optional
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "entry_fields_judged", "entry_row_or_none", "exact_id_or_none",
@@ -52,9 +53,7 @@ def exact_id_or_none(value: Any) -> Optional[str]:
 
 def history_limit_or_none(value: Any) -> Optional[int]:
     """History limit: exact int in [0, 10000], else None (empty)."""
-    if type(value) is not int or not 0 <= value <= 10000:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, 10000)
 
 
 def safe_value_summary(value: Any) -> str:

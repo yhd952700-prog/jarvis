@@ -28,6 +28,9 @@ from __future__ import annotations
 import math
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Set, Tuple
+from src.common.policy_value import exact_dict_copy, finite_number_or_none
+from src.common.policy_value import true_bool as _true_bool
+in_flight = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [
     "allowlist_cache_or_none",
@@ -46,11 +49,7 @@ _MAX_HOSTS = 4096
 _MAX_HOST_LEN = 253
 
 
-def _finite_number(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    out = float(value)
-    return out if math.isfinite(out) else None
+_finite_number = finite_number_or_none
 
 
 def snapshot_age(stamp: Any, now: float) -> Optional[float]:
@@ -61,9 +60,6 @@ def snapshot_age(stamp: Any, now: float) -> Optional[float]:
     return now - at
 
 
-def in_flight(value: Any) -> bool:
-    """Single-flight flag: only real True blocks a refresh."""
-    return value is True
 
 
 def backoff_active(failed_at: Any, now: float, window: float) -> bool:
@@ -72,9 +68,7 @@ def backoff_active(failed_at: Any, now: float, window: float) -> bool:
     return age is not None and age <= window
 
 
-def snapshot_dict(value: Any) -> Dict[str, Any]:
-    """Snapshot/result copy: dicts only, garbage reads empty."""
-    return dict(value) if isinstance(value, dict) else {}
+snapshot_dict = exact_dict_copy
 
 
 def clean_dependency_check(value: Any) -> Optional[Dict[str, Any]]:

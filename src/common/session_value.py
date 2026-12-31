@@ -29,6 +29,7 @@ from .draft_value import draft_body_or_none, draft_label_or_none
 from .principal_names import principal_or_none, shadow_fold_text
 from src.common.policy_value import is_noncharacter
 from src.common.path_value import filler_or_noncharacter
+from src.common.policy_value import int_in_range_or_none
 
 SESSION_ID_MAX_CHARS = 128
 DEVICE_ID_MIN_CHARS = 4
@@ -776,9 +777,7 @@ def secret_shaped_text(text: str) -> bool:
 def _judged_max_chars(max_chars: Any) -> Optional[int]:
     # Exact bounded cap: garbage caps crashed comparisons and an
     # astronomical cap silently widened the id bound (f).
-    if type(max_chars) is not int or not 1 <= max_chars <= 4096:
-        return None
-    return max_chars
+    return int_in_range_or_none(max_chars, 1, 4096)
 
 
 _RESERVED_IDS = frozenset({
@@ -1462,19 +1461,13 @@ def session_header_text_or_none(value: Any,
 # failure_value (existing sole authority); no second copy here.
 # Garbage fails closed neutral, container repr never rides IPC.
 
-def judged_session_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_session_space  # noqa: F401
 
 
-def judged_session_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_session_method  # noqa: F401
 
 
-def judged_session_params(value: Any) -> Optional[Dict[str, Any]]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_session_params  # noqa: F401
 
 
 from src.common.failure_value import fallback_error_parts as session_error_parts  # noqa: F401
@@ -1516,9 +1509,7 @@ def scope_reason_or_none(value: Any) -> Optional[str]:
 
 def fence_counter_or_none(value: Any) -> Optional[int]:
     """Positive bounded fence counter (epoch/generation), or None."""
-    if type(value) is not int or not 1 <= value <= FENCE_MAX:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, FENCE_MAX)
 
 
 # --- Hermes lifecycle verdict refill shapes (e 2026-12-27) ---

@@ -19,24 +19,20 @@ from __future__ import annotations
 from typing import Any, Optional
 
 
-def judged_window_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_window_space  # noqa: F401
 
 
-def judged_window_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_window_method  # noqa: F401
 
 
-def judged_window_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_window_params  # noqa: F401
 
 
 from src.common.failure_value import labelled_error_parts as window_error_parts  # noqa: F401
+from src.common.policy_value import exact_str_or_empty as _exact_str_or_empty
+from src.common.policy_value import true_bool as _true_bool
+observation_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
+window_text_or_empty = _exact_str_or_empty  # sole authority: policy_value.exact_str_or_empty (ci-other-cluster-a21)
 
 
 def windowing_verdict_or_none(verdict: Any, params: Any) -> Optional[dict]:
@@ -108,9 +104,6 @@ def window_row_data(value: Any) -> dict:
         return {}
 
 
-def window_text_or_empty(value: Any) -> str:
-    """Exact text only; containers/subclasses read empty."""
-    return value if type(value) is str else ""
 
 
 def window_bounds_or_none(value: Any) -> Optional[tuple]:
@@ -149,9 +142,6 @@ def window_summary_or_empty(value: Any) -> dict:
     return clean_summary(judged) if judged is not None else {}
 
 
-def observation_flag(value: Any) -> bool:
-    """Only a real True opens/reads; "false"/1/containers never do."""
-    return value is True
 
 
 def observation_scope_or_none(value: Any, enum_cls: Any) -> Any:

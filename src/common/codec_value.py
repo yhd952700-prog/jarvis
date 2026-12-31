@@ -29,6 +29,8 @@ from .failure_value import (
     failure_params_or_none,
     failure_space_or_none,
 )
+from src.common.failure_value import failure_envelope_space
+from src.common.policy_value import bool_fact
 
 __all__ = [
     "codec_b64_compact_or_none",
@@ -84,9 +86,7 @@ def codec_b64_raw_or_none(value: Any) -> Optional[bytes]:
     return None
 
 
-def codec_envelope_space(value: Any) -> str:
-    """Bounded single-token Space; garbage reads global bucket."""
-    return failure_space_or_none(value) or GLOBAL_SPACE
+codec_envelope_space = failure_envelope_space
 
 
 def codec_space_or_none(value: Any) -> Optional[str]:
@@ -118,9 +118,7 @@ def codec_error_parts(error: Any) -> Dict[str, Any]:
             "reason": reason, "params": parts["params"]}
 
 
-def _bool_fact(params: Dict[str, Any], key: str) -> Optional[bool]:
-    value = dict.get(params, key)
-    return value if type(value) is bool else None
+_bool_fact = bool_fact
 
 
 def _source_fact(params: Dict[str, Any]) -> Optional[str]:

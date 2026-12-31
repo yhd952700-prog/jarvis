@@ -48,6 +48,7 @@ from urllib.parse import unquote, urlparse
 
 from src.common.provider_value import model_or_none
 from src.common.session_value import secret_shaped_text
+from src.common.policy_value import int_in_range_or_none
 
 MAX_MODELS = 1000
 MAX_DISPLAY_NAME = 256
@@ -90,19 +91,7 @@ def _canonical(text: str) -> str:
         for ch in unicodedata.normalize("NFKC", text))
 
 
-def _shadow_spelling(text: str) -> bool:
-    """Mixed-script homoglyph spelling (f): judgement delegates
-    to the one shadow-fold authority; a pure non-Latin name is
-    a real name, not a shadow of an ASCII one."""
-    if not any(ch.isascii() and ch.isalpha() for ch in text):
-        return False
-    from src.common.principal_names import shadow_fold_text
-
-    demarked = "".join(
-        ch for ch in unicodedata.normalize("NFKD", text)
-        if not unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
-    return shadow_fold_text(text) != demarked
+from src.common.policy_value import shadow_spelling as _shadow_spelling  # noqa: F401
 
 
 def _no_substance(text: str) -> bool:
@@ -268,9 +257,7 @@ def string_set_or_empty(value: Any) -> set:
 
 def status_or_none(value: Any) -> Optional[int]:
     """HTTP status: real int in range only (True/"200" are not)."""
-    if type(value) is not int or not 100 <= value <= 599:
-        return None
-    return value
+    return int_in_range_or_none(value, 100, 599)
 
 
 def upstream_text_or_empty(value: Any) -> str:

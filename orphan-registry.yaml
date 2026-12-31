@@ -2,9 +2,15 @@
 #
 # Enforced by scripts/verify_no_undocumented_orphans.py (CI guardrails job).
 # Contract: every src/ module with zero references in code (src/ tests/ scripts/
-# apps/ Jarvis-AI-OS Jarvis-O/ configs/ alembic/) must appear below WITH a reason.
-# A module that becomes referenced again must be REMOVED from here (the script
-# warns about stale entries so this file cannot rot).
+# Jarvis-O/ config/ configs/ alembic/ packaging/ installer/ .github/
+# plugins/ examples/ solutions/ eap/ frontend/ sdk/ sidecar/ infra/
+# oss-ecosystem/ spikes/ fuzz/ skill_packages/ compliance/ ui2-clean/
+# ui2-workbench/ go-engine/ signing/ release-lock/ .clusterfuzzlite/
+# .semgrep/ and root entry-point files) must appear below WITH a reason
+# and a classification from the vocabulary below; duplicate entries and
+# non-src. module names are malformed.
+# A module that becomes referenced again must be REMOVED from here (stale
+# entries FAIL the guard since orphan cluster30, so this file cannot rot).
 #
 # Why this exists: every silent defect found in this repository shared one shape --
 # code written but never called. See docs/ORPHAN-AUDIT.md.

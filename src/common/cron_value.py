@@ -210,18 +210,8 @@ def epoch_or_none(value: Any) -> Optional[float]:
     return moment + 0.0 if moment == 0 else moment
 
 
-def flag_or_none(value: Any) -> Optional[bool]:
-    """Canonical stored flag: real bool or int 0/1, else None.
-
-    ``"false"``/``2``/``1.0`` are not canonical; callers fail
-    closed (enabled/auto_run read False) instead of ``bool()``
-    turning a stored "off" into on.
-    """
-    if type(value) is bool:
-        return value
-    if type(value) is int and value in (0, 1):
-        return bool(value)
-    return None
+from src.common.policy_value import stored_flag_or_none as _stored_flag_or_none
+flag_or_none = _stored_flag_or_none  # sole authority (ci-other-cluster-b13)
 
 
 def timezone_name_or_none(value: Any) -> Optional[str]:
@@ -331,9 +321,7 @@ def judged_cron_space(value: Any) -> Optional[str]:
     return judged
 
 
-def judged_cron_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_cron_method  # noqa: F401
 
 
 def _cron_params_clean(value: Any, depth: int = 0) -> Any:
@@ -405,11 +393,8 @@ def judged_cron_params(value: Any) -> Optional[dict]:
 
 
 def cron_error_parts(error: Any) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "routines schedule core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'routines schedule core refused')
 
 
 def cron_verdict_text(verdict: Any, key: str) -> str:

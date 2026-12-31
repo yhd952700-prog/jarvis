@@ -15,6 +15,8 @@ import math
 import socket
 import unicodedata
 from typing import Any, List, Optional, Tuple
+from src.common.policy_value import true_bool as _true_bool
+permit_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_HOST_TEXT = 512
 MAX_HOSTNAME = 253
@@ -267,9 +269,6 @@ def context_text_or_default(value: Any) -> str:
     return admin_text_or_none(value, MAX_CONTEXT_TEXT) or "模型服务"
 
 
-def permit_flag(value: Any) -> bool:
-    """放行旗标（allow_loopback/private）：只有真 True 放行。"""
-    return value is True
 
 
 def credential_flag(value: Any) -> bool:

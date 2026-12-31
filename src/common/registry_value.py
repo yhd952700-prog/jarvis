@@ -24,6 +24,7 @@ from packaging.version import InvalidVersion, Version
 
 from src.common.money_amount import finite_nonnegative
 from src.common.upgrade_value import judged_flag
+from src.common.policy_value import int_in_range_or_none
 
 _NAME_CAP = 200
 _TEXT_CAP = 2000
@@ -350,9 +351,7 @@ def judged_registry_space(value: Any) -> Optional[str]:
     return judged
 
 
-def judged_registry_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_registry_method  # noqa: F401
 
 
 def judged_registry_params(value: Any,
@@ -406,11 +405,8 @@ def judged_registry_params(value: Any,
 
 def registry_error_parts(error: Any) -> dict:
     """Judged error parts; neutral registry label, no echo."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "registry field core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'registry field core refused')
 
 
 # --- egress registry (registry-check-f) ---------------------------------
@@ -801,8 +797,7 @@ def merge_verdict_or_none(verdict: Any, *, id_tokens: Any,
 
 
 def _token_or_none(value: Any) -> Optional[int]:
-    return value if type(value) is int and 0 <= value <= 1000000000 \
-        else None
+    return int_in_range_or_none(value, 0, 1000000000)
 
 
 def _bool_list_or_none(value: Any, cap: int = 100000) -> Optional[list]:

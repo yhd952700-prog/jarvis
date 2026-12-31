@@ -20,7 +20,9 @@ import math
 from typing import Any, Dict, List, Optional
 
 from .ledger_value import MAX_SELFMOD_EDITS
-from .policy_value import canonical_rel_path
+from .policy_value import canonical_rel_path, finite_number_or_none
+from src.common.policy_value import true_bool as _true_bool
+true_only = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_CONTENT_BYTES = 64 * 1024 * 1024
 RESERVED_EVIDENCE_KEYS = frozenset({
@@ -32,9 +34,6 @@ RESERVED_EVIDENCE_KEYS = frozenset({
 })
 
 
-def true_only(value: Any) -> bool:
-    """Only the real True consents; "false"/1/containers never do."""
-    return value is True
 
 
 def bounded_positive_int(value: Any, high: int = MAX_CONTENT_BYTES) -> Optional[int]:
@@ -86,10 +85,8 @@ def run_passed(returncode: Any, timed_out: Any, limit_reason: Any) -> bool:
 
 
 def finite_number(value: Any) -> float:
-    if type(value) not in (int, float):
-        return 0.0
-    number = float(value)
-    return number if math.isfinite(number) and number >= 0 else 0.0
+    number = finite_number_or_none(value)
+    return number if number is not None and number >= 0 else 0.0
 
 
 def phase1_rel_or_none(path: Any) -> Optional[str]:
@@ -183,10 +180,8 @@ def gate_status_or_fail(value: Any) -> str:
 
 
 def duration_ms_or_zero(value: Any) -> int:
-    if type(value) not in (int, float):
-        return 0
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
+    number = finite_number_or_none(value)
+    if number is None or number < 0:
         return 0
     return min(int(number), 86_400_000)
 

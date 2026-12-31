@@ -44,6 +44,8 @@ from .failure_value import (
     failure_params_or_none,
     failure_space_or_none,
 )
+from src.common.failure_value import failure_envelope_space
+from src.common.policy_value import bool_fact
 
 __all__ = [
     "parse_envelope_space",
@@ -80,9 +82,7 @@ _MESSAGES = {
 }
 
 
-def parse_envelope_space(value: Any) -> str:
-    """Bounded single-token Space; garbage reads global bucket."""
-    return failure_space_or_none(value) or GLOBAL_SPACE
+parse_envelope_space = failure_envelope_space
 
 
 def parse_space_or_none(value: Any) -> Optional[str]:
@@ -221,9 +221,7 @@ def parse_result_ok(value: Any) -> bool:
     return True
 
 
-def _bool_fact(params: Dict[str, Any], key: str) -> Optional[bool]:
-    value = dict.get(params, key)
-    return value if type(value) is bool else None
+_bool_fact = bool_fact
 
 
 def _expected(method: str,

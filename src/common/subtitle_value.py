@@ -18,6 +18,9 @@ from typing import Any
 
 from src.common.contract_value import space_id_or_empty
 from src.common.voice_shape_value import speaker_index_or_none
+from src.common.policy_value import exact_dict_or_none as _exact_dict_or_none
+from src.common.policy_value import int_in_range_or_none
+exact_verdict_or_none = _exact_dict_or_none  # sole authority: policy_value.exact_dict_or_none (ci-other-cluster-a21)
 
 MAX_SEGMENTS = 100_000
 MAX_TEXT_CHARS = 100_000
@@ -66,10 +69,6 @@ def tier_or_default(value: Any, default: str = "injected") -> str:
     return value.strip()
 
 
-def exact_verdict_or_none(verdict: Any) -> dict | None:
-    """TS verdict must be an exact dict; evil Mapping get() hooks
-    fabricated actions/rows (subtitle-check-b)."""
-    return verdict if type(verdict) is dict else None
 
 
 def verdict_flag(verdict: Any, key: str) -> bool:
@@ -176,9 +175,7 @@ def verdict_index_or_raise(value: Any, count: int) -> int:
 
 
 def _ms_or_none(value: Any) -> int | None:
-    if type(value) is int and 0 <= value <= MAX_MS:
-        return value
-    return None
+    return int_in_range_or_none(value, 0, MAX_MS)
 
 
 def verdict_rows_or_raise(verdict: Any, count: int) -> list[dict]:

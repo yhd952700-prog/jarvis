@@ -32,6 +32,8 @@ from .draft_value import (
     clean_draft_body, clean_draft_label, draft_body_or_none,
     draft_label_or_none)
 from src.common.policy_value import has_substance
+from src.common.policy_value import int_in_range_or_default
+from src.common.policy_value import int_in_range_or_none
 
 #: Subject becomes the approval title / push headline: one line.
 MAX_SUBJECT_CHARS = 500
@@ -59,15 +61,7 @@ _ID_RE = re.compile(r"[^\s\x00-\x1f\x7f]{1,128}")
 _RAW_SLACK = 1024
 
 
-def _bare_email(text: str) -> bool:
-    # Bare-email judgement sole authority is
-    # distill_value.bare_email_text (ci-other-cluster-b11):
-    # the backup copy used a looser pattern, so
-    # password=<v>@x.yz / bank_account=<d>@x.yz / pin=<d>@x.yz
-    # read as a bare email and rode backup text past the
-    # secret/PII judgement every other face applies.
-    from .distill_value import bare_email_text
-    return bare_email_text(text)
+from src.common.distill_value import bare_email_text as _bare_email  # noqa: F401
 
 
 def _labelled_value(text: str) -> bool:
@@ -496,9 +490,7 @@ def _canonical_label(text: str) -> str:
 
 
 def _judged_cap(cap: Any) -> Optional[int]:
-    if type(cap) is not int or not 1 <= cap <= MAX_ACTION_CHARS:
-        return None
-    return cap
+    return int_in_range_or_none(cap, 1, MAX_ACTION_CHARS)
 
 
 def subject_or_none(value: Any) -> Optional[str]:
@@ -882,9 +874,7 @@ def targets_or_none(value: Any) -> Optional[list]:
 
 def count_or_zero(value: Any) -> int:
     """True-int count in a sane band, else 0 (bool/str/NaN refuse)."""
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= 1_000_000 else 0
+    return int_in_range_or_default(value, 0, 1_000_000, 0)
 
 
 def scope_is_valid(approval: Any) -> bool:

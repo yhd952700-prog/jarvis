@@ -21,8 +21,8 @@ number and a limit a real positive int -- garbage never stamps,
 never deletes, and never reads as fresh.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
-import math
 import os
 from typing import Any, List, Optional, Tuple
 
@@ -44,14 +44,14 @@ _MAX_HASH_LEN = 256
 
 def renewal_days_or_none(value: Any) -> Optional[int]:
     """Real int renewal days in [1, 3650], else None (refuse)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= MAX_RENEWAL_DAYS else None
+    return int_in_range_or_default(value, 1, MAX_RENEWAL_DAYS, None)
 
 
 def env_renewal_days(name: str, default: int) -> int:
     """Env renewal days: int text clamps into [1, 3650], else default."""
-    raw = (os.environ.get(name) or "").strip()
+    if not isinstance(name, str):
+        return default
+    raw = (os.environ.get(str.__str__(name)) or "").strip()
     if not raw:
         return default
     try:
@@ -87,23 +87,17 @@ def checkpoint_identity_or_none(
 
 def seq_floor_or_none(value: Any) -> Optional[int]:
     """Real non-negative seq floor, else None."""
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 2 ** 63 - 1 else None
+    return int_in_range_or_default(value, 0, 2 ** 63 - 1, None)
 
 
 def stale_window_or_none(value: Any) -> Optional[float]:
     """Finite non-negative stale window seconds, else None."""
-    if type(value) not in (int, float):
-        return None
-    judged = float(value)
-    if not math.isfinite(judged) or judged < 0:
+    judged = finite_number_or_none(value)
+    if judged is None or judged < 0:
         return None
     return judged
 
 
-def stale_limit_or_none(value: Any) -> Optional[int]:
-    """Real positive stale-queue limit, else None."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 100000 else None
+from src.common.policy_value import bounded_positive_int_or_none as _bounded_positive_int_or_none
+from src.common.policy_value import int_in_range_or_default
+stale_limit_or_none = _bounded_positive_int_or_none  # sole authority (ci-other-cluster-b13)

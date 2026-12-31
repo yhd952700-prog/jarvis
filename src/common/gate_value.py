@@ -71,14 +71,6 @@ def gate_flag(value: Any) -> bool:
     return verdict_flag(value)
 
 
-def gate_enforce(value: Any) -> bool:
-    """强制层开关：只有显式真 False 才降级，垃圾一律保持强制。
-
-    与 gate_flag 相反的安全方向：enforce_space=0/""/None/[] 曾被
-    真值读成关闭 Space 层（fail-open）；降级必须是调用方明写的
-    False，任何垃圾形状都按最终形态强制。
-    """
-    return value is not False
 
 
 def gate_registry_owner(
@@ -311,9 +303,9 @@ def judged_gate_space(value: Any) -> Optional[str]:
     return judged
 
 
-def judged_gate_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_gate_method  # noqa: F401
+from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
+gate_enforce = _flag_unless_exact_false  # sole authority: policy_value.flag_unless_exact_false (ci-other-cluster-a21)
 
 
 def judged_gate_params(value: Any) -> Optional[Dict[str, Any]]:

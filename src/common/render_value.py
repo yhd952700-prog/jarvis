@@ -93,9 +93,6 @@ def render_rows(value: Any) -> list:
     return [row for row in value if isinstance(row, Mapping)]
 
 
-def render_flag(value: Any) -> bool:
-    """Only real True enables/runs; ``"false"`` never does."""
-    return value is True
 
 
 def render_name(value: Any, fallback: str = "未命名技能") -> str:
@@ -106,30 +103,21 @@ def render_name(value: Any, fallback: str = "未命名技能") -> str:
 
 # --- pdf render dual-engine adapter + verdict refill (render-check-b) ---
 
-def judged_pdf_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_pdf_space  # noqa: F401
 
 
-def judged_pdf_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_pdf_method  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+render_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
-def judged_pdf_params(value):
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_pdf_params  # noqa: F401
 
 
 def pdf_error_parts(error) -> dict:
     """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "pdf-render core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'pdf-render core refused')
 
 
 _PDF_RAISE_SOURCES = {
@@ -161,8 +149,7 @@ _PDF_ACTIONS = {
 }
 
 
-def _pdf_int(value, lo, hi):
-    return type(value) is int and lo <= value <= hi
+from src.common.policy_value import exact_int_between as _pdf_int  # noqa: F401
 
 
 def pdf_verdict_or_none(method, params, verdict):

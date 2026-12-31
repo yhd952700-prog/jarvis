@@ -290,24 +290,13 @@ def review_text_or_none(value: Any) -> Optional[str]:
 # and let garbage envelopes reach the sidecar. Shape judgement
 # delegates to failure_value; TS judgement order unchanged.
 
-def judged_contract_space(value: Any) -> Optional[str]:
-    """Bounded single-token Space id only; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_contract_space  # noqa: F401
 
 
-def judged_contract_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_contract_method  # noqa: F401
 
 
-def judged_contract_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_contract_params  # noqa: F401
 
 
 def contract_error_parts(error: Any, default_message: str) -> dict:

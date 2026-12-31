@@ -503,14 +503,10 @@ def task_contract_space(value: Any) -> Optional[str]:
     return failure_space_or_none(value)
 
 
-def task_contract_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as task_contract_method  # noqa: F401
 
 
-def task_contract_params(value: Any) -> Optional[dict]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_or_none as task_contract_params  # noqa: F401
 
 
 def task_contract_error_parts(error: Any, fallback: str) -> dict:
@@ -530,15 +526,7 @@ def task_count(value: Any) -> int:
     return value
 
 
-def task_index_or_none(value: Any, bound: Any) -> Optional[int]:
-    """Exact in-range verdict index, else None.
-
-    A garbage index clamped to 0 fabricated the first
-    distribution/group row (c).
-    """
-    if type(value) is not int or type(bound) is not int:
-        return None
-    return value if 0 <= value < bound else None
+from src.common.policy_value import index_or_none as task_index_or_none  # noqa: F401
 
 
 def task_number_or_none(value: Any) -> Optional[float]:

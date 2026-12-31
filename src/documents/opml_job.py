@@ -26,6 +26,7 @@ from src.common.xml_parse import parse_xml, local_name
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 MAX_OUTLINES = 100000
 FIELDS = ("title", "folder", "xml_url", "html_url", "type", "source")
 
@@ -92,8 +93,10 @@ def export_opml_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() != ".opml":
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             file_rows = _rows(raw, rel)
         except Exception as exc:
             failed += 1

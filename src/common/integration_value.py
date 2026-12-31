@@ -8,11 +8,16 @@ registry / approval_gate / base_adapter 的名字、旗标、审批
 """
 from __future__ import annotations
 
+from src.common.policy_value import finite_number_or_none
 from src.common.policy_value import http_status_or_none as _http_status_or_none
 
-import math
 import unicodedata
 from typing import Any, Optional
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_none
+revoked_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
+true_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 _MAX_NAME = 128
 _MAX_TOKEN = 256
@@ -54,9 +59,6 @@ def approval_token_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def true_flag(value: Any) -> bool:
-    """开关/成功结论只认真 True，假值字符串绝不开闸。"""
-    return value is True
 
 
 def config_text(value: Any, what: str, limit: int = 2048,
@@ -97,10 +99,8 @@ def status_count(value: Any) -> int:
 
 def status_seconds(value: Any) -> float:
     """status 时长/时刻清洗：有限非负数，垃圾读 0.0。"""
-    if type(value) not in (int, float):
-        return 0.0
-    num = float(value)
-    if not math.isfinite(num) or num < 0:
+    num = finite_number_or_none(value)
+    if num is None or num < 0:
         return 0.0
     return min(num, 10 ** 12)
 
@@ -137,7 +137,8 @@ def probe_value_ok(value: Any) -> bool:
             "none", "null")
     if type(value) in (int, float):
         # {"id": 0} 此前键值 0 读健康（adapter-check）。
-        return math.isfinite(float(value)) and float(value) > 0
+        number = finite_number_or_none(value)
+        return number is not None and number > 0
     # flag-check: only exact containers keep the empty-result
     # contract; arbitrary objects never read healthy.
     return type(value) in (list, tuple, dict)
@@ -242,10 +243,8 @@ status_code_or_none = _http_status_or_none
 
 def finite_wait(value: Any, cap: float = 3600.0) -> float:
     """等待秒数：真有限数钳 [0,cap]，bool/字符串/垃圾读 0。"""
-    if type(value) not in (int, float):
-        return 0.0
-    num = float(value)
-    if not math.isfinite(num):
+    num = finite_number_or_none(value)
+    if num is None:
         return 0.0
     return min(max(num, 0.0), cap)
 
@@ -375,17 +374,12 @@ def audit_actor(value: Any) -> str:
 def state_ttl_seconds(value: Any) -> float:
     """OAuth state TTL：有限正数钳 [1,3600]，inf/垃圾回默认 600，
     绝不永不过期。"""
-    if type(value) not in (int, float):
-        return 600.0
-    num = float(value)
-    if not math.isfinite(num) or num <= 0:
+    num = finite_number_or_none(value)
+    if num is None or num <= 0:
         return 600.0
     return min(num, 3600.0)
 
 
-def revoked_flag(value: Any) -> bool:
-    """env_fallback_revoked 只认真 1/True，文本 "false" 不读已撤销。"""
-    return value is True or (type(value) is int and value == 1)
 
 
 # ---- connect-check-b 残留面（20261227）----
@@ -443,9 +437,7 @@ def probe_result_or_none(value: Any) -> Optional[tuple]:
 
 
 def incident_id_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int or not 1 <= value <= 10 ** 12:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, 10 ** 12)
 
 
 def credential_doc_or_none(value: Any) -> Optional[dict]:

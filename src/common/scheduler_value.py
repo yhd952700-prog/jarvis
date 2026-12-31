@@ -20,6 +20,8 @@ from src.common.workflow_value import (
 )
 from src.common.distill_value import secret_shaped
 from src.common.grant_value import _named_entity_shadow
+from src.common.policy_value import is_noncharacter
+from src.common.policy_value import int_in_range_or_none
 
 MAX_TICK_INTERVAL = 3600.0
 MAX_STOP_TIMEOUT = 3600.0
@@ -100,9 +102,7 @@ def _is_invisible(ch: str) -> bool:
         or "\U000e0000" <= ch <= "\U000e007f"
 
 
-def _is_noncharacter(ch: str) -> bool:
-    return "\ufdd0" <= ch <= "\ufdef" or ch in ("\ufffe", "\uffff") \
-        or (ord(ch) & 0xFFFE) == 0xFFFE and ord(ch) > 0xFFFF
+_is_noncharacter = is_noncharacter
 
 
 _FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
@@ -692,9 +692,11 @@ def judged_schedule_space(value: Any) -> Optional[str]:
     return judged
 
 
-def judged_schedule_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_schedule_method  # noqa: F401
+from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+from src.common.policy_value import true_bool as _true_bool
+reentrant_flag = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
+tick_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
 def judged_schedule_params(value: Any) -> Optional[dict]:
@@ -765,9 +767,7 @@ def minutes_or_none(value: Any, *, maximum: float,
 
 
 def slot_limit_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int or not 1 <= value <= MAX_SLOT_LIMIT:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, MAX_SLOT_LIMIT)
 
 
 def events_or_none(value: Any) -> Optional[list]:
@@ -906,9 +906,6 @@ MAX_TICK_COUNTER = 10 ** 9
 MAX_CLAIMED_JOBS = 1000
 
 
-def tick_flag(value: Any) -> bool:
-    """Shed/transition flag: only true True sheds."""
-    return value is True
 
 
 def tick_counter(value: Any) -> int:
@@ -1064,9 +1061,7 @@ def judged_interval_seconds(value: Any, *, minimum: int) -> Optional[int]:
 
 def judged_slot(value: Any) -> Optional[int]:
     """Exact bounded slot; bool/str/container/huge read None."""
-    if type(value) is not int or not 0 <= value <= MAX_SLOT:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, MAX_SLOT)
 
 
 def judged_target_date(value: Any) -> Optional[str]:
@@ -1262,9 +1257,6 @@ def judged_job_identity(value: Any, maximum: int) -> Optional[str]:
     return label
 
 
-def reentrant_flag(value: Any) -> Optional[bool]:
-    """Reentrant only exact bool; "false" never reads True."""
-    return value if type(value) is bool else None
 
 
 def judged_enqueue_payload(value: Any) -> Optional[dict]:

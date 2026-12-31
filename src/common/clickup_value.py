@@ -30,6 +30,7 @@ from src.common.crm_value import crm_bool_or_raise, crm_retry_after
 from src.common.distill_value import secret_shaped
 from src.common.integration_value import credential_or_none
 from src.common.token_value import judged_token_params
+from src.common.policy_value import true_bool
 
 __all__ = [
     "crm_bool_or_raise", "crm_retry_after",
@@ -168,9 +169,7 @@ def clickup_id_value(value: Any) -> str:
         return ""
 
 
-def clickup_bool_value(value: Any) -> bool:
-    """读面布尔：只认真 True，\"false\" 绝不读真。"""
-    return value is True
+clickup_bool_value = true_bool
 
 
 def clickup_int_value(value: Any) -> int:
@@ -291,7 +290,7 @@ def clickup_kwargs_or_raise(named: Any, kwargs: Any) -> dict:
             raise ValueError("invalid clickup kwargs")
     try:
         encoded = json.dumps(extra, allow_nan=False)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         raise ValueError("invalid clickup kwargs") from None
     if len(encoded) > 1_000_000:
         raise ValueError("invalid clickup kwargs")
@@ -323,7 +322,7 @@ def clickup_value_or_raise(value: Any, what: str = "value") -> Any:
             raise ValueError(f"invalid clickup {what}")
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         raise ValueError(f"invalid clickup {what}") from None
     if len(encoded) > 1_000_000 or (
             type(value) is float and not math.isfinite(value)):

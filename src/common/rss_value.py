@@ -40,6 +40,7 @@ from src.common.failure_value import (
     failure_params_or_none,
 )
 from src.common.policy_value import strict_int
+from src.common.failure_value import failure_envelope_space
 
 __all__ = [
     "rss_display_text",
@@ -144,8 +145,7 @@ def rss_space_or_none(value: Any) -> Optional[str]:
     return judged
 
 
-def rss_envelope_space(value: Any) -> str:
-    return rss_space_or_none(value) or GLOBAL_SPACE
+rss_envelope_space = failure_envelope_space
 
 
 def rss_method_or_none(value: Any, methods: Any) -> Optional[str]:
@@ -603,14 +603,8 @@ def rss_display_text(value: Any, limit: int = 500) -> str:
     return text[:limit]
 
 
-def rss_enabled_or_none(value: Any) -> Optional[bool]:
-    # Legacy normalisation keeps exact bool / int 0/1; the
-    # dangerous shapes are false-strings and containers.
-    if type(value) is bool:
-        return value
-    if type(value) is int and value in (0, 1):
-        return bool(value)
-    return None
+from src.common.policy_value import stored_flag_or_none as _stored_flag_or_none
+rss_enabled_or_none = _stored_flag_or_none  # sole authority (ci-other-cluster-b13)
 
 
 def rss_interval_or_none(value: Any) -> Optional[int]:

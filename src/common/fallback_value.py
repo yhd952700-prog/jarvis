@@ -8,10 +8,11 @@ failover_value、连通性/本地模型可用性判定归 TS core；本模块只
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Dict, List, Optional
 
 from src.common import resilience_value as _rv
+from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import int_in_range_or_none
 
 MAX_FALLBACKS = 32
 MAX_RULES = 1000
@@ -170,10 +171,7 @@ def detail(value: Any) -> str:
 
 
 def finite_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    number_value = float(value)
-    return number_value if math.isfinite(number_value) else None
+    return finite_number_or_none(value)
 
 
 MAX_COUNTER = 10 ** 12
@@ -185,10 +183,7 @@ def counter_or_none(value: Any) -> Optional[int]:
     篡改计数不得崩排序、不得以负数冒充最闲抢选、不得骑行进
     统计面；调用方对 None 按最忙/归零处置，不回写存量坏行。
     """
-    if type(value) is not int \
-            or value < 0 or value > MAX_COUNTER:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, MAX_COUNTER)
 
 
 def counter_or_zero(value: Any) -> int:

@@ -267,9 +267,7 @@ def judged_skill_space(value):
     return space
 
 
-def judged_skill_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_skill_method  # noqa: F401
 
 
 def judged_skill_params(value):

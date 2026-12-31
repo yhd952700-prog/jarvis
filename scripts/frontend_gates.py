@@ -38,6 +38,7 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import unquote_to_bytes
+from html import unescape as _html_unescape
 
 ROOT = Path(__file__).resolve().parents[1]
 BUDGET_PATH = ROOT / "frontend/gates/perf-budget.json"
@@ -146,9 +147,79 @@ def _external_load_count(text: str) -> int:
     # ("https:\\/\\/cdn.example/") decodes to https:// before
     # the URL is fetched, but the literal scheme pattern read 0.
     text = text.replace("\\/", "/")
+    # fix27: optional chaining loads like the dotted forms --
+    # fetch?.(...), serviceWorker?.register(...),
+    # window?.["fetch"](...), el.setAttribute?.('src', ...) all
+    # measured 0 against the 0 budget. Normalising ?. to the
+    # dotted spelling only merges the two literal forms.
+    text = (text.replace("?.(", "(").replace("?.[", "[")
+            .replace("?.", "."))
+    # fix28: a backtick literal name loads like the quoted form
+    # (el[`src`] = ..., window[`fetch`](...),
+    # setAttribute(`src`, ...)) but bracket/call patterns only
+    # allowed quotes. Normalising an identifier-only template
+    # literal to the quoted spelling merges the two forms; a
+    # template carrying a URL or interpolation is untouched.
+    text = re.sub(r"`([A-Za-z][\w-]*)`", r"'\1'", text)
+    # fix28: 'https://'.concat('cdn/x') joins like the
+    # quote-plus-quote form above and read 0.
+    text = re.sub(r"(['\"`])\s*\.concat\s*\(\s*(['\"`])", "", text)
+    # fix28: a scheme-only literal completed at runtime --
+    # fetch(`https://${host}/x`), fetch('https://' + host),
+    # el.src = 'https://'.concat(host) -- loads off-origin
+    # but the host lookahead read 0. Padding the scheme with
+    # a placeholder host lets the load-context patterns below
+    # count it; a bare scheme string built for display (the
+    # shipped linkifier's `http://${e}`) has no load context
+    # and stays uncounted.
+    text = re.sub(
+        r"(['\"`])(https?|wss?)://(?=\1\s*(?:\+|\.concat\s*\())",
+        r"\1\2://x", text, flags=re.I)
+    text = re.sub(r"`(https?|wss?)://(?=\$\{)", r"`\1://x",
+                  text, flags=re.I)
+    # fix29: a scheme-only literal with the slashes also left
+    # to runtime -- fetch('https:' + host), fetch(`https:${host}`),
+    # new WebSocket('wss:' + host) -- loads off-origin (special
+    # schemes make the slashes optional) but the padding above
+    # required :// and read 0.
+    text = re.sub(
+        r"(['\"`])(https?|wss?):/{0,2}(?=\1\s*(?:\+|\.concat\s*\())",
+        r"\1\2://x", text, flags=re.I)
+    text = re.sub(r"`(https?|wss?):/{0,2}(?=\$\{)", r"`\1://x",
+                  text, flags=re.I)
+    # fix29: CSS identifier escapes spell the same function/at-rule
+    # -- u\\72l(https://...), \\75rl(...), @\\69mport 'https://...'
+    # load while the literal url(/@import patterns read 0. Only the
+    # url/@import spellings are normalised; other identifiers keep
+    # their spelling.
+    def _css_word(word):
+        return "".join(
+            rf"(?:{ch}|\\0*{ord(ch):x}\s?)" for ch in word)
+    text = re.sub(_css_word("url") + r"\s*\(", "url(", text,
+                  flags=re.I)
+    text = re.sub("@" + _css_word("import") + r"\b", "@import",
+                  text, flags=re.I)
+    # fix29: JS octal string escapes decode before the URL is
+    # fetched -- fetch('\\150ttps://...') and
+    # fetch('https\\72//...') load external while the literal
+    # scheme reads 0. Only the scheme-letter/colon/slash octal
+    # spellings are decoded, after the CSS url/@import forms
+    # above so u\\72l( is not read as an octal colon.
+    text = re.sub(
+        r"\\(150|164|160|163|72|57)(?![0-7])",
+        lambda m: chr(int(m.group(1), 8)), text)
+    # fix29: String.raw`https://...` is the same literal URL with
+    # a tag in front; fetch(String.raw`...`), img.src =
+    # String.raw`...` and setAttribute('src', String.raw`...`)
+    # measured 0 because load patterns expect the quote right
+    # after the call/assignment. Dropping the tag merges the two
+    # spellings; a bare String.raw URL with no load context
+    # stays uncounted.
+    text = re.sub(r"\bString\.raw\s*`", "`", text)
     count = len(re.findall(
         rf"<(?:script|link|img|iframe|video|audio|source|track|embed|input"
-        rf"|frame|image|use|feimage|base|mpath|color-profile|cursor"
+        rf"|frame|image|use|feimage|base|mpath|color-profile|cursor|bgsound|mglyph"
+        rf"|definition-src|portal|fencedframe|webview"
         rf"|font-face-uri|tref|altglyph|glyphref)"
         rf"\b{_TAG_GAP}(?:src|xlink:href|href|poster)\s*=\s*['\"]?\s*{_EXT_URL}"
         rf"|<object\b{_TAG_GAP}data\s*=\s*['\"]?\s*{_EXT_URL}"
@@ -157,7 +228,7 @@ def _external_load_count(text: str) -> int:
         rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
         rf"|\.open{_CALL_GAP}\(\s*['\"`][A-Za-z]+['\"`]\s*,\s*['\"`]\s*{_EXT_URL}"
         rf"|\bnew(?:\s|/\*[^*]*\*/)+(?:(?:window|self|globalThis)\s*\.\s*)?\(?(?:Shared)?Worker{_CALL_GAP}\)?\s*\(\s*['\"`]\s*{_EXT_URL}"
-        rf"|\bnew(?:\s|/\*[^*]*\*/)+(?:(?:window|self|globalThis)\s*\.\s*)?\(?(?:WebSocket|EventSource|WebTransport)"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+(?:(?:window|self|globalThis)\s*\.\s*)?\(?(?:WebSocketStream|WebSocket|EventSource|WebTransport)"
         rf"{_CALL_GAP}\)?\s*\(\s*['\"`]\s*"
         rf"(?:(?:https?|wss?)(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[]))|{_SLASH}{_SLASH})"
         # Remaining connection/submission forms (fix21): <form
@@ -173,11 +244,11 @@ def _external_load_count(text: str) -> int:
         # with a comment gap load exactly like .src = /
         # setAttribute('src', ...) and read 0.
         rf"|\.(?:src|href|poster|action|formAction|data|background"
-        rf"|manifest|codebase|archive)(?:\s|/\*[^*]*\*/)*"
-        rf"=\s*['\"`]\s*{_EXT_URL}"
+        rf"|manifest|codebase|archive|serviceURI)(?:\s|/\*[^*]*\*/)*"
+        rf"(?:\|\||&&|\?\?|\+)?=\s*['\"`]\s*{_EXT_URL}"
         rf"|\[\s*['\"](?:src|srcset|imagesrcset|href|poster|action|formAction|data"
         rf"|background|manifest|codebase|archive|ping)['\"]\s*\]"
-        rf"\s*=\s*['\"`]\s*{_EXT_URL}"
+        rf"\s*(?:\|\||&&|\?\?|\+)?=\s*['\"`]\s*{_EXT_URL}"
         rf"|\bsetAttribute{_CALL_GAP}\(\s*['\"]"
         rf"(?:src|srcset|imagesrcset|href|xlink:href|poster|action|formaction|data"
         rf"|background|manifest|codebase|archive|ping)['\"]\s*,"
@@ -236,10 +307,10 @@ def _external_load_count(text: str) -> int:
         rf"\s*['\"](?:src|srcset|imagesrcset|href|xlink:href|poster|action|formaction"
         rf"|data|background|manifest|codebase|archive|ping)['\"]"
         rf"\s*,\s*['\"`]\s*{_EXT_URL}"
-        rf"|\blocation\s*=\s*['\"`]\s*{_EXT_URL}"
+        rf"|\blocation\s*(?:\|\||&&|\?\?)?=\s*['\"`]\s*{_EXT_URL}"
         rf"|\blocation\.(?:assign|replace){_CALL_GAP}"
         rf"\(\s*['\"`]\s*{_EXT_URL}"
-        rf"|\bwindow\.open{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:window|self|globalThis|top|parent)\.open{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
         rf"|\"url\"\s*:\s*\"\s*{_EXT_URL}"
         rf"|\bimage\s*\(\s*['\"]\s*{_EXT_URL}"
         # fix24: bracket-notation calls load/navigate like the
@@ -248,7 +319,7 @@ def _external_load_count(text: str) -> int:
         # serviceWorker["register"](...)); SMIL <animate>/<set>
         # retargets href/src to an external value at runtime --
         # all measured 0 against the 0 budget.
-        rf"|\b(?:window|navigator)\s*\[\s*['\"](?:open|sendBeacon)"
+        rf"|\b(?:window|self|globalThis|top|parent|navigator)\s*\[\s*['\"](?:open|sendBeacon)"
         rf"['\"]\s*\]{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
         rf"|\bserviceWorker\s*\[\s*['\"]register['\"]\s*\]"
         rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
@@ -258,7 +329,7 @@ def _external_load_count(text: str) -> int:
         # prop is how compiled JSX/bundles spell an <img>
         # load, and a manifest start_url launches off-origin
         # -- all measured 0 against the 0 budget.
-        rf"|\bcache\w*\.add{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b\w*cache\w*\.add{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
         rf"|\baxios(?:\s*\.\s*\w+)?{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
         rf"|\bsrc\s*:\s*['\"`]\s*{_EXT_URL}"
         rf"|\"start_url\"\s*:\s*\"\s*{_EXT_URL}"
@@ -297,12 +368,14 @@ def _external_load_count(text: str) -> int:
         # link) load
         # off-origin at a measured 0 against the 0 budget.
         rf"|\bnew(?:\s|/\*[^*]*\*/)+\(?(?:window|self|globalThis)"
-        rf"\s*\[\s*['\"](?:Worker|SharedWorker|WebSocket|EventSource"
+        rf"\s*\[\s*['\"](?:Worker|SharedWorker|WebSocketStream|WebSocket|EventSource"
         rf"|WebTransport|Audio|Request)['\"]\s*\]{_CALL_GAP}\)?"
         rf"\s*\(\s*['\"`]\s*(?:{_EXT_URL}"
         rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
-        rf"|\bReflect\.construct{_CALL_GAP}\(\s*(?:Worker|SharedWorker"
-        rf"|WebSocket|EventSource|WebTransport|Audio|Request)\s*,"
+        rf"|\bReflect\.construct{_CALL_GAP}\(\s*"
+        rf"(?:(?:window|self|globalThis)\s*(?:\.\s*|\[\s*['\"]))?"
+        rf"(?:Worker|SharedWorker|WebSocketStream|WebSocket|EventSource"
+        rf"|WebTransport|Audio|Request)(?:['\"]\s*\])?\s*,"
         rf"\s*\[\s*['\"`]\s*(?:{_EXT_URL}"
         rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
         rf"|\b(?:fetch|sendBeacon|importScripts|fetchLater)\.apply"
@@ -317,17 +390,230 @@ def _external_load_count(text: str) -> int:
         rf"\s*\.\s*(?:call|apply){_CALL_GAP}"
         rf"\(\s*[^,()]+,\s*\[?\s*['\"`]\s*{_EXT_URL}"
         rf"|\[\s*['\"](?:srcset|imagesrcset)['\"]\s*\]"
-        rf"\s*=\s*['\"`]\s*{_EXT_URL}"
-        rf"|\b(?:poster|imagesrcset|baseURL)"
-        rf"\s*:\s*['\"`]\s*{_EXT_URL}",
+        rf"\s*(?:\|\||&&|\?\?|\+)?=\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:poster|imagesrcset|srcset|baseURL)"
+        rf"\s*:\s*['\"`]\s*{_EXT_URL}"
+        # fix27: a parenthesised callee ((fetch)(...),
+        # (window.open)(...)), self/top/parent.open, the
+        # WebSocketStream constructor, a srcset object prop
+        # (compiled JSX), a manifest share_target/file_handlers
+        # "action": target, and .classid assignment load/connect
+        # off-origin at a measured 0 against the 0 budget.
+        rf"|\(\s*(?:fetch|sendBeacon|importScripts|fetchLater)"
+        rf"\s*\){_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\(\s*(?:window|self|globalThis|top|parent)\s*\.\s*open"
+        rf"\s*\){_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\"(?:srcset|action)\"\s*:\s*\"\s*{_EXT_URL}"
+        rf"|\.classid(?:\s|/\*[^*]*\*/)*(?:\|\||&&|\?\?|\+)?=\s*['\"`]\s*{_EXT_URL}"
+        # cluster31: indirect assignment loads like .src = --
+        # Reflect.set(img, "src", url) and
+        # Object.defineProperty(img, "src", {value: url}) /
+        # defineProperties({src: {value: url}}) set the same
+        # loading property without an assignment or setAttribute
+        # spelling; $.getScript/$.getJSON are load-by-name like
+        # axios (bare $.ajax/$.get stay uncounted, generic verbs);
+        # legacy <menuitem>/<command> icon= loads its icon --
+        # all measured 0 against the 0 budget.
+        rf"|\bReflect\.set{_CALL_GAP}\(\s*[^,()]+,\s*['\"]"
+        rf"(?:src|srcset|imagesrcset|href|poster|action|formAction|data"
+        rf"|background|manifest|codebase|archive|ping)['\"]\s*,"
+        rf"\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:Object|Reflect)\.defineProperty{_CALL_GAP}\(\s*[^,()]+,\s*['\"]"
+        rf"(?:src|srcset|imagesrcset|href|poster|action|formAction|data"
+        rf"|background|manifest|codebase|archive|ping)['\"]\s*,"
+        rf"\s*\{{[^{{}}]*?\bvalue\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bObject\.defineProperties{_CALL_GAP}\(\s*[^,()]+,"
+        rf"\s*\{{[^{{}}]*?\b(?:src|srcset|imagesrcset|href|poster"
+        rf"|action|formAction|data|background|manifest|codebase"
+        rf"|archive|ping)\s*:\s*\{{[^{{}}]*?\bvalue\s*:"
+        rf"\s*['\"`]\s*{_EXT_URL}"
+        rf"|(?:\$|jQuery)\s*\.\s*(?:getScript|getJSON)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|<(?:menuitem|command)\b{_TAG_GAP}icon\s*=\s*['\"]?\s*{_EXT_URL}"
+        # cluster32: Reflect.apply(fetch, window, [url]) calls the
+        # network API with no call spelling on fetch itself;
+        # backgroundFetch.fetch(id, url) fetches off-origin in the
+        # background; ky is an HTTP client by name like axios and
+        # $(sel).load(url) loads an HTML fragment like getScript;
+        # legacy <isindex action> submits off-origin -- all
+        # measured 0 against the 0 budget.
+        rf"|\bReflect\.apply{_CALL_GAP}\(\s*"
+        rf"(?:(?:window|self|globalThis|top|parent)\s*\.\s*open"
+        rf"|(?:(?:window|self|globalThis|navigator)\s*\.\s*)?"
+        rf"(?:fetch|sendBeacon|importScripts|fetchLater))\s*,"
+        rf"\s*[^,()]+,\s*\[\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bbackgroundFetch\s*(?:\.\s*fetch|\[\s*['\"]fetch['\"]\s*\])"
+        rf"{_CALL_GAP}\(\s*[^,()]+,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bky(?:\s*\.\s*\w+)?{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|(?:\$|jQuery)\s*\([^()]*\)\s*\.\s*load"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|<isindex\b{_TAG_GAP}action\s*=\s*['\"]?\s*{_EXT_URL}"
+        # fix28: a literal URL array fed to forEach/map(fetch)
+        # fetches every entry; Response.redirect and the
+        # service-worker clients.openWindow/client.navigate
+        # navigate off-origin; location.host/hostname
+        # assignment moves the page to another host; a
+        # <param name=movie/src> value names the plugin
+        # payload; require() of an absolute URL fetches it in
+        # AMD/Node-style loaders -- all measured 0 against the
+        # 0 budget.
+        rf"|\[\s*['\"`]\s*{_EXT_URL}[^\]]*\]\s*\.\s*(?:forEach|map)"
+        rf"{_CALL_GAP}\(\s*(?:fetch|sendBeacon)\b"
+        rf"|\bResponse\.redirect{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bclients\.openWindow{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bclients?\.navigate{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\blocation\.(?:host|hostname)(?:\s|/\*[^*]*\*/)*"
+        rf"(?:\|\||&&|\?\?)?=\s*['\"`][A-Za-z0-9][A-Za-z0-9.-]*['\"`]"
+        rf"|<param\b{_TAG_GAP}name\s*=\s*['\"]?"
+        rf"(?:movie|src|code|archive|data)['\"]?"
+        rf"{_TAG_GAP}value\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|<param\b{_TAG_GAP}value\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"{_TAG_GAP}name\s*=\s*['\"]?(?:movie|src|code|archive|data)['\"]?"
+        rf"|\brequire{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        # cluster33: a bound URL loads when the bound function is
+        # later called (fetch.bind(null, url) measured 0; only the
+        # bind(...)(url) spelling counted); Reflect.apply with a
+        # navigator.sendBeacon/fetchLater callee and
+        # Reflect.construct with a qualified constructor
+        # (window.Worker) likewise (fix28 covered the other
+        # qualified Reflect.apply callees and require());
+        # requirejs with a single external string loads that
+        # module (only the AMD array form counted); got /
+        # superagent / needle are HTTP clients by name like
+        # axios/ky, needle(method, url) and undici.request /
+        # http.get / https.get fetch by name too; an axios/got
+        # config object ({url: ...}) carries the URL with no
+        # string first argument (bare url: props stay uncounted,
+        # shipped index uses url: for a download link); loadjs /
+        # $script are script loaders by name like getScript --
+        # all measured 0 against the 0 budget.
+        rf"|\b(?:fetch|sendBeacon|importScripts|fetchLater)\.bind"
+        rf"{_CALL_GAP}\(\s*[^,()]+,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bReflect\.apply{_CALL_GAP}\(\s*navigator\s*\.\s*"
+        rf"(?:sendBeacon|fetchLater)\s*,"
+        rf"\s*[^,()]+,\s*\[\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bReflect\.construct{_CALL_GAP}\(\s*"
+        rf"(?:window|self|globalThis)\s*\.\s*"
+        rf"(?:Worker|SharedWorker|WebSocketStream|WebSocket"
+        rf"|EventSource|WebTransport|Audio|Request)\s*,"
+        rf"\s*\[\s*['\"`]\s*(?:{_EXT_URL}"
+        rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\brequirejs{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:got|superagent|needle)(?:\s*\.\s*\w+)?"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bneedle{_CALL_GAP}\(\s*['\"`][A-Za-z]+['\"`]\s*,"
+        rf"\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bundici\s*\.\s*(?:request|stream|pipeline|connect)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bhttps?\s*\.\s*(?:get|request)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:axios|got)(?:\s*\.\s*\w+)?{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|(?:\bloadjs|\$script){_CALL_GAP}"
+        rf"\(\s*\[?\s*['\"`]\s*{_EXT_URL}"
+        # fix29: logical/compound assignment loads like plain
+        # assignment (img.src ||= ..., el['src'] ??= ...,
+        # location.href ||= ..., img.srcset ||= ... via the
+        # srcset candidate scan below) and measured 0 because
+        # every assignment pattern required a bare '='.
+        # <fencedframe>/<webview> src load a document like
+        # <iframe>; Reflect.defineProperty sets the same
+        # loading property as Object.defineProperty;
+        # Reflect.construct(globalThis['Worker'], [...]) hides
+        # the constructor behind a bracket qualifier and
+        # Reflect.apply(window.open, ...) the callee;
+        # ofetch/wretch/redaxios are HTTP clients by name like
+        # axios/ky (got/superagent/undici already counted by
+        # cluster33); a destructuring [img.src] = ['https://...']
+        # assigns the loading property with no '=' next to it --
+        # all measured 0 against the 0 budget.
+        rf"|\b(?:ofetch|wretch|redaxios)(?:\s*\.\s*\w+)?"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\[\s*[^,\]]*?\.(?:src|href|poster|action|formAction|data"
+        rf"|background|manifest|codebase|archive|serviceURI)\s*\]"
+        rf"\s*=\s*\[\s*['\"`]\s*{_EXT_URL}"
+        # cluster34: an unquoted type=importmap/speculationrules
+        # block (below) maps/prerenders off-origin like the
+        # quoted spelling; bracket XHR open (x['open']('GET',
+        # url)) and this['fetch'] load like the dotted forms;
+        # navigation.navigate moves the page off-origin like
+        # location.assign; socket.io io()/io.connect, SockJS,
+        # mqtt.connect and Stomp.client connect by name like
+        # WebSocket; importShim loads a module like import() --
+        # all measured 0 against the 0 budget.
+        rf"|\[\s*['\"]open['\"]\s*\]{_CALL_GAP}"
+        rf"\(\s*['\"`][A-Za-z]+['\"`]\s*,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bthis\s*\[\s*['\"]"
+        rf"(?:fetch|importScripts|sendBeacon|fetchLater)['\"]\s*\]"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnavigation\s*(?:\.\s*navigate|\[\s*['\"]navigate['\"]\s*\])"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bio(?:\s*\.\s*connect)?{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*(?:{_EXT_URL}"
+        rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+SockJS{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bmqtt\s*\.\s*connect{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*(?:{_EXT_URL}"
+        rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bStomp\s*\.\s*client{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*(?:{_EXT_URL}"
+        rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bimportShim{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        # cluster35: bare open(url) is window.open with the
+        # receiver implicit; a FontFace source url() is a font
+        # load the woff2 exclusion in the CSS url() scan below
+        # dropped; .dynsrc/.lowsrc assignment loads like .src;
+        # msapplication tile-logo / notification polling-uri /
+        # starturl metas load/launch their content URL (only
+        # TileImage/config counted); PresentationRequest loads
+        # the receiver page; a FedCM configURL fetches the IdP
+        # config; d3 loaders, $http (config-object and verb
+        # forms; $http.get already matched http.get), pdf.js
+        # getDocument, Leaflet tileLayer, Hls loadSource,
+        # loadScript by name, Reflect.get(window, 'fetch')(...)
+        # and vegaEmbed fetch by name like axios/getScript; a
+        # jwplayer setup file: names the media -- all measured
+        # 0 against the 0 budget.
+        rf"|(?<![\w$.])open{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+FontFace{_CALL_GAP}"
+        rf"\(\s*['\"`][^'\"`]*['\"`]\s*,\s*['\"`]\s*"
+        rf"(?:url\(\s*['\"]?\s*)?{_EXT_URL}"
+        rf"|\.(?:dynsrc|lowsrc)(?:\s|/\*[^*]*\*/)*"
+        rf"(?:\|\||&&|\?\?|\+)?=\s*['\"`]\s*{_EXT_URL}"
+        rf"|<meta\b(?={_TAG_GAP}name\s*=\s*['\"]?msapplication-"
+        rf"(?:[\w-]*logo|notification|starturl)\b)"
+        rf"{_TAG_GAP}content\s*=\s*['\"][^'\"]*?{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+PresentationRequest"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bconfigURL\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bd3\s*\.\s*(?:json|csv|tsv|text|xml|html|image"
+        rf"|blob|buffer){_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\$http(?:\s*\.\s*\w+)?{_CALL_GAP}"
+        rf"\(\s*(?:['\"`]\s*{_EXT_URL}"
+        rf"|\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL})"
+        rf"|\b(?:pdfjsLib|PDFJS)\s*\.\s*getDocument{_CALL_GAP}"
+        rf"\(\s*(?:['\"`]\s*{_EXT_URL}"
+        rf"|\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL})"
+        rf"|\btileLayer(?:\s*\.\s*\w+)?{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.loadSource{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bloadScript{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bReflect\.get{_CALL_GAP}\("
+        rf"\s*(?:window|self|globalThis|navigator)\s*,\s*['\"]"
+        rf"(?:fetch|sendBeacon|importScripts|fetchLater|open)"
+        rf"['\"]\s*\){_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bvegaEmbed{_CALL_GAP}\(\s*[^,()]+,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bjwplayer{_CALL_GAP}\([^()]*\)\s*\.\s*setup"
+        rf"{_CALL_GAP}\(\s*\{{[^{{}}]*?\bfile\s*:\s*['\"`]\s*{_EXT_URL}",
         text, re.I))
     # cluster26: importmap/speculationrules script bodies map
     # module names / prerender targets to URLs in JSON -- an
     # external mapping loads/prerenders off-origin while the
     # <script> tag itself has no src to count.
     for block in re.findall(
-            r"<script\b[^>]*type\s*=\s*['\"]"
-            r"(?:importmap|speculationrules)['\"][^>]*>(.*?)</script>",
+            r"<script\b[^>]*type\s*=\s*['\"]?"
+            r"(?:importmap|speculationrules)\b['\"]?[^>]*>(.*?)</script>",
             text, re.I | re.S):
         count += len(re.findall(rf"['\"]\s*{_EXT_URL}", block, re.I))
     # image-set() candidates are bare strings; count every
@@ -340,10 +626,42 @@ def _external_load_count(text: str) -> int:
     for block in re.findall(rf"\.addAll{_CALL_GAP}\(\s*\[([^\]]*)\]",
                             text):
         count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    # AMD define/require/requirejs take a dependency array; an
+    # external entry loads that module off-origin and measured 0
+    # (cluster31). Local entries stay uncounted.
+    for block in re.findall(
+            rf"\b(?:define|requirejs|require){_CALL_GAP}\("
+            rf"(?:\s*['\"][^'\"]*['\"]\s*,)?\s*\[([^\]]*)\]",
+            text):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    # cluster35: workbox precacheAndRoute([{url: ...}]) fetches
+    # every entry into the precache; the unquoted url: prop
+    # measured 0 (bare url: props stay uncounted elsewhere,
+    # shipped index uses url: for a download link).
+    for block in re.findall(
+            rf"\bprecacheAndRoute{_CALL_GAP}\(\s*\[([^\]]*)\]",
+            text):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    # cluster32: an <iframe srcdoc> value is entity-decoded by
+    # the HTML parser before the inner document loads, and the
+    # standard spelling encodes the markup itself
+    # (srcdoc="&lt;img src=&quot;https://...&quot;&gt;") -- the
+    # raw scan reads no tag there and measured 0. Count the
+    # decoded inner loads beyond what the raw value already
+    # counted, so the unencoded spelling is not double-counted.
+    for dq, sq in re.findall(
+            r"\bsrcdoc\s*=\s*(?:\"([^\"]*)\"|'([^']*)')",
+            text, re.I):
+        value = dq or sq
+        decoded = _html_unescape(value)
+        if decoded != value:
+            count += max(0, _external_load_count(decoded)
+                         - _external_load_count(value))
     # Unquoted srcset (single candidate, no spaces) is valid HTML
     # and measured 0 when only quoted values were scanned (fix21).
     for quoted, bare in re.findall(
-            r"\b(?:image)?srcset\s*=\s*(?:['\"]([^'\"]*)|([^\s>]+))",
+            r"\b(?:image)?srcset\s*(?:\|\||&&|\?\?|\+)?=\s*"
+            r"(?:['\"]([^'\"]*)|([^\s>]+))",
             text, re.I):
         value = quoted or bare
         count += sum(
@@ -362,7 +680,7 @@ def _gz(data: bytes) -> int:
 
 
 def _entry_static_imports(entry_src: str) -> int:
-    """Count static module pulls in entry.ts (budget gate).
+    r"""Count static module pulls in entry.ts (budget gate).
 
     fix19 counted `^import[\s{*'"]` plus same-line export-from, but
     indented imports and multi-line re-exports
@@ -428,9 +746,10 @@ def _entry_static_imports(entry_src: str) -> int:
     # module exactly like the one-line form but the per-line
     # scan measured 0 (cluster29); scan the joined text with
     # import lines removed.
+    # fix27: require?.("./heavy") bundles like require(...).
     joined = "\n".join(
         line for line in entry_src.splitlines()
-        if not line.strip().startswith("import"))
+        if not line.strip().startswith("import")).replace("?.(", "(")
     # require with a line/multiple-block comment gap
     # (require //x\n("./heavy")) pulls like require("./heavy")
     # but read 0 (fix24).

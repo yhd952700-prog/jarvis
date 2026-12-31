@@ -11,6 +11,7 @@ judgement delegates to ``expiry_value``; single-line/text judgement
 delegates to ``capability_value`` -- no second numeric/text authority.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import math
 import unicodedata
@@ -18,6 +19,14 @@ from typing import Any, List, Optional, Tuple
 
 from src.common.capability_value import single_line_or_none, text_or_none
 from src.common.expiry_value import epoch_or_none, positive_ttl_or_none
+from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_none
+bool_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
+etcd_flag_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
+stored_switch_on = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
+true_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_ID_CHARS = 256
 MAX_PATH_CHARS = 4096
@@ -130,18 +139,8 @@ def optional_text_or_none(value: Any) -> Optional[str]:
     return judged
 
 
-def true_flag(value: Any) -> bool:
-    """Only a real True opens a switch / grants a takeover."""
-    return value is True
 
 
-def stored_switch_on(value: Any) -> bool:
-    """Stored switch fact: only integer 1 (or True) is ON.
-
-    A stored ``"false"`` text / 2 / NaN is garbage and reads OFF --
-    the local-desktop gate must never open on a truthy string.
-    """
-    return value is True or (type(value) is int and value == 1)
 
 
 def ttl_seconds_or_none(value: Any) -> Optional[float]:
@@ -235,15 +234,13 @@ def heartbeat_interval_seconds(value: Any, default: float = 300.0) -> float:
     """
     # The default itself is judged: a NaN/negative/evil default
     # returned verbatim re-created the busy-loop it guards against.
-    if type(default) in (int, float) and math.isfinite(default) \
-            and default > 0:
-        judged_default = min(max(float(default), 0.01), 600.0)
+    default_number = finite_number_or_none(default)
+    if default_number is not None and default_number > 0:
+        judged_default = min(max(default_number, 0.01), 600.0)
     else:
         judged_default = 300.0
-    if type(value) not in (int, float):
-        return judged_default
-    number = float(value)
-    if not math.isfinite(number) or number <= 0:
+    number = finite_number_or_none(value)
+    if number is None or number <= 0:
         return judged_default
     return min(max(number, 0.01), 600.0)
 
@@ -254,9 +251,7 @@ def expiry_ms_or_none(value: Any) -> Optional[int]:
     ``int("123")``/``int(True)``/``int(1.9)`` coerced garbage verdicts
     into a held lease expiry; NaN crashed the caller.
     """
-    if type(value) is int and 0 <= value <= 2**63 - 1:
-        return value
-    return None
+    return int_in_range_or_none(value, 0, 2**63 - 1)
 
 
 def _plain_snapshot(value: Any, depth: int, budget: List[int]):
@@ -353,14 +348,6 @@ def mapping_list_or_none(value: Any) -> Optional[List[dict]]:
     return out
 
 
-def bool_or_none(value: Any) -> Optional[bool]:
-    """Real bool only; ``"false"``/1/container garbage reads None.
-
-    A truthy ``"false"`` recovery flag invented a healthy save, and
-    ``bool("false")`` read an abandoned-claim verdict as abandoned --
-    the claim-steal direction. Garbage must refuse, not coerce.
-    """
-    return value if type(value) is bool else None
 
 
 def epoch_ms_or_none(value: Any) -> Optional[int]:
@@ -558,13 +545,6 @@ def etcd_counter_or_none(value: Any, *, low: int = 0) -> Optional[int]:
     return redis_counter_or_none(value, low=low)
 
 
-def etcd_flag_or_none(value: Any) -> Optional[bool]:
-    """CAS/ping reply: only a real bool; ``"false"`` is garbage.
-
-    A truthy ``"false"`` CAS reply read as acquired/consumed --
-    the replay fail-open direction.
-    """
-    return value if type(value) is bool else None
 
 
 def etcd_row_or_none(value: Any):

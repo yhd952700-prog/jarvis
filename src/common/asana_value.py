@@ -23,6 +23,9 @@ from src.common.crm_value import (
     crm_bool_or_raise, crm_deep_copy, crm_int_value,
     crm_limit_or_raise, crm_text_value,
 )
+from src.common.crm_value import (
+    cleaned_text_or_raise,
+)
 
 __all__ = [
     "crm_bool_or_raise", "crm_deep_copy", "crm_int_value",
@@ -57,10 +60,7 @@ def _clean(value: Any, limit: int,
 
 def asana_text_or_raise(value: Any, what: str, limit: int = 255,
                         multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
-    if text is None:
-        raise ValueError(f"invalid asana {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline), "asana", what)
 
 
 def asana_optional_text(value: Any, what: str, limit: int = 255,
@@ -178,7 +178,7 @@ def asana_opt_fields_or_raise(value: Any) -> str:
 def _json_copy(value: Any, what: str) -> Any:
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError(
             f"asana {what} not JSON serializable") from exc
     if len(encoded) > 1_000_000:
@@ -191,10 +191,15 @@ def asana_kwargs_or_raise(kwargs: dict, allowed: dict) -> dict:
     **kwargs 原样进 task/project/comment 载荷并可覆盖具名
     workspace/name/text），未知键拒绝。allowed 值是判定种类：
     bool/gid/text/multiline/date/datetime/gid_list/json。"""
-    if not isinstance(kwargs, dict):
+    if not isinstance(kwargs, dict) \
+            or not isinstance(allowed, dict):
         raise ValueError("invalid asana kwargs")
+    allowed = {k: v for k, v in dict.items(allowed)
+               if type(k) is str}
     out = {}
-    for key, value in kwargs.items():
+    for key, value in dict.items(kwargs):
+        if type(key) is not str:
+            raise ValueError("invalid asana kwargs")
         if key == "approval_id":
             continue
         if key not in allowed:

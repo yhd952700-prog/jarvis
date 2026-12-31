@@ -30,12 +30,24 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
 MAX_BOOKS = 100000
+MAX_MEMBER_BYTES = 10 * 1024 * 1024
 FIELDS = ["title", "creator", "language", "identifier", "publisher",
           "date", "chapters", "source"]
 
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _sha256_file(path: Path):
+    """Stream-hash a source archive; never load it whole into memory."""
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
 
 
 
@@ -45,12 +57,20 @@ def _texts(root: Any, name: str) -> List[str]:
             if local_name(el.tag) == name and (el.text or "").strip()]
 
 
-def _book(raw: bytes) -> Dict[str, Any]:
-    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+def _member(zf: zipfile.ZipFile, name: str) -> bytes:
+    """Read one container/OPF member, capped: a tiny EPUB must not
+    decompress into an unbounded XML document (zip-bomb member)."""
+    if zf.getinfo(name).file_size > MAX_MEMBER_BYTES:
+        raise ValueError(f"epub member too large: {name}")
+    return zf.read(name)
+
+
+def _book(path: Path) -> Dict[str, Any]:
+    with zipfile.ZipFile(path) as zf:
         names = set(zf.namelist())
         if "META-INF/container.xml" not in names:
             raise ValueError("epub has no META-INF/container.xml")
-        container = parse_xml(zf.read("META-INF/container.xml"))
+        container = parse_xml(_member(zf, "META-INF/container.xml"))
         opf_path = ""
         for el in container.iter():
             if local_name(el.tag) == "rootfile" and el.get("full-path"):
@@ -58,7 +78,7 @@ def _book(raw: bytes) -> Dict[str, Any]:
                 break
         if not opf_path or opf_path not in names:
             raise ValueError("epub container names no readable OPF")
-        opf = parse_xml(zf.read(opf_path))
+        opf = parse_xml(_member(zf, opf_path))
     titles = _texts(opf, "title")
     if not titles:
         raise ValueError("epub OPF has no title")
@@ -99,9 +119,9 @@ def export_epub_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() != ".epub":
             skipped += 1
             continue
-        raw = path.read_bytes()
+        source_sha256, source_bytes = _sha256_file(path)
         try:
-            book = _book(raw)
+            book = _book(path)
         except Exception as exc:
             failed += 1
             entries.append({"source": rel, "status": "failed",
@@ -114,8 +134,8 @@ def export_epub_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         records.append(book)
         entries.append({"source": rel, "status": "converted",
                         "title": book["title"],
-                        "source_sha256": _sha256(raw),
-                        "source_bytes": len(raw)})
+                        "source_sha256": source_sha256,
+                        "source_bytes": source_bytes})
 
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=FIELDS)

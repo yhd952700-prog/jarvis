@@ -17,6 +17,9 @@ from __future__ import annotations
 import math
 from typing import Any, Optional
 from .policy_value import strict_int
+from src.common.policy_value import exact_dict_copy
+from src.common.policy_value import finite_nonnegative_or_none as _finite_nonnegative_or_none
+finite_nonneg_number_or_none = _finite_nonnegative_or_none  # sole authority: policy_value.finite_nonnegative_or_none (ci-other-cluster-a20)
 
 # A sandbox run longer than a day is a hung run, not a limit; config
 # timeouts for skill/plugin entrypoints are far smaller (300s import
@@ -27,14 +30,8 @@ MAX_CONFIG_TIMEOUT_SECONDS = 3_600
 _RISK_TIERS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 
-def true_flag(value: Any) -> bool:
-    """Safety flag on only for the real True (never "false"/1)."""
-    return value is True
 
 
-def readonly_flag(value: Any) -> bool:
-    """Read-only stays on unless the caller passed the real False."""
-    return value is not False
 
 
 def bounded_positive_int(value: Any, *, high: int) -> Optional[int]:
@@ -119,8 +116,7 @@ def text_or_empty(value: Any, high: Optional[int] = None) -> str:
     return value[:high] if high is not None else value
 
 
-def dict_or_empty(value: Any) -> dict:
-    return dict(value) if isinstance(value, dict) else {}
+dict_or_empty = exact_dict_copy
 
 
 def metadata_or_empty(value: Any) -> dict:
@@ -175,16 +171,6 @@ def nonneg_int_or_zero(value: Any, *, high: int = 10 ** 15) -> int:
     return min(value, high)
 
 
-def finite_nonneg_number_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    if not math.isfinite(number) or number < 0:
-        return None
-    return number
 
 
 # --- sandbox-check-b: dual-engine security adapter + verdict refill ---
@@ -193,14 +179,14 @@ def finite_nonneg_number_or_none(value: Any) -> Optional[float]:
 # a missing/garbage blocked-bind reason is a refusal, a garbage
 # validate result is an error, secret-named env never rides allowed.
 
-def judged_sandbox_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_sandbox_space  # noqa: F401
 
 
-def judged_sandbox_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_sandbox_method  # noqa: F401
+from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
+from src.common.policy_value import true_bool as _true_bool
+readonly_flag = _flag_unless_exact_false  # sole authority: policy_value.flag_unless_exact_false (ci-other-cluster-a21)
+true_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
 def judged_sandbox_params(value: Any) -> Optional[dict]:
@@ -217,11 +203,8 @@ def judged_sandbox_params(value: Any) -> Optional[dict]:
 
 
 def sandbox_error_parts(error: Any) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "security core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'security core refused')
 
 
 def _bounded_path(value: Any) -> Optional[str]:

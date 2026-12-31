@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from src.common.policy_value import nonneg_int_or_none
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _MAX_VERSION = 128
@@ -44,10 +45,7 @@ def clean_sha256(value: Any) -> str | None:
     return sha if _HEX64.match(sha) else None
 
 
-def clean_size(value: Any) -> int | None:
-    if type(value) is not int or value < 0:
-        return None
-    return value
+clean_size = nonneg_int_or_none
 
 
 def clean_required_paths(value: Any) -> list[str] | None:

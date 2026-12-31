@@ -14,6 +14,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 from .policy_value import mapping_or_empty, single_line_text, true_bool
+from src.common.policy_value import bounded_int_or_none
 
 __all__ = [
     "mapping_or_empty",
@@ -37,12 +38,7 @@ MAX_CONFIG_NODES = 50_000
 MAX_CONFIG_CHARS = 4_194_304
 
 
-def _judged_bound(value: Any, maximum: int) -> Optional[int]:
-    # Exact bounded cap/limit: garbage caps crashed comparisons and
-    # an astronomical limit silently widened every bound (e).
-    if type(value) is not int or not 0 <= value <= maximum:
-        return None
-    return value
+_judged_bound = bounded_int_or_none
 
 
 def _unsafe(text: str) -> bool:

@@ -756,7 +756,7 @@ class SlackAdapter(BaseIntegrationAdapter):
                 method="POST",
             )
             with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                body = resp.read().decode("utf-8")
+                body = resp.read(65536).decode("utf-8")
                 success = resp.status == 200 and body == "ok"
                 if not success:
                     self._logger.warning(

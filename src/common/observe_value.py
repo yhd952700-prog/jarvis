@@ -11,6 +11,8 @@ import os
 from typing import Any, Mapping, Optional
 
 from .metrics_value import label as _label
+from src.common.policy_value import mapping_or_empty
+from src.common.policy_value import int_in_range_or_none
 
 MAX_TEXT = 500
 
@@ -59,10 +61,7 @@ def host_text(value: Any) -> Optional[str]:
 
 
 def port_or_none(value: Any) -> Optional[int]:
-    if type(value) is int \
-            and 1 <= value <= 65535:
-        return value
-    return None
+    return int_in_range_or_none(value, 1, 65535)
 
 
 def env_mapping(value: Any) -> Mapping[str, Any]:
@@ -92,8 +91,7 @@ def probe_rows(value: Any) -> list:
     return out
 
 
-def report_mapping(value: Any) -> dict:
-    return value if isinstance(value, dict) else {}
+report_mapping = mapping_or_empty
 
 
 def text_list(value: Any) -> list:

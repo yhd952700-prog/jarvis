@@ -44,7 +44,6 @@ from typing import Any, Optional, Tuple
 
 from src.common.chain_value import judged_id, judged_text
 from src.common.failure_value import (
-    failure_error_parts as _failure_error_parts,
     failure_method_or_none as _failure_method_or_none,
     failure_params_or_none as _failure_params_or_none,
     failure_space_or_none as _failure_space_or_none,
@@ -422,10 +421,8 @@ def delegate_params_or_none(value: Any) -> Optional[dict]:
 
 
 def delegate_error_parts(error: Any) -> dict:
-    parts = _failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "delegation registry core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'delegation registry core refused')
 
 
 def delegate_refusal_reason(value: Any) -> str:

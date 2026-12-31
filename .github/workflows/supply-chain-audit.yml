@@ -29,6 +29,11 @@ on:
       - "go-engine/**"
       - "sdk/go/**"
       - "sdk/rust/**"
+      - "sdk/javascript/**"
+      - "sdk/java/**"
+      - "sdk/php/**"
+      - "sdk/csharp/**"
+      - "sdk/ruby/**"
       - ".github/workflows/supply-chain-audit.yml"
   # push mirrors pull_request paths (workflow cluster32): cargo-check is
   # blocking, but batches land by direct push to main -- without this
@@ -40,6 +45,11 @@ on:
       - "go-engine/**"
       - "sdk/go/**"
       - "sdk/rust/**"
+      - "sdk/javascript/**"
+      - "sdk/java/**"
+      - "sdk/php/**"
+      - "sdk/csharp/**"
+      - "sdk/ruby/**"
       - ".github/workflows/supply-chain-audit.yml"
 
 permissions:
@@ -124,3 +134,154 @@ jobs:
         run: |
           cargo --version
           cargo check --all-targets
+
+  go-sdk-check:
+    name: go build+vet (sdk/go)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster34): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sdk/go/jarvis/go.mod
+
+      - name: go build + vet sdk/go/jarvis
+        working-directory: sdk/go/jarvis
+        run: |
+          go version
+          go build ./...
+          go vet ./...
+
+  js-sdk-check:
+    name: tsc build (sdk/javascript)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster34): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+
+      # --ignore-scripts: the package prepare script runs the same tsc
+      # build; run it explicitly below so a build break is this step,
+      # not an install side effect. npm ci installs the locked tree.
+      - name: npm ci + build sdk/javascript/jarvis-sdk
+        working-directory: sdk/javascript/jarvis-sdk
+        run: |
+          node --version
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+
+  java-sdk-check:
+    name: mvn compile (sdk/java)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster34): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29). Until
+    # now this SDK compiled only inside the continue-on-error SpotBugs
+    # job, so a build break reported green.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Runner-preinstalled JDK/Maven (same assumption the SpotBugs
+      # job's mvn compile already makes); versions printed for triage.
+      # pom.xml pins source/target 11, so any current runner JDK
+      # compiles the same language level.
+      - name: mvn compile sdk/java/jarvis-sdk
+        run: |
+          java -version
+          mvn -version
+          mvn -q -f sdk/java/jarvis-sdk/pom.xml compile
+
+  php-sdk-check:
+    name: composer validate + php -l (sdk/php)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster35): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    # Dependabot updates this SDK (composer) and nothing compiled it.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Runner-preinstalled PHP/Composer (same assumption the
+      # java-sdk-check job makes for JDK/Maven); versions printed.
+      # composer.json requires php >=7.4, so any current runner PHP
+      # lints the same language level.
+      - name: composer validate + php -l sdk/php/jarvis-sdk
+        working-directory: sdk/php/jarvis-sdk
+        run: |
+          php -v
+          composer --version
+          composer validate --no-check-publish
+          find src -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  csharp-sdk-check:
+    name: dotnet build (sdk/csharp)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster35): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    # Dependabot updates this SDK (nuget) and nothing compiled it.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Runner-preinstalled .NET SDK (same assumption the
+      # java-sdk-check job makes for JDK/Maven); version printed.
+      # The csproj targets net6.0 with no package references, so the
+      # build only needs the targeting pack restore pulls from NuGet.
+      - name: dotnet build sdk/csharp/jarvis-sdk
+        run: |
+          dotnet --version
+          dotnet build sdk/csharp/jarvis-sdk/JarvisSdk.csproj -c Release --nologo
+
+  ruby-sdk-check:
+    name: ruby -c + gem build (sdk/ruby)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster35): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Runner-preinstalled Ruby (same assumption the java-sdk-check
+      # job makes for JDK/Maven); version printed. The gemspec
+      # requires ruby >= 2.7.0, so any current runner Ruby parses the
+      # same language level. gem build validates the spec itself.
+      - name: ruby -c + gem build sdk/ruby/jarvis-sdk
+        working-directory: sdk/ruby/jarvis-sdk
+        run: |
+          ruby -v
+          find lib -name '*.rb' -print0 | xargs -0 -n1 ruby -c
+          gem build jarvis-sdk.gemspec --output=/tmp/jarvis-sdk.gem
+
+# Still uncovered, recorded not hidden (workflow cluster35):
+# sdk/kotlin has no Gradle wrapper committed, so a CI build would
+# ride whatever Gradle the runner ships (unpinned); sdk/swift needs
+# a macOS runner, outside the pinned runner labels. Both need an
+# owner decision before a blocking gate can be honest.

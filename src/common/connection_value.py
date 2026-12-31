@@ -30,7 +30,6 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.common.failure_value import (
     failure_error_parts,
     failure_method_or_none,
-    failure_params_or_none,
     failure_space_or_none,
     failure_text_or_empty,
 )
@@ -59,9 +58,7 @@ def judged_connection_method(value: Any, methods: Any) -> Optional[str]:
     return failure_method_or_none(value, methods)
 
 
-def judged_connection_params(value: Any) -> Optional[Dict[str, Any]]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_connection_params  # noqa: F401
 
 
 def connection_error_parts(

@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 SUFFIXES = {".url", ".webloc"}
 FIELDS = ["source", "scheme", "host", "path"]
 
@@ -72,8 +73,10 @@ def export_shortcut_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if suffix not in SUFFIXES:
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             row = _shortcut(raw, suffix)
         except Exception as exc:
             failed += 1

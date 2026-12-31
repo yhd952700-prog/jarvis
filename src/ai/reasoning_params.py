@@ -76,9 +76,9 @@ OLLAMA_GPT_OSS_HARD_LEVEL = "high"
 
 def _rp_facts(provider: Any, model: Any, route_grade: Any) -> dict[str, Any]:
     return {
-        "provider": str(provider or ""),
-        "model": str(model or ""),
-        "grade": str(route_grade or ""),
+        "provider": provider if type(provider) is str else "",
+        "model": model if type(model) is str else "",
+        "grade": route_grade if type(route_grade) is str else "",
     }
 
 

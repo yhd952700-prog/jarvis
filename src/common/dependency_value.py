@@ -35,15 +35,10 @@ __all__ = [
 ]
 
 
-def judged_dependency_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_dependency_space  # noqa: F401
 
 
-def judged_dependency_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_dependency_method  # noqa: F401
 
 
 def judged_dependency_params(value):

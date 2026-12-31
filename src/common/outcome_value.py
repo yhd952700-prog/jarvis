@@ -8,35 +8,24 @@ delegates to failure_value; no second copy of the rules.
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 __all__ = ["judged_outcome_space", "judged_outcome_method",
            "judged_outcome_params", "outcome_error_parts"]
 
 
-def judged_outcome_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_outcome_space  # noqa: F401
 
 
-def judged_outcome_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_outcome_method  # noqa: F401
 
 
-def judged_outcome_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_outcome_params  # noqa: F401
 
 
 def outcome_error_parts(error: Any) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "aggregate result core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'aggregate result core refused')
 
 
 # companyos-audit 20261229: outcome close judgement (ELv2 design

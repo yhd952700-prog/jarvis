@@ -232,9 +232,6 @@ def text_or_empty(value: Any, high: int = MAX_TEXT) -> str:
     return text
 
 
-def true_flag(value: Any) -> bool:
-    """Auto-start/internet/singleton on only for the real True."""
-    return value is True
 
 
 def label_or_empty(value: Any, high: int = MAX_LABEL) -> str:
@@ -330,22 +327,18 @@ def vault_ref_or_none(value: Any) -> Optional[Any]:
 # Envelope/build/unwrap/client/sidecar/judge shapes for the
 # plugin-list visibility core; delegates failure_value, no copy.
 
-def judged_plugin_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_plugin_space  # noqa: F401
 
 
-def judged_plugin_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_plugin_method  # noqa: F401
 
 
-def judged_plugin_params(value: Any) -> Optional[dict]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_plugin_params  # noqa: F401
 
 
 from src.common.failure_value import fallback_error_parts as plugin_error_parts  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+true_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
 def plugin_list_plan_or_none(value: Any, count: Any) -> Optional[dict]:

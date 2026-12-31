@@ -27,6 +27,7 @@ def _sha256(data: bytes) -> str:
 
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 _BAD_SHEET_CHARS = re.compile(r"[\[\]:*?/\\]")
 
 
@@ -74,6 +75,11 @@ def merge_sheets(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             skipped += 1
             entries.append({"source": path.name, "status": "skipped",
                             "error": "不支持的后缀"})
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": path.name, "status": "failed",
+                            "error": "ValueError: too large"})
             continue
         body = path.read_bytes()
         entry: Dict[str, Any] = {
@@ -149,6 +155,11 @@ def export_sheets_csv(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
         rel = path.relative_to(src).as_posix()
         if path.suffix.lower() != ".xlsx":
             skipped += 1
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": rel, "status": "failed",
+                            "error": "ValueError: too large"})
             continue
         raw = path.read_bytes()
         try:

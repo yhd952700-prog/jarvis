@@ -17,6 +17,10 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from src.common.policy_value import has_control
+from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
+from src.common.policy_value import true_bool as _true_bool
+self_attested_judged = _flag_unless_exact_false  # sole authority: policy_value.flag_unless_exact_false (ci-other-cluster-a21)
+verified_judged = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_FIELD = 256
 MAX_TOKEN = 65536
@@ -77,15 +81,8 @@ def pubkey_id_or_none(value: Any) -> Optional[str]:
     return name_or_empty(value) or None
 
 
-def self_attested_judged(value: Any) -> bool:
-    """Only an explicit False is independently attested; missing or
-    garbage (including the string "false") reads self-attested."""
-    return value is not False
 
 
-def verified_judged(value: Any) -> bool:
-    """A verify result counts only when it is exactly True."""
-    return value is True
 
 
 def bytes_judged(value: Any) -> Optional[bytes]:

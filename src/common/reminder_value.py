@@ -11,6 +11,7 @@ lead/run_at 垃圾）绝不拖垮整表 list/describe。通用
 存量坏行只清洗读面，不回写不删。
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import re
 import unicodedata
@@ -387,10 +388,8 @@ def judged_reminder_lateness(value: Any) -> Optional[float]:
     """迟到秒数（h）：exact 有限数封顶，inf/bool/-0.0 绝不骑行。"""
     if value is None:
         return None
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")) \
+    number = finite_number_or_none(value)
+    if number is None \
             or not -3660 * 86400 <= number <= 3660 * 86400:
         return None
     return number + 0.0 if number else 0.0
@@ -482,7 +481,7 @@ def clean_reminder_delivery(record: Any) -> Optional[Dict[str, Any]]:
         try:
             channels_raw = _json.loads(channels_raw) \
                 if channels_raw else []
-        except ValueError:
+        except (ValueError, RecursionError):
             channels_raw = []
     delivery_id = record.get("id")
     return {
@@ -553,15 +552,10 @@ def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
     return cleaned
 
 
-def judged_reminder_contract_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_reminder_contract_space  # noqa: F401
 
 
-def judged_reminder_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_reminder_method  # noqa: F401
 
 
 def judged_reminder_params(value: Any) -> Optional[Dict[str, Any]]:
@@ -571,19 +565,13 @@ def judged_reminder_params(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def reminder_error_parts(error: Any) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "reminder time core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'reminder time core refused')
 
 
 def reminder_cli_error_parts(error: Any) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "reminders cli core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'reminders cli core refused')
 
 
 def judged_reminder_outcome(outcome: Any) -> Optional[Dict[str, Any]]:

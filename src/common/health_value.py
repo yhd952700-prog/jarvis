@@ -28,19 +28,13 @@ __all__ = [
 ]
 
 
-def judged_health_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_health_space  # noqa: F401
 
 
-def judged_health_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_health_method  # noqa: F401
 
 
-def judged_health_params(value: Any) -> Optional[dict]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_health_params  # noqa: F401
 
 
 from src.common.failure_value import fallback_error_parts as health_error_parts  # noqa: F401

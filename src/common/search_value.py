@@ -24,6 +24,11 @@ from typing import Any, List, Optional
 from .limit_value import clamped_limit
 from .query_value import query_offset
 from .session_value import secret_shaped_text
+from src.common.policy_value import nonneg_int_or_none
+from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
+from src.common.policy_value import true_bool as _true_bool
+search_abstain = _flag_unless_exact_false  # sole authority: policy_value.flag_unless_exact_false (ci-other-cluster-a21)
+search_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 #: Same bound as the file/enterprise search routes (max_length=2000).
 MAX_SEARCH_QUERY = 2000
@@ -159,19 +164,8 @@ def search_min_score(value: Any) -> float:
     return max(0.0, min(1.0, score))
 
 
-def search_flag(value: Any) -> bool:
-    """Only true True includes more (expired/subcategories)."""
-    return value is True
 
 
-def search_abstain(value: Any) -> bool:
-    """Relevance gate stays on unless exactly False disables it.
-
-    ``abstain="false"`` is truthy and silently kept the gate in a
-    shape no caller meant; garbage must never disable the gate
-    either, so only a real ``False`` is the diagnostic escape.
-    """
-    return value is not False
 
 
 def known_principals_clean(value: Any) -> List[str]:
@@ -308,10 +302,7 @@ def search_hit_row(item: Any, account: Any) -> Optional[dict]:
 MAX_RERANK_COUNT = 1000
 
 
-def _phase_count(value: Any) -> Optional[int]:
-    if type(value) is not int or value < 0:
-        return None
-    return value
+_phase_count = nonneg_int_or_none
 
 
 def judged_phased_ranking(*, candidates: Any, rerank_count: Any,

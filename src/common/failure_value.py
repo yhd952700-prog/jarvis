@@ -34,6 +34,7 @@ __all__ = [
     "failure_record_text",
     "failure_method_or_none",
     "failure_params_or_none",
+    "failure_params_judged",
     "failure_space_or_none",
     "failure_text_or_empty",
     "failure_verdict_text",
@@ -110,6 +111,12 @@ def failure_space_or_none(value: Any) -> Optional[str]:
         return "global_legacy"
     from src.common.audit_value import token_or_none
     return token_or_none(value, _MAX_SPACE_CHARS)
+
+
+def failure_envelope_space(value: Any) -> str:
+    """Bounded single-token Space; garbage reads global bucket
+    (sole authority, ci-other-cluster-a19)."""
+    return failure_space_or_none(value) or "global_legacy"
 
 
 def failure_method_or_none(value: Any, methods: Any) -> Optional[str]:
@@ -355,6 +362,19 @@ def failure_params_or_none(
     if strict and poison:
         return None
     return cleaned if isinstance(cleaned, dict) else None
+
+
+def failure_params_judged(value: Any) -> Optional[Dict[str, Any]]:
+    """Narrow judged-params face: default bounds only.
+
+    The 52 judged_*_params slice faces alias this, never
+    failure_params_or_none directly: the wide authority takes
+    keyword-only bounds (max_depth/max_items/strict/
+    scan_secrets) the slice faces must not expose, or a caller
+    could widen cleaning / disable secret scanning per slice
+    (ci-check-a23).
+    """
+    return failure_params_or_none(value)
 
 
 def failure_error_parts(error: Any) -> Dict[str, Any]:

@@ -20,6 +20,7 @@ import csv
 import zipfile
 import xml.etree.ElementTree as ET
 
+from src.common.spreadsheet_value import check_xlsx_zip_declared_size
 from src.common.xml_parse import XmlParseError, parse_xml
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List, Tuple, Union
@@ -319,9 +320,11 @@ class ExcelPlugin(BasePlugin):
             # R5-9：无 openpyxl 时用标准库读工作簿结构列真实表名，
             # 不再谎报“只有一个以文件名为名的表”。
             try:
+                check_xlsx_zip_declared_size(str(path))
                 with zipfile.ZipFile(path) as zf:
                     return list(self._xlsx_sheet_map(zf).keys())
-            except (zipfile.BadZipFile, OSError, ET.ParseError, XmlParseError) as exc:
+            except (zipfile.BadZipFile, OSError, ValueError,
+                    ET.ParseError, XmlParseError) as exc:
                 raise PluginExecutionError(
                     f"无法列出工作表：文件损坏或不是有效的 .xlsx 文件（{exc}）。"
                 ) from exc
@@ -890,7 +893,10 @@ class ExcelPlugin(BasePlugin):
             )
 
         try:
+            check_xlsx_zip_declared_size(str(path))
             zf = zipfile.ZipFile(path)
+        except ValueError as exc:
+            return _degraded(f"文件损坏：{exc}已降级返回空结果。")
         except zipfile.BadZipFile as exc:
             return _degraded(f"文件损坏：无法作为 zip 打开（{exc}），已降级返回空结果。")
         except OSError as exc:

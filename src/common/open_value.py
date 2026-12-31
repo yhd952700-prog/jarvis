@@ -33,7 +33,7 @@ _MAX_TEXT = 500
 
 def judged_text(value: Any, max_chars: int = _MAX_TEXT) -> str:
     """Bounded real text without controls, else empty."""
-    if not isinstance(value, str) or len(value) > max_chars:
+    if type(value) is not str or len(value) > max_chars:
         return ""
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
         return ""
@@ -46,7 +46,7 @@ def judged_model_id(value: Any) -> str:
 
 def judged_open_url(value: Any) -> str:
     """Bounded loopback http(s) URL or empty; never javascript/external."""
-    if not isinstance(value, str) or not value or len(value) > _MAX_URL:
+    if type(value) is not str or not value or len(value) > _MAX_URL:
         return ""
     if value != value.strip() or any(
             ord(ch) < 33 or ord(ch) == 127 for ch in value):
@@ -69,7 +69,7 @@ def judged_open_url(value: Any) -> str:
 
 def judged_base_url(value: Any) -> str:
     """Loopback base URL (no query/fragment) or empty, no trailing /."""
-    url = judged_open_url(value.rstrip("/") if isinstance(value, str) else value)
+    url = judged_open_url(value.rstrip("/") if type(value) is str else value)
     if not url:
         return ""
     parts = urlsplit(url)

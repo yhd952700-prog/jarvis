@@ -24,6 +24,8 @@ from src.common.failure_value import (
     failure_text_or_empty,
 )
 from src.common.log_value import judged_jsonable
+from src.common.policy_value import exact_dict_or_none as _exact_dict_or_none
+plain_mapping_or_none = _exact_dict_or_none  # sole authority: policy_value.exact_dict_or_none (ci-other-cluster-a21)
 
 __all__ = [
     "plain_list_or_none",
@@ -42,9 +44,6 @@ _MAX_MODEL_CHARS = 256
 _MAX_DESCRIPTION_CHARS = 4000
 
 
-def plain_mapping_or_none(value: Any) -> Optional[dict]:
-    """Plain dict only; evil subclasses never get their hooks run."""
-    return value if type(value) is dict else None
 
 
 def plain_list_or_none(value: Any) -> Optional[list]:

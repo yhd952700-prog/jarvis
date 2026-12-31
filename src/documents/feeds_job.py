@@ -22,6 +22,7 @@ from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 MAX_ENTRIES = 10000
 FIELDS = ("feed_title", "title", "link", "published", "summary",
           "entry_id", "source")
@@ -57,8 +58,10 @@ def export_feeds_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() not in _SUFFIXES:
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             parsed = feedparser.parse(raw)
             feed_entries = list(getattr(parsed, "entries", []) or [])
             if not feed_entries:

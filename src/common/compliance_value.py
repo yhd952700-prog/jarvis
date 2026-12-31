@@ -12,6 +12,13 @@ from __future__ import annotations
 from typing import Any, Optional
 import math
 from src.common.policy_value import has_surrogate
+from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
+from src.common.policy_value import true_bool as _true_bool
+compliance_answer = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
+compliance_approved = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
+compliance_danger_flag = _flag_unless_exact_false  # sole authority: policy_value.flag_unless_exact_false (ci-other-cluster-a21)
+compliance_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [
     "compliance_approved",
@@ -99,9 +106,6 @@ def valid_enum_member(value: Any, enum_cls: Any) -> bool:
     return type(value) is enum_cls
 
 
-def compliance_approved(value: Any) -> bool:
-    """Only exactly True approves evidence."""
-    return value is True
 
 
 def _decoded_shadow(text: str) -> str:
@@ -286,9 +290,6 @@ def compliance_limit(value: Any, default: int = 50) -> int:
     return min(10000, max(0, value))
 
 
-def compliance_flag(value: Any) -> bool:
-    """Only exactly True is true ("false" never reads true)."""
-    return value is True
 
 
 def compliance_count(value: Any, default: int = 0) -> int:
@@ -1210,14 +1211,8 @@ def compliance_exact_text_dict(value: Any) -> Optional[dict]:
     return out
 
 
-def compliance_danger_flag(value: Any) -> bool:
-    """Danger flag: only exact False clears it ("false" never does)."""
-    return value is not False
 
 
-def compliance_answer(value: Any) -> Optional[bool]:
-    """Exact bool answer only; "false"/1 reads unanswered."""
-    return value if type(value) is bool else None
 
 
 def compliance_exact_rows(store: Any, row_cls: Any,

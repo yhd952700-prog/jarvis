@@ -8,6 +8,8 @@ process_supervisor 共用：程序名（状态文件单段名）、命令 argv�
 路径拒绝、命令呈现脱敏（执行 argv 不变）、状态文件白名单判定呈现。
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import int_in_range_or_default
 
 import json
 import math
@@ -136,10 +138,8 @@ def clean_count(value: Any, *, minimum: int = 1,
 def clean_seconds(value: Any, *, minimum: float = 0.0,
                   exclusive_minimum: bool = False,
                   maximum: float | None = MAX_SECONDS) -> float | None:
-    if type(value) not in (int, float):
-        return None
-    out = float(value)
-    if not math.isfinite(out) or (maximum is not None and out > maximum):
+    out = finite_number_or_none(value)
+    if out is None or (maximum is not None and out > maximum):
         return None
     if exclusive_minimum:
         return out if out > minimum else None
@@ -200,9 +200,7 @@ def clean_text_or_none(value: Any) -> str | None:
 
 
 def clean_exit_code(value: Any) -> int | None:
-    if type(value) is not int:
-        return None
-    return value if -1024 <= value <= 65535 else None
+    return int_in_range_or_default(value, -1024, 65535, None)
 
 
 def parse_env_float(raw: Any) -> float | None:

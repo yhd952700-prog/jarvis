@@ -19,6 +19,7 @@ str()-ified into the approval subject/requester/action, and
 summary/by/reason text was unbounded into pending/history/audit.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import math as _math
 import unicodedata as _unicodedata
@@ -159,9 +160,8 @@ def origin_or_none(value: Any) -> Optional[str]:
 def timestamp_or_none(value: Any) -> Optional[float]:
     """Judged epoch timestamp, or None (garbage/negative/far
     future stock never rides a record)."""
-    if type(value) not in (int, float):
-        return None
-    if not _math.isfinite(value) or not 0 <= value <= MAX_TIMESTAMP:
+    number = finite_number_or_none(value)
+    if number is None or not 0 <= number <= MAX_TIMESTAMP:
         return None
     return value
 
@@ -468,8 +468,7 @@ def _exact_dict(value: Any) -> bool:
     return type(value) is dict
 
 
-def _exact_int(value: Any, lo: int, hi: int) -> bool:
-    return type(value) is int and lo <= value <= hi
+from src.common.policy_value import exact_int_between as _exact_int  # noqa: F401
 
 
 def _exact_text(value: Any, cap: int = _MAX_ORIGIN_CHARS) -> bool:

@@ -28,6 +28,8 @@ from typing import Any, List, Optional
 
 from src.common.policy_value import single_line_text
 from src.common.vision_value import MAX_LABEL_CHARS, deep_copy
+from src.common.policy_value import true_bool as _true_bool
+flag_is_true = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_EDGES = 2000
 MAX_STATE_KEYS = 200
@@ -59,9 +61,6 @@ def entity_or_none(value: Any) -> Optional[str]:
     return name_or_none(value, MAX_LABEL_CHARS)
 
 
-def flag_is_true(value: Any) -> bool:
-    """Declaration flag: only real True counts as declared."""
-    return value is True
 
 
 def guard_keys_or_none(value: Any) -> Optional[List[str]]:

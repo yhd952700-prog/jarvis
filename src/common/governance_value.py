@@ -19,6 +19,8 @@ from typing import Any, List, Optional
 from .owner_value import owner_actor_or_empty
 from .session_value import secret_shaped_text
 from .threat_value import normalize_threat_blob
+from src.common.policy_value import exact_str_or_empty as _exact_str_or_empty
+gov_text_or_empty = _exact_str_or_empty  # sole authority: policy_value.exact_str_or_empty (ci-other-cluster-a21)
 
 MAX_GOV_KEY_CHARS = 256
 MAX_PROMPT_PARTS = 1000
@@ -162,10 +164,6 @@ def scope_level_or_none(value: Any) -> Optional[int]:
     return None
 
 
-def gov_text_or_empty(value: Any) -> str:
-    """Exact text only: a str subclass hook (strip/search) must
-    never mint or hide governance content (governance-check-b)."""
-    return value if type(value) is str else ""
 
 
 def gov_reference_body(value: Any) -> str:

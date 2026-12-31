@@ -26,6 +26,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .action_value import clean_bounds, clean_text, flag_or_false
 from .policy_value import safe_attr, strict_int
+from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
+offscreen_or_true = _flag_unless_exact_false  # sole authority: policy_value.flag_unless_exact_false (ci-other-cluster-a21)
 
 MAX_COORD = 100000
 MAX_PIXELS = 64_000_000
@@ -105,10 +107,6 @@ def locator_index(value: Any) -> int:
     return number if number is not None and number >= 0 else -1
 
 
-def offscreen_or_true(value: Any) -> bool:
-    """Only a real False is on-screen; garbage never becomes a
-    click target."""
-    return value is not False
 
 
 def children_list(value: Any) -> Optional[List[Any]]:

@@ -28,6 +28,11 @@ from .shell_value import (
     metadata_or_none as _shell_metadata_or_none,
     string_list_or_none,
     token_or_none as _shell_token_or_none)
+from src.common.policy_value import is_noncharacter
+from src.common.policy_value import judged_cap_or_none as _judged_cap_or_none
+from src.common.policy_value import true_bool as _true_bool
+true_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
+_judged_cap = _judged_cap_or_none  # sole authority: policy_value.judged_cap_or_none (ci-other-cluster-a20)
 
 MAX_TOKEN_CHARS = 256
 MAX_TEXT_CHARS = 2000
@@ -54,10 +59,6 @@ __all__ = [
 ]
 
 
-def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
-    if type(value) is not int or not 1 <= value <= ceiling:
-        return None
-    return value
 
 
 def _invisible(ch: str) -> bool:
@@ -72,9 +73,7 @@ def _invisible(ch: str) -> bool:
         or "\U000e0100" <= ch <= "\U000e01ef"
 
 
-def _noncharacter(ch: str) -> bool:
-    o = ord(ch)
-    return 0xFDD0 <= o <= 0xFDEF or (o & 0xFFFE) == 0xFFFE
+_noncharacter = is_noncharacter
 
 
 def _bad_line_text(text: str) -> bool:
@@ -111,9 +110,6 @@ def _canonical_line(text: str) -> str:
     return re.sub(" +", " ", folded).strip(" ")
 
 
-def true_flag(value: Any) -> bool:
-    """Only a real JSON True opens a grant / includes revoked rows."""
-    return value is True
 
 
 def single_line_or_none(value: Any,

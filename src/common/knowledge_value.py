@@ -48,6 +48,9 @@ import math
 import unicodedata
 from typing import Any, Optional
 from src.common.policy_value import true_bool
+from src.common.policy_value import exact_text_within_cap as _exact_text_within_cap
+from src.common.policy_value import int_in_range_or_none
+_exact_text = _exact_text_within_cap  # sole authority: policy_value.exact_text_within_cap (ci-other-cluster-a20)
 
 __all__ = [
     "clean_metadata",
@@ -130,10 +133,6 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
     return False
 
 
-def _exact_text(value: Any, raw_cap: int) -> Optional[str]:
-    if type(value) is not str or len(value) > raw_cap:
-        return None
-    return value
 
 
 def _judged_cap(cap: Any, default: int, maximum: int) -> Optional[int]:
@@ -305,9 +304,7 @@ def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
 
 
 def judged_page(value: Any) -> Optional[int]:
-    if type(value) is not int or value <= 0 or value > 100000:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, 100000)
 
 
 def _key_canonical(key: str) -> str:
@@ -453,9 +450,6 @@ def judged_confidence(value: Any) -> float:
     return max(0.0, min(value, 1.0))
 
 
-def judged_db_flag(value: Any) -> bool:
-    """DB flag only as exact True or exact int 1."""
-    return value is True or (type(value) is int and value == 1)
 
 
 def judged_identity_or_empty(value: Any, cap: int = 256) -> str:
@@ -577,21 +571,16 @@ def clean_knowledge_hit(hit: Any) -> dict:
 # delegates to failure_value; garbage fails closed, no echo.
 
 
-def judged_knowledge_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_knowledge_space  # noqa: F401
 
 
-def judged_knowledge_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_knowledge_method  # noqa: F401
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+from src.common.policy_value import int_in_range_or_default
+judged_db_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 
-def judged_knowledge_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_knowledge_params  # noqa: F401
 
 
 def knowledge_error_parts(error: Any, label: str) -> dict:
@@ -662,9 +651,7 @@ def judged_store_copy(store: Any) -> dict:
 def judged_version_or_none(value: Any) -> Optional[int]:
     """Document version only as exact int in [1, 1_000_000];
     bool/str/container/float/negative read None (neutral 404)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 1000000 else None
+    return int_in_range_or_default(value, 1, 1000000, None)
 
 
 def judged_max_chars(value: Any, default: int = 20000) -> int:

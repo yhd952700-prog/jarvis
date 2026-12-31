@@ -16,6 +16,7 @@ Write faces refuse (``None`` -> caller raises), read faces fail
 closed -- never str()-ified, never character-split.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import math as _math
 import time as _time
@@ -383,8 +384,9 @@ def priority_judged(value: Any) -> int:
 
 
 def epoch_judged(value: Any) -> float:
-    if type(value) in (int, float) and _math.isfinite(value) and 0 <= value <= 4102444800:
-        return float(value)
+    number = finite_number_or_none(value)
+    if number is not None and 0 <= number <= 4102444800:
+        return number
     return _time.time()
 
 
@@ -484,9 +486,9 @@ def timeout_or_default(value: Any, default: Any) -> Optional[float]:
     caller's default -- never a crash or a fake instant timeout."""
     if value is None:
         return None
-    if type(value) in (int, float) and _math.isfinite(value) \
-            and 0 < value <= MAX_TIMEOUT_SECONDS:
-        return float(value)
+    number = finite_number_or_none(value)
+    if number is not None and 0 < number <= MAX_TIMEOUT_SECONDS:
+        return number
     return default
 
 

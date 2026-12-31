@@ -1308,7 +1308,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             )
 
             with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
+                resp_body = resp.read(16 * 1024 * 1024 + 1).decode("utf-8")
                 self._log_response(method, url, resp.status, resp_body)
 
                 if resp.status == 204:
@@ -1318,7 +1318,7 @@ class JiraAdapter(BaseIntegrationAdapter):
                 return json.loads(resp_body)
 
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
+            resp_body = e.read(1024 * 1024).decode("utf-8", errors="replace")
             self._log_response(method, url, e.code, resp_body)
 
             if e.code == 429:

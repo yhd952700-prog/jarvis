@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from .validator_value import optional_text_or_none, required_text_or_none
+from src.common.policy_value import int_in_range_or_none
 
 MAX_TITLE = 200
 MAX_WHAT = 2000
@@ -123,13 +124,8 @@ def optional_step_text_or_none(
     return text
 
 
-def flag_or_none(value: Any) -> Optional[bool]:
-    """True bool or 0/1 only; "false" never opens the gate."""
-    if type(value) is bool:
-        return value
-    if type(value) is int and value in (0, 1):
-        return bool(value)
-    return None
+from src.common.policy_value import stored_flag_or_none as _stored_flag_or_none
+flag_or_none = _stored_flag_or_none  # sole authority (ci-other-cluster-b13)
 
 
 def targets_or_none(value: Any) -> Optional[List[str]]:
@@ -437,9 +433,12 @@ def _audit_timestamp(value: Any) -> Any:
     import math
 
     if isinstance(value, (int, float)) \
-            and not isinstance(value, bool) \
-            and math.isfinite(float(value)):
-        return value
+            and not isinstance(value, bool):
+        try:
+            if math.isfinite(float(value)):
+                return value
+        except OverflowError:
+            pass
     return _judged_label(value, 64) or None
 
 
@@ -581,19 +580,13 @@ def space_ref_or_invalid(value: Any) -> str:
 # sidecar exception raw text. Judgement delegates to
 # failure_value; no second copy.
 
-def judged_planner_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_planner_space  # noqa: F401
 
 
-def judged_planner_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_planner_method  # noqa: F401
 
 
-def judged_planner_params(value: Any) -> Optional[Dict[str, Any]]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_planner_params  # noqa: F401
 
 
 from src.common.failure_value import fallback_error_parts as planner_error_parts  # noqa: F401
@@ -725,6 +718,4 @@ def plan_model_kind(value: Any) -> str:
 
 def plan_usage_requests_or_none(value: Any) -> Optional[int]:
     """True bounded request count only; bool/str/negative refuse."""
-    if type(value) is not int or not 0 <= value <= MAX_USAGE_REQUESTS:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, MAX_USAGE_REQUESTS)

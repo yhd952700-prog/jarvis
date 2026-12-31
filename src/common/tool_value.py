@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from .catalog_value import registry_label_or_none, timeout_or_none
 from .policy_value import single_line_text, str_entries, true_bool
+from .policy_value import int_in_range_or_default
 
 MAX_LABEL = 200
 MAX_DESCRIPTION = 4000
@@ -292,9 +293,7 @@ def tool_audit_text(value: Any, cap: int = 200) -> str:
 
 def tool_top_k_or_none(value: Any) -> Optional[int]:
     """Selection count: true int in [0, 100] or None."""
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 100 else None
+    return int_in_range_or_default(value, 0, 100, None)
 
 
 # --- tool-check-b: dual tool judgement contract shapes ---
@@ -304,19 +303,13 @@ def tool_top_k_or_none(value: Any) -> Optional[int]:
 # bare params / non-mapping response or outcome, and let secret
 # params ride. Delegates failure_value, no second copy.
 
-def judged_tool_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_tool_space  # noqa: F401
 
 
-def judged_tool_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_tool_method  # noqa: F401
 
 
-def judged_tool_params(value: Any) -> Optional[Dict[str, Any]]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_tool_params  # noqa: F401
 
 
 def tool_error_parts(error: Any, fallback: str) -> Dict[str, Any]:

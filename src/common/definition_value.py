@@ -17,6 +17,8 @@ from src.common.redaction import redact_text
 from src.common.registry_value import (
     error_code_or_none, flag_or_none, http_status_or_none,
     registry_optional_text_or_none, registry_text_or_none)
+from src.common.policy_value import mapping_or_empty as _mapping_or_empty
+registry_rows = _mapping_or_empty  # sole authority: policy_value.mapping_or_empty (ci-other-cluster-a21)
 
 __all__ = [
     "clean_definition_outcome", "clean_message_params",
@@ -282,8 +284,3 @@ def clean_message_params(value: Any) -> Dict[str, Any]:
     return _clean_mapping(value)
 
 
-def registry_rows(value: Any) -> Dict[str, Any]:
-    # Exact dict only: an evil dict subclass tampered into the
-    # store crashed count/list/to_dict and threw its secret
-    # (definition-check-b); tampered shapes read empty.
-    return value if type(value) is dict else {}

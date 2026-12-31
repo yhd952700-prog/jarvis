@@ -23,6 +23,7 @@ from typing import Any, Iterable, Optional
 from .open_value import judged_text
 from .restart_value import judged_flag
 from src.common.policy_value import has_substance
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "judged_account_settings",
@@ -197,10 +198,7 @@ def _identity_list(raw: Any, cap: int, limit: int) -> list:
     return out
 
 
-def _exact_int(value: Any, lo: int, hi: int) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if lo <= value <= hi else None
+_exact_int = int_in_range_or_none
 
 
 def _exact_number(value: Any,
@@ -222,9 +220,6 @@ def judged_tool_id(value: Any) -> str:
     return _identity_text(value, MAX_TOOL_ID_CHARS)
 
 
-def judged_enabled(value: Any) -> Optional[bool]:
-    """Only a real bool is a switch position; garbage is None."""
-    return value if type(value) is bool else None
 
 
 def judged_path(value: Any) -> Optional[str]:
@@ -298,9 +293,7 @@ def judged_overrides(raw: Any, known: Iterable[str]) -> dict:
 
 
 def _judged_ms(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 60000 else None
+    return int_in_range_or_default(value, 0, 60000, None)
 
 
 def _judged_stored_ms(value: Any) -> Any:
@@ -362,33 +355,21 @@ def voice_load_verdict(verdict: Any, stored: dict) -> dict:
     return out
 
 
-def judged_reminder_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from .failure_value import failure_space_or_none
-
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_reminder_space  # noqa: F401
 
 
-def judged_reminder_method(value: Any, methods: Any) -> Optional[str]:
-    from .failure_value import failure_method_or_none
+from src.common.failure_value import failure_method_or_none as judged_reminder_method  # noqa: F401
+from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+from src.common.policy_value import int_in_range_or_default
+judged_enabled = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
 
-    return failure_method_or_none(value, methods)
 
-
-def judged_reminder_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from .failure_value import failure_params_or_none
-
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_reminder_params  # noqa: F401
 
 
 def reminder_error_parts(error: Any) -> dict:
-    from .failure_value import failure_error_parts
-
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "reminder_settings core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'reminder_settings core refused')
 
 
 def judged_account_settings(raw: Any) -> dict:

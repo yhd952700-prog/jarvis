@@ -10,14 +10,13 @@ Flags only accept canonical True/1; text is bounded single-line.
 from __future__ import annotations
 
 from typing import Any
+from src.common.policy_value import mapping_or_empty
 
 MAX_ID = 200
 MAX_TEXT = 500
 MAX_ARTIFACTS = 200
 
 
-def team_flag(value: Any) -> bool:
-    return value is True or (type(value) is int and value == 1)
 
 
 def team_sample_limit(value: Any) -> int:
@@ -42,8 +41,7 @@ def team_id(value: Any) -> str:
     return text
 
 
-def team_dict(value: Any) -> dict[str, Any]:
-    return value if isinstance(value, dict) else {}
+team_dict = mapping_or_empty
 
 
 def team_artifacts(value: Any) -> list[str]:
@@ -63,26 +61,17 @@ def team_total(value: Any, fallback: int) -> int:
     return min(value, 10**9)
 
 
-def judged_team_space(value: Any):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_team_space  # noqa: F401
 
 
-def judged_team_method(value: Any, methods: Any):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_team_method  # noqa: F401
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+team_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 
-def judged_team_params(value: Any):
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_team_params  # noqa: F401
 
 
 def team_error_parts(error: Any) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "team summary core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'team summary core refused')

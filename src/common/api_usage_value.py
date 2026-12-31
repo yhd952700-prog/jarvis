@@ -34,6 +34,7 @@ from typing import Any, List, Optional, Tuple
 from .org_value import _shadow_text, _split_secret
 from .path_value import _windows_alias_stem
 from .principal_names import _INVISIBLE_FILLERS
+from .policy_value import int_in_range_or_default
 
 _METHOD_RE = re.compile(r"^[A-Z][A-Z0-9_-]{0,31}$")
 _EPOCH_TEXT_RE = re.compile(r"^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?$")
@@ -211,7 +212,7 @@ def finite_epoch(value: Any) -> Optional[float]:
             return None
         number = float(value)
     elif type(value) is int:
-        if value > 2**63:
+        if value > 2**63 or value < -(2**63):
             return None
         number = float(value)
     elif type(value) is float:
@@ -226,9 +227,7 @@ def finite_epoch(value: Any) -> Optional[float]:
 
 
 def count_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= _MAX_COUNT else None
+    return int_in_range_or_default(value, 1, _MAX_COUNT, None)
 
 
 def methods_or_empty(value: Any) -> List[str]:

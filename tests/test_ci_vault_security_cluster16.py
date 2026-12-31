@@ -59,6 +59,6 @@ def test_prose_kept_and_rescan_clean():
               "卡号 填写说明", "身份证 办理指南", "银行账户 开户流程",
               "证件信息 核对页面"]:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "45"
+    assert REDACTION_VERSION == "53"
     out = redact_text(f"keychain {V} 卡号 {V} bank account {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

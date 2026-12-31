@@ -71,9 +71,25 @@ class IdempotencyConflict(Exception):
         self.message = message
 
 
+def _plain_body(value: Any) -> Any:
+    """Exact-container/scalar copy for fingerprinting: subclass
+    hooks (evil list/dict/str) never run; exotic values fingerprint
+    by type name only, never repr/str."""
+    if type(value) is dict:
+        return {(k if type(k) is str else type(k).__name__):
+                _plain_body(v) for k, v in value.items()}
+    if type(value) in (list, tuple):
+        return [_plain_body(v) for v in value]
+    if type(value) in (str, int, float, bool) or value is None:
+        return value
+    return {"__type__": type(value).__name__}
+
+
 def request_fingerprint(method: str, path: str, body: Any) -> str:
-    canonical = json.dumps(body, sort_keys=True, ensure_ascii=False,
-                           separators=(",", ":"), default=str)
+    canonical = json.dumps(_plain_body(body), sort_keys=True,
+                           ensure_ascii=False, separators=(",", ":"))
+    method = method if type(method) is str else ""
+    path = path if type(path) is str else ""
     return hashlib.sha256(
         f"{method.upper()}\n{path}\n{canonical}".encode("utf-8")
     ).hexdigest()
@@ -285,18 +301,24 @@ _SECRET_FIELDS = frozenset({
 def redact_secret_fields(body: Any) -> Any:
     """指纹用载荷副本：密钥字段只留 sha256（异密钥仍异指纹 409），
     明文永不进指纹计算之外的任何落库。非 dict 原样返回。"""
-    if isinstance(body, dict):
+    if type(body) is dict:
         out = {}
         for k, v in body.items():
-            if str(k).lower() in _SECRET_FIELDS and v:
+            present = v is not None and v is not False and not (
+                type(v) in (str, list, dict, tuple, bytes)
+                and len(v) == 0) and not (
+                type(v) in (int, float) and v == 0)
+            if type(k) is str and k.lower() in _SECRET_FIELDS and present:
+                plain = v if type(v) is str else json.dumps(
+                    _plain_body(v), sort_keys=True, ensure_ascii=False)
                 out[k] = {"sha256": hashlib.sha256(
-                    str(v).encode("utf-8")).hexdigest()}
-            elif isinstance(v, (dict, list)):
+                    plain.encode("utf-8")).hexdigest()}
+            elif type(v) in (dict, list):
                 out[k] = redact_secret_fields(v)
             else:
                 out[k] = v
         return out
-    if isinstance(body, list):
+    if type(body) is list:
         return [redact_secret_fields(v) for v in body]
     return body
 

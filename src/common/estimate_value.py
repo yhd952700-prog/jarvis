@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-import math
 
 from src.common.router_value import MAX_TOKENS_ESTIMATE, count
+from src.common.policy_value import finite_nonnegative_or_none
 
 MAX_EPOCHS = 1000
 DEFAULT_LATENCY_MS = 500.0
@@ -26,15 +26,7 @@ def token_estimate_or_zero(value: Any) -> int:
         return 0
 
 
-def _finite_nonnegative(value: Any) -> Optional[float]:
-    # Same shape rule as Pricing.__post_init__: real finite
-    # number >= 0, never bool/str/container. Local because an
-    # estimate must not collapse to 0/default when the TS money
-    # core is unavailable; money judgement for caps/spend stays
-    # with money_amount.
-    if type(value) not in (int, float):
-        return None
-    return float(value) if math.isfinite(value) and value >= 0 else None
+_finite_nonnegative = finite_nonnegative_or_none
 
 
 def price_or_zero(value: Any) -> float:

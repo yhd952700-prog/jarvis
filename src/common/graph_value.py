@@ -205,9 +205,7 @@ def judged_graph_json(text: Any) -> Optional[Dict[str, Any]]:
     return judged_graph_document(data)
 
 
-def judged_graph_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_graph_method  # noqa: F401
 
 
 def judged_graph_params(value: Any) -> Optional[Dict[str, Any]]:
@@ -220,11 +218,8 @@ def judged_graph_params(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def graph_error_parts(error: Any) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "code graph core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'code graph core refused')
 
 
 def _fact_errors(facts: Dict[str, Any]) -> set:
@@ -417,11 +412,8 @@ def graph_verdict_or_none(method: Any, verdict: Any,
 
 def summary_error_parts(error: Any) -> Dict[str, Any]:
     """Judged graph-summary error parts (graph-check)."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "graph summary core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'graph summary core refused')
 
 
 _SUMMARY_ACTIONS = {

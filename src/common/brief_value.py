@@ -32,30 +32,19 @@ __all__ = [
 ]
 
 
-def judged_brief_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_brief_space  # noqa: F401
 
 
-def judged_brief_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_brief_method  # noqa: F401
 
 
-def judged_brief_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_brief_params  # noqa: F401
 
 
 def brief_error_parts(error: Any) -> dict:
     """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "briefing speech core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'briefing speech core refused')
 
 
 def judged_brief_units(value: Any, length: int) -> Optional[list]:

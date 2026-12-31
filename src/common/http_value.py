@@ -18,6 +18,8 @@ import unicodedata
 from typing import Any, Dict
 from urllib.parse import urlparse
 
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+
 __all__ = [
     "MAX_HTTP_TIMEOUT",
     "http_auth_or_raise",
@@ -48,10 +50,8 @@ def _text_ok(value, limit=MAX_HTTP_TEXT):
 
 
 def _timeout_number(value: Any) -> float:
-    if type(value) not in (int, float):
-        raise ValueError("invalid http timeout")
-    number = float(value)
-    if not math.isfinite(number) or number <= 0 or number > MAX_HTTP_TIMEOUT:
+    number = _finite_number_or_none(value)
+    if number is None or number <= 0 or number > MAX_HTTP_TIMEOUT:
         raise ValueError("invalid http timeout")
     return number
 

@@ -286,8 +286,8 @@ def task_output_facts(result: Any, *, require_artifact: bool = False) -> tuple:
     """
     if _judged_output_failed(result):
         return False, []
-    if isinstance(result, bool) or (
-            isinstance(result, (int, float)) and not result):
+    if type(result) is bool or (
+            type(result) in (int, float) and not result):
         return False, []
     paths = _artifact_paths(result)
     if paths:

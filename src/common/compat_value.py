@@ -86,6 +86,14 @@ def canonical_rename_name(
 
 def rename_counterpart(
         canonical: str, new_prefix: str, legacy_prefix: str) -> str:
+    # Exact copies: evil str subclass hooks crashed startswith
+    # (guard-value cluster20).
+    if not all(isinstance(v, str) for v in
+               (canonical, new_prefix, legacy_prefix)):
+        return canonical if type(canonical) is str else ""
+    canonical, new_prefix, legacy_prefix = (
+        str.__str__(canonical), str.__str__(new_prefix),
+        str.__str__(legacy_prefix))
     if canonical.startswith(new_prefix):
         return legacy_prefix + canonical[len(new_prefix):]
     if canonical.startswith(legacy_prefix):

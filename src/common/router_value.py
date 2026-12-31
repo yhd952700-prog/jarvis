@@ -15,6 +15,8 @@ from typing import Any, List, Optional
 from src.common import fallback_value as _fv
 from src.common import resilience_value as _rv
 from src.common.catalog_value import label_or_none
+from src.common.policy_value import true_bool as _true_bool
+flag_true = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_CAPABILITIES = 64
 MAX_TOKENS_ESTIMATE = 10 ** 12
@@ -182,9 +184,6 @@ def metadata(value: Any, field: str = "metadata") -> dict:
     return _fv.metadata(value, field)
 
 
-def flag_true(value: Any) -> bool:
-    """裁定面旗标：只有真 True 开闸，\"false\" 永不读开。"""
-    return value is True
 
 
 # --- router-check 续批 b: channel route / dedupe / delivery shapes ---

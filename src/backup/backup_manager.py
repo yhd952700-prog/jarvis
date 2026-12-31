@@ -35,6 +35,7 @@ import logging
 import tempfile
 import time
 import uuid
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -73,6 +74,34 @@ from src.common.backup_value import (
 __all__ = ["_SQLITE_MAGIC"]
 
 logger = logging.getLogger(__name__)
+
+
+#: 备份归档上限（与 restore 同一口径）：归档文件与解压后 payload
+#: 都不得超过 2 GiB。verify/list/CLI 恢复此前整读+无界解压，
+#: 一个 gzip bomb 就能把进程内存撑爆；现在全部走同一封顶。
+MAX_ARCHIVE_BYTES = 2 * 1024**3
+
+
+def bounded_gzip_decompress(raw: bytes,
+                            limit: int = MAX_ARCHIVE_BYTES) -> bytes:
+    """Gzip-decompress ``raw`` refusing output over ``limit`` bytes.
+
+    Multi-member streams are read member by member (same result as
+    ``gzip.decompress``); exceeding the limit raises ``ValueError``
+    instead of materialising an unbounded payload.
+    """
+    out = bytearray()
+    rest = raw
+    while rest:
+        inflater = zlib.decompressobj(31)
+        chunk = inflater.decompress(rest, limit + 1 - len(out))
+        out += chunk
+        if len(out) > limit or inflater.unconsumed_tail:
+            raise ValueError("backup archive too large")
+        if not inflater.eof:
+            raise ValueError("truncated gzip stream")
+        rest = inflater.unused_data
+    return bytes(out)
 
 
 # =====================================================================
@@ -1725,10 +1754,12 @@ class BackupManager:
 
         # Try to read/decompress (decrypt first when the archive is encrypted).
         try:
+            if filepath.stat().st_size > MAX_ARCHIVE_BYTES:
+                return False
             raw = filepath.read_bytes()
             raw = self._decrypt_blob(raw, meta)
             if meta.compressed:
-                gzip.decompress(raw)
+                bounded_gzip_decompress(raw)
             else:
                 json.loads(raw.decode("utf-8"))
         except Exception:
@@ -1843,7 +1874,7 @@ class BackupManager:
             # refuse the whole archive before writing anything.
             from src.common.restore_value import parse_archive_json
 
-            if filepath.stat().st_size > 2 * 1024**3:
+            if filepath.stat().st_size > MAX_ARCHIVE_BYTES:
                 raise ValueError("backup archive too large")
             raw = filepath.read_bytes()
             try:
@@ -1857,12 +1888,7 @@ class BackupManager:
                     status=RestoreStatus.FAILED,
                 )
             if judged_flag(meta.compressed):
-                import zlib
-
-                inflater = zlib.decompressobj(31)
-                raw = inflater.decompress(raw, 2 * 1024**3 + 1)
-                if len(raw) > 2 * 1024**3 or inflater.unconsumed_tail:
-                    raise ValueError("backup archive too large")
+                raw = bounded_gzip_decompress(raw)
 
             backup_data = parse_archive_json(raw)
             if backup_data is None:

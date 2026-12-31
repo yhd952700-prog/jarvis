@@ -25,10 +25,11 @@ autocommit), connection shape judged for journal/tx/ensure.
 """
 from __future__ import annotations
 
-import math
 import os
 import re
 from typing import Any, Optional
+
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 
 MAX_BUSY_TIMEOUT_MS = 600_000
 MAX_CONNECT_TIMEOUT_S = 3600.0
@@ -96,11 +97,8 @@ def busy_timeout_ms_or_raise(value: Any) -> int:
 
 
 def connect_timeout_or_raise(value: Any) -> float:
-    if type(value) not in (int, float):
-        raise ValueError("connect timeout is invalid")
-    parsed = float(value)
-    if not math.isfinite(parsed) or parsed < 0 \
-            or parsed > MAX_CONNECT_TIMEOUT_S:
+    parsed = _finite_number_or_none(value)
+    if parsed is None or parsed < 0 or parsed > MAX_CONNECT_TIMEOUT_S:
         raise ValueError("connect timeout is invalid")
     return parsed
 

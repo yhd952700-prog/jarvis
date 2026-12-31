@@ -561,13 +561,13 @@ def _probe_health(
                 # in `wait_closed()` (asyncio proactor). The bytes are also the
                 # health payload used for the front-end contract check.
                 try:
-                    raw = response.read()
+                    raw = response.read(16 * 1024 * 1024 + 1)
                 except Exception:
                     raw = b""
         except urllib.error.HTTPError as exc:
             status = int(exc.code)
             try:
-                raw = exc.read()
+                raw = exc.read(16 * 1024 * 1024 + 1)
             except Exception:
                 raw = b""
             finally:

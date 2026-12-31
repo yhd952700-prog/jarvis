@@ -229,7 +229,7 @@ def doc_comment_row_or_none(row):
         return None
     try:
         parsed = json.loads(raw_anchor or "{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     anchor = anchor_or_none(parsed)
     if anchor is None:

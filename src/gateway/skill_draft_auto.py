@@ -153,7 +153,8 @@ def _source_key(event_type: str, source_id: str) -> str:
 
 
 def _normalize_evidence(text: Any) -> str:
-    normalized = _NON_WORD_RE.sub("", str(text or "").casefold())
+    normalized = _NON_WORD_RE.sub(
+        "", (text if type(text) is str else "").casefold())
     return normalized.replace("_", "")
 
 
@@ -166,7 +167,7 @@ def evidence_fingerprints(texts: Any) -> List[str]:
     id（goal_id）或 shingle linking（evidence_shingles）兜底。
     """
     fingerprints: List[str] = []
-    if not isinstance(texts, (list, tuple)):
+    if type(texts) not in (list, tuple):
         return fingerprints
     for text in texts:
         normalized = _normalize_evidence(text)
@@ -191,7 +192,7 @@ def evidence_shingles(texts: Any) -> List[str]:
     """
     shingles: List[str] = []
     seen = set()
-    if not isinstance(texts, (list, tuple)):
+    if type(texts) not in (list, tuple):
         return shingles
     for text in texts:
         normalized = _normalize_evidence(text)

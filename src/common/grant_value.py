@@ -36,6 +36,10 @@ from .principal_names import (
     is_reserved_role_principal, normalize_principal,
     shadow_fold_text as _fold_shadow)
 from src.common.policy_value import is_noncharacter
+from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+consent_flag_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
+stored_enabled = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 MAX_GRANT_ID_CHARS = 256
 MAX_GRANT_ITEMS = 1000
@@ -894,13 +898,6 @@ def grant_ids_or_none(value: Any) -> Optional[List[str]]:
     return sorted(judged)
 
 
-def consent_flag_or_none(value: Any) -> Optional[bool]:
-    """Consent decision: only a true bool decides, else None.
-
-    ``"false"`` / ``1`` / a container must never record a grant
-    (grant-check-c 20261227: desktop auto-login consent).
-    """
-    return value if type(value) is bool else None
 
 
 def stored_consent_on(value: Any) -> bool:
@@ -1123,13 +1120,6 @@ def enum_or_none(value: Any,
     return enum_value_or_none(value, allowed)
 
 
-def stored_enabled(value: Any) -> bool:
-    """Stored grant flag: only canonical 1/True is enabled.
-
-    Legacy text ``"false"`` / ``2`` / garbage read disabled --
-    ``bool("false")`` must never resurrect a revoked grant.
-    """
-    return value is True or (type(value) is int and value == 1)
 
 
 def expires_seconds_or_none(value: Any) -> Optional[float]:

@@ -8,9 +8,7 @@ config_error），零调用拒绝；读面垃圾清洗读空，绝不崩
 整表、绝不 repr 身份骑行、假值字符串绝不读真。
 """
 from __future__ import annotations
-from .enum_value import enum_raw_or_none
 
-import json
 import re
 import unicodedata
 from datetime import date, datetime
@@ -23,6 +21,12 @@ from src.common.crm_value import (
     crm_int_value, crm_limit_or_raise, crm_retry_after,
     crm_text_value, crm_total_value,
 )
+from src.common.crm_value import dict_copy_value
+from src.common.crm_value import string_list_value as _string_list_value
+from src.common.crm_value import (
+    cleaned_text_or_raise, enum_word_or_raise, filename_or_raise, json_bounded_or_raise,
+)
+zendesk_string_list_value = _string_list_value  # sole authority: crm_value.string_list_value (ci-other-cluster-a20)
 
 __all__ = [
     "crm_bool_or_raise", "crm_config_text", "crm_config_timeout",
@@ -67,10 +71,7 @@ def _clean(value: Any, limit: int,
 
 def zendesk_text_or_raise(value: Any, what: str, limit: int = 255,
                           multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
-    if text is None:
-        raise ValueError(f"invalid zendesk {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline), "zendesk", what)
 
 
 def zendesk_optional_text_or_raise(value: Any, what: str,
@@ -84,13 +85,8 @@ def zendesk_optional_text_or_raise(value: Any, what: str,
 def zendesk_enum_or_raise(value: Any, what: str, allowed: tuple,
                           default: Optional[str] = None) -> str:
     """枚举词表：Enum/文字归一小写，未知拒绝不照发。"""
-    raw = enum_raw_or_none(value)
-    if (raw is None or raw == "") and default is not None:
-        return default
-    text = _clean(raw, 64)
-    if text is None or text.lower() not in allowed:
-        raise ValueError(f"invalid zendesk {what}")
-    return text.lower()
+    return enum_word_or_raise(value, what, allowed, default,
+                              "zendesk", _clean)
 
 
 def zendesk_id_or_raise(value: Any, what: str = "id") -> int:
@@ -100,7 +96,7 @@ def zendesk_id_or_raise(value: Any, what: str = "id") -> int:
         raise ValueError(f"invalid zendesk {what}")
     if isinstance(value, int):
         number = value
-    elif type(value) is str and value.strip().isdigit():
+    elif type(value) is str and value.strip().isdecimal() and len(value.strip()) <= 18:
         number = int(value.strip())
     else:
         raise ValueError(f"invalid zendesk {what}")
@@ -163,13 +159,7 @@ def zendesk_string_list_or_none(value: Any,
 
 
 def _json_bounded(value: Any, what: str) -> Any:
-    try:
-        encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError):
-        raise ValueError(f"invalid zendesk {what}") from None
-    if len(encoded) > 100000:
-        raise ValueError(f"invalid zendesk {what}")
-    return json.loads(encoded)
+    return json_bounded_or_raise(value, "zendesk", what)
 
 
 def zendesk_custom_fields_or_none(value: Any) -> Optional[list]:
@@ -236,11 +226,8 @@ def zendesk_time_or_raise(value: Any, what: str) -> str:
 def zendesk_filename_or_raise(value: Any) -> str:
     """附件文件名：单名无路径/控制字符（此前未转义拼 URL，
     a&token= 可注入查询参数）。"""
-    text = _clean(value, 255)
-    if text is None or any(ch in text for ch in "/\\&=?#%") \
-            or text in (".", ".."):
-        raise ValueError("invalid zendesk filename")
-    return text
+    return filename_or_raise(_clean(value, 255), "zendesk",
+                             "/\\&=?#%")
 
 
 def zendesk_content_type_or_raise(value: Any) -> str:
@@ -289,22 +276,12 @@ def zendesk_bool_value(data: dict, key: str,
                        default: bool = False) -> bool:
     """存量旗标：在场只认真 True（"false" 此前读真，
     评论私密/用户活跃/组织共享全同病）。"""
-    if key not in data:
+    if type(data) is not dict or type(key) is not str \
+            or key not in data:
         return default
     return data.get(key) is True
 
 
-def zendesk_string_list_value(value: Any) -> list:
-    if type(value) is str:
-        text = value.strip()
-        return [text[:255]] if text else []
-    if type(value) is not list:
-        return []
-    out = []
-    for item in value[:_MAX_ITEMS]:
-        if type(item) is str and item.strip():
-            out.append(item.strip()[:255])
-    return out
 
 
 def zendesk_int_list_value(value: Any) -> list:
@@ -318,8 +295,7 @@ def zendesk_int_list_value(value: Any) -> list:
     return out
 
 
-def zendesk_dict_value(value: Any) -> dict:
-    return crm_deep_copy(value) if isinstance(value, dict) else {}
+zendesk_dict_value = dict_copy_value
 
 
 def zendesk_url_value(value: Any) -> str:

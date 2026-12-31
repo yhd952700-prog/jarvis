@@ -10,8 +10,8 @@ garbage ports fall back to the default, garbage timeouts to a bounded
 default, garbage commands never spawn.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
-import math
 from pathlib import Path
 from typing import Any, Optional
 
@@ -28,7 +28,7 @@ def judged_port(value: Any, default: int = DEFAULT_PORT) -> int:
         return value if 1 <= value <= 65535 else default
     if isinstance(value, str):
         text = value.strip()
-        if text.isdigit():
+        if text.isdecimal() and len(text) <= 10:
             port = int(text)
             return port if 1 <= port <= 65535 else default
     return default
@@ -75,7 +75,5 @@ def judged_env(value: Any) -> Optional[dict]:
 
 
 def judged_elapsed(value: Any) -> float:
-    if type(value) not in (int, float):
-        return 0.0
-    elapsed = float(value)
-    return elapsed if math.isfinite(elapsed) and elapsed >= 0 else 0.0
+    elapsed = finite_number_or_none(value)
+    return elapsed if elapsed is not None and elapsed >= 0 else 0.0

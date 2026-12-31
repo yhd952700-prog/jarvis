@@ -20,31 +20,32 @@ from src.security.rate_limit import MemoryRateLimitBackend, TokenBucketLimiter
 def sandbox_policy_check(manifest: Any, request: Any) -> dict[str, Any]:
     """S15：能力清单判定，网络/文件/资源默认拒绝，路径穿越拒绝。"""
     reasons: list[str] = []
-    if not isinstance(manifest, dict) or not manifest \
-            or not isinstance(request, dict):
+    if type(manifest) is not dict or not manifest \
+            or type(request) is not dict:
         return {"allowed": False, "reasons": ["bad_manifest_or_request"]}
     if manifest.get("network") not in ("deny", "allowlist"):
         reasons.append("network_policy_required")
     if request.get("network") and manifest.get("network") == "deny":
         reasons.append("network_denied")
     write = request.get("fs_write")
-    if write:
-        allowed_roots = manifest.get("fs_write") or []
-        normalized = posixpath.normpath(str(write).replace("\\", "/"))
+    if type(write) is str and write:
+        raw_roots = manifest.get("fs_write")
+        allowed_roots = raw_roots if type(raw_roots) in (list, tuple) else []
+        normalized = posixpath.normpath(write.replace("\\", "/"))
         if normalized.startswith("/") or normalized.startswith("..") \
                 or not any(normalized == root
                            or normalized.startswith(root.rstrip("/") + "/")
-                           for root in allowed_roots if isinstance(root, str)):
+                           for root in allowed_roots if type(root) is str):
             reasons.append("fs_write_outside_allowlist")
     timeout = request.get("timeout_seconds")
     cap = manifest.get("timeout_seconds")
-    if not isinstance(cap, (int, float)) or cap <= 0 or cap > 3600:
+    if type(cap) not in (int, float) or cap <= 0 or cap > 3600:
         reasons.append("timeout_cap_required")
-    elif timeout is not None and (not isinstance(timeout, (int, float))
+    elif timeout is not None and (type(timeout) not in (int, float)
                                   or timeout <= 0 or timeout > cap):
         reasons.append("timeout_exceeds_cap")
     memory = manifest.get("memory_mb")
-    if not isinstance(memory, (int, float)) or memory <= 0:
+    if type(memory) not in (int, float) or memory <= 0:
         reasons.append("memory_cap_required")
     return {"allowed": not reasons, "reasons": reasons}
 
@@ -92,7 +93,7 @@ def parse_robots(text: Any, user_agent: str) -> dict[str, Any]:
     """S20：robots.txt确定性解析（专属UA组优先于*组）。"""
     groups: dict[str, dict[str, Any]] = {}
     current: list[str] = []
-    for raw in str(text or "").splitlines():
+    for raw in (text if type(text) is str else "").splitlines():
         line = raw.split("#", 1)[0].strip()
         if not line or ":" not in line:
             continue
@@ -108,7 +109,8 @@ def parse_robots(text: Any, user_agent: str) -> dict[str, Any]:
                 groups[current[0]]["crawl_delay"] = float(value)
             except ValueError:
                 pass
-    group = groups.get(user_agent) or groups.get("*") or \
+    group = groups.get(user_agent if type(user_agent) is str else "") \
+        or groups.get("*") or \
         {"disallow": [], "crawl_delay": None}
     if group.get("crawl_delay") is None and "*" in groups:
         group = {**group, "crawl_delay": groups["*"].get("crawl_delay")}
@@ -123,7 +125,7 @@ def fetch_decision(url: Any, robots_text: Any,
                    user_agent: str = "JarvisBot") -> dict[str, Any]:
     """自身抓取合规判定：守robots、不绕登录墙、不抓私网，fail-closed。"""
     try:
-        parsed = urlparse(str(url or ""))
+        parsed = urlparse(url if type(url) is str else "")
     except ValueError:
         return {"allowed": False, "reason": "bad_url"}
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -161,24 +163,28 @@ def public_surface_headers() -> dict[str, str]:
 # ---------------------------------------------------------------- 入侵检测
 def intrusion_detection(events: Any, *, space_id: str) -> list[dict[str, Any]]:
     """S11：本地规则层（路径扫描/穿越/失败突发），只告警不外发不封禁。"""
-    if not isinstance(events, list) or not space_id:
+    if type(events) is not list or type(space_id) is not str \
+            or not space_id:
         return []
-    evs = [e for e in events if isinstance(e, dict)
+    evs = [e for e in events if type(e) is dict
            and e.get("space_id") == space_id]
     alerts: list[dict[str, Any]] = []
-    not_found = [e for e in evs if e.get("status") == 404]
+    not_found = [e for e in evs if type(e.get("status")) is int
+                 and e.get("status") == 404]
     if len(not_found) >= 20:
         alerts.append({"kind": "path_scan", "space_id": space_id,
                        "count": len(not_found), "external_send": False,
                        "action": "alert_only"})
     traversal = [e for e in evs
-                 if ".." in str(e.get("path") or "")
-                 or "%2e%2e" in str(e.get("path") or "").lower()]
+                 if type(e.get("path")) is str
+                 and (".." in e.get("path")
+                      or "%2e%2e" in e.get("path").lower())]
     if traversal:
         alerts.append({"kind": "path_traversal", "space_id": space_id,
                        "count": len(traversal), "external_send": False,
                        "action": "alert_only"})
-    auth_fail = [e for e in evs if e.get("status") in (401, 403)]
+    auth_fail = [e for e in evs if type(e.get("status")) is int
+                 and e.get("status") in (401, 403)]
     if len(auth_fail) >= 10:
         alerts.append({"kind": "auth_failure_burst", "space_id": space_id,
                        "count": len(auth_fail), "external_send": False,

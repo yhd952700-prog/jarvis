@@ -229,6 +229,21 @@ jobs:
           if (-not $exe) { throw "No Jarvis-Setup-*.exe produced" }
           $exe | ForEach-Object { Write-Host "$($_.Name)  $($_.Length) bytes" }
           Get-Content dist\installer\SHA256SUMS.txt
+          # artifact 完整性逐项核查：upload-artifact 的
+          # if-no-files-found: error 只在零匹配时报错，七条路径缺六条
+          # 照样绿（2026-12-18 正式包 artifact 缺 upgrade.zip 与 lgpl
+          # MANIFEST 即此形）。上传清单每一项必须先在此点名存在。
+          foreach ($p in @("dist\installer\Jarvis-Setup-*.exe",
+                           "dist\installer\jarvis-*-upgrade.zip",
+                           "dist\installer\SHA256SUMS.txt",
+                           "dist\installer\JARVIS-2.0-workbench-single-file.html",
+                           "dist\release-gate\lgpl-sources\MANIFEST.json",
+                           "dist\payload\manifest.json",
+                           "dist\smoke-report.json")) {
+            if (-not (Get-ChildItem $p -ErrorAction SilentlyContinue)) {
+              throw "Missing installer artifact file: $p"
+            }
+          }
           # ui2 随包必备文件核查（与 build 脚本 requiredEntries 同口径）
           foreach ($p in @("dist\payload\app\ui2-workbench\index.html",
                            "dist\payload\app\ui2-workbench\sw.js",

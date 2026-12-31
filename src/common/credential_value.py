@@ -18,6 +18,9 @@ import math as _math
 from urllib.parse import urlsplit as _urlsplit
 
 from src.common.memory_value import clean_context
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+from src.common.policy_value import int_in_range_or_default
+session_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 __all__ = [
     "MAX_ITERATIONS", "principal_or_empty", "secret_or_empty",
@@ -228,9 +231,7 @@ def secret_or_empty(value: Any) -> str:
 
 def iterations_or_none(value: Any) -> Optional[int]:
     """PBKDF2 轮数：只认真整数 1..MAX（bool/字符串/浮点/巨值读 None）。"""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= MAX_ITERATIONS else None
+    return int_in_range_or_default(value, 1, MAX_ITERATIONS, None)
 
 
 def salt_or_none(value: Any) -> Optional[bytes]:
@@ -329,9 +330,6 @@ def session_text_or_empty(value: Any, cap: int = _MAX_PRINCIPAL) -> str:
     return _single_line(value, cap)
 
 
-def session_flag(value: Any) -> bool:
-    """Session 布尔：只认真 True / 真整数 1，``"false"`` 不读真。"""
-    return value is True or (type(value) is int and value == 1)
 
 
 def permissions_or_empty(value: Any) -> list:

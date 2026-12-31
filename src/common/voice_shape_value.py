@@ -27,6 +27,7 @@ from src.common.failure_value import (
 )
 from src.common.restart_value import judged_flag
 from src.common.policy_value import safe_attr as _safe_attr
+from src.common.policy_value import int_in_range_or_none
 
 #: 注册句数上限：建议 2-3 句，超量只会堆内存提特征。
 MAX_ENROLL_CLIPS = 10
@@ -220,9 +221,7 @@ def recording_filename_or_default(value: Any) -> str:
 
 def speaker_index_or_none(value: Any) -> int | None:
     """说话人编号：真整数 0..上限；bool/float/容器/负数读未知。"""
-    if type(value) is int and 0 <= value <= MAX_SPEAKER_INDEX:
-        return value
-    return None
+    return int_in_range_or_none(value, 0, MAX_SPEAKER_INDEX)
 
 
 def turn_bounds_or_raise(start: Any, end: Any) -> tuple:

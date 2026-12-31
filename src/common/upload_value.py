@@ -19,6 +19,9 @@ from __future__ import annotations
 import math
 import re
 from typing import Any, Dict, Optional
+from src.common.policy_value import bounded_plain_text_or_none as _bounded_plain_text_or_none
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+_text = _bounded_plain_text_or_none  # sole authority: policy_value.bounded_plain_text_or_none (ci-other-cluster-a20)
 
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
@@ -43,22 +46,11 @@ def judged_upload_id(value: Any) -> Optional[str]:
     return None
 
 
-def _text(value: Any, limit: int, *, allow_empty: bool = False
-          ) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > limit:
-        return None
-    if not allow_empty and not value:
-        return None
-    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
-        return None
-    return value
 
 
 def _epoch(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    parsed = float(value)
-    if not math.isfinite(parsed) or not 0 <= parsed <= _MAX_EPOCH:
+    parsed = _finite_number_or_none(value)
+    if parsed is None or not 0 <= parsed <= _MAX_EPOCH:
         return None
     return parsed
 
@@ -163,19 +155,13 @@ def judged_tus_record(record: Any, upload_id: Any,
 # offset, tampered scan ok="false" read ok=True, multipart
 # raise source crashed / garbage check echoed.
 
-def judged_upload_space(value):
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_upload_space  # noqa: F401
 
 
-def judged_upload_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_upload_method  # noqa: F401
 
 
-def judged_upload_params(value):
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_upload_params  # noqa: F401
 
 
 def upload_error_parts(error, core_label):

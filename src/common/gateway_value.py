@@ -47,9 +47,6 @@ def _clean_text(value: Any, *, limit: int) -> Optional[str]:
     return value
 
 
-def scope_or_none(value: Any) -> Optional[dict]:
-    """ASGI scope only when it is a real dict; garbage passes through."""
-    return value if type(value) is dict else None
 
 
 def method_label(value: Any, default: str = "") -> str:
@@ -102,9 +99,7 @@ def threshold_or_default(value: Any,
 
 
 def status_or_zero(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return value if 100 <= value <= 999 else 0
+    return int_in_range_or_default(value, 100, 999, 0)
 
 
 def message_type(value: Any) -> str:
@@ -154,11 +149,16 @@ def prefixes_or_default(value: Any,
     return tuple(prefixes) if prefixes else tuple(default)
 
 
+from src.common.policy_value import clamped_int as _clamped_int
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+from src.common.policy_value import exact_dict_or_none as _exact_dict_or_none
+from src.common.policy_value import int_in_range_or_default
+scope_or_none = _exact_dict_or_none  # sole authority: policy_value.exact_dict_or_none (ci-other-cluster-a21)
 def int_or_default(value: Any, default: int, *, low: int,
                    high: int = 2**63 - 1) -> int:
-    if type(value) is not int:
-        return default
-    return max(low, min(value, high))
+    """Sole authority policy clamped_int (ci-other-cluster-b13);
+    keyword bounds/default stay this face's."""
+    return _clamped_int(value, default, low, high)
 
 
 def factor_or_default(value: Any, default: float = 0.8) -> float:
@@ -307,10 +307,8 @@ def transport_configured(value: Any) -> bool:
 
 def trust_unit(value: Any) -> Optional[float]:
     """Trust score only as a finite unit-interval number."""
-    if type(value) not in (int, float):
-        return None
-    out = float(value)
-    if not math.isfinite(out) or not 0.0 <= out <= 1.0:
+    out = _finite_number_or_none(value)
+    if out is None or not 0.0 <= out <= 1.0:
         return None
     return out + 0.0  # -0.0 is not a second zero
 

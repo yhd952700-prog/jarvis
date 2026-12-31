@@ -31,6 +31,8 @@ from .web_value import (
     preview_id_or_none,
     web_text_or_none,
 )
+from src.common.policy_value import true_bool as _true_bool
+flag_is_true = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_LABEL_CHARS = 200
 MAX_HOST_CHARS = 500
@@ -145,9 +147,6 @@ def message_chars_or_zero(value: Any) -> int:
     return min(value, MAX_MESSAGE_CHARS)
 
 
-def flag_is_true(value: Any) -> bool:
-    """Only a real True counts; "false"/1/None never widen a notice."""
-    return value is True
 
 
 def idle_input_or_none(value: Any) -> Optional[float]:

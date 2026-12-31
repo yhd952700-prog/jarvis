@@ -17,13 +17,13 @@ from typing import Any, Optional
 
 from src.common.duration_value import judged_duration_number
 from src.common.timeout_value import timeout_seconds_clamped
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+judged_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 _PROBATION_STATES = ("probation", "supervised", "promoted")
 
 
-def judged_flag(value: Any) -> bool:
-    """Only a real True is true; "false"/1/containers are not."""
-    return value is True
 
 
 def judged_restart_times(value: Any, *, cap: int = 1000) -> list:
@@ -82,9 +82,7 @@ def judged_backoff_seconds(value: Any, default: float) -> float:
 
 def judged_port(value: Any) -> int:
     """Real TCP port or 0 (unknown). True is not port 1."""
-    if type(value) is not int:
-        return 0
-    return value if 1 <= value <= 65535 else 0
+    return int_in_range_or_default(value, 1, 65535, 0)
 
 
 def judged_timeout(value: Any, default: float) -> float:

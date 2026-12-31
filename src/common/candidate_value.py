@@ -16,6 +16,10 @@ from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Optional
 from src.common.catalog_value import label_or_none
 from src.common.redaction import contains_secret
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+from src.common.policy_value import true_bool as _true_bool
+enabled_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
+stored_enabled = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 MAX_CANDIDATES = 256
 MAX_SCAN = 65_536
@@ -24,14 +28,8 @@ MAX_TEXT = 200_000
 _PRICE_SOURCES = ("registry", "catalog_proxy", "unknown")
 
 
-def enabled_flag(value: Any) -> bool:
-    """Write-side switch: only exact True turns auto-pick on."""
-    return value is True
 
 
-def stored_enabled(value: Any) -> bool:
-    """Stored switch: exact True or legacy integer 1 only."""
-    return value is True or (type(value) is int and value == 1)
 
 
 def _invisible(text: str) -> bool:

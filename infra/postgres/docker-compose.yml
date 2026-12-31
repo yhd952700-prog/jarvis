@@ -1,8 +1,25 @@
 version: '3.8'
 
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres-primary:
-    image: postgres:15-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
     container_name: jarvis-postgres-primary
     environment:
       POSTGRES_DB: jarvis_ai_os
@@ -10,7 +27,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security}
     volumes:
       - postgres-primary-data:/var/lib/postgresql/data
-      - ./init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql
+      - ./init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql:ro
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
@@ -31,7 +48,15 @@ services:
       - jarvis-network
 
   postgres-replica:
-    image: postgres:15-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
     container_name: jarvis-postgres-replica
     environment:
       POSTGRES_DB: jarvis_ai_os

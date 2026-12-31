@@ -16,6 +16,7 @@ import math
 import unicodedata
 from typing import Any, Optional
 from .policy_value import canonical_text
+from src.common.policy_value import finite_number
 
 MAX_LABEL = 128
 MAX_ENDPOINT = 256
@@ -227,21 +228,9 @@ def label(value: Any, default: str = "unknown",
     return judged if judged is not None else judged_default
 
 
-def flag(value: Any) -> bool:
-    """Only a real True counts; ``"false"``/1/containers read False."""
-    return value is True
 
 
-def _finite(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:  # astronomical int: garbage, never crash
-        return None
-    # metric-check 20261228: -0.0 is non-canonical zero
-    # on every numeric face, never a second spelling.
-    return number + 0.0 if math.isfinite(number) else None
+_finite = finite_number
 
 
 def finite_or_none(value: Any) -> Optional[float]:
@@ -412,18 +401,14 @@ def rows_or_raise(value: Any, name: str) -> list[dict]:
 def counter_or_zero(value: Any) -> int:
     """Real non-negative int counter; tampered str/container/NaN/
     negative state reads 0, never crashes a snapshot sum."""
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= 10**15 else 0
+    return int_in_range_or_default(value, 0, 10**15, 0)
 
 
 def audit_count_or_none(value: Any) -> Optional[int]:
     """Audit-store count judgement: real int in [0, 10**15] only.
     Astronomical tampered counts read garbage (None), never an
     OverflowError crashing the scrape into a false missing."""
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 10**15 else None
+    return int_in_range_or_default(value, 0, 10**15, None)
 
 
 def verdict_action_label(value: Any) -> str:
@@ -458,14 +443,10 @@ def mapping_or_empty(value: Any) -> dict:
 # sidecar exception raw text. Judgement delegates to
 # failure_value; no second copy.
 
-def judged_metric_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_metric_space  # noqa: F401
 
 
-def judged_metric_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_metric_method  # noqa: F401
 
 
 def judged_metric_params(value: Any) -> Optional[dict]:
@@ -528,14 +509,13 @@ _PRESENTATION_ERRORS = frozenset({
 _MAX_PRESENTATION_ITEMS = 100000
 
 
-def judged_presentation_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_presentation_space  # noqa: F401
 
 
-def judged_presentation_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_presentation_method  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
 def judged_presentation_params(value: Any) -> Optional[dict]:
@@ -609,9 +589,7 @@ def presentation_name_or(value: Any, default: str) -> str:
 
 
 def _presentation_count(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 10**15 else None
+    return int_in_range_or_default(value, 0, 10**15, None)
 
 
 def _presentation_decimal(value: Any,

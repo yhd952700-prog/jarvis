@@ -15,7 +15,6 @@ garbage fails closed, nothing echoes. Daily-summary
 """
 from __future__ import annotations
 
-from typing import Any, Optional
 
 __all__ = [
     "daily_error_parts",
@@ -25,21 +24,13 @@ __all__ = [
 ]
 
 
-def judged_daily_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_daily_space  # noqa: F401
 
 
-def judged_daily_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_daily_method  # noqa: F401
 
 
-def judged_daily_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_daily_params  # noqa: F401
 
 
 from src.common.failure_value import labelled_error_parts as daily_error_parts  # noqa: F401

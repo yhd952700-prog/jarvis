@@ -17,6 +17,9 @@ from typing import Any, Dict, List, Tuple
 from src.common.export_value import clean_export_value, judged_export_count
 from src.common.import_value import judged_tags
 from src.common.timestamp_value import judged_epoch
+from src.common.policy_value import exact_str_or_empty
+from src.common.policy_value import mapping_or_empty as _mapping_or_empty
+judged_mapping_or_empty = _mapping_or_empty  # sole authority: policy_value.mapping_or_empty (ci-other-cluster-a21)
 
 __all__ = [
     "clean_bot_config",
@@ -43,8 +46,7 @@ _CREDENTIAL_HINTS = (
 )
 
 
-def text_or_empty(value: Any) -> str:
-    return value if isinstance(value, str) else ""
+text_or_empty = exact_str_or_empty
 
 
 def judged_epoch_iso(value: Any) -> str:
@@ -68,8 +70,6 @@ def judged_rows_or_empty(value: Any) -> List[Dict[str, Any]]:
     return [row for row in value if type(row) is dict]
 
 
-def judged_mapping_or_empty(value: Any) -> Dict[str, Any]:
-    return value if type(value) is dict else {}
 
 
 def judged_labels(value: Any) -> List[str]:

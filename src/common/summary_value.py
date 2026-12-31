@@ -14,6 +14,7 @@ import re
 import unicodedata
 from datetime import date
 from typing import Any, Mapping, Optional
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = ["summary_space", "summary_metric", "summary_number",
            "summary_recorded_at", "summary_source", "summary_point",
@@ -222,15 +223,10 @@ def summary_point(row: Any, metrics: Mapping) -> Optional[dict]:
     }
 
 
-def judged_summary_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_summary_space  # noqa: F401
 
 
-def judged_summary_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_summary_method  # noqa: F401
 
 
 def judged_summary_params(value: Any) -> Optional[dict]:
@@ -351,9 +347,7 @@ def summary_counts_or_none(entries: Any) -> Optional[dict]:
 
 
 def _exact_count(value: Any) -> Optional[int]:
-    if type(value) is int and 0 <= value <= 10 ** 9:
-        return value
-    return None
+    return int_in_range_or_none(value, 0, 10 ** 9)
 
 
 def project_verdict_or_none(plan: Any, shape: Any) -> Optional[dict]:

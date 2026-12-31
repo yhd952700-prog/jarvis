@@ -31,15 +31,31 @@ def _lib():
 
 
 def _finite(value: object) -> bool:
-    if type(value) is float:
-        return math.isfinite(value)
-    if type(value) is dict:
-        return all(
-            type(k) is str and _finite(v) for k, v in value.items()
-        )
-    if type(value) in (list, tuple):
-        return all(_finite(v) for v in value)
-    return type(value) in (str, int, bool, type(None))
+    # Iterative with an expanded-visit budget: the recursive
+    # form crashed RecursionError on deep/cyclic rows instead
+    # of reading garbage, and a doubling DAG expanded
+    # exponentially before the writer ever ran
+    # (ci-check-cluster-a25).
+    stack = [value]
+    visits = 0
+    while stack:
+        item = stack.pop()
+        visits += 1
+        if visits > 1_000_000:
+            return False
+        if type(item) is float:
+            if not math.isfinite(item):
+                return False
+        elif type(item) is dict:
+            for key, sub in item.items():
+                if type(key) is not str:
+                    return False
+                stack.append(sub)
+        elif type(item) in (list, tuple):
+            stack.extend(item)
+        elif type(item) not in (str, int, bool, type(None)):
+            return False
+    return True
 
 
 def parse_jsonl(text: object):

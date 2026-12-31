@@ -35,6 +35,7 @@ import datetime as _datetime
 import math as _math
 import unicodedata
 from typing import Any, Optional
+from src.common.policy_value import int_in_range_or_none
 
 
 MAX_USAGE_MODEL_CHARS = 200
@@ -160,16 +161,7 @@ def _secret_label(value: str) -> bool:
     return False
 
 
-def _shadow_spelling(value: str) -> bool:
-    """Mixed-script homoglyph spelling; pure non-Latin keeps."""
-    if not any(ch.isascii() and ch.isalpha() for ch in value):
-        return False
-    from src.common.principal_names import shadow_fold_text
-    demarked = "".join(
-        ch for ch in unicodedata.normalize("NFKD", value)
-        if not unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
-    return shadow_fold_text(value) != demarked
+from src.common.policy_value import shadow_spelling as _shadow_spelling  # noqa: F401
 
 
 def _squashed(value: str) -> str:
@@ -595,9 +587,7 @@ def usage_report_text_or_none(value: Any) -> Optional[str]:
 
 
 def usage_report_days_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int or not 1 <= value <= MAX_USAGE_DAYS:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, MAX_USAGE_DAYS)
 
 
 def _report_money(value: Any) -> Optional[float]:
@@ -824,9 +814,7 @@ _MESSAGE_CHARS = 512
 
 def usage_window_days_or_none(value: Any) -> Optional[int]:
     """Summary window: exact int in [1, 365] (Query range)."""
-    if type(value) is not int or not 1 <= value <= 365:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, 365)
 
 
 def usage_page_or_none(value: Any) -> Optional[tuple]:

@@ -38,6 +38,7 @@ from src.common.rss_value import (
     rss_link_or_empty,
     rss_space_or_none,
 )
+from src.common.failure_value import failure_envelope_space
 
 __all__ = [
     "feed_display_text",
@@ -77,8 +78,7 @@ def feed_space_or_none(value: Any) -> Optional[str]:
     return rss_space_or_none(value)
 
 
-def feed_envelope_space(value: Any) -> str:
-    return rss_space_or_none(value) or GLOBAL_SPACE
+feed_envelope_space = failure_envelope_space
 
 
 def feed_keyword_or_none(value: Any) -> Optional[str]:

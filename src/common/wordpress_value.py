@@ -10,9 +10,7 @@ excerpt_value，不各写一份。垃圾写形状抛 ValueError
 存量坏行读面清洗不回写（删数据待 Hughes 批）。
 """
 from __future__ import annotations
-from .enum_value import enum_raw_or_none
 
-import json
 import re
 import unicodedata
 from typing import Any, Optional
@@ -21,6 +19,9 @@ from urllib.parse import urlsplit
 from src.common.crm_value import (
     crm_bool_or_raise, crm_email_or_raise, crm_int_value,
     crm_limit_or_raise, crm_retry_after,
+)
+from src.common.crm_value import (
+    cleaned_text_or_raise, enum_word_or_raise, filename_or_raise, json_bounded_or_raise,
 )
 from src.common.excerpt_value import (
     clean_extra as _clean_extra, excerpt_text)
@@ -68,10 +69,7 @@ def _clean(value: Any, limit: int,
 
 def wp_text_or_raise(value: Any, what: str, limit: int = 1000,
                      multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
-    if text is None:
-        raise ValueError(f"invalid wordpress {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline), "wordpress", what)
 
 
 def wp_optional_text_or_raise(value: Any, what: str,
@@ -86,13 +84,8 @@ def wp_enum_or_raise(value: Any, what: str, allowed: tuple,
                      default: Optional[str] = None) -> str:
     """枚举词表：Enum/文字归一小写，未知拒绝不照发
     （status 裸串此前 .value 崩、banana 此前照发）。"""
-    raw = enum_raw_or_none(value)
-    if (raw is None or raw == "") and default is not None:
-        return default
-    text = _clean(raw, 64)
-    if text is None or text.lower() not in allowed:
-        raise ValueError(f"invalid wordpress {what}")
-    return text.lower()
+    return enum_word_or_raise(value, what, allowed, default,
+                              "wordpress", _clean)
 
 
 def wp_id_or_raise(value: Any, what: str = "id") -> int:
@@ -102,7 +95,7 @@ def wp_id_or_raise(value: Any, what: str = "id") -> int:
         raise ValueError(f"invalid wordpress {what}")
     if isinstance(value, int):
         number = value
-    elif isinstance(value, str) and value.strip().isdigit():
+    elif isinstance(value, str) and value.strip().isdecimal() and len(value.strip()) <= 18:
         number = int(value.strip())
     else:
         raise ValueError(f"invalid wordpress {what}")
@@ -160,13 +153,7 @@ def wp_roles_or_none(value: Any) -> Optional[list]:
 
 
 def _json_bounded(value: Any, what: str) -> Any:
-    try:
-        encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError):
-        raise ValueError(f"invalid wordpress {what}") from None
-    if len(encoded) > 100000:
-        raise ValueError(f"invalid wordpress {what}")
-    return json.loads(encoded)
+    return json_bounded_or_raise(value, "wordpress", what)
 
 
 def wp_kwargs_or_raise(kwargs: Any, reserved: set,
@@ -205,11 +192,7 @@ def wp_optional_url_or_raise(value: Any, what: str) -> str:
 
 def wp_filename_or_raise(value: Any) -> str:
     """媒体文件名：单名无路径/控制字符。"""
-    text = _clean(value, 255)
-    if text is None or any(ch in text for ch in "/\\") \
-            or text in (".", ".."):
-        raise ValueError("invalid wordpress filename")
-    return text
+    return filename_or_raise(_clean(value, 255), "wordpress")
 
 
 def wp_file_content_or_raise(value: Any) -> bytes:
@@ -279,9 +262,17 @@ def clean_extra(value: Any) -> dict:
     """extra 深拷贝剔敏感键，并清 javascript:/data: 等
     非 http(s) URL 串，防骑行进记录再被前端当链接。"""
     out = _clean_extra(value)
+    # Blanking is idempotent and deepcopy preserves sharing,
+    # so each container is walked once -- a shared/cyclic
+    # shape must not re-walk forever (ci-check-cluster-a25).
     stack = [out]
+    seen: set[int] = set()
     while stack:
         cur = stack.pop()
+        if type(cur) in (dict, list):
+            if id(cur) in seen:
+                continue
+            seen.add(id(cur))
         if isinstance(cur, dict):
             for key in list(cur):
                 item = cur[key]

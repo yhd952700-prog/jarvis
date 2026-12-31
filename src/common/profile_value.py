@@ -31,6 +31,7 @@ from types import MappingProxyType
 from typing import Any, Optional
 
 from .session_value import secret_shaped_text
+from src.common.policy_value import int_in_range_or_none
 
 #: Same caps as the gateway BotCreate/BotPatch payloads.
 #: Immutable under both names: the private table was the same
@@ -79,9 +80,7 @@ _INVISIBLE_FILLERS = frozenset(
 def _judged_cap(max_chars: Any) -> Optional[int]:
     # Exact bounded cap: garbage crashed comparisons and an
     # astronomical cap silently widened the bound (c).
-    if type(max_chars) is not int or not 1 <= max_chars <= 100_000:
-        return None
-    return max_chars
+    return int_in_range_or_none(max_chars, 1, 100_000)
 
 
 def _unsafe_char(text: str, index: int) -> bool:

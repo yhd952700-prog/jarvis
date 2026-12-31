@@ -21,6 +21,7 @@ from typing import Any, Optional
 from src.common.sanitize_value import judged_text
 from src.common.upgrade_value import judged_count, judged_flag
 from src.common.policy_value import exact_bool_or_none
+from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
     "clean_backup_metadata", "judged_backup_id", "judged_bool",
@@ -113,23 +114,10 @@ def _secret_text(text: str) -> bool:
     return secret_shaped_text(compact)
 
 
-def _pii_text(text: str) -> bool:
-    # backup-check-i: labelled PII rode backup text/metadata/
-    # json/path while dataset/job/retention faces refused it;
-    # judgement delegates redaction PII authority.
-    from src.common.redaction import pii_violations
-    return bool(pii_violations(text))
+from src.common.distill_value import pii_shaped as _pii_text  # noqa: F401
 
 
-def _bare_email(text: str) -> bool:
-    # Bare-email judgement sole authority is
-    # distill_value.bare_email_text (ci-other-cluster-b11):
-    # the backup copy used a looser pattern, so
-    # password=<v>@x.yz / bank_account=<d>@x.yz / pin=<d>@x.yz
-    # read as a bare email and rode backup text past the
-    # secret/PII judgement every other face applies.
-    from .distill_value import bare_email_text
-    return bare_email_text(text)
+from src.common.distill_value import bare_email_text as _bare_email  # noqa: F401
 
 
 def _clean_text(value: Any, limit: int = 4096) -> Optional[str]:
@@ -255,9 +243,7 @@ def judged_timestamp(value: Any) -> Optional[float]:
 
 def judged_size(value: Any) -> Optional[int]:
     """字节/文件计数：非 bool 整数 0..2^63-1（大备份不封 1e9）。"""
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 2**63 - 1 else None
+    return int_in_range_or_default(value, 0, 2**63 - 1, None)
 
 
 def judged_checksum(value: Any) -> Optional[str]:
@@ -711,21 +697,15 @@ def _is_json_value(value: Any, depth: int,
 def judged_kdf_iterations(value: Any) -> Optional[int]:
     """KDF 迭代只认真 int（bool/float/字符串不截断冒充），
     100k..1M 有界防篡改降强与 DoS。"""
-    if type(value) is not int:
-        return None
-    return value if 100_000 <= value <= 1_000_000 else None
+    return int_in_range_or_default(value, 100_000, 1_000_000, None)
 
 
 # --- backup-check-c: dual backup adapters ---
 
-def judged_backup_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_backup_space  # noqa: F401
 
 
-def judged_backup_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_backup_method  # noqa: F401
 
 
 def _judged_tree_fact(value: Any, depth: int = 0) -> bool:

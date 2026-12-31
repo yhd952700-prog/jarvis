@@ -12,8 +12,9 @@ documents it as "disabled".
 """
 from __future__ import annotations
 
-import math
 from typing import Any
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+_number = _finite_number_or_none  # sole authority: policy_value.finite_number_or_none (ci-other-cluster-a20)
 
 __all__ = [
     "finite_or_none",
@@ -27,14 +28,6 @@ __all__ = [
 MAX_INTERVAL_SECONDS = 3600.0
 
 
-def _number(value: Any) -> float | None:
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return number if math.isfinite(number) else None
 
 
 def finite_or_none(value: Any) -> float | None:

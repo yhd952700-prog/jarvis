@@ -17,6 +17,7 @@ from typing import Any, Dict
 from src.documents.convert_job import _atomic_write, _sha256
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 
 
 def merge_pdfs(src_dir: Any, out_file: Any) -> Dict[str, Any]:
@@ -41,6 +42,11 @@ def merge_pdfs(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             skipped += 1
             entries.append({"source": path.name, "status": "skipped",
                             "error": "不支持的后缀"})
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": path.name, "status": "failed",
+                            "error": "ValueError: too large"})
             continue
         source_bytes = path.read_bytes()
         entry: Dict[str, Any] = {
@@ -110,6 +116,11 @@ def split_pdfs(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
             skipped += 1
             entries.append({"source": path.name, "status": "skipped",
                             "error": "不支持的后缀"})
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": path.name, "status": "failed",
+                            "error": "ValueError: too large"})
             continue
         source_bytes = path.read_bytes()
         entry: Dict[str, Any] = {
@@ -187,6 +198,11 @@ def extract_pdfs_text(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
             skipped += 1
             entries.append({"source": path.name, "status": "skipped",
                             "error": "不支持的后缀"})
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": path.name, "status": "failed",
+                            "error": "ValueError: too large"})
             continue
         source_bytes = path.read_bytes()
         entry: Dict[str, Any] = {

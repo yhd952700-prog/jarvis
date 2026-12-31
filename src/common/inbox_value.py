@@ -5,6 +5,7 @@ exact 类型（子类钩子不跑）、有界、旗标只认真 True、channel/s
 词表、secret 键不骑行。存量坏行读面清洗/跳过，不回写不删。
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import json
 import math
@@ -118,9 +119,9 @@ def inbox_created_or_none(value: Any) -> Any:
         return text if text and len(text) <= 128 \
             and not _bad_chars(text) \
             and not _shadow_or_secret(text) else None
-    if type(value) in (int, float) and math.isfinite(value) \
-            and 0 <= value <= time.time() + 7 * 86400:
-        return value + 0.0
+    number = finite_number_or_none(value)
+    if number is not None and 0 <= number <= time.time() + 7 * 86400:
+        return number + 0.0
     return None
 
 
@@ -225,7 +226,7 @@ def clean_triage(value: Any) -> Optional[dict]:
     if type(receipt) is dict:
         try:
             encoded = json.dumps(receipt, allow_nan=False)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             receipt = None
         else:
             from src.common.redaction import _is_secret_key
@@ -289,7 +290,7 @@ def judged_update_fields(fields: Any) -> dict:
             raise ValueError("invalid inbox triage")
         try:
             encoded = json.dumps(raw, allow_nan=False)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, RecursionError) as exc:
             raise ValueError("invalid inbox triage") from exc
         if len(encoded) > 200_000:
             raise ValueError("invalid inbox triage")

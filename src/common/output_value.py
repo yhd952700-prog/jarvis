@@ -22,6 +22,7 @@ import json
 import math
 import unicodedata
 from typing import Any
+from src.common.policy_value import int_in_range_or_none
 
 _MAX_TEXT = 20000
 _MAX_DUMP = 2000
@@ -84,9 +85,7 @@ def judged_path(value: Any) -> str:
 
 
 def _judged_bytes(value: Any) -> int | None:
-    if type(value) is int and 0 <= value <= 2 ** 63 - 1:
-        return value
-    return None
+    return int_in_range_or_none(value, 0, 2 ** 63 - 1)
 
 
 def _clean_value(value: Any, depth: int) -> Any:
@@ -153,7 +152,7 @@ def output_text(value: Any, _depth: int = 0) -> str:
         try:
             return json.dumps(_clean_value(value, 0),
                               ensure_ascii=False)[:_MAX_DUMP]
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return ""
     if type(value) in (list, tuple):
         parts, total = [], 0

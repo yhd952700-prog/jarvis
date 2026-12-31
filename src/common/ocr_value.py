@@ -23,6 +23,8 @@ from __future__ import annotations
 import math
 from typing import List, Optional, Tuple
 
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+
 #: 单次识别行数上限（40MP 图面正常远低于此；超限判引擎形状异常）。
 MAX_OCR_LINES = 10_000
 #: 单行字数上限（超出截断后再遮蔽，不无界进 JSON/知识库）。
@@ -45,10 +47,8 @@ def ocr_text_or_none(value) -> Optional[str]:
 
 def ocr_confidence_or_zero(value) -> float:
     """置信度判定：真数值有限钳 [0,1]，垃圾读 0.0。"""
-    if type(value) not in (int, float):
-        return 0.0
-    number = float(value)
-    if not math.isfinite(number):
+    number = _finite_number_or_none(value)
+    if number is None:
         return 0.0
     return min(1.0, max(0.0, number))
 

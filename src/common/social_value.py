@@ -157,7 +157,7 @@ def soc_error_code(value: Any) -> Optional[int]:
         return None
     if type(value) is int:
         return value if -1000000 <= value <= 1000000 else None
-    if isinstance(value, str) and value.strip().isdigit() \
+    if isinstance(value, str) and value.strip().isdecimal() \
             and len(value.strip()) <= 7:
         return int(value.strip())
     return None
@@ -244,22 +244,15 @@ def soc_contract_space(value: Any) -> Optional[str]:
     return failure_space_or_none(value)
 
 
-def soc_contract_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as soc_contract_method  # noqa: F401
 
 
-def soc_contract_params(value: Any) -> Optional[Dict[str, Any]]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_or_none as soc_contract_params  # noqa: F401
 
 
 def soc_contract_error_parts(error: Any) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "social queue core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'social queue core refused')
 
 
 # ── social-check-d 20261227: verdict refill judgement ──

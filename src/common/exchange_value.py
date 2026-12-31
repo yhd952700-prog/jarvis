@@ -82,10 +82,7 @@ def judged_exchange_space(value: Any) -> Optional[str]:
     return space
 
 
-def judged_exchange_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_exchange_method  # noqa: F401
 
 
 def judged_exchange_params(value: Any) -> Optional[dict]:

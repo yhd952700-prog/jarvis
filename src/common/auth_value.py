@@ -19,6 +19,7 @@ from src.common.session_value import (
     session_params_or_none, session_principal_or_none, session_text_clean)
 from src.common.policy_value import is_variation_selector
 from src.common.policy_value import is_noncharacter
+from src.common.policy_value import int_in_range_or_none
 
 ALGORITHMS = frozenset({
     "HS256", "HS384", "HS512", "RS256", "RS384", "RS512",
@@ -446,7 +447,7 @@ def auth_algorithm_or_none(value: Any) -> Optional[str]:
 
 
 def _judged_cap(cap: Any) -> Optional[int]:
-    return cap if type(cap) is int and 0 <= cap <= 366 * 86400 else None
+    return int_in_range_or_none(cap, 0, 366 * 86400)
 
 
 def auth_ttl_or_none(value: Any, cap: int) -> Optional[float]:
@@ -644,7 +645,7 @@ def auth_claims_or_none(value: Any) -> Optional[Dict[str, Any]]:
     try:
         if len(json.dumps(claims)) > 8192:
             return None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None
     return claims
 
@@ -936,7 +937,7 @@ def api_key_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
     try:
         if len(json.dumps(cleaned)) > 8192:
             return None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None
     return cleaned
 

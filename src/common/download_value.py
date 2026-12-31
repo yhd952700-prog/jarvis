@@ -6,8 +6,8 @@ filename/http/url-check 已覆盖文件名清洗与 URL 判定；本模块管升
 由调用方按各自错误口径拒绝。文件名封顶委托 filename_value。
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
-import math
 import os as _os
 import re
 from urllib.parse import (
@@ -24,10 +24,8 @@ _TIMEOUT_CAP = 3600.0
 
 
 def judged_timeout(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    out = float(value)
-    if not math.isfinite(out) or out <= 0 or out > _TIMEOUT_CAP:
+    out = finite_number_or_none(value)
+    if out is None or out <= 0 or out > _TIMEOUT_CAP:
         return None
     return out
 
@@ -149,7 +147,7 @@ def redacted_url_for_log(value: Any) -> str:
 
 def judged_content_length(value: Any, fallback: int, cap: int) -> int:
     """Content-Length 只认纯数字且在 (0, cap]，垃圾/负数回 fallback。"""
-    if type(value) is str and value.isdigit():
+    if type(value) is str and value.isdecimal() and len(value) <= 19:
         n = int(value)
         if 0 < n <= cap:
             return n

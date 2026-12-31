@@ -17,6 +17,7 @@ import math
 import unicodedata
 from itertools import islice
 from typing import Any, Optional
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "report_count", "report_text", "report_text_list",
@@ -206,16 +207,7 @@ def report_markdown_text(value: Any) -> str:
         for ch in value)
 
 
-def _shadow_spelling(text: str) -> bool:
-    """Mixed-script homoglyph spelling; pure non-Latin keeps."""
-    if not any(ch.isascii() and ch.isalpha() for ch in text):
-        return False
-    from src.common.principal_names import shadow_fold_text
-    demarked = "".join(
-        ch for ch in unicodedata.normalize("NFKD", text)
-        if not unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
-    return shadow_fold_text(text) != demarked
+from src.common.policy_value import shadow_spelling as _shadow_spelling  # noqa: F401
 
 
 def _canonical_text(value: Any, cap: int) -> str:
@@ -629,15 +621,12 @@ def clean_employee_stats_row(row: Any) -> dict:
     }
 
 
-def judged_report_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_report_space  # noqa: F401
 
 
-def judged_report_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_report_method  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+_fleet_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
 def _report_params_clean(value: Any, depth: int = 0) -> Any:
@@ -994,9 +983,7 @@ _EVAL_KEYS = frozenset({
 
 
 def _eval_count(value: Any) -> Optional[int]:
-    if type(value) is not int or value < 0 or value > _MAX_COUNT:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, _MAX_COUNT)
 
 
 def _eval_rate(value: Any) -> Optional[float]:
@@ -1191,9 +1178,6 @@ def judged_fleet_timestamp(value: Any) -> Optional[float]:
     return result
 
 
-def _fleet_flag(value: Any) -> bool:
-    """Exact True only; source stores already judge flags."""
-    return value is True
 
 
 def clean_fleet_routine_row(row: Any) -> Optional[dict]:

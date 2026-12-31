@@ -34,6 +34,7 @@ from __future__ import annotations
 import math
 import unicodedata
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import finite_nonnegative_or_none
 
 STEP_ID_MAX_CHARS = 200
 STEP_LABEL_MAX_CHARS = 500
@@ -125,21 +126,10 @@ def plan_goal_or_none(value: Any) -> Optional[str]:
     return _body(value, PLAN_GOAL_MAX_CHARS)
 
 
-def step_int_or_none(value: Any, low: int,
-                     high: int) -> Optional[int]:
-    """True bounded int; bool / float / str are not ints."""
-    if type(value) is not int:
-        return None
-    return value if low <= value <= high else None
+from src.common.policy_value import int_in_range_or_none as step_int_or_none  # noqa: F401
 
 
-def step_epoch_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        return None
-    return number
+step_epoch_or_none = finite_nonnegative_or_none
 
 
 def step_payload_or_none(value: Any) -> Optional[Dict[str, Any]]:

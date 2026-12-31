@@ -39,7 +39,7 @@ def validate_json_schema(
         if len(json.dumps(schema)) > _MAX_SCHEMA:
             return None
         instance = json.loads(text)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None
 
     from jsonschema import Draft202012Validator

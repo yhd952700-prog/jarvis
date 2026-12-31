@@ -31,5 +31,7 @@ only_true = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def windows_reserved(name: str) -> bool:
-    stem = name.split(".", 1)[0].strip().upper()
+    if not isinstance(name, str):
+        return True
+    stem = str.__str__(name).split(".", 1)[0].strip().upper()
     return stem in _WINDOWS_RESERVED

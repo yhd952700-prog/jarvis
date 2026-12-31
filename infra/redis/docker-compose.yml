@@ -1,8 +1,25 @@
 version: '3.8'
 
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   redis-master-1:
-    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: jarvis-redis-master-1
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
     volumes:
@@ -27,7 +44,15 @@ services:
       - jarvis-network
 
   redis-master-2:
-    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: jarvis-redis-master-2
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
     volumes:
@@ -50,7 +75,15 @@ services:
       - jarvis-network
 
   redis-master-3:
-    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: jarvis-redis-master-3
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
     volumes:
@@ -73,7 +106,15 @@ services:
       - jarvis-network
 
   redis-replica-1:
-    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: jarvis-redis-replica-1
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
     volumes:
@@ -96,7 +137,15 @@ services:
       - jarvis-network
 
   redis-replica-2:
-    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: jarvis-redis-replica-2
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
     volumes:
@@ -119,7 +168,15 @@ services:
       - jarvis-network
 
   redis-replica-3:
-    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: jarvis-redis-replica-3
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security} --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
     volumes:

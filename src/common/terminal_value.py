@@ -24,6 +24,10 @@ from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, List, Optional
 
 from .session_value import session_id_or_none, session_timeout_or_none
+from src.common.policy_value import bytes_or_none
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+true_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_ARGV_ITEMS = 256
 MAX_ARGV_ITEM_CHARS = 32768
@@ -38,9 +42,6 @@ RISKS = ("safe", "dangerous", "sensitive", "hardline")
 APPROVAL_TIERS = ("ask_first", "run_all", "never_ask", "purchase_always")
 
 
-def true_flag(value: Any) -> bool:
-    """Only a real JSON True opens a terminal gate."""
-    return value is True
 
 
 def _shadow_text(text: str) -> bool:
@@ -217,16 +218,11 @@ def env_map_or_none(value: Any) -> Optional[Dict[str, str]]:
     return env
 
 
-def output_bytes_or_none(value: Any) -> Optional[bytes]:
-    if type(value) in (bytes, bytearray, memoryview):
-        return bytes(value)
-    return None
+output_bytes_or_none = bytes_or_none
 
 
 def pid_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 2 ** 31 - 1 else None
+    return int_in_range_or_default(value, 1, 2 ** 31 - 1, None)
 
 
 def grace_seconds(value: Any, default: float = 2.0) -> float:

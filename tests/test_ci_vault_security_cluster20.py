@@ -36,6 +36,6 @@ def test_prose_kept_and_rescan_clean():
               '私人消息 设置页面', '绩效评估 模板表格', '移民状态 核查政策',
               '性取向 调查设计', '家庭收入 计算工具']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "45"
+    assert REDACTION_VERSION == "53"
     out = redact_text(f"escrow account {V} 托管账户 {V} medicare number {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

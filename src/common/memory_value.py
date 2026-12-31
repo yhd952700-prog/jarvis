@@ -602,19 +602,13 @@ def judged_embedding(value: Any) -> Optional[list]:
 # and echoed transport/sidecar exception raw text.
 # Judgement delegates to failure_value; no second copy.
 
-def judged_memory_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_memory_space  # noqa: F401
 
 
-def judged_memory_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_memory_method  # noqa: F401
 
 
-def judged_memory_params(value: Any) -> Optional[dict]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_memory_params  # noqa: F401
 
 
 from src.common.failure_value import fallback_error_parts as memory_error_parts  # noqa: F401

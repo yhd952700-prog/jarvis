@@ -271,7 +271,7 @@ def assess_pump(
 
 def assess_goal(goal, *, now, stall_seconds=GOAL_STALL_SECONDS, space_id=None, client=None):
     """单目标盯守判定（TS 唯一权威 goal_watch）：terminal/overdue/stalled/ok。"""
-    if not isinstance(goal, dict):
+    if type(goal) is not dict:
         raise BotPatrolUnavailable("goal watch shape")
     outcome = _core_call("goal_watch", {
         "state": patrol_reason(goal.get("state") or goal.get("status")),

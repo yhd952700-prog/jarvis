@@ -22,11 +22,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import re
 import time
 import unicodedata
 from typing import Any, Optional
+from src.common.policy_value import finite_number
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+from src.common.policy_value import int_in_range_or_none
+job_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 __all__ = [
     "clean_job_row", "job_channel_or_none", "job_cost_or_none",
@@ -67,9 +70,6 @@ def _decoded_job_word(value: Any) -> Any:
     return decoded
 
 
-def job_flag(value: Any) -> bool:
-    """Only true ``True`` (or stored integer 1) is a set flag."""
-    return value is True or (type(value) is int and value == 1)
 
 
 def job_text_or_none(value: Any, *, max_len: int = _MAX_TEXT,
@@ -277,19 +277,10 @@ def job_id_or_none(value: Any) -> Optional[str]:
 
 
 def job_count_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int or not 0 <= value <= _MAX_COUNT:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, _MAX_COUNT)
 
 
-def _finite(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except (OverflowError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
+_finite = finite_number
 
 
 def job_cost_or_none(value: Any) -> Optional[float]:

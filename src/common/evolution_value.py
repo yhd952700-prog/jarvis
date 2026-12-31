@@ -16,11 +16,11 @@ delegates to experiment_value, generic cleaning to export_value.
 from __future__ import annotations
 
 import json
-import math
 import pathlib
 from typing import Any, Optional
 
 from src.common import experiment_value as ev
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 
 __all__ = [
     "command_argv", "decision_or_raise", "golden_decision",
@@ -64,10 +64,8 @@ def store_path_or_none(value: Any) -> Optional[str]:
 def metric_body(value: Any, name: str = "metric") -> float:
     """HTTP metric: real finite int/float only, never bool/string
     coercion (pydantic would turn True/"1.5"/inf into a metric)."""
-    if type(value) not in (int, float):
-        raise ValueError(f"{name} must be a real finite number")
-    number = float(value)
-    if not math.isfinite(number):
+    number = _finite_number_or_none(value)
+    if number is None:
         raise ValueError(f"{name} must be a real finite number")
     return number
 

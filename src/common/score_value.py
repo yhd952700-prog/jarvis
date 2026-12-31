@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from src.common.data_value import dataset_id_or_none, feedback_fields_or_none
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "convergence_threshold_or_default", "critique_fields_judged",
@@ -650,10 +651,7 @@ MAX_ENTRY_ID_CHARS = 128
 
 
 def _iteration_or_none(value: Any):
-    if type(value) is not int \
-            or not 0 <= value <= MAX_REFLECTION_ITERATION:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, MAX_REFLECTION_ITERATION)
 
 
 def _change_or_none(value: Any):

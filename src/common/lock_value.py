@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
+from src.common.policy_value import finite_number_or_none
+
 _SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SECRET_WORDS = (
     "apikey", "accesstoken", "refreshtoken", "authtoken", "token",
@@ -23,9 +25,6 @@ _SECRET_WORDS = (
 def _exact_str(value: Any) -> bool:
     return type(value) is str
 
-
-def _exact_number(value: Any) -> bool:
-    return type(value) in (int, float)
 
 
 def lock_name_or_none(value: Any) -> Optional[str]:
@@ -139,7 +138,7 @@ def holder_or_empty(value: Any) -> dict:
 def pid_or_none(value: Any) -> Optional[int]:
     if type(value) is str:
         text = value.strip()
-        if not text.isdigit() or len(text) > 10:
+        if not text.isdecimal() or len(text) > 10:
             return None
         value = int(text)
     if type(value) is not int or not 1 <= value <= 2_147_483_647:
@@ -148,19 +147,15 @@ def pid_or_none(value: Any) -> Optional[int]:
 
 
 def timeout_ms_or_none(value: Any) -> Optional[float]:
-    if not _exact_number(value):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number <= 0 or number > 86_400_000:
+    number = finite_number_or_none(value)
+    if number is None or number <= 0 or number > 86_400_000:
         return None
     return number
 
 
 def timeout_seconds_or_none(value: Any) -> Optional[float]:
-    if not _exact_number(value):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number < 0 or number > 86_400:
+    number = finite_number_or_none(value)
+    if number is None or number < 0 or number > 86_400:
         return None
     return number
 
@@ -196,10 +191,8 @@ def finite_time_or_none(value: Any) -> Optional[float]:
     arithmetic against them never exceeds the timeout), and container
     times crash float() on the auth path.
     """
-    if not _exact_number(value):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
+    number = finite_number_or_none(value)
+    if number is None or number < 0:
         return None
     return number
 
@@ -226,6 +219,6 @@ def idle_timeout_env_or_none(raw: Any) -> Optional[int]:
     if not _exact_str(raw):
         return None
     text = raw.strip()
-    if not text.isdigit() or len(text) > 10:
+    if not text.isdecimal() or len(text) > 10:
         return None
     return int(text)

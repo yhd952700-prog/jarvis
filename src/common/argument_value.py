@@ -93,7 +93,7 @@ def tool_call_index_or_none(value: Any) -> Optional[int]:
         index = value
     elif type(value) is str:
         text = value.strip()
-        if not text.isdigit() or len(text) > 3:
+        if not text.isdecimal() or len(text) > 3:
             return None
         index = int(text)
     elif type(value) is float:

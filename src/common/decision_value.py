@@ -19,6 +19,7 @@ from .enum_value import enum_raw_or_none
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, Optional
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "decision_error_parts",
@@ -149,9 +150,7 @@ def decision_kind_fact(value: Any) -> dict:
 
 
 def _count(value: Any) -> Optional[int]:
-    if type(value) is not int or not 0 <= value <= _MAX_ROWS:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, _MAX_ROWS)
 
 
 def decision_verdict_or_none(
@@ -302,9 +301,7 @@ def _permutation(value: Any, n: int) -> Optional[list]:
 
 
 def _dropped(value: Any) -> Optional[int]:
-    if type(value) is not int or not 0 <= value <= _MAX_INTEL_ROWS:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, _MAX_INTEL_ROWS)
 
 
 def intel_decision_verdict_or_none(value: Any) -> Optional[dict]:

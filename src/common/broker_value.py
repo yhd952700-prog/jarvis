@@ -29,15 +29,16 @@ or secret text in audit.
 """
 from __future__ import annotations
 
-import html
 import math
 import unicodedata
 from itertools import islice
 from typing import Any, Optional
-from urllib.parse import unquote
 
 from .shell_value import (
     id_or_none, reason_or_none, sandbox_fields_or_none)
+from src.common.policy_value import decoded_copies
+from src.common.policy_value import true_bool as _true_bool
+consume_granted = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 # Credential-field synonyms beyond redaction's token vocabulary
 # (same supplement audit_value carries for export); the judgement
@@ -55,16 +56,7 @@ _MAX_RESULT_INT = 10 ** 18
 _UNSAFE_CATEGORIES = frozenset({"Cf"})
 
 
-def _decoded_copies(text: str) -> list:
-    copies = []
-    current = text
-    for _ in range(3):
-        decoded = unquote(html.unescape(current))
-        if decoded == current:
-            break
-        copies.append(decoded)
-        current = decoded
-    return copies
+_decoded_copies = decoded_copies
 
 
 def _secret_shaped(text: str) -> bool:
@@ -113,9 +105,6 @@ def granted_id_or_none(value: Any) -> Optional[str]:
     return _judged_id(value)
 
 
-def consume_granted(value: Any) -> bool:
-    """Only a real True consumed the one-shot grant."""
-    return value is True
 
 
 def approval_request_id_or_none(request_result: Any) -> Optional[str]:

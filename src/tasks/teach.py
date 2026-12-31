@@ -89,6 +89,7 @@ TEXT_PARAM_KEYS = ("text", "value")
 
 def redact_text(text: str) -> Dict[str, Any]:
     """一段键入文本 → 脱敏留痕 {redacted, length, sha256}。"""
+    text = text if type(text) is str else ""
     return {
         "redacted": True,
         "length": len(text),
@@ -98,10 +99,10 @@ def redact_text(text: str) -> Dict[str, Any]:
 
 def is_redaction(value: Any) -> bool:
     return (
-        isinstance(value, dict)
+        type(value) is dict
         and value.get("redacted") is True
-        and isinstance(value.get("sha256"), str)
-        and isinstance(value.get("length"), int)
+        and type(value.get("sha256")) is str
+        and type(value.get("length")) is int
     )
 
 
@@ -113,16 +114,16 @@ def redact_event(event: Dict[str, Any]) -> Dict[str, Any]:
     TeachStore.append_event 在存储层再调一次兜底。不存在旁路。
     非键入事件原样返回（同一对象），不受影响。
     """
-    if event.get("kind") not in TYPING_KINDS:
+    if type(event) is not dict or event.get("kind") not in TYPING_KINDS:
         return event
     params = event.get("params") or {}
-    if not isinstance(params, dict):
+    if type(params) is not dict:
         return event
     new_params = dict(params)
     changed = False
     for key in TEXT_PARAM_KEYS:
         value = new_params.get(key)
-        if isinstance(value, str):
+        if type(value) is str:
             new_params[key] = redact_text(value)
             changed = True
     if not changed:
@@ -168,17 +169,19 @@ def _notify_correction(draft: Dict[str, Any], action: str) -> None:
 
 def validate_event(raw: Any) -> Dict[str, Any]:
     """按 EXEC 契约校验并归一一个桌面动作事件。"""
-    if not isinstance(raw, dict):
+    if type(raw) is not dict:
         raise RoutineError(422, "bad_event", "事件必须是一个对象 {kind, params, ts}")
-    kind = str(raw.get("kind") or "").strip()
+    raw_kind = raw.get("kind")
+    kind = (raw_kind if type(raw_kind) is str else "").strip()
     if kind not in _EVENT_KIND_SET:
         raise RoutineError(422, "bad_event_kind", f"不认识的事件类型：{kind!r}")
     params = raw.get("params") or {}
-    if not isinstance(params, dict):
+    if type(params) is not dict:
         raise RoutineError(422, "bad_event", "事件 params 必须是对象")
     ts = raw.get("ts")
     try:
-        ts_value = float(ts) if ts is not None else time.time()
+        ts_value = float(ts) if type(ts) in (int, float, str) \
+            else time.time() if ts is None else float("bad")
     except (TypeError, ValueError):
         raise RoutineError(422, "bad_event", "事件 ts 必须是时间戳数字") from None
     # 归一即脱敏：一切经 validate_event 的事件（record_hook、replay、
@@ -197,7 +200,7 @@ def filter_events(events: Sequence[Dict[str, Any]]) -> tuple:
     """
     from src.dual_engine.teach_draft import judge_filter
 
-    event_list = list(events)
+    event_list = list(events) if type(events) in (list, tuple) else []
     verdict = judge_filter(event_list)
     if verdict.get("state") == "error":
         index = int(verdict["index"])
@@ -293,7 +296,7 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     from src.dual_engine.teach_draft import judge_summarize
 
-    redacted = [redact_event(e) for e in events]
+    redacted = [redact_event(e) for e in events] if type(events) in (list, tuple) else []
     verdict = judge_summarize(redacted)
     if verdict.get("state") == "error":
         if verdict["error"] == "empty_recording":
@@ -414,7 +417,7 @@ def draft_risks(steps: Sequence[Dict[str, Any]]) -> List[str]:
     （见模块头）；标题原文不进 IPC，只传含词 outcome，文案本地回填。"""
     from src.dual_engine.teach_draft import judge_risks
 
-    step_list = list(steps)
+    step_list = list(steps) if type(steps) in (list, tuple) else []
     verdict = judge_risks(step_list)
     if verdict.get("state") == "error":
         index = int(verdict["index"])

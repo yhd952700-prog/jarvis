@@ -10,17 +10,15 @@ tampered start_time. Judgement only; storage stays with
 prometheus_client.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
-import math
 from typing import Any, Optional
 
 
 def finite_number(value: Any, what: str) -> float:
     """Finite real number; garbage raises neutrally (no repr)."""
-    if type(value) not in (int, float):
-        raise ValueError(f"{what} must be a finite number")
-    number = float(value)
-    if not math.isfinite(number):
+    number = finite_number_or_none(value)
+    if number is None:
         raise ValueError(f"{what} must be a finite number")
     return number
 
@@ -37,15 +35,17 @@ def stepped(current: Any, amount: float, sign: int, what: str) -> float:
     """Result of current +/- amount; overflow to inf is rejected
     before the gauge is touched, so it never reads inf."""
     base = finite_number(current, what)
-    result = base + sign * amount
-    if not math.isfinite(result):
+    try:
+        result = base + sign * amount
+    except (OverflowError, TypeError):
+        raise ValueError(f"{what} would overflow") from None
+    if type(result) not in (int, float) \
+            or finite_number_or_none(result) is None:
         raise ValueError(f"{what} would overflow")
     return result
 
 
 def start_time_or_none(value: Any) -> Optional[float]:
     """Finite epoch start; tampered/garbage reads no start."""
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) and number >= 0 else None
+    number = finite_number_or_none(value)
+    return number if number is not None and number >= 0 else None

@@ -15,6 +15,8 @@ from __future__ import annotations
 from typing import Any
 
 from .duration_value import judged_duration_number
+from src.common.policy_value import true_bool as _true_bool
+retry_allowed = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [
     "retry_allowed",
@@ -85,10 +87,6 @@ def timeout_seconds_judged(
     return fallback if fallback is not None else 10.0
 
 
-def retry_allowed(value: Any) -> bool:
-    """Retry after timeout only for a true ``True`` (fail-closed:
-    ``"false"``/garbage never re-runs a timed-out operation)."""
-    return value is True
 
 
 def timeout_seconds_clamped(

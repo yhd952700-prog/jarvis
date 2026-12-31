@@ -18,6 +18,7 @@ a user-facing completion.
 from __future__ import annotations
 
 from uniseg.graphemecluster import grapheme_clusters
+from src.common.policy_value import bounded_exact_text_or_none
 
 __all__ = ["grapheme_count", "grapheme_slice", "grapheme_split"]
 
@@ -25,9 +26,7 @@ _MAX_CODEPOINTS = 100000
 
 
 def _valid_text(value: object) -> str | None:
-    if not isinstance(value, str) or len(value) > _MAX_CODEPOINTS:
-        return None
-    return value
+    return bounded_exact_text_or_none(value, _MAX_CODEPOINTS)
 
 
 def _valid_bound(value: object) -> int | None:

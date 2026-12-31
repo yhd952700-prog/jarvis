@@ -41,6 +41,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from src.common.policy_value import is_exact_int
+from src.common.policy_value import finite_number_or_none
 from src.common.policy_value import has_substance
 from src.common.policy_value import has_control
 
@@ -331,17 +332,13 @@ def provider_errors_or_empty(value: Any) -> List[str]:
     return out
 
 
-def bounded_int(value: Any, default: int, low: int, high: int) -> int:
-    if type(value) is not int:
-        return default
-    return max(low, min(value, high))
+from src.common.policy_value import clamped_int as _clamped_int
+bounded_int = _clamped_int  # sole authority (ci-other-cluster-b13)
 
 
 def timeout_or_default(value: Any, default: float = 12.0) -> float:
-    if type(value) not in (int, float):
-        return default
-    number = float(value)
-    if not math.isfinite(number):
+    number = finite_number_or_none(value)
+    if number is None:
         return default
     return max(0.2, min(number, 120.0))
 

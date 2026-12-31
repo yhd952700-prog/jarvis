@@ -20,6 +20,7 @@ from src.common.expiry_value import (
     positive_duration_ms_or_none,
 )
 from src.common.lease_value import id_or_none, true_flag
+from src.common.policy_value import int_in_range_or_default
 
 #: Lease states a stats view may report; anything else reads None.
 LEASE_STATES = ("held", "expired", "free", "released")
@@ -183,9 +184,7 @@ def error_label(exc: Any) -> str:
 
 def generation_or_zero(value: Any) -> int:
     """Renewal generation counter; tampered garbage reads 0."""
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= 2**63 - 1 else 0
+    return int_in_range_or_default(value, 0, 2**63 - 1, 0)
 
 
 def renewal_interval_sec(renewal_ms: Any, lease_ms: Any) -> float:

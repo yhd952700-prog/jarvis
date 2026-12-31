@@ -18,6 +18,7 @@ import math
 from typing import Any, Dict, Optional, Tuple
 
 from .automation_value import clean_label, verdict_flag
+from .policy_value import int_in_range_or_default
 
 __all__ = [
     "clean_attempts", "combo_label", "combo_tokens", "env_flag",
@@ -63,9 +64,7 @@ def combo_label(value: Any) -> Optional[str]:
 
 
 def hotkey_id_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= MAX_HOTKEY_ID else None
+    return int_in_range_or_default(value, 0, MAX_HOTKEY_ID, None)
 
 
 def timeout_or_none(value: Any, low: float, high: float) -> Optional[float]:

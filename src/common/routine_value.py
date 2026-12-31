@@ -62,6 +62,7 @@ from src.common.draft_value import (
 from src.common.distill_value import secret_shaped
 from src.common.grant_value import _named_entity_shadow
 from src.common.path_value import filler_or_noncharacter
+from src.common.policy_value import int_in_range_or_none
 
 #: Gateway create contract caps (RoutineCreateRequest).
 ROUTINE_CAPS = {
@@ -350,9 +351,7 @@ def owners_or_none(value: Any) -> Optional[list]:
 
 def failures_or_none(value: Any) -> Optional[int]:
     """Consecutive-failure count: exact bounded int or None."""
-    if type(value) is not int or not 0 <= value <= MAX_FAILURES:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, MAX_FAILURES)
 
 
 def _judged_json_value(value: Any, depth: int = 0) -> bool:
@@ -419,7 +418,7 @@ def plan_steps_or_none(value: Any) -> Optional[list]:
     try:
         encoded = json.dumps(steps, ensure_ascii=False,
                              allow_nan=False)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None
     if len(encoded) > MAX_PLAN_STEPS_JSON_CHARS:
         return None
@@ -582,9 +581,7 @@ def clean_run_text(value: Any, max_chars: int) -> str:
 
 def tokens_or_none(value: Any) -> Optional[int]:
     """Token count: strict non-negative int (bool is not a count)."""
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 10**12 else None
+    return int_in_range_or_default(value, 0, 10**12, None)
 
 
 def artifacts_or_none(value: Any) -> Optional[list]:
@@ -677,26 +674,16 @@ def cost_shape_ok(value: Any) -> bool:
     return False
 
 
-def judged_routine_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_routine_space  # noqa: F401
 
 
-def judged_routine_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_routine_method  # noqa: F401
 
 
-def judged_routine_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_routine_params  # noqa: F401
+from src.common.policy_value import int_in_range_or_default
 
 
 def routine_error_parts(error: Any) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "routine config core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'routine config core refused')

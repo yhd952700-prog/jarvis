@@ -14,6 +14,8 @@ import re
 from typing import Any, Optional
 
 from .chunk_value import MAX_EMBED_DIM, validated_embedding
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+from src.common.policy_value import int_in_range_or_none
 
 MAX_TEXTS = 100_000
 MAX_META_VALUE = 4096
@@ -69,10 +71,8 @@ def validated_vectors(value: Any, expected: int) -> list:
 def threshold_or_raise(value: Any) -> Optional[float]:
     if value is None:
         return None
-    if type(value) not in (int, float):
-        raise ValueError("threshold must be a finite number")
-    number = float(value)
-    if not math.isfinite(number):
+    number = _finite_number_or_none(value)
+    if number is None:
         raise ValueError("threshold must be a finite number")
     return number
 
@@ -129,9 +129,7 @@ def meta_text_or_none(*values: Any) -> Optional[str]:
 
 
 def page_count_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 10_000_000 else None
+    return int_in_range_or_default(value, 1, 10_000_000, None)
 
 
 def token_limit_or_raise(value: Any) -> int:
@@ -248,10 +246,7 @@ def _binding_model(value: Any) -> Optional[str]:
 
 
 def _binding_dim(value: Any) -> Optional[int]:
-    if type(value) is not int \
-            or not 1 <= value <= MAX_EMBED_DIM:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, MAX_EMBED_DIM)
 
 
 def judged_collection_query(*, collection_model: Any,
@@ -300,9 +295,8 @@ MAX_NLIST = 1_000_000
 MAX_EF_SEARCH = 10_000
 
 
-def _bounded_int(value: Any, low: int, high: int) -> bool:
-    return type(value) is int \
-        and low <= value <= high
+from src.common.policy_value import exact_int_between as _bounded_int  # noqa: F401
+from src.common.policy_value import int_in_range_or_default
 
 
 def judged_vector_index(index_type: Any, *, metric: Any,

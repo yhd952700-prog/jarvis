@@ -22,6 +22,7 @@ from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 MAX_TRACKS = 100000
 FIELDS = ["source", "channels", "sample_rate", "sample_width_bytes",
           "frames", "duration_seconds", "compression"]
@@ -69,8 +70,10 @@ def export_wav_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() != ".wav":
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             track = _track(path)
         except Exception as exc:
             failed += 1

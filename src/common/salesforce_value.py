@@ -6,15 +6,17 @@
 """
 from __future__ import annotations
 
-from decimal import Decimal
-from fractions import Fraction
 
 import json
-import math
 import re
 import unicodedata
 from datetime import date
 from typing import Any, Optional
+from src.common.policy_value import exact_dict_copy
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+from src.common.crm_value import crm_retry_after as _crm_retry_after
+from src.common.policy_value import bounded_count_or_zero
+sf_retry_after = _crm_retry_after  # sole authority: crm_value.crm_retry_after (ci-other-cluster-a20)
 
 _IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 _FIELD = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$")
@@ -101,7 +103,7 @@ def sf_fields_or_raise(fields: Any) -> dict:
         out[sf_field_name_or_raise(key)] = value
     try:
         encoded = json.dumps(out, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("salesforce fields not JSON serializable") from exc
     if len(encoded) > 1_000_000:
         raise ValueError("salesforce fields exceed size limit")
@@ -188,10 +190,7 @@ def sf_max_pages_or_raise(value: Any) -> int:
     return value
 
 
-def sf_count_value(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= 10 ** 12 else 0
+sf_count_value = bounded_count_or_zero
 
 
 def sf_sobject_fields(data: Any, object_type: Any = "") -> dict:
@@ -325,8 +324,7 @@ def sf_user_fields(record_id: Any, fields: Any) -> dict:
     }
 
 
-def sf_dict_or_empty(data: Any) -> dict:
-    return dict(data) if isinstance(data, dict) else {}
+sf_dict_or_empty = exact_dict_copy
 
 
 def sf_dict_list(data: Any, key: str) -> list:
@@ -361,10 +359,8 @@ def sf_optional_id_or_none(value: Any, what: str) -> Optional[str]:
 
 
 def sf_amount_or_raise(value: Any) -> float:
-    if type(value) not in (int, float):
-        raise ValueError("invalid salesforce amount")
-    amount = float(value)
-    if not math.isfinite(amount) or abs(amount) > 10 ** 15:
+    amount = _finite_number_or_none(value)
+    if amount is None or abs(amount) > 10 ** 15:
         raise ValueError("invalid salesforce amount")
     return amount
 
@@ -399,16 +395,6 @@ def sf_search_term_or_raise(value: Any) -> str:
     return value
 
 
-def sf_retry_after(value: Any, default: float = 10.0) -> float:
-    if type(value) not in (int, float, str, Decimal, Fraction):
-        return default
-    try:
-        seconds = float(value)
-    except (TypeError, ValueError):
-        return default
-    if not math.isfinite(seconds):
-        return default
-    return min(max(seconds, 0.0), 3600.0)
 
 
 def sf_error_message(data: Any, fallback: str) -> str:

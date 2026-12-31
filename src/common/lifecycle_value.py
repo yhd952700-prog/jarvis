@@ -178,12 +178,7 @@ def lifecycle_identity_or_none(value: Any) -> Optional[str]:
     return judged
 
 
-def lifecycle_attr_or_none(obj: Any, name: str) -> Any:
-    """Attribute read that never crashes on an evil property."""
-    try:
-        return getattr(obj, name, None)
-    except Exception:
-        return None
+from src.common.policy_value import safe_attr as lifecycle_attr_or_none  # noqa: F401
 
 
 def _clean_mapping(value: Any) -> dict:
@@ -314,30 +309,19 @@ def judged_checkpoint_state(value: Any) -> Optional[dict]:
 
 # --- kernels lifecycle dual adapter + verdict refill (lifecycle-check-c) ---
 
-def judged_kernels_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_kernels_space  # noqa: F401
 
 
-def judged_kernels_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_kernels_method  # noqa: F401
 
 
-def judged_kernels_params(value):
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_kernels_params  # noqa: F401
 
 
 def kernels_error_parts(error) -> dict:
     """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "kernels lifecycle core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'kernels lifecycle core refused')
 
 
 def kernels_verdict_or_none(phase, action, facts, verdict):

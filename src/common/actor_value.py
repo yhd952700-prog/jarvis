@@ -45,27 +45,17 @@ approval bare-email authorities; no second copy here.
 """
 from __future__ import annotations
 
-import html
 import re
 import unicodedata
 from typing import Any, Optional
-from urllib.parse import unquote
 
 from .shell_value import actor_or_none, is_human_actor
+from src.common.policy_value import decoded_copies
 
 WORLD_ACTORS = ("human", "autonomous")
 
 
-def _decoded_copies(text: str) -> list:
-    copies = []
-    current = text
-    for _ in range(3):
-        decoded = unquote(html.unescape(current))
-        if decoded == current:
-            break
-        copies.append(decoded)
-        current = decoded
-    return copies
+_decoded_copies = decoded_copies
 
 
 def _secret_shaped(text: str) -> bool:

@@ -45,7 +45,7 @@ GOOD = (
 
 
 def test_space_label_remainder_redacted_and_scanned():
-    assert REDACTION_VERSION == "45"
+    assert REDACTION_VERSION == "53"
     for bad in BAD:
         assert VALUE not in redact_text(bad), bad
         assert scan_text(bad), bad

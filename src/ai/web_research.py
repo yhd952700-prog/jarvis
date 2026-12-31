@@ -495,8 +495,10 @@ def http_get(url: str, timeout: float, headers: Optional[Dict[str, str]] = None)
     request = urllib.request.Request(url, headers=request_headers)
     opener = urllib.request.build_opener(_WebResearchRedirectHandler())
     with opener.open(request, timeout=timeout) as response:
-        raw = response.read()
+        raw = response.read(5 * 1024 * 1024 + 1)
         content_type = response.headers.get("Content-Type", "")
+    if len(raw) > 5 * 1024 * 1024:
+        raise ValueError("web research response exceeds 5 MiB")
     return _decode_http_body(raw, content_type)
 
 

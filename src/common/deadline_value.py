@@ -117,19 +117,16 @@ def derived_epoch_deadline(start: Any, window_seconds: Any) -> Optional[float]:
 # Envelope/method/params/error judgement delegates to failure_value
 # (the contract-shape sole authority); no second copy here.
 
-def judged_deadline_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_deadline_space  # noqa: F401
 
 
-def judged_deadline_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_deadline_method  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+deadline_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
-def judged_deadline_params(value: Any) -> Optional[dict]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_deadline_params  # noqa: F401
 
 
 def deadline_error_parts(error: Any, fallback: str) -> dict:
@@ -144,9 +141,6 @@ def deadline_error_parts(error: Any, fallback: str) -> dict:
     return parts
 
 
-def deadline_flag(value: Any) -> bool:
-    """Only a real True is true; "false"/1/containers never pass."""
-    return value is True
 
 
 def computed_deadline_or_none(value: Any) -> Optional[float]:
@@ -174,9 +168,7 @@ def epoch_us_or_none(value: Any) -> Optional[int]:
     values read None; the caller fails closed, never int()-crashes
     or truncates a float into a fake deadline.
     """
-    if type(value) is not int:
-        return None
-    return value if _MIN_EPOCH_US <= value <= _MAX_EPOCH_US else None
+    return int_in_range_or_default(value, _MIN_EPOCH_US, _MAX_EPOCH_US, None)
 
 
 def deadline_status_is_open(value: Any) -> bool:

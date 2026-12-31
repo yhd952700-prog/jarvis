@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from src.common.backup_value import judged_kdf_iterations
+from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
     "judged_age_text", "judged_crypto_bytes", "judged_seed",
@@ -56,9 +57,7 @@ def judged_passphrase_text(value: Any, *, min_len: int = 1) -> Optional[str]:
 
 def judged_derive_iterations(value: Any) -> Optional[int]:
     """派生入口迭代只认真 int 有界（防 bool 冒充与 DoS）。"""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 2_000_000 else None
+    return int_in_range_or_default(value, 1, 2_000_000, None)
 
 
 def judged_recovery_payload(payload: Any) -> Optional[dict]:

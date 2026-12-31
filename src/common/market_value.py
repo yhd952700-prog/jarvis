@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from typing import Any, Optional
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "share_text", "share_skill_id", "share_relpath", "share_files",
@@ -93,9 +94,7 @@ def share_trusted(value: Any) -> set:
 
 
 def share_max_total(value: Any) -> Optional[int]:
-    if type(value) is not int or value < 1 or value > 2 ** 31:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, 2 ** 31)
 
 
 def share_blob(value: Any) -> Optional[bytes]:
@@ -118,6 +117,6 @@ def share_manifest(raw: Any) -> Optional[dict]:
         parsed = json.loads(raw.decode("utf-8"),
                             object_pairs_hook=no_dupes,
                             parse_constant=no_const)
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return None
     return parsed if type(parsed) is dict else None

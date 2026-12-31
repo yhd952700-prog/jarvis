@@ -8,6 +8,8 @@ import unicodedata
 from typing import Any, Dict, List, Optional
 from src.common.chat_value import chat_label_or_none
 from src.common.principal_names import principal_or_none, principals_or_empty
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+stored_group_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 MAX_GROUP_MEMBERS = 1000
 MAX_GROUP_NAME = 64
@@ -79,8 +81,6 @@ def group_flag_or_none(value: Any) -> Optional[bool]:
     return None
 
 
-def stored_group_flag(value: Any) -> bool:
-    return value is True or (type(value) is int and value == 1)
 
 
 def clean_group_chat_row(row: Dict[str, Any], member_ids: Any) -> Dict[str, Any]:

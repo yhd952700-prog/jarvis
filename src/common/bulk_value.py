@@ -21,6 +21,7 @@ from typing import Any, Optional
 from .auth_value import _sensitive_key
 from .grant_value import _split_secret, grant_id_or_none
 from .redaction import contains_secret
+from src.common.policy_value import bounded_count_or_zero
 
 _OPERATIONS = {"insert", "update", "upsert", "delete", "hardDelete"}
 _CONTENT_TYPES = {"JSON", "CSV"}
@@ -171,10 +172,7 @@ def bulk_wait_or_raise(wait_for_completion, max_wait_seconds):
         max_wait_seconds, "max_wait_seconds")
 
 
-def _count(value) -> int:
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= 10 ** 12 else 0
+_count = bounded_count_or_zero
 
 
 def _date_or_empty(value: Any) -> str:
@@ -287,11 +285,8 @@ def bulkhead_name_or_none(value) -> Optional[str]:
     return judged.casefold() if judged is not None else None
 
 
-def bulkhead_count_or_zero(value: Any) -> int:
-    """指标计数判定：exact 非负整数封顶，垃圾/evil 子类读 0。"""
-    if type(value) is not int or value < 0:
-        return 0
-    return min(value, 10 ** 12)
+from src.common.policy_value import nonnegative_count_or_zero as _nonnegative_count_or_zero
+bulkhead_count_or_zero = _nonnegative_count_or_zero  # sole authority (ci-other-cluster-b13)
 
 
 def bulkhead_duration_or_zero(value: Any) -> float:

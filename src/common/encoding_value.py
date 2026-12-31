@@ -32,6 +32,7 @@ from .failure_value import (
     failure_space_or_none,
 )
 from src.common.policy_value import strict_int
+from src.common.failure_value import failure_envelope_space
 
 __all__ = [
     "encoding_envelope_space",
@@ -89,9 +90,7 @@ _UTF16_ERROR_CODES = frozenset({
 })
 
 
-def encoding_envelope_space(value: Any) -> str:
-    """Bounded single-token Space; garbage reads global bucket."""
-    return failure_space_or_none(value) or GLOBAL_SPACE
+encoding_envelope_space = failure_envelope_space
 
 
 def encoding_space_or_none(value: Any) -> Optional[str]:

@@ -19,6 +19,7 @@ from typing import Any, Optional
 from src.common.interval_value import interval_seconds_or_default
 from src.common.memory_value import judged_bytes
 from src.common.policy_value import true_bool
+from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
     "judged_action",
@@ -212,9 +213,7 @@ WATCHDOG_LEASE_MAX_EPOCH = 4102444800.0
 
 def judged_parent_pid(value: Any) -> Optional[int]:
     """Parent pid: real int in [1, 2**31-1], else None (no watch)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 2147483647 else None
+    return int_in_range_or_default(value, 1, 2147483647, None)
 
 
 # ── watch-check-b 20261227: dual watch/monitor contracts ──
@@ -230,14 +229,10 @@ def judged_parent_pid(value: Any) -> Optional[int]:
 # boolean fact flags (has_password / refuse_credentials) are
 # facts, not secrets, and survive params cleaning.
 
-def judged_watch_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_watch_space  # noqa: F401
 
 
-def judged_watch_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_watch_method  # noqa: F401
 
 
 def judged_watch_params(value: Any) -> Optional[dict]:

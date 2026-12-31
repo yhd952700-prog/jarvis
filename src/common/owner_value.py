@@ -21,6 +21,9 @@ from .principal_names import (
     MAX_PRINCIPAL_CHARS, MAX_PRINCIPALS, normalize_principal,
     principal_or_none, shadow_fold_text)
 from .profile_value import judge_single_line
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_none
+owner_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 __all__ = ["MAX_PRINCIPAL_CHARS"]
 
 #: Human principal names: the owner deciding a same-named bot's
@@ -586,13 +589,6 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
     return None
 
 
-def owner_flag(value: Any) -> bool:
-    """Owner authority flag: only the true JSON/Python bool grants.
-
-    ``owner="false"`` / ``1`` / ``"yes"`` previously read truthy and
-    cleared the emergency stop / resumed pauses / granted tools
-    (owner-check-b 2026-12-26)."""
-    return value is True
 
 
 def owner_actor_or_empty(value: Any, *, max_len: int = 200) -> str:
@@ -740,9 +736,7 @@ def owner_count(value: Any) -> Optional[int]:
     bool/text/container/negative/astronomical counts from a
     tampered store row never read as a real total.
     """
-    if type(value) is not int or value < 0 or value > 10 ** 12:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, 10 ** 12)
 
 
 def owner_source_is_migration(value: Any) -> bool:

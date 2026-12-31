@@ -28,6 +28,9 @@ from src.common.crm_value import (
     crm_bool_or_raise, crm_deep_copy, crm_int_value,
     crm_limit_or_raise,
 )
+from src.common.crm_value import (
+    cleaned_text_or_raise, exact_enum_or_raise,
+)
 
 __all__ = [
     "crm_bool_or_raise", "crm_deep_copy", "crm_int_value",
@@ -87,10 +90,7 @@ def _clean(value: Any, limit: int,
 def dbx_text_or_raise(value: Any, what: str, limit: int = 255,
                       multiline: bool = False,
                       allow_secret: bool = False) -> str:
-    text = _clean(value, limit, multiline, allow_secret)
-    if text is None:
-        raise ValueError(f"invalid dropbox {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline, allow_secret), "dropbox", what)
 
 
 def dbx_optional_text(value: Any, what: str, limit: int = 255,
@@ -189,9 +189,7 @@ def dbx_id_list_or_raise(value: Any, what: str) -> list:
 def dbx_enum_or_raise(value: Any, enum_cls, what: str):
     # 写面只认枚举本体（mode="add"/file_status="active"
     # 此前 AttributeError 崩或字符串冒充）。
-    if type(value) is enum_cls:
-        return value
-    raise ValueError(f"invalid dropbox {what}")
+    return exact_enum_or_raise(value, enum_cls, "dropbox", what)
 
 
 def dbx_url_or_raise(value: Any, what: str = "url") -> str:

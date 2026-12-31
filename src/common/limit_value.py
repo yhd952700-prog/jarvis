@@ -16,6 +16,7 @@ import math
 from typing import Any, Optional
 
 from .size_value import bounded_size, clamped_size
+from .policy_value import int_in_range_or_default
 
 
 def clamped_limit(value: Any, *, default: int, low: int = 1,
@@ -210,16 +211,12 @@ MAX_RATE_WINDOW = 30 * 86400
 
 def judged_rate_limit(value: Any) -> Optional[int]:
     """Rate limit: true int within bound, else None (fail closed)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= MAX_RATE_LIMIT else None
+    return int_in_range_or_default(value, 1, MAX_RATE_LIMIT, None)
 
 
 def judged_rate_window(value: Any) -> Optional[int]:
     """Rate window seconds: true int within bound, else None."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= MAX_RATE_WINDOW else None
+    return int_in_range_or_default(value, 1, MAX_RATE_WINDOW, None)
 
 
 def judged_rate_key(value: Any) -> Optional[str]:

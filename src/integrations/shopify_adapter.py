@@ -1121,7 +1121,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                 full_url, headers=headers, method=method,
             )
             with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
+                resp_body = resp.read(16 * 1024 * 1024 + 1).decode("utf-8")
                 self._log_response(method, full_url, resp.status, resp_body)
 
                 # Parse Link header for pagination
@@ -1132,7 +1132,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                 return json.loads(resp_body), next_page
 
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
+            resp_body = e.read(1024 * 1024).decode("utf-8", errors="replace")
             self._log_response(method, full_url, e.code, resp_body)
             if e.code == 429:
                 retry_after = float(e.headers.get("Retry-After", 1))
@@ -1196,7 +1196,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             )
 
             with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
+                resp_body = resp.read(16 * 1024 * 1024 + 1).decode("utf-8")
                 self._log_response(method, url, resp.status, resp_body)
 
                 if resp.status == 204:
@@ -1206,7 +1206,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                 return json.loads(resp_body)
 
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
+            resp_body = e.read(1024 * 1024).decode("utf-8", errors="replace")
             self._log_response(method, url, e.code, resp_body)
 
             if e.code == 429:

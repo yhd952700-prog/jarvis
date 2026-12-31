@@ -280,7 +280,7 @@ def verify_deletion_proof(
     任一环节不符或审计事件缺失即 ``ok=False`` 并给出原因；
     绝不因回执自带字段齐全就宣称可信。
     """
-    if not isinstance(proof, dict):
+    if type(proof) is not dict:
         proof = {}
     schema = proof.get("schema")
     schema_ok = schema == SCHEMA

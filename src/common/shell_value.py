@@ -19,6 +19,7 @@ caller raises); read faces clean garbage to empty/unknown and
 never match a real grant, approval or root.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import math
 import re
@@ -27,6 +28,8 @@ from typing import Any, List, Optional
 from .redaction import contains_secret
 from .session_value import secret_names_or_none, session_id_or_none
 from .terminal_value import command_text_or_none, true_flag
+from src.common.policy_value import true_bool as _true_bool
+detection_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_COMMAND_CHARS = 100_000
 MAX_CAPABILITIES = 64
@@ -191,10 +194,8 @@ def max_seconds_or_none(value: Any) -> Optional[float]:
     """Grant/request duration ceiling: finite, (0, 3600]."""
     if value is None:
         return None
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number <= 0 \
+    number = finite_number_or_none(value)
+    if number is None or number <= 0 \
             or number > MAX_SECONDS_CEILING:
         return None
     return number
@@ -630,14 +631,6 @@ def detection_command_or_none(value: Any) -> Optional[str]:
     return value
 
 
-def detection_flag(value: Any) -> bool:
-    """Only a real True widens heredoc masking to code bodies.
-
-    shell-check-f: ``mask_code_consumers="false"`` was truthy,
-    so a scanner asking to keep python/osascript bodies visible
-    got them blanked.  Garbage reads the strict (visible) side.
-    """
-    return value is True
 
 
 def token_start_or_none(value: Any, length: Any) -> Optional[int]:

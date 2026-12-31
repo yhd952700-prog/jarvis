@@ -453,19 +453,13 @@ def judged_timestamp(raw: Any) -> Optional[float]:
 # crashed on unhashable method / bare params / non-mapping
 # response or sidecar outcome. Delegates failure_value.
 
-def judged_signal_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_signal_space  # noqa: F401
 
 
-def judged_signal_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_signal_method  # noqa: F401
 
 
-def judged_signal_params(value: Any) -> Optional[dict]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_signal_params  # noqa: F401
 
 
 from src.common.failure_value import fallback_error_parts as signal_error_parts  # noqa: F401

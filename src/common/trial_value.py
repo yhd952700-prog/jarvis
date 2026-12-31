@@ -37,6 +37,8 @@ from .probation_value import (
     _fold_token, _secret_text, approver_or_none, bot_key_or_none,
     reason_or_none, timestamp_or_none)
 from .redaction import redact_text
+from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+decision_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
 
 __all__ = [
     "approver_or_none", "approval_id_or_none", "bot_key_or_none",
@@ -88,9 +90,6 @@ def routine_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def decision_or_none(value: Any) -> Optional[bool]:
-    """Only a real bool decides; "false"/1/None refuse."""
-    return value if type(value) is bool else None
 
 
 def dir_key(value: str) -> str:
@@ -99,6 +98,9 @@ def dir_key(value: str) -> str:
     trailing-dot, over-long or case-variant gets a hash suffix so
     distinct keys never collide, including on case-insensitive
     filesystems (check-b: Bot1/bot1 shared one dir on Windows)."""
+    if not isinstance(value, str):
+        return "bot"
+    value = str.__str__(value)
     if (_SAFE_RE.fullmatch(value) and value == value.casefold()
             and not value.endswith(".") and ".." not in value
             and not _reserved_stem(value)

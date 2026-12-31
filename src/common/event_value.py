@@ -105,9 +105,6 @@ def attribution_id(raw: Any) -> Optional[str]:
     return principal_or_none(label)
 
 
-def only_true(raw: Any) -> bool:
-    """旗标只认真 True（"false" 字符串绝不放行）。"""
-    return raw is True
 
 
 def _enum_spelling(raw: Any) -> Optional[str]:
@@ -340,11 +337,7 @@ def dead_letter_attempt(raw: Any) -> int:
     return raw
 
 
-def dead_letter_index(raw: Any, length: Any) -> Optional[int]:
-    """死信下标：exact int 且在界内；evil 子类钩子绝不触发。"""
-    if type(raw) is not int or type(length) is not int:
-        return None
-    return raw if 0 <= raw < length else None
+from src.common.policy_value import index_or_none as dead_letter_index  # noqa: F401
 
 
 # --- event-check-c: dual event-json-safe contract shapes ---
@@ -352,22 +345,18 @@ def dead_letter_index(raw: Any, length: Any) -> Optional[int]:
 # container reprs (secrets), crashed unhashable method / bare
 # params / non-mapping response or outcome. Delegates failure_value.
 
-def judged_event_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_event_space  # noqa: F401
 
 
-def judged_event_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_event_method  # noqa: F401
 
 
-def judged_event_params(value: Any) -> Optional[dict]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_event_params  # noqa: F401
 
 
 from src.common.failure_value import fallback_error_parts as event_error_parts  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+only_true = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
 # --- event-check-d: gateway projection residual ---

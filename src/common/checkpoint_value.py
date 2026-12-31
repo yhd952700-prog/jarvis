@@ -38,6 +38,9 @@ from typing import Any, Optional
 
 from src.common.journal_value import (
     checkpoint_interval_or_none, payload_or_none)
+from src.common.policy_value import single_line_or_none
+from src.common.policy_value import true_bool as _true_bool
+rooted_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_ITEM_ID_CHARS = 1024
 MAX_SCOPE_CHARS = 128
@@ -92,13 +95,7 @@ def _judge(method: str, params: dict):
     return raw if isinstance(raw, str) else None
 
 
-def _single_line(value: Any, cap: int) -> Optional[str]:
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > cap:
-        return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
-        return None
-    return value
+_single_line = single_line_or_none
 
 
 def positive_int_or_none(value: Any, *, high: int) -> Optional[int]:
@@ -177,9 +174,6 @@ def status_or_failed(value: Any) -> str:
     return value if type(value) is str and value in STATUSES else "failed"
 
 
-def rooted_flag(value: Any) -> bool:
-    """Coverage rooted flag: only true True roots (no bool() read)."""
-    return value is True
 
 
 def estimate_seconds(events: Any, us_per_event: Any) -> float:

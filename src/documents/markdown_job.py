@@ -20,6 +20,7 @@ from typing import Any, Dict
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 _MD_SUFFIXES = {".md", ".markdown"}
 
 
@@ -47,6 +48,8 @@ def convert_markdown_folder(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
             skipped += 1
             continue
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
             raw = path.read_bytes()
             text = raw.decode("utf-8-sig")
             body = md.render(text)

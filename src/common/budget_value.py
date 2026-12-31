@@ -42,6 +42,8 @@ from .distill_value import bare_email_text
 from src.common.policy_value import has_substance
 from src.common.session_value import secret_shaped_text
 from src.common.path_value import filler_or_noncharacter
+from src.common.policy_value import judged_cap_or_none as _judged_cap_or_none
+_judged_cap = _judged_cap_or_none  # sole authority: policy_value.judged_cap_or_none (ci-other-cluster-a20)
 
 MAX_BUDGET_COST = 1e9
 MAX_BUDGET_CALLS = 1_000_000_000
@@ -161,10 +163,6 @@ def shadow_fields_or_none(value: Any, known) -> Optional[dict]:
     return _shadow_fields(value, known)
 
 
-def _judged_cap(value: Any, ceiling: int) -> Optional[int]:
-    if type(value) is not int or not 1 <= value <= ceiling:
-        return None
-    return value
 
 
 def _ascii_numeric_text(value: Any) -> bool:
@@ -660,18 +658,7 @@ def decoded_number_or_none(fact: Any) -> Optional[float]:
     return number + 0.0 if math.isfinite(number) else None
 
 
-def judged_budget_params(value: Any):
-    """Real mapping params, secret-named keys dropped; else None.
-
-    Budget judgement adapters took bare-string params
-    (crash), secret-named params (rode IPC) and container
-    spaces (repr into envelope) straight through
-    (budget-check-d probes); judgement delegates to
-    ``failure_value``.
-    """
-    from src.common.failure_value import failure_params_or_none
-
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_budget_params  # noqa: F401
 
 
 def budget_verdict_or_none(value: Any):

@@ -71,6 +71,6 @@ def test_prose_kept_and_rescan_clean():
               "家庭住址 填写说明", "会员号 查询页面", "车牌号 识别功能",
               "个人信息 保护政策", "联系方式 页面更新"]:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "45"
+    assert REDACTION_VERSION == "53"
     out = redact_text(f"member number {V} 账号 {V} imei {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

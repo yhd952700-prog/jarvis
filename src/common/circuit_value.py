@@ -146,31 +146,19 @@ def moment(value: Any) -> Optional[float]:
     return None if raw is None else float(raw)
 
 
-def judged_circuit_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None
-    (circuit-check-b: container space repr rode IPC)."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_circuit_space  # noqa: F401
 
 
-def judged_circuit_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_circuit_method  # noqa: F401
 
 
-def judged_circuit_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_circuit_params  # noqa: F401
 
 
 def circuit_error_parts(error: Any) -> dict:
     """Judged error parts; neutral circuit label, nothing echoes."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "circuit value core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'circuit value core refused')
 
 
 _STATE_NAMES = {

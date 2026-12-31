@@ -368,7 +368,7 @@ class CheckpointedBatch:
 def batch_sha256(records: Sequence[Dict[str, Any]]) -> str:
     """Hash of output-record ids, for tests comparing two runs line by line."""
     return hashlib.sha256(
-        "\n".join(json.dumps(r, ensure_ascii=False, sort_keys=True) for r in records).encode(
+        "\n".join(json.dumps(r, ensure_ascii=False, sort_keys=True) for r in (records if type(records) in (list, tuple) else [])).encode(
             "utf-8"
         )
     ).hexdigest()

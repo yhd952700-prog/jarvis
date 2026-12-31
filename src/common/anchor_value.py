@@ -195,7 +195,7 @@ def read_jsonl_records(path: Any, record_type) -> list:
                 continue
             try:
                 obj = json.loads(line.decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
+            except (ValueError, UnicodeDecodeError, RecursionError):
                 raise ValueError("anchor file holds a corrupt record") \
                     from None
             types = (record_type,) if isinstance(record_type, str) \

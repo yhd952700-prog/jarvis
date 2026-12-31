@@ -367,10 +367,7 @@ def judged_model_space(value: Any) -> Optional[str]:
     return None
 
 
-def judged_model_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_model_method  # noqa: F401
 
 
 def judged_model_params(value: Any) -> Optional[dict]:
@@ -1056,11 +1053,8 @@ _VIRTUAL_KEY_FIELDS = frozenset(
     ("models", "max_budget", "spent", "expires_at", "blocked"))
 
 
-def _exact_money(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+_exact_money = _finite_number_or_none  # sole authority (ci-other-cluster-b13)
 
 
 def judged_virtual_key_issue(requested: Any,

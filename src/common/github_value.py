@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 from src.common.redaction import redact_secrets
 from src.common.policy_value import true_bool
 from src.common.policy_value import exact_bool_or_none
+from src.common.policy_value import mapping_or_empty as _mapping_or_empty
+as_dict = _mapping_or_empty  # sole authority: policy_value.mapping_or_empty (ci-other-cluster-a21)
 
 
 def text(value, maximum=2000, *, allow_newline=False):
@@ -107,8 +109,6 @@ def https_base(value):
     return raw
 
 
-def as_dict(value):
-    return value if type(value) is dict else {}
 
 
 def as_list(value, maximum=1000):
@@ -158,7 +158,7 @@ def extra(data):
 
 
 def header_int(value):
-    if type(value) is not str or not value.isdigit() or len(value) > 15:
+    if type(value) is not str or not value.isdecimal() or len(value) > 15:
         return None
     return int(value)
 

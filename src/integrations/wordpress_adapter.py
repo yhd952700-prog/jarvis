@@ -796,12 +796,12 @@ class WordPressAdapter(BaseIntegrationAdapter):
                 url, data=body, headers=headers, method="POST",
             )
             with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
+                resp_body = resp.read(16 * 1024 * 1024 + 1).decode("utf-8")
                 self._log_response("POST", url, resp.status, resp_body)
                 data = json.loads(resp_body)
                 return self._parse_media(data)
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
+            resp_body = e.read(1024 * 1024).decode("utf-8", errors="replace")
             raise self._handle_error(
                 f"Media upload failed: {e.code}",
                 status_code=e.code,
@@ -1336,7 +1336,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
             )
 
             with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
-                resp_body = resp.read().decode("utf-8")
+                resp_body = resp.read(16 * 1024 * 1024 + 1).decode("utf-8")
                 self._log_response(method, url, resp.status, resp_body)
 
                 resp_headers = {k: v for k, v in resp.headers.items()}
@@ -1347,7 +1347,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
                 return json.loads(resp_body), resp_headers
 
         except urllib.error.HTTPError as e:
-            resp_body = e.read().decode("utf-8", errors="replace")
+            resp_body = e.read(1024 * 1024).decode("utf-8", errors="replace")
             self._log_response(method, url, e.code, resp_body)
 
             if e.code == 429:

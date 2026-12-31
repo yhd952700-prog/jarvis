@@ -24,6 +24,7 @@ from src.common.xml_parse import parse_xml, local_name
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 MAX_POINTS = 100000
 FIELDS = ("kind", "track", "name", "lat", "lon", "ele", "time", "source")
 _POINT_KINDS = ("wpt", "trkpt", "rtept")
@@ -73,8 +74,10 @@ def export_gpx_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() != ".gpx":
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             root = parse_xml(raw)
             if local_name(root.tag) != "gpx":
                 raise ValueError("root element is not gpx")

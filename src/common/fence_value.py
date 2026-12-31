@@ -244,7 +244,7 @@ def stored_capabilities(value: Any) -> Tuple[str, ...]:
         return ()
     try:
         parsed = json.loads(value)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return ()
     judged = capabilities_or_none(parsed)
     return judged if judged is not None else ()

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 from typing import Any, List, Optional
+from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
     "MAX_CANCEL_REQUESTED",
@@ -31,9 +32,7 @@ _MAX_ID = 2**63 - 1
 
 def job_id_or_none(value: Any) -> Optional[int]:
     """True positive int job id only (bool/float/str/container: None)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= _MAX_ID else None
+    return int_in_range_or_default(value, 1, _MAX_ID, None)
 
 
 def job_ids(value: Any) -> List[int]:

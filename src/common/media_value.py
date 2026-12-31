@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from src.common.image_value import MAX_PIXELS, image_int, image_path
+from src.common.policy_value import int_in_range_or_none
 
 _NUM_RE = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\Z")
 
@@ -80,7 +81,10 @@ def media_number(value: Any) -> Optional[float]:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        number = float(value)
+        try:
+            number = float(value)
+        except OverflowError:
+            return None
     elif isinstance(value, str) and _NUM_RE.fullmatch(value.strip()):
         number = float(value.strip())
     else:
@@ -112,24 +116,18 @@ def video_max_frames(value: Any) -> Optional[int]:
 
 # media-check 2026-12-27: dual-engine media-video adapter
 # envelope judgement delegates failure_value, no second copy.
-def judged_media_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_media_space  # noqa: F401
 
 
-def judged_media_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_media_method  # noqa: F401
 
 
-def judged_media_params(value):
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_media_params  # noqa: F401
 
 
 from src.common.failure_value import labelled_error_parts as media_error_parts  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+video_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
 def video_frame_ok(width: Any, height: Any) -> bool:
@@ -147,9 +145,6 @@ def video_frame_ok(width: Any, height: Any) -> bool:
 # subtitles read a pre-existing arbitrary file as success, frame
 # writes reported True on failure, max_frames=0 meant unlimited,
 # interval=0 looped forever, directories/text read as fake info.
-def video_flag(value: Any) -> bool:
-    """Only a true True counts (tampered "false" is not available)."""
-    return value is True
 
 
 def video_source_path(value: Any) -> Optional[Path]:
@@ -196,16 +191,12 @@ def video_interval(value: Any) -> Optional[float]:
 
 def video_dimension(value: Any) -> Optional[int]:
     """True-int thumbnail side 1..16384; float/bool never truncate."""
-    if type(value) is not int or not 1 <= value <= 16384:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, 16384)
 
 
 def video_track_index(value: Any) -> Optional[int]:
     """True-int subtitle track index (-1 read a pre-existing file)."""
-    if type(value) is not int or not 0 <= value <= 1024:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, 1024)
 
 
 def video_frame_format(value: Any) -> Optional[str]:

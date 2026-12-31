@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Tuple
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 MAX_ROWS = 100000
 
 
@@ -73,8 +74,10 @@ def export_tsv_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() not in (".tsv", ".tab"):
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             header, data = _table(raw)
         except Exception as exc:
             failed += 1

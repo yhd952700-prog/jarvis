@@ -23,6 +23,7 @@ from typing import Any, Dict, Optional
 from .base64_codec import b64_decode as _b64_decode
 from .redaction import contains_secret as _contains_secret
 from .validator_value import required_text_or_none
+from src.common.policy_value import int_in_range_or_none
 
 MAX_ROWS = 100_000
 MAX_SCRUB_NODES = 100_000
@@ -404,9 +405,7 @@ DELETED_MARKER = "1"
 
 def judged_client_id(value: Any) -> Optional[int]:
     """CRDT client id: exact int in u64 range, never bool/str hooks."""
-    if type(value) is not int or not 1 <= value <= 2 ** 64 - 1:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, 2 ** 64 - 1)
 
 
 def _strict_field_json(encoded: str) -> Any:

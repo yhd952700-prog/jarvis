@@ -24,6 +24,7 @@ from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 SNIPPET_CHARS = 200
 
 
@@ -85,8 +86,10 @@ def export_mail_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() != ".eml":
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             msg = BytesParser(policy=policy.default).parsebytes(raw)
             if not any(_header(msg, h) for h in ("From", "Subject", "Date")):
                 raise ValueError("no usable mail headers")

@@ -23,11 +23,14 @@ crashed the emit; retention saves coerced bool/float/str and
 stored 10**30 limits.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import json
 import math
 import re
 from typing import Any, Optional
+from src.common.policy_value import single_line_or_none
+from src.common.policy_value import int_in_range_or_default
 
 MAX_EXECUTION_ID_CHARS = 256
 MAX_EVENT_TYPE_CHARS = 128
@@ -52,12 +55,7 @@ _FIELD_KEY_RE = re.compile(r"[A-Za-z0-9_.\-]{1,128}")
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
-def _single_line(value: Any, cap: int) -> Optional[str]:
-    if not isinstance(value, str) or not value.strip() or len(value) > cap:
-        return None
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
-        return None
-    return value
+_single_line = single_line_or_none
 
 
 def execution_id_or_none(value: Any) -> Optional[str]:
@@ -152,17 +150,13 @@ def stored_payload(value: Any) -> dict:
 
 
 def checkpoint_interval_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= MAX_CHECKPOINT_INTERVAL else None
+    return int_in_range_or_default(value, 1, MAX_CHECKPOINT_INTERVAL, None)
 
 
 def total_expected_or_none(value: Any) -> Optional[int]:
     """None input reads None; garbage also None -- callers that must
     distinguish use :func:`total_expected_valid`."""
-    if value is None or type(value) is not int:
-        return None
-    return value if 0 <= value <= MAX_TOTAL_EXPECTED else None
+    return int_in_range_or_default(value, 0, MAX_TOTAL_EXPECTED, None)
 
 
 def total_expected_valid(value: Any) -> bool:
@@ -170,10 +164,8 @@ def total_expected_valid(value: Any) -> bool:
 
 
 def older_than_or_none(value: Any) -> Optional[float]:
-    if value is None or type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or not 0 <= number <= MAX_OLDER_THAN_SECONDS:
+    number = finite_number_or_none(value)
+    if number is None or not 0 <= number <= MAX_OLDER_THAN_SECONDS:
         return None
     return number
 
@@ -200,15 +192,11 @@ def checkpoint_row_valid(row: Any) -> bool:
 
 
 def retention_days_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= MAX_RETENTION_DAYS else None
+    return int_in_range_or_default(value, 0, MAX_RETENTION_DAYS, None)
 
 
 def retention_bytes_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= MAX_RETENTION_BYTES else None
+    return int_in_range_or_default(value, 0, MAX_RETENTION_BYTES, None)
 
 
 def log_event_token(value: Any) -> str:

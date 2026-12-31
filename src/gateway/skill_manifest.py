@@ -160,15 +160,28 @@ def _call(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
 
 def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
     """把包声明收敛成规范化权限清单；非法声明直接报错，不静默丢弃。"""
-    if raw is None or raw == [] or raw == {}:
+    if raw is None or (type(raw) in (list, tuple, dict) and not raw):
         declaration: Dict[str, Any] = {}
-    elif isinstance(raw, (list, tuple)):
+    elif type(raw) in (list, tuple):
         # 容器条目不 str() 骑行进声明/错误文案（manifest-check-c）。
-        if any(not isinstance(item, str) for item in raw):
+        if any(type(item) is not str for item in raw):
             raise SkillManifestError("permissions 列表条目必须是文本。")
         declaration = {"actions": list(raw)}
-    elif isinstance(raw, dict):
+    elif type(raw) is dict:
         declaration = dict(raw)
+        # Nested subclass containers/scalars: hooks must not run
+        # inside schema validation or row extraction below.
+        stack = [declaration]
+        while stack:
+            node = stack.pop()
+            if type(node) is dict:
+                stack.extend(node.keys())
+                stack.extend(node.values())
+            elif type(node) in (list, tuple):
+                stack.extend(node)
+            elif type(node) not in (str, int, float, bool) \
+                    and node is not None:
+                raise SkillManifestError("permissions 必须是列表或对象。")
     else:
         raise SkillManifestError("permissions 必须是列表或对象。")
     errors = sorted(_VALIDATOR.iter_errors(declaration), key=lambda e: list(e.path))

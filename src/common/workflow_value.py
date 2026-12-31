@@ -41,6 +41,7 @@ from src.common.policy_value import safe_attr as _safe_attr
 from src.common.policy_value import exact_str_or_none
 from src.common.grant_value import _named_entity_shadow
 from src.common.path_value import filler_or_noncharacter
+from src.common.policy_value import is_noncharacter
 
 WORKFLOW_NAME_MAX_CHARS = 500
 WORKFLOW_VERSION_MAX = 1000000
@@ -76,9 +77,7 @@ WORKFLOW_PAYLOAD_NODES_MAX = 200000
 _exact_str = exact_str_or_none  # sole authority (ci-other-cluster-a18)
 
 
-def _is_noncharacter(char: str) -> bool:
-    code = ord(char)
-    return 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
+_is_noncharacter = is_noncharacter
 
 
 def _is_invisible_identity(char: str) -> bool:
@@ -343,13 +342,8 @@ def workflow_text_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def workflow_bool_or_none(value: Any) -> Optional[bool]:
-    """True bool / 0 / 1 only; "false" is never a flag."""
-    if type(value) is bool:
-        return value
-    if type(value) is int and value in (0, 1):
-        return bool(value)
-    return None
+from src.common.policy_value import stored_flag_or_none as _stored_flag_or_none
+workflow_bool_or_none = _stored_flag_or_none  # sole authority (ci-other-cluster-b13)
 
 
 def workflow_version_or_none(value: Any) -> Optional[int]:

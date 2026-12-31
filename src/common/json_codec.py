@@ -302,7 +302,7 @@ def dumps_bytes(value: Any) -> bytes:
         raise TypeError("bytes is not JSON serializable")
     try:
         return orjson.dumps(value)
-    except TypeError:
+    except (TypeError, RecursionError):
         pass  # orjson 契约外类型域，交 pydantic-core 扩展面裁定
     try:
         return _to_json(value, fallback=_raise_unserializable)

@@ -22,6 +22,9 @@ from urllib.parse import parse_qsl, quote, urlsplit
 from src.common.crm_value import (
     crm_bool_or_raise, crm_date_or_raise, crm_retry_after,
 )
+from src.common.crm_value import (
+    cleaned_text_or_raise,
+)
 from src.common.archive_value import archive_relpath_or_none
 from src.common.catalog_value import squashed_key
 from src.common.distill_value import secret_shaped
@@ -95,10 +98,7 @@ _clean = clean_text_or_none  # sole authority (ci-other-cluster-a18)
 
 def gitlab_text_or_raise(value: Any, what: str, limit: int = 255,
                          multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
-    if text is None:
-        raise ValueError(f"invalid gitlab {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline), "gitlab", what)
 
 
 def gitlab_optional_text_or_raise(value: Any, what: str,
@@ -110,21 +110,8 @@ def gitlab_optional_text_or_raise(value: Any, what: str,
     return gitlab_text_or_raise(value, what, limit, multiline)
 
 
-def gitlab_text_value(value: Any, limit: int = 100000) -> str:
-    """读面文字：非文字/控制/secret 读空，绝不 repr 骑行。"""
-    if type(value) is int:
-        return str(value) if abs(value) <= 10 ** 15 else ""
-    if type(value) is not str:
-        return ""
-    text = value.strip()
-    if len(text) > limit:
-        text = text[:limit]
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
-           and ch not in "\n\t\r" for ch in text):
-        return ""
-    if secret_shaped(text):
-        return ""
-    return text
+from src.common.distill_value import read_text_value as _read_text_value
+gitlab_text_value = _read_text_value  # sole authority (ci-other-cluster-b13)
 
 
 def gitlab_choice_or_raise(value: Any, choices: Any, what: str) -> str:
@@ -181,7 +168,7 @@ def gitlab_path_or_raise(value: Any, what: str = "path") -> str:
     text = _clean(value, 512)
     if text is None or "\\" in text or " " in text:
         raise ValueError(f"invalid gitlab {what}")
-    if text.isdigit():
+    if text.isdecimal() and len(text) <= 18:
         return str(gitlab_id_or_raise(int(text), what))
     segments = text.split("/")
     # gitlab-check: Windows device segments (con/con.txt/com1),

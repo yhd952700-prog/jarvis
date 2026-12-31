@@ -17,6 +17,9 @@ import queue
 import threading
 import weakref
 from typing import Any, List, Optional
+from src.common.policy_value import mapping_or_empty
+from src.common.policy_value import true_bool as _true_bool
+halted_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [
     "active_count_or_none",
@@ -32,9 +35,6 @@ __all__ = [
 ]
 
 
-def halted_flag(value: Any) -> bool:
-    """Only true ``True`` reads as already halted."""
-    return value is True
 
 
 def thread_rows(value: Any) -> List[threading.Thread]:
@@ -68,8 +68,7 @@ def active_count_or_none(value: Any) -> Optional[int]:
     return max(0, min(value, 1_000_000))
 
 
-def registry_dict_or_empty(value: Any) -> dict:
-    return value if isinstance(value, dict) else {}
+registry_dict_or_empty = mapping_or_empty
 
 
 def registry_items(value: Any) -> list:

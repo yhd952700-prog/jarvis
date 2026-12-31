@@ -16,6 +16,9 @@ import math
 from typing import Any, Dict, List, Optional
 
 from src.common import gauge_value as _gv
+from src.common.policy_value import (
+    finite_nonnegative_or_none as _finite_nonnegative_or_none,
+)
 
 #: Descriptor ceiling for one audit-failure batch: beyond this the
 #: count still advances by the cap, never an unbounded allocation.
@@ -37,10 +40,7 @@ def judged_count(value: Any) -> Optional[float]:
 
     Bool/str/container/NaN/inf/negative are garbage, never coerced.
     """
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) and number >= 0 else None
+    return _finite_nonnegative_or_none(value)
 
 
 def count_or_zero(value: Any) -> float:

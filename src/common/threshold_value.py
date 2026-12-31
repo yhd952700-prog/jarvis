@@ -26,10 +26,10 @@ Alert-rule adapter (rule-check), monitor thresholds
 """
 from __future__ import annotations
 
-import math
 import re
 from typing import Any, Dict, List, Optional
 from src.common.policy_value import mapping_verdict_or_none
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 
 __all__ = [
     "judged_threshold_method",
@@ -49,34 +49,19 @@ _MAX_COUNT = 1_000_000_000
 _DECIMAL_TEXT = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?")
 
 
-def judged_threshold_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_threshold_space  # noqa: F401
 
 
-def judged_threshold_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_threshold_method  # noqa: F401
 
 
-def judged_threshold_params(value: Any) -> Optional[Dict[str, Any]]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_threshold_params  # noqa: F401
 
 
 def threshold_error_parts(error: Any) -> Dict[str, Any]:
     """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "anomaly thresholds core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'anomaly thresholds core refused')
 
 
 threshold_verdict_or_none = mapping_verdict_or_none  # sole authority (ci-other-cluster-a18)
@@ -108,10 +93,7 @@ def threshold_number_or_none(value: Any) -> Optional[float]:
         if len(value) > 512 or not _DECIMAL_TEXT.fullmatch(value):
             return None
         value = float(value)
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+    return _finite_number_or_none(value)
 
 
 def threshold_indices_or_none(

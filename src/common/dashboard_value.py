@@ -73,15 +73,7 @@ def _unsafe(text: str) -> bool:
         for ch in text)
 
 
-def _shadow_spelling(text: str) -> bool:
-    """Mixed-script homoglyph spelling; pure non-Latin keeps."""
-    if not any(ch.isascii() and ch.isalpha() for ch in text):
-        return False
-    demarked = "".join(
-        ch for ch in unicodedata.normalize("NFKD", text)
-        if not unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
-    return shadow_fold_text(text) != demarked
+from src.common.policy_value import shadow_spelling as _shadow_spelling  # noqa: F401
 
 
 def _secret(text: str) -> bool:

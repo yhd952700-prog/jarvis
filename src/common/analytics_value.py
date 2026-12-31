@@ -113,15 +113,7 @@ def _secret(value: str) -> bool:
     return compact != value and _split_secret(compact)
 
 
-def _shadow_spelling(value: str) -> bool:
-    """Mixed-script homoglyph spelling; pure non-Latin keeps."""
-    if not any(ch.isascii() and ch.isalpha() for ch in value):
-        return False
-    demarked = "".join(
-        ch for ch in unicodedata.normalize("NFKD", value)
-        if not unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
-    return shadow_fold_text(value) != demarked
+from src.common.policy_value import shadow_spelling as _shadow_spelling  # noqa: F401
 
 
 def _squashed(value: str) -> str:

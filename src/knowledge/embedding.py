@@ -122,7 +122,10 @@ def _installed_ollama_models(base_url: str) -> Optional[List[str]]:
     request = urllib.request.Request(f"{base_url.rstrip('/')}/api/tags", method="GET")
     try:
         with credential_safe_urlopen(request, timeout=_probe_timeout()) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+            raw = response.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            return None
+        payload = json.loads(raw.decode("utf-8"))
     except Exception:  # noqa: BLE001 - "not running" is the normal first-run state
         return None
     models = payload.get("models") if isinstance(payload, dict) else None
@@ -351,7 +354,10 @@ def _post_json(
     )
     try:
         with credential_safe_urlopen(request, timeout=timeout or _timeout()) as response:
-            return json.loads(response.read().decode("utf-8"))
+            raw = response.read(64 * 1024 * 1024 + 1)
+        if len(raw) > 64 * 1024 * 1024:
+            raise ValueError("embedding endpoint response exceeds 64 MiB")
+        return json.loads(raw.decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise EmbeddingEndpointError(
             f"embedding endpoint {url} returned HTTP {exc.code}",

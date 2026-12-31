@@ -125,7 +125,9 @@ def _default_fetch(base_url: str) -> List[str]:
     try:
         conn.request("GET", path, headers={"Accept": "application/json"})
         resp = conn.getresponse()
-        body = resp.read()
+        body = resp.read(1024 * 1024 + 1)
+        if len(body) > 1024 * 1024:
+            raise OSError("Ollama probe response exceeds 1 MiB")
         if resp.status != 200:
             raise OSError(f"Ollama probe HTTP {resp.status}")
     finally:

@@ -209,9 +209,6 @@ def notice_id_or_none(value: Any) -> Optional[str]:
     return _identity_or_none(value, NOTICE_ID_MAX)
 
 
-def notice_acked(value: Any) -> bool:
-    """Only canonical True is acked; "false"/1/[] read unacked."""
-    return value is True
 
 
 def notice_text_or_empty(value: Any) -> str:
@@ -228,9 +225,6 @@ def notice_text_or_empty(value: Any) -> str:
     return "" if _secret_shaped(value) else value
 
 
-def push_enabled_value(value: Any) -> bool:
-    """Only canonical True enables push; "false" never turns it on."""
-    return value is True
 
 
 def _invisible_char(char: str) -> bool:
@@ -479,32 +473,21 @@ def push_identity_or_none(value: Any) -> Optional[str]:
 # text repr into the notification). Judgement delegates to
 # failure_value; no second copy.
 
-def judged_notify_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_notify_space  # noqa: F401
 
 
-def judged_notify_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
+from src.common.failure_value import failure_method_or_none as judged_notify_method  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+notice_acked = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
+push_enabled_value = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
-    return failure_method_or_none(value, methods)
 
-
-def judged_notify_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_notify_params  # noqa: F401
 
 
 def notify_error_parts(error: Any) -> dict:
-    from src.common.failure_value import failure_error_parts
-
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "notify shorten core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'notify shorten core refused')
 
 
 #: Notification text fed to shortening is bounded; classes IPC

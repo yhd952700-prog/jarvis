@@ -193,8 +193,15 @@ def crm_properties_or_raise(properties: Any) -> dict:
 
 def crm_named_properties_or_raise(named: dict, kwargs: dict) -> dict:
     """便利面：kwargs 不得覆盖具名 properties，空值丢弃保 0/False。"""
-    if type(kwargs) is not dict:
+    if type(kwargs) is not dict or not isinstance(named, dict):
         raise ValueError("invalid crm properties")
+    # Unbound items + exact keys (guard-value cluster20).
+    plain_named = {}
+    for k, v in dict.items(named):
+        if type(k) is not str:
+            raise ValueError("invalid crm properties")
+        plain_named[k] = v
+    named = plain_named
     overlap = set(named) & set(kwargs)
     if overlap:
         raise ValueError(
@@ -202,7 +209,8 @@ def crm_named_properties_or_raise(named: dict, kwargs: dict) -> dict:
     merged = dict(named)
     merged.update(kwargs)
     merged = {k: v for k, v in merged.items()
-              if v is not None and v != ""}
+              if v is not None
+              and not (type(v) is str and v == "")}
     return crm_properties_or_raise(merged)
 
 
@@ -213,7 +221,10 @@ def crm_amount_or_raise(value: Any) -> str:
     if type(value) is bool:
         raise ValueError("invalid crm amount")
     if isinstance(value, (int, float)):
-        amount = float(value)
+        try:
+            amount = float(value)
+        except OverflowError:
+            raise ValueError("invalid crm amount") from None
     elif type(value) is str:
         try:
             amount = float(value.strip())
@@ -374,11 +385,87 @@ def crm_retry_after(value: Any, default: float = 10.0) -> float:
         return default
     try:
         seconds = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     if not math.isfinite(seconds):
         return default
     return min(max(seconds, 0.0), 3600.0)
+
+def string_list_value(value: Any) -> list:
+    """Bare string is one item; exact-str list entries stripped,
+    capped 255 chars / 200 items, garbage dropped (sole
+    authority, ci-other-cluster-a20)."""
+    if type(value) is str:
+        text = value.strip()
+        return [text[:255]] if text else []
+    if type(value) is not list:
+        return []
+    out = []
+    for item in value[:200]:
+        if type(item) is str and item.strip():
+            out.append(item.strip()[:255])
+    return out
+
+
+def cleaned_text_or_raise(text: Any, family: str, what: str) -> str:
+    """Cleaned text or ValueError (sole authority,
+    ci-guard-value-cluster24): per-family _clean judgement
+    stays in each family module; the raise shape was copied
+    in 12 text_or_raise faces."""
+    if text is None:
+        raise ValueError(f"invalid {family} {what}")
+    return text
+
+
+def exact_enum_or_raise(value: Any, enum_cls: Any, family: str,
+                        what: str) -> Any:
+    """Exact enum member only, else ValueError (sole
+    authority, ci-guard-value-cluster24)."""
+    if type(value) is enum_cls:
+        return value
+    raise ValueError(f"invalid {family} {what}")
+
+
+def enum_word_or_raise(value: Any, what: str, allowed: tuple,
+                       default: Optional[str], family: str,
+                       clean: Any) -> str:
+    """Enum word vocabulary judgement (sole authority,
+    ci-guard-value-cluster24): raw extraction via
+    enum_value, family _clean bounds the word, unknown
+    words refused, never sent."""
+    from src.common.enum_value import enum_raw_or_none
+
+    raw = enum_raw_or_none(value)
+    if (raw is None or raw == "") and default is not None:
+        return default
+    text = clean(raw, 64)
+    if text is None or text.lower() not in allowed:
+        raise ValueError(f"invalid {family} {what}")
+    return text.lower()
+
+
+def json_bounded_or_raise(value: Any, family: str,
+                          what: str) -> Any:
+    """Bounded JSON round-trip (sole authority,
+    ci-guard-value-cluster24): non-JSON / NaN / over
+    100000 chars refused."""
+    try:
+        encoded = json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError(f"invalid {family} {what}") from None
+    if len(encoded) > 100000:
+        raise ValueError(f"invalid {family} {what}")
+    return json.loads(encoded)
+
+
+def filename_or_raise(text: Any, family: str,
+                      forbidden: str = "/\\") -> str:
+    """Single filename, no path separators (sole authority,
+    ci-guard-value-cluster24)."""
+    if text is None or any(ch in text for ch in forbidden) \
+            or text in (".", ".."):
+        raise ValueError(f"invalid {family} filename")
+    return text
 
 
 def crm_error_message(data: Any, fallback: str) -> str:
@@ -425,7 +512,10 @@ def crm_float_value(value: Any) -> float:
     if type(value) is bool:
         return 0.0
     if isinstance(value, (int, float)):
-        number = float(value)
+        try:
+            number = float(value)
+        except OverflowError:
+            return 0.0
     elif type(value) is str:
         try:
             number = float(value.strip())
@@ -554,7 +644,10 @@ def crm_config_timeout(value: Any, default: float = 30.0) -> float:
     """配置超时：有限数钳 0.2..600，字符串/NaN/负数回默认。"""
     if type(value) not in (int, float):
         return default
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return default
     if not math.isfinite(number):
         return default
     return min(max(number, 0.2), 600.0)

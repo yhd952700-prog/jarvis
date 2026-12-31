@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 from typing import Any, Optional
 
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 from src.common.quality_value import identity_text, score_or_raise
 
 MAX_SCOPE_IDS = 1000
@@ -118,29 +119,20 @@ def experiment_id(value: Any) -> str:
     return text
 
 
-def judged_eval_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_eval_space  # noqa: F401
 
 
-def judged_eval_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_eval_method  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+eval_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
-def judged_eval_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_eval_params  # noqa: F401
 
 
 def eval_error_parts(error: Any) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "llm eval core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'llm eval core refused')
 
 
 _EVAL_ERRORS = {
@@ -318,10 +310,8 @@ def eval_base_url(value: Any) -> Optional[str]:
 
 def eval_score(value: Any) -> Optional[float]:
     """Finite exact-number score or None (bool/str/NaN never pass)."""
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or abs(number) > 1e6:
+    number = _finite_number_or_none(value)
+    if number is None or abs(number) > 1e6:
         return None
     return number
 
@@ -341,9 +331,6 @@ def eval_count(value: Any, cap: int = 1_000_000) -> int:
     return min(value, cap)
 
 
-def eval_flag(value: Any) -> bool:
-    """Only real True is true; "false"/1/containers read False."""
-    return value is True
 
 
 def eval_ids(value: Any) -> list:

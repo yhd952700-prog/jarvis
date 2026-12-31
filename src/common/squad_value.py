@@ -26,6 +26,7 @@ from .member_value import (
     member_owner_or_none,
     member_text_or_none,
 )
+from src.common.policy_value import int_in_range_or_none
 
 SQUAD_TITLE_MAX = 1000
 SQUAD_DETAIL_MAX = 4000
@@ -101,9 +102,7 @@ def squad_status_or_none(value: Any, statuses) -> Optional[str]:
 
 
 def squad_progress_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int or not 0 <= value <= 100:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, 100)
 
 
 def squad_limit(value: Any, fallback: int = 20) -> int:

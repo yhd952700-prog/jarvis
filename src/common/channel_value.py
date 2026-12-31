@@ -48,6 +48,8 @@ from src.common.principal_names import (
     reserved_principal_identity,
 )
 from src.common.mascot_value import _labelled_bad_text
+from src.common.policy_value import true_bool as _true_bool
+judged_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_CHANNEL_TEXT = 10000
 _KNOWN_UPDATES = frozenset({
@@ -575,9 +577,6 @@ def judge_inbound_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def judged_flag(value: Any) -> bool:
-    """Only true True counts (false-string never enables)."""
-    return value is True
 
 
 def channel_id_or_none(value: Any) -> Optional[str]:

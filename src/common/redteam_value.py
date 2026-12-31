@@ -9,10 +9,10 @@ findings>0 仍报 ok）、容器 repr 骑行进任务账本。通用文本
 from __future__ import annotations
 
 import hashlib
-import math
 from typing import Any, Dict, List, Optional
 
 from src.common.gate_value import gate_identity_or_none
+from src.common.policy_value import finite_nonnegative_or_none
 
 __all__ = [
     "clean_finding", "clean_findings", "clean_status",
@@ -106,13 +106,7 @@ def _names(value: Any) -> List[str]:
     return out
 
 
-def _moment(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        return None
-    return number
+_moment = finite_nonnegative_or_none
 
 
 def clean_status(data: Any) -> Dict[str, Any]:

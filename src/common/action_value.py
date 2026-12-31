@@ -17,11 +17,10 @@ identity and plan-entry judgement stay with ``session_value``.
 from __future__ import annotations
 
 import copy
-import math
 from enum import Enum
 from typing import Any, Dict, Optional, Tuple, Type, TypeVar
 
-from .policy_value import strict_bool, true_bool
+from .policy_value import finite_number_or_none, strict_bool, true_bool
 from .redaction import redact_text
 from .session_value import session_label_or_none, session_params_or_none
 from src.common.policy_value import strict_int
@@ -131,10 +130,8 @@ def optional_text_or_none(value: Any,
 
 
 def finite_time_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or not -MAX_TIME <= number <= MAX_TIME:
+    number = finite_number_or_none(value)
+    if number is None or not -MAX_TIME <= number <= MAX_TIME:
         return None
     return number
 

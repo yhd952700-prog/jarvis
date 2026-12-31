@@ -15,14 +15,14 @@ from typing import Any
 
 from src.common.redaction import contains_secret
 from src.common.supervisor_value import clean_seconds, clean_text_or_none
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+clean_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_POLL_INTERVAL = 3600.0
 MAX_SCAN_REPORT = 20
 
 
-def clean_flag(value: Any) -> bool:
-    """启用旗标只有真 True。"""
-    return value is True
 
 
 def clean_poll_interval(value: Any) -> float | None:
@@ -166,16 +166,12 @@ def clean_checkpoint(value: Any) -> dict[str, Any] | None:
 
 def clean_rc(value: Any) -> int:
     """退出码只认 exact int [0,255]；垃圾读 1（失败），不冒充成功。"""
-    if type(value) is not int:
-        return 1
-    return value if 0 <= value <= 255 else 1
+    return int_in_range_or_default(value, 0, 255, 1)
 
 
 def clean_found(value: Any) -> int:
     """启动扫描计数只认 exact int；垃圾读 -1（扫描失败形状）。"""
-    if type(value) is not int:
-        return -1
-    return value if -1 <= value <= 10 ** 9 else -1
+    return int_in_range_or_default(value, -1, 10 ** 9, -1)
 
 
 def clean_audit_path(value: Any) -> str | None:

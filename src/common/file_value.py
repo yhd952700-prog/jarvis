@@ -107,7 +107,7 @@ def judged_manifest(value: Any) -> list:
             return []
         try:
             raw = json.loads(raw or "[]")
-        except ValueError:
+        except (ValueError, RecursionError):
             return []
     if type(raw) is not list:
         return []

@@ -104,15 +104,35 @@ def clean_extra(value: Any) -> dict[str, Any]:
         out = copy.deepcopy(value)
     except Exception:
         return {}
-    stack = [out]
+    # deepcopy preserves cycles/sharing, so the strip walk must
+    # refuse cycles (active path) and bound expanded visits --
+    # a cyclic extra hung this walk forever and a doubling DAG
+    # expanded exponentially (ci-check-cluster-a25).
+    stack: list[tuple[Any, bool]] = [(out, False)]
+    active: set[int] = set()
+    visits = 0
     while stack:
-        cur = stack.pop()
+        cur, exiting = stack.pop()
+        if exiting:
+            active.discard(id(cur))
+            continue
+        visits += 1
+        if visits > 100_000:
+            return {}
         if type(cur) is dict:
+            if id(cur) in active:
+                return {}
+            active.add(id(cur))
+            stack.append((cur, True))
             for key in list(cur):
                 if type(key) is str and key.lower() in _SENSITIVE:
                     del cur[key]
                 else:
-                    stack.append(cur[key])
+                    stack.append((cur[key], False))
         elif type(cur) is list:
-            stack.extend(cur)
+            if id(cur) in active:
+                return {}
+            active.add(id(cur))
+            stack.append((cur, True))
+            stack.extend((item, False) for item in cur)
     return out

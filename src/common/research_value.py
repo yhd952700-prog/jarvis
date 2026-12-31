@@ -9,8 +9,9 @@ query or a citable source: a repr URL, a ``javascript:`` link, or
 a bare string split per character must never read as research.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import int_in_range_or_default
 
-import math
 import urllib.parse
 from typing import Any, Dict, List, Optional
 
@@ -64,10 +65,8 @@ def limit_or_default(value: Any, default: int = 6) -> int:
 
 def timeout_or_default(value: Any, default: float = 8.0) -> float:
     """Finite research timeout, 2..60s; inf/NaN/garbage default."""
-    if type(value) not in (int, float):
-        return default
-    number = float(value)
-    if not math.isfinite(number):
+    number = finite_number_or_none(value)
+    if number is None:
         return default
     return max(2.0, min(number, 60.0))
 
@@ -182,9 +181,7 @@ def dict_rows_or_empty(value: Any, cap: int = MAX_SOURCES_IN) -> List[Dict[str, 
 
 
 def count_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 1_000_000_000 else None
+    return int_in_range_or_default(value, 0, 1_000_000_000, None)
 
 
 # --- last30days-skill audit (queue 141, 2026-12-29) ---

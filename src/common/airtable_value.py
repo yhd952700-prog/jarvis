@@ -21,6 +21,9 @@ from src.common.crm_value import (
     crm_bool_or_raise, crm_deep_copy, crm_int_value,
     crm_limit_or_raise, crm_text_value,
 )
+from src.common.crm_value import (
+    cleaned_text_or_raise,
+)
 
 __all__ = [
     "crm_bool_or_raise", "crm_deep_copy", "crm_int_value",
@@ -56,10 +59,7 @@ def _clean(value: Any, limit: int,
 
 def airtable_text_or_raise(value: Any, what: str, limit: int = 255,
                            multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
-    if text is None:
-        raise ValueError(f"invalid airtable {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline), "airtable", what)
 
 
 def airtable_optional_text(value: Any, what: str, limit: int = 255,
@@ -206,7 +206,14 @@ def airtable_kwargs_or_raise(kwargs: dict,
     覆盖具名字段。"""
     if not isinstance(kwargs, dict):
         raise ValueError("invalid airtable kwargs")
-    out = {k: v for k, v in kwargs.items() if k != "approval_id"}
+    # Unbound items + exact keys: evil dict/str subclass hooks
+    # crashed judgement (guard-value cluster20).
+    out = {}
+    for k, v in dict.items(kwargs):
+        if type(k) is not str:
+            raise ValueError("invalid airtable kwargs")
+        if k != "approval_id":
+            out[k] = v
     unknown = set(out) - set(allowed)
     if unknown:
         raise ValueError(

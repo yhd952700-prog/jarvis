@@ -43,6 +43,11 @@ def single_component_name(value: Any) -> Optional[str]:
 
 def cap_filename(name: str, max_bytes: int = 255) -> str:
     """按字节上限截断，短扩展名保留。"""
+    if not isinstance(name, str):
+        return ""
+    name = str.__str__(name)
+    if type(max_bytes) is not int:
+        max_bytes = 255
     if len(name.encode("utf-8")) <= max_bytes:
         return name
     stem, dot, ext = name.rpartition(".")

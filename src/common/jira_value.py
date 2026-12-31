@@ -9,18 +9,21 @@ crm_value 既有权威，不重判；路径段转义归 path_quote。
 from __future__ import annotations
 
 import json
-import math
 import re
 import unicodedata
 from datetime import date
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 from src.common.crm_value import (
     crm_bool_or_raise, crm_config_text, crm_config_timeout,
     crm_config_token, crm_deep_copy, crm_float_value, crm_int_value,
     crm_limit_or_raise, crm_offset_or_raise, crm_retry_after,
     crm_text_value, crm_total_value,
+)
+from src.common.crm_value import (
+    cleaned_text_or_raise,
 )
 
 __all__ = [
@@ -65,10 +68,7 @@ def _clean(value: Any, limit: int,
 
 def jira_text_or_raise(value: Any, what: str, limit: int = 255,
                        multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
-    if text is None:
-        raise ValueError(f"invalid jira {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline), "jira", what)
 
 
 def jira_optional_text_or_raise(value: Any, what: str,
@@ -107,7 +107,7 @@ def jira_positive_id_or_raise(value: Any, what: str = "id") -> int:
         raise ValueError(f"invalid jira {what}")
     if isinstance(value, int):
         number = value
-    elif type(value) is str and value.strip().isdigit():
+    elif type(value) is str and value.strip().isdecimal() and len(value.strip()) <= 18:
         number = int(value.strip())
     else:
         raise ValueError(f"invalid jira {what}")
@@ -134,10 +134,8 @@ def jira_date_or_raise(value: Any, what: str = "date") -> str:
 
 
 def jira_story_points_or_raise(value: Any) -> float:
-    if type(value) not in (int, float):
-        raise ValueError("invalid jira story_points")
-    number = float(value)
-    if not math.isfinite(number) or not 0 <= number <= 10 ** 6:
+    number = _finite_number_or_none(value)
+    if number is None or not 0 <= number <= 10 ** 6:
         raise ValueError("invalid jira story_points")
     return number
 

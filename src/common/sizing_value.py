@@ -19,7 +19,7 @@ Envelope/method/params/error judgement delegates to
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 __all__ = [
     "judged_sizing_method",
@@ -38,33 +38,18 @@ _NUM_KEYS = (
 )
 
 
-def judged_sizing_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_sizing_space  # noqa: F401
 
 
-def judged_sizing_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_sizing_method  # noqa: F401
 
 
-def judged_sizing_params(value: Any) -> Optional[Dict[str, Any]]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_sizing_params  # noqa: F401
 
 
 def sizing_error_parts(error: Any) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "sizing estimate core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'sizing estimate core refused')
 
 
 def judged_sizing_outcome(result: Any) -> Dict[str, Any]:

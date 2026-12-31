@@ -19,8 +19,8 @@ timestamps. All fail-closed and bounded here; the flag judgement
 delegates to ``restart_value.judged_flag`` (only a real True).
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
-import math
 import re
 
 from .restart_value import judged_flag
@@ -86,10 +86,8 @@ def retry_after_seconds_or_default(value, default: int = 60) -> int:
     """
     fallback = _true_int(default)
     fallback = 60 if fallback is None else max(1, min(RETRY_AFTER_CAP, fallback))
-    if type(value) not in (int, float):
-        return fallback
-    seconds = float(value)
-    if not math.isfinite(seconds):
+    seconds = finite_number_or_none(value)
+    if seconds is None:
         return fallback
     return max(1, min(RETRY_AFTER_CAP, int(seconds)))
 

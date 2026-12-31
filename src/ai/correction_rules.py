@@ -152,7 +152,8 @@ def _scope_gate(bot: Any) -> tuple[str, str]:
         "eq_raw": [False] * len(_GLOBAL_ALIASES),
         "length": 0,
     }
-    if bot is not None and rule_label_or_none(bot, max_len=10000) is None:
+    if bot is not None and (type(bot) is not str
+                            or rule_label_or_none(bot, max_len=10000) is None):
         raise CorrectionRuleError("Bot 名须为单行文本。")
     try:
         raw = (bot or "").strip()
@@ -613,6 +614,10 @@ def list_correction_rules(
     store: Optional[CorrectionRuleStore] = None,
 ) -> List[Dict[str, Any]]:
     """查询规矩（服务层入口）。语义见 CorrectionRuleStore.list_rules。"""
+    if bot is not None and type(bot) is not str:
+        raise CorrectionRuleError("Bot 名须为单行文本。")
+    if effective_for is not None and type(effective_for) is not str:
+        raise CorrectionRuleError("Bot 名须为单行文本。")
     return (store or get_default_store()).list_rules(
         bot, include_revoked=include_revoked, effective_for=effective_for
     )
@@ -638,6 +643,8 @@ def correction_rules_block(
     读库失败时返回空串并记 warning：规矩注入失败不能打断 Bot 干活，
     但绝不静默——日志里要能查到这次没注入上。
     """
+    if type(bot) is not str:
+        return ""
     try:
         return (store or get_default_store()).rules_block_for(bot)
     except Exception:  # noqa: BLE001 - 见 docstring

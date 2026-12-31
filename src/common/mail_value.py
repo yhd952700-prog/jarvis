@@ -21,6 +21,8 @@ from src.common.crm_value import (
     crm_limit_or_raise, crm_offset_or_raise, crm_text_value,
 )
 from src.common.policy_value import true_bool
+from src.common.policy_value import true_bool as _true_bool
+mail_connected_value = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 _MAX_RECIPIENTS = 100
 _MAX_SUBJECT = 998
@@ -106,7 +108,10 @@ _SENSITIVE = {"approval_id", "api_key", "apikey", "access_token",
               "password", "secret", "token"}
 
 
-def _reject_sensitive(value: Any, what: str) -> None:
+def _reject_sensitive(value: Any, what: str,
+                      _depth: int = 0) -> None:
+    if _depth > 100:
+        raise ValueError(f"invalid mail {what} too deep")
     if isinstance(value, (dict, list, str)) and type(value) not in (
             dict, list, tuple, str):
         raise ValueError(f"invalid mail {what} container subclass")
@@ -114,10 +119,10 @@ def _reject_sensitive(value: Any, what: str) -> None:
         for k, v in value.items():
             if type(k) is str and k.lower() in _SENSITIVE:
                 raise ValueError(f"invalid mail {what} sensitive key")
-            _reject_sensitive(v, what)
+            _reject_sensitive(v, what, _depth + 1)
     elif type(value) in (list, tuple):
         for v in value:
-            _reject_sensitive(v, what)
+            _reject_sensitive(v, what, _depth + 1)
 
 
 def mail_extra_or_raise(value: Any) -> dict:
@@ -598,9 +603,6 @@ def mail_strict_json(text: Any, max_chars: int = 1_000_000):
     return strict_json_loads(text)
 
 
-def mail_connected_value(value: Any) -> bool:
-    """Only exact True reads connected; "false"/1 never fake it."""
-    return value is True
 
 
 def mail_send_out(data: Any) -> dict:

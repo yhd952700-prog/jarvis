@@ -15,7 +15,6 @@ Judgement only: storage/aggregation stay with their callers.
 """
 from __future__ import annotations
 
-import math
 import uuid
 from typing import Any, Optional
 
@@ -72,9 +71,7 @@ def status(value: Any) -> str:
 
 
 def timestamp_ns_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= MAX_TIMESTAMP_NS else None
+    return int_in_range_or_default(value, 0, MAX_TIMESTAMP_NS, None)
 
 
 def dropped_count(value: Any) -> int:
@@ -126,13 +123,9 @@ def attribute_type(value: Any) -> str:
         else "string"
 
 
-def point_value_or_none(value: Any) -> Optional[float]:
-    """Finite real observation only; NaN/inf/string/bool/container
-    read as no observation, never a poisoned data point."""
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+from src.common.policy_value import int_in_range_or_default
+point_value_or_none = _finite_number_or_none  # sole authority (ci-other-cluster-b13)
 
 
 _PLACEHOLDER = None  # compiled lazily in endpoint_label

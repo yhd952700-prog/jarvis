@@ -23,6 +23,7 @@ from src.common.http_headers import (
     FORWARDED_IDENTITY_HEADERS,
     RELAY_IDENTITY_HEADERS,
 )
+from src.common.policy_value import int_in_range_or_default
 
 MAX_BODY_BYTES = 256 * 1024 * 1024
 MAX_FORM_BYTES = 4096
@@ -450,9 +451,7 @@ def judged_upstream_status(value: Any) -> Optional[int]:
     中继不支持协议升级（101 WebSocket 无隧道实现），此前把 101
     当普通响应分块写回，手机以为升级成功实则假转发。
     """
-    if type(value) is not int:
-        return None
-    return value if 200 <= value <= 599 else None
+    return int_in_range_or_default(value, 200, 599, None)
 
 
 def judged_json_loads(text: Any):

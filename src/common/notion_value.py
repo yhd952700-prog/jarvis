@@ -21,6 +21,9 @@ from src.common.crm_value import (
     crm_bool_or_raise, crm_cursor_or_none, crm_deep_copy,
     crm_limit_or_raise, crm_retry_after,
 )
+from src.common.crm_value import (
+    cleaned_text_or_raise,
+)
 
 __all__ = [
     "crm_bool_or_raise", "crm_cursor_or_none",
@@ -65,10 +68,7 @@ def _clean(value: Any, limit: int,
 
 def ntn_text_or_raise(value: Any, what: str, limit: int = 2000,
                       multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
-    if text is None:
-        raise ValueError(f"invalid notion {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline), "notion", what)
 
 
 def ntn_query_or_raise(value: Any) -> str:

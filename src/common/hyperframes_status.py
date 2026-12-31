@@ -53,7 +53,7 @@ def _package_dir() -> Optional[Path]:
             try:
                 name = json.loads(manifest.read_text(
                     encoding="utf-8")).get("name")
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 continue
             if name == _PACKAGE:
                 return cand
@@ -65,7 +65,7 @@ def _installed_version(pkg: Path) -> Optional[str]:
         data = json.loads((pkg / "package.json").read_text(
             encoding="utf-8"))
         return data.get("version")
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -113,7 +113,7 @@ def validate_composition(html: str) -> Dict[str, Any]:
                         "no verdict faked"}
     try:
         result = json.loads(proc.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, RecursionError):
         return {"available": False, "valid": None,
                 "errors": [], "warnings": [],
                 "note": "validator output unparsable; "

@@ -6,9 +6,9 @@ fallback/rate/retry 残留面的配置/身份/旗标/计数形状，防假值
 字符串开闸、repr 身份、无界配置与垃圾形状骑行。
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import inspect
-import math
 from typing import Any, Callable, List, Optional, Tuple, Type
 
 MAX_NAME = 512
@@ -52,8 +52,8 @@ def number(value: Any, field: str, *, lo: float, hi: float,
            lo_open: bool = False) -> float:
     if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
-    number_value = float(value)
-    if not math.isfinite(number_value) or number_value > hi or (
+    number_value = finite_number_or_none(value)
+    if number_value is None or number_value > hi or (
             number_value <= lo if lo_open else number_value < lo):
         raise ValueError(f"{field} out of range")
     return number_value
@@ -63,8 +63,8 @@ def clamped_number(value: Any, field: str, *, lo: float, hi: float) -> float:
     """有限真数钳制（既有 delay/jitter 钳制口径）；垃圾/字符串拒绝。"""
     if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
-    number_value = float(value)
-    if not math.isfinite(number_value):
+    number_value = finite_number_or_none(value)
+    if number_value is None:
         raise ValueError(f"{field} must be finite")
     return min(max(number_value, lo), hi)
 
@@ -74,9 +74,10 @@ def clamped_or_default(value: Any, field: str, *, lo: float, hi: float,
     """既有 retry 口径：非有限真数回默认，垃圾形状拒绝，有限钳制。"""
     if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
-    if not math.isfinite(float(value)):
+    number_value = finite_number_or_none(value)
+    if number_value is None:
         return default
-    return min(max(float(value), lo), hi)
+    return min(max(number_value, lo), hi)
 
 
 def timeout_or_none(value: Any, field: str = "timeout") -> Optional[float]:
@@ -199,10 +200,8 @@ def count(value: Any) -> int:
 
 
 def duration(value: Any) -> float:
-    if type(value) not in (int, float):
-        return 0.0
-    number_value = float(value)
-    return number_value if math.isfinite(number_value) \
+    number_value = finite_number_or_none(value)
+    return number_value if number_value is not None \
         and number_value >= 0 else 0.0
 
 

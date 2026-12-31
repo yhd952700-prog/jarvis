@@ -23,6 +23,8 @@ from typing import Any, Dict, List, Set
 from .heartbeat_value import heartbeat_text, now_or_default
 from .pairing_value import device_id_or_none
 from .token_value import optional_label_or_none
+from src.common.policy_value import true_bool as _true_bool
+true_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 _HASH_RE = re.compile(r"[^\s]{16,128}")
 MAX_ID_LIST = 1000
@@ -237,9 +239,6 @@ def online_id_set(value: Any) -> Set[str]:
     return out
 
 
-def true_flag(value: Any) -> bool:
-    """Owner/root/available flags: only real True counts."""
-    return value is True
 
 
 def audit_text(value: Any, cap: int = 256) -> str:

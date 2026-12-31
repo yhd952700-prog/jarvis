@@ -95,9 +95,7 @@ def probe_host_or_none(value: Any) -> str | None:
 
 def probe_count_or_none(value: Any) -> int | None:
     """Real int scan count 1..10000, else None (bool never count)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 10000 else None
+    return int_in_range_or_default(value, 1, 10000, None)
 
 
 def probe_ports(value: Any) -> list[int]:
@@ -114,9 +112,7 @@ def probe_ports(value: Any) -> list[int]:
 
 def pid_or_none(value: Any) -> int | None:
     """Real int pid 1..2**31-1, else None."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 2**31 - 1 else None
+    return int_in_range_or_default(value, 1, 2**31 - 1, None)
 
 
 def lan_ip_or_none(value: Any) -> str | None:
@@ -151,24 +147,17 @@ def owner_label_text(value: Any) -> str:
 # sidecar, non-mapping outcome crash). Judgement delegates to
 # failure_value; garbage fails closed, nothing echoes.
 
-def judged_probe_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_probe_space  # noqa: F401
 
 
-def judged_probe_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_probe_method  # noqa: F401
 
 
-def judged_probe_params(value):
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_probe_params  # noqa: F401
 
 
 from src.common.failure_value import labelled_error_parts as probe_error_parts  # noqa: F401
+from .policy_value import int_in_range_or_default
 
 
 # --- probe-check-b: verdict backfill judgement ---

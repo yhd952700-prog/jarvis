@@ -109,14 +109,15 @@ def validate_allowlist_entry(
     规范化后的条目只含白名单字段；``command_glob`` 出现即报错（整串
     fnmatch 已退役，见 capability.py）。
     """
-    if not isinstance(entry, dict):
+    if type(entry) is not dict:
         return None, "条目必须是对象"
     if entry.get("command_glob") is not None:
         return None, "command_glob 已退役：请改写成 program + subcommands + arg_patterns"
     # Unknown keys are never echoed: a direct caller can put a
     # secret-shaped or container key in, and the error rides to the
     # gateway/audit (allowlist-check 2026-12-27).
-    unknown = [k for k in entry if k not in _ENTRY_FIELDS]
+    unknown = [k for k in entry
+               if type(k) is not str or k not in _ENTRY_FIELDS]
     if unknown:
         return None, "条目含未知字段"
 
@@ -168,13 +169,13 @@ def validate_allowlist_entry(
         if adapter is None:
             return None, "adapter 须是有界 token"
     require_shell = entry.get("require_shell")
-    if require_shell is not None and not isinstance(require_shell, bool):
+    if require_shell is not None and type(require_shell) is not bool:
         return None, "require_shell 须是 true/false"
     allow_shell = entry.get("allow_shell", False)
-    if not isinstance(allow_shell, bool):
+    if type(allow_shell) is not bool:
         return None, "allow_shell 须是 true/false"
     requires_approval = entry.get("requires_approval", False)
-    if not isinstance(requires_approval, bool):
+    if type(requires_approval) is not bool:
         return None, "requires_approval 须是 true/false"
     description = description_or_none(entry.get("description", ""))
     if description is None:

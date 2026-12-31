@@ -674,9 +674,9 @@ def judged_member_space(value: Any) -> Optional[str]:
     return member_space_id_or_none(value)
 
 
-def judged_member_method(value: Any, methods: Any) -> Optional[str]:
-    from .failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_member_method  # noqa: F401
+from src.common.policy_value import true_bool as _true_bool
+member_root_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 
 def judged_member_params(value: Any) -> Optional[Dict[str, Any]]:
@@ -741,9 +741,6 @@ def member_error_parts(error: Any) -> Dict[str, Any]:
 MEMBER_GATE_ROWS_MAX = 1000
 
 
-def member_root_flag(value: Any) -> bool:
-    """Root flag: only real True is root ("false"/1 never)."""
-    return value is True
 
 
 def _member_exact_text(value: Any) -> Optional[str]:

@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 import time
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import finite_number
 
 __all__ = ["cache_key_or_none", "clean_model_row",
            "generation_or_zero", "mode_or_none"]
@@ -55,16 +56,7 @@ def _text_or_empty(value: Any, limit: int = _MAX_TEXT) -> str:
     return _text(value, limit) or ""
 
 
-def _finite(value: Any) -> Optional[float]:
-    # reload-check-b: a huge int (10**400) overflowed float() and
-    # crashed the whole reload; garbage reads None, never raises.
-    if type(value) not in (int, float):
-        return None
-    try:
-        out = float(value)
-    except (OverflowError, ValueError):
-        return None
-    return out if math.isfinite(out) else None
+_finite = finite_number
 
 
 def _count(value: Any, default: int, lo: int, hi: int) -> int:

@@ -1232,7 +1232,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
-                response_body = response.read().decode("utf-8")
+                response_body = response.read(16 * 1024 * 1024 + 1).decode("utf-8")
                 self._log_response(
                     http_method, url, response.status, response_body
                 )
@@ -1245,7 +1245,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 return {}
 
         except urllib.error.HTTPError as e:
-            response_body = e.read().decode("utf-8", errors="replace")
+            response_body = e.read(1024 * 1024).decode("utf-8", errors="replace")
             self._log_response(http_method, url, e.code, response_body)
             if e.code == 429:
                 self._rate_limit_hits += 1

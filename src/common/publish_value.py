@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qsl, urlsplit
 
 from src.common.catalog_value import squashed_key
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 from src.common.crm_value import crm_retry_after
 from src.common.distill_value import secret_shaped
 from src.common.integration_value import credential_or_none
@@ -28,6 +29,7 @@ from src.common.social_value import (
     soc_url_or_raise,
 )
 from src.common.social_value import soc_id_or_raise
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "pub_base_url_or_raise", "pub_count", "pub_data_dict",
@@ -179,16 +181,14 @@ def pub_count(value: Any) -> int:
 
 
 def pub_number(value: Any) -> float:
-    if type(value) in (int, float) and math.isfinite(value) \
-            and 0 <= value <= 10 ** 9:
-        return float(value) + 0.0  # -0.0 归一
+    number = _finite_number_or_none(value)
+    if number is not None and 0 <= number <= 10 ** 9:
+        return number + 0.0  # -0.0 归一
     return 0.0
 
 
 def pub_epoch_ms(value: Any) -> Optional[int]:
-    if type(value) is int and 0 < value <= 4102444800000:
-        return value
-    return None
+    return int_in_range_or_none(value, 1, 4102444800000)
 
 
 def pub_extra(data: Any, fields: Any) -> Dict[str, Any]:

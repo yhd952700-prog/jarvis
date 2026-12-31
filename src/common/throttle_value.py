@@ -18,6 +18,7 @@ the 429 path or riding a container repr into a response header.
 Invalid values land on shipped defaults, never on unlimited.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import math
 import time
@@ -122,7 +123,10 @@ def header_info(info: Any) -> Tuple[int, int, int]:
 
 
 def retry_after_seconds(reset: int) -> int:
-    wait = int(reset - time.time())
+    number = finite_number_or_none(reset)
+    if number is None:
+        return MAX_RETRY_AFTER if type(reset) is int and reset > 0 else 1
+    wait = int(number - time.time())
     return max(1, min(MAX_RETRY_AFTER, wait))
 
 

@@ -14,6 +14,8 @@ from .enum_value import canonical_enum_folded_or_none
 import types
 import unicodedata as _unicodedata
 from typing import Any, Optional
+from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+exact_bool_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
 
 #: Lifecycle state values (mirrors KernelLifecycle values; kept as
 #: plain strings so this module never imports the kernel layer).
@@ -458,9 +460,6 @@ def spec_tokens_or_none(spec: Any) -> Optional[list]:
     return tokens
 
 
-def exact_bool_or_none(value: Any) -> Optional[bool]:
-    """Exact bool or None; ``"false"``/``1`` never arm or disarm."""
-    return value if type(value) is bool else None
 
 
 # --- enforcement-check 20261228 -------------------------------------------

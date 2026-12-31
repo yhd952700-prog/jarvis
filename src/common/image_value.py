@@ -140,15 +140,10 @@ def image_out_dir(value: Any) -> Optional[Path]:
 
 # image-check 2026-12-27: dual-engine image adapter envelope
 # judgement delegates failure_value, no second copy.
-def judged_image_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_image_space  # noqa: F401
 
 
-def judged_image_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_image_method  # noqa: F401
 
 
 def judged_image_params(value):

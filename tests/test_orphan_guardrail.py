@@ -147,8 +147,8 @@ def test_acknowledgement_without_a_reason_is_malformed(guardrail, tmp_path):
     assert str(excinfo.value) == "ERROR: src.lonely has no 'reason'. An acknowledgement without a reason is not a decision."
 
 
-def test_acknowledging_a_module_that_is_not_an_orphan_still_passes(guardrail, tmp_path):
-    """A stale entry is warned about, not fatal -- the registry self-heals visibly."""
+def test_acknowledging_a_module_that_is_not_an_orphan_fails(guardrail, tmp_path):
+    """A stale entry fails (orphan cluster30): warning-only rotted in CI logs."""
     _mk_repo(
         tmp_path,
         src_files={"src/used.py": "VALUE = 1\n"},
@@ -162,7 +162,7 @@ def test_acknowledging_a_module_that_is_not_an_orphan_still_passes(guardrail, tm
         "    reason: no longer an orphan -- should be removed\n",
         encoding="utf-8",
     )
-    assert _run(guardrail, tmp_path, registry) == 0
+    assert _run(guardrail, tmp_path, registry) == 1
 
 
 # --------------------------------------------------------------------------- #

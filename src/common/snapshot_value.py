@@ -253,14 +253,10 @@ def clean_stored_meta(meta: Any) -> dict:
 
 # --- snapshot-check-d: dual snapshot adapters ---
 
-def judged_snapshot_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_snapshot_space  # noqa: F401
 
 
-def judged_snapshot_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_snapshot_method  # noqa: F401
 
 
 def judged_snapshot_params(value: Any) -> Optional[dict]:

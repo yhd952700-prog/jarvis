@@ -228,19 +228,13 @@ def clean_document_chunk(value: Any) -> Optional[Dict[str, Any]]:
 # Envelope/method/params/error delegate failure_value; verdict and
 # refusal params only accept the TS core's real shapes.
 
-def judged_document_space(value):
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_document_space  # noqa: F401
 
 
-def judged_document_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_document_method  # noqa: F401
 
 
-def judged_document_params(value):
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_document_params  # noqa: F401
 
 
 def document_error_parts(error):

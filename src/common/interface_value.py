@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import re
 from typing import Any, Optional, Tuple
+from src.common.policy_value import true_bool as _true_bool
+verdict_is_true = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 #: Bounded filesystem payloads on the world-interface face.
 MAX_READ_BYTES = 16 * 1024 * 1024
@@ -82,9 +84,6 @@ def content_or_none(value: Any) -> Optional[str]:
     return value
 
 
-def verdict_is_true(value: Any) -> bool:
-    """Only an exact True verdict passes; garbage fails closed."""
-    return value is True
 
 
 def judged_root(value: Any) -> Tuple[bool, Optional[str]]:

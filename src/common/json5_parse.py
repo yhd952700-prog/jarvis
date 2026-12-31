@@ -23,13 +23,15 @@ from typing import Any, Optional
 _MAX_CHARS = 1_000_000
 
 
-def _finite(value: Any) -> bool:
+def _finite(value: Any, _depth: int = 0) -> bool:
+    if _depth > 100:
+        return False
     if isinstance(value, float):
         return math.isfinite(value)
     if isinstance(value, dict):
-        return all(_finite(v) for v in value.values())
+        return all(_finite(v, _depth + 1) for v in value.values())
     if isinstance(value, list):
-        return all(_finite(v) for v in value)
+        return all(_finite(v, _depth + 1) for v in value)
     return True
 
 

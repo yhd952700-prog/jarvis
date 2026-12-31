@@ -18,6 +18,7 @@ from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, Optional
 
 import yaml
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "MAX_YAML_BYTES",
@@ -45,9 +46,7 @@ def _judged_max_bytes(value: Any) -> Optional[int]:
     # Exact bounded cap (yaml-check-b): an evil-int cap compared
     # False against every size and silently widened the bound;
     # bool/astronomical caps are garbage, not caller intent.
-    if type(value) is not int or not 1 <= value <= _MAX_CAP:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, _MAX_CAP)
 
 
 def environment_name(value: Any, default: str = "development") -> str:

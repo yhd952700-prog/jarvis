@@ -99,7 +99,7 @@ def content_date_or_none(value: Any) -> Optional[date]:
     if isinstance(value, (int, float)):
         if isinstance(value, float) and not math.isfinite(value):
             return None
-        if 20000 < float(value) < 80000:
+        if 20000 < value < 80000:
             return date(1899, 12, 30) + timedelta(days=int(value))
         return None
     if not isinstance(value, str) or len(value) > 64:

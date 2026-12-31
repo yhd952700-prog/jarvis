@@ -240,7 +240,10 @@ def map_osm_search(query: str = "", limit: int = 5,
         headers={"User-Agent": "Jarvis/2.0 (local personal workbench)"})
     try:
         with _urlrequest.urlopen(req, timeout=15) as resp:
-            rows = json.loads(resp.read().decode("utf-8", "replace"))
+            raw = resp.read(2 * 1024 * 1024 + 1)
+            if len(raw) > 2 * 1024 * 1024:
+                raise ValueError("geocode response exceeds 2 MiB")
+            rows = json.loads(raw.decode("utf-8", "replace"))
     except Exception:
         return _fail("unavailable", "地图服务连不上，稍后再试。")
     if not isinstance(rows, list):

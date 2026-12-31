@@ -247,7 +247,7 @@ class InstanceLock:
                     parse_constant=_no_const,
                 )
             )
-        except (OSError, ValueError, UnicodeDecodeError):
+        except (OSError, ValueError, UnicodeDecodeError, RecursionError):
             return {}
 
     def probe(self) -> Optional[Dict[str, Any]]:

@@ -23,6 +23,7 @@ from typing import Any
 from src.common.redaction import contains_secret
 from src.common.timeout_value import timeout_seconds_or_none
 from src.common.policy_value import exact_str_or_none
+from src.common.policy_value import int_in_range_or_default
 
 MAX_TIMEOUT_S = 3600.0
 MAX_TOKEN_LEN = 4096
@@ -122,9 +123,7 @@ MAX_TIMESTAMP_MS = 4102444800000
 
 
 def clean_timestamp_ms(value: Any) -> int | None:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= MAX_TIMESTAMP_MS else None
+    return int_in_range_or_default(value, 0, MAX_TIMESTAMP_MS, None)
 
 
 def _clean_id_text(value: Any, minimum: int, maximum: int) -> str | None:

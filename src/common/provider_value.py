@@ -19,6 +19,8 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from src.common.policy_value import true_bool
+from src.common.policy_value import exact_str_or_empty as _exact_str_or_empty
+request_text_or_empty = _exact_str_or_empty  # sole authority: policy_value.exact_str_or_empty (ci-other-cluster-a21)
 
 MAX_NAME = 128
 MAX_MODEL = 256
@@ -720,14 +722,6 @@ def request_model_or_default(value: Any, fallback: Any = None) -> str:
     return "default"
 
 
-def request_text_or_empty(value: Any) -> str:
-    """Prompt/system text: exact ``str`` or empty, never str()-ified.
-
-    Length is deliberately unbounded (long context is legitimate);
-    only the shape is judged, so a container prompt can never
-    repr-ride into an upstream body.
-    """
-    return value if type(value) is str else ""
 
 
 def max_tokens_or_default(value: Any, default: int = 1000) -> int:

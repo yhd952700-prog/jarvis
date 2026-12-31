@@ -20,6 +20,8 @@ import math
 from collections.abc import Mapping
 from typing import Any, Optional
 
+from src.common.policy_value import finite_number_or_none
+
 MAX_SPACE_CHARS = 200
 MAX_LABEL_CHARS = 500
 MAX_TOP_N = 1000
@@ -137,20 +139,16 @@ def bounded_count(value: Any, *, maximum: int, name: str) -> int:
 
 def score_or_raise(value: Any) -> float:
     """Finite real score; bool/string/container/NaN/inf fail closed."""
-    if type(value) not in (int, float):
-        raise ValueError("score must be a finite number")
-    number = float(value)
-    if not math.isfinite(number):
+    number = finite_number_or_none(value)
+    if number is None:
         raise ValueError("score must be a finite number")
     return number
 
 
 def finite_metric(value: Any) -> float:
     """Gauge-safe metric: garbage/bool/NaN/inf read 0.0."""
-    if type(value) not in (int, float):
-        return 0.0
-    number = float(value)
-    return number if math.isfinite(number) else 0.0
+    number = finite_number_or_none(value)
+    return number if number is not None else 0.0
 
 
 def markdown_line(value: Any) -> str:
@@ -168,7 +166,7 @@ def verdict_int(value: Any) -> int:
         raise ValueError("quality verdict shape invalid")
     if isinstance(value, int):
         return value
-    if isinstance(value, str) and value.strip().lstrip("-").isdigit() \
+    if isinstance(value, str) and value.strip().lstrip("-").isdecimal() \
             and len(value.strip()) <= 30:
         return int(value.strip())
     raise ValueError("quality verdict shape invalid")
@@ -188,7 +186,12 @@ def verdict_rate(value: Any) -> Optional[float]:
         except ValueError:
             raise ValueError(
                 "quality verdict shape invalid") from None
-    if not isinstance(value, (int, float)) \
-            or not math.isfinite(float(value)):
+    if not isinstance(value, (int, float)):
         raise ValueError("quality verdict shape invalid")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError("quality verdict shape invalid") from None
+    if not math.isfinite(number):
+        raise ValueError("quality verdict shape invalid")
+    return number

@@ -16,6 +16,8 @@ import re
 from typing import Any, Optional
 
 from .base64_codec import b64_decode_urlsafe
+from src.common.policy_value import exact_text_within_cap as _exact_text_within_cap
+_plain = _exact_text_within_cap  # sole authority: policy_value.exact_text_within_cap (ci-other-cluster-a20)
 
 # RFC 7636 section 4.1: 43-128 chars, unreserved set.
 _VERIFIER_RE = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
@@ -24,13 +26,6 @@ _VERIFIER_RE = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
 _CHALLENGE_RE = re.compile(r"^[A-Za-z0-9\-_]{42}[AEIMQUYcgkosw048]$")
 
 
-def _plain(value: Any, high: int) -> Optional[str]:
-    # pkce-check-b: exact type only -- a subclass encode()/
-    # startswith() lie must never ride; length judged before
-    # any copy/regex so a giant string is refused O(1).
-    if type(value) is not str or len(value) > high:
-        return None
-    return value
 
 
 # pkce-check-d: a predictable verifier voids PKCE -- anyone
@@ -246,6 +241,9 @@ def verifier_strength_facts(text: str) -> tuple:
     Typed facts for the TS mint core; the verifier itself never
     crosses IPC. Caller guarantees bounded exact str.
     """
+    if not isinstance(text, str):
+        return 0, 0, MAX_PREDICTABLE_RUN
+    text = str.__str__(text)
     distinct = len(set(text))
     period = 0
     for cand in range(1, len(text)):

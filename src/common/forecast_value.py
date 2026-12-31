@@ -22,6 +22,7 @@ import math
 from types import MappingProxyType
 from typing import Any, Dict, Optional
 from .policy_value import exact_str_keys
+from src.common.policy_value import finite_number
 
 __all__ = [
     "forecast_envelope_or_none",
@@ -129,9 +130,7 @@ def judged_forecast_space(value: Any) -> Optional[str]:
     return unicodedata.normalize("NFC", space)
 
 
-def judged_forecast_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_forecast_method  # noqa: F401
 
 
 def _drop_second_identity(value: Any, depth: int = 0) -> Any:
@@ -394,15 +393,7 @@ def forecast_values_facts_or_none(
     return {"values_kind": "sequence", "values": samples}
 
 
-def _finite(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    # forecast-check-d: -0.0 read non-canonical.
-    return number + 0.0 if math.isfinite(number) else None
+_finite = finite_number
 
 
 def forecast_verdict_or_none(

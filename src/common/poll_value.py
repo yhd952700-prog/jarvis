@@ -14,9 +14,12 @@ neutral refusal, never a fabricated success.
 """
 from __future__ import annotations
 
-import math
 import time
 from typing import Any, Iterable, Optional
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+from src.common.policy_value import true_bool as _true_bool
+poll_enabled = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
+_number = _finite_number_or_none  # sole authority: policy_value.finite_number_or_none (ci-other-cluster-a20)
 
 __all__ = [
     "clean_poll_report", "clean_poll_result", "judged_poll_delay_ms",
@@ -33,14 +36,6 @@ _POLL_STATUSES = frozenset({
 })
 
 
-def _number(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return number if math.isfinite(number) else None
 
 
 def judged_poll_delay_ms(value: Any) -> float:
@@ -80,10 +75,6 @@ def poll_count(value: Any) -> int:
     return min(max(value, 0), MAX_POLL_COUNT)
 
 
-def poll_enabled(value: Any) -> bool:
-    """Stored enable flag: only true ``True`` polls (``"false"``
-    is a truthy string and used to keep a disabled source polling)."""
-    return value is True
 
 
 def clean_poll_report(out: Any, keys: Iterable[str]) -> Optional[dict]:

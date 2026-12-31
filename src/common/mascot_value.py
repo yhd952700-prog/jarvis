@@ -22,6 +22,7 @@ import unicodedata
 from typing import Any
 from .policy_value import canonical_text
 from .distill_value import bare_email_text as _bare_email
+from src.common.policy_value import int_in_range_or_none
 
 __all__ = [
     "MAX_ID_CHARS",
@@ -748,9 +749,7 @@ def _separator_split_secret(text: str) -> bool:
 
 
 def _judged_cap(cap: Any) -> int | None:
-    if type(cap) is not int or not 1 <= cap <= 100000:
-        return None
-    return cap
+    return int_in_range_or_none(cap, 1, 100000)
 
 
 def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
@@ -1468,10 +1467,6 @@ def persist_path_or_none(value: Any) -> str | None:
     return text
 
 
-def applied_flag(value: Any) -> bool:
-    """Stored applied flag: only true 1/True replays; the text
-    'false' (or any other garbage) is a rejected event."""
-    return value is True or (type(value) is int and value == 1)
 
 
 def seen_ids_or_empty(value: Any) -> list[str]:
@@ -1699,9 +1694,9 @@ def judged_avatar_space(value):
     return judged if mascot_id_or_none(judged) == judged else None
 
 
-def judged_avatar_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_avatar_method  # noqa: F401
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+applied_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 
 def judged_avatar_params(value):

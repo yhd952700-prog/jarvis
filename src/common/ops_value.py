@@ -18,10 +18,13 @@ callers refuse neutrally, never echo it.
 """
 
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import math
 import re
 from typing import Any, Optional
+from src.common.policy_value import true_bool as _true_bool
+judged_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_SPACE_CHARS = 256
 MAX_METHOD_CHARS = 16
@@ -56,9 +59,6 @@ def judged_space_or_none(value: Any) -> Optional[str]:
     return exact_text(value, MAX_SPACE_CHARS)
 
 
-def judged_flag(value: Any) -> bool:
-    """Only a real True is true; "false"/1/[True] read False."""
-    return value is True
 
 
 def judged_method_or_none(value: Any) -> Optional[str]:
@@ -209,10 +209,8 @@ def judged_timeout_or_none(value: Any) -> Optional[float]:
     str/bool/NaN/inf/container None. TS still clamps."""
     if value is None:
         return 10.0
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number):
+    number = finite_number_or_none(value)
+    if number is None:
         return None
     return number if number != 0 else 10.0
 

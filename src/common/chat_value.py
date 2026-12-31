@@ -28,6 +28,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional
 
 from .draft_value import draft_body_or_none, draft_label_or_none
+from src.common.policy_value import is_noncharacter
 
 CHAT_ROLES = frozenset({"user", "assistant"})
 CHAT_STATUSES = frozenset(
@@ -39,9 +40,7 @@ CHAT_TURN_MAX = 1_000_000_000
 CHAT_PRINCIPAL_MAX_CHARS = 512
 
 
-def _noncharacter(char: str) -> bool:
-    code = ord(char)
-    return 0xFDD0 <= code <= 0xFDEF or (code & 0xFFFE) == 0xFFFE
+_noncharacter = is_noncharacter
 
 
 def _canonical_label(value: str) -> str:
@@ -125,9 +124,7 @@ def chat_status_or_none(value: Any) -> Optional[str]:
 
 
 def chat_turn_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= CHAT_TURN_MAX else None
+    return int_in_range_or_default(value, 1, CHAT_TURN_MAX, None)
 
 
 def chat_content_or_none(value: Any) -> Optional[str]:
@@ -269,17 +266,12 @@ def stored_summary(value: Any, max_chars: int) -> str:
     return stored_content(value[:max_chars])
 
 
-def chat_keep_or_none(value: Any) -> Optional[int]:
-    """Summarize keep-count: exact bounded positive int only."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 100_000 else None
+from src.common.policy_value import bounded_positive_int_or_none as _bounded_positive_int_or_none
+chat_keep_or_none = _bounded_positive_int_or_none  # sole authority (ci-other-cluster-b13)
 
 
 def stored_seq(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= 2 ** 63 - 1 else 0
+    return int_in_range_or_default(value, 0, 2 ** 63 - 1, 0)
 
 
 CHAT_CLIENT_REQUEST_ID_MAX_CHARS = 128
@@ -494,9 +486,6 @@ def stored_label(value: Any, max_chars: int) -> str:
     return label if label else ""
 
 
-def stored_flag(value: Any) -> bool:
-    """Only true True / DB 1 reads set; "false" never does."""
-    return value is True or (type(value) is int and value == 1)
 
 
 def chat_snippet_width(value: Any) -> int:
@@ -524,6 +513,11 @@ from .failure_value import (  # noqa: E402
     failure_params_or_none,
     failure_space_or_none,
 )
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+shared_include_unassigned = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
+stored_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 CHAT_NAV_GLOBAL_SPACE = "global_legacy"
 _CHAT_NAV_REASON_MESSAGES = {
@@ -633,9 +627,6 @@ SHARED_MESSAGE_MAX_CHARS = 8000
 SHARED_THREAD_ID_MAX_CHARS = 200
 
 
-def shared_include_unassigned(value: Any) -> bool:
-    """Only exact True opens the unassigned quarantine (root face)."""
-    return value is True
 
 
 def shared_thread_id_or_none(value: Any) -> Optional[str]:

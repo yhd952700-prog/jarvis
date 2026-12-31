@@ -134,9 +134,7 @@ def nonneg_samples(value: Any) -> Optional[list]:
 
 
 def surge_count_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 10 ** 12 else None
+    return int_in_range_or_default(value, 0, 10 ** 12, None)
 
 
 def surge_factor_or_none(value: Any) -> Optional[float]:
@@ -395,29 +393,19 @@ def clean_patrol_state(value: Any) -> dict:
 # unwrap/client/sidecar/judge. Same sole patrol authority; shape
 # judgement delegates to failure_value, no second copy.
 
-def judged_patrol_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_patrol_space  # noqa: F401
 
 
-def judged_patrol_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_patrol_method  # noqa: F401
 
 
-def judged_patrol_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_patrol_params  # noqa: F401
+from .policy_value import int_in_range_or_default
 
 
 def patrol_error_parts(error: Any) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "content patrol core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'content patrol core refused')
 
 
 # --- opinion residual shapes (opinion-check 20261228) ---

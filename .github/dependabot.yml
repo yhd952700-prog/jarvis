@@ -32,6 +32,14 @@
 #                                          PackageReference is covered)
 #     (maven/composer/nuget added ci-workflow-cluster27: the three SDK
 #     manifests had no entry, so their pins never got an update PR.)
+#   gradle          /sdk/kotlin/jarvis-sdk build.gradle.kts (ktor/kotlinx)
+#   bundler         /sdk/ruby/jarvis-sdk   jarvis-sdk.gemspec (faraday/json)
+#   swift           /sdk/swift/jarvis-sdk  Package.swift (zero external
+#                                          deps today; kept so a future
+#                                          package dependency is covered)
+#     (gradle/bundler/swift added ci-workflow-cluster37: cluster27
+#     covered maven/composer/nuget and left these three SDK manifests
+#     with no entry, so their pins never got an update PR.)
 #   docker          / + /.clusterfuzzlite + /infra/{etcd,kafka,
 #                   observability,postgres,qdrant,redis,staging}
 #                   Dockerfile / docker-compose*.yml image pins
@@ -411,5 +419,53 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
       sdk-csharp-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: gradle
+    directory: /sdk/kotlin/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-kotlin-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-kotlin-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: bundler
+    directory: /sdk/ruby/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-ruby-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-ruby-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: swift
+    directory: /sdk/swift/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-swift-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-swift-major:
         patterns: ["*"]
         update-types: [major]

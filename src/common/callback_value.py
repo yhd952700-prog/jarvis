@@ -30,13 +30,15 @@ Telegram Secret/webhook URL 不跨 IPC，文本与密钥塑形留本地）。
 """
 
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 import ipaddress
 import json
-import math
 import re
 import unicodedata
 from typing import Any, Dict, Optional
+from src.common.policy_value import exact_dict_copy
+from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
     "MAX_CALLBACK_LISTENERS",
@@ -108,9 +110,7 @@ def _shadow_duplicate(seen: dict, raw_key: str, norm: str) -> bool:
     return prior[0] != raw_key and prior[1].lower() != norm.lower()
 
 
-def dict_or_empty(value: Any) -> Dict[str, Any]:
-    """容器形状先判：exact dict 平副本，evil 子类/非 dict 读空。"""
-    return dict(value) if type(value) is dict else {}
+dict_or_empty = exact_dict_copy
 
 
 def _single_line(value: Any, limit: int) -> Optional[str]:
@@ -495,9 +495,7 @@ def is_delivered_status(value: Any) -> bool:
 
 def delivery_id_or_none(value: Any) -> Optional[int]:
     """投递 id：exact int 1..2^63-1；bool/str/float/容器读 None。"""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 2 ** 63 - 1 else None
+    return int_in_range_or_default(value, 1, 2 ** 63 - 1, None)
 
 
 def delivery_secret_or_none(value: Any) -> Optional[str]:
@@ -530,12 +528,13 @@ def attempts_cap_or_default(value: Any, default: int = 3) -> int:
 
 def backoff_or_default(value: Any, default: float = 0.5) -> float:
     """退避基数秒：exact 有限数字封顶 0..60；bool/str/垃圾读默认。"""
-    if type(default) not in (int, float) or not math.isfinite(default):
-        default = 0.5
-    default = min(max(float(default), 0.0), 60.0)
-    if type(value) not in (int, float) or not math.isfinite(value):
+    judged_default = finite_number_or_none(default)
+    default = min(max(judged_default, 0.0), 60.0) \
+        if judged_default is not None else 0.5
+    number = finite_number_or_none(value)
+    if number is None:
         return default
-    return min(max(float(value), 0.0), 60.0)
+    return min(max(number, 0.0), 60.0)
 
 
 def retry_after_or_none(value: Any) -> Optional[float]:
@@ -548,11 +547,10 @@ def retry_after_or_none(value: Any) -> Optional[float]:
             value = float(text)
         except ValueError:
             return None
-    if type(value) not in (int, float) or not math.isfinite(value):
+    number = finite_number_or_none(value)
+    if number is None or number <= 0:
         return None
-    if value <= 0:
-        return None
-    return min(float(value), 60.0)
+    return min(number, 60.0)
 
 
 def delivery_error_label(exc: Any = None, status: Any = None) -> str:
@@ -802,13 +800,13 @@ def hook_name_or_none(value: Any, valid: Any) -> Optional[str]:
 def callback_timeout_or_default(value: Any, default: float = 10.0,
                                 cap: float = 10.0) -> float:
     """回叫探活超时：exact 有限正数封顶，垃圾/bool/inf 读默认。"""
-    if type(default) not in (int, float) \
-            or not math.isfinite(default) or default <= 0:
-        default = 10.0
-    if type(cap) not in (int, float) or not math.isfinite(cap) \
-            or cap <= 0:
-        cap = 10.0
-    if type(value) not in (int, float) or not math.isfinite(value) \
-            or value <= 0:
-        return min(float(default), float(cap))
-    return min(float(value), float(cap))
+    judged_default = finite_number_or_none(default)
+    default = judged_default if judged_default is not None \
+        and judged_default > 0 else 10.0
+    judged_cap = finite_number_or_none(cap)
+    cap = judged_cap if judged_cap is not None \
+        and judged_cap > 0 else 10.0
+    number = finite_number_or_none(value)
+    if number is None or number <= 0:
+        return min(default, cap)
+    return min(number, cap)

@@ -1,9 +1,38 @@
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   app:
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: '2'
+        reservations:
+          memory: 1G
+          cpus: '0.1'
     build:
       context: .
       dockerfile: Dockerfile
     container_name: jarvis-app
+    # Non-root USER app on unprivileged 8080 needs no Linux
+    # capabilities; drop Docker's default set and block setuid
+    # privilege regain (guard: cluster19).
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "8080:8080"
     environment:
@@ -43,15 +72,36 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/v1/ready', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     networks:
       - jarvis
 
   postgres:
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+        reservations:
+          memory: 512M
+          cpus: '0.1'
     # 与 docker-compose.infra.yml / docker-compose.prod.yml 一致钉在 15：
     # 15 是生产与 infra 已在用的版本，31 张表已在 PG 15.19 上验证通过；
     # 升 16 需对已有卷做 pg_upgrade/dump-restore，直接改镜像号会让旧卷起不来。
-    image: postgres:15-alpine
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
     container_name: jarvis-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-jarvis}

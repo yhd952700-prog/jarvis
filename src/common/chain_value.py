@@ -41,6 +41,8 @@ import unicodedata
 from typing import Any, List, Optional, Tuple
 
 from src.common.upgrade_value import judged_flag
+from src.common.policy_value import exact_text_within_cap as _exact_text_within_cap
+_exact_text = _exact_text_within_cap  # sole authority: policy_value.exact_text_within_cap (ci-other-cluster-a20)
 
 __all__ = [
     "judged_alg", "judged_bytes", "judged_chain_ids", "judged_digest",
@@ -63,10 +65,6 @@ _RESERVED = frozenset({
 _RESERVED_PREFIXES = ("role:", "principal:", "human:")
 
 
-def _exact_text(value: Any, raw_cap: int) -> Optional[str]:
-    if type(value) is not str or len(value) > raw_cap:
-        return None
-    return value
 
 
 def _unsafe(char: str) -> bool:
@@ -275,7 +273,7 @@ def record_canonical(record_dict: dict, prev_hash: str) -> Optional[bytes]:
         return json.dumps(payload, sort_keys=True,
                           separators=(",", ":"),
                           allow_nan=False).encode("utf-8")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None
 
 
@@ -377,5 +375,5 @@ def canonical_dict_text(value: Any) -> Optional[str]:
     try:
         return json.dumps(judged, sort_keys=True,
                           separators=(",", ":"), allow_nan=False)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None

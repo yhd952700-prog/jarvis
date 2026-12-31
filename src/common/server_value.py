@@ -68,7 +68,7 @@ def metric_payload_or_none(body: Any) -> Optional[Dict[str, Any]]:
 
     try:
         payload = json.loads(body, object_pairs_hook=no_duplicates)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         return None
     if type(payload) is not dict or set(payload) != _METRIC_KEYS:
         return None

@@ -23,6 +23,9 @@ from itertools import islice
 from typing import Any, Optional
 from .distill_value import bare_email_text as _bare_email
 from src.common.session_value import secret_shaped_text
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+from src.common.policy_value import int_in_range_or_none
+enabled_or_false = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 
 MAX_LABEL = 200
 MAX_PRINCIPAL = 200
@@ -459,15 +462,6 @@ def registry_label_or_none(
     return label
 
 
-def enabled_or_false(value: Any) -> bool:
-    """Enabled flag: only real True / int 1 is on.
-
-    A stored ``"false"`` (or ``"true"``) string, 0, None and any
-    other garbage read disabled -- fail-closed, never bool() truth.
-    Callers that keep a legacy missing-means-on default pass the
-    default themselves before judging.
-    """
-    return value is True or (type(value) is int and value == 1)
 
 
 def principals_or_empty(value: Any) -> set:
@@ -916,9 +910,7 @@ def capability_map_or_empty(value: Any) -> dict:
 
 def context_length_or_none(value: Any) -> Optional[int]:
     """Context length: real positive int (True is not 1 token)."""
-    if type(value) is not int or not 1 <= value <= 100_000_000:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, 100_000_000)
 
 
 def pricing_or_none(value: Any) -> Optional[dict]:

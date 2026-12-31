@@ -1011,7 +1011,7 @@ class ConnectionCenter:
     def _default_token_exchange(token_url: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         req = urllib.request.Request(token_url, data=urllib.parse.urlencode(payload).encode(), headers={"Accept": "application/json"}, method="POST")
         with credential_safe_urlopen(req, timeout=20, same_origin_only=True) as resp:  # noqa: S310 - provider token_url from static PROVIDERS
-            return json.loads(resp.read().decode())
+            return json.loads(resp.read(65536).decode())
 
     # ---- WordPress：应用密码/站点令牌（复用 wordpress_adapter 口径） ----
     def connect_wordpress(self, *, site_url: str, username: str, app_password: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str, str, str], Optional[bool]]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:

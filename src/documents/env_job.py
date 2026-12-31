@@ -23,6 +23,7 @@ from src.common.env_file import parse_env_text
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 FIELDS = ["source", "key", "has_value"]
 
 
@@ -58,8 +59,10 @@ def export_env_keys_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if not _is_env_file(path.name):
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             if b"\x00" in raw:
                 raise ValueError("binary content")
             text = raw.decode("utf-8-sig", errors="strict")

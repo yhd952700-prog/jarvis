@@ -5,9 +5,26 @@ version: '3.8'
 # exposure would hand them to the whole network.  Host dev tools
 # use 127.0.0.1; containers reach each other over jarvis-network.
 
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
-    image: postgres:15-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
     container_name: jarvis-postgres
     environment:
       POSTGRES_DB: jarvis_ai_os
@@ -36,7 +53,15 @@ services:
       - jarvis-network
 
   redis:
-    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: jarvis-redis
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security} --maxmemory 2gb --maxmemory-policy allkeys-lru
     volumes:
@@ -61,7 +86,15 @@ services:
       - jarvis-network
 
   qdrant:
-    image: qdrant/qdrant:v1.8.0
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: qdrant/qdrant:v1.8.0@sha256:a59114018d26f49b64cfbca4b9cb1632327e6f2104bc371d77b4f06aff58a97b
     container_name: jarvis-qdrant
     ports:
       - "127.0.0.1:6333:6333"
@@ -89,7 +122,15 @@ services:
       - jarvis-network
 
   etcd:
-    image: quay.io/coreos/etcd:v3.5.10
+    restart: unless-stopped
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: quay.io/coreos/etcd:v3.5.10@sha256:f13f0a5cbd27a004c766fb322adfb0cccb2d8c8dd2a8fd208a23d546522be196
     container_name: jarvis-etcd
     command: |
       etcd

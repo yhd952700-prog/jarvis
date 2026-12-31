@@ -16,6 +16,7 @@ from src.common.dispatch_value import (
     judged_dispatch_text)
 from src.common.duration_value import clamped_duration
 from src.common.memory_value import clean_context
+from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
     "clean_queue_audience", "clean_queue_mapping", "drop_oldest_put",
@@ -179,9 +180,7 @@ def judged_queue_job_id(value: Any) -> Optional[int]:
     bool/float/裸串/容器/天文数绝不 int() 强转冒充真作业，
     篡改的 scheduler 返回读 None（排不上），不假成功。
     """
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 2 ** 63 - 1 else None
+    return int_in_range_or_default(value, 1, 2 ** 63 - 1, None)
 
 
 def judged_queue_version(value: Any) -> int:

@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Tuple
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 MAX_BOOKMARKS = 10000
 FIELDS = ("title", "url", "folder", "add_date", "source")
 
@@ -84,8 +85,10 @@ def export_bookmarks_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() not in (".html", ".htm"):
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             bookmark_rows = _bookmark_rows(raw)
             if not bookmark_rows:
                 raise ValueError("no bookmark links")

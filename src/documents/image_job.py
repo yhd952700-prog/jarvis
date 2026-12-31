@@ -17,6 +17,7 @@ from typing import Any, Dict
 from src.documents.convert_job import _atomic_write, _sha256
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 SUPPORTED_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tiff", ".tif"}
 
 
@@ -41,6 +42,11 @@ def convert_images_webp(src_dir: Any, out_dir: Any, quality: int = 85) -> Dict[s
             skipped += 1
             entries.append({"source": path.name, "status": "skipped",
                             "error": "不支持的后缀"})
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": path.name, "status": "failed",
+                            "error": "ValueError: too large"})
             continue
         source_bytes = path.read_bytes()
         entry: Dict[str, Any] = {
@@ -110,6 +116,11 @@ def resize_images(src_dir: Any, out_dir: Any, max_width: int = 1600) -> Dict[str
             skipped += 1
             entries.append({"source": path.name, "status": "skipped",
                             "error": "不支持的后缀"})
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": path.name, "status": "failed",
+                            "error": "ValueError: too large"})
             continue
         source_bytes = path.read_bytes()
         entry: Dict[str, Any] = {
@@ -200,6 +211,11 @@ def contact_sheet_images(src_dir: Any, out_file: Any, cols: int = 4,
             entries.append({"source": path.name, "status": "skipped",
                             "error": "不支持的后缀"})
             continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": path.name, "status": "failed",
+                            "error": "ValueError: too large"})
+            continue
         source_bytes = path.read_bytes()
         entry: Dict[str, Any] = {
             "source": path.name,
@@ -281,6 +297,11 @@ def images_to_pdf(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             entries.append({"source": path.name, "status": "skipped",
                             "error": "不支持的后缀"})
             continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": path.name, "status": "failed",
+                            "error": "ValueError: too large"})
+            continue
         source_bytes = path.read_bytes()
         entry: Dict[str, Any] = {
             "source": path.name,
@@ -358,6 +379,11 @@ def strip_images_metadata(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
             skipped += 1
             entries.append({"source": path.name, "status": "skipped",
                             "error": "不支持的后缀"})
+            continue
+        if path.stat().st_size > MAX_BYTES:
+            failed += 1
+            entries.append({"source": path.name, "status": "failed",
+                            "error": "ValueError: too large"})
             continue
         source_bytes = path.read_bytes()
         entry: Dict[str, Any] = {

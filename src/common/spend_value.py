@@ -125,9 +125,7 @@ def judged_spend_space(value):
     return space
 
 
-def judged_spend_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_spend_method  # noqa: F401
 
 
 def judged_spend_params(value):
@@ -165,6 +163,7 @@ def judged_spend_params(value):
 
 
 from src.common.failure_value import labelled_error_parts as spend_error_parts  # noqa: F401
+from src.common.policy_value import int_in_range_or_default
 
 
 def spend_rows_or_raise(value: Any, name: str) -> Any:
@@ -227,9 +226,7 @@ def spend_error_fact_message(exc: BaseException) -> str:
 
 
 def _count(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= _MAX_COUNT else None
+    return int_in_range_or_default(value, 0, _MAX_COUNT, None)
 
 
 def _tokens(value: Any) -> Optional[int]:

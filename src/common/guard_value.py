@@ -26,6 +26,7 @@ beside the regular-space name; only the plain space keeps.
 from __future__ import annotations
 
 from typing import Any, Optional
+from src.common.policy_value import true_bool
 
 __all__ = [
     "guard_bool",
@@ -95,6 +96,4 @@ def guard_header_name_or_empty(value: Any) -> str:
     return cleaned.strip()
 
 
-def guard_bool(value: Any) -> bool:
-    """Exact bool only; truthy garbage reads False."""
-    return value is True
+guard_bool = true_bool

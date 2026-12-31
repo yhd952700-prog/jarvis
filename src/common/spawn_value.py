@@ -16,6 +16,9 @@ into errors.
 from __future__ import annotations
 
 from typing import Any, Callable, Optional
+from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import int_in_range_or_default
+judged_spawn_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_THREAD_NAME = 128
 
@@ -37,13 +40,8 @@ def judged_spawn_target(value: Any) -> Optional[Callable[[], None]]:
     return value if callable(value) else None
 
 
-def judged_spawn_flag(value: Any) -> bool:
-    """Only true bool True counts (clear_stop / spawn_paused)."""
-    return value is True
 
 
 def judged_spawn_seq(value: Any) -> int:
     """True non-negative int sequence, else 0 (tamper reset)."""
-    if type(value) is not int:
-        return 0
-    return value if 0 <= value <= 2**53 else 0
+    return int_in_range_or_default(value, 0, 2**53, 0)

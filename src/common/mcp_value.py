@@ -28,6 +28,8 @@ from .catalog_value import base_url_or_none, label_or_none
 from .principal_names import (
     reserved_principal_identity, shadow_fold_text)
 from src.common.policy_value import is_noncharacter
+from src.common.policy_value import true_bool as _true_bool
+mcp_flag_true = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_NAME = 64
 MAX_TOOL_NAME = 200
@@ -330,9 +332,6 @@ def mcp_url_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def mcp_flag_true(value: Any) -> bool:
-    """Gate flag: only the true boolean True opens (``"false"`` no)."""
-    return value is True
 
 
 MAX_IDENTITY = 200
@@ -483,7 +482,7 @@ def mcp_arguments_or_none(value: Any) -> Optional[Dict[str, Any]]:
                     elif type(item) in (dict, list):
                         stack.append(item)
         return copied
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None
 
 

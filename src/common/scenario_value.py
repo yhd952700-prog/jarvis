@@ -17,6 +17,9 @@ from types import MappingProxyType as _MappingProxyType
 from typing import Any, Optional
 
 from .policy_value import strict_int
+from src.common.policy_value import exact_dict_or_none as _exact_dict_or_none
+from src.common.policy_value import int_in_range_or_none
+verdict_or_none = _exact_dict_or_none  # sole authority: policy_value.exact_dict_or_none (ci-other-cluster-a21)
 
 MAX_TWIN_ROWS = 1000
 MAX_TWIN_TEXT = 500
@@ -128,8 +131,6 @@ def twin_rows_or_empty(value: Any, kinds: tuple) -> list:
     return rows
 
 
-def verdict_or_none(value: Any) -> Optional[dict]:
-    return value if type(value) is dict else None
 
 
 def count_or_none(value: Any, cap: int = MAX_TWIN_ROWS) -> Optional[int]:
@@ -262,9 +263,7 @@ def validation_verdict_or_none(value: Any, steps: Any) -> Optional[dict]:
 
 
 def _count_fact(value: Any) -> Optional[int]:
-    if type(value) is not int or not 0 <= value <= _MAX_COUNT:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, _MAX_COUNT)
 
 
 def _numeric_text_or_none(value: Any) -> Optional[str]:
@@ -377,8 +376,7 @@ def float_fact_or_none(value: Any) -> Optional[dict]:
 # __float__, an evil str strip() spoofed option identity.
 # Exact types only; judgement stays here, sampling with numpy.
 
-def exact_int_in_range(value: Any, low: int, high: int) -> bool:
-    return type(value) is int and low <= value <= high
+from src.common.policy_value import exact_int_between as exact_int_in_range  # noqa: F401
 
 
 def scenario_number_fact(value: Any) -> tuple:

@@ -765,7 +765,7 @@ def metadata_or_raise(value: Any) -> Dict[str, Any]:
     try:
         encoded = json.dumps(value, ensure_ascii=False,
                              allow_nan=False).encode("utf-8")
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("metadata must be JSON serialisable") from exc
     if len(encoded) > MAX_METADATA_BYTES:
         raise ValueError("metadata is too large")
@@ -786,7 +786,7 @@ def metadata_clean(value: Any) -> Dict[str, Any]:
     try:
         encoded = json.dumps(cleaned, ensure_ascii=False,
                              allow_nan=False).encode("utf-8")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return {}
     return cleaned if len(encoded) <= MAX_METADATA_BYTES else {}
 
@@ -1131,14 +1131,10 @@ def mint_bytes_or_raise(value: Any) -> int:
 # crashed on unhashable method / bare params / non-mapping
 # response or sidecar outcome. Delegates failure_value.
 
-def judged_token_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_token_space  # noqa: F401
 
 
-def judged_token_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_token_method  # noqa: F401
 
 
 _TOKEN_COUNT_KEYS = frozenset({

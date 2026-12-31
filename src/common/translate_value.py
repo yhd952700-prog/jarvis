@@ -29,6 +29,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Optional
 
 from src.common.locale_value import language_tag_or_none
+from src.common.policy_value import int_in_range_or_none
 
 #: Same text cap as the voice translation surface.
 MAX_TRANSLATE_TEXT_CHARS = 5000
@@ -252,9 +253,7 @@ def translate_segment_bounds_or_none(
 
 def translate_speaker_or_none(value: Any) -> Optional[int]:
     """Speaker index: exact int in range, else None (unknown)."""
-    if type(value) is int and 0 <= value <= MAX_TRANSLATE_SPEAKER:
-        return value
-    return None
+    return int_in_range_or_none(value, 0, MAX_TRANSLATE_SPEAKER)
 
 
 def translate_cache_size_or_default(

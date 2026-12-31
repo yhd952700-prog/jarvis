@@ -117,14 +117,10 @@ def csv_row_dict(names: Sequence[str],
     return row
 
 
-def judged_csv_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_csv_space  # noqa: F401
 
 
-def judged_csv_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_csv_method  # noqa: F401
 
 
 def judged_csv_params(value: Any) -> Optional[Dict[str, Any]]:
@@ -139,11 +135,8 @@ def judged_csv_params(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def csv_error_parts(error: Any) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "csv guard core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'csv guard core refused')
 
 
 def csv_verdict_or_none(value: Any, facts: Any) -> Optional[Dict[str, Any]]:

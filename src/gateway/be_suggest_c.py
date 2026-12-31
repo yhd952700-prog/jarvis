@@ -38,6 +38,10 @@ from src.common.callback_value import (
 
 
 # ---------------------------------------------------------------- 整包验证
+_MAX_ARCHIVE_MEMBERS = 10001
+_MAX_MANIFEST_BYTES = 16 * 1024 * 1024
+
+
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine import suggest_c_judgement as contract
 
@@ -61,6 +65,9 @@ def verify_export_archive(data: bytes) -> dict[str, Any]:
         return {"ok": False, "problems": ["不是有效的 ZIP 整包"],
                 "members": 0}
     names = archive.namelist()
+    if len(names) > _MAX_ARCHIVE_MEMBERS:
+        return {"ok": False, "problems": ["整包条目过多"],
+                "members": len(names)}
     unsafe = [name.startswith("/") or ".." in Path(name).parts
               for name in names]
     manifest: Any = {}
@@ -69,7 +76,11 @@ def verify_export_archive(data: bytes) -> dict[str, Any]:
         manifest_state = "missing"
     else:
         try:
-            manifest = json.loads(archive.read("manifest.json"))
+            with archive.open("manifest.json") as stream:
+                raw_manifest = stream.read(_MAX_MANIFEST_BYTES + 1)
+            if len(raw_manifest) > _MAX_MANIFEST_BYTES:
+                raise ValueError("manifest too large")
+            manifest = json.loads(raw_manifest)
         except Exception:
             manifest_state = "parse_error"
             manifest = {}
@@ -107,8 +118,11 @@ def verify_export_archive(data: bytes) -> dict[str, Any]:
                                    "match": False, "read_error": False}
             if row["present"]:
                 try:
-                    actual = hashlib.sha256(
-                        archive.read(name)).hexdigest()
+                    digest = hashlib.sha256()
+                    with archive.open(name) as stream:
+                        while chunk := stream.read(1024 * 1024):
+                            digest.update(chunk)
+                    actual = digest.hexdigest()
                     row["match"] = hmac.compare_digest(
                         actual, str(expected))
                 except Exception as exc:

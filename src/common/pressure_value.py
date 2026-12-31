@@ -144,16 +144,10 @@ def judged_heavy(value: Any) -> bool:
     return value is True or _fold_word(value) == "heavy"
 
 
-def judged_steward_space(value: Any) -> Optional[str]:
-    """Envelope Space; evil/secret/shadow shapes read None
-    (steward-check: they rode IPC verbatim)."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_steward_space  # noqa: F401
 
 
-def judged_steward_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_steward_method  # noqa: F401
 
 
 def judged_steward_params(value: Any) -> Optional[dict]:

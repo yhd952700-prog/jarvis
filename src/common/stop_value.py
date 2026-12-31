@@ -13,10 +13,11 @@ stop state crashed shutdown. Garbage now fails closed: it stops
 nothing extra, never proves stopped, and never echoes.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 from src.common.policy_value import port_or_none as _port_or_none
+from src.common.policy_value import int_in_range_or_default
 
-import math
 import threading
 from pathlib import Path
 from typing import Any, List, Optional
@@ -56,19 +57,15 @@ def stop_timeout(value: Any, default: float = 10.0) -> float:
 
     Explicit 0 stays 0 (no grace wait, force immediately).
     """
-    if type(value) not in (int, float):
-        return default
-    number = float(value)
-    if not math.isfinite(number) or not 0 <= number <= 3600:
+    number = finite_number_or_none(value)
+    if number is None or not 0 <= number <= 3600:
         return default
     return number
 
 
 def pid_or_none(value: Any) -> Optional[int]:
     """True positive int pid only (bool/float/str/container: None)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= _MAX_PID else None
+    return int_in_range_or_default(value, 1, _MAX_PID, None)
 
 
 def cmdline_text(value: Any) -> str:

@@ -97,7 +97,7 @@ def _err(code: str, msg: str) -> AdvancedConfigError:
 def _as_dict(v: Any, code: str) -> Dict[str, Any]:
     if v is None:
         return {}
-    if not isinstance(v, dict):
+    if type(v) is not dict:
         raise _err(code, "高级设置分组必须是对象")
     return v
 
@@ -124,7 +124,7 @@ def _judged_department(value: Any) -> str:
     department split; judgement delegates to the sole department
     authority, whitespace collapsed as the registry face does.
     """
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
     from src.common.space_value import department_or_none
     judged = department_or_none(" ".join(str.__str__(value).split()))
@@ -314,10 +314,10 @@ def collaboration_allowed(config: Any, peer_agent_id: str,
     """协作判定读最新配置：撤销（移出名单/改模式）即时失效。"""
     if not same_space:
         return False  # 禁跨公司，配置不可放宽
-    if not isinstance(config, dict):
+    if type(config) is not dict:
         return False
     raw_col = config.get("collaboration")
-    if raw_col is not None and not isinstance(raw_col, dict):
+    if raw_col is not None and type(raw_col) is not dict:
         return False
     col = mapping_or_empty(raw_col)
     mode = col.get("mode") or "same_space"
@@ -398,9 +398,9 @@ def notification_allowed(config: Any, event: str) -> bool:
         return True
     # 形状判定（notify-check）：非 dict 配置读默认全开，不崩；
     # 只有规范 False 关（写面 _bool 已规范化，垃圾读默认）。
-    collab = config.get("collaboration") if isinstance(config, dict) else None
-    notif = collab.get("notifications") if isinstance(collab, dict) else None
-    if not isinstance(notif, dict):
+    collab = config.get("collaboration") if type(config) is dict else None
+    notif = collab.get("notifications") if type(collab) is dict else None
+    if type(notif) is not dict:
         return True
     return notif.get(event) is not False
 
@@ -414,7 +414,7 @@ def app_allowed(config: Any, app_id: str) -> bool:
     app = text_or_empty(app_id, 128)
     if not app:
         return False
-    if isinstance(st.get("disabled_apps"), (list, str)):
+    if type(st.get("disabled_apps")) in (list, str):
         return app not in stored_entries(st["disabled_apps"])
     if st.get("connected_apps"):
         return app in stored_entries(st["connected_apps"])

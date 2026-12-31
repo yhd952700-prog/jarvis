@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional, Tuple
 
 from src.common.capability_value import finite_epoch_or_none, ttl_or_none
+from src.common.policy_value import int_in_range_or_default
 
 #: Lease/TTL ceiling: a year is already malformed for a lease.
 MAX_TTL_SECONDS = 365 * 86400.0
@@ -92,9 +93,7 @@ def notice_days_or_default(value: Any, default: int = 30) -> int:
 
 def days_window_or_none(value: Any) -> Optional[int]:
     """Look-ahead window days in [0, 3650]; garbage -> None."""
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= 3650 else None
+    return int_in_range_or_default(value, 0, 3650, None)
 
 
 def fresh_within(ready_at: Any, now: Any, ttl_seconds: float) -> bool:

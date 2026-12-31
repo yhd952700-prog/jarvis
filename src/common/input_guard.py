@@ -150,7 +150,7 @@ def scan_json_shape(payload: str) -> None:
                 # {"a":1 "a":2} skipped the duplicate check).
                 try:
                     key = json.loads(payload[start:index + 1])
-                except ValueError:
+                except (ValueError, RecursionError):
                     _raise_shape("请求体不是合法的 JSON，请检查格式后重试。",
                                  invalid=True)
                 # Key judgement aligns the strict face

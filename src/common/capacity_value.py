@@ -7,8 +7,11 @@ Judged here only; refusals never echo the raw value.
 """
 from __future__ import annotations
 
-import math
 from typing import Any
+from src.common.policy_value import (
+    finite_number_or_none as _finite_number_or_none,
+    finite_positive_number_or_none,
+)
 
 MAX_CAPACITY = 100_000
 
@@ -21,17 +24,11 @@ def capacity_or_none(value: Any) -> int | None:
     return value
 
 
-def decay_or_none(value: Any) -> float | None:
-    if type(value) not in (int, float):
-        return None
-    if not math.isfinite(value) or value <= 0:
-        return None
-    return float(value)
+decay_or_none = finite_positive_number_or_none
 
 
 def activation_or_none(value: Any) -> float | None:
-    if type(value) not in (int, float):
+    number = _finite_number_or_none(value)
+    if number is None or not 0 <= number <= 1:
         return None
-    if not math.isfinite(value) or not 0 <= value <= 1:
-        return None
-    return float(value)
+    return number

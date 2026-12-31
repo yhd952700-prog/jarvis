@@ -309,9 +309,6 @@ def flag_or_none(value: Any) -> Optional[bool]:
     return None
 
 
-def flag_is_true(value: Any) -> bool:
-    """Stored/callback flag read: only canonical True counts."""
-    return value is True or (type(value) is int and value == 1)
 
 
 def name_or_none(value: Any) -> Optional[str]:
@@ -339,7 +336,7 @@ def name_or_none(value: Any) -> Optional[str]:
 def _multiline_or_none(value: Any, max_chars: int) -> Optional[str]:
     if value is None:
         return ""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if len(text) > max_chars:
@@ -717,7 +714,8 @@ def stricter_decision(first: str, second: str) -> str:
     (grant-check-k: stricter("garbage", "auto") read auto);
     unknown fails closed to deny.
     """
-    if first not in _DECISION_STRICTNESS \
+    if type(first) is not str or type(second) is not str \
+            or first not in _DECISION_STRICTNESS \
             or second not in _DECISION_STRICTNESS:
         return "deny"
     if _DECISION_STRICTNESS[second] > _DECISION_STRICTNESS[first]:
@@ -805,13 +803,14 @@ def claim_ids_or_empty(value: Any) -> List[str]:
     return []
 
 
+from src.common.policy_value import clamped_int as _clamped_int
+from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
+flag_is_true = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
 def clamped_limit(value: Any, *, default: int = 100,
                   low: int = 1, high: int = 500) -> int:
-    """List limit: only a real int counts (bool excluded),
-    garbage reads the default, result clamped to [low, high]."""
-    if type(value) is not int:
-        return default
-    return max(low, min(value, high))
+    """List limit (sole authority policy clamped_int,
+    ci-other-cluster-b13); defaults stay this face's."""
+    return _clamped_int(value, default, low, high)
 
 
 MAX_TOOL_NAME_CHARS = 256

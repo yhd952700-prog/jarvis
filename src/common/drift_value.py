@@ -8,8 +8,8 @@ sha256 委托 download_value，不另立副本。mlops 漂移统计归
 monitor_value，升级编排归 upgrade_value，本模块不重做。
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
-import math
 import re
 from pathlib import Path
 from typing import Any, Optional
@@ -78,10 +78,8 @@ def judged_gate_exit(value: Any) -> Optional[int]:
 
 
 def judged_duration(value: Any) -> float:
-    if type(value) not in (int, float):
-        return 0.0
-    out = float(value)
-    if not math.isfinite(out) or out < 0:
+    out = finite_number_or_none(value)
+    if out is None or out < 0:
         return 0.0
     return min(out, 366 * 24 * 3600.0)
 

@@ -338,6 +338,8 @@ def in_execution_window(routine: Dict[str, Any], moment: float) -> bool:
     """
     from src.dual_engine.routines import default_client, routine_space_id
 
+    if type(routine) is not dict:
+        return False
     start = str(routine.get("window_start") or DEFAULT_WINDOW_START)
     end = str(routine.get("window_end") or DEFAULT_WINDOW_END)
     try:
@@ -1857,8 +1859,9 @@ def resolve_agent_bot_id(agent_bot: Any, owner_account_id: Any) -> str:
     空串——不能确证就不猜，步骤 bot_id 保持空、blocked 不发事件。
     解析失败（存储不可用）同样回空，不拖垮建计划本身。
     """
-    wanted = str(agent_bot or "").strip()
-    owner = str(owner_account_id or "").strip()
+    wanted = (agent_bot if type(agent_bot) is str else "").strip()
+    owner = (owner_account_id
+             if type(owner_account_id) is str else "").strip()
     if not wanted or not owner:
         return ""
     try:
@@ -1868,12 +1871,15 @@ def resolve_agent_bot_id(agent_bot: Any, owner_account_id: Any) -> str:
     except Exception:  # noqa: BLE001 - 确证不了就不写，不猜
         logger.warning("agent_bot resolve failed", exc_info=True)
         return ""
-    for bot in bots or []:
-        if str(bot.get("id") or "") == wanted:
+    rows = [b for b in bots if type(b) is dict] \
+        if type(bots) in (list, tuple) else []
+    for bot in rows:
+        if bot.get("id") == wanted and type(bot.get("id")) is str:
             return wanted
-    named = [str(bot.get("id") or "") for bot in bots or []
-             if str(bot.get("name") or "").strip() == wanted
-             and str(bot.get("id") or "")]
+    named = [bot.get("id") for bot in rows
+             if type(bot.get("name")) is str
+             and bot.get("name").strip() == wanted
+             and type(bot.get("id")) is str and bot.get("id")]
     return named[0] if len(named) == 1 else ""
 
 
@@ -1913,6 +1919,8 @@ def decide_missed_run(routine: Dict[str, Any], now: float) -> str:
     不回落 Python 判定）。"""
     from src.dual_engine.routines import default_client, routine_space_id
 
+    if type(routine) is not dict:
+        return "skip"
     next_run = routine.get("next_run_at")
     interval = _cron_interval_seconds(routine) if next_run is not None else None
     try:
@@ -2479,8 +2487,8 @@ def validate_e6(raw):
 
 
 def e6_of(routine):
-    e6 = routine.get("e6") if isinstance(routine, dict) else None
-    return e6 if isinstance(e6, dict) else {}
+    e6 = routine.get("e6") if type(routine) is dict else None
+    return e6 if type(e6) is dict else {}
 
 
 def condition_allows(routine, moment):
@@ -2489,6 +2497,8 @@ def condition_allows(routine, moment):
     False (recorded skipped, no Python fallback decision)."""
     from src.dual_engine.routines import default_client, routine_space_id
 
+    if type(routine) is not dict:
+        return False
     try:
         return default_client().condition_allows(
             routine_space_id(routine),
@@ -3012,6 +3022,8 @@ class RoutineRunner:
 
 def next_routine_fire(routine: Dict[str, Any], *, after: Optional[float] = None) -> Optional[float]:
     """下一次到点（UTC 秒）；表达式/时区非法时返回 None（不抛错）。"""
+    if type(routine) is not dict:
+        return None
     start = epoch_or_none(after) if after is not None else time.time()
     if start is None:
         return None
@@ -3113,7 +3125,7 @@ def routine_queue_space_id(routine: Dict[str, Any]) -> Optional[str]:
     # 骑行队列；垃圾读全局，不崩生产者。
     from src.common.queue_value import judged_queue_identity
 
-    if not isinstance(routine, dict):
+    if type(routine) is not dict:
         return None
     agent_bot = judged_queue_identity(routine.get("agent_bot"))
     if agent_bot:

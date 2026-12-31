@@ -155,21 +155,13 @@ def batch_ids_or_raise(ids, *, limit=200):
 
 # batch-check 2026-12-27: dual-engine image batch adapter
 # envelope judgement delegates failure_value, no second copy.
-def judged_batch_space(value):
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_batch_space  # noqa: F401
 
 
-def judged_batch_method(value, methods):
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_batch_method  # noqa: F401
 
 
-def judged_batch_params(value):
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_batch_params  # noqa: F401
 
 
 from src.common.failure_value import labelled_error_parts as batch_error_parts  # noqa: F401

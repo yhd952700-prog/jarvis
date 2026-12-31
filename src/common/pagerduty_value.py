@@ -26,10 +26,14 @@ from src.common.crm_value import (
     crm_bool_or_raise, crm_date_or_raise, crm_limit_or_raise,
     crm_offset_or_raise, crm_retry_after,
 )
+from src.common.crm_value import (
+    cleaned_text_or_raise,
+)
 from src.common.distill_value import secret_shaped
 from src.common.integration_value import credential_or_none
 from src.common.principal_names import shadow_fold_text
 from src.common.policy_value import clean_text_or_none
+from src.common.policy_value import true_bool
 
 __all__ = [
     "crm_bool_or_raise", "crm_date_or_raise", "crm_limit_or_raise",
@@ -110,10 +114,7 @@ def pagerduty_base_url_or_raise(value: Any) -> str:
 
 def pagerduty_text_or_raise(value: Any, what: str, limit: int = 255,
                             multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
-    if text is None:
-        raise ValueError(f"invalid pagerduty {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline), "pagerduty", what)
 
 
 def pagerduty_optional_text_or_raise(value: Any, what: str,
@@ -124,21 +125,8 @@ def pagerduty_optional_text_or_raise(value: Any, what: str,
     return pagerduty_text_or_raise(value, what, limit, multiline)
 
 
-def pagerduty_text_value(value: Any, limit: int = 100000) -> str:
-    """读面文字：非文字/控制/secret 读空，绝不 repr 骑行。"""
-    if type(value) is int:
-        return str(value) if abs(value) <= 10 ** 15 else ""
-    if type(value) is not str:
-        return ""
-    text = value.strip()
-    if len(text) > limit:
-        text = text[:limit]
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
-           and ch not in "\n\t\r" for ch in text):
-        return ""
-    if secret_shaped(text):
-        return ""
-    return text
+from src.common.distill_value import read_text_value as _read_text_value
+pagerduty_text_value = _read_text_value  # sole authority (ci-other-cluster-b13)
 
 
 def pagerduty_choice_or_raise(value: Any, choices: Any,
@@ -203,9 +191,7 @@ def pagerduty_count_value(value: Any) -> int:
     return 0
 
 
-def pagerduty_bool_value(value: Any) -> bool:
-    """读面布尔：只认真 True，\"false\" 绝不读真。"""
-    return value is True
+pagerduty_bool_value = true_bool
 
 
 def pagerduty_email_or_raise(value: Any, what: str = "from_email",

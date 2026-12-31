@@ -14,7 +14,9 @@ govulncheck / cargo-audit integration so it cannot silently drift:
    write scope is security-events for SARIF upload), and none of them
    triggers on pull_request_target.
 3. govulncheck / cargo-audit tool versions stay pinned, CodeQL keeps
-   the python + javascript-typescript languages.
+   its language matrix (workflow cluster38 widened it past python +
+   javascript-typescript to every shipped language with a none/manual
+   build mode; see test_ci_workflow_cluster38_guard.py).
 4. Every tool is registered in oss-registry.yaml with shipped=false
    (dev/CI only, never in the product or the installer).
 """
@@ -118,8 +120,12 @@ def test_tool_versions_pinned_and_codeql_languages():
     # auditing, or cargo audit has nothing to audit.
     assert "cargo generate-lockfile" in supply
     codeql = _load(WORKFLOWS / "codeql.yml")
-    languages = codeql["jobs"]["analyze"]["strategy"]["matrix"]["language"]
-    assert set(languages) == {"python", "javascript-typescript"}
+    include = codeql["jobs"]["analyze"]["strategy"]["matrix"]["include"]
+    languages = {entry["language"] for entry in include}
+    assert languages == {
+        "actions", "python", "javascript-typescript", "ruby", "csharp",
+        "java-kotlin", "rust", "go",
+    }
     scorecard = (WORKFLOWS / "scorecard.yml").read_text(encoding="utf-8")
     assert "publish_results: false" in scorecard
 

@@ -20,6 +20,7 @@ means "skip verification"). Garbage never rides into errors.
 from __future__ import annotations
 
 from src.common.policy_value import port_or_none as _port_or_none
+from src.common.policy_value import int_in_range_or_default
 
 import re
 from typing import Any, Dict, List, Optional
@@ -66,9 +67,7 @@ judged_port = _port_or_none
 
 def judged_minutes(value: Any) -> Optional[int]:
     """True-int guard window in 1..1440 minutes or None."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 1440 else None
+    return int_in_range_or_default(value, 1, 1440, None)
 
 
 def judged_record(value: Any) -> Optional[Dict[str, Any]]:

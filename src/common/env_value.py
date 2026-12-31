@@ -84,7 +84,7 @@ def judged_numeric_raw(value: Any) -> str:
 
 
 def parse_env_int_text(raw: str) -> Optional[int]:
-    if not _INT.match(raw):
+    if len(raw) > 20 or not _INT.match(raw):
         return None
     value = int(raw)
     return value if abs(value) <= MAX_ENV_INT else None

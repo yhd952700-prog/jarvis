@@ -18,6 +18,8 @@ from typing import Any, Optional
 
 from src.common.capability_value import finite_epoch_or_none
 from src.common.redaction import contains_secret
+from src.common.policy_value import is_noncharacter
+from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
     "PLAINTEXT_KEY_FIELDS", "has_plaintext_key_field", "judged_count",
@@ -201,9 +203,7 @@ def _is_plaintext_field(key: Any) -> bool:
             "\ud1a0\ud070"))
 
 
-def _noncharacter(ch: str) -> bool:
-    code = ord(ch)
-    return 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
+_noncharacter = is_noncharacter
 
 
 _BARE_EMAIL = re.compile(
@@ -344,16 +344,12 @@ def judged_spent(value: Any) -> Optional[float]:
 
 
 def judged_count(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= _MAX_COUNT else None
+    return int_in_range_or_default(value, 0, _MAX_COUNT, None)
 
 
 def judged_min_cell(value: Any) -> Optional[int]:
     """小格抑制阈值须真 int>=1；0/负数/垃圾是绕过抑制，拒绝。"""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= _MAX_COUNT else None
+    return int_in_range_or_default(value, 1, _MAX_COUNT, None)
 
 
 def judged_seed(value: Any) -> tuple:

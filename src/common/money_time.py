@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from src.common.policy_value import epoch_us
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -78,10 +79,7 @@ def _judge(method: str, params: dict) -> dict:
         raise ValueError(str(exc)) from exc
 
 
-def _epoch_us(value: datetime) -> int:
-    delta = value.astimezone(timezone.utc) - _EPOCH
-    return (delta.days * 86400 + delta.seconds) * 1000000 \
-        + delta.microseconds
+_epoch_us = epoch_us
 
 
 @dataclass(frozen=True)

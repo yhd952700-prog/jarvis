@@ -414,7 +414,7 @@ def technical_detail(payload: Any) -> str:
 
 def decorate_health_check(name: str, check: Dict[str, Any]) -> Dict[str, Any]:
     """就地补 ``user_message`` / ``technical_detail`` / ``status_label``。"""
-    if not isinstance(check, dict):
+    if type(check) is not dict:
         return check
     check.setdefault("user_message", health_check_user_message(name, check))
     check.setdefault("status_label", status_label(check.get("status")))
@@ -463,7 +463,7 @@ def alert_user_message(alert: Mapping[str, Any]) -> str:
 
 def decorate_alert(alert: Dict[str, Any]) -> Dict[str, Any]:
     """就地补告警的展示字段；旧字段完全保留。"""
-    if not isinstance(alert, dict):
+    if type(alert) is not dict:
         return alert
     alert.setdefault("severity_label", severity_label(alert.get("severity")))
     alert.setdefault("status_label", status_label(alert.get("state") or alert.get("status")))
@@ -478,7 +478,7 @@ def decorate_alert(alert: Dict[str, Any]) -> Dict[str, Any]:
 
 def decorate_event(event: Dict[str, Any]) -> Dict[str, Any]:
     """就地补事件/任务标题与状态；旧字段完全保留。"""
-    if not isinstance(event, dict):
+    if type(event) is not dict:
         return event
     event.setdefault("display_title", event_display_title(event))
     event.setdefault("status_label", event_status_label(event))
@@ -487,7 +487,7 @@ def decorate_event(event: Dict[str, Any]) -> Dict[str, Any]:
 
 def decorate_finding(finding: Dict[str, Any]) -> Dict[str, Any]:
     """配置预检结论：补中文级别与人话标题，原始 message 只进技术细节。"""
-    if not isinstance(finding, dict):
+    if type(finding) is not dict:
         return finding
     label = severity_label(finding.get("severity"))
     code = display_text(finding.get("code")).lower()
@@ -614,7 +614,7 @@ _FORBIDDEN_PUBLIC_5XX_RE: Tuple[re.Pattern[str], ...] = (
 
 def is_public_5xx_detail_safe(text: Any) -> bool:
     """透传前的安全闸：文案里是否有内部路径 / 堆栈 / SQL / 数据库名。"""
-    raw = str(text or "")
+    raw = text if type(text) is str else ""
     if not raw:
         return False
     return not any(pattern.search(raw) for pattern in _FORBIDDEN_PUBLIC_5XX_RE)
@@ -638,7 +638,7 @@ _EXCEPTION_LEAK_RE: Tuple[re.Pattern[str], ...] = _FORBIDDEN_PUBLIC_5XX_RE + (
 
 def contains_exception_leak(text: Any) -> bool:
     """文案是否含异常原文泄漏特征（堆栈/SQL/连接串/密钥样式）。"""
-    raw = str(text or "")
+    raw = text if type(text) is str else ""
     if not raw:
         return False
     return any(pattern.search(raw) for pattern in _EXCEPTION_LEAK_RE)
@@ -664,7 +664,7 @@ def task_error_classification(error: Any) -> Dict[str, Any]:
     原文同时带「重试耗尽」尾巴——那是旧链路烧满次数的残留，
     不是原因。
     """
-    raw = str(error or "")
+    raw = error if type(error) is str else ""
     if any(marker in raw for marker in _MODEL_UNAVAILABLE_MARKERS):
         return {"code": "model_unavailable", "retryable": False}
     return {"code": None, "retryable": None}
@@ -710,7 +710,7 @@ def scrub_technical_detail(text: Any) -> str:
     traceback、``File "...", line N``、连接串与密钥样式一律不进响应体，
     原文只进服务端日志。
     """
-    raw = str(text or "")
+    raw = text if type(text) is str else ""
     if not raw:
         return ""
     lines = []
@@ -755,7 +755,7 @@ def _task_technical_copy(raw: str) -> str:
 
 def task_error_copy(error: Any) -> Dict[str, str]:
     """任务失败文案：``message`` 上屏，``technical_detail`` 折叠展示。"""
-    raw = str(error or "").strip()
+    raw = (error if type(error) is str else "").strip()
     if not raw:
         return {"message": "", "technical_detail": ""}
     if task_error_classification(raw)["code"] == "model_unavailable":
@@ -788,7 +788,7 @@ def _neutral_fallback(status_code: int) -> str:
 
 def contains_internal_copy(text: Any) -> bool:
     """文案里是否含内部治理术语、政策编号或脚本路径。"""
-    raw = str(text or "")
+    raw = text if type(text) is str else ""
     if not raw:
         return False
     if _POLICY_ID_RE.search(raw) or _SECTION_ID_RE.search(raw) or _SCRIPT_PATH_RE.search(raw):
@@ -861,23 +861,23 @@ def user_facing_detail(detail: Any, status_code: int = 400) -> Any:
     嵌套 dict/list/tuple 递归清洗 message/detail/error/technical_detail，
     容器形状的文案字段不 repr 骑行（sanitize-check 20261226）。
     """
-    if isinstance(detail, str):
+    if type(detail) is str:
         return _sanitize_string(detail, status_code)
-    if isinstance(detail, dict):
+    if type(detail) is dict:
         out = {}
         for key, value in detail.items():
-            if key in ("message", "detail", "error") and isinstance(value, str):
+            if key in ("message", "detail", "error") and type(value) is str:
                 out[key] = _sanitize_string(value, status_code)
-            elif key == "technical_detail" and isinstance(value, str):
+            elif key == "technical_detail" and type(value) is str:
                 out[key] = scrub_technical_detail(value)
             elif key in ("message", "detail", "error", "technical_detail"):
                 # 容器/标量文案字段：递归清洗，绝不原样带出内部路径。
                 out[key] = user_facing_detail(value, status_code) \
-                    if isinstance(value, (dict, list, tuple)) else value
+                    if type(value) in (dict, list, tuple) else value
             else:
                 out[key] = user_facing_detail(value, status_code) \
-                    if isinstance(value, (dict, list, tuple)) else value
+                    if type(value) in (dict, list, tuple) else value
         return out
-    if isinstance(detail, (list, tuple)):
+    if type(detail) in (list, tuple):
         return [user_facing_detail(item, status_code) for item in detail]
     return detail

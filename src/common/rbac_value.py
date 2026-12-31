@@ -21,11 +21,11 @@ evaluation, and bool/inf compared as numbers.
 """
 from __future__ import annotations
 
-import math
 import re
 from typing import Any, List, Optional, Tuple
 
 from .grant_value import grant_id_or_none
+from .policy_value import finite_number_or_none, int_in_range_or_default
 
 SCOPE_TIERS: Tuple[str, ...] = tuple(f"L{i}" for i in range(8))
 _SCOPE_LEVEL = {tier: i for i, tier in enumerate(SCOPE_TIERS)}
@@ -75,7 +75,7 @@ def attr_value_or_none(value: Any, allow_list: bool = True) -> Optional[Any]:
     if type(value) is bool:
         return value
     if type(value) in (int, float):
-        return value if math.isfinite(float(value)) else None
+        return value if finite_number_or_none(value) is not None else None
     if type(value) is str:
         return value if len(value) <= MAX_ATTR_CHARS else None
     if allow_list and type(value) in (list, tuple) and len(value) <= 256:
@@ -95,9 +95,9 @@ def _strict_equal(actual: Any, expected: Any) -> bool:
         return type(actual) is type(expected) and actual == expected
     if type(actual) in (int, float) \
             and type(expected) in (int, float):
-        return math.isfinite(float(actual)) \
-            and math.isfinite(float(expected)) \
-            and float(actual) == float(expected)
+        left = finite_number_or_none(actual)
+        right = finite_number_or_none(expected)
+        return left is not None and right is not None and left == right
     return type(actual) is type(expected) and actual == expected
 
 
@@ -192,9 +192,7 @@ def required_roles_or_none(
 
 def precedence_or_none(value: Any) -> Optional[int]:
     """Rule precedence: strict bounded int, never bool/str/float."""
-    if type(value) is not int:
-        return None
-    return value if -100000 <= value <= 100000 else None
+    return int_in_range_or_default(value, -100000, 100000, None)
 
 
 def _strict_value_equal(actual: Any, expected: Any) -> bool:
@@ -257,10 +255,10 @@ def abac_compare(actual: Any, operator: Any, expected: Any) -> bool:
             return False
         if type(actual) in (int, float) \
                 and type(expected) in (int, float):
-            if not math.isfinite(float(actual)) \
-                    or not math.isfinite(float(expected)):
+            left = finite_number_or_none(actual)
+            right = finite_number_or_none(expected)
+            if left is None or right is None:
                 return False
-            left, right = float(actual), float(expected)
         elif type(actual) is str and type(expected) is str \
                 and len(actual) <= MAX_ATTR_CHARS \
                 and len(expected) <= MAX_ATTR_CHARS:

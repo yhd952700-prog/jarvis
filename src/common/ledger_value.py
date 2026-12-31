@@ -24,6 +24,8 @@ import re
 import unicodedata
 from datetime import date
 from typing import Any, Optional
+from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+ledger_flag_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
 
 MAX_ACCOUNT_NAME_CHARS = 100
 MAX_SPACE_ID_CHARS = 128
@@ -331,9 +333,7 @@ def expense_amount_or_none(value: Any) -> Optional[int]:
     column, a string crashed the comparison, and a huge int
     crashed SQLite binding (gateway amount had no ceiling).
     """
-    if type(value) is not int:
-        return None
-    return value if 0 < value <= MAX_EXPENSE_CENTS else None
+    return int_in_range_or_default(value, 1, MAX_EXPENSE_CENTS, None)
 
 
 def ledger_id_or_none(value: Any) -> Optional[str]:
@@ -830,22 +830,14 @@ def ledger_batch_rows_or_none(value: Any) -> Optional[list]:
     return normalized
 
 
-def ledger_index_or_none(value: Any, count: int) -> Optional[int]:
-    """Verdict identity index: true int inside range."""
-    if type(value) is not int or type(count) is not int:
-        return None
-    return value if 0 <= value < count else None
+from src.common.policy_value import index_or_none as ledger_index_or_none  # noqa: F401
+from src.common.policy_value import int_in_range_or_default
 
 
 def ledger_count_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 0 <= value <= MAX_LEDGER_BATCH_ROWS else None
+    return int_in_range_or_default(value, 0, MAX_LEDGER_BATCH_ROWS, None)
 
 
-def ledger_flag_or_none(value: Any) -> Optional[bool]:
-    """Verdict flag: only a true bool (\"false\" is not False)."""
-    return value if type(value) is bool else None
 
 
 _ROUND6_TEXT = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?\Z")

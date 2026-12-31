@@ -20,6 +20,7 @@ import threading
 from typing import Any, Optional
 
 from .restart_value import judged_flag
+from .policy_value import int_in_range_or_default
 
 __all__ = [
     "call_quietly",
@@ -75,9 +76,7 @@ def stop_result_clean(result: Any) -> dict:
 
 def menu_id_or_none(value: Any) -> Optional[int]:
     """True int menu id only; float/bool/text never dispatch."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 0xFFFF else None
+    return int_in_range_or_default(value, 1, 0xFFFF, None)
 
 
 def menu_items_clean(items: Any) -> tuple:

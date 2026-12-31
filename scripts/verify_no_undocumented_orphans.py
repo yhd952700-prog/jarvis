@@ -19,9 +19,12 @@ This script turns that into a mechanical question:
 
 Exit codes
 ----------
-0  every orphan is acknowledged (or there are none)
-1  at least one unacknowledged orphan -- a decision is missing
-2  the registry itself is malformed (unreadable / missing a reason)
+0  every orphan is acknowledged (or there are none), no stale entries
+1  at least one unacknowledged orphan, or a stale registry entry (a module
+   acknowledged but no longer an orphan -- remove it, the registry must
+   not rot behind a warning nobody reads in CI logs)
+2  the registry itself is malformed (unreadable / missing a reason /
+   duplicate module / unknown classification / non-``src.`` module name)
 
 Limitations, stated honestly
 ----------------------------
@@ -53,12 +56,53 @@ SKIP_DIR_PARTS = {
     ".git", ".mypy_cache", ".pytest_cache", "site-packages",
 }
 #: Directories whose contents count as "code that could import something".
-SCAN_DIRS = ("src", "tests", "scripts", "apps", "Jarvis-O", "configs", "alembic",
-             "packaging", "installer")
+# Every live code-bearing top-level directory.  This list used to name a
+# deleted ``apps/`` tree while missing ``plugins/``, ``config/``,
+# ``.github/`` and friends, so a module referenced only from a plugin, a
+# workflow, or the production config was misread as an orphan (orphan
+# cluster29).  ``skills/``/``docs/``/screenshot trees stay out on purpose:
+# a catalogue or prose mention is not a call site.
+SCAN_DIRS = ("src", "tests", "scripts", "Jarvis-O", "config", "configs",
+             "alembic", "packaging", "installer", ".github", "plugins",
+             "examples", "solutions", "eap", "frontend", "sdk", "sidecar",
+             "infra", "oss-ecosystem", "spikes", "fuzz", "skill_packages",
+             # Live code-bearing trees cluster29 still missed (orphan
+             # cluster30): the shipped ui2 frontends, the release-lock
+             # tooling (32 .py + installer .iss), go-engine, signing,
+             # compliance manifests, fuzz/semgrep configs.  A module
+             # referenced only from one of these was misread as an orphan.
+             "compliance", "ui2-clean", "ui2-workbench", "go-engine",
+             "signing", "release-lock", ".clusterfuzzlite", ".semgrep")
 #: Only these extensions are treated as part of the reference corpus.  Docs are
-#: deliberately excluded: a mention in prose is not a call site.
-SCAN_SUFFIXES = {".py", ".yml", ".yaml", ".json", ".toml", ".cfg", ".ini"}
+#: deliberately excluded: a mention in prose is not a call site.  ``.txt``
+#: stays out too (licences / requirements / shard lists are not call sites).
+#: Every other shipped-code suffix counts (orphan cluster30): the 687
+#: vendored ``.mts`` runtime files and the SDK languages
+#: (java/swift/cs/php/go/kt/rb/rs) were invisible to the corpus, as were
+#: installer scripts (.iss/.nsi), web assets and service units.
+SCAN_SUFFIXES = {".py", ".yml", ".yaml", ".json", ".toml", ".cfg", ".ini",
+                 ".sh", ".ps1", ".bat", ".js", ".ts", ".tsx", ".mjs", ".cjs",
+                 ".mts", ".java", ".swift", ".cs", ".php", ".go", ".kt",
+                 ".rb", ".rs", ".kts", ".xml", ".sql", ".nsi", ".iss",
+                 ".conf", ".gemspec", ".csproj", ".mako", ".jsonl", ".c",
+                 ".h", ".mod", ".html", ".css", ".scss", ".vue", ".svelte",
+                 ".service", ".properties", ".gradle", ".proto", ".graphql",
+                 ".tf", ".hcl", ".webmanifest"}
+#: Extensionless build files inside scanned dirs name entry points too
+#: (``.clusterfuzzlite/Dockerfile`` was invisible before cluster30).
+SCAN_NAMES = {"Makefile", "Dockerfile"}
+#: Root files that can name a module as an entry point.  Root registries
+#: (``orphan-registry.yaml`` and friends) are deliberately absent: their
+#: history comments mention dead modules and would mask real orphans.
+ROOT_CORPUS_SUFFIXES = {".py", ".toml", ".sh", ".ps1", ".bat", ".cfg", ".ini"}
+ROOT_CORPUS_NAMES = {"Makefile", "Dockerfile", ".env.example"}
 DEFAULT_REGISTRY = REPO_ROOT / "orphan-registry.yaml"
+#: The classification vocabulary documented in the registry header.
+CLASSIFICATIONS = frozenset({
+    "superseded-duplicate", "endpoint-not-mounted", "library-staged",
+    "legacy-not-wired", "tooling", "infra-artifact",
+})
+_MODULE_RE = re.compile(r"src(?:\.[A-Za-z_]\w*)+")
 
 
 def module_name(path: pathlib.Path, root: pathlib.Path) -> str:
@@ -87,12 +131,20 @@ def read_corpus(root: pathlib.Path):
     corpus = []
     # Root-level modules (e.g. error_types.py) are production call
     # sites too; scanning only subdirectories misread a module
-    # imported solely from the repo root as an orphan.  Python
-    # only: root data files (openapi.yaml) are not call sites and
-    # would blow up the per-module corpus scan.
+    # imported solely from the repo root as an orphan.  The same
+    # holds for root entry-point declarations: pyproject.toml
+    # ``[project.scripts]``, docker-compose ``command:`` lines, shell
+    # launchers, the Makefile and the Dockerfile all name modules by
+    # dotted path.  Root data/registry files (openapi.yaml,
+    # orphan-registry.yaml) are not call sites and stay out.
     if root.is_dir():
         for path in sorted(root.iterdir()):
-            if path.is_file() and path.suffix == ".py":
+            if path.is_file() and (
+                path.suffix in ROOT_CORPUS_SUFFIXES
+                or path.name in ROOT_CORPUS_NAMES
+                or (path.name.startswith("docker-compose")
+                    and path.suffix in {".yml", ".yaml"})
+            ):
                 try:
                     corpus.append(
                         (path, path.read_text(
@@ -104,7 +156,9 @@ def read_corpus(root: pathlib.Path):
         if not base.is_dir():
             continue
         for path in base.rglob("*"):
-            if not path.is_file() or path.suffix not in SCAN_SUFFIXES:
+            if not path.is_file() or (
+                path.suffix not in SCAN_SUFFIXES and path.name not in SCAN_NAMES
+            ):
                 continue
             if SKIP_DIR_PARTS & set(path.parts):
                 continue
@@ -115,11 +169,36 @@ def read_corpus(root: pathlib.Path):
     return corpus
 
 
-def classify(mod: str, self_path: pathlib.Path, corpus, root: pathlib.Path, rel_targets=None) -> str:
+def classify(mod: str, self_path: pathlib.Path, corpus, root: pathlib.Path, rel_targets=None, short_counts=None) -> str:
     """Return ``"prod"``, ``"tests"`` or ``"none"`` for ``mod``'s reachability."""
     short = mod.rsplit(".", 1)[-1]
-    dotted_re = re.compile(re.escape(mod))
-    short_re = re.compile(rf"(?:from|import)\s+[\w\.]*\b{re.escape(short)}\b")
+    if short == "__main__":
+        # ``python -m pkg`` entry point: invoked by name, not imported.
+        # Every package has one, so the short-name heuristic below would
+        # also "reference" all of them from any single ``__main__`` import.
+        return "prod"
+    # Word-boundary the dotted name: a bare substring search counted
+    # ``src.ai.enoch_extra`` / ``src.ai.enoch2`` as references to a dead
+    # ``src.ai.enoch`` (orphan cluster29, same masking shape as the
+    # cluster27 short-name collision).  A trailing ``.submodule`` still
+    # counts -- referencing ``src.ai.live`` references package ``src.ai``
+    # -- as does the ``src/ai/live.py`` path form workflows use.
+    dotted_re = re.compile(rf"(?<![\w.]){re.escape(mod)}(?!\w)")
+    path_re = re.compile(
+        rf"(?<![\w/]){re.escape(mod.replace('.', '/'))}(?:/__init__)?\.py(?!\w)"
+    )
+    # The short-name heuristic (``from src.common import counter_value``)
+    # is only sound when the short name is unique among src/ modules.
+    # Generic names (``models``, ``__init__``-style leaves) collide across
+    # packages: ``from .models import X`` in an unrelated package used to
+    # mask truly unreferenced ``src.tasks.models`` /
+    # ``src.integrations.models`` (orphan cluster27).  Non-unique short
+    # names must be referenced by dotted path or relative import instead.
+    unique_short = short_counts is None or short_counts.get(short, 0) <= 1
+    short_re = (
+        re.compile(rf"(?:from|import)\s+[\w\.]*\b{re.escape(short)}\b")
+        if unique_short else None
+    )
     quoted_re = re.compile(rf"[\"']{re.escape(mod)}[\"']")
     rel_targets = rel_targets or {}
     tests_dir = root / "tests"
@@ -129,7 +208,8 @@ def classify(mod: str, self_path: pathlib.Path, corpus, root: pathlib.Path, rel_
             continue
         hit = (
             dotted_re.search(text)
-            or short_re.search(text)
+            or path_re.search(text)
+            or (short_re is not None and short_re.search(text))
             or quoted_re.search(text)
             or mod in rel_targets.get(path, ())
         )
@@ -189,9 +269,14 @@ def find_orphans(root: pathlib.Path):
     """Return ``(orphans, test_only)`` -- both as sorted lists of module names."""
     corpus = read_corpus(root)
     rel_targets = {path: relative_import_targets(path, text, root) for path, text in corpus}
+    modules = list(iter_modules(root))
+    short_counts: dict[str, int] = {}
+    for name, _ in modules:
+        short = name.rsplit(".", 1)[-1]
+        short_counts[short] = short_counts.get(short, 0) + 1
     orphans, test_only = [], []
-    for name, path in iter_modules(root):
-        verdict = classify(name, path, corpus, root, rel_targets)
+    for name, path in modules:
+        verdict = classify(name, path, corpus, root, rel_targets, short_counts)
         if verdict == "none":
             orphans.append(name)
         elif verdict == "tests":
@@ -215,16 +300,33 @@ def load_registry(registry_path: pathlib.Path):
     for item in entries:
         if not isinstance(item, dict) or not item.get("module"):
             raise SystemExit(f"ERROR: malformed registry entry: {item!r}")
+        module = item["module"]
+        # A typo'd or duplicated acknowledgement silently acknowledged
+        # nothing (dict overwrite) or the wrong thing before cluster30.
+        if not isinstance(module, str) or not _MODULE_RE.fullmatch(module):
+            raise SystemExit(
+                f"ERROR: registry module {module!r} is not a dotted src. "
+                "module name; it can never match an orphan."
+            )
+        if module in out:
+            raise SystemExit(
+                f"ERROR: duplicate registry entry for {module}; one module, "
+                "one decision."
+            )
+        classification = item.get("classification")
+        if classification not in CLASSIFICATIONS:
+            raise SystemExit(
+                f"ERROR: {module} classification {classification!r} is not "
+                f"one of {sorted(CLASSIFICATIONS)} (the vocabulary the "
+                "registry header documents)."
+            )
         reason = (item.get("reason") or "").strip()
         if not reason:
             raise SystemExit(
-                f"ERROR: {item['module']} has no 'reason'. An acknowledgement "
+                f"ERROR: {module} has no 'reason'. An acknowledgement "
                 "without a reason is not a decision."
             )
-        out[item["module"]] = {
-            "reason": reason,
-            "classification": item.get("classification", "unspecified"),
-        }
+        out[module] = {"reason": reason, "classification": classification}
     return out
 
 
@@ -264,7 +366,7 @@ def main(argv=None) -> int:
 
     if stale:
         print(
-            "\n  WARNING: acknowledged but no longer an orphan -- remove these "
+            "\n  STALE: acknowledged but no longer an orphan -- remove these "
             "entries so the registry cannot rot:",
             file=sys.stderr,
         )
@@ -275,6 +377,18 @@ def main(argv=None) -> int:
         # `--list` 是纯信息模式（argparse 声明的 "report and always exit 0"）：
         # 它只打印待人工核对的清单，不宣布"检查通过"。这里的 0 不是伪装通过。
         return 0
+
+    if stale:
+        # Warning-only stale entries rotted silently in CI logs nobody
+        # reads (orphan cluster30); the registry header contract says a
+        # re-referenced module must be removed, so enforce it.
+        print(
+            f"\nFAIL: {len(stale)} stale registry entr"
+            f"{'y' if len(stale) == 1 else 'ies'} in orphan-registry.yaml. "
+            "The module is referenced (or gone); remove the entry.",
+            file=sys.stderr,
+        )
+        return 1
 
     if unacknowledged:
         print(

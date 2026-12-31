@@ -28,6 +28,9 @@ from src.common.distill_value import secret_shaped
 from src.common.crm_value import (
     crm_bool_or_raise, crm_retry_after,
 )
+from src.common.crm_value import (
+    cleaned_text_or_raise,
+)
 from src.common.token_value import judged_token_params
 from src.common.policy_value import clean_text_or_none
 
@@ -78,10 +81,7 @@ _clean = clean_text_or_none  # sole authority (ci-other-cluster-a18)
 
 def trello_text_or_raise(value: Any, what: str, limit: int = 255,
                          multiline: bool = False) -> str:
-    text = _clean(value, limit, multiline)
-    if text is None:
-        raise ValueError(f"invalid trello {what}")
-    return text
+    return cleaned_text_or_raise(_clean(value, limit, multiline), "trello", what)
 
 
 def trello_optional_text_or_raise(value: Any, what: str,
@@ -93,21 +93,13 @@ def trello_optional_text_or_raise(value: Any, what: str,
     return trello_text_or_raise(value, what, limit, multiline)
 
 
+from src.common.distill_value import read_text_value as _read_text_value
+from src.common.policy_value import true_bool as _true_bool
+trello_bool_value = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 def trello_text_value(value: Any, limit: int = 10000) -> str:
-    """读面文字：非文字/控制字符读空，绝不 repr 骑行。"""
-    if type(value) is int:
-        return str(value) if abs(value) <= 10 ** 15 else ""
-    if type(value) is not str:
-        return ""
-    text = value.strip()
-    if len(text) > limit:
-        text = text[:limit]
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
-           and ch not in "\n\t\r" for ch in text):
-        return ""
-    if secret_shaped(text):
-        return ""
-    return text
+    """Sole authority distill read_text_value
+    (ci-other-cluster-b13); 10000 cap stays this face's."""
+    return _read_text_value(value, limit)
 
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
@@ -153,9 +145,6 @@ def trello_bool_param(value: Any, what: str) -> str:
     return "true" if judged else "false"
 
 
-def trello_bool_value(value: Any) -> bool:
-    """读面布尔：只有真 True 读真，\"false\" 绝不真值骑行。"""
-    return value is True
 
 
 def trello_choice_or_raise(value: Any, choices: Any,

@@ -573,7 +573,7 @@ def render_profile_value(value: Any) -> str:
         return repr(number) if math.isfinite(number) else ""
     try:
         return json.dumps(judged, ensure_ascii=False)[:MAX_VALUE_CHARS]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return ""
 
 

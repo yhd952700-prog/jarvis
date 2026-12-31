@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from src.common.http_value import http_transport_or_raise
 from src.common.loopback import is_loopback_host
 from src.common.social_value import soc_id_value, soc_token_value
+from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
     "meta_base_url_ok", "meta_decision_enabled",
@@ -135,6 +136,4 @@ def meta_transport_ok(value: Any) -> bool:
 
 def meta_status_code(value: Any) -> int:
     """响应状态码只认真整数；垃圾读 0（不读成功）。"""
-    if type(value) is not int:
-        return 0
-    return value if 100 <= value <= 599 else 0
+    return int_in_range_or_default(value, 100, 599, 0)

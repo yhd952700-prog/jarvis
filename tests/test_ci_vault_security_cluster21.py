@@ -33,6 +33,6 @@ def test_prose_kept_and_rescan_clean():
               '账户持有人 填写说明', '血压 测量指南', '广告标识 设置页面',
               '父亲姓名 表格栏目', '贷款余额 查询入口']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "45"
+    assert REDACTION_VERSION == "53"
     out = redact_text(f"account holder name {V} 账户持有人 {V} blood pressure {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

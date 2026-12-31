@@ -161,6 +161,8 @@ def _judged_cap(cap: Any, maximum: int = 1000000):
         return None
     return cap
 
+judged_cap_or_none = _judged_cap  # public sole authority (ci-other-cluster-a20)
+
 
 def true_bool(value: Any) -> bool:
     """Only the real JSON/Python True is on."""
@@ -180,17 +182,13 @@ def port_or_none(value: Any) -> Optional[int]:
     """TCP/UDP port: real int in 1..65535 only; bool, string,
     container and astronomical ports read None (sole authority,
     ci-other-cluster-a16)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 65535 else None
+    return int_in_range_or_none(value, 1, 65535)
 
 
 def http_status_or_none(value: Any) -> Optional[int]:
     """HTTP status: real int in 100..599 only; garbage reads None
     and never repr-rides (sole authority, ci-other-cluster-a16)."""
-    if type(value) is not int:
-        return None
-    return value if 100 <= value <= 599 else None
+    return int_in_range_or_none(value, 100, 599)
 
 
 def plain_text_or_none(value: Any) -> Optional[str]:
@@ -211,6 +209,45 @@ def finite_number_or_none(value: Any) -> Optional[float]:
     return number if _math.isfinite(number) else None
 
 
+def exact_text_within_cap(value: Any, cap: int) -> Optional[str]:
+    """Exact str within raw cap only; subclass hooks never run
+    and length is judged before any copy/regex (sole
+    authority, ci-other-cluster-a20)."""
+    if type(value) is not str or len(value) > cap:
+        return None
+    return value
+
+
+def bounded_plain_text_or_none(value: Any, limit: int, *,
+                               allow_empty: bool = False
+                               ) -> Optional[str]:
+    """Exact str within limit, no C0/DEL controls; evil str
+    subclass len/iteration hooks never run (sole authority,
+    ci-other-cluster-a20)."""
+    if type(value) is not str or len(value) > limit:
+        return None
+    if not allow_empty and not value:
+        return None
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return None
+    return value
+
+
+def finite_nonnegative_or_none(value: Any) -> Optional[float]:
+    """Exact int/float, finite and >= 0; astronomical int reads
+    None instead of OverflowError (sole authority,
+    ci-other-cluster-a20)."""
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not _math.isfinite(number) or number < 0:
+        return None
+    return number
+
+
 def exact_str_keys(value: dict, expected: frozenset) -> bool:
     """Exact str keys first; evil key hash/eq hooks never run."""
     keys = list(dict.keys(value))
@@ -219,6 +256,8 @@ def exact_str_keys(value: dict, expected: frozenset) -> bool:
 
 def canonical_text(text: str) -> str:
     """NFC + space-separator fold: shadow spellings are one identity."""
+    if type(text) is not str:
+        return ""
     folded = "".join(
         " " if _unicodedata.category(ch) == "Zs" else ch
         for ch in text)
@@ -236,6 +275,65 @@ def exact_bool_or_none(value: Any) -> Optional[bool]:
     """Exact bool only; 1/"true"/evil subclass read None
     (sole authority, ci-other-cluster-a18)."""
     return value if type(value) is bool else None
+
+
+def stored_flag_or_none(value: Any) -> Optional[bool]:
+    """Canonical stored flag: real bool or int 0/1, else None
+    (sole authority, ci-other-cluster-b13). ``"false"``/``2``/
+    ``1.0`` are not canonical; callers fail closed instead of
+    ``bool()`` turning a stored "off" into on."""
+    if type(value) is bool:
+        return value
+    if type(value) is int and value in (0, 1):
+        return bool(value)
+    return None
+
+
+def stored_flag_is_on(value: Any) -> bool:
+    """Stored switch on: exact True or legacy integer 1 only
+    (sole authority, ci-other-cluster-a21). ``"true"``/``1.0``/``2``
+    never read on."""
+    return value is True or (type(value) is int and value == 1)
+
+
+def flag_unless_exact_false(value: Any) -> bool:
+    """Danger flag: only exact False clears it (sole authority,
+    ci-other-cluster-a21); ``"false"``/``0``/absent never do."""
+    return value is not False
+
+
+def exact_dict_or_none(value: Any) -> Optional[dict]:
+    """Plain dict only; subclass ``get`` hooks never run
+    (sole authority, ci-other-cluster-a21)."""
+    return value if type(value) is dict else None
+
+
+def nonnegative_count_or_zero(value: Any) -> int:
+    """Exact nonnegative int capped at 10**12; garbage/evil
+    subclass reads 0 (sole authority, ci-other-cluster-b13)."""
+    if type(value) is not int or value < 0:
+        return 0
+    return min(value, 10 ** 12)
+
+
+def bounded_positive_int_or_none(value: Any) -> Optional[int]:
+    """Exact int in 1..100000 only (sole authority,
+    ci-other-cluster-b13)."""
+    return int_in_range_or_none(value, 1, 100_000)
+
+
+def clamped_int(value: Any, default: int, low: int, high: int) -> int:
+    """Exact int clamped to [low, high]; non-exact value reads
+    default, non-exact bounds/default fail closed to 0/default
+    so evil int subclass comparison hooks never run (sole
+    authority, ci-other-cluster-b13)."""
+    if type(default) is not int:
+        default = 0
+    if type(value) is not int:
+        return default
+    if type(low) is not int or type(high) is not int:
+        return default
+    return max(low, min(value, high))
 
 
 def is_exact_int(value: Any) -> bool:
@@ -567,6 +665,37 @@ def mapping_or_empty(value: Any) -> dict:
     return value if type(value) is dict else {}
 
 
+def exact_dict_copy(value: Any) -> dict:
+    """Plain copy of an exact dict only; subclasses/garbage read
+    empty (sole authority, ci-other-cluster-a19)."""
+    return dict(value) if type(value) is dict else {}
+
+
+def exact_str_or_empty(value: Any) -> str:
+    """Exact string only, else empty; subclass hooks never run
+    (sole authority, ci-other-cluster-a19)."""
+    return value if type(value) is str else ""
+
+
+def bounded_exact_text_or_none(value: Any, cap: int) -> Optional[str]:
+    """Exact string within cap only; garbage/subclasses read None
+    (sole authority, ci-other-cluster-a19)."""
+    judged = _judged_cap(cap)
+    if type(value) is not str or judged is None or len(value) > judged:
+        return None
+    return value
+
+
+def bool_fact(params: Any, key: str) -> Optional[bool]:
+    """Exact bool fact from a params dict; anything else reads None
+    (sole authority, ci-other-cluster-a19)."""
+    if type(params) is not dict or type(key) is not str:
+        return None
+    value = dict.get(params, key)
+    return value if type(value) is bool else None
+
+
+
 def scope_set(value: Any) -> set:
     """Held-scope shape: a bare string is ONE scope, sequences keep
     string entries only, dict keys are not scopes."""
@@ -615,34 +744,19 @@ def pending_seq_or_none(value: Any):
 
 # --- dual-engine retention policy contract shapes (policy-check-d) ---
 
-def judged_policy_space(value: Any) -> Optional[str]:
-    """Bounded single-token Space id only; garbage reads None.
-
-    Retention callers travel under global_legacy: a container
-    space must never repr (secret fields included) into the
-    envelope bucket name."""
-    from .failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_policy_space  # noqa: F401
 
 
-def judged_policy_method(value: Any, methods: Any) -> Optional[str]:
-    from .failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_policy_method  # noqa: F401
 
 
-def judged_policy_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from .failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_policy_params  # noqa: F401
 
 
 def policy_error_parts(error: Any) -> dict:
     """Judged error envelope parts; garbage reads neutral defaults."""
-    from .failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "retention policy core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'retention policy core refused')
 
 
 # --- budget/email policy adapter shapes (policy-check-e) ---
@@ -718,3 +832,143 @@ def judged_epoch(value: Any) -> Optional[int]:
     if number is None or number < 0 or number > 10 ** 18:
         return None
     return number
+
+
+
+def finite_positive_number_or_none(value: Any) -> Optional[float]:
+    """Exact finite number > 0 only (sole authority,
+    ci-guard-value-cluster22)."""
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not _math.isfinite(number) or number <= 0:
+        return None
+    return number
+
+
+def bytes_or_none(value: Any) -> Optional[bytes]:
+    """Exact bytes-like only, copied to bytes (sole authority,
+    ci-guard-value-cluster22)."""
+    if type(value) in (bytes, bytearray, memoryview):
+        return bytes(value)
+    return None
+
+
+def bounded_int_or_none(value: Any,
+                        maximum: int = 10000) -> Optional[int]:
+    """Exact int in 0..maximum only; an astronomical limit never
+    widens the bound silently (sole authority,
+    ci-guard-value-cluster22)."""
+    if type(value) is not int or not 0 <= value <= maximum:
+        return None
+    return value
+
+
+def int_in_range_or_none(value: Any, lo: int,
+                         hi: int) -> Optional[int]:
+    """Exact int inside lo..hi only (sole authority,
+    ci-guard-value-cluster22)."""
+    if type(value) is not int:
+        return None
+    return value if lo <= value <= hi else None
+
+
+
+def int_in_range_or_default(value: Any, lo: int, hi: int,
+                            default: Any) -> Any:
+    """Exact int inside lo..hi only, else the caller default
+    (sole authority, ci-other-cluster-a23). Bool/str/evil
+    subclass and astronomical ints read the default, never
+    clamp into range."""
+    if type(value) is not int:
+        return default
+    return value if lo <= value <= hi else default
+
+
+
+def nonneg_int_or_none(value: Any) -> Optional[int]:
+    """Exact non-negative int only (sole authority,
+    ci-guard-value-cluster22)."""
+    if type(value) is not int or value < 0:
+        return None
+    return value
+
+
+
+def bounded_count_or_zero(value: Any) -> int:
+    """Exact count in 0..10**12 only; out-of-range reads 0
+    (sole authority, ci-guard-value-cluster22)."""
+    if type(value) is not int:
+        return 0
+    return value if 0 <= value <= 10 ** 12 else 0
+
+
+
+def decoded_copies(text: str) -> list:
+    """Up to three percent/entity-decoded copies of text (sole
+    authority, ci-guard-value-cluster22)."""
+    import html
+    from urllib.parse import unquote
+    copies = []
+    current = text
+    for _ in range(3):
+        decoded = unquote(html.unescape(current))
+        if decoded == current:
+            break
+        copies.append(decoded)
+        current = decoded
+    return copies
+
+
+def single_line_or_none(value: Any, cap: int) -> Optional[str]:
+    """Bounded non-blank single-line text only (sole authority,
+    ci-guard-value-cluster22)."""
+    if not isinstance(value, str) or not value.strip() \
+            or len(value) > cap:
+        return None
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return None
+    return value
+
+
+
+def epoch_us(value: Any) -> int:
+    """Aware datetime to epoch microseconds (sole authority,
+    ci-guard-value-cluster22)."""
+    from datetime import datetime, timezone
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    delta = value.astimezone(timezone.utc) - epoch
+    return (delta.days * 86400 + delta.seconds) * 1000000 \
+        + delta.microseconds
+
+
+def exact_int_between(value: Any, lo: int, hi: int) -> bool:
+    """Exact int inside lo..hi only (sole authority,
+    ci-other-cluster-a22)."""
+    return type(value) is int and lo <= value <= hi
+
+
+def index_or_none(value: Any, bound: Any) -> Optional[int]:
+    """Exact in-range index only; garbage never clamps to 0
+    (sole authority, ci-other-cluster-a22)."""
+    if type(value) is not int or type(bound) is not int:
+        return None
+    return value if 0 <= value < bound else None
+
+
+def shadow_spelling(text: str) -> bool:
+    """Mixed-script homoglyph spelling; a pure non-Latin name
+    is a real name, not a shadow of an ASCII one (sole
+    authority, ci-other-cluster-a22)."""
+    if not any(ch.isascii() and ch.isalpha() for ch in text):
+        return False
+    from src.common.principal_names import shadow_fold_text
+
+    demarked = "".join(
+        ch for ch in _unicodedata.normalize("NFKD", text)
+        if not _unicodedata.category(ch).startswith("M")
+        and ch not in ("\u200c", "\u200d")).casefold()
+    return shadow_fold_text(text) != demarked

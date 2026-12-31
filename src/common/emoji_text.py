@@ -17,6 +17,7 @@ alone is not a user-facing completion.
 from __future__ import annotations
 
 import emoji
+from src.common.policy_value import bounded_exact_text_or_none
 
 __all__ = [
     "demojize_text",
@@ -29,9 +30,7 @@ _MAX_CODEPOINTS = 100000
 
 
 def _valid_text(value: object) -> str | None:
-    if not isinstance(value, str) or len(value) > _MAX_CODEPOINTS:
-        return None
-    return value
+    return bounded_exact_text_or_none(value, _MAX_CODEPOINTS)
 
 
 def list_emojis(

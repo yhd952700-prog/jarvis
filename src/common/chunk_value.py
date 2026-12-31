@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import math
 from typing import Any, Optional
+from src.common.policy_value import exact_str_or_empty
+from src.common.policy_value import int_in_range_or_default
 
 MAX_CHUNK_ID = 1024
 MAX_CHUNK_INDEX = 10_000_000
@@ -38,7 +40,7 @@ def sanitized_chunk_index(chunk_id: Any, metadata: Any) -> int:
         return index
     if type(chunk_id) is str:
         suffix = chunk_id.rsplit("#", 1)[-1]
-        if suffix.isdigit():
+        if suffix.isdecimal() and len(suffix) <= 10:
             parsed = chunk_index_or_none(int(suffix))
             if parsed is not None:
                 return parsed
@@ -120,8 +122,7 @@ def top_k_or_raise(value: Any) -> int:
     return min(value, MAX_TOP_K)
 
 
-def text_or_empty(value: Any) -> str:
-    return value if isinstance(value, str) else ""
+text_or_empty = exact_str_or_empty
 
 
 def heading_path_or_empty(value: Any) -> list:
@@ -131,9 +132,7 @@ def heading_path_or_empty(value: Any) -> list:
 
 
 def page_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= MAX_CHUNK_INDEX else None
+    return int_in_range_or_default(value, 1, MAX_CHUNK_INDEX, None)
 
 
 def pages_or_empty(value: Any, page: Any) -> list:

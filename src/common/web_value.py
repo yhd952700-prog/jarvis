@@ -15,10 +15,10 @@ while garbage ``last_access`` crashed the watchdog delay. Bounded
 text delegates to ``action_value``.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
 from .policy_value import port_or_none as _port_or_none
 
-import math
 import urllib.parse
 from typing import Any, Optional
 
@@ -60,10 +60,8 @@ def idle_seconds_or_none(value: Any) -> Optional[float]:
     Bool/string/container/NaN/inf/huge read None (garbage), never a
     silently-never-expiring preview.
     """
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or number > MAX_IDLE_SECONDS:
+    number = finite_number_or_none(value)
+    if number is None or number > MAX_IDLE_SECONDS:
         return None
     return number
 
@@ -108,10 +106,8 @@ def file_limit_or_default(value: Any) -> int:
 
 
 def check_timeout_or_default(value: Any, default: float = 3.0) -> float:
-    if type(value) not in (int, float):
-        return default
-    number = float(value)
-    if not math.isfinite(number) or number <= 0:
+    number = finite_number_or_none(value)
+    if number is None or number <= 0:
         return default
     return min(number, MAX_CHECK_TIMEOUT)
 
@@ -144,7 +140,5 @@ port_or_none = _port_or_none
 
 def last_access_or_zero(value: Any) -> float:
     """Tampered last_access reads 0 (expired), never crashes/immortal."""
-    if type(value) not in (int, float):
-        return 0.0
-    number = float(value)
-    return number if math.isfinite(number) and number > 0 else 0.0
+    number = finite_number_or_none(value)
+    return number if number is not None and number > 0 else 0.0

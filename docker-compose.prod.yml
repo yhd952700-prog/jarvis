@@ -19,13 +19,34 @@
 #   * 需要跨机多副本时，SQLite 不够 —— 那需要一个真正的网络存储适配器，
 #     属于独立决策，不在本次范围内。
 
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   api:
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
     build:
       context: .
       dockerfile: Dockerfile
     # 钉发布版（与 src/version.py APP_VERSION 同步升版），不用 :latest。
     image: jarvis-ai-os:1.0.0
+    # Non-root USER app on unprivileged 8080 needs no Linux
+    # capabilities; drop Docker's default set and block setuid
+    # privilege regain (guard: cluster19).
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       # 只绑回环：公网入口只有 nginx:80（限流/安全头在那一层），
       # 8080 直达只供本机调试/健康检查，不绕过 nginx 对外敞开；宿主端口可经
@@ -171,7 +192,22 @@ services:
 
   # 反向代理：把 80 转到 api。驾驶舱由 api 自己服务，这里不需要再配置静态目录。
   nginx:
-    image: nginx:1.25-alpine
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 128M
+          cpus: '0.1'
+    image: nginx:1.25-alpine@sha256:516475cc129da42866742567714ddc681e5eed7b9ee0b9e9c015e464b4221a00
     ports:
       - "${JARVIS_NGINX_HOST_PORT:-80}:80"
     volumes:
@@ -179,14 +215,35 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     networks:
       - jarvis-network
 
   # ---- 可选：外部依赖（当前代码未使用，按需开启）----
   postgres:
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+        reservations:
+          memory: 512M
+          cpus: '0.1'
     profiles: ["infra"]
-    image: postgres:15-alpine
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
     environment:
       - POSTGRES_DB=jarvis_ai_os
       - POSTGRES_USER=${POSTGRES_USER:-jarvis}
@@ -205,8 +262,23 @@ services:
       - jarvis-network
 
   redis:
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+        reservations:
+          memory: 512M
+          cpus: '0.1'
     profiles: ["infra"]
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     environment:
       # 无弱默认：未设 REDIS_PASSWORD 时容器直接退出（fail-closed），
       # 不带口令起 redis；启用 infra profile 前必须显式设置。

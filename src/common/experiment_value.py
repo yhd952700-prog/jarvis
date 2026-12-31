@@ -28,6 +28,8 @@ import unicodedata
 from typing import Any, Optional
 
 from src.common.redaction import contains_secret
+from src.common.policy_value import true_bool as _true_bool
+true_only = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [
     "bounded_clean", "category_text", "gate_status", "history_rows",
@@ -209,9 +211,6 @@ def observed_or_none(value: Any) -> Optional[float]:
     return number if math.isfinite(number) else None
 
 
-def true_only(value: Any) -> bool:
-    """Safety flag: only real True counts ("false" never)."""
-    return value is True
 
 
 def status_or_raise(value: Any, enum_cls: Any) -> Any:

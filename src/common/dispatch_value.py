@@ -213,27 +213,19 @@ def clean_overflow(value: Any) -> List[Dict[str, Any]]:
 # tampered rows straight out (int() crash on garbage counts).
 # Judgement delegates to failure_value; no second copy.
 
-def judged_dispatch_space(value: Any) -> Optional[str]:
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_dispatch_space  # noqa: F401
 
 
-def judged_dispatch_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_dispatch_method  # noqa: F401
 
 
-def judged_dispatch_params(value: Any) -> Optional[Dict[str, Any]]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_dispatch_params  # noqa: F401
+from src.common.policy_value import int_in_range_or_default
 
 
 def dispatch_error_parts(error: Any) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "governance dispatch core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'governance dispatch core refused')
 
 
 def judged_dispatch_count(value: Any) -> int:
@@ -244,9 +236,7 @@ def judged_dispatch_count(value: Any) -> int:
 
 
 def judged_dispatch_status_code(value: Any) -> int:
-    if type(value) is not int:
-        return 500
-    return value if 100 <= value <= 599 else 500
+    return int_in_range_or_default(value, 100, 599, 500)
 
 
 def judged_view_text(value: Any, cap: int = 2000) -> Optional[str]:

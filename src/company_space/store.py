@@ -1542,7 +1542,7 @@ def assert_ownership_space_exists(meta, owners=None):
     行；双边都有且不一致 fail-closed。agent_id 省略不绑员工，
     放行。调用方须在任何 mutation 前调用，拒绝即零落库；保留/
     轮换/解绑路径不走此校验，legacy 行（含旧假 agent_id）不误伤。"""
-    if not meta:
+    if meta is None or (type(meta) is dict and not meta):
         return None
     # company-check-b: evil dict hooks never run and shadow
     # space_id/company_id/agent_id keys refuse instead of

@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from typing import Any
+from src.common.policy_value import true_bool as _true_bool
+prompt_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [
     "MAX_PROMPT_CHARS",
@@ -61,9 +63,6 @@ def prompt_single_line(value: Any, limit: int = 500) -> str:
     return " ".join(text.split()) if text else ""
 
 
-def prompt_flag(value: Any) -> bool:
-    """Only real True enables prompt injection."""
-    return value is True
 
 
 def prompt_mapping(value: Any) -> dict:
@@ -71,12 +70,7 @@ def prompt_mapping(value: Any) -> dict:
     return dict(value) if type(value) is dict else {}
 
 
-def prompt_attr(value: Any, name: str) -> Any:
-    """Attribute read that never lets a property hook crash."""
-    try:
-        return getattr(value, name, None)
-    except Exception:  # noqa: BLE001 - evil property fails closed
-        return None
+from src.common.policy_value import safe_attr as prompt_attr  # noqa: F401
 
 
 def prompt_tools(value: Any) -> list:

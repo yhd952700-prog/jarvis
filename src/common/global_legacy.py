@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional, Tuple
 
 from .iso_time import parse_iso_datetime
+from src.common.policy_value import epoch_us
 
 #: Hughes 裁定窗口天数的 Python 镜像（org_export 展示用）；
 #: 判定权威在 TS 核心，镜像与核心由双侧测试钉等，改窗口
@@ -35,10 +36,7 @@ def _judge(method: str, params: dict) -> dict:
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
-def _epoch_us(value: datetime) -> int:
-    delta = value.astimezone(timezone.utc) - _EPOCH
-    return (delta.days * 86400 + delta.seconds) * 1000000 \
-        + delta.microseconds
+_epoch_us = epoch_us
 
 
 def _from_epoch_us(us: int, tz: Any) -> datetime:

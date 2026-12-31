@@ -9,24 +9,20 @@ aliased mutable-global, and the singleton ignored later managers.
 Fail-closed: only judged shapes rotate.
 """
 from __future__ import annotations
-import math
+from src.common.policy_value import finite_number_or_none
 from typing import Any, Optional
+from src.common.policy_value import int_in_range_or_none
 
 MAX_TTL_DAYS = 3650
 MAX_GRACE_DAYS = 365
 
 
-def days_or_none(value: Any, lo: int, hi: int) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if lo <= value <= hi else None
+days_or_none = int_in_range_or_none
 
 
 def stamp_or_none(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    v = float(value)
-    return v if math.isfinite(v) and v >= 0 else None
+    v = finite_number_or_none(value)
+    return v if v is not None and v >= 0 else None
 
 
 def id_or_none(value: Any) -> Optional[str]:

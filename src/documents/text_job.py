@@ -21,6 +21,7 @@ from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 _TEXT_SUFFIXES = {".txt", ".md", ".markdown"}
 
 
@@ -47,6 +48,8 @@ def merge_texts(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             skipped += 1
             continue
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
             raw = path.read_bytes()
             text = raw.decode("utf-8-sig")
         except Exception as exc:

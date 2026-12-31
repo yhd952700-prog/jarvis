@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import math
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import bounded_plain_text_or_none as _bounded_plain_text_or_none
+_text = _bounded_plain_text_or_none  # sole authority: policy_value.bounded_plain_text_or_none (ci-other-cluster-a20)
 
 MAX_COOKIES = 10_000
 MAX_ORIGINS = 10_000
@@ -19,15 +21,6 @@ MAX_LOCAL_STORAGE = 10_000
 _SAME_SITE = {"Strict", "Lax", "None"}
 
 
-def _text(value: Any, limit: int, *, allow_empty: bool = False
-          ) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > limit:
-        return None
-    if not allow_empty and not value:
-        return None
-    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
-        return None
-    return value
 
 
 def _cookie(item: Any) -> Optional[Dict[str, Any]]:

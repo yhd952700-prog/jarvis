@@ -37,7 +37,10 @@ def _valid_locale(locale: object) -> bool:
 def _valid_number(value: object) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         return False
-    return math.isfinite(float(value))
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
 
 
 def format_date_local(day: object, locale: object) -> Optional[str]:

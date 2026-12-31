@@ -28,8 +28,22 @@
 #      digest/tag and `docker compose -f infra/staging/docker-compose.yml up -d`.
 # =============================================================================
 
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   api:
+    logging: *default-logging
+    pids_limit: 1024
+    init: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
     # --- referencing the built image ---------------------------------------
     # Build it once (matches Dockerfile exactly) and tag it for staging:
     #   docker build -t jarvis-ai-os:staging -f Dockerfile .
@@ -40,6 +54,13 @@ services:
       dockerfile: Dockerfile
     image: jarvis-ai-os:staging
     container_name: jarvis-api-staging
+    # Non-root USER app on unprivileged 8080 needs no Linux
+    # capabilities; drop Docker's default set and block setuid
+    # privilege regain (guard: cluster19).
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:8080:8080"
     environment:

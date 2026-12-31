@@ -35,9 +35,9 @@ def test_domain_names_exist():
     assert defs("TracingSpan") == ["src/reliability/tracing.py"]
     assert defs("EmployeeTask") == ["src/ai/employee.py"]
     assert defs("OrmTask") == ["src/integrations/orm_models.py"]
-    assert defs("WorkflowTask") == ["src/tasks/models.py"]
+    assert defs("WorkflowTask") == []  # orphan cluster27: src/tasks/models.py deleted, zero consumers
     assert defs("GraphTaskStatus") == ["src/ai/goal_task_graph.py"]
     assert defs("EmployeeTaskStatus") == ["src/ai/employee.py"]
     assert defs("AvatarTaskStatus") == ["src/avatar_state/engine.py"]
-    assert defs("WorkflowTaskStatus") == ["src/tasks/models.py"]
+    assert defs("WorkflowTaskStatus") == []  # orphan cluster27: same deletion
     assert defs("_WebResearchRedirectHandler") == ["src/ai/web_research.py"]

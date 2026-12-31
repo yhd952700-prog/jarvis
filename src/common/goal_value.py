@@ -504,22 +504,15 @@ def goal_space_or_none(value: Any) -> Optional[str]:
     return space_id_or_none(judged)
 
 
-def goal_method_or_none(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as goal_method_or_none  # noqa: F401
 
 
-def goal_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_or_none as goal_params_or_none  # noqa: F401
 
 
 def goal_error_parts(error: Any) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "goal notify core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'goal notify core refused')
 
 
 def goal_count_text(value: Any) -> str:

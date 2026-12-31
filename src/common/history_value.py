@@ -24,10 +24,11 @@ clean, never rewritten or deleted here.
 """
 from __future__ import annotations
 
-import math
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
+
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 
 from .org_value import _shadow_text
 from .path_value import _windows_alias_stem
@@ -210,10 +211,8 @@ def score_or_none(value: Any) -> Optional[float]:
     Bool/nan/inf/giant/out-of-range scores are fabricated
     history, never a verdict input.
     """
-    if type(value) not in (int, float):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or not 0.0 <= number <= 1.0:
+    number = _finite_number_or_none(value)
+    if number is None or not 0.0 <= number <= 1.0:
         return None
     return number + 0.0
 

@@ -110,11 +110,8 @@ def history_clean(value: Any) -> List[str]:
     return out[-MAX_HISTORY:]
 
 
-def count_or_zero(value: Any) -> int:
-    if type(value) is not int \
-            or value < 0:
-        return 0
-    return min(value, 10 ** 12)
+from src.common.policy_value import nonnegative_count_or_zero as _nonnegative_count_or_zero
+count_or_zero = _nonnegative_count_or_zero  # sole authority (ci-other-cluster-b13)
 
 
 def text_or_empty(value: Any, max_chars: int = 128) -> str:
@@ -174,15 +171,10 @@ def command_fields_or_none(name: Any, description: Any,
 # Judgement delegates to failure_value; garbage fails closed.
 
 
-def judged_shell_cli_space(value: Any) -> Optional[str]:
-    """Bounded single-token envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_shell_cli_space  # noqa: F401
 
 
-def judged_shell_cli_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_shell_cli_method  # noqa: F401
 
 
 def judged_shell_cli_params(value: Any) -> Optional[dict]:
@@ -200,11 +192,8 @@ def judged_shell_cli_params(value: Any) -> Optional[dict]:
 
 def shell_cli_error_parts(error: Any) -> dict:
     """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "shell-cli core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'shell-cli core refused')
 
 
 # --- shell-check-e 2026-12-27: verdict backfill shapes ---

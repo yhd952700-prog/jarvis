@@ -27,6 +27,7 @@ from src.common.json_codec import dumps_json
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
+MAX_BYTES = 50 * 1024 * 1024
 MAX_FEATURES = 100000
 FIELDS = ("id", "geometry_type", "lon", "lat", "name",
           "properties", "source")
@@ -113,8 +114,10 @@ def export_geojson_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() not in _SUFFIXES:
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            if path.stat().st_size > MAX_BYTES:
+                raise ValueError("too large")
+            raw = path.read_bytes()
             file_rows = [_row(f, rel) for f in _features(raw)]
         except Exception as exc:
             failed += 1

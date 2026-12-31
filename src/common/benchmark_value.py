@@ -29,7 +29,10 @@ def num_fact(value: Any) -> Any:
     """Typed IPC fact for a real number; bool/string/container refuse."""
     if type(value) not in (int, float):
         raise TypeError("benchmark number must be a real number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError("invalid benchmark number") from None
     if math.isnan(number):
         return {"special": "nan"}
     if math.isinf(number):
@@ -46,7 +49,10 @@ def num_out(value: Any) -> Any:
         raise ValueError("invalid benchmark verdict number")
     if type(value) not in (int, float):
         raise TypeError("benchmark verdict number must be a real number")
-    return float(value)
+    try:
+        return float(value)
+    except OverflowError:
+        raise ValueError("invalid benchmark verdict number") from None
 
 
 def run_ids(value: Any) -> list:
@@ -102,26 +108,15 @@ def error_parts(response: Any) -> Optional[tuple]:
     return name, message, reason
 
 
-def judged_l10k_space(value: Any) -> Optional[str]:
-    """Bounded single-token l10k envelope Space; garbage reads None."""
-    from src.common.failure_value import failure_space_or_none
-    return failure_space_or_none(value)
+from src.common.failure_value import failure_space_or_none as judged_l10k_space  # noqa: F401
 
 
-def judged_l10k_method(value: Any, methods: Any) -> Optional[str]:
-    from src.common.failure_value import failure_method_or_none
-    return failure_method_or_none(value, methods)
+from src.common.failure_value import failure_method_or_none as judged_l10k_method  # noqa: F401
 
 
-def judged_l10k_params(value: Any) -> Optional[dict]:
-    """Real mapping params, secret-named keys dropped; else None."""
-    from src.common.failure_value import failure_params_or_none
-    return failure_params_or_none(value)
+from src.common.failure_value import failure_params_judged as judged_l10k_params  # noqa: F401
 
 
 def l10k_error_parts(error: Any) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = "l10k benchmark core refused"
-    return parts
+    from src.common.failure_value import fallback_error_parts
+    return fallback_error_parts(error, 'l10k benchmark core refused')

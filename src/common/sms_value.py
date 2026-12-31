@@ -13,6 +13,7 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
+from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 from src.common.mail_value import (
     mail_int_value, mail_optional_text_or_raise, mail_text_or_raise,
     mail_text_value, mail_url_or_raise,
@@ -92,9 +93,9 @@ def sms_extra_value(value: Any) -> dict:
         return {}
     try:
         clean = json.loads(json.dumps(value, allow_nan=False))
-    except (TypeError, ValueError):
+        return _strip_sensitive(clean)
+    except (TypeError, ValueError, RecursionError):
         return {}
-    return _strip_sensitive(clean)
 
 
 def sms_count_or_raise(value: Any, what: str) -> int:
@@ -105,10 +106,10 @@ def sms_count_or_raise(value: Any, what: str) -> int:
 
 
 def sms_credits_or_raise(value: Any) -> float:
-    if type(value) not in (int, float) \
-            or not math.isfinite(value) or value < 0:
+    number = _finite_number_or_none(value)
+    if number is None or number < 0:
         raise ValueError("invalid sms remaining_credits")
-    return float(value)
+    return number
 
 
 def sms_response_fields(result: Any) -> dict:

@@ -24,6 +24,8 @@ from src.common.ledger_value import (
     ledger_money_or_none,
     ledger_pricing_status_or_none,
 )
+from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
+blocked_flag = _flag_unless_exact_false  # sole authority: policy_value.flag_unless_exact_false (ci-other-cluster-a21)
 
 #: Cache ratios the TS core can emit (read <= 1, write
 #: 1.25 today); anything past this is not a ratio verdict.
@@ -84,9 +86,6 @@ def cache_ratio_or_none(value: Any) -> Optional[float]:
     return amount
 
 
-def blocked_flag(value: Any) -> bool:
-    """Only a true False unblocks; garbage stays frozen."""
-    return value is not False
 
 
 def reservation_table_or_none(value: Any) -> Optional[dict]:

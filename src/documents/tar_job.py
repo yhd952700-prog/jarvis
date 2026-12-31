@@ -33,6 +33,17 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _sha256_file(path: Path):
+    """Stream-hash a source archive; never load it whole into memory."""
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
 def _member_type(info: tarfile.TarInfo) -> str:
     if info.isdir():
         return "dir"
@@ -92,7 +103,7 @@ def export_tar_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if not path.name.lower().endswith(SUFFIXES):
             skipped += 1
             continue
-        raw = path.read_bytes()
+        source_sha256, source_bytes = _sha256_file(path)
         try:
             members = _members(path)
         except Exception as exc:
@@ -114,8 +125,8 @@ def export_tar_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             records.append(record)
         entries.append({"source": rel, "status": "converted",
                         "members": len(members),
-                        "source_sha256": _sha256(raw),
-                        "source_bytes": len(raw)})
+                        "source_sha256": source_sha256,
+                        "source_bytes": source_bytes})
 
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=FIELDS)

@@ -21,11 +21,12 @@ echoes. Probe/shortcut/icon/tray/stop judged surfaces and
 the TS cores are not redone.
 """
 from __future__ import annotations
+from src.common.policy_value import finite_number_or_none
 
-import math
 import re
 from pathlib import Path
 from typing import Any, Optional
+from src.common.policy_value import int_in_range_or_none
 
 _SOURCE_RE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
 _PID_MAX = 999_999_999
@@ -168,9 +169,7 @@ def platform_verdict_or_none(
 
 def judged_creation_flag(value: Any) -> Optional[int]:
     """Exact bounded creationflags int; garbage reads None."""
-    if type(value) is int and 0 <= value <= _FLAG_MAX:
-        return value
-    return None
+    return int_in_range_or_none(value, 0, _FLAG_MAX)
 
 
 def judged_stop_source(value: Any) -> Optional[str]:
@@ -205,9 +204,9 @@ def judged_stop_flag_state(value: Any) -> str:
 
 def judged_stop_at(value: Any) -> Optional[float]:
     """Exact finite bounded epoch; garbage reads None."""
-    if type(value) in (int, float) and math.isfinite(value) \
-            and 0 <= value <= _AT_MAX:
-        return float(value)
+    number = finite_number_or_none(value)
+    if number is not None and 0 <= number <= _AT_MAX:
+        return number
     return None
 
 
@@ -602,9 +601,7 @@ def judged_desktop_text(value: Any, limit: int = _TEXT_MAX) \
 
 def judged_port(value: Any) -> Optional[int]:
     """Exact TCP port; garbage/bool/out-of-range reads None."""
-    if type(value) is int and 1 <= value <= 65535:
-        return value
-    return None
+    return int_in_range_or_none(value, 1, 65535)
 
 
 def judged_desktop_root(value: Any) -> Optional[Path]:
