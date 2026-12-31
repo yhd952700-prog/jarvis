@@ -1,0 +1,62 @@
+# k6-load: Route J load-test preparation. Runs only on GitHub-hosted
+# runners (local VM must not install Docker/k6). Starts the real
+# gateway, waits for /v1/ready, then runs the pinned k6 image
+# against /v1/health + /v1/ready with hard thresholds.
+# Status: NOT_VERIFIED until a run of this workflow goes green;
+# preparing the script/workflow is not a load-test pass.
+name: k6-load
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/k6-load.yml"
+      - "scripts/load/k6-health-smoke.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  k6-health-smoke:
+    name: k6-health-smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install project (locked deps via bootstrap)
+        run: bash scripts/ci/bootstrap-test-env.sh
+
+      - name: Start gateway and wait for ready
+        env:
+          PORT: '18080'
+        run: |
+          nohup python -m src.gateway > gateway.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:18080/v1/ready && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:18080/v1/ready
+
+      - name: Run k6 health smoke (pinned image)
+        run: |
+          docker run --rm --network host \
+            -e JARVIS_BASE_URL=http://127.0.0.1:18080 \
+            -v "$PWD/scripts/load:/scripts:ro" \
+            grafana/k6:0.57.0 run /scripts/k6-health-smoke.js
+
+      - name: Gateway log on failure
+        if: failure()
+        run: tail -100 gateway.log || true
