@@ -538,6 +538,9 @@ _CATALOG = [
     ("textile-check", "Textile 标记检查（粘贴 .textile 内容，查标题/"
      "段落/列表/表格/链接个数，只回计数，标题正文不回显）",
      "textile", "BSD-3-Clause"),
+    ("musicxml-check", "MusicXML 乐谱检查（粘贴 .musicxml 内容，"
+     "查声部/小节/音符个数，只回计数，标题歌词不回显）",
+     "lxml", "BSD-3-Clause"),
 ]
 
 
@@ -1035,6 +1038,12 @@ _EXAMPLES: Dict[str, Any] = {
     "textile-check": ("粘贴 .textile 内容，如 h1. 标题",
                       "h1. Example\n\np. Para with "
                       "\"link\":https://example.com\n\n* item", {}),
+    "musicxml-check": ("粘贴 .musicxml 内容，如 <score-partwise> "
+                       "里带声部",
+                       '<score-partwise version="4.0">'
+                       '<part id="P1"><measure number="1">'
+                       '<note><pitch><step>C</step></pitch></note>'
+                       '</measure></part></score-partwise>', {}),
 }
 
 
@@ -4655,6 +4664,26 @@ def _run_textile_check(text: str,
         raise _bad("not valid Textile markup")
     return result
 
+
+def _run_musicxml_check(text: str,
+                        options: Dict[str, Any]) -> Dict[str, Any]:
+    """MusicXML part/measure/note counts only (wiring90, lxml).
+
+    lxml via src.common.xml_parse is the declared MusicXML parsing
+    authority with no daily entry; single exit
+    src.common.musicxml_summary counts parts/measures/notes,
+    titles, part names, lyrics and pitches never echo.
+    """
+    from src.common.musicxml_summary import summarize_musicxml
+
+    if options:
+        raise _bad("musicxml-check takes no options")
+    import lxml  # noqa: F401  (absent -> honest 503)
+    result = summarize_musicxml(text)
+    if result is None:
+        raise _bad("not valid MusicXML with parts")
+    return result
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -4841,6 +4870,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "tcx-check": _run_tcx_check,
     "osm-check": _run_osm_check,
     "textile-check": _run_textile_check,
+    "musicxml-check": _run_musicxml_check,
 }
 
 
