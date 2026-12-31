@@ -312,6 +312,35 @@ _FULL_SUITE_TIMEOUT_S = 5400
 #: never the runner's. Serial unsharded runs keep 5400s above.
 _SHARD_SUITE_TIMEOUT_S = 3000
 
+#: Collection-only cap (seconds) for C3/C12. Mirrors ci_pytest_shard's
+#: COLLECT_TIMEOUT_S single authority (collect 900 + shard run 3000 +
+#: overhead 900 = 80-min job); pinned equal by
+#: tests/scripts/test_readiness_full_timeout.py. The previous 180s cap
+#: sat far below real full-suite collection time (~36753 tests), so
+#: healthy legs died as "collection failed (rc=124)" before the shard
+#: run cap even started -- and C3+C12 each re-collected on top of
+#: collect_nodeids, tripling collection wall-clock per leg.
+_COLLECT_TIMEOUT_S = 900
+
+
+def _collect_suite_count() -> tuple[int, int, str]:
+    """One collection-only pass; return (rc, collected, output).
+
+    Shared by C3/C12 so the cap and parsing have a single authority.
+    rc=124 means the collection itself timed out at
+    ``_COLLECT_TIMEOUT_S`` (wedged), distinct from a collection error.
+    """
+    rc, out = _run(
+        [sys.executable, "-m", "pytest", "tests/", "--co", "-q"],
+        timeout=_COLLECT_TIMEOUT_S,
+    )
+    collected = 0
+    if rc == 0:
+        m = re.search(r"(\d+) tests? collected", out)
+        if m:
+            collected = int(m.group(1))
+    return rc, collected, out
+
 
 def _shard_spec() -> tuple[int, int] | None:
     """JARVIS_READINESS_SHARD='i/N' -> (i, N); None if unset.
@@ -496,17 +525,23 @@ def check_tests(full=False):
     host's safe-delete shim aborted (rc=1) is still PASS. Without ``--full`` it
     falls back to a recorded baseline when one exists, else NOT VERIFIED.
     """
-    rc, out = _run(
-        [sys.executable, "-m", "pytest", "tests/", "--co", "-q"],
-        timeout=180,
-    )
+    # Sharded --full legs collect inside _execute_full_suite via
+    # ci_pytest_shard.collect_nodeids (900s cap, counts reconciled);
+    # a separate pre-collection here would pay full collection twice
+    # per leg and could only fail earlier under a tighter cap.
+    sharded_full = False
+    if full:
+        try:
+            sharded_full = _shard_spec() is not None
+        except ValueError:
+            sharded_full = False
     collected = 0
-    if rc == 0:
-        m = re.search(r"(\d+) tests? collected", out)
-        if m:
-            collected = int(m.group(1))
-    if rc != 0 or collected == 0:
-        return FAIL, f"collection failed (rc={rc}): {out[-200:]}"
+    if not sharded_full:
+        rc, collected, out = _collect_suite_count()
+        if rc != 0 or collected == 0:
+            detail = (f"collection timed out after {_COLLECT_TIMEOUT_S}s"
+                      if rc == 124 else f"collection failed (rc={rc})")
+            return FAIL, f"{detail}: {out[-200:]}"
 
     # --full takes precedence over a recorded baseline: a stale baseline must
     # never short-circuit an actual execution the operator asked for.
@@ -983,16 +1018,19 @@ def check_no_major_failures(full=False):
     product) is not something this battery can settle, and guessing would be
     exactly the dishonesty the contract forbids.
     """
-    rc, out = _run(
-        [sys.executable, "-m", "pytest", "tests/", "--co", "-q"], timeout=180
-    )
+    # Reuse C3's reconciled collection count when the sharded full run
+    # already paid for it; re-collecting here tripled per-leg
+    # collection and its old 180s cap false-failed healthy legs.
     collected = 0
-    if rc == 0:
-        m = re.search(r"(\d+) tests? collected", out)
-        if m:
-            collected = int(m.group(1))
+    if _LAST_FULL_RUN is not None and _LAST_FULL_RUN.get("shard"):
+        collected = _LAST_FULL_RUN["shard"].get("collected_total") or 0
     if collected == 0:
-        return FAIL, "cannot collect suite"
+        rc, collected, _out = _collect_suite_count()
+        if collected == 0:
+            if rc == 124:
+                return FAIL, (f"cannot collect suite: collection timed out "
+                              f"after {_COLLECT_TIMEOUT_S}s")
+            return FAIL, "cannot collect suite"
     if not full:
         return NOT_VERIFIED, (
             f"{collected} collected; full clean-env cross-reference pending "

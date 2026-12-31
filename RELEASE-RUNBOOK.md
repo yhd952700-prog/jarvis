@@ -381,4 +381,31 @@ import，不影响运行；所在文件多属仍在收口的活跃目录，为 1
 | 16 | `src/security/secret_store.py:35` | `typing.Iterator` |
 | 17 | `src/upgrade/filemanifest.py:22` | `typing.Mapping` |
 
+## 10. 产物签名与来源证明（provenance，每包必验）
+
+两层，互不替代：
+
+1. **Authenticode**（Windows 信任面）：`packaging/installer_signing.py`
+   sign/verify，失败即停；正式包换公共 CA 证书只改
+   `JARVIS_SIGN_CERT`/`JARVIS_SIGN_KEY` 环境变量（密钥保管须 Hughes 批）。
+2. **Sigstore 来源证明**（供应链面，2026-12-31 路线 G P0 落地）：
+   `windows-installer.yml` 的 build-installer job 在上传 artifact 前用
+   `actions/attest`（SHA 钉版）对 `Jarvis-Setup-*.exe` 与
+   `jarvis-*-upgrade.zip` 生成 SLSA build provenance，并把
+   `docs/compliance/sbom-cyclonedx.json` 作为 SBOM attestation 绑定同一
+   产物（SBOM 与 Release 对应关系由此建立；SBOM 本体先过
+   `python scripts/generate_sbom.py --check`）。keyless，无私钥保管问题；
+   attestation 失败则 job 失败，不上传未证明产物。
+
+下载方验签（任一失败即拒装）：
+
+```bash
+gh attestation verify Jarvis-Setup-<version>.exe \
+  --repo yhd952700-prog/jarvis \
+  --signer-workflow yhd952700-prog/jarvis/.github/workflows/windows-installer.yml
+```
+
+未验：attestation 真跑终态欠 GitHub CI（本地不推、不发 Release）；
+正式包发布时须在 tag 构建上确认 attestation 存在后再发。
+
 

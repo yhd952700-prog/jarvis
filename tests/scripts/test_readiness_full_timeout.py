@@ -140,9 +140,16 @@ def test_workflow_job_timeout_covers_suite_cap_plus_overhead() -> None:
     # runner-cancelled before the gate's rc=124 verdict could fire.
     shard_src = (_REPO_ROOT / "scripts" / "ci_pytest_shard.py").read_text(
         encoding="utf-8")
-    cm = re.search(r"collect_nodeids.*?timeout=(\d+)", shard_src, re.S)
+    # Single-authority constant (route F) or the older literal cap in
+    # collect_nodeids; either way the arithmetic below is unchanged.
+    cm = (re.search(r"^COLLECT_TIMEOUT_S\s*=\s*(\d+)", shard_src, re.M)
+          or re.search(r"collect_nodeids.*?timeout=(\d+)", shard_src, re.S))
     assert cm, "collect_nodeids must declare its subprocess timeout cap"
     collect_cap = int(cm.group(1))
+    # C3/C12 collection-only cap mirrors the same authority: the old
+    # 180s literal false-failed healthy legs (full collection of
+    # ~36753 tests cannot fit it) before the shard run even started.
+    assert MODULE._COLLECT_TIMEOUT_S == collect_cap
     assert job_s >= collect_cap + MODULE._SHARD_SUITE_TIMEOUT_S + 10 * 60, (
         f"job timeout {job_s}s must exceed collect cap {collect_cap}s + "
         f"shard cap {MODULE._SHARD_SUITE_TIMEOUT_S}s plus >=10min overhead"
@@ -150,6 +157,29 @@ def test_workflow_job_timeout_covers_suite_cap_plus_overhead() -> None:
     assert "matrix:" in _readiness_job_block(text)
     assert "JARVIS_READINESS_SHARD" in text
     assert "fail-fast: false" in _readiness_job_block(text)
+
+
+def test_collection_cap_never_regresses_to_180() -> None:
+    """C3/C12 collection must use _COLLECT_TIMEOUT_S, never a 180s literal."""
+    src = _SCRIPT.read_text(encoding="utf-8")
+    assert '"--co"' in src
+    assert not re.search(r'"--co"[^\n]*\n[^\n]*timeout=180', src)
+    assert MODULE._COLLECT_TIMEOUT_S >= 900
+
+
+def test_c12_reuses_shard_collection_count(monkeypatch) -> None:
+    """Sharded C12 must not pay a second full collection per leg."""
+    monkeypatch.setattr(MODULE, "_LAST_FULL_RUN", {
+        "rc": 0, "out": "", "xml": None, "log": None,
+        "tests": 10, "failures": 0, "errors": 0,
+        "shard": {"shard": 1, "shards": 32, "shard_tests": 10,
+                  "collected_total": 36753},
+    })
+    def _boom(*a, **k):
+        raise AssertionError("C12 re-collected despite shard count")
+    monkeypatch.setattr(MODULE, "_collect_suite_count", _boom)
+    status, evidence = MODULE.check_no_major_failures(full=True)
+    assert status == MODULE.PASS, (status, evidence)
 
 
 # --------------------------------------------------------------------------- #

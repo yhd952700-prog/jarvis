@@ -33,6 +33,15 @@ jobs:
   build-installer:
     runs-on: windows-2022
     timeout-minutes: 120
+    # Provenance attestation (route G P0): Sigstore keyless signing via
+    # GitHub artifact attestations needs an OIDC token + attestation
+    # write, scoped to THIS job only; workflow top level stays
+    # contents:read. No pull_request trigger exists on this workflow,
+    # so attestations are only minted for dispatch/tag builds.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
@@ -452,6 +461,22 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
           overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+      # SLSA build provenance + CycloneDX SBOM attestation for the exact
+      # bytes uploaded below (route G P0/P1: previously no cosign/
+      # attest/SLSA anywhere, and the SBOM had no correspondence to any
+      # release artifact). Keyless Sigstore: no signing key to custody.
+      # Verify: gh attestation verify <exe> --repo <owner>/jarvis
+      #   --signer-workflow <owner>/jarvis/.github/workflows/windows-installer.yml
+      # Failure stops the job: an unattested installer must not upload
+      # as if it were a release candidate.
+      - name: Attest installer provenance and SBOM (Sigstore)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/installer/Jarvis-Setup-*.exe
+            dist/installer/jarvis-*-upgrade.zip
+          sbom-path: docs/compliance/sbom-cyclonedx.json
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
