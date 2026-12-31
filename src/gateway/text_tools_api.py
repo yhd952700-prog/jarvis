@@ -459,6 +459,9 @@ _CATALOG = [
     ("deno-check", "JS/TS 运行时状态（Deno 预置、"
      "只查状态不安装不运行不执行代码，热门零件运行须批准）",
      "deno", "MIT"),
+    ("ruff-check", "Python 检查状态（Ruff 预置、"
+     "只查状态不安装不运行不查不改文件，热门零件运行须批准）",
+     "ruff", "MIT"),
     ("openmausbot-check", "整机智能体状态（OpenMausBot 预置、"
      "只查状态不安装不运行不起机器人/虚拟机，整机对手只学"
      "设计抽零件，运行须批准）",
@@ -939,6 +942,8 @@ _EXAMPLES: Dict[str, Any] = {
     "horizon-check": ("输入 status 查 Horizon 新闻雷达"
                         "预置状态", "status", {}),
     "deno-check": ("输入 status 查 Deno JS/TS 运行时"
+                     "预置状态", "status", {}),
+    "ruff-check": ("输入 status 查 Ruff Python 检查"
                      "预置状态", "status", {}),
     "openmausbot-check": ("输入 status 查 OpenMausBot 整机"
                             "智能体预置状态", "status", {}),
@@ -4172,6 +4177,18 @@ def _run_deno_check(text: str,
     return deno_status()
 
 
+def _run_ruff_check(text: str,
+                    options: Dict[str, Any]
+                    ) -> Dict[str, Any]:
+    from src.common.ruff_status import ruff_status
+
+    if options:
+        raise _bad("ruff-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("ruff-check text must be: status")
+    return ruff_status()
+
+
 def _run_biome_check(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.biome_status import biome_status
@@ -4962,6 +4979,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "agent-reach-check": _run_agent_reach_check,
     "horizon-check": _run_horizon_check,
     "deno-check": _run_deno_check,
+    "ruff-check": _run_ruff_check,
     "openmausbot-check": _run_openmausbot_check,
     "kafka-bootstrap-check": _run_kafka_bootstrap_check,
     "nats-url-check": _run_nats_url_check,

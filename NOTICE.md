@@ -709,6 +709,11 @@ runtime part preset, status entry only; not bundled,
 installed or redistributed, code execution stays off,
 installing and any run need Hughes approval.
 
+Ruff (astral-sh/ruff, MIT): optional dev-time Python
+linter/formatter part preset, status entry only; not
+bundled, installed or redistributed, lint/format stays
+off, installing and any run need Hughes approval.
+
 OR-Tools (google/or-tools, Apache-2.0): optional dev-time
 optimization part preset (CP-SAT/routing/scheduling),
 status entry only; not bundled, installed or
