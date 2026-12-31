@@ -1,0 +1,1334 @@
+#!/usr/bin/env python3
+"""Generate the real SBOM from the pinned requirements (FULLMARKS Step2 E26).
+
+Before this script the shipped ``docs/compliance/sbom-cyclonedx.json``
+was a stale snapshot copied verbatim by ``packaging/build_release.py``
+(119 components, generated 2026-11-10 by ``sbom_audit.py``). This script
+generates it for real with the CycloneDX toolchain (``cyclonedx-bom``)
+from the pinned ``requirements.txt`` (``uv pip compile --universal``),
+and verifies the result component-by-component:
+
+* primary lock source — ``requirements.txt``: every pinned package must
+  appear in the SBOM with the same version, and vice versa. Any drift
+  fails the run (exit 1).
+* native components — the lxml 6.1.3 win_amd64 wheel statically links
+  libiconv/libxml2/libxslt/libexslt/zlib into ``etree.pyd``; those five
+  are appended deterministically (``NATIVE_COMPONENTS`` below, versions
+  verified 2026-12-12 against wheel headers + win-binaries assets) so
+  the SBOM does not silently omit the only LGPL component (libiconv).
+* ported upstream modules — the five F-line upstreams (Hermes,
+  Paperclip, OpenClaw, Rakazo, OpenMausBot) register each ported
+  module in ``src/integrations/<family>/SBOM-<family>.json``; those
+  files are the source of truth and this script appends one CycloneDX
+  component per registered module deterministically, so regeneration
+  never drops them. ``verify`` fails when any is missing or its
+  upstream-commit version drifts.
+* dual-engine components — ``compliance/DUAL-ENGINE-SBOM.json`` is the
+  registration truth for the bundled Node runtime, the first-party
+  sidecar, and the five upstreams' dual-engine ports (sidecar TS +
+  ``src/dual_engine/gate.py``), which are distinct from the
+  ``src/integrations`` per-module ports above. This script appends
+  them deterministically (union, no duplicates: CPython is already a
+  native component and is not appended twice). ``verify`` fails when
+  any is missing, drifts, or a component name is duplicated.
+* frontend components — npm packages bundled into the workbench
+  frontend chunks (``FRONTEND_COMPONENTS`` below) that cyclonedx-py
+  cannot see from ``requirements.txt``. They were previously
+  hand-appended to the committed SBOM by frontend batches, which
+  made ``verify`` fail (in SBOM, in no category) and any fresh
+  generation silently drop them. This script now appends them
+  deterministically like the native components; ``verify`` fails
+  when any is missing/drifts, and cross-checks every entry against
+  its ``oss-registry.yaml`` registration (category ``frontend``,
+  same version + license) so the table can never drift from the
+  single registration ledger.
+* dev-gate components — merge-gate security tools (``DEV_GATE_COMPONENTS``
+  below: bandit + pip-audit, pyproject ``dev`` extra) that cyclonedx-py
+  cannot see from ``requirements.txt`` because they are deliberately not
+  in the runtime lock. Registered here with CycloneDX ``scope: excluded``
+  + ``liuhao:category=dev-gate`` so the SBOM records them without claiming
+  they ship in the product; ``verify`` cross-checks version + license
+  against ``oss-registry.yaml`` (category ``security``).
+* trimmed components — bundled engines installed ``--no-deps`` outside
+  the declaration surface (``TRIMMED_COMPONENTS`` below: headroom-ai,
+  whose declared litellm dependency is deliberately trimmed; its 9
+  minimal dependencies are in the release lock via the
+  ``context-compression`` extra and the body is pinned by
+  ``packaging/prepare_release_venv.ps1``). Registered with
+  ``liuhao:category=trimmed`` (shipped, no ``scope: excluded``);
+  ``verify`` cross-checks version + license against
+  ``oss-registry.yaml`` (category ``context-compression``).
+* cross-check — ``uv.lock``: version diffs on shared packages are
+  reported as drift. Packages only in the lock are expected (extras /
+  dev / transitive surface the runtime SBOM deliberately excludes) and
+  are counted, not warned. Runtime pins are capped in pyproject to the
+  lock-tested surface (anthropic<1, openai<3 via dev garak caps) so
+  requirements.txt cannot float to untested majors again.
+
+Usage (repo root):
+    python scripts/generate_sbom.py [--output PATH] [--check] [--verify-only]
+
+``--check`` regenerates to a temp file and fails when the committed SBOM
+differs (the CI Windows job's mode). Generation is reproducible
+(``--output-reproducible``), so ``--check`` is a byte comparison.
+
+Cross-platform determinism: the final write goes through
+:func:`_write_sbom`, which emits LF-only UTF-8 bytes on every platform
+(plain ``Path.write_text`` translates ``\\n`` to CRLF on Windows, while
+``.gitattributes`` checks the committed SBOM out as LF — that mismatch
+alone made the Windows ``--check`` fail on every line), normalises CR
+characters that a CRLF checkout of ``requirements.txt`` could leak into
+cyclonedx-py's per-component descriptions, drops the hashed lock's
+``--hash=`` tokens cyclonedx-py joins into those descriptions (the
+structured ``externalReferences[].hashes`` are kept), normalises
+ported-module
+paths to forward slashes, and sorts components/dependencies with
+explicit tie-breakers. The byte comparison itself is unchanged.
+
+Root-component license: the project's own license is
+distribution-specific (``Proprietary`` in this tree, ``MIT`` in the
+open-source snapshot whose sync rewrites the pyproject license line),
+and cyclonedx-py only emits it when it recognises an SPDX id — so the
+same committed SBOM could never byte-match a fresh generation under
+both pyproject calibres. The canonical write therefore drops
+``licenses`` from the root (``metadata.component``) only: the root
+license is governed by the repo ``LICENSE`` file of each
+distribution, while every third-party component's licenses are kept
+exactly as generated/registered.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path, PurePosixPath
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.common.sbom_value import judged_sbom_text  # noqa: E402
+
+REQUIREMENTS = REPO_ROOT / "requirements.txt"
+UV_LOCK = REPO_ROOT / "uv.lock"
+PYPROJECT = REPO_ROOT / "pyproject.toml"
+DEFAULT_OUTPUT = REPO_ROOT / "docs" / "compliance" / "sbom-cyclonedx.json"
+SPEC_VERSION = "1.5"
+
+#: lxml 6.1.3 cp312 win_amd64 wheel 静态链入 etree.pyd 的 native 组件。
+#: 版本/许可证依据 2026-12-12 核实报告（wheel 随包头 + sdist 钉版 +
+#: libxml2-win-binaries 2026.05.17 资产三路互证）；与
+#: release-lock/release-gate/lgpl_materials.py 的 NATIVE_COMPONENTS 同口径，
+#: 门禁逐项核对 SBOM 与此表一致。
+NATIVE_COMPONENTS = (
+    # (name, version, spdx license id, purl, embedded-in)
+    ("libiconv", "1.17.1", "LGPL-2.1-only",
+     "pkg:generic/libiconv@1.17.1", "lxml 6.1.3"),
+    ("libxml2", "2.11.9", "MIT",
+     "pkg:generic/libxml2@2.11.9", "lxml 6.1.3"),
+    ("libxslt", "1.1.45", "MIT",
+     "pkg:generic/libxslt@1.1.45", "lxml 6.1.3"),
+    ("libexslt", "0.8.25", "MIT",
+     "pkg:generic/libexslt@0.8.25", "lxml 6.1.3"),
+    ("zlib", "1.3.2", "Zlib",
+     "pkg:generic/zlib@1.3.2", "lxml 6.1.3"),
+    # CPython 运行时整树随包（runtime/）：解释器本体与内置 bzip2
+    # （_bz2.pyd），许可证全文在 runtime/LICENSE.txt。版本依据
+    # bzip2/CPython 核查报告（2026-12-13）：CPython 3.12.14 /
+    # bzip2 1.0.8。
+    ("cpython", "3.12.14", "PSF-2.0",
+     "pkg:generic/cpython@3.12.14", "runtime"),
+    ("bzip2", "1.0.8", "bzip2-1.0.8",
+     "pkg:generic/bzip2@1.0.8", "CPython 3.12.14 runtime"),
+    # 增量去重引擎官方单 exe 随包（B09，runtime-restic/restic.exe）：
+    # 钉版与归档 sha256 见 packaging/restic-manifest.json，
+    # BSD-2 全文随包于 runtime-restic/LICENSE。
+    ("restic", "0.20.0", "BSD-2-Clause",
+     "pkg:generic/restic@0.20.0", "runtime-restic"),
+)
+
+
+#: F 线五家上游移植登记（每家一份 per-module SBOM，源文件即真相源）。
+PORTED_UPSTREAM_FAMILIES = (
+    "hermes", "paperclip", "openclaw", "rakazo", "openmausbot",
+)
+
+
+_HASH_TOKEN = re.compile(r"\s+--hash=[^\s]+")
+
+
+def _normalize_text(value: str) -> str:
+    """CRLF/CR -> LF, trailing line breaks stripped, hash tokens dropped.
+
+    SBOM string fields are line-oriented (names, versions, one-line
+    descriptions such as cyclonedx-py's ``requirements line N: ...``);
+    a CRLF checkout of an input file must not leak ``\\r`` into them.
+
+    Since ``requirements.txt`` became a hashed lock
+    (``uv pip compile --generate-hashes``), cyclonedx-py also joins
+    every ``--hash=sha256:...`` continuation into the component
+    description, duplicating the structured
+    ``externalReferences[].hashes`` it already emits and bloating the
+    SBOM by ~1MB (CI 51955255380 Windows SBOM Repro: committed
+    1,289,064 bytes vs fresh 2,288,486). The canonical description
+    keeps the pin line only; the hashes stay in their structured
+    field, so no supply-chain information is lost.
+    """
+    value = value.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+    return _HASH_TOKEN.sub("", value)
+
+
+def _canonicalize(obj):
+    """Recursively normalise every string in a parsed SBOM document."""
+    if isinstance(obj, str):
+        return _normalize_text(obj)
+    if isinstance(obj, dict):
+        return {key: _canonicalize(value) for key, value in obj.items()}
+    if isinstance(obj, list):
+        return [_canonicalize(value) for value in obj]
+    return obj
+
+
+def _write_sbom(path: Path, data: dict) -> None:
+    """Write *data* as the canonical SBOM bytes, identical on any OS.
+
+    LF-only UTF-8 via ``write_bytes`` (never text mode: Windows would
+    translate to CRLF), CR-normalised strings, and components /
+    dependencies sorted with explicit tie-breakers so input ordering
+    (cyclonedx-py internals, hash seed, platform) cannot leak through.
+    Key order is left as constructed — same pinned toolchain, same
+    insertion order — which keeps this byte-identical to the committed
+    SBOM when the content matches.
+    """
+    data = _canonicalize(data)
+    # Root component only: drop the project's own licenses (see module
+    # docstring). Third-party components keep theirs untouched.
+    metadata = data.get("metadata")
+    if isinstance(metadata, dict):
+        root = metadata.get("component")
+        if isinstance(root, dict):
+            root.pop("licenses", None)
+    components = data.get("components") or []
+    components.sort(key=lambda c: (
+        str(c.get("name") or "").lower(),
+        str(c.get("bom-ref") or ""),
+        str(c.get("version") or ""),
+    ))
+    data["components"] = components
+    dependencies = data.get("dependencies")
+    if isinstance(dependencies, list):
+        for dep in dependencies:
+            if isinstance(dep, dict) and isinstance(dep.get("dependsOn"), list):
+                dep["dependsOn"] = sorted(str(ref) for ref in dep["dependsOn"])
+        dependencies.sort(key=lambda d: str(d.get("ref") or "")
+                          if isinstance(d, dict) else "")
+    payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    path.write_bytes(payload.encode("utf-8"))
+
+
+def ported_components() -> list:
+    """CycloneDX components for the registered ported upstream modules.
+
+    Read from ``src/integrations/<family>/SBOM-<family>.json`` so the
+    root SBOM can never silently drift from the per-family
+    registration (upstream repo/commit, license, feature flag,
+    wiring status). Deterministic order: family order above, then
+    module order as registered.
+
+    Registration contract (backend-five batch2 shard C, 2026-12-19;
+    applies to every new port, wherever the ported code lands):
+    ``jarvis_path`` is exactly one real repo-relative ``.py`` file --
+    never a compound "a.py + b.py" string (that produced a garbage
+    component stem and broke the is-file guard); multi-file ports list
+    every file in ``jarvis_paths`` with ``jarvis_path`` as the primary;
+    a port whose primary file is ``__init__.py`` (or otherwise not
+    uniquely named) registers an explicit ``component_name`` used for
+    the CycloneDX component name/purl. ``enterprise/`` and commercial
+    ``license-*`` upstream code are never registered as usable ports.
+    """
+    components = []
+    for family in PORTED_UPSTREAM_FAMILIES:
+        path = (REPO_ROOT / "src" / "integrations" / family
+                / f"SBOM-{family}.json")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        upstream = data["upstream"]
+        repository = str(upstream["repository"])
+        commit = str(upstream["commit"])
+        for module in data["modules"]:
+            # Registration paths are repo-relative POSIX paths; normalise
+            # separators so a backslash-written registration (or a Windows
+            # Path round-trip) cannot change the SBOM bytes.
+            jarvis_path = str(module["jarvis_path"]).replace("\\", "/")
+            if " " in jarvis_path or not jarvis_path.endswith(".py"):
+                raise ValueError(
+                    f"{family}: jarvis_path must be one real .py file, "
+                    f"got {jarvis_path!r}; list extra files in "
+                    "jarvis_paths instead")
+            for upstream_path in module.get("upstream_paths") or []:
+                upstream_posix = str(upstream_path).replace("\\", "/")
+                if (upstream_posix.startswith("enterprise/")
+                        or "/enterprise/" in upstream_posix
+                        or PurePosixPath(upstream_posix).name.startswith(
+                            "license-")):
+                    raise ValueError(
+                        f"{family}: forbidden upstream path registered "
+                        f"as usable port: {upstream_posix!r}")
+            stem = str(module.get("component_name")
+                       or PurePosixPath(jarvis_path).stem)
+            name = f"{family}/{stem}"
+            purl = f"pkg:generic/jarvis-port-{family}-{stem.replace('_', '-')}@{commit}"
+            license_id = str(module.get("license") or upstream["license"])
+            # "Apache-2.0 (enterprise/ carve-out excluded)" 等登记口径
+            # 归一为 SPDX id，carve-out 说明进 properties。
+            spdx = license_id.split(" ", 1)[0]
+            properties = [
+                {"name": "liuhao:ported-from", "value": repository},
+                {"name": "liuhao:upstream-commit", "value": commit},
+                {"name": "liuhao:jarvis-path", "value": jarvis_path},
+                {"name": "liuhao:jarvis-paths",
+                 "value": "; ".join(
+                     str(p).replace("\\", "/")
+                     for p in module.get("jarvis_paths") or [jarvis_path])},
+                {"name": "liuhao:upstream-paths",
+                 "value": "; ".join(
+                     str(p).replace("\\", "/")
+                     for p in module.get("upstream_paths") or [])},
+                {"name": "liuhao:feature-flag",
+                 "value": str(module.get("feature_flag") or "")},
+                {"name": "liuhao:wiring-status",
+                 "value": str(module.get("wiring_status") or "")},
+                {"name": "liuhao:license-file",
+                 "value": f"src/integrations/{family}/LICENSE.txt"},
+                {"name": "liuhao:notices-file",
+                 "value": f"src/integrations/{family}/THIRD_PARTY_NOTICES.md"},
+            ]
+            if license_id != spdx:
+                properties.append(
+                    {"name": "liuhao:license-note", "value": license_id})
+            notice_file = REPO_ROOT / "src" / "integrations" / family / "NOTICE.txt"
+            if notice_file.is_file():
+                properties.append(
+                    {"name": "liuhao:notice-file",
+                     "value": f"src/integrations/{family}/NOTICE.txt"})
+            components.append({
+                "type": "library",
+                "bom-ref": purl,
+                "name": name,
+                "version": commit,
+                "description": (
+                    f"Ported from {upstream['project']} ({repository}) "
+                    f"as {jarvis_path}; see "
+                    f"src/integrations/{family}/THIRD_PARTY_NOTICES.md"
+                ),
+                "licenses": [{"license": {"id": spdx}}],
+                "externalReferences": [
+                    {"type": "vcs",
+                     "url": f"https://github.com/{repository}"},
+                    {"type": "distribution",
+                     "url": f"https://github.com/{repository}/commit/{commit}"},
+                ],
+                "purl": purl,
+                "properties": properties,
+            })
+    return components
+
+
+DUAL_ENGINE_SBOM = REPO_ROOT / "compliance" / "DUAL-ENGINE-SBOM.json"
+DUAL_ENGINE_MANIFEST = REPO_ROOT / "packaging" / "dual-engine-manifest.json"
+OSS_REGISTRY = REPO_ROOT / "oss-registry.yaml"
+
+#: 前端 bundle npm 组件（cyclonedx-py 从 requirements 看不见）。
+#: 版本/许可证/来源依据 oss-registry.yaml 同名 frontend 登记 +
+#: frontend/package.json/package-lock.json 实测；verify 逐项与
+#: oss-registry 交叉核对，登记漂移即红，不造第二账本。
+#: (name, version, spdx license id, purl, description, source, embedded-in)
+_FRONTEND_LOG_VIEWER_DESC = (
+    "Frontend lazy log viewer chunk dependency "
+    "(ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 "
+    "when a log face opens; virtual scrolling + ANSI parsing, "
+    "sanitized lines only)")
+_FRONTEND_ISLANDS_DESC = (
+    "Frontend islands bundle dependency (data table / calendar "
+    "timeline, 2026-12-19 fe-suggest-b table-calendar)")
+_FRONTEND_RICH_TEXT_EMBEDDED = "ui2-clean/assets/rich-text.js lazy chunk"
+FRONTEND_COMPONENTS = (
+    ("@tanstack/react-virtual", "3.15.4", "MIT",
+     "pkg:npm/%40tanstack/react-virtual@3.15.4",
+     _FRONTEND_LOG_VIEWER_DESC, "https://github.com/TanStack/virtual",
+     None),
+    ("@tanstack/virtual-core", "3.22.2", "MIT",
+     "pkg:npm/%40tanstack/virtual-core@3.22.2",
+     _FRONTEND_LOG_VIEWER_DESC, "https://github.com/TanStack/virtual",
+     None),
+    ("anser", "2.4.0", "MIT",
+     "pkg:npm/anser@2.4.0",
+     _FRONTEND_LOG_VIEWER_DESC, "https://github.com/IonicaBizau/anser",
+     None),
+    ("react-markdown", "10.1.0", "MIT",
+     "pkg:npm/react-markdown@10.1.0",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("remark-gfm", "4.0.1", "MIT",
+     "pkg:npm/remark-gfm@4.0.1",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("lowlight", "3.3.0", "MIT",
+     "pkg:npm/lowlight@3.3.0",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("hast-util-to-jsx-runtime", "2.3.7", "MIT",
+     "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("highlight.js", "11.11.2", "BSD-3-Clause",
+     "pkg:npm/highlight.js@11.11.2",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("@fullcalendar/core", "6.1.22", "MIT",
+     "pkg:npm/@fullcalendar/core@6.1.22",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/fullcalendar/fullcalendar",
+     None),
+    ("@fullcalendar/daygrid", "6.1.22", "MIT",
+     "pkg:npm/@fullcalendar/daygrid@6.1.22",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/fullcalendar/fullcalendar",
+     None),
+    ("@fullcalendar/list", "6.1.22", "MIT",
+     "pkg:npm/@fullcalendar/list@6.1.22",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/fullcalendar/fullcalendar",
+     None),
+    ("@fullcalendar/react", "6.1.22", "MIT",
+     "pkg:npm/@fullcalendar/react@6.1.22",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/fullcalendar/fullcalendar",
+     None),
+    ("@tanstack/react-table", "8.21.3", "MIT",
+     "pkg:npm/@tanstack/react-table@8.21.3",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/TanStack/table",
+     None),
+    # ci-l 2026-12-22: @tanstack/table-core (react-table transitive,
+    # package-lock 8.21.3 MIT) was unregistered, so the committed
+    # SBOM omitted a shipped frontend component (virtual-core is
+    # the registered precedent for transitive cores).
+    ("@tanstack/table-core", "8.21.3", "MIT",
+     "pkg:npm/%40tanstack/table-core@8.21.3",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/TanStack/table",
+     None),
+    # ci-i 2026-12-21: xterm terminal + file-preview chunk deps were
+    # registered in oss-registry/package-lock but missing here, so the
+    # committed SBOM silently omitted shipped frontend components.
+    ("@xterm/xterm", "6.0.0", "MIT",
+     "pkg:npm/%40xterm/xterm@6.0.0",
+     "Frontend lazy xterm terminal chunk dependency "
+     "(ui2-clean/assets/xterm-terminal.js)",
+     "https://github.com/xtermjs/xterm.js", None),
+    ("@xterm/addon-fit", "0.11.0", "MIT",
+     "pkg:npm/%40xterm/addon-fit@0.11.0",
+     "Frontend lazy xterm terminal chunk dependency "
+     "(ui2-clean/assets/xterm-terminal.js)",
+     "https://github.com/xtermjs/xterm.js", None),
+    ("pdfjs-dist", "6.5.438", "Apache-2.0",
+     "pkg:npm/pdfjs-dist@6.5.438",
+     "Frontend lazy file-preview chunk dependency "
+     "(ui2-clean/assets/file-preview.js)",
+     "https://github.com/mozilla/pdf.js", None),
+    ("read-excel-file", "9.3.32", "MIT",
+     "pkg:npm/read-excel-file@9.3.32",
+     "Frontend lazy file-preview chunk dependency "
+     "(ui2-clean/assets/file-preview.js)",
+     "https://gitlab.com/catamphetamine/read-excel-file", None),
+    ("papaparse", "5.7.2", "MIT",
+     "pkg:npm/papaparse@5.7.2",
+     "Frontend lazy file-preview chunk dependency "
+     "(ui2-clean/assets/file-preview.js)",
+     "https://github.com/mholt/PapaParse", None),
+    ("fflate", "0.8.4", "MIT", "pkg:npm/fflate@0.8.4",
+     "Frontend lazy file-preview chunk transitive dependency",
+     None, "ui2-clean/assets/file-preview.js lazy chunk"),
+    ("saxen", "12.1.0", "MIT", "pkg:npm/saxen@12.1.0",
+     "Frontend lazy file-preview chunk transitive dependency",
+     None, "ui2-clean/assets/file-preview.js lazy chunk"),
+    ("unzipper-esm", "0.13.3", "MIT", "pkg:npm/unzipper-esm@0.13.3",
+     "Frontend lazy file-preview chunk transitive dependency",
+     None, "ui2-clean/assets/file-preview.js lazy chunk"),
+    ("worker-f", "0.1.26", "MIT", "pkg:npm/worker-f@0.1.26",
+     "Frontend lazy file-preview chunk transitive dependency",
+     None, "ui2-clean/assets/file-preview.js lazy chunk"),
+    ("three", "0.188.0", "MIT",
+     "pkg:npm/three@0.188.0",
+     "Frontend lazy 3D Living office chunk dependency "
+     "(ui2-workbench/assets/living-3d.js, dynamic import on "
+     "opening the 3D office secondary view only)",
+     "https://github.com/mrdoob/three.js",
+     None),
+)
+
+
+def frontend_components() -> list:
+    """CycloneDX components for the bundled frontend npm packages.
+
+    Deterministic, same contract as the native components: fixed
+    entries from ``FRONTEND_COMPONENTS``, each tagged
+    ``liuhao:category=frontend`` so the classification is visible in
+    the SBOM itself, not only in this script.
+    """
+    components = []
+    for name, version, license_id, purl, description, source, embedded \
+            in FRONTEND_COMPONENTS:
+        properties = [{"name": "liuhao:category", "value": "frontend"}]
+        if embedded:
+            properties.append(
+                {"name": "liuhao:embedded-in", "value": embedded})
+        component = {
+            "type": "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+        }
+        if description:
+            component["description"] = description
+        component["purl"] = purl
+        component["licenses"] = [{"license": {"id": license_id}}]
+        if source:
+            component["externalReferences"] = [
+                {"type": "vcs", "url": source}]
+        component["properties"] = properties
+        components.append(component)
+    return components
+
+
+#: 开发门禁工具（pyproject dev extra，能力差距 P0-5）：只进合并门
+#: scripts/security_gate.py，不进运行期依赖/requirements/安装包。
+#: SBOM 以 scope=excluded 登记（记录存在、不冒充随包分发）；
+#: 版本/许可证依据 oss-registry.yaml 同名 security 登记，verify 交叉核对。
+#: (name, version, spdx license id, purl, description, source)
+DEV_GATE_COMPONENTS = (
+    ("bandit", "1.9.4", "Apache-2.0",
+     "pkg:pypi/bandit@1.9.4",
+     "Development merge-gate tool only (Python static security scan, "
+     "scripts/security_gate.py); not shipped in the product",
+     "https://github.com/PyCQA/bandit"),
+    ("pip-audit", "2.10.1", "Apache-2.0",
+     "pkg:pypi/pip-audit@2.10.1",
+     "Development merge-gate tool only (dependency vulnerability scan, "
+     "scripts/security_gate.py); not shipped in the product",
+     "https://github.com/pypa/pip-audit"),
+)
+
+
+def dev_gate_components() -> list:
+    """CycloneDX components for the dev-extra merge-gate tools.
+
+    Deterministic, same contract as the frontend components, plus
+    ``scope: excluded``: CycloneDX semantics for "known to the build,
+    not part of the delivered product".
+    """
+    components = []
+    for name, version, license_id, purl, description, source \
+            in DEV_GATE_COMPONENTS:
+        components.append({
+            "type": "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+            "description": description,
+            "scope": "excluded",
+            "purl": purl,
+            "licenses": [{"license": {"id": license_id}}],
+            "externalReferences": [{"type": "vcs", "url": source}],
+            "properties": [
+                {"name": "liuhao:category", "value": "dev-gate"}],
+        })
+    return components
+
+
+#: 裁剪式随包引擎本体（2026-12-22 第一梯队A）：headroom-ai 声明硬依赖
+#: litellm（69 包）而 compress 管线实测不需要，故本体绝不进 pyproject
+#: 声明面/requirements.txt，由 prepare_release_venv.ps1 按锁装后
+#: --no-deps 钉版 0.46.0 装入发布 venv、stage_payload EXPLICIT_DISTS
+#: 带进 payload。cyclonedx-py 从 requirements 看不到它，SBOM 以
+#: trimmed 登记（随包分发，不标 excluded）；版本/许可证依据
+#: oss-registry.yaml context-compression 登记，verify 交叉核对。
+#: (name, version, spdx license id, purl, description, source)
+TRIMMED_COMPONENTS = (
+    ("headroom-ai", "0.46.0", "Apache-2.0",
+     "pkg:pypi/headroom-ai@0.46.0",
+     "Tool-output context compression engine, bundled trimmed: "
+     "installed --no-deps (declared litellm dependency trimmed, "
+     "9 minimal dependencies in the release lock); proxy/wrap/MCP "
+     "surfaces not used",
+     "https://github.com/headroomlabs-ai/headroom"),
+)
+
+
+def trimmed_components() -> list:
+    """CycloneDX components for the trimmed bundled engines.
+
+    Deterministic, same contract as :func:`dev_gate_components`
+    minus ``scope: excluded``: these ship in the product.
+    """
+    components = []
+    for name, version, license_id, purl, description, source \
+            in TRIMMED_COMPONENTS:
+        components.append({
+            "type": "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+            "description": description,
+            "purl": purl,
+            "licenses": [{"license": {"id": license_id}}],
+            "externalReferences": [
+                {"type": "vcs", "url": source}],
+            "properties": [
+                {"name": "liuhao:category", "value": "trimmed"}],
+        })
+    return components
+
+
+def oss_registry_category(category: str) -> dict:
+    """``{name: (version, license)}`` for oss-registry entries in a category.
+
+    The registry is the single registration ledger; this is a
+    deliberately small line parser for its regular entry shape
+    (``- name:`` followed by indented ``key: value`` lines) so the
+    generator stays stdlib-only. A shape change fails loudly here
+    (empty/mismatched result) instead of silently passing.
+    """
+    entries: dict = {}
+    current: dict = {}
+
+    def flush() -> None:
+        if current.get("category") == category and current.get("name"):
+            entries[current["name"]] = (
+                current.get("version", ""), current.get("license", ""))
+
+    for raw in OSS_REGISTRY.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if stripped.startswith("- name:"):
+            flush()
+            current = {"name": stripped.split(":", 1)[1].strip()
+                       .strip('"').strip("'")}
+        elif current and ":" in stripped and raw.startswith("    "):
+            key, _, value = stripped.partition(":")
+            if key in ("version", "license", "category"):
+                current[key] = value.strip().strip('"').strip("'")
+    flush()
+    return entries
+
+
+def oss_registry_frontend() -> dict:
+    return oss_registry_category("frontend")
+
+
+#: requirements 组件许可证钉表（E2 跨环境一致）：cyclonedx-py 的
+#: requirements 模式会从生成环境已装包的元数据给部分组件补
+#: licenses——OpenTelemetry 族在装有 otel 的环境（Windows CI venv /
+#: 本地集成 venv）生成带 Apache-2.0，在没装 otel 的环境再生即整族
+#: 丢失，同一提交两处字节不一致。许可证以 oss-registry.yaml
+#: observability 登记为准钉死，生成后确定性写入（已有同键覆盖保
+#: 键序、缺失追加于末尾，与 cyclonedx 补入位置一致），verify
+#: 逐项核对钉表与登记、SBOM 三方一致。
+REQUIREMENTS_LICENSE_PINS = {
+    "opentelemetry-api": "Apache-2.0",
+    "opentelemetry-exporter-http-transport": "Apache-2.0",
+    "opentelemetry-exporter-otlp": "Apache-2.0",
+    "opentelemetry-exporter-otlp-common": "Apache-2.0",
+    "opentelemetry-exporter-otlp-proto-common": "Apache-2.0",
+    "opentelemetry-exporter-otlp-proto-grpc": "Apache-2.0",
+    "opentelemetry-exporter-otlp-proto-http": "Apache-2.0",
+    "opentelemetry-instrumentation": "Apache-2.0",
+    "opentelemetry-instrumentation-asgi": "Apache-2.0",
+    "opentelemetry-instrumentation-fastapi": "Apache-2.0",
+    "opentelemetry-proto": "Apache-2.0",
+    "opentelemetry-sdk": "Apache-2.0",
+    "opentelemetry-semantic-conventions": "Apache-2.0",
+    "opentelemetry-util-http": "Apache-2.0",
+}
+
+
+def pin_requirements_licenses(path: Path) -> None:
+    """Deterministically write pinned licenses (see table above)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for component in data.get("components") or []:
+        license_id = REQUIREMENTS_LICENSE_PINS.get(
+            str(component.get("name") or ""))
+        if license_id:
+            component["licenses"] = [{"license": {"id": license_id}}]
+    _write_sbom(path, data)
+
+
+def dual_engine_components() -> list:
+    """CycloneDX components from the dual-engine registration.
+
+    Source of truth: ``compliance/DUAL-ENGINE-SBOM.json`` (status must
+    be ``bundled``) cross-checked against the pinned versions in
+    ``packaging/dual-engine-manifest.json`` -- the registration, the
+    manifest pin, and the root SBOM can never silently drift apart.
+    Components whose ``sbom_action`` is ``already_registered_native``
+    (CPython) are skipped here because ``NATIVE_COMPONENTS`` already
+    registers them; appending them again would duplicate the union.
+    """
+    registration = json.loads(DUAL_ENGINE_SBOM.read_text(encoding="utf-8"))
+    if registration.get("status") != "bundled":
+        raise ValueError(
+            "compliance/DUAL-ENGINE-SBOM.json status must be 'bundled', "
+            f"got {registration.get('status')!r}")
+    manifest = json.loads(DUAL_ENGINE_MANIFEST.read_text(encoding="utf-8"))
+    pins = {
+        "node": str((manifest.get("node") or {}).get("version") or ""),
+        "jarvis-node-sidecar": str(
+            (manifest.get("sidecar") or {}).get("version") or ""),
+        "cpython": str((manifest.get("python") or {}).get("version") or ""),
+    }
+    components = []
+    seen: set = set()
+    for entry in registration.get("components") or []:
+        name = str(entry.get("sbom_component_name") or "")
+        action = str(entry.get("sbom_action") or "")
+        version = str(entry.get("version") or "")
+        if not name or not version:
+            raise ValueError(f"dual-engine component lacks name/version: {entry!r}")
+        if name in seen:
+            raise ValueError(f"duplicate dual-engine component: {name}")
+        seen.add(name)
+        pin = pins.get(str(entry.get("name") or ""))
+        if pin is not None and pin != version:
+            raise ValueError(
+                f"dual-engine {entry.get('name')} version {version} != "
+                f"manifest pin {pin}")
+        if action == "already_registered_native":
+            continue
+        if action != "append":
+            raise ValueError(f"dual-engine {name}: unknown sbom_action {action!r}")
+        for upstream_path in entry.get("paths") or []:
+            posix = str(upstream_path).replace("\\", "/")
+            if (posix.startswith("enterprise/") or "/enterprise/" in posix
+                    or PurePosixPath(posix).name.startswith("license-")):
+                raise ValueError(
+                    f"dual-engine {name}: forbidden upstream path {posix!r}")
+        license_id = str(entry.get("license") or "").split(" ", 1)[0]
+        purl = f"pkg:generic/jarvis-dual-engine-{name.replace('/', '-')}@{version}"
+        properties = [
+            {"name": "liuhao:registration",
+             "value": "compliance/DUAL-ENGINE-SBOM.json"},
+            {"name": "liuhao:dual-engine-type",
+             "value": str(entry.get("type") or "")},
+        ]
+        for key, prop in (("ported_into", "liuhao:ported-into"),
+                          ("payload_path", "liuhao:payload-path"),
+                          ("pinned_in", "liuhao:pinned-in"),
+                          ("compatibility", "liuhao:compatibility")):
+            if entry.get(key):
+                properties.append({"name": prop, "value": str(entry[key])})
+        component = {
+            "type": "framework" if name == "node" else "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+            "description": (
+                f"Dual-engine component registered in "
+                f"compliance/DUAL-ENGINE-SBOM.json ({entry.get('type')}); "
+                f"bundled via packaging/dual-engine-manifest.json"
+            ),
+            "purl": purl,
+            "properties": properties,
+        }
+        # First-party sidecar carries the product license (repo LICENSE),
+        # not a third-party SPDX id -- same calibre as the root component.
+        if license_id and license_id != "Proprietary":
+            component["licenses"] = [{"license": {"id": license_id}}]
+        if entry.get("source"):
+            component["externalReferences"] = [
+                {"type": "distribution", "url": str(entry["source"])}]
+        # Official runtime hashes (Node): registered in the dual-engine
+        # SBOM from the upstream SHASUMS256.txt, emitted as CycloneDX
+        # hashes so the root SBOM carries the supply-chain pin.
+        official = entry.get("official_sha256") or {}
+        if official:
+            component["hashes"] = [
+                {"alg": "SHA-256", "content": str(official[key])}
+                for key in sorted(official)
+            ]
+            for key in sorted(official):
+                properties.append({
+                    "name": f"liuhao:official-sha256:{key}",
+                    "value": str(official[key]),
+                })
+        # Official LICENSE full-text hash (eleventh C): registered
+        # beside the runtime hashes so the root SBOM carries the
+        # same license pin the staging/post-assembly gates enforce.
+        if entry.get("license_sha256"):
+            properties.append({
+                "name": "liuhao:license-sha256",
+                "value": str(entry["license_sha256"]),
+            })
+        components.append(component)
+    return components
+
+
+def _norm(name: str) -> str:
+    return name.strip().lower().replace("_", "-")
+
+
+def parse_requirements(path: Path) -> dict:
+    """Pinned ``name==version`` lines; anything else fail-closed.
+
+    Unpinned, direct-URL and option lines used to be silently
+    dropped, so drift checks compared a smaller lock than the one
+    pip would install (sbom-check-b).  Only comments, pins and
+    ``--hash=`` continuations are judgeable here.
+    """
+    out: dict = {}
+    text = path.read_text(encoding="utf-8")
+    if len(text) > 4_000_000:
+        raise ValueError(f"{path}: requirements too large")
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") \
+                or line.startswith("--hash="):
+            continue
+        if "==" not in line:
+            raise ValueError(f"{path}: unpinned or option line")
+        name, version = line.split("==", 1)
+        # Hashed lock lines end with a continuation backslash
+        # (``name==ver \`` + ``--hash=...`` lines); markers follow
+        # ``;``. The version is the first whitespace token either way.
+        tokens = version.split(";", 1)[0].strip().split()
+        if not tokens or not tokens[0].rstrip("\\"):
+            raise ValueError(f"{path}: pin without version")
+        version = tokens[0].rstrip("\\")
+        if any(tok != "\\" and not tok.startswith("--hash=")
+               for tok in tokens[1:]):
+            raise ValueError(f"{path}: inline option on pin line")
+        if not re.fullmatch(r"[A-Za-z0-9_.\-]+", name.strip()) \
+                or judged_sbom_text(name.strip()) is None \
+                or version.startswith("=") or "*" in version \
+                or judged_sbom_text(version) is None:
+            raise ValueError(f"{path}: unjudgeable pin")
+        key = _norm(name)
+        if key in out:
+            raise ValueError(f"{path}: duplicate pin {key}")
+        out[key] = version
+    if not out:
+        raise ValueError(f"{path}: no pins")
+    return out
+
+
+def parse_uv_lock(path: Path) -> dict:
+    """``[[package]]`` blocks of uv.lock (name + version only)."""
+    out: dict = {}
+    text = path.read_text(encoding="utf-8")
+    if len(text) > 16_000_000:
+        raise ValueError(f"{path}: uv.lock too large")
+    for block in re.split(r"\[\[package\]\]", text)[1:]:
+        name = re.search(r'name = "([^"]+)"', block)
+        version = re.search(r'version = "([^"]+)"', block)
+        if name and version:
+            if judged_sbom_text(name.group(1)) is None \
+                    or judged_sbom_text(version.group(1)) is None:
+                raise ValueError(f"{path}: unjudgeable uv.lock entry")
+            key = _norm(name.group(1))
+            # Conflicting extras (dev vs speckit typer) legitimately
+            # lock two versions of one package; keep every version.
+            out.setdefault(key, set()).add(version.group(1))
+    return out
+
+
+def _strict_json(text: str):
+    def no_dupes(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate JSON key")
+            obj[key] = value
+        return obj
+    return json.loads(text, object_pairs_hook=no_dupes,
+                      parse_constant=lambda c: (_ for _ in ()).throw(
+                          ValueError("non-finite JSON constant")))
+
+
+def sbom_components(path: Path) -> dict:
+    """``{name: version}`` from a CycloneDX JSON SBOM."""
+    text = path.read_text(encoding="utf-8")
+    if len(text) > 16_000_000:
+        raise ValueError(f"{path}: SBOM too large")
+    try:
+        data = _strict_json(text)
+    except ValueError as exc:
+        raise ValueError(f"{path}: unjudgeable SBOM JSON") from exc
+    if type(data) is not dict or data.get("bomFormat") != "CycloneDX" \
+            or type(data.get("components")) is not list \
+            or not data["components"] \
+            or len(data["components"]) > 100_000:
+        raise ValueError(f"{path}: not a CycloneDX SBOM")
+    out: dict = {}
+    for component in data["components"]:
+        if type(component) is not dict \
+                or judged_sbom_text(component.get("name")) is None \
+                or judged_sbom_text(component.get("version")) is None:
+            raise ValueError(f"{path}: malformed SBOM component")
+        key = _norm(component["name"])
+        if key in out:
+            raise ValueError(f"{path}: duplicate SBOM component {key}")
+        out[key] = component["version"].strip()
+    return out
+
+
+def append_native_components(path: Path) -> None:
+    """Append the lxml native components cyclonedx-py cannot see.
+
+    Deterministic: fixed entries, sorted by name, reproducible output.
+    Idempotent — existing native entries are replaced, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    native_names = {name for name, *_ in NATIVE_COMPONENTS}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "").strip().lower() not in native_names
+    ]
+    for name, version, license_id, purl, embedded_in in NATIVE_COMPONENTS:
+        components.append({
+            "type": "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+            "licenses": [{"license": {"id": license_id}}],
+            "purl": purl,
+            "properties": [
+                {"name": "liuhao:embedded-in", "value": embedded_in},
+                {"name": "liuhao:link-mode", "value": "static"},
+            ],
+        })
+    data["components"] = components
+    _write_sbom(path, data)
+
+
+def append_ported_components(path: Path) -> None:
+    """Append the five-upstream ported modules cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_native_components`: existing ported entries are
+    replaced from the per-family SBOM registrations, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    ported = ported_components()
+    ported_names = {c["name"] for c in ported}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in ported_names
+    ]
+    components.extend(ported)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
+def append_dual_engine_components(path: Path) -> None:
+    """Append the dual-engine components cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_native_components`: existing dual-engine entries are
+    replaced from the registration, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    dual = dual_engine_components()
+    dual_names = {c["name"] for c in dual}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in dual_names
+    ]
+    components.extend(dual)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
+def append_frontend_components(path: Path) -> None:
+    """Append the frontend npm components cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_native_components`: existing frontend entries are
+    replaced from ``FRONTEND_COMPONENTS``, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    frontend = frontend_components()
+    frontend_names = {c["name"] for c in frontend}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in frontend_names
+    ]
+    components.extend(frontend)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
+def append_dev_gate_components(path: Path) -> None:
+    """Append the dev-extra merge-gate tools cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_frontend_components`: existing dev-gate entries are
+    replaced from ``DEV_GATE_COMPONENTS``, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    dev_gate = dev_gate_components()
+    dev_gate_names = {c["name"] for c in dev_gate}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in dev_gate_names
+    ]
+    components.extend(dev_gate)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
+def append_trimmed_components(path: Path) -> None:
+    """Append the trimmed bundled engines cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_dev_gate_components`: existing trimmed entries are
+    replaced from ``TRIMMED_COMPONENTS``, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    trimmed = trimmed_components()
+    trimmed_names = {c["name"] for c in trimmed}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in trimmed_names
+    ]
+    components.extend(trimmed)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
+def generate(output: Path) -> None:
+    """Run cyclonedx-py (requirements input, never an env snapshot)."""
+    cmd = [
+        sys.executable, "-m", "cyclonedx_py", "requirements",
+        "--pyproject", str(PYPROJECT),
+        "--sv", SPEC_VERSION,
+        "--output-reproducible",
+        "--of", "JSON",
+        "-o", str(output),
+        str(REQUIREMENTS),
+    ]
+    print(f"generating SBOM: {' '.join(cmd)}", flush=True)
+    completed = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    if completed.returncode != 0:
+        print(completed.stdout, file=sys.stderr)
+        print(completed.stderr, file=sys.stderr)
+        raise SystemExit(f"cyclonedx-py failed (exit {completed.returncode})")
+    if completed.stderr.strip():
+        print(completed.stderr.strip(), file=sys.stderr)
+    append_native_components(output)
+    append_ported_components(output)
+    append_dual_engine_components(output)
+    append_frontend_components(output)
+    append_dev_gate_components(output)
+    append_trimmed_components(output)
+    pin_requirements_licenses(output)
+
+
+def verify(sbom_path: Path) -> int:
+    """Verify SBOM vs requirements.txt (fatal) and vs uv.lock (reported)."""
+    try:
+        sbom = sbom_components(sbom_path)
+    except (OSError, ValueError) as exc:
+        # Duplicate/malformed components are a verification
+        # failure (rc 1), not a crash (ci28).
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    raw = json.loads(sbom_path.read_text(encoding="utf-8"))
+    raw_names = [str(c.get("name") or "")
+                 for c in raw.get("components") or []]
+    duplicate_names = sorted(
+        {name for name in raw_names if raw_names.count(name) > 1})
+    req = parse_requirements(REQUIREMENTS)
+    native = {name: version for name, version, *_ in NATIVE_COMPONENTS}
+    # sbom_components() keys are _norm()-ed (``_`` -> ``-``); match that.
+    ported = {_norm(c["name"]): c["version"] for c in ported_components()}
+    dual = {_norm(c["name"]): c["version"]
+            for c in dual_engine_components()}
+    frontend = {_norm(c["name"]): c["version"]
+                for c in frontend_components()}
+    dev_gate = {_norm(c["name"]): c["version"]
+                for c in dev_gate_components()}
+    trimmed = {_norm(c["name"]): c["version"]
+               for c in trimmed_components()}
+    errors: list = []
+    if duplicate_names:
+        errors.append(f"duplicate SBOM component names: {duplicate_names}")
+    dual_missing = sorted(set(dual) - set(sbom))
+    dual_diff = sorted(
+        (name, dual[name], sbom[name])
+        for name in set(dual) & set(sbom)
+        if dual[name] != sbom[name]
+    )
+    if dual_missing:
+        errors.append(
+            f"dual-engine components missing from SBOM: {dual_missing}")
+    if dual_diff:
+        errors.append(
+            f"dual-engine component version mismatch: {dual_diff}")
+    overlap = sorted(set(dual) & (set(req) | set(native) | set(ported)))
+    if overlap:
+        errors.append(
+            f"dual-engine components duplicate other registrations: {overlap}")
+    frontend_missing = sorted(set(frontend) - set(sbom))
+    frontend_diff = sorted(
+        (name, frontend[name], sbom[name])
+        for name in set(frontend) & set(sbom)
+        if frontend[name] != sbom[name]
+    )
+    if frontend_missing:
+        errors.append(
+            f"frontend components missing from SBOM: {frontend_missing}")
+    if frontend_diff:
+        errors.append(
+            f"frontend component version mismatch: {frontend_diff}")
+    frontend_overlap = sorted(
+        set(frontend) & (set(req) | set(native) | set(ported) | set(dual)))
+    if frontend_overlap:
+        errors.append(
+            "frontend components duplicate other registrations: "
+            f"{frontend_overlap}")
+    # Single-ledger cross-check: every frontend table entry must be
+    # registered in oss-registry.yaml as category frontend with the
+    # same version + license; drift in either place fails verify.
+    registry_frontend = oss_registry_frontend()
+    registry_drift = sorted(
+        (name, version, license_id, registry_frontend.get(name))
+        for name, version, license_id, *_ in FRONTEND_COMPONENTS
+        if registry_frontend.get(name) != (version, license_id)
+    )
+    if registry_drift:
+        errors.append(
+            "frontend components drift from oss-registry.yaml "
+            "(name, table version, table license, registry "
+            f"(version, license)): {registry_drift}")
+    dev_gate_missing = sorted(set(dev_gate) - set(sbom))
+    dev_gate_diff = sorted(
+        (name, dev_gate[name], sbom[name])
+        for name in set(dev_gate) & set(sbom)
+        if dev_gate[name] != sbom[name]
+    )
+    if dev_gate_missing:
+        errors.append(
+            f"dev-gate components missing from SBOM: {dev_gate_missing}")
+    if dev_gate_diff:
+        errors.append(
+            f"dev-gate component version mismatch: {dev_gate_diff}")
+    dev_gate_overlap = sorted(
+        set(dev_gate) & (set(req) | set(native) | set(ported)
+                         | set(dual) | set(frontend)))
+    if dev_gate_overlap:
+        errors.append(
+            "dev-gate components duplicate other registrations: "
+            f"{dev_gate_overlap}")
+    # Single-ledger cross-check: dev-gate table entries must be
+    # registered in oss-registry.yaml as category security with the
+    # same version + license.
+    registry_security = oss_registry_category("security")
+    dev_gate_registry_drift = sorted(
+        (name, version, license_id, registry_security.get(name))
+        for name, version, license_id, *_ in DEV_GATE_COMPONENTS
+        if registry_security.get(name) != (version, license_id)
+    )
+    if dev_gate_registry_drift:
+        errors.append(
+            "dev-gate components drift from oss-registry.yaml "
+            "(name, table version, table license, registry "
+            f"(version, license)): {dev_gate_registry_drift}")
+    trimmed_missing = sorted(set(trimmed) - set(sbom))
+    trimmed_diff = sorted(
+        (name, trimmed[name], sbom[name])
+        for name in set(trimmed) & set(sbom)
+        if trimmed[name] != sbom[name]
+    )
+    if trimmed_missing:
+        errors.append(
+            f"trimmed components missing from SBOM: {trimmed_missing}")
+    if trimmed_diff:
+        errors.append(
+            f"trimmed component version mismatch: {trimmed_diff}")
+    trimmed_overlap = sorted(
+        set(trimmed) & (set(req) | set(native) | set(ported)
+                        | set(dual) | set(frontend) | set(dev_gate)))
+    if trimmed_overlap:
+        errors.append(
+            "trimmed components duplicate other registrations: "
+            f"{trimmed_overlap}")
+    # Single-ledger cross-check: trimmed table entries must be
+    # registered in oss-registry.yaml as category
+    # context-compression with the same version + license.
+    registry_trimmed = oss_registry_category("context-compression")
+    trimmed_registry_drift = sorted(
+        (name, version, license_id, registry_trimmed.get(name))
+        for name, version, license_id, *_ in TRIMMED_COMPONENTS
+        if registry_trimmed.get(name) != (version, license_id)
+    )
+    if trimmed_registry_drift:
+        errors.append(
+            "trimmed components drift from oss-registry.yaml "
+            "(name, table version, table license, registry "
+            f"(version, license)): {trimmed_registry_drift}")
+    missing = sorted(set(req) - set(sbom))
+    extra = sorted(set(sbom) - set(req) - set(native) - set(ported)
+                   - set(dual) - set(frontend) - set(dev_gate)
+                   - set(trimmed))
+    ported_missing = sorted(set(ported) - set(sbom))
+    ported_diff = sorted(
+        (name, ported[name], sbom[name])
+        for name in set(ported) & set(sbom)
+        if ported[name] != sbom[name]
+    )
+    if ported_missing:
+        errors.append(
+            f"ported upstream components missing from SBOM: {ported_missing}")
+    if ported_diff:
+        errors.append(
+            f"ported upstream component commit mismatch: {ported_diff}")
+    # Full-component compare for ported entries (E2): name/version
+    # alone let a stale SBOM pass verify-only while the Windows
+    # byte-compare job failed -- rakazo/openmausbot gained
+    # NOTICE.txt, so fresh generation carries liuhao:notice-file
+    # on their 16 modules and the committed SBOM did not. Any
+    # property drift (notice/license file, wiring, paths) is fatal
+    # here too, on every platform.
+    raw_by_name = {str(c.get("name") or ""): c
+                   for c in raw.get("components") or []}
+    ported_full_diff = sorted(
+        c["name"] for c in ported_components()
+        if _canonicalize(raw_by_name.get(c["name"]))
+        != _canonicalize(c))
+    if ported_full_diff:
+        errors.append(
+            "ported upstream components differ from registration "
+            f"(full compare): {ported_full_diff}")
+    # Pinned requirements licenses (E2): SBOM, pin table, and the
+    # oss-registry observability registration must agree, so an
+    # ambient-environment regeneration cannot silently drop them.
+    registry_observability = oss_registry_category("observability")
+    license_pin_diff = sorted(
+        name for name, license_id in REQUIREMENTS_LICENSE_PINS.items()
+        if (raw_by_name.get(name) or {}).get("licenses")
+        != [{"license": {"id": license_id}}]
+        or registry_observability.get(name, ("", ""))[1] != license_id
+        or _norm(name) not in req)
+    if license_pin_diff:
+        errors.append(
+            "pinned requirements licenses drift (SBOM / pin table / "
+            f"oss-registry / requirements.txt): {license_pin_diff}")
+    native_missing = sorted(set(native) - set(sbom))
+    native_diff = sorted(
+        (name, native[name], sbom[name])
+        for name in set(native) & set(sbom)
+        if native[name] != sbom[name]
+    )
+    if native_missing:
+        errors.append(f"native components missing from SBOM: {native_missing}")
+    if native_diff:
+        errors.append(f"native component version mismatch: {native_diff}")
+    version_diff = sorted(
+        (name, req[name], sbom[name])
+        for name in set(req) & set(sbom)
+        if req[name] != sbom[name]
+    )
+    if missing:
+        errors.append(f"in requirements.txt but missing from SBOM: {missing}")
+    if extra:
+        errors.append(f"in SBOM but not in requirements.txt: {extra}")
+    if version_diff:
+        errors.append(f"version mismatch vs requirements.txt: {version_diff}")
+    print(f"SBOM components: {len(sbom)}; requirements.txt pinned: {len(req)}; "
+          f"native components: {len(native)}; "
+          f"ported upstream components: {len(ported)}; "
+          f"dual-engine components: {len(dual)}; "
+          f"frontend components: {len(frontend)}; "
+          f"dev-gate components: {len(dev_gate)}; "
+          f"trimmed components: {len(trimmed)}")
+    if errors:
+        for error in errors:
+            print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    print("SBOM matches requirements.txt + native + ported upstream + "
+          "dual-engine + frontend + dev-gate + trimmed components exactly "
+          "(names + versions, no duplicates).")
+    # Cross-check vs uv.lock: shared-package version drift reported;
+    if UV_LOCK.exists():
+        lock = parse_uv_lock(UV_LOCK)
+        lock_missing = sorted(set(lock) - set(sbom) - set(native) - set(dual))
+        lock_diff = sorted(
+            (name, sorted(lock[name]), sbom[name])
+            for name in set(lock) & set(sbom)
+            if sbom[name] not in lock[name]
+        )
+        print(f"uv.lock packages: {len(lock)} "
+              f"({len(lock_missing)} extras/dev/transitive only in lock, "
+              "expected outside the runtime SBOM)")
+        if lock_diff:
+            print(
+                "WARNING: uv.lock version drift vs the SBOM "
+                f"({len(lock_diff)} version diffs) — align pyproject caps, "
+                "uv.lock, requirements.txt and the SBOM in one round.",
+                file=sys.stderr,
+            )
+            print(f"  version diffs (name, uv.lock, SBOM): {lock_diff}",
+                  file=sys.stderr)
+        else:
+            print("uv.lock agrees with the SBOM on shared packages.")
+    return 0
+
+
+def _first_diff(committed: bytes, fresh: bytes) -> str:
+    """One-line diagnostic for a byte mismatch (offset/line/context).
+
+    The comparison stays a strict byte comparison; this only makes a
+    CI failure self-explaining instead of a bare "differs".
+    """
+    limit = min(len(committed), len(fresh))
+    offset = next((i for i in range(limit) if committed[i] != fresh[i]),
+                  limit)
+    line = committed[:offset].count(b"\n") + 1
+    context = 60
+    crlf = b"\r\n"
+    return (
+        f"first difference at byte {offset} (line {line}); "
+        f"committed {len(committed)} bytes / "
+        f"{committed.count(crlf)} CRLF, "
+        f"fresh {len(fresh)} bytes / {fresh.count(crlf)} CRLF; "
+        f"committed context {committed[offset:offset + context]!r}, "
+        f"fresh context {fresh[offset:offset + context]!r}"
+    )
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument(
+        "--check", action="store_true",
+        help="regenerate to a temp file and fail if the committed SBOM differs",
+    )
+    parser.add_argument(
+        "--verify-only", action="store_true",
+        help="only verify an existing SBOM file (no generation)",
+    )
+    args = parser.parse_args(argv)
+    if args.verify_only:
+        return verify(args.output)
+    if args.check:
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = Path(tmp) / "sbom-cyclonedx.json"
+            generate(candidate)
+            committed = args.output.read_bytes() if args.output.exists() else b""
+            fresh = candidate.read_bytes()
+            if committed != fresh:
+                print(
+                    f"FAIL: committed SBOM {args.output} differs from a fresh "
+                    "generation; run scripts/generate_sbom.py to regenerate. "
+                    + _first_diff(committed, fresh),
+                    file=sys.stderr,
+                )
+                return 1
+            print(f"SBOM {args.output} matches a fresh generation.")
+            return verify(args.output)
+    generate(args.output)
+    return verify(args.output)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

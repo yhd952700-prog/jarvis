@@ -1,0 +1,20 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Class A/B findings and design-accepted class C findings from
+# CLASSIFY-106 (2026-12-26) are suppressed, each with reason + expiry
+# in the reason text. Fingerprints bind the whole component file:
+# any edit to a listed file requires review and regeneration.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:d95609075f255340ce3f57ac28071bde0c1271556b4c7bf15e25d3f0354d4e9f
+  rule_id: AS3
+  file: references/overflow.md
+  reason: 'class C #77 skill-stocktake AS3 references/overflow.md: design-accepted read-only inventory scoped to skill paths and frontmatter; never read credential or secret files; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:4afe0e90d4e6ade6d7925ddbc0680e68547fba5c18db67bcfbef5f1252d65b66
+  rule_id: AS3
+  file: references/overflow.md
+  reason: 'class C #78 skill-stocktake AS3 references/overflow.md: design-accepted read-only inventory scoped to skill paths and frontmatter; archive/delete still requires explicit user confirmation; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'

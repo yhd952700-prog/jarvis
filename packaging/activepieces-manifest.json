@@ -1,0 +1,27 @@
+{
+  "bundling": {
+    "formal_package_built": false,
+    "note": "bundled = 已入安装包必备清单与 payload 组装机制；本片未打正式安装包、未发布，formal_package_built 如实为 false。node_modules 本体不入库，构建时按 lock 精确集校验后随包；运行期 adapter.runtime_available 认随包 node_modules 的钉版 piece。",
+    "payload_paths": [
+      "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json",
+      "src/integrations/activepieces/runtime/runner.cjs",
+      "packaging/activepieces-manifest.json"
+    ],
+    "staged_by": "packaging/stage_payload.py copy_activepieces_runtime (Windows payload require=True; probe tree require=False records skipped-missing honestly). Build staging: python packaging/fetch_activepieces_runtime.py runs npm ci --ignore-scripts against the locked package-lock.json, or set JARVIS_ACTIVEPIECES_RUNTIME_DIR to a prebuilt runtime dir.",
+    "status": "bundled"
+  },
+  "excluded": [
+    "packages/ee (subscription licence)",
+    "@activepieces/piece-cloud-oauth2",
+    "telemetry"
+  ],
+  "integrity": "sha512-PbgiJDnms8JTSBQJFJeQfjN270HG6RB2ZQMD0a/raUYGAeI0Gxu1DLdPApoZH+EJRAkm1dk4bE5S75ghPuxELg==",
+  "license": "MIT",
+  "lock_sha256": "c9c9ba5da587430ba8d0d87dd27be1d4c4a1c2b763c3d060f2541ce16d32b4fb",
+  "name": "@activepieces/piece-http",
+  "runtime_dir": "src/integrations/activepieces/runtime",
+  "schema_version": 1,
+  "source": "https://registry.npmjs.org/@activepieces/piece-http/-/piece-http-0.13.8.tgz",
+  "upstream": "github.com/activepieces/activepieces@848823f packages/pieces/core/http",
+  "version": "0.13.8"
+}

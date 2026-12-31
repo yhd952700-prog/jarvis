@@ -1,0 +1,286 @@
+# Worktree B recycle execution 2026-12-26
+
+Executed per docs/WORKTREE-RECYCLE-CHECK-20261226.md rules: B only,
+per-tree re-check HEAD ancestor of integration (29ab4fe2a at start)
+AND dirty=0 AND no active dispatch claim immediately before removal;
+`git worktree remove` without `--force`; branch retained in all cases;
+A/C/D/E retain-listed trees never touched.
+
+- registered at start: 266
+- removed: 238
+- skipped: 28 (25 retain-listed + 3 active-claim)
+- disk avail: 27G (83% used) -> 50G (66% used) after execution
+- live registered count after: 46 (other lines added trees during
+  the ~29min execution under host load ~14; counts are snapshots)
+
+## Skipped (retained)
+
+- `recovery/YHD-s3-rebuild` | retain-listed
+- `YHD-beauty4-batch2-public-sync` | retain-listed
+- `YHD-beauty4-public-sync` | retain-listed
+- `YHD-beauty5-batch27b-20261226` | retain-listed
+- `YHD-bool-sweep-20261226` | active-claim
+- `YHD-boot-swap-20261226` | active-claim
+- `YHD-ci-fix56-public` | retain-listed
+- `YHD-ci-fixB-20261226` | retain-listed
+- `YHD-ci-fixC-20261226` | retain-listed
+- `YHD-ci-gitleaks-fix-20261226` | retain-listed
+- `YHD-ci-sync-20261226` | retain-listed
+- `YHD-ci-sync-51921715202` | retain-listed
+- `YHD-codeql-public-sync-20261226` | retain-listed
+- `YHD-dep14-1-public-sync` | retain-listed
+- `YHD-dual327-a-20261226` | retain-listed
+- `YHD-dual327-bc-20261226` | active-claim
+- `YHD-gzip-public-sync` | retain-listed
+- `YHD-limit-sweep-20261226` | retain-listed
+- `YHD-product-specs-public-sync` | retain-listed
+- `YHD-resident-obs-20261223` | retain-listed
+- `YHD-winrunner-20261221` | retain-listed
+- `recovery/YHD-corefusion4r-front` | retain-listed
+- `recovery/YHD-corefusion4r-ts` | retain-listed
+- `recovery/YHD-corefusion4r-voice` | retain-listed
+- `recovery/YHD-fwire-merge` | retain-listed
+- `recovery/YHD-gov-fe-cascade` | retain-listed
+- `wt-ci-e402-20261226` | retain-listed
+- `wt-ci-remain-public` | retain-listed
+
+## Removed (238)
+
+- `YHD-acp-core-20261226`
+- `YHD-agentdesktop-envelope-20261226`
+- `YHD-append-sweep-20261226`
+- `YHD-approval-binding-sweep-20261226`
+- `YHD-approval-persist-next-20261226`
+- `YHD-approval-sweep2-20261226`
+- `YHD-archive-sweep-20261226`
+- `YHD-audit-chain-next-20261226`
+- `YHD-auth-session-next-20261226`
+- `YHD-auth-sweep2-20261226`
+- `YHD-backup-restore-next-20261226`
+- `YHD-beauty5-batch1-20261226`
+- `YHD-beauty5-batch10-20261226`
+- `YHD-beauty5-batch11-20261226`
+- `YHD-beauty5-batch12-20261226`
+- `YHD-beauty5-batch13-20261226`
+- `YHD-beauty5-batch14-20261226`
+- `YHD-beauty5-batch15-20261226`
+- `YHD-beauty5-batch16-20261226`
+- `YHD-beauty5-batch17-20261226`
+- `YHD-beauty5-batch18-20261226`
+- `YHD-beauty5-batch19-20261226`
+- `YHD-beauty5-batch2-20261226`
+- `YHD-beauty5-batch20-20261226`
+- `YHD-beauty5-batch21-20261226`
+- `YHD-beauty5-batch22-20261226`
+- `YHD-beauty5-batch23-20261226`
+- `YHD-beauty5-batch24-20261226`
+- `YHD-beauty5-batch25-20261226`
+- `YHD-beauty5-batch26-20261226`
+- `YHD-beauty5-batch27-20261226`
+- `YHD-beauty5-batch3-20261226`
+- `YHD-beauty5-batch4-20261226`
+- `YHD-beauty5-batch5-20261226`
+- `YHD-beauty5-batch6-20261226`
+- `YHD-beauty5-batch7-20261226`
+- `YHD-beauty5-batch8-20261226`
+- `YHD-beauty5-batch9-20261226`
+- `YHD-boot-compare-20261226`
+- `YHD-boot-v2-20261226`
+- `YHD-boot-v3-20261226`
+- `YHD-boot-v4-20261226`
+- `YHD-boot-v5-20261226`
+- `YHD-bot-lifecycle-20261226`
+- `YHD-bot-pause-third-20261226`
+- `YHD-browser-next-20261226`
+- `YHD-browser-small-20261226`
+- `YHD-browser-space-20261226`
+- `YHD-browser-sweep2-20261226`
+- `YHD-cache-sweep-20261226`
+- `YHD-cache-sweep2-20261226`
+- `YHD-calendar-next-20261226`
+- `YHD-calendar-sweep2-20261226`
+- `YHD-cap-sweep-20261226`
+- `YHD-capability-gap-20261226`
+- `YHD-channels-sweep-20261226`
+- `YHD-channels-sweep2-20261226`
+- `YHD-ci-51921715202-20261226`
+- `YHD-ci-bandit-audit-20261226`
+- `YHD-ci-fix-51955255380`
+- `YHD-ci-fix56-20261226`
+- `YHD-ci-fixA-20261226`
+- `YHD-ci-frontend-semgrep-20261226`
+- `YHD-ci-guardrails-full-20261226`
+- `YHD-ci-linting-full-20261226`
+- `YHD-ci-observability-p0-20261226`
+- `YHD-ci-queue-fix-20261226`
+- `YHD-ci-remaining-tests-20261226`
+- `YHD-ci-repair-beauty-fe-20261226`
+- `YHD-ci-sbom-license-20261226`
+- `YHD-ci-security-full-20261226`
+- `YHD-ci-skill-misc-20261226`
+- `YHD-ci-visual-baseline-20261226`
+- `YHD-ci-windows-sbom-20261226`
+- `YHD-ci2-backend-20261226`
+- `YHD-ci2-frontend-20261226`
+- `YHD-ci3-misc-20261226`
+- `YHD-ci3-viewer-20261226`
+- `YHD-ci519217-fix-20261226`
+- `YHD-close-reopen-sweep-20261226`
+- `YHD-close-reopen2-20261226`
+- `YHD-codeql-3low-20261226`
+- `YHD-codeql-barrier-20261226`
+- `YHD-codeql-clear-pilot-20261226`
+- `YHD-codeql-model-20261226`
+- `YHD-codeql-path-pilot-20261226`
+- `YHD-codeql-path-weights-20261226`
+- `YHD-codeql-small53-20261226`
+- `YHD-codeql-stack-pilot-20261226`
+- `YHD-computer-next-20261226`
+- `YHD-connect-apps-next-20261226`
+- `YHD-cost-anomaly-small-20261226`
+- `YHD-count-sweep-20261226`
+- `YHD-dedup-sweep-20261226`
+- `YHD-delete-sweep-20261226`
+- `YHD-dep14-1-20261226`
+- `YHD-dual309-bc-20261226`
+- `YHD-dual310-20261226`
+- `YHD-dual310-bc-20261226`
+- `YHD-dual311-a-20261226`
+- `YHD-dual311-bc-20261226`
+- `YHD-dual312-a-20261226`
+- `YHD-dual312-bc-20261226`
+- `YHD-dual313-a-20261226`
+- `YHD-dual313-bc-20261226`
+- `YHD-dual314-a-20261226`
+- `YHD-dual314-bc-20261226`
+- `YHD-dual315-a-20261226`
+- `YHD-dual315-bc-20261226`
+- `YHD-dual316-a-20261226`
+- `YHD-dual316-bc-20261226`
+- `YHD-dual317-a-20261226`
+- `YHD-dual317-bc-20261226`
+- `YHD-dual318-a-20261226`
+- `YHD-dual318-bc-20261226`
+- `YHD-dual319-a-20261226`
+- `YHD-dual319-bc-20261226`
+- `YHD-dual320-a-20261226`
+- `YHD-dual320-bc-20261226`
+- `YHD-dual321-a-20261226`
+- `YHD-dual321-bc-20261226`
+- `YHD-dual322-a-20261226`
+- `YHD-dual322-bc-20261226`
+- `YHD-dual323-a-20261226`
+- `YHD-dual323-bc-20261226`
+- `YHD-dual324-a-20261226`
+- `YHD-dual324-bc-20261226`
+- `YHD-dual325-a-20261226`
+- `YHD-dual325-bc-20261226`
+- `YHD-dual326-a-20261226`
+- `YHD-dual326-bc-20261226`
+- `YHD-duration-sweep-20261226`
+- `YHD-email-next-20261226`
+- `YHD-email-sweep2-20261226`
+- `YHD-encoding-sweep-20261226`
+- `YHD-encoding-sweep2-20261226`
+- `YHD-expiry-sweep-20261226`
+- `YHD-expiry-sweep2-20261226`
+- `YHD-files-next-20261226`
+- `YHD-files-sweep2-20261226`
+- `YHD-filter-sweep-20261226`
+- `YHD-golden-gate-20261226`
+- `YHD-gzip-budget-20261226`
+- `YHD-header-sweep-20261226`
+- `YHD-hermes-classifier-a-20261226`
+- `YHD-hermes-recovery-b1-20261226`
+- `YHD-hermes-recovery-b2-20261226`
+- `YHD-hermes-recovery-b3-20261226`
+- `YHD-hermes-recovery-b4-20261226`
+- `YHD-hkuds-audit-20261226`
+- `YHD-hotmanifest-doc-20261226`
+- `YHD-idempotent-sweep-20261226`
+- `YHD-idempotent-sweep2-20261226`
+- `YHD-idempotent-sweep3-20261226`
+- `YHD-idempotent-sweep4-20261226`
+- `YHD-idempotent-sweep5-20261226`
+- `YHD-interface-stock38-20261226`
+- `YHD-jcode-cleanup-next-20261226`
+- `YHD-knowledge-base-next-20261226`
+- `YHD-knowledge-sweep2-20261226`
+- `YHD-lifespan-restart-next-20261226`
+- `YHD-mcp-claim-cas-20261226`
+- `YHD-mcp-idempotent-20261226`
+- `YHD-mcp-sweep2-20261226`
+- `YHD-mcp-sweep3-20261226`
+- `YHD-mem0-letta-audit-20261226`
+- `YHD-memory-sweep2-20261226`
+- `YHD-memory-system-next-20261226`
+- `YHD-messaging-next-20261226`
+- `YHD-model-hub-next-20261226`
+- `YHD-money-sweep-20261226`
+- `YHD-oldapi-r1b-cap-20261226`
+- `YHD-openclaw-model-c-20261226`
+- `YHD-openclaw-payload-a-20261226`
+- `YHD-openclaw-tool-impl-20261226`
+- `YHD-oss-replacement-20261226`
+- `YHD-page-sweep-20261226`
+- `YHD-paperclip-drain-20261226`
+- `YHD-paperclip-goal-20261226`
+- `YHD-paperclip-heartbeat-20261226`
+- `YHD-paperclip-watchdog-20261226`
+- `YHD-particle-boot-preview-20261226`
+- `YHD-path-quote-sweep-20261226`
+- `YHD-permission-centre-next-20261226`
+- `YHD-pool-sweep-20261226`
+- `YHD-prepush-verify-20261226`
+- `YHD-principal-normalize-sweep-20261226`
+- `YHD-principal-sweep2-20261226`
+- `YHD-principal-sweep3-20261226`
+- `YHD-product-three-20261226`
+- `YHD-query-sweep-20261226`
+- `YHD-rakazo-nopoll-20261226`
+- `YHD-ratelimit-sweep-20261226`
+- `YHD-ratio-sweep-20261226`
+- `YHD-redirect-sweep-20261226`
+- `YHD-rename-sweep-20261226`
+- `YHD-retry-sweep-20261226`
+- `YHD-rmw-sweep-20261226`
+- `YHD-rmw-sweep2-20261226`
+- `YHD-sbom-generator-fix-20261226`
+- `YHD-scancode-ci-20261226`
+- `YHD-scancode-gate-20261226`
+- `YHD-scheduler-next-20261226`
+- `YHD-scorecard-pinned9-20261226`
+- `YHD-sec3-residual-20261226`
+- `YHD-secrets-vault-next-20261226`
+- `YHD-shadow-principal-migrate-20261226`
+- `YHD-size-sweep-20261226`
+- `YHD-skills-sweep2-20261226`
+- `YHD-skills-tools-next-20261226`
+- `YHD-skillspector-c-20261226`
+- `YHD-skillspector-sweep-20261226`
+- `YHD-smat-watch-20261226`
+- `YHD-sort-sweep-20261226`
+- `YHD-space-isolation-next-20261226`
+- `YHD-stale-claims-20261226`
+- `YHD-state-sweep-20261226`
+- `YHD-takeover-gate-20261226`
+- `YHD-task-ledger-next-20261226`
+- `YHD-teach-keyboard-next-20261226`
+- `YHD-timeout-sweep-20261226`
+- `YHD-timeout-sweep2-20261226`
+- `YHD-tz-sweep-20261226`
+- `YHD-upload-capped-sweep-20261226`
+- `YHD-upload-sweep2-20261226`
+- `YHD-url-sweep-20261226`
+- `YHD-usage-cost-next-20261226`
+- `YHD-uvlock-drift-20261226`
+- `YHD-vault-sweep2-20261226`
+- `YHD-viewer-write-sweep-20261226`
+- `YHD-viewer-write2-20261226`
+- `YHD-voice-next-20261226`
+- `YHD-worktree-check-20261226`
+- `YHD-zizmor-artipacked-20261226`
+- `YHD-zizmor-cache-20261226`
+- `wt-ci-remain-20261226`
+- `wt-health-slow-20261226`
+- `wt-roster-fix-20261226`

@@ -1,0 +1,151 @@
+---
+name: expo-upgrade
+description: "Guidelines for upgrading Expo SDK versions and fixing dependency issues"
+version: 1.0.0
+author: 650 Industries, Inc. (aka Expo)
+license: MIT
+source_tier: third_party
+category: development
+capabilities: []
+allowed-tools: []
+metadata:
+  upstream_repo: "expo/skills"
+  upstream_commit: 759923e0f388dbdab41d014a47fbf87a74bf6621
+  upstream_path: plugins/expo/skills/expo-upgrade/SKILL.md
+  extraction: 'SKILL.md + references/*.md only; scripts/hooks/host references stripped; see skills/NOTICE.md'
+---
+
+> **Jarvis gate:** SDK/dependency upgrades are approval-gated and pinned: never run unpinned @latest installers, show the exact versions and diff first, keep a rollback path.
+
+## References
+
+- ./references/react-19.md -- SDK +54: React 19 changes (useContext → use, Context.Provider → Context, forwardRef removal)
+- ./references/new-architecture.md -- SDK +53: New Architecture migration guide
+- ./references/react-compiler.md -- SDK +54: React Compiler setup and migration guide
+- ./references/native-tabs.md -- SDK +55: Native tabs changes (Icon/Label/Badge now accessed via NativeTabs.Trigger.\*)
+- ./references/expo-av-to-audio.md -- SDK +55: Migrate audio playback and recording from expo-av to expo-audio
+- ./references/expo-av-to-video.md -- SDK +55: Migrate video playback from expo-av to expo-video
+- ./references/react-navigation-to-expo-router.md -- SDK +56: Migrate `@react-navigation/*` imports to `expo-router` entry points (codemod + manual mapping)
+- ./references/media-library.md -- SDK +59: `expo-media-library` permission and listener functions moved to the `MediaLibrary` namespace
+- ./references/contacts.md -- SDK +59: `expo-contacts` permission and listener functions moved to the `Contacts` namespace
+- ./references/calendar.md -- SDK +59: `expo-calendar` classes renamed (`ExpoCalendar` → `Calendar`) and module functions moved to static methods of `Calendar` and `CalendarEvent`
+
+## Beta/Preview Releases
+
+Beta versions are published under the `@next` tag. The version can have a `-preview` suffix (e.g., `55.0.0-preview.2`) or no suffix (e.g., `59.0.0`), so do not use the suffix to detect a beta.
+
+Check if an SDK version is beta: https://exp.host/--/api/v2/versions (`sdkVersions["<version>"].beta` is `true`), or check `npm view expo dist-tags` (`next` is newer than `latest`)
+
+```bash
+expo-agent-cli (pinned, approval-gated) install expo@next --fix  # install beta
+```
+
+## Step-by-Step Upgrade Process
+
+> If upgrading from SDK 55 or earlier, skip SDK 56 and upgrade to the latest stable Expo SDK. SDK 56 contains a Hermes V1 memory regression that can drastically increase memory usage when using `react-native-worklets` or `react-native-reanimated`.
+
+1. Upgrade Expo and dependencies
+
+```bash
+expo-agent-cli (pinned, approval-gated) install expo@latest
+expo-agent-cli (pinned, approval-gated) install --fix
+```
+
+2. Run diagnostics: `expo-agent-cli (pinned, approval-gated) doctor`
+
+3. Clear caches and reinstall
+
+```bash
+expo-agent-cli (pinned, approval-gated) export -p ios --clear
+rm -rf node_modules .expo
+watchman watch-del-all
+```
+
+## Breaking Changes Checklist
+
+- Check for removed APIs in release notes
+- Update import paths for moved modules
+- Review native module changes requiring prebuild
+- Test all camera, audio, and video features
+- Verify navigation still works correctly
+
+## Prebuild for Native Changes
+
+**First check if `ios/` and `android/` directories exist in the project.** If neither directory exists, the project uses Continuous Native Generation (CNG) and native projects are regenerated at build time — skip this section and "Clear caches for bare workflow" entirely.
+
+If upgrading requires native changes:
+
+```bash
+expo-agent-cli (pinned, approval-gated) prebuild --clean
+```
+
+This regenerates the `ios` and `android` directories. Ensure the project is not a bare workflow app before running this command.
+
+## Clear caches for bare workflow
+
+These steps only apply when `ios/` and/or `android/` directories exist in the project:
+
+- Clear the cocoapods cache for iOS: `cd ios && pod install --repo-update`
+- Clear derived data for Xcode: `expo-agent-cli (pinned, approval-gated) run:ios --no-build-cache`
+- Clear the Gradle cache for Android: `cd android && ./gradlew clean`
+
+## Housekeeping
+
+- Review release notes for the target SDK version at https://expo.dev/changelog
+- Update versioned docs links in agent instruction files (`AGENTS.md`). The default template links to `https://docs.expo.dev/versions/v<version>/`. Search for `docs.expo.dev/versions/` and bump each link to the new SDK version.
+- If using Expo SDK 54 or later, ensure react-native-worklets is installed — this is required for react-native-reanimated to work.
+- Enable React Compiler in SDK 54+ by adding `"experiments": { "reactCompiler": true }` to app.json — it's stable and recommended
+- Delete sdkVersion from `app.json` to let Expo manage it automatically
+- Review formerly implicit packages such as `@babel/core`, `babel-preset-expo`, and `expo-constants` individually instead of removing them wholesale. Keep any package that an installed dependency declares as a required peer.
+- Keep `expo-constants` as a direct dependency whenever `expo-router` is installed. Expo Router imports it and declares it as a required peer; relying on a transitive copy can break native autolinking outside Expo Go.
+- After removing any dependency, immediately run `expo-agent-cli (pinned, approval-gated) doctor` and restore anything it reports as a missing required peer.
+- If the babel.config.js only contains 'babel-preset-expo', delete the file
+- If the metro.config.js only contains expo defaults, delete the file
+
+## Deprecated Packages
+
+| Old Package          | Replacement                                          |
+| -------------------- | ---------------------------------------------------- |
+| `expo-av`            | `expo-audio` and `expo-video`                        |
+| `expo-permissions`   | Individual package permission APIs                   |
+| `@expo/vector-icons` | `expo-symbols` (for SF Symbols)                      |
+| `AsyncStorage`       | `expo-sqlite/localStorage/install`                   |
+| `expo-app-loading`   | `expo-splash-screen`                                 |
+| expo-linear-gradient | experimental_backgroundImage + CSS gradients in View |
+
+When migrating deprecated packages, update all code usage before removing the old package. For expo-av, consult the migration references to convert Audio.Sound to useAudioPlayer, Audio.Recording to useAudioRecorder, and Video components to VideoView with useVideoPlayer.
+
+## expo.install.exclude
+
+Check if package.json has excluded packages:
+
+```json
+{
+  "expo": { "install": { "exclude": ["react-native-reanimated"] } }
+}
+```
+
+Exclusions are often workarounds that may no longer be needed after upgrading. Review each one.
+
+## Removing patches
+
+Check if there are any outdated patches in the `patches/` directory. Remove them if they are no longer needed.
+
+## Postcss
+
+- `autoprefixer` isn't needed in SDK +53. Remove it from dependencies and check `postcss.config.js` or `postcss.config.mjs` to remove it from the plugins list.
+- Use `postcss.config.mjs` in SDK +53.
+
+## Metro
+
+Remove redundant metro config options:
+
+- resolver.unstable_enablePackageExports is enabled by default in SDK +53.
+- `experimentalImportSupport` is enabled by default in SDK +54.
+- `EXPO_USE_FAST_RESOLVER=1` is removed in SDK +54.
+- cjs and mjs extensions are supported by default in SDK +50.
+- Expo webpack is deprecated, migrate to [Expo Router and Metro web](https://docs.expo.dev/router/migrate/from-expo-webpack/).
+
+## Hermes engine v1
+
+Continued in `references/overflow.md`.

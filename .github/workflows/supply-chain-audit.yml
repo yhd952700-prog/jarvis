@@ -1,0 +1,351 @@
+# govulncheck + cargo-audit (whitehat suitable-47 CI batch, 2026-12-25)
+# + cargo-check for sdk/rust (2026-12-25: the Rust SDK had audit coverage
+# but nothing ever compiled it in CI, so a Dependabot major bump breaking
+# the build would land unseen).
+# Non-blocking baseline: govulncheck + cargo-audit are continue-on-error;
+# findings surface in the job log for triage. cargo-check is the
+# exception and gates for real (it is a compile check, not a baseline). This complements
+# trivy/pip-audit (Python + image surface) with the Go and Rust surfaces
+# they do not cover.
+# Verified against integration/jarvis-2.0 3b7cd9b23:
+#   go-engine/go.mod and sdk/go/jarvis/go.mod have no require lines
+#   (pure stdlib today), so govulncheck mainly audits stdlib/toolchain
+#   vulnerabilities and any future dependency the moment it lands.
+#   sdk/rust/jarvis-sdk has Cargo.toml but NO committed Cargo.lock, so
+#   the audit job generates the lockfile in CI and audits the resolved
+#   set; committing a lockfile remains an owner decision (recorded in
+#   docs/OSS-WHITEHAT-CI-20261225.md).
+# Pins: govulncheck v1.1.4 via go install @version; cargo-audit 0.21.0
+# via taiki-e/install-action v2.91.8. All actions SHA-pinned (verified
+# via gh api 2026-12-25). SDK compile toolchains pinned per job
+# (workflow cluster59, SHAs verified via gh api 2026-12-31): rust
+# 1.101.0, temurin 21 + Maven 3.9.11 (sha512-checked), php 8.3 +
+# composer 2.11.4, dotnet 8.0.x, ruby 3.4 -- the blocking SDK gates
+# no longer ride the runner image's floating toolchains.
+name: Supply-chain audit (non-blocking)
+
+on:
+  schedule:
+    - cron: "7 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "go-engine/**"
+      - "sdk/go/**"
+      - "sdk/rust/**"
+      - "sdk/javascript/**"
+      - "sdk/java/**"
+      - "sdk/php/**"
+      - "sdk/csharp/**"
+      - "sdk/ruby/**"
+      - ".github/workflows/supply-chain-audit.yml"
+  # push mirrors pull_request paths (workflow cluster32): cargo-check is
+  # blocking, but batches land by direct push to main -- without this
+  # trigger a Rust SDK build break landed unseen until the Monday
+  # schedule, the exact failure cargo-check was added to catch.
+  push:
+    branches: [main]
+    paths:
+      - "go-engine/**"
+      - "sdk/go/**"
+      - "sdk/rust/**"
+      - "sdk/javascript/**"
+      - "sdk/java/**"
+      - "sdk/php/**"
+      - "sdk/csharp/**"
+      - "sdk/ruby/**"
+      - ".github/workflows/supply-chain-audit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  govulncheck:
+    name: govulncheck (go-engine + sdk/go)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-engine/go.mod
+          # cache: false (workflow cluster60): setup-go enables its
+          # module/build cache by default; these audit jobs build the
+          # govulncheck binary / SDK from that cache, so a poisoned
+          # cache must not feed the audit tool itself.
+          cache: false
+
+      - name: Install govulncheck (pinned)
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+
+      - name: govulncheck go-engine
+        working-directory: go-engine
+        run: govulncheck ./...
+
+      - name: govulncheck sdk/go/jarvis
+        if: always()
+        working-directory: sdk/go/jarvis
+        run: govulncheck ./...
+
+  cargo-audit:
+    name: cargo-audit (sdk/rust)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned toolchain (workflow cluster59): the blocking cargo-check
+      # gate rode whatever rustc the runner image shipped that week.
+      - name: Set up Rust (pinned)
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: '1.101.0'
+
+      - name: Install cargo-audit (pinned)
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-audit@0.21.0
+
+      - name: Generate lockfile and audit sdk/rust/jarvis-sdk
+        working-directory: sdk/rust/jarvis-sdk
+        run: |
+          cargo generate-lockfile
+          cargo audit
+
+  cargo-check:
+    name: cargo check (sdk/rust)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster29): a compile check is not
+    # a findings baseline. With continue-on-error a build break still
+    # reported a green job and landed unseen -- the exact failure this
+    # job was added to catch.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned toolchain (workflow cluster59): the blocking cargo-check
+      # gate rode whatever rustc the runner image shipped that week.
+      - name: Set up Rust (pinned)
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: '1.101.0'
+
+      # --all-targets also type-checks tests/dev-dependencies, and the
+      # native-tls feature pinned in Cargo.toml must keep resolving
+      # (reqwest 0.13 defaults to rustls; see Cargo.toml comment).
+      - name: cargo check sdk/rust/jarvis-sdk
+        working-directory: sdk/rust/jarvis-sdk
+        run: |
+          cargo --version
+          cargo check --all-targets
+
+  go-sdk-check:
+    name: go build+vet (sdk/go)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster34): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: sdk/go/jarvis/go.mod
+          # cache: false (workflow cluster60): setup-go enables its
+          # module/build cache by default; these audit jobs build the
+          # govulncheck binary / SDK from that cache, so a poisoned
+          # cache must not feed the audit tool itself.
+          cache: false
+
+      - name: go build + vet sdk/go/jarvis
+        working-directory: sdk/go/jarvis
+        run: |
+          go version
+          go build ./...
+          go vet ./...
+
+  js-sdk-check:
+    name: tsc build (sdk/javascript)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster34): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+
+      # --ignore-scripts: the package prepare script runs the same tsc
+      # build; run it explicitly below so a build break is this step,
+      # not an install side effect. npm ci installs the locked tree.
+      - name: npm ci + build sdk/javascript/jarvis-sdk
+        working-directory: sdk/javascript/jarvis-sdk
+        run: |
+          node --version
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+
+  java-sdk-check:
+    name: mvn compile (sdk/java)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster34): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29). Until
+    # now this SDK compiled only inside the continue-on-error SpotBugs
+    # job, so a build break reported green.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned toolchain (workflow cluster59): the blocking mvn compile
+      # gate rode whatever JDK/Maven the runner image shipped.
+      - name: Set up Java (pinned)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Maven (pinned, sha512-checked)
+        run: |
+          curl -sSfL -o /tmp/apache-maven.tgz https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.tar.gz
+          echo "bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978  /tmp/apache-maven.tgz" | sha512sum -c -
+          tar -xzf /tmp/apache-maven.tgz -C /tmp
+          echo "/tmp/apache-maven-3.9.11/bin" >> "$GITHUB_PATH"
+      # pom.xml pins source/target 11; temurin 21 compiles that level.
+      - name: mvn compile sdk/java/jarvis-sdk
+        run: |
+          java -version
+          mvn -version
+          mvn -q -f sdk/java/jarvis-sdk/pom.xml compile
+
+  php-sdk-check:
+    name: composer validate + php -l (sdk/php)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster35): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    # Dependabot updates this SDK (composer) and nothing compiled it.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned toolchain (workflow cluster59): composer.json requires
+      # php >=7.4; 8.3 lints that level without floating with the
+      # runner image.
+      - name: Set up PHP (pinned)
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:2.11.4
+
+      - name: composer validate + php -l sdk/php/jarvis-sdk
+        working-directory: sdk/php/jarvis-sdk
+        run: |
+          php -v
+          composer --version
+          composer validate --no-check-publish
+          # cluster44: find|xargs masked a missing src/ (no pipefail
+          # in the default shell) and xargs ran php once on zero
+          # files. Materialise the list, assert non-empty, then lint.
+          find src -name '*.php' -print0 > /tmp/php-sdk-files0
+          test -s /tmp/php-sdk-files0
+          xargs -0 -n1 php -l < /tmp/php-sdk-files0
+
+  csharp-sdk-check:
+    name: dotnet build (sdk/csharp)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster35): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    # Dependabot updates this SDK (nuget) and nothing compiled it.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned toolchain (workflow cluster59): the csproj targets
+      # net6.0 with no package references, so the build only needs the
+      # targeting pack restore pulls from NuGet; the 8.0 LTS SDK line
+      # builds that target without floating with the runner image.
+      - name: Set up .NET (pinned)
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '8.0.x'
+          cache: false
+
+      - name: dotnet build sdk/csharp/jarvis-sdk
+        run: |
+          dotnet --version
+          dotnet build sdk/csharp/jarvis-sdk/JarvisSdk.csproj -c Release --nologo
+
+  ruby-sdk-check:
+    name: ruby -c + gem build (sdk/ruby)
+    runs-on: ubuntu-24.04
+    # Blocking on purpose (workflow cluster35): compile check, not a
+    # findings baseline -- same rule as cargo-check (cluster29).
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned toolchain (workflow cluster59): the gemspec requires
+      # ruby >= 2.7.0; 3.4 parses that level without floating with
+      # the runner image. gem build validates the spec itself.
+      - name: Set up Ruby (pinned)
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: '3.4'
+          bundler-cache: false
+
+      - name: ruby -c + gem build sdk/ruby/jarvis-sdk
+        working-directory: sdk/ruby/jarvis-sdk
+        run: |
+          ruby -v
+          # cluster44: same find|xargs false green as php-sdk-check
+          # (ruby -c on zero files lints empty stdin: Syntax OK).
+          find lib -name '*.rb' -print0 > /tmp/ruby-sdk-files0
+          test -s /tmp/ruby-sdk-files0
+          xargs -0 -n1 ruby -c < /tmp/ruby-sdk-files0
+          gem build jarvis-sdk.gemspec --output=/tmp/jarvis-sdk.gem
+
+# Still uncovered, recorded not hidden (workflow cluster35):
+# sdk/kotlin has no Gradle wrapper committed, so a CI build would
+# ride whatever Gradle the runner ships (unpinned); sdk/swift needs
+# a macOS runner, outside the pinned runner labels. Both need an
+# owner decision before a blocking gate can be honest.

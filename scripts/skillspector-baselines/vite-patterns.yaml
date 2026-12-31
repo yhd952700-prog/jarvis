@@ -1,0 +1,16 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Only class A/B findings from CLASSIFY-106 (2026-12-26) are suppressed,
+# each with reason + expiry in the reason text. C findings stay active.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:64ec91e4d9b60600a7f8327799085732c0d5e2e6aaf308ed68211a5f1c3aa4a6
+  rule_id: AE1
+  file: SKILL.md
+  reason: 'class B #99 vite-patterns AE1 SKILL.md: scanner coverage gap, referenced
+    artifact not fully inspected; not a skill content defect; expires 2027-03-26 or
+    skillspector upgrade, whichever first; rescan and re-review on expiry'

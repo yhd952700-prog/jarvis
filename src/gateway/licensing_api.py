@@ -1,0 +1,27 @@
+"""商业化技术脚手架端点（E19）：授权校验 + 收款/分发预留口。
+
+边界（W9）：定价、收款、授权模式、分发渠道、给客户时间全部等 Hughes
+定。本模块只做 plumbing：
+- GET  /v1/license/status   当前授权状态（默认关时明示 disabled）
+- POST /v1/license/verify   校验一份许可证载荷（valid/expired/revoked/invalid）
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from fastapi import APIRouter, Body
+
+from src.licensing.license import license_status, verify_license_payload
+
+router = APIRouter(tags=["licensing"])
+
+
+@router.get("/v1/license/status")
+def get_license_status() -> Dict[str, Any]:
+    return license_status()
+
+
+@router.post("/v1/license/verify")
+def post_license_verify(payload: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
+    return verify_license_payload(payload)

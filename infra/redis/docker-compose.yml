@@ -1,0 +1,337 @@
+version: '3.8'
+
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Cluster auth needs BOTH directives on every node: requirepass
+# gates clients, masterauth is what a replica presents when it
+# syncs from its master (and what a promoted replica's followers
+# present after failover). requirepass alone leaves replica sync
+# unauthenticated -- the cluster forms but never replicates.
+# Both go through the stdin config, never argv (cluster36).
+services:
+  redis-master-1:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: jarvis-redis-master-1
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security}
+    command:
+      - sh
+      - -c
+      - >-
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
+    volumes:
+      - redis-master-1-data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+  redis-master-2:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: jarvis-redis-master-2
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security}
+    command:
+      - sh
+      - -c
+      - >-
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
+    volumes:
+      - redis-master-2-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+  redis-master-3:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: jarvis-redis-master-3
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security}
+    command:
+      - sh
+      - -c
+      - >-
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes --cluster-config-file nodes.conf
+    volumes:
+      - redis-master-3-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+  redis-replica-1:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: jarvis-redis-replica-1
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security}
+    command:
+      - sh
+      - -c
+      - >-
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
+    volumes:
+      - redis-replica-1-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+  redis-replica-2:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: jarvis-redis-replica-2
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security}
+    command:
+      - sh
+      - -c
+      - >-
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
+    volumes:
+      - redis-replica-2-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+  redis-replica-3:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: jarvis-redis-replica-3
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security}
+    command:
+      - sh
+      - -c
+      - >-
+        esc=$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'); printf 'requirepass "%s"\nmasterauth "%s"\n' "$$esc" "$$esc" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru --cluster-enabled yes
+    volumes:
+      - redis-replica-3-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+volumes:
+  redis-master-1-data:
+  redis-master-2-data:
+  redis-master-3-data:
+  redis-replica-1-data:
+  redis-replica-2-data:
+  redis-replica-3-data:
+
+networks:
+  jarvis-network:
+    driver: bridge

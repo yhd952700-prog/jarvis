@@ -1,0 +1,3 @@
+- **Cognitive behavioral patterns**: Identifying specific cognitive distortions (Beck) that drive character decisions
+- **Developmental trajectories**: How early experiences (Erikson's stages, Bowlby) shape adult personality in realistic, non-deterministic ways
+- **Cross-cultural psychology**: Understanding how psychological "norms" vary across cultures (Hofstede, Markus & Kitayama)

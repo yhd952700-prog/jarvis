@@ -1,0 +1,36 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Class A/B findings and design-accepted class C findings from
+# CLASSIFY-106 (2026-12-26) are suppressed, each with reason + expiry
+# in the reason text. Fingerprints bind the whole component file:
+# any edit to a listed file requires review and regeneration.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:4821d8cd0e9dbef8e019a3dcf26ce5141af5060cb37754d13775233ce4a21182
+  rule_id: PE3
+  file: SKILL.md
+  reason: 'class C #100 web-perimeter-owasp-2025-audit PE3 SKILL.md: design-accepted authorized bounded audit probe; authorization first, rate-limited sequential requests, boolean-only secret signals; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:06992fd675784e6218a435455583862e20c37f33da2145d4a45b5604b29f1913
+  rule_id: PE3
+  file: references/overflow.md
+  reason: 'class A #101 web-perimeter-owasp-2025-audit PE3 references/overflow.md: documentation counter-example/defensive mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:5b745a2330e778d659b072810d21e2ce5235584fac42c6dc3d8765f026b08621
+  rule_id: TM3
+  file: SKILL.md
+  reason: 'class A #102 web-perimeter-owasp-2025-audit TM3 SKILL.md: documentation counter-example/defensive mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:6265b5a1f0318fbb9e020f39ec1092d4f21aa04e3f9ad39350c2cfd5106c663d
+  rule_id: E1
+  file: references/overflow.md
+  reason: 'class C #103 web-perimeter-owasp-2025-audit E1 references/overflow.md: design-accepted authorized bounded audit probe; isolation proof, bounded timeouts, boolean-only signals, no exfiltration; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:bb1ab7e5cc0d1a2445e29088eb88ebf776ae902db04ac413347d8f4bcad97de1
+  rule_id: E1
+  file: references/overflow.md
+  reason: 'class C #104 web-perimeter-owasp-2025-audit E1 references/overflow.md: design-accepted authorized bounded audit probe; isolation proof, bounded timeouts, boolean-only signals, no exfiltration; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:10a6ef1b3c7334e37256e2f40440c782205c983c67de02b4302a32c4275fc435
+  rule_id: E1
+  file: references/overflow.md
+  reason: 'class C #105 web-perimeter-owasp-2025-audit E1 references/overflow.md: design-accepted authorized bounded audit probe; isolation proof, bounded timeouts, boolean-only signals, no exfiltration; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'

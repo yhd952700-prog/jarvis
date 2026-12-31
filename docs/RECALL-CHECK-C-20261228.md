@@ -1,0 +1,6 @@
+# RECALL-CHECK-C 20261228
+Recall residual new shapes; recall first/b + memory a-i judged surfaces not redone. Probe temp-only fake values all hit. Judgement sole authority src/common/memory_value.py (decode delegates protocol decoded_identity_text, QP same contract as catalog).
+Defects: wrapped/quoted/trailing-variant key/tag/owner spellings ([gpu]/(gpu)/"gpu"/«gpu»/gpu。) and encoded spellings (alice=20bob QP, alice%20bob, alice&#32;bob) recalled nothing beside bare; garbage/duplicate prefix over 10000 rows hid true owners/tags/str_list rows.
+Fix: recall_fold decodes + unwraps whole-string wrapping + strips trailing variant dot; judged_recall_owners unwraps; owners/tags/str_list wide-scan 100000 collecting judged rows to cap. Benign: 100% coverage, café, v1.2, alice.bob, [gpu] card keep distinct.
+Guard tests/test_recall_check_c_20261228.py red4 green4; narrow recall first/b/c + memory g/h/i + guard 32 passed (--noconftest high load, CI terminal unverified); ruff F,E9 clean; premerge script not in sparse tree not run honest; tests zero deletion.
+Deploy: wrapped/encoded recall spellings now match bare; stock bad rows not rewritten/deleted. Unverified: CI terminal, full conftest, resident old tree, Windows, live mem0, real accounts.

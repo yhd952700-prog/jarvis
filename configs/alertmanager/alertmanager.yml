@@ -1,0 +1,32 @@
+# AlertManager Configuration for Jarvis AI OS
+#
+# No notification destination is configured yet (Hughes decision
+# pending): the receivers below are name-only, so firing alerts are
+# visible in the Alertmanager UI/API (127.0.0.1:9093) but are not
+# emailed anywhere. The previous version of this file could not be
+# loaded at all -- it used the singular `email_config:` map (schema
+# wants the `email_configs:` list), carried a top-level `alerts:`
+# block (alert rules belong in Prometheus `rule_files:`, and the
+# metrics it referenced are not emitted), and set no SMTP smarthost,
+# so Alertmanager's strict config decode rejected the whole file and
+# the container crash-looped while looking "configured".
+#
+# To enable email: add `smtp_smarthost:`/`smtp_from:` under `global:`
+# and an `email_configs:` list with real addresses to each receiver.
+global:
+  resolve_timeout: 5m
+
+route:
+  group_by: ['alertname', 'severity', 'provider']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  receiver: 'default'
+  routes:
+  - matchers:
+    - severity="critical"
+    receiver: 'critical-alerts'
+
+receivers:
+- name: 'default'
+- name: 'critical-alerts'

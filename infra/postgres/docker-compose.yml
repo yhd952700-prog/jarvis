@@ -1,0 +1,132 @@
+version: '3.8'
+
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres-primary:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
+    container_name: jarvis-postgres-primary
+    environment:
+      POSTGRES_DB: jarvis_ai_os
+      POSTGRES_USER: jarvis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security}
+    volumes:
+      - postgres-primary-data:/var/lib/postgresql/data
+      - ./init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis_ai_os"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+  postgres-replica:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
+    container_name: jarvis-postgres-replica
+    environment:
+      POSTGRES_DB: jarvis_ai_os
+      POSTGRES_USER: jarvis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security}
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077;
+        printf 'jarvis-postgres-primary:5432:replication:jarvis:%s\n' "$$POSTGRES_PASSWORD" > /tmp/.pgpass;
+        chown postgres:postgres /tmp/.pgpass;
+        exec docker-entrypoint.sh postgres
+        -c "primary_conninfo=host=jarvis-postgres-primary port=5432 user=jarvis passfile=/tmp/.pgpass"
+        -c replication=database -c hot_standby=on
+    volumes:
+      - postgres-replica-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis_ai_os"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+volumes:
+  postgres-primary-data:
+  postgres-replica-data:
+
+networks:
+  jarvis-network:
+    driver: bridge

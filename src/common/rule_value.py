@@ -1,0 +1,69 @@
+"""规则面形状判定唯一权威（rule-check 20261226）。
+
+只判形状：文本必须是真字符串、有界、单行/多行控制字符门。
+规则是否命中/生效仍归各 TS 判定核心，本模块不建第二判定。
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from src.common.policy_value import JOINER_CHARS, finite_nonnegative_or_none, CONTROL_FORMAT_SURROGATE_CATEGORIES
+from src.common.failure_value import failure_space_or_none as judged_rule_space  # noqa: F401
+from src.common.failure_value import failure_method_or_none as judged_rule_method  # noqa: F401
+from src.common.failure_value import failure_params_judged as judged_rule_params  # noqa: F401
+from src.common.failure_value import labelled_error_parts as rule_error_parts  # noqa: F401
+
+
+def _bad_char(ch: str, multiline: bool) -> bool:
+    if ch in "\n\t" and multiline is True:
+        return False
+    if unicodedata.category(ch) in CONTROL_FORMAT_SURROGATE_CATEGORIES:
+        return ch not in JOINER_CHARS
+    return False
+
+
+def rule_text_or_none(value, *, max_len: int, multiline: bool = False):
+    if type(max_len) is not int or not isinstance(value, str) \
+            or len(value) > max_len:
+        return None
+    if any(_bad_char(ch, multiline) for ch in value):
+        return None
+    return value
+
+
+def rule_label_or_none(value, *, max_len: int = 200):
+    text = rule_text_or_none(value, max_len=max_len)
+    return text.strip() if text is not None else None
+
+
+def stored_text_or_empty(value, *, max_len: int, multiline: bool = False) -> str:
+    text = rule_text_or_none(value, max_len=max_len, multiline=multiline)
+    return text if text is not None else ""
+
+
+finite_epoch_or_none = finite_nonnegative_or_none
+
+
+def single_line_for_block(value: str) -> str:
+    return " ".join(str(value).split())
+
+
+# --- dual-engine rule adapter shapes (rule-check 20261227) ---
+# Residual alert.rule / email.rules adapters took tampered
+# shapes straight through: a container space stringified
+# (secret fields included) into the IPC envelope, a huge
+# space rode, an unhashable method crashed build_request,
+# an unknown method echoed, bare-string params crashed,
+# secret-named params rode into the request, non-mapping
+# responses/errors crashed unwrap_response while container
+# error name/message rode repr into the raised error and
+# refusal params kept secret keys, transport/sidecar
+# exceptions echoed raw text, a garbage envelope touched
+# the sidecar, a non-mapping outcome crashed, and judge()
+# bare-dict()ed params. Garbage now fails closed; judgement
+# delegates to failure_value (params cleaning drops
+# secret-named keys; true typed facts -- booleans, counts,
+# thresholds, operator/phase labels -- survive). Correction
+# rules adapter (correction-check) and the correction/email
+# rule stores (rule-check 20261226) are not redone; the TS
+# cores stay the verdict authority.

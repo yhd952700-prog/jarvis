@@ -1,0 +1,92 @@
+name: First-Run End-to-End
+
+permissions:
+  contents: read
+
+# 为什么是「定时 + 手动」而不是每次推送都跑：
+# `scripts/verify_first_run_e2e.py` 会起一个真实网关进程、用真实厂商 Key 走完
+# 「填 Key → 测连接 → 立即对话 → 杀进程重启再对话」的完整链路。它需要两样
+# 每次推送都拿不到的东西：一把真实 Key（外部 Secret `JARVIS_E2E_API_KEY`，
+# 须由仓库管理员在 GitHub Settings → Secrets 配置，本仓不伪造、不内置）和已构建的
+# `console/dist`。因此登记为 scheduled-only 门禁（见
+# `tests/test_guardrail_scripts.py::SCHEDULED_ONLY_GATES`），
+# 不在每次提交上假装自己守住了什么。
+#
+# 缺 Key 时**不吞掉**：直接 exit 1，让「没验证」以红点的形式留在看板上，
+# 而不是伪装成通过。（数据库门已按 Hughes 2026-12-18 裁定改 CI 临时库，
+# 不再依赖外部 secret；真实厂商 Key 仍是外部凭据，不伪造。）
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '30 3 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  first-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Gateway (python -m src.gateway) spawns the dual-engine sidecar
+      # (engines >=24.24.0 <25); runner default Node 22 kills it.
+      # Pin .nvmrc like ci.yml / deployed-stack jobs (takeover93 audit).
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra google
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          # google extra 即原 requirements.txt 的编译面，锁版后安装面不变。
+      - name: Validate real-key secret
+        env:
+          # 外部 Secret：JARVIS_E2E_API_KEY（旧名 LIUHAO_E2E_API_KEY 仅作迁移期 fallback）
+          E2E_API_KEY: ${{ secrets.JARVIS_E2E_API_KEY || secrets.LIUHAO_E2E_API_KEY }}
+        run: |
+          if [ -z "$E2E_API_KEY" ]; then
+            echo "JARVIS_E2E_API_KEY secret is not configured (external secret, set it in GitHub Settings). The real-key path is NOT verified; failing instead of faking green."
+            exit 1
+          fi
+      # No console build: ui2 is the sole frontend authority and the
+      # tracked console/ dist is the rollback surface, both served
+      # as-is by the gateway (console retirement, build check).
+      - name: Run first-run end-to-end check
+        # exit 3 = NOT VERIFIED: a genuine E2E check could not obtain
+        # evidence in this environment. The script lists each gap; it never
+        # claims PASS. CI keeps it RED (A9): converting exit 3 to a warning
+        # + exit 0 made the scheduled job fake-green indefinitely.
+        # Revoked / quota-exhausted key classification is unit-test surface
+        # (tests/test_gateway_models_api.py), structurally unobtainable as
+        # real keys in CI: the script lists those as [UNIT-COVERED], does
+        # not claim E2E verification for them, and they do not force exit 3
+        # when every E2E check passes (exit 0).
+        # Key 只走环境变量，绝不进 argv（ps/审计日志可见面）。
+        env:
+          JARVIS_E2E_API_KEY: ${{ secrets.JARVIS_E2E_API_KEY || secrets.LIUHAO_E2E_API_KEY }}
+        run: |
+          set +e
+          python -u scripts/verify_first_run_e2e.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::error::NOT VERIFIED (exit 3): first-run e2e did not obtain evidence for every check; this is NOT a pass"
+          fi
+          exit "$code"

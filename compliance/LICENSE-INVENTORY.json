@@ -1,0 +1,3229 @@
+{
+  "count": 460,
+  "items": [
+    {
+      "license": "Apache-2.0",
+      "name": "a2a-sdk",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "absl-py",
+      "registered": true,
+      "risk": "low",
+      "version": "2.5.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "aiofile",
+      "registered": true,
+      "risk": "low",
+      "version": "3.12.3"
+    },
+    {
+      "license": "Python Software Foundation License",
+      "name": "aiohappyeyeballs",
+      "registered": true,
+      "risk": "low",
+      "version": "2.7.1"
+    },
+    {
+      "license": "Apache-2.0 AND MIT",
+      "name": "aiohttp",
+      "registered": true,
+      "risk": "low",
+      "version": "3.14.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "aiohttp-retry",
+      "registered": true,
+      "risk": "low",
+      "version": "2.9.1"
+    },
+    {
+      "license": "ISC",
+      "name": "aiologic",
+      "registered": true,
+      "risk": "low",
+      "version": "0.17.1"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "aiosignal",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "aiosqlite",
+      "registered": true,
+      "risk": "low",
+      "version": "0.22.1"
+    },
+    {
+      "license": "MIT",
+      "name": "all2md",
+      "registered": true,
+      "risk": "low",
+      "version": "1.21.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "altair",
+      "registered": true,
+      "risk": "low",
+      "version": "6.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "annotated-doc",
+      "registered": true,
+      "risk": "low",
+      "version": "0.0.7"
+    },
+    {
+      "license": "MIT",
+      "name": "annotated-types",
+      "registered": true,
+      "risk": "low",
+      "version": "0.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "anthropic",
+      "registered": true,
+      "risk": "low",
+      "version": "0.125.0"
+    },
+    {
+      "license": "MIT",
+      "name": "anyio",
+      "registered": true,
+      "risk": "low",
+      "version": "4.16.0"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "apprise",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "apscheduler",
+      "registered": true,
+      "risk": "low",
+      "version": "3.11.4"
+    },
+    {
+      "license": "MIT",
+      "name": "argon2-cffi",
+      "registered": true,
+      "risk": "low",
+      "version": "25.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "argon2-cffi-bindings",
+      "registered": true,
+      "risk": "low",
+      "version": "26.2.0"
+    },
+    {
+      "license": "BSD License",
+      "name": "asgiref",
+      "registered": true,
+      "risk": "low",
+      "version": "3.13.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "astral",
+      "registered": true,
+      "risk": "low",
+      "version": "3.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "asyncpg",
+      "registered": true,
+      "risk": "low",
+      "version": "0.32.0"
+    },
+    {
+      "license": "MIT",
+      "name": "attrs",
+      "registered": true,
+      "risk": "low",
+      "version": "26.1.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "authlib",
+      "registered": true,
+      "risk": "low",
+      "version": "1.9.5"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "av",
+      "registered": true,
+      "risk": "low",
+      "version": "18.1.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "babel",
+      "registered": true,
+      "risk": "low",
+      "version": "2.19.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "backoff",
+      "registered": true,
+      "risk": "low",
+      "version": "2.2.1"
+    },
+    {
+      "license": "MIT",
+      "name": "base58",
+      "registered": true,
+      "risk": "low",
+      "version": "2.2.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "bcrypt",
+      "registered": true,
+      "risk": "low",
+      "version": "5.0.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "beartype",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.1"
+    },
+    {
+      "license": "MIT",
+      "name": "beautifulsoup4",
+      "registered": true,
+      "risk": "low",
+      "version": "4.15.0"
+    },
+    {
+      "license": "MIT",
+      "name": "bibliography-io",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "bibtexparser",
+      "registered": true,
+      "risk": "low",
+      "version": "2.1.1"
+    },
+    {
+      "license": "LicenseRef-Biopython-License-Agreement",
+      "name": "biopython",
+      "registered": true,
+      "risk": "low",
+      "version": "1.89"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "boltons",
+      "registered": true,
+      "risk": "low",
+      "version": "26.2.0"
+    },
+    {
+      "license": "MIT",
+      "name": "borax",
+      "registered": true,
+      "risk": "low",
+      "version": "4.1.3"
+    },
+    {
+      "license": "MIT",
+      "name": "boto3-stubs",
+      "registered": true,
+      "risk": "low",
+      "version": "1.44.23"
+    },
+    {
+      "license": "MIT",
+      "name": "botocore-stubs",
+      "registered": true,
+      "risk": "low",
+      "version": "1.43.126"
+    },
+    {
+      "license": "MIT License",
+      "name": "bottle",
+      "registered": true,
+      "risk": "low",
+      "version": "0.13.5"
+    },
+    {
+      "license": "MIT",
+      "name": "bracex",
+      "registered": true,
+      "risk": "low",
+      "version": "3.4"
+    },
+    {
+      "license": "MIT",
+      "name": "brotli",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.1"
+    },
+    {
+      "license": "MIT",
+      "name": "cachetools",
+      "registered": true,
+      "risk": "low",
+      "version": "8.0.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "caio",
+      "registered": true,
+      "risk": "low",
+      "version": "0.12.10"
+    },
+    {
+      "license": "MIT",
+      "name": "cbor2",
+      "registered": true,
+      "risk": "low",
+      "version": "6.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "cdp-use",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.5"
+    },
+    {
+      "license": "Mozilla Public License 2.0 (MPL 2.0)",
+      "name": "certifi",
+      "registered": true,
+      "risk": "low",
+      "version": "2026.10.23"
+    },
+    {
+      "license": "MIT-0",
+      "name": "cffi",
+      "registered": true,
+      "risk": "low",
+      "version": "2.1.1"
+    },
+    {
+      "license": "MIT",
+      "name": "charset-normalizer",
+      "registered": true,
+      "risk": "low",
+      "version": "3.5.3"
+    },
+    {
+      "license": "MIT",
+      "name": "chinese-calendar",
+      "registered": true,
+      "risk": "low",
+      "version": "1.12.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "click",
+      "registered": true,
+      "risk": "low",
+      "version": "8.5.1"
+    },
+    {
+      "license": "BSD License",
+      "name": "cloudpickle",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.3"
+    },
+    {
+      "license": "MIT",
+      "name": "clr-loader",
+      "registered": true,
+      "risk": "low",
+      "version": "0.3.1"
+    },
+    {
+      "license": "MIT",
+      "name": "cn2an",
+      "registered": true,
+      "risk": "low",
+      "version": "0.5.24"
+    },
+    {
+      "license": "BSD",
+      "name": "cobble",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.4"
+    },
+    {
+      "license": "BSD License",
+      "name": "colorama",
+      "registered": true,
+      "risk": "low",
+      "version": "0.4.6"
+    },
+    {
+      "license": "MIT",
+      "name": "comtypes",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "connectrpc",
+      "registered": true,
+      "risk": "low",
+      "version": "0.14.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "courlan",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.0"
+    },
+    {
+      "license": "MIT",
+      "name": "cramjam",
+      "registered": true,
+      "risk": "low",
+      "version": "2.15.1"
+    },
+    {
+      "license": "MIT",
+      "name": "creoleparser",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.5"
+    },
+    {
+      "license": "MIT",
+      "name": "cron-descriptor",
+      "registered": true,
+      "risk": "low",
+      "version": "2.3.27"
+    },
+    {
+      "license": "MIT",
+      "name": "croniter",
+      "registered": true,
+      "risk": "low",
+      "version": "7.0.0"
+    },
+    {
+      "license": "Apache-2.0 OR BSD-3-Clause",
+      "name": "cryptography",
+      "registered": true,
+      "risk": "low",
+      "version": "50.0.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "cssselect",
+      "registered": true,
+      "risk": "low",
+      "version": "1.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "cua-computer",
+      "registered": true,
+      "risk": "medium",
+      "version": "0.5.19"
+    },
+    {
+      "license": "MIT",
+      "name": "cua-core",
+      "registered": true,
+      "risk": "medium",
+      "version": "0.3.2"
+    },
+    {
+      "license": "ISC",
+      "name": "culsans",
+      "registered": true,
+      "risk": "low",
+      "version": "0.11.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "currencyconverter",
+      "registered": true,
+      "risk": "low",
+      "version": "0.18.24"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "cyclopts",
+      "registered": true,
+      "risk": "low",
+      "version": "5.4.2"
+    },
+    {
+      "license": "MIT",
+      "name": "dataclasses-json",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.7"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "dateparser",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.1"
+    },
+    {
+      "license": "MIT",
+      "name": "ddgs",
+      "registered": true,
+      "risk": "low",
+      "version": "9.16.1"
+    },
+    {
+      "license": "MIT",
+      "name": "deepdiff",
+      "registered": true,
+      "risk": "low",
+      "version": "9.3.0"
+    },
+    {
+      "license": "PSF-2.0",
+      "name": "defusedxml",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.1"
+    },
+    {
+      "license": "MIT",
+      "name": "deprecated",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "diskcache",
+      "registered": true,
+      "risk": "low",
+      "version": "5.6.4"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "distro",
+      "registered": true,
+      "risk": "low",
+      "version": "1.9.0"
+    },
+    {
+      "license": "ISC",
+      "name": "dnspython",
+      "registered": true,
+      "risk": "low",
+      "version": "2.9.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "doclang",
+      "registered": true,
+      "risk": "low",
+      "version": "0.11.0"
+    },
+    {
+      "license": "MIT",
+      "name": "docling-core",
+      "registered": true,
+      "risk": "low",
+      "version": "2.110.0"
+    },
+    {
+      "license": "MIT",
+      "name": "docling-slim",
+      "registered": true,
+      "risk": "low",
+      "version": "2.159.2"
+    },
+    {
+      "license": "MIT License",
+      "name": "docstring-parser",
+      "registered": true,
+      "risk": "low",
+      "version": "0.18.0"
+    },
+    {
+      "license": "BSD-0-Clause",
+      "name": "docutils",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.2"
+    },
+    {
+      "license": "MIT",
+      "name": "e2b",
+      "registered": true,
+      "risk": "low",
+      "version": "2.68.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "e2b-dockerfile-utils",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.2"
+    },
+    {
+      "license": "Unlicense",
+      "name": "email-validator",
+      "registered": true,
+      "risk": "low",
+      "version": "2.3.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "emoji",
+      "registered": true,
+      "risk": "low",
+      "version": "2.16.0"
+    },
+    {
+      "license": "MIT",
+      "name": "et-xmlfile",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "exceptiongroup",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.2"
+    },
+    {
+      "license": "MIT",
+      "name": "ezdxf",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.5"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "face",
+      "registered": true,
+      "risk": "low",
+      "version": "26.0.1"
+    },
+    {
+      "license": "MIT",
+      "name": "faker",
+      "registered": true,
+      "risk": "low",
+      "version": "40.83.0"
+    },
+    {
+      "license": "MIT",
+      "name": "fast-depends",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "fastapi",
+      "registered": true,
+      "risk": "low",
+      "version": "0.162.5"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "fastjsonschema",
+      "registered": true,
+      "risk": "low",
+      "version": "2.22.3"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "fastmcp-slim",
+      "registered": true,
+      "risk": "low",
+      "version": "4.1.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "faststream",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.9"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "feedparser",
+      "registered": true,
+      "risk": "low",
+      "version": "6.0.14"
+    },
+    {
+      "license": "PSF-2.0",
+      "name": "feedparser-sgmllib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "filelock",
+      "registered": true,
+      "risk": "low",
+      "version": "4.3.3"
+    },
+    {
+      "license": "MIT",
+      "name": "filetype",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.0"
+    },
+    {
+      "license": "MIT",
+      "name": "flashtext",
+      "registered": true,
+      "risk": "low",
+      "version": "2.7"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "flatbuffers",
+      "registered": true,
+      "risk": "low",
+      "version": "26.12.11"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "flexcache",
+      "registered": true,
+      "risk": "low",
+      "version": "0.3"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "flexparser",
+      "registered": true,
+      "risk": "low",
+      "version": "0.4"
+    },
+    {
+      "license": "MIT",
+      "name": "fonttools",
+      "registered": true,
+      "risk": "low",
+      "version": "4.69.1"
+    },
+    {
+      "license": "MIT",
+      "name": "fountain-parser",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "frostwork",
+      "registered": true,
+      "risk": "low",
+      "version": "0.2.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "frozenlist",
+      "registered": true,
+      "risk": "low",
+      "version": "1.8.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "ftfy",
+      "registered": true,
+      "risk": "low",
+      "version": "6.3.1"
+    },
+    {
+      "license": "MIT",
+      "name": "gedcom7",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "gemtext",
+      "registered": true,
+      "risk": "low",
+      "version": "1.1.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "genshi",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.12"
+    },
+    {
+      "license": "MIT",
+      "name": "geographiclib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "geojson",
+      "registered": true,
+      "risk": "low",
+      "version": "3.3.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "glom",
+      "registered": true,
+      "risk": "low",
+      "version": "25.12.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "google-api-core",
+      "registered": true,
+      "risk": "low",
+      "version": "2.46.2"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "google-auth",
+      "registered": true,
+      "risk": "low",
+      "version": "2.62.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "google-genai",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "googleapis-common-protos",
+      "registered": true,
+      "risk": "low",
+      "version": "1.76.0"
+    },
+    {
+      "license": "Apache-2.0 AND MIT",
+      "name": "graphifyy",
+      "registered": true,
+      "risk": "low",
+      "version": "0.9.133"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "graphiti-core",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.1"
+    },
+    {
+      "license": "MIT AND PSF-2.0",
+      "name": "greenlet",
+      "registered": true,
+      "risk": "low",
+      "version": "3.5.6"
+    },
+    {
+      "license": "ISC",
+      "name": "griffelib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "grpcio",
+      "registered": true,
+      "risk": "low",
+      "version": "1.85.1"
+    },
+    {
+      "license": "MIT License",
+      "name": "h11",
+      "registered": true,
+      "risk": "low",
+      "version": "0.16.0"
+    },
+    {
+      "license": "MIT",
+      "name": "h2",
+      "registered": true,
+      "risk": "low",
+      "version": "4.4.1"
+    },
+    {
+      "license": "MIT",
+      "name": "hijridate",
+      "registered": true,
+      "risk": "low",
+      "version": "2.7.0"
+    },
+    {
+      "license": "MIT",
+      "name": "hindsight-client",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.1"
+    },
+    {
+      "license": "MIT",
+      "name": "holidays",
+      "registered": true,
+      "risk": "low",
+      "version": "0.111"
+    },
+    {
+      "license": "MIT",
+      "name": "hpack",
+      "registered": true,
+      "risk": "low",
+      "version": "4.2.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "htmldate",
+      "registered": true,
+      "risk": "low",
+      "version": "1.11.0"
+    },
+    {
+      "license": "MIT",
+      "name": "http-ece",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.3"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "httpcore",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.9"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "httpcore2",
+      "registered": true,
+      "risk": "low",
+      "version": "2.16.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "httpx",
+      "registered": true,
+      "risk": "low",
+      "version": "0.28.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "httpx2",
+      "registered": true,
+      "risk": "low",
+      "version": "2.16.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "httpx2-jsfetch",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "humanize",
+      "registered": true,
+      "risk": "low",
+      "version": "4.17.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "hvac",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "hyperframe",
+      "registered": true,
+      "risk": "low",
+      "version": "6.1.0"
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "hypothesis",
+      "registered": true,
+      "risk": "low",
+      "version": "6.170.15"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "icalendar",
+      "registered": true,
+      "risk": "low",
+      "version": "7.3.3"
+    },
+    {
+      "license": "MIT",
+      "name": "id-validator",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.20"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "idna",
+      "registered": true,
+      "risk": "low",
+      "version": "3.20"
+    },
+    {
+      "license": "MIT",
+      "name": "immutabledict",
+      "registered": true,
+      "risk": "low",
+      "version": "4.3.1"
+    },
+    {
+      "license": "MIT",
+      "name": "inflect",
+      "registered": true,
+      "risk": "low",
+      "version": "7.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "iniconfig",
+      "registered": true,
+      "risk": "low",
+      "version": "2.3.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "intervaltree",
+      "registered": true,
+      "risk": "low",
+      "version": "3.2.1"
+    },
+    {
+      "license": "MIT",
+      "name": "jaconv",
+      "registered": true,
+      "risk": "low",
+      "version": "0.5.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "jaraco-classes",
+      "registered": true,
+      "risk": "low",
+      "version": "3.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "jaraco-context",
+      "registered": true,
+      "risk": "low",
+      "version": "6.1.2"
+    },
+    {
+      "license": "MIT",
+      "name": "jaraco-functools",
+      "registered": true,
+      "risk": "low",
+      "version": "4.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "jeepney",
+      "registered": true,
+      "risk": "low",
+      "version": "0.9.0"
+    },
+    {
+      "license": "MIT",
+      "name": "jellyfish",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "jieba",
+      "registered": true,
+      "risk": "low",
+      "version": "0.42.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "jinja2",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.6"
+    },
+    {
+      "license": "MIT",
+      "name": "jiter",
+      "registered": true,
+      "risk": "low",
+      "version": "0.19.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "jmespath",
+      "registered": true,
+      "risk": "low",
+      "version": "1.1.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "joblib",
+      "registered": true,
+      "risk": "low",
+      "version": "1.6.0"
+    },
+    {
+      "license": "BSD License",
+      "name": "joserfc",
+      "registered": true,
+      "risk": "low",
+      "version": "1.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "json-repair",
+      "registered": true,
+      "risk": "low",
+      "version": "0.64.10"
+    },
+    {
+      "license": "MIT",
+      "name": "json-rpc",
+      "registered": true,
+      "risk": "low",
+      "version": "1.15.3"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "json5",
+      "registered": true,
+      "risk": "low",
+      "version": "0.18.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "jsonlines",
+      "registered": true,
+      "risk": "low",
+      "version": "4.0.0"
+    },
+    {
+      "license": "BSD License",
+      "name": "jsonpatch",
+      "registered": true,
+      "risk": "low",
+      "version": "1.49"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "jsonpointer",
+      "registered": true,
+      "risk": "low",
+      "version": "3.12"
+    },
+    {
+      "license": "MIT",
+      "name": "jsonref",
+      "registered": true,
+      "risk": "low",
+      "version": "1.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "jsonschema",
+      "registered": true,
+      "risk": "low",
+      "version": "4.26.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "jsonschema-path",
+      "registered": true,
+      "risk": "low",
+      "version": "0.5.0"
+    },
+    {
+      "license": "MIT",
+      "name": "jsonschema-specifications",
+      "registered": true,
+      "risk": "low",
+      "version": "2025.9.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "jupyter-core",
+      "registered": true,
+      "risk": "low",
+      "version": "5.9.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "kafka-python",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.13"
+    },
+    {
+      "license": "MIT",
+      "name": "keyring",
+      "registered": true,
+      "risk": "low",
+      "version": "25.7.0"
+    },
+    {
+      "license": "MIT",
+      "name": "langcodes",
+      "registered": true,
+      "risk": "low",
+      "version": "3.5.2"
+    },
+    {
+      "license": "MIT",
+      "name": "langfuse",
+      "registered": true,
+      "risk": "low",
+      "version": "5.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "lark",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.1"
+    },
+    {
+      "license": "MIT",
+      "name": "latex2mathml",
+      "registered": true,
+      "risk": "low",
+      "version": "3.81.1"
+    },
+    {
+      "license": "MIT",
+      "name": "limits",
+      "registered": true,
+      "risk": "low",
+      "version": "5.8.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "lxml",
+      "registered": true,
+      "risk": "low",
+      "version": "6.1.3"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "lz4",
+      "registered": true,
+      "risk": "low",
+      "version": "4.4.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "magika",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.3"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "mammoth",
+      "registered": true,
+      "risk": "low",
+      "version": "1.13.1"
+    },
+    {
+      "license": "MIT",
+      "name": "mando",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "markdown",
+      "registered": true,
+      "risk": "low",
+      "version": "3.11.4"
+    },
+    {
+      "license": "MIT License",
+      "name": "markdown-it-py",
+      "registered": true,
+      "risk": "low",
+      "version": "4.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "markdownify",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.4"
+    },
+    {
+      "license": "MIT",
+      "name": "markitdown",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.10"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "markupsafe",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.4"
+    },
+    {
+      "license": "MIT",
+      "name": "marshmallow",
+      "registered": true,
+      "risk": "low",
+      "version": "3.26.2"
+    },
+    {
+      "license": "MIT",
+      "name": "mcp",
+      "registered": true,
+      "risk": "low",
+      "version": "2.3.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "mcp-types",
+      "registered": true,
+      "risk": "low",
+      "version": "2.3.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "mdurl",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "mem0ai",
+      "registered": true,
+      "risk": "low",
+      "version": "2.2.1"
+    },
+    {
+      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
+      "name": "meteorjson",
+      "registered": true,
+      "risk": "low",
+      "version": "3.13.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "minio",
+      "registered": true,
+      "risk": "low",
+      "version": "7.2.20"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "mistune",
+      "registered": true,
+      "risk": "low",
+      "version": "3.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "more-itertools",
+      "registered": true,
+      "risk": "low",
+      "version": "11.2.1"
+    },
+    {
+      "license": "BSD",
+      "name": "mpmath",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "msgpack",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.4"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "mslex",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.0"
+    },
+    {
+      "license": "Apache License 2.0",
+      "name": "multidict",
+      "registered": true,
+      "risk": "low",
+      "version": "7.2.1"
+    },
+    {
+      "license": "MIT",
+      "name": "mwparserfromhell",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.3"
+    },
+    {
+      "license": "MIT",
+      "name": "mypy-boto3-bedrock-runtime",
+      "registered": true,
+      "risk": "low",
+      "version": "1.44.8"
+    },
+    {
+      "license": "MIT",
+      "name": "mypy-extensions",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.0"
+    },
+    {
+      "license": "MIT",
+      "name": "narwhals",
+      "registered": true,
+      "risk": "low",
+      "version": "2.31.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "nats-py",
+      "registered": true,
+      "risk": "low",
+      "version": "2.17.0"
+    },
+    {
+      "license": "MIT",
+      "name": "natsort",
+      "registered": true,
+      "risk": "low",
+      "version": "8.4.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "nbformat",
+      "registered": true,
+      "risk": "low",
+      "version": "5.11.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "neo4j",
+      "registered": true,
+      "risk": "low",
+      "version": "6.4.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "networkx",
+      "registered": true,
+      "risk": "low",
+      "version": "3.7"
+    },
+    {
+      "license": "MIT",
+      "name": "nh3",
+      "registered": true,
+      "risk": "low",
+      "version": "0.3.8"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "nltk",
+      "registered": true,
+      "risk": "low",
+      "version": "3.10.4"
+    },
+    {
+      "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+      "name": "numpy",
+      "registered": true,
+      "risk": "low",
+      "version": "2.5.5"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "numpy-stl",
+      "registered": true,
+      "risk": "low",
+      "version": "4.1.4"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "oauthlib",
+      "registered": true,
+      "risk": "low",
+      "version": "4.0.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "odfpy",
+      "registered": true,
+      "risk": "review",
+      "version": "1.4.1"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "olefile",
+      "registered": true,
+      "risk": "low",
+      "version": "0.47"
+    },
+    {
+      "license": "MIT",
+      "name": "onnxruntime",
+      "registered": true,
+      "risk": "low",
+      "version": "1.32.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "openai",
+      "registered": true,
+      "risk": "low",
+      "version": "2.54.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "openapi-pydantic",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opencc-python-reimplemented",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.7"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "openlocationcode",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.1"
+    },
+    {
+      "license": "MIT",
+      "name": "openpyxl",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-api",
+      "registered": true,
+      "risk": "low",
+      "version": "1.45.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-exporter-http-transport",
+      "registered": true,
+      "risk": "low",
+      "version": "0.66b2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-exporter-otlp",
+      "registered": true,
+      "risk": "low",
+      "version": "1.45.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-exporter-otlp-common",
+      "registered": true,
+      "risk": "low",
+      "version": "0.66b2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-exporter-otlp-proto-common",
+      "registered": true,
+      "risk": "low",
+      "version": "1.45.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-exporter-otlp-proto-grpc",
+      "registered": true,
+      "risk": "low",
+      "version": "1.45.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-exporter-otlp-proto-http",
+      "registered": true,
+      "risk": "low",
+      "version": "1.45.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-instrumentation",
+      "registered": true,
+      "risk": "low",
+      "version": "0.66b2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-instrumentation-asgi",
+      "registered": true,
+      "risk": "low",
+      "version": "0.66b2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-instrumentation-fastapi",
+      "registered": true,
+      "risk": "low",
+      "version": "0.66b2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-proto",
+      "registered": true,
+      "risk": "low",
+      "version": "1.45.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-sdk",
+      "registered": true,
+      "risk": "low",
+      "version": "1.45.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-semantic-conventions",
+      "registered": true,
+      "risk": "low",
+      "version": "0.66b2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opentelemetry-util-http",
+      "registered": true,
+      "risk": "low",
+      "version": "0.66b2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "opik",
+      "registered": true,
+      "risk": "low",
+      "version": "2.5.16"
+    },
+    {
+      "license": "MIT",
+      "name": "ordered-set",
+      "registered": true,
+      "risk": "low",
+      "version": "4.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "orderly-set",
+      "registered": true,
+      "risk": "low",
+      "version": "5.5.0"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "orgparse",
+      "registered": true,
+      "risk": "low",
+      "version": "0.5.20260926"
+    },
+    {
+      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
+      "name": "orjson",
+      "registered": true,
+      "risk": "review",
+      "version": "3.13.0"
+    },
+    {
+      "license": "Apache-2.0 OR BSD-2-Clause",
+      "name": "packaging",
+      "registered": true,
+      "risk": "low",
+      "version": "26.3"
+    },
+    {
+      "license": "BSD License",
+      "name": "pandas",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.2"
+    },
+    {
+      "license": "MIT",
+      "name": "pangu",
+      "registered": true,
+      "risk": "low",
+      "version": "7.0.0"
+    },
+    {
+      "license": "MIT",
+      "name": "parse",
+      "registered": true,
+      "risk": "low",
+      "version": "1.22.4"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "parsel",
+      "registered": true,
+      "risk": "low",
+      "version": "1.12.1"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "pathable",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.0"
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "pathspec",
+      "registered": true,
+      "risk": "review",
+      "version": "1.1.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pathvalidate",
+      "registered": true,
+      "risk": "low",
+      "version": "3.3.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pdfminer-six",
+      "registered": true,
+      "risk": "low",
+      "version": "20260107"
+    },
+    {
+      "license": "MIT",
+      "name": "pdfplumber",
+      "registered": true,
+      "risk": "low",
+      "version": "0.11.11"
+    },
+    {
+      "license": "MIT",
+      "name": "pefile",
+      "registered": true,
+      "risk": "low",
+      "version": "2024.8.26"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "phonenumberslite",
+      "registered": true,
+      "risk": "low",
+      "version": "9.0.46"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pika",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.2"
+    },
+    {
+      "license": "MIT-CMU",
+      "name": "pillow",
+      "registered": true,
+      "risk": "low",
+      "version": "13.0.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pint",
+      "registered": true,
+      "risk": "low",
+      "version": "0.26.2"
+    },
+    {
+      "license": "MIT",
+      "name": "platformdirs",
+      "registered": true,
+      "risk": "low",
+      "version": "4.14.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "playwright",
+      "registered": true,
+      "risk": "low",
+      "version": "1.66.1"
+    },
+    {
+      "license": "MIT License",
+      "name": "pluggy",
+      "registered": true,
+      "risk": "low",
+      "version": "1.7.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "portalocker",
+      "registered": true,
+      "risk": "low",
+      "version": "4.4.2"
+    },
+    {
+      "license": "MIT",
+      "name": "posthog",
+      "registered": true,
+      "risk": "low",
+      "version": "7.91.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "price-parser",
+      "registered": true,
+      "risk": "low",
+      "version": "0.5.1"
+    },
+    {
+      "license": "MIT",
+      "name": "primp",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.2"
+    },
+    {
+      "license": "MIT",
+      "name": "proces",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.7"
+    },
+    {
+      "license": "Apache-2.0 AND BSD-2-Clause",
+      "name": "prometheus-client",
+      "registered": true,
+      "risk": "low",
+      "version": "0.26.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "propcache",
+      "registered": true,
+      "risk": "low",
+      "version": "0.5.4"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "proto-plus",
+      "registered": true,
+      "risk": "low",
+      "version": "1.29.0"
+    },
+    {
+      "license": "3-Clause BSD License",
+      "name": "protobuf",
+      "registered": true,
+      "risk": "low",
+      "version": "6.33.6"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "protobuf-py",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "protobuf-py-ext",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "protobuf-py-pure",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "proxy-tools",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "psutil",
+      "registered": true,
+      "risk": "low",
+      "version": "7.2.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "py-key-value-aio",
+      "registered": true,
+      "risk": "low",
+      "version": "0.4.6"
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "py-vapid",
+      "registered": true,
+      "risk": "review",
+      "version": "1.9.6"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "py3langid",
+      "registered": true,
+      "risk": "low",
+      "version": "0.4.0"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "pyasn1",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.5"
+    },
+    {
+      "license": "BSD License",
+      "name": "pyasn1-modules",
+      "registered": true,
+      "risk": "low",
+      "version": "0.4.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pybreaker",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "pycasbin",
+      "registered": true,
+      "risk": "low",
+      "version": "2.8.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pycparser",
+      "registered": true,
+      "risk": "low",
+      "version": "3.12"
+    },
+    {
+      "license": "MIT",
+      "name": "pycrdt",
+      "registered": true,
+      "risk": "low",
+      "version": "0.14.13"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "pycryptodome",
+      "registered": true,
+      "risk": "low",
+      "version": "4.8.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pydantic",
+      "registered": true,
+      "risk": "low",
+      "version": "2.14.4"
+    },
+    {
+      "license": "MIT",
+      "name": "pydantic-core",
+      "registered": true,
+      "risk": "low",
+      "version": "2.50.5"
+    },
+    {
+      "license": "MIT License",
+      "name": "pydantic-monty-client",
+      "registered": true,
+      "risk": "low",
+      "version": "1.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pydantic-settings",
+      "registered": true,
+      "risk": "low",
+      "version": "2.16.4"
+    },
+    {
+      "license": "MIT",
+      "name": "pygltflib",
+      "registered": true,
+      "risk": "low",
+      "version": "1.16.5"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "pygments",
+      "registered": true,
+      "risk": "low",
+      "version": "2.21.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pygments-step",
+      "registered": true,
+      "risk": "low",
+      "version": "0.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pygrok",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyjwt",
+      "registered": true,
+      "risk": "low",
+      "version": "2.15.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pylatexenc",
+      "registered": true,
+      "risk": "low",
+      "version": "2.12"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "pymongo",
+      "registered": true,
+      "risk": "low",
+      "version": "4.20.3"
+    },
+    {
+      "license": "MIT",
+      "name": "pyobjc-core",
+      "registered": true,
+      "risk": "low",
+      "version": "13.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyobjc-framework-cocoa",
+      "registered": true,
+      "risk": "low",
+      "version": "13.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyobjc-framework-quartz",
+      "registered": true,
+      "risk": "low",
+      "version": "13.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyobjc-framework-security",
+      "registered": true,
+      "risk": "low",
+      "version": "13.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyobjc-framework-uniformtypeidentifiers",
+      "registered": true,
+      "risk": "low",
+      "version": "13.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyobjc-framework-webkit",
+      "registered": true,
+      "risk": "low",
+      "version": "13.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyotp",
+      "registered": true,
+      "risk": "low",
+      "version": "2.10.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyparsing",
+      "registered": true,
+      "risk": "low",
+      "version": "3.3.4"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pypdf",
+      "registered": true,
+      "risk": "low",
+      "version": "7.4.2"
+    },
+    {
+      "license": "BSD-3-Clause AND Apache-2.0",
+      "name": "pypdfium2",
+      "registered": true,
+      "risk": "low",
+      "version": "5.15.2"
+    },
+    {
+      "license": "BSD License",
+      "name": "pyperclip",
+      "registered": true,
+      "risk": "low",
+      "version": "1.11.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pypinyin",
+      "registered": true,
+      "risk": "low",
+      "version": "0.56.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyqwest",
+      "registered": true,
+      "risk": "low",
+      "version": "0.15.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyrage",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pysubs2",
+      "registered": true,
+      "risk": "low",
+      "version": "1.9.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pytest",
+      "registered": true,
+      "risk": "low",
+      "version": "9.2.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "pytest-asyncio",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.0"
+    },
+    {
+      "license": "MIT",
+      "name": "python-barcode",
+      "registered": true,
+      "risk": "low",
+      "version": "0.16.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "python-dateutil",
+      "registered": true,
+      "risk": "low",
+      "version": "2.9.0.post0"
+    },
+    {
+      "license": "MIT",
+      "name": "python-docx",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "python-dotenv",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.4"
+    },
+    {
+      "license": "MIT",
+      "name": "python-frontmatter",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "python-hosts",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "python-multipart",
+      "registered": true,
+      "risk": "low",
+      "version": "0.0.37"
+    },
+    {
+      "license": "MIT",
+      "name": "python-pptx",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.2"
+    },
+    {
+      "license": "MIT",
+      "name": "python-slugify",
+      "registered": true,
+      "risk": "low",
+      "version": "10.0.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "python-snappy",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.3"
+    },
+    {
+      "license": "MIT",
+      "name": "python-ulid",
+      "registered": true,
+      "risk": "low",
+      "version": "4.2.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "python-utils",
+      "registered": true,
+      "risk": "low",
+      "version": "5.0.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pythonnet",
+      "registered": true,
+      "risk": "low",
+      "version": "3.2.1"
+    },
+    {
+      "license": "MIT",
+      "name": "pytimeparse2",
+      "registered": true,
+      "risk": "low",
+      "version": "1.7.1"
+    },
+    {
+      "license": "MIT License",
+      "name": "pytz",
+      "registered": true,
+      "risk": "low",
+      "version": "2026.6"
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "pywebpush",
+      "registered": true,
+      "risk": "review",
+      "version": "2.5.0"
+    },
+    {
+      "license": "BSD License",
+      "name": "pywebview",
+      "registered": true,
+      "risk": "low",
+      "version": "6.2.1"
+    },
+    {
+      "license": "Python Software Foundation License",
+      "name": "pywin32",
+      "registered": true,
+      "risk": "low",
+      "version": "312"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pywin32-ctypes",
+      "registered": true,
+      "risk": "low",
+      "version": "0.2.3"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pywinauto",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.9"
+    },
+    {
+      "license": "MIT",
+      "name": "pyyaml",
+      "registered": true,
+      "risk": "low",
+      "version": "6.0.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "qdrant-client",
+      "registered": true,
+      "risk": "low",
+      "version": "1.20.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "qrcode",
+      "registered": true,
+      "risk": "low",
+      "version": "8.3.1"
+    },
+    {
+      "license": "MIT",
+      "name": "qtpy",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.3"
+    },
+    {
+      "license": "MIT",
+      "name": "radon",
+      "registered": true,
+      "risk": "low",
+      "version": "6.0.1"
+    },
+    {
+      "license": "MIT",
+      "name": "rapidfuzz",
+      "registered": true,
+      "risk": "low",
+      "version": "3.14.7"
+    },
+    {
+      "license": "MIT",
+      "name": "readchar",
+      "registered": true,
+      "risk": "low",
+      "version": "4.2.2"
+    },
+    {
+      "license": "MIT",
+      "name": "redis",
+      "registered": true,
+      "risk": "review",
+      "version": "8.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "referencing",
+      "registered": true,
+      "risk": "low",
+      "version": "0.37.0"
+    },
+    {
+      "license": "Apache-2.0 AND CNRI-Python",
+      "name": "regex",
+      "registered": true,
+      "risk": "low",
+      "version": "2026.5.9"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "relate-db",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "reportlab",
+      "registered": true,
+      "risk": "low",
+      "version": "4.5.1"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "requests",
+      "registered": true,
+      "risk": "low",
+      "version": "2.34.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "requests-file",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.1"
+    },
+    {
+      "license": "BSD License",
+      "name": "requests-oauthlib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "requests-toolbelt",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.0"
+    },
+    {
+      "license": "ZPL-2.1",
+      "name": "restrictedpython",
+      "registered": true,
+      "risk": "review",
+      "version": "9.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "rich",
+      "registered": true,
+      "risk": "low",
+      "version": "15.0.0"
+    },
+    {
+      "license": "MIT",
+      "name": "rich-rst",
+      "registered": true,
+      "risk": "low",
+      "version": "2.2.0"
+    },
+    {
+      "license": "MIT",
+      "name": "rispy",
+      "registered": true,
+      "risk": "low",
+      "version": "0.10.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "rouge-score",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.2"
+    },
+    {
+      "license": "MIT",
+      "name": "rpds-py",
+      "registered": true,
+      "risk": "low",
+      "version": "2026.9.1"
+    },
+    {
+      "license": "MIT",
+      "name": "ruamel-yaml",
+      "registered": true,
+      "risk": "low",
+      "version": "0.19.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "sacrebleu",
+      "registered": true,
+      "risk": "low",
+      "version": "2.6.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "secretstorage",
+      "registered": true,
+      "risk": "low",
+      "version": "3.5.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "segno",
+      "registered": true,
+      "risk": "low",
+      "version": "1.6.6"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "semver",
+      "registered": true,
+      "risk": "low",
+      "version": "3.2.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "send2trash",
+      "registered": true,
+      "risk": "low",
+      "version": "2.2.0"
+    },
+    {
+      "license": "MIT",
+      "name": "sentry-sdk",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.0"
+    },
+    {
+      "license": "ISC",
+      "name": "shellingham",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.4"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "sherpa-onnx",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.4"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "sherpa-onnx-core",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.4"
+    },
+    {
+      "license": "MIT",
+      "name": "simpleeval",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.8"
+    },
+    {
+      "license": "MIT License",
+      "name": "six",
+      "registered": true,
+      "risk": "low",
+      "version": "1.17.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "sniffio",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "snowballstemmer",
+      "registered": true,
+      "risk": "low",
+      "version": "3.2.1"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "sortedcontainers",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "soupsieve",
+      "registered": true,
+      "risk": "low",
+      "version": "4.1.6"
+    },
+    {
+      "license": "MIT",
+      "name": "specify-cli",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.1"
+    },
+    {
+      "license": "MIT",
+      "name": "sqids",
+      "registered": true,
+      "risk": "low",
+      "version": "0.5.2"
+    },
+    {
+      "license": "MIT",
+      "name": "sqlalchemy",
+      "registered": true,
+      "risk": "low",
+      "version": "2.1.10"
+    },
+    {
+      "license": "MIT",
+      "name": "sqlglot",
+      "registered": true,
+      "risk": "low",
+      "version": "30.41.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "sqlparse",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "sse-starlette",
+      "registered": true,
+      "risk": "low",
+      "version": "3.7.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "starlette",
+      "registered": true,
+      "risk": "low",
+      "version": "1.10.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "striprtf",
+      "registered": true,
+      "risk": "low",
+      "version": "0.0.35"
+    },
+    {
+      "license": "MIT OR Apache-2.0",
+      "name": "structlog",
+      "registered": true,
+      "risk": "low",
+      "version": "26.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "svgelements",
+      "registered": true,
+      "risk": "low",
+      "version": "1.9.6"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "sympy",
+      "registered": true,
+      "risk": "low",
+      "version": "1.14.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tabulate",
+      "registered": true,
+      "risk": "low",
+      "version": "0.10.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tantivy",
+      "registered": true,
+      "risk": "low",
+      "version": "0.27.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "tenacity",
+      "registered": true,
+      "risk": "low",
+      "version": "9.1.4"
+    },
+    {
+      "license": "Artistic-1.0 OR GPL-2.0-or-later",
+      "name": "text-unidecode",
+      "registered": true,
+      "risk": "review",
+      "version": "1.3"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "textile",
+      "registered": true,
+      "risk": "low",
+      "version": "4.0.8"
+    },
+    {
+      "license": "MIT",
+      "name": "tiktoken",
+      "registered": true,
+      "risk": "low",
+      "version": "0.14.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "tinycss2",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.1"
+    },
+    {
+      "license": "MIT AND ISC",
+      "name": "tinyobjloader",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.1"
+    },
+    {
+      "license": "MIT",
+      "name": "tinytag",
+      "registered": true,
+      "risk": "low",
+      "version": "2.3.4"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "tldextract",
+      "registered": true,
+      "risk": "low",
+      "version": "5.4.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tomli-w",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tomlkit",
+      "registered": true,
+      "risk": "low",
+      "version": "0.15.3"
+    },
+    {
+      "license": "MIT",
+      "name": "torrent-parser",
+      "registered": true,
+      "risk": "low",
+      "version": "0.4.1"
+    },
+    {
+      "license": "MPL-2.0 AND MIT",
+      "name": "tqdm",
+      "registered": true,
+      "risk": "low",
+      "version": "4.70.2"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "trafilatura",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "traitlets",
+      "registered": true,
+      "risk": "low",
+      "version": "5.16.1"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter",
+      "registered": true,
+      "risk": "low",
+      "version": "0.25.2"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-bash",
+      "registered": true,
+      "risk": "low",
+      "version": "0.25.1"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-c",
+      "registered": true,
+      "risk": "low",
+      "version": "0.24.2"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-c-sharp",
+      "registered": true,
+      "risk": "low",
+      "version": "0.24.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-cpp",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.4"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "tree-sitter-elixir",
+      "registered": true,
+      "risk": "low",
+      "version": "0.3.5"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-fortran",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-go",
+      "registered": true,
+      "risk": "low",
+      "version": "0.25.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-groovy",
+      "registered": true,
+      "risk": "low",
+      "version": "0.1.2"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-java",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.5"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-javascript",
+      "registered": true,
+      "risk": "low",
+      "version": "0.25.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-json",
+      "registered": true,
+      "risk": "low",
+      "version": "0.24.8"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-julia",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.1"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-kotlin",
+      "registered": true,
+      "risk": "low",
+      "version": "1.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-lua",
+      "registered": true,
+      "risk": "low",
+      "version": "0.5.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-objc",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.2"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-php",
+      "registered": true,
+      "risk": "low",
+      "version": "0.24.1"
+    },
+    {
+      "license": "Artistic-2.0",
+      "name": "tree-sitter-pod",
+      "registered": true,
+      "risk": "low",
+      "version": "1.1.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-powershell",
+      "registered": true,
+      "risk": "low",
+      "version": "0.26.4"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-python",
+      "registered": true,
+      "risk": "low",
+      "version": "0.25.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-ruby",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.1"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-rust",
+      "registered": true,
+      "risk": "low",
+      "version": "0.24.2"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-scala",
+      "registered": true,
+      "risk": "low",
+      "version": "0.26.15"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-swift",
+      "registered": true,
+      "risk": "low",
+      "version": "0.7.4"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-typescript",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.2"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-verilog",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.3"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-zig",
+      "registered": true,
+      "risk": "low",
+      "version": "1.1.2"
+    },
+    {
+      "license": "MIT",
+      "name": "truststore",
+      "registered": true,
+      "risk": "low",
+      "version": "0.10.5"
+    },
+    {
+      "license": "MIT",
+      "name": "typeguard",
+      "registered": true,
+      "risk": "low",
+      "version": "4.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "typer",
+      "registered": true,
+      "risk": "low",
+      "version": "0.27.3"
+    },
+    {
+      "license": "MIT",
+      "name": "types-s3transfer",
+      "registered": true,
+      "risk": "low",
+      "version": "0.19.3"
+    },
+    {
+      "license": "PSF-2.0",
+      "name": "typing-extensions",
+      "registered": true,
+      "risk": "low",
+      "version": "4.16.0"
+    },
+    {
+      "license": "MIT",
+      "name": "typing-inspect",
+      "registered": true,
+      "risk": "low",
+      "version": "0.9.0"
+    },
+    {
+      "license": "MIT",
+      "name": "typing-inspection",
+      "registered": true,
+      "risk": "low",
+      "version": "0.4.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "tzdata",
+      "registered": true,
+      "risk": "low",
+      "version": "2026.6"
+    },
+    {
+      "license": "MIT",
+      "name": "tzfpy",
+      "registered": true,
+      "risk": "low",
+      "version": "2.2.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tzlocal",
+      "registered": true,
+      "risk": "low",
+      "version": "5.4.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "uiautomation",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.29"
+    },
+    {
+      "license": "MIT License",
+      "name": "uncalled-for",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.1"
+    },
+    {
+      "license": "MIT",
+      "name": "unidiff",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.1"
+    },
+    {
+      "license": "MIT",
+      "name": "uniseg",
+      "registered": true,
+      "risk": "low",
+      "version": "0.10.1"
+    },
+    {
+      "license": "MIT",
+      "name": "urllib3",
+      "registered": true,
+      "risk": "low",
+      "version": "2.8.1"
+    },
+    {
+      "license": "MIT",
+      "name": "utm",
+      "registered": true,
+      "risk": "low",
+      "version": "0.9.0"
+    },
+    {
+      "license": "MIT",
+      "name": "uuid6",
+      "registered": true,
+      "risk": "low",
+      "version": "2025.0.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "uvicorn",
+      "registered": true,
+      "risk": "low",
+      "version": "0.54.0"
+    },
+    {
+      "license": "MIT",
+      "name": "validators",
+      "registered": true,
+      "risk": "low",
+      "version": "0.36.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "vobject",
+      "registered": true,
+      "risk": "low",
+      "version": "0.9.13"
+    },
+    {
+      "license": "MIT",
+      "name": "vulture",
+      "registered": true,
+      "risk": "low",
+      "version": "2.16"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "w3lib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.6.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "watchfiles",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "wcmatch",
+      "registered": true,
+      "risk": "low",
+      "version": "13.0.2"
+    },
+    {
+      "license": "MIT",
+      "name": "wcwidth",
+      "registered": true,
+      "risk": "low",
+      "version": "0.9.6"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "webcolors",
+      "registered": true,
+      "risk": "low",
+      "version": "26.12.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "webencodings",
+      "registered": true,
+      "risk": "low",
+      "version": "0.6.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "websocket-client",
+      "registered": true,
+      "risk": "low",
+      "version": "1.9.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "websockets",
+      "registered": true,
+      "risk": "low",
+      "version": "17.4"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "wrapt",
+      "registered": true,
+      "risk": "low",
+      "version": "2.5.2"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "xlsxwriter",
+      "registered": true,
+      "risk": "low",
+      "version": "3.3.7"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "xxhash",
+      "registered": true,
+      "risk": "low",
+      "version": "4.1.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "yarl",
+      "registered": true,
+      "risk": "low",
+      "version": "1.25.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "zstandard",
+      "registered": true,
+      "risk": "low",
+      "version": "0.26.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "zxing-cpp",
+      "registered": true,
+      "risk": "low",
+      "version": "3.2.2"
+    }
+  ],
+  "registry": "oss-registry.yaml",
+  "sbom": "docs/compliance/sbom-cyclonedx.json",
+  "source": "requirements.txt (uv pip compile lock)",
+  "unregistered": []
+}

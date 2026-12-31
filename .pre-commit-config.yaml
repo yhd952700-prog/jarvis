@@ -1,0 +1,22 @@
+# pre-commit framework (MIT) local hooks -- configuration only.
+# Install: pip install pre-commit && pre-commit install
+# Hooks call the same gate CI runs; no second engine.
+repos:
+  - repo: local
+    hooks:
+      - id: merge-gate-staged
+        name: merge gate (companion checks, staged)
+        entry: python3 scripts/merge_gate.py --staged --repo .
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: claim-lint
+        name: claim lint (staged markdown)
+        entry: python3 scripts/lint_audit_claims.py
+        language: system
+        types: [markdown]
+      - id: ruff
+        name: ruff (F,E9)
+        entry: ruff check --select F,E9
+        language: system
+        types: [python]

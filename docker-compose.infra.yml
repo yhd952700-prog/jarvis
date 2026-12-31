@@ -1,0 +1,276 @@
+version: '3.8'
+
+# Published ports bind loopback only (127.0.0.1): these datastores
+# carry known/default credentials or none (Qdrant/etcd), so LAN
+# exposure would hand them to the whole network.  Host dev tools
+# use 127.0.0.1; containers reach each other over jarvis-network.
+
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
+    container_name: jarvis-postgres
+    environment:
+      POSTGRES_DB: jarvis_ai_os
+      POSTGRES_USER: jarvis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis_ai_os"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+  redis:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 2G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: jarvis-redis
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security}
+    command:
+      - sh
+      - -c
+      - >-
+        printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+          pids: 1024
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    networks:
+      - jarvis-network
+
+  qdrant:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 4G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: qdrant/qdrant:v1.8.0@sha256:a59114018d26f49b64cfbca4b9cb1632327e6f2104bc371d77b4f06aff58a97b
+    container_name: jarvis-qdrant
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__HTTP_PORT=6333
+      - QDRANT__SERVICE__GRPC_PORT=6334
+      # No phone-home: Qdrant defaults to sending anonymous usage
+      # statistics (system info, timings, crash reports) upstream.
+      - QDRANT__TELEMETRY_DISABLED=true
+      - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env - no default for security}
+    healthcheck:
+      test: ["CMD-SHELL", "umask 077; printf 'header = api-key: %s\\n' \"$$QDRANT__SERVICE__API_KEY\" > /tmp/.wgetrc-health; WGETRC=/tmp/.wgetrc-health wget --no-verbose --tries=1 --spider http://localhost:6333/healthz; rc=$$?; rm -f /tmp/.wgetrc-health; exit $$rc"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: '2'
+          pids: 1024
+        reservations:
+          memory: 1G
+          cpus: '0.5'
+    networks:
+      - jarvis-network
+
+  etcd:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 1G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: quay.io/coreos/etcd:v3.5.10@sha256:f13f0a5cbd27a004c766fb322adfb0cccb2d8c8dd2a8fd208a23d546522be196
+    container_name: jarvis-etcd
+    command: |
+      etcd
+      --name=jarvis-etcd-0
+      --data-dir=/etcd-data
+      --listen-client-urls=http://0.0.0.0:2379
+      --advertise-client-urls=http://jarvis-etcd:2379
+      --listen-peer-urls=http://0.0.0.0:2380
+      --initial-advertise-peer-urls=http://jarvis-etcd:2380
+      --initial-cluster=jarvis-etcd-0=http://jarvis-etcd:2380
+      --initial-cluster-token=jarvis-etcd-cluster
+      --initial-cluster-state=new
+      --auto-compaction-mode=periodic
+      --auto-compaction-retention=1h
+      --quota-backend-bytes=2147483648
+    volumes:
+      - etcd_data:/etcd-data
+    ports:
+      - "127.0.0.1:2379:2379"
+      # Peer port 2380 is NOT published: raft peer traffic is
+      # unauthenticated plaintext and peers reach each other over
+      # the container network; publishing it would hand any local
+      # process peer-level access (guard: lint-security cluster48).
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+          pids: 1024
+        reservations:
+          memory: 256M
+          cpus: '0.1'
+    networks:
+      - jarvis-network
+
+  # 可选：Kafka/Redpanda (Phase 2 需要)
+  # redpanda:
+  #   image: docker.redpanda.com/redpandadata/redpanda:v23.3.10
+  #   container_name: jarvis-redpanda
+  #   command:
+  #     - redpanda
+  #     - --smp=2
+  #     - --memory=2G
+  #     - --reserve-memory=1G
+  #     - --overprovisioned
+  #     - --kafka-addr=PLAINTEXT://0.0.0.0:9092
+  #     - --advertise-kafka-addr=PLAINTEXT://redpanda:9092
+  #     - --pandaproxy-addr=0.0.0.0:8082
+  #     - --advertise-pandaproxy-addr=redpanda:8082
+  #   volumes:
+  #     - redpanda_data:/var/lib/redpanda/data
+  #   ports:
+  #     - "127.0.0.1:9092:9092"
+  #     - "127.0.0.1:8082:8082"
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "rpk cluster health"]
+  #     interval: 10s
+  #     timeout: 10s
+  #     retries: 5
+  #     start_period: 30s
+  #   deploy:
+  #     resources:
+  #       limits:
+  #         memory: 4G
+  #         cpus: '2'
+  #   networks:
+  #     - jarvis-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  qdrant_data:
+  etcd_data:
+  # redpanda_data:
+
+networks:
+  jarvis-network:
+    driver: bridge
+    name: jarvis-network

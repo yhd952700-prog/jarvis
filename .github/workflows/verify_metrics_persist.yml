@@ -1,0 +1,96 @@
+name: Verify Metrics Persistence
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '19 3 * * *'  # off the top of the hour (workflow cluster63)
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # Hughes 2026-12-18 裁定: 不租云数据库、不填假 secret。CI 临时起真
+    # PostgreSQL service container, job 结束自动销毁; DATABASE_URL 指向
+    # 该临时实例真跑写入读回。密码为 CI 本机临时专用字面量, 非真实凭据。
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        env:
+          POSTGRES_USER: jarvis_ci
+          POSTGRES_PASSWORD: jarvis-ci-ephemeral
+          POSTGRES_DB: jarvis_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jarvis_ci -d jarvis_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      METRICS_PERSIST: '1'
+      DATABASE_URL: postgresql+psycopg://jarvis_ci:jarvis-ci-ephemeral@localhost:5432/jarvis_ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Ephemeral PostgreSQL target
+        shell: bash
+        run: |
+          # 只报目标形态, 绝不打印完整 URL。
+          echo "Ephemeral CI PostgreSQL service container (destroyed after job)."
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra google --extra postgres
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          # 驱动统一 psycopg v3，走 pyproject [postgres] extra 声明面，
+          # 不再裸装 psycopg2-binary（A4）；google extra 即原 requirements.txt
+          # 的编译面，锁版后安装面不变。
+      - name: Run verify script
+        run: |
+          python -u scripts/verify_metrics_persist.py
+      - name: Query persisted metrics
+        if: success()
+        run: |
+          python - <<'PY'
+          import os
+          db = os.environ['DATABASE_URL']
+          # 脱敏：只报 scheme，绝不打印完整 URL（含密码）。
+          print("DATABASE_URL scheme:", db.split(':', 1)[0], "(credentials redacted)")
+          if not db.startswith('postgres'):
+              raise SystemExit("Expected PostgreSQL DATABASE_URL (value redacted)")
+          import psycopg
+          # libpq 不认 SQLAlchemy 的 +psycopg 方言后缀，连接前剥掉。
+          conn = psycopg.connect(db.replace('postgresql+psycopg://', 'postgresql://', 1))
+          cur = conn.cursor()
+          cur.execute('SELECT COUNT(*) FROM provider_metric_samples;')
+          print('COUNT:', cur.fetchone()[0])
+          cur.execute('SELECT provider, model, latency_ms, success_rate FROM provider_metric_samples ORDER BY id DESC LIMIT 5;')
+          print(cur.fetchall())
+          conn.close()
+          PY
+      - name: Upload verification database artifact
+        if: ${{ always() && hashFiles('verify_metrics.db') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verify-metrics-db
+          path: verify_metrics.db
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s

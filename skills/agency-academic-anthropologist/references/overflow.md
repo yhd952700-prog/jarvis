@@ -1,0 +1,4 @@
+- **Thick description** (Geertz): Reading cultural practices as texts — what do they mean to the participants?
+- **Gift economy design** (Mauss): Building exchange systems based on reciprocity and social obligation
+- **Liminality and communitas** (Turner): Designing transformative ritual experiences
+- **Cultural ecology**: How environment shapes culture and culture shapes environment (Steward, Rappaport)

@@ -1,0 +1,106 @@
+"""callback-check-b guards: listener/hook registration residual shapes."""
+import logging
+from types import SimpleNamespace
+
+import pytest
+
+from src.common.callback_value import (
+    MAX_CALLBACK_LISTENERS,
+    callback_timeout_or_default,
+    hook_name_or_none,
+    judged_callbacks,
+    register_callback,
+    unregister_callback,
+)
+from src.security.rate_limit import RateLimitManager
+
+
+class _EvilEq:
+    def __eq__(self, other):
+        return True
+    def __hash__(self):
+        return 1
+    def __call__(self, *a):
+        pass
+
+
+def test_authority_judges_callbacks():
+    f, g = (lambda *a: None), (lambda *a: None)
+    assert judged_callbacks([f, "x", None, f, g]) == [f, g]
+    assert judged_callbacks("abc") == []
+    assert judged_callbacks(None) == []
+    assert judged_callbacks([f] * (MAX_CALLBACK_LISTENERS + 50)) == [f]
+    many = [lambda *a: None for _ in range(MAX_CALLBACK_LISTENERS + 5)]
+    assert len(judged_callbacks(many)) == MAX_CALLBACK_LISTENERS
+    with pytest.raises(ValueError):
+        register_callback([], "not-callable")
+    assert register_callback([f], f) == [f]  # duplicate identity no-op
+    with pytest.raises(ValueError):
+        register_callback(many[:MAX_CALLBACK_LISTENERS], g)
+    kept, removed = unregister_callback([f, g], _EvilEq())
+    assert kept == [f, g] and removed is False
+    kept, removed = unregister_callback([f, g], f)
+    assert kept == [g] and removed is True
+    assert hook_name_or_none(" on_start ", ("on_start",)) == "on_start"
+    assert hook_name_or_none(["on_start"], ("on_start",)) is None
+    assert hook_name_or_none("bogus", ("on_start",)) is None
+    assert callback_timeout_or_default("false") == 10.0
+    assert callback_timeout_or_default(True) == 10.0
+    assert callback_timeout_or_default(float("inf")) == 10.0
+    assert callback_timeout_or_default(999) == 10.0
+    assert callback_timeout_or_default(3) == 3.0
+    assert callback_timeout_or_default(0) == 10.0
+
+
+
+
+def test_rate_limit_listener_shapes_and_check_survives():
+    r = RateLimitManager()
+    with pytest.raises(ValueError):
+        r.add_listener(None)
+    calls = []
+    def adder(res):
+        calls.append(1)
+        if len(calls) < 5:
+            r.add_listener(adder)
+    r.add_listener(adder); r.add_listener(adder)
+    assert len(r._listeners) == 1
+    r.check("k", 10, 60)
+    assert calls == [1]
+    r2 = RateLimitManager(); r2._listeners = None
+    r2.add_listener(lambda e: None)
+    assert len(r2._listeners) == 1
+    r2._listeners = "abc"
+    assert r2.check("k2", 10, 60) is not None  # never crashes check
+
+
+
+
+def test_trello_callback_url_judged(caplog):
+    from src.integrations.trello_adapter import TrelloAdapter
+    t = TrelloAdapter.__new__(TrelloAdapter)
+    t.config = SimpleNamespace(timeout="false", access_token="tok")
+    t._logger = logging.getLogger("trello-test")
+    for bad in (["x"], {"a": 1}, 123, None, "",
+                "javascript:alert(1)",
+                "https://user:pass@example.com/hook",
+                "http://127.0.0.1/admin",
+                "http://169.254.169.254/latest",
+                "https://example.com/" + "x" * 5000):
+        assert t.verify_webhook_callback(bad) is False
+    with caplog.at_level(logging.WARNING):
+        assert t.verify_webhook_callback(
+            "https://user:pass@example.com/hook") is False
+    assert "pass" not in caplog.text
+    calls = []
+    t._api_call = lambda m, p, params=None: calls.append((m, p, params))
+    for args in ((["evil"], "m", ""), ("javascript:alert(1)", "m", ""),
+                 ("https://127.0.0.1/admin", "m", ""),
+                 ("https://example.com/hook", {"x": 1}, ""),
+                 ("https://example.com/hook", "m", {"x": 1}),
+                 ("https://example.com/hook", "m", "x" * 5000)):
+        # Central approval gate fires first (fail-closed, zero
+        # calls); in-body judgement is the second gate with approval.
+        with pytest.raises(Exception):
+            t.create_webhook(*args)
+    assert calls == []

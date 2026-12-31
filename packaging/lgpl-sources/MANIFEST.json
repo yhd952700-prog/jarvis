@@ -1,0 +1,152 @@
+{
+  "schema": "jarvis.lgpl-materials/1",
+  "subject": {
+    "wheel": "lxml-6.1.3-cp312-cp312-win_amd64.whl",
+    "wheel_sha256": "3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c",
+    "link_mode": "static（iconv_a.lib 链入 etree.cp312-win_amd64.pyd，无 libiconv DLL 可替换）",
+    "asset_release": "libxml2-win-binaries 2026.05.17"
+  },
+  "materials": [
+    {
+      "file": "lxml-6.1.3.tar.gz",
+      "sha256": "45222d94ddd511536f3b2f7d9deae3b2339b4ce0f075f1ca25703b07cad9dd21",
+      "size": 4211198,
+      "component": "lxml",
+      "version": "6.1.3",
+      "license": "BSD-3-Clause",
+      "upstream": "https://pypi.org/project/lxml/6.1.3/#files",
+      "relation": "使用 libiconv 的作品源码（LGPL-2.1 §6 重新链接材料）；发行 wheel 由此 sdist 构建，uv.lock 锁定此哈希"
+    },
+    {
+      "file": "libiconv-winlibs-880a1fa8.tar.gz",
+      "sha256": "89dd45d7f074ddae04dcd25cc4ceace3432c04b72dc36a6508854aac713f3eb6",
+      "size": 5313881,
+      "component": "libiconv（winlibs 移植树）",
+      "version": "1.17.1 资产（GNU libiconv 1.17，winlibs 880a1fa8+patch）",
+      "license": "LGPL-2.1",
+      "upstream": "https://github.com/winlibs/libiconv/tree/880a1fa8b5581e37e136a7b051947d3ea39097b6",
+      "relation": "与发行二进制对应的 libiconv 完整源码树：libxml2-win-binaries 2026.05.17 的 libiconv 子模块指针即此 commit，构建 iconv_a.lib 静态链入 etree.pyd"
+    },
+    {
+      "file": "libxml2-win-binaries-2026.05.17.tar.gz",
+      "sha256": "ed1e59196361c8753e2c2d5ce4d2ad5f2c721a1876479f08e918e93c00750813",
+      "size": 4264,
+      "component": "libxml2-win-binaries（构建脚本与补丁）",
+      "version": "2026.05.17",
+      "license": "见包内各子模块声明（build.ps1/libiconv.patch 随上游仓库）",
+      "upstream": "https://github.com/lxml/libxml2-win-binaries/tree/2026.05.17",
+      "relation": "含 build.ps1 与 libiconv.patch：重建 iconv_a.lib 与四个 win64 资产的构建脚本/补丁，重新链接必需"
+    },
+    {
+      "file": "libiconv-1.17.tar.gz",
+      "sha256": "8f74213b56238c85a50a5329f77e06198771e70dd9a739779f4c02f65d971313",
+      "size": 5413283,
+      "component": "GNU libiconv（上游原包）",
+      "version": "1.17",
+      "license": "LGPL-2.1（库与头文件；iconv 程序/文档为 GPL，不随包）",
+      "upstream": "https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.17.tar.gz",
+      "relation": "上游基线/溯源对照；不是 1.17.1 资产的完整对应源码，不得单独标为对应源码（缺 winlibs 移植层与补丁）"
+    },
+    {
+      "file": "libiconv-1.17.tar.gz.sig",
+      "sha256": "06d1357471c445eb6c0b6a568b79dac3f46003b9efcb5fee2208aad33fc54cab",
+      "size": 833,
+      "component": "GNU libiconv 1.17 分离签名",
+      "version": "1.17",
+      "license": "—",
+      "upstream": "https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.17.tar.gz.sig",
+      "relation": "上游原包真实性证明；签署者 Bruno Haible，指纹 9001 B85A F9E1 B83D F1BD A942 F5BE 8B26 7C6A 406D"
+    },
+    {
+      "file": "gnu-keyring.gpg",
+      "sha256": "4ca09b53f83528ed6b73d2e212f03f659fedc7e16da6369f0ae7b6da5c0acf82",
+      "size": 3894664,
+      "component": "GNU 发布签名公钥环",
+      "version": "—",
+      "license": "—",
+      "upstream": "https://ftp.gnu.org/gnu/gnu-keyring.gpg",
+      "relation": "离线复验 libiconv-1.17.tar.gz.sig 的公钥材料"
+    },
+    {
+      "file": "LGPL-2.1.txt",
+      "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+      "size": 26419,
+      "component": "GNU LGPL-2.1 全文",
+      "version": "2.1",
+      "license": "LGPL-2.1",
+      "upstream": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt",
+      "relation": "随包 licenses/LGPL-2.1.txt 的同字节副本；与 GNU 1.17 包内 COPYING.LIB 差异仅 FSF 地址行与签名示例行"
+    },
+    {
+      "file": "iconv-1.17.1.win64.zip",
+      "sha256": "090225898fc0b37fe1f0d3ecc3938c926de77cd7f8c3636a5c9712b61e7af849",
+      "size": 992481,
+      "component": "iconv win64 资产（iconv_a.lib）",
+      "version": "1.17.1",
+      "license": "LGPL-2.1",
+      "upstream": "https://github.com/lxml/libxml2-win-binaries/releases/download/2026.05.17/iconv-1.17.1.win64.zip",
+      "relation": "实际链入 etree.pyd 的静态库本体；重新链接对照/回退"
+    },
+    {
+      "file": "libxml2-2.11.9.win64.zip",
+      "sha256": "ff23c75d4b3991042f9bbe7fd38ccc50616349a3c1b583c328d996be22e52b64",
+      "size": 3455109,
+      "component": "libxml2 win64 资产（libxml2_a.lib）",
+      "version": "2.11.9（winlibs 安全补丁版）",
+      "license": "MIT",
+      "upstream": "https://github.com/lxml/libxml2-win-binaries/releases/download/2026.05.17/libxml2-2.11.9.win64.zip",
+      "relation": "实际链入 etree.pyd 的静态库本体；头文件与 wheel 随包头逐字节一致"
+    },
+    {
+      "file": "libxslt-1.1.45.win64.zip",
+      "sha256": "e6fcfa1cf6719630e83c39a5448687db65084b0a375af366c9a857b62c3e4bf7",
+      "size": 461024,
+      "component": "libxslt/libexslt win64 资产（libxslt_a.lib/libexslt_a.lib）",
+      "version": "1.1.45 / libexslt 0.8.25",
+      "license": "MIT",
+      "upstream": "https://github.com/lxml/libxml2-win-binaries/releases/download/2026.05.17/libxslt-1.1.45.win64.zip",
+      "relation": "实际链入 etree.pyd 的静态库本体；头文件与 wheel 随包头逐字节一致"
+    },
+    {
+      "file": "zlib-1.3.2.win64.zip",
+      "sha256": "e1c1bcaa1dea202057f96614565c5773ee9c9be7033b470f2b746ab8a9070f01",
+      "size": 206914,
+      "component": "zlib win64 资产（zlib.lib）",
+      "version": "1.3.2",
+      "license": "Zlib",
+      "upstream": "https://github.com/lxml/libxml2-win-binaries/releases/download/2026.05.17/zlib-1.3.2.win64.zip",
+      "relation": "实际链入 etree.pyd 的静态库本体；头文件与 wheel 随包头逐字节一致"
+    }
+  ],
+  "gnu_signature": {
+    "file": "libiconv-1.17.tar.gz.sig",
+    "signer": "Bruno Haible (Open Source Development) <bruno@clisp.org>",
+    "signer_fingerprint": "9001B85AF9E1B83DF1BDA942F5BE8B267C6A406D",
+    "signed_at": "2022-05-15",
+    "result": "good",
+    "note": "密钥 2025-02-10 过期，签时有效；2026-12-12 以材料内 gnu-keyring.gpg 实测 Good signature / VALIDSIG 一致"
+  },
+  "evidence_slots": {
+    "evidence/cp312-build-provenance.json": {
+      "required_fields": [
+        "wheel_filename",
+        "wheel_sha256",
+        "workflow_run_url",
+        "asset_release",
+        "retrieved_at"
+      ],
+      "status": "missing"
+    },
+    "evidence/relink-rehearsal.json": {
+      "required_fields": [
+        "performed_at",
+        "machine",
+        "toolchain",
+        "steps_log_sha256",
+        "result",
+        "self_check"
+      ],
+      "status": "missing"
+    }
+  }
+}

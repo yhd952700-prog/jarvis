@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jarvis-x"
+version = "3.0.0"
+description = "JARVIS X (贾维斯) ten-source packages layer"
+readme = "packages/MAPPING.md"
+requires-python = ">=3.12,<3.13"
+
+[tool.setuptools]
+# 连字符导入屏障解法：把 packages/ 目录映射为 jarvis_x 包。
+package-dir = {"" = "packages"}
+
+[tool.setuptools.packages.find]
+where = ["packages"]

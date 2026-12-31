@@ -1,0 +1,1 @@
+The target override, cross-skill rule, central/module setting, or custom template under `{project-root}/_bmad/custom/` is written only after explicit user confirmation, verified with the matching `--check` with zero errors, and summarized with team commit guidance when applicable.

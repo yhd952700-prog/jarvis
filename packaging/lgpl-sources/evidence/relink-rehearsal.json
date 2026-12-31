@@ -1,0 +1,159 @@
+{
+  "schema": "jarvis.lgpl-relink-evidence/1",
+  "status": "PASS / Accepted",
+  "owner_approval": "Owner formally approved Run #5 relink experiment PASS and backfill into this evidence slot (2026-12-13). Relink PASS does not equal LGPL overall gate PASS; Windows build #12 remains frozen, no signing, no release.",
+  "performed_at": "2026-12-13T07:46:39Z",
+  "machine": "GitHub-hosted windows-2022 runner, image win22 20261207.389.1, isolated private experiment repository",
+  "toolchain": "VS2022 Enterprise; MSVC 14.44.35207; cl 19.44.35230 x64; link 14.44.35230.0; MSBuild 17.14.60.43110; Windows SDK 10.0.19041.0 as patched (installed); Python 3.12.10 AMD64; git 2.56.1.windows.2; msvc_14_44_check=PASS; no SDK_DEVIATION/MSVC_MISMATCH",
+  "artifact_zip_sha256": "addb9e5a661ffb198bb723b27816656e6c7f232ada166051fb76f94ce1bc86e8",
+  "steps_log_sha256": "addb9e5a661ffb198bb723b27816656e6c7f232ada166051fb76f94ce1bc86e8",
+  "steps_log_note": "artifact_zip_sha256 is the accurate name: SHA-256 of the complete run artifact ZIP containing REPORT.md, SHA256SUMS.txt, toolchain.json and all step logs (logs/00-04). steps_log_sha256 is retained only as a schema alias with the identical value because lgpl_materials.py EVIDENCE_SLOTS hard-requires that field name and validates it as SHA-256; it does not denote a separate steps-log file. REPORT.md sha256 baca54ac0e12103201ce6d151f90d1bd856ec17035c91de3a9c0928032bcee0c.",
+  "result": "pass",
+  "self_check": "official/modified/control each 15/15 PASS from a fresh full run (not spliced with Run #4); cross_variant_assertions=PASS; dumpbin /dependents identical 16 entries across variants, no iconv/libxml2/libxslt/libexslt/zlib DLL import (all static).",
+  "run": {
+    "run_id": 49083256057,
+    "run_url": "https://github.com/yhd952700-prog/jarvis-relink-experiment/actions/runs/49083256057",
+    "commit_sha": "9233469",
+    "job_duration": "3m29s",
+    "workflow_duration": "3m33s",
+    "artifact_name": "relink-experiment-49083256057-TEST-ONLY-DO-NOT-SHIP",
+    "artifact_sha256": "addb9e5a661ffb198bb723b27816656e6c7f232ada166051fb76f94ce1bc86e8",
+    "artifact_bytes": 7402338,
+    "experiment_package": "relink-experiment-r5.zip",
+    "experiment_package_sha256": "bb83473d77828386cfa114cc2ebf0b9637cbb36e9cdc5cb30a8af0c99d42820c"
+  },
+  "variants": {
+    "official": {
+      "result": "pass",
+      "checks_passed": 15,
+      "checks_total": 15,
+      "checks": [
+        "python-3.12-x64",
+        "lxml-version-6.1.3",
+        "libxml2-version-2.11.9",
+        "libxslt-version-1.1.45",
+        "iso8859-2-A1-marker",
+        "iso8859-2-A3-untouched",
+        "xml-parse-xpath",
+        "xml-serialize-roundtrip",
+        "xml-malformed-rejected",
+        "xslt-transform",
+        "gbk-parse",
+        "gbk-serialize",
+        "windows-1252-parse",
+        "iso8859-1-parse",
+        "utf8-roundtrip"
+      ],
+      "iso8859_2_0xa1_marker": "U+0104",
+      "etree_pyd_sha256": "b42ee5cb764ab38afb290d5aa62fa4c81ee0bdbe09b1bf06d906b02d9a56e170",
+      "failures": []
+    },
+    "modified": {
+      "result": "pass",
+      "checks_passed": 15,
+      "checks_total": 15,
+      "checks": [
+        "python-3.12-x64",
+        "lxml-version-6.1.3",
+        "libxml2-version-2.11.9",
+        "libxslt-version-1.1.45",
+        "iso8859-2-A1-marker",
+        "iso8859-2-A3-untouched",
+        "xml-parse-xpath",
+        "xml-serialize-roundtrip",
+        "xml-malformed-rejected",
+        "xslt-transform",
+        "gbk-parse",
+        "gbk-serialize",
+        "windows-1252-parse",
+        "iso8859-1-parse",
+        "utf8-roundtrip"
+      ],
+      "iso8859_2_0xa1_marker": "U+2603",
+      "etree_pyd_sha256": "c8712a2e25e880448616da095a5df863f79ba0fcbcaa74b5855e4f0f773e9a8e",
+      "failures": []
+    },
+    "control": {
+      "result": "pass",
+      "checks_passed": 15,
+      "checks_total": 15,
+      "checks": [
+        "python-3.12-x64",
+        "lxml-version-6.1.3",
+        "libxml2-version-2.11.9",
+        "libxslt-version-1.1.45",
+        "iso8859-2-A1-marker",
+        "iso8859-2-A3-untouched",
+        "xml-parse-xpath",
+        "xml-serialize-roundtrip",
+        "xml-malformed-rejected",
+        "xslt-transform",
+        "gbk-parse",
+        "gbk-serialize",
+        "windows-1252-parse",
+        "iso8859-1-parse",
+        "utf8-roundtrip"
+      ],
+      "iso8859_2_0xa1_marker": "U+0104",
+      "etree_pyd_sha256": "2b7288ebe1a8ae97122f332610d1a0a41b2a6fe55b09150cc0a727254589fd55",
+      "failures": []
+    }
+  },
+  "materials_sha256": {
+    "lxml-6.1.3.tar.gz": "45222d94ddd511536f3b2f7d9deae3b2339b4ce0f075f1ca25703b07cad9dd21",
+    "lxml-6.1.3-cp312-cp312-win_amd64.whl": "3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c",
+    "libiconv-winlibs-880a1fa8.tar.gz": "89dd45d7f074ddae04dcd25cc4ceace3432c04b72dc36a6508854aac713f3eb6",
+    "libxml2-win-binaries-2026.05.17.tar.gz": "ed1e59196361c8753e2c2d5ce4d2ad5f2c721a1876479f08e918e93c00750813",
+    "iconv-1.17.1.win64.zip": "090225898fc0b37fe1f0d3ecc3938c926de77cd7f8c3636a5c9712b61e7af849",
+    "libxml2-2.11.9.win64.zip": "ff23c75d4b3991042f9bbe7fd38ccc50616349a3c1b583c328d996be22e52b64",
+    "libxslt-1.1.45.win64.zip": "e6fcfa1cf6719630e83c39a5448687db65084b0a375af366c9a857b62c3e4bf7",
+    "zlib-1.3.2.win64.zip": "e1c1bcaa1dea202057f96614565c5773ee9c9be7033b470f2b746ab8a9070f01",
+    "cython-3.2.9-cp312-cp312-win_amd64.whl": "4b1fd5a9c03f72a18618668a8e90d569442ed742f910e3ad003dcc9348e9598b",
+    "setuptools-84.0.0-py3-none-any.whl": "51a52592b3b99e102b609654876bd65f19f999935166d1352678931132b0c670"
+  },
+  "materials_note": "All 10 pinned materials SHA-256 VERIFIED before use (ALL_MATERIALS_VERIFIED). Modified patch items 6x count=1 (MSVC17 dll/static SDK, MSVC16 OutDir x2, marker iconv.c sentinel 0x6A11, marker iso8859_2.h 0xA1->U+2603); control 4x count=1, test_marker_applied=NO. iconv_a.lib modified a73dd4a74da865bbdab8973091851155341400e07d32c24d6e4f7044ae4eef0f, control aedf89a62aa7db758b39857b92b858075a4ed42b28a8447a6701903b21f45a4b. TEST-ONLY marker build must never ship.",
+  "version_dependency_evidence": {
+    "lxml_version": [
+      6,
+      1,
+      3,
+      0
+    ],
+    "libxml_version": [
+      2,
+      11,
+      9
+    ],
+    "libxml_compiled_version": [
+      2,
+      11,
+      9
+    ],
+    "libxslt_version": [
+      1,
+      1,
+      45
+    ],
+    "libxslt_compiled_version": [
+      1,
+      1,
+      45
+    ],
+    "iconv_compiled_version": null,
+    "iconv_version_evidence": "etree exposes no ICONV_COMPILED_VERSION constant (lxml does not expose it); this is recorded as-is, not presented as an official version API. Substitute probe evidence via _libiconv_version: modified 0x6A11 (test sentinel), control 0x0111, both probe PASS. 0x0111 is a probe reading / build marker value returned by the _libiconv_version probe (consistent with libiconv 1.17); it is NOT an official ICONV_COMPILED_VERSION exposed by etree and must not be cited as one.",
+    "etree_loaded_paths": "venv-{official,modified,control}\\Lib\\site-packages\\lxml\\etree.cp312-win_amd64.pyd (modified/control replaced after official wheel install, replacement source+SHA in logs/04-verify.txt)",
+    "official_wheel_locked": "lxml-6.1.3-cp312-cp312-win_amd64.whl sha256 3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c matches uv.lock verbatim; sdist likewise. Loaded artifact is the locked official wheel.",
+    "sole_variable": "libiconv only: libxml2/libxslt/zlib pinned assets identical across variants (2.11.9/1.1.45/1.3.2); dumpbin dependents identical; 2.14.6/1.1.43 absent from all logs (other-platform build env/cache-key caliber, not Windows cp312 asset; SBOM/NOTICE 2.11.9/1.1.45 verified correct, unchanged)."
+  },
+  "encoding_evidence": "Verify output reconfigure(encoding=utf-8, errors=backslashreplace) + SUMMARY_JSON ensure_ascii=True. backslashreplace is not errors=ignore/replace, deletes/replaces nothing, and never triggered under UTF-8; log raw bytes retain original Unicode (L-stroke and Chinese test string) verified locally. Assertion logic/content/thresholds/order/pass conditions unchanged from Run #4.",
+  "cp312_provenance_disclosure": "Original CP312 CI build logs expired/deleted and are unrecoverable (retention exceeded); this fact is retained, not hidden. Substitute evidence chain: run/job IDs directly located, etree.pyd timestamp in Build wheels window, asset size/digest/PyPI/uv.lock closed loop, build inputs cross-verified to hash level (cibuildwheel 4.2.0, windows-2022, four version numbers, digest-pinned cache). MSVC minor/SDK/runner image/CPython patch/Cython version of the original build are NOT claimed fully reproduced. cp312-build-provenance evidence slot remains OPEN pending disclosure archiving.",
+  "open_items": [
+    "release-lock ratify",
+    "written source-offer mailbox usability evidence",
+    "lxml maintainer original CP312 build log request (not yet sent)",
+    "commercial release legal review",
+    "CP312 log-expiry disclosure archiving (cp312-build-provenance slot)",
+    "bzip2 / CPython license materials and NOTICE verification (Windows runtime license texts; sbom --check remaining items)"
+  ],
+  "overall_gate": "NOT PASS - relink sub-item PASS/Accepted only; LGPL overall gate remains not passed; Windows build #12 frozen; no signing; no release."
+}

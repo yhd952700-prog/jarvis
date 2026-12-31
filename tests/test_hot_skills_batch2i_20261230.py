@@ -1,0 +1,15 @@
+import json,pathlib,re
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+NAMES='agency-academic-anthropologist agency-academic-geographer agency-academic-historian agency-academic-narratologist agency-academic-psychologist agency-academic-statistician agency-finance-bookkeeper-controller agency-finance-financial-analyst agency-finance-fpa-analyst agency-finance-investment-researcher agency-finance-tax-strategist agency-healthcare-clinical-evidence-agent agency-healthcare-innovation-strategist agency-healthcare-sovereign-health-systems-agent agency-paid-media-auditor agency-paid-media-creative-strategist agency-paid-media-paid-social-strategist agency-paid-media-ppc-strategist agency-paid-media-programmatic-buyer agency-paid-media-search-query-analyst agency-paid-media-tracking-specialist agency-product-behavioral-nudge-engine agency-product-dx-engineer agency-product-feedback-synthesizer agency-product-manager agency-product-sprint-prioritizer agency-product-trend-researcher agency-project-management-experiment-tracker agency-project-management-jira-workflow-steward agency-project-management-meeting-notes-specialist agency-project-management-project-shepherd agency-project-management-studio-operations agency-project-management-studio-producer agency-project-manager-senior agency-research-synthesist agency-sales-account-strategist agency-sales-coach agency-sales-deal-strategist agency-sales-discovery-coach agency-sales-engineer agency-sales-offer-lead-gen-strategist agency-sales-outbound-strategist agency-sales-pipeline-analyst agency-sales-proposal-strategist agency-macos-spatial-metal-engineer agency-terminal-integration-specialist agency-visionos-spatial-engineer agency-xr-cockpit-interaction-specialist agency-xr-immersive-developer agency-xr-interface-architect agency-support-analytics-reporter agency-support-executive-summary-generator agency-support-finance-tracker agency-support-infrastructure-maintainer agency-support-legal-compliance-checker agency-support-support-responder agency-testing-accessibility-auditor agency-testing-api-tester agency-testing-evidence-collector agency-testing-performance-benchmarker agency-testing-reality-checker agency-testing-test-automation-engineer agency-testing-test-results-analyzer agency-testing-tool-evaluator agency-testing-workflow-optimizer'.split()
+def test_batch2i_landed():
+    zh=json.loads((ROOT/'scripts/skill-catalog-zh.json').read_text(encoding='utf-8'))
+    notice=(ROOT/'skills/NOTICE.md').read_text(encoding='utf-8')
+    catalog=(ROOT/'frontend/src/workbench/skill-catalog.ts').read_text(encoding='utf-8')
+    for n in NAMES:
+        p=ROOT/'skills'/n/'SKILL.md'; assert p.exists(),n
+        t=p.read_text(encoding='utf-8'); assert len(t)<=8100,n
+        assert 'Jarvis gate:' in t and 'upstream_commit:' in t,n
+        assert not re.search(r'(\.claude/|npm install|npx )',t,re.I),n
+        assert n in zh and zh[n][0] and zh[n][1],n
+        assert f'| {n} |' in notice,n
+        assert f'"{n}"' in catalog,n

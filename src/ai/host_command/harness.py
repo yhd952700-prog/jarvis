@@ -1,0 +1,65 @@
+"""U1 — test harness and executor adapters for host-command.
+
+Helpers for tests. The broker's production executor is the sole
+LocalEnvironment face (``local_executor``); tests use
+:class:`FakeExecutor` and :func:`build_test_broker` to stay hermetic.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, List, Optional
+
+from .approval import ApprovalInterface
+from .broker import CommandExecutor, HostCommandBroker
+from .capability import CapabilityCatalog
+from .models import HostCommandRequest
+from .policy import CapabilityBasedPolicy
+
+
+class FakeExecutor:
+    """Records calls, returns a scripted result. Hermetic stand-in for a real executor."""
+
+    def __init__(self, result: Optional[Dict[str, Any]] = None) -> None:
+        self.calls: List[HostCommandRequest] = []
+        # Copy in/out: caller mutation never rewrites scripted result.
+        self.result: Dict[str, Any] = dict(result) if result is not None else {
+            "stdout": "", "stderr": "", "returncode": 0,
+        }
+
+    def __call__(self, req: HostCommandRequest) -> Dict[str, Any]:
+        self.calls.append(req)
+        return dict(self.result)
+
+
+def build_test_broker(
+    *,
+    enabled: bool = True,
+    capabilities: tuple = (),
+    approvals: Optional[ApprovalInterface] = None,
+    executor: Optional[CommandExecutor] = None,
+    simulate: bool = False,
+    event_sink: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+    fail_closed_audit: bool = True,
+) -> HostCommandBroker:
+    """Build a broker for tests with explicit capabilities (bypasses env gate)."""
+    # Only real bools: "false" must not read as enabled/simulate.
+    for name, value in (("enabled", enabled), ("simulate", simulate),
+                        ("fail_closed_audit", fail_closed_audit)):
+        if not isinstance(value, bool):
+            raise ValueError(f"invalid harness {name} flag")
+    catalog = CapabilityCatalog()
+    for cap in capabilities:
+        catalog.register(cap)
+    # Force the capability policy so tests don't depend on the env var.
+    policy = CapabilityBasedPolicy() if enabled else None
+    broker = HostCommandBroker(
+        catalog=catalog,
+        policy=policy,
+        # 测试隔离：harness 显式内存审批账，不碰生产统一账本。
+        approvals=approvals if approvals is not None else ApprovalInterface(),
+        executor=executor,
+        simulate=simulate,
+        event_sink=event_sink,
+        fail_closed_audit=fail_closed_audit,
+    )
+    return broker

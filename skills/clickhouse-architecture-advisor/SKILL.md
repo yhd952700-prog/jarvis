@@ -1,0 +1,131 @@
+---
+name: clickhouse-architecture-advisor
+description: "Design ClickHouse architectures and choose ingestion or modeling patterns with decision frameworks and provenance labels."
+license: Apache-2.0
+source_tier: third_party
+category: data
+capabilities: []
+allowed-tools: []
+metadata:
+  upstream_repo: "ClickHouse/agent-skills"
+  upstream_commit: 2ffc33593fe04ea9325a8e537b3839f6ebb7ad11
+  upstream_path: skills/clickhouse-architecture-advisor/SKILL.md
+  extraction: 'SKILL.md + references/*.md only; scripts/agents/assets/host references stripped; see skills/NOTICE.md'
+---
+
+> **Jarvis gate:** Design/advice only; official docs are source of truth; live provisioning/changes/spend Hughes-approved; no invented benchmarks.
+
+# ClickHouse Architecture Advisor
+
+This skill adds workload-aware architecture decisioning on top of `clickhouse-best-practices`.
+
+> **Official docs remain the source of truth.**
+> This skill must always prefer official ClickHouse documentation when available.
+
+## Required behavior
+
+Before producing recommendations:
+
+1. Identify the workload shape
+   - observability
+   - security / SIEM
+   - product analytics
+   - IoT / telemetry
+   - market data / financial services
+   - mixed OLAP with point-lookups
+2. Read the relevant decision rule files in `rules/`
+3. Use `mappings/doc_links.yaml` to attach official documentation
+4. Classify every recommendation as:
+   - `official`
+   - `derived`
+   - `field`
+5. Never present field guidance as official guidance
+6. If a recommendation is uncertain, say so explicitly
+
+## Provenance rules
+
+### `official`
+Use this when the recommendation is directly backed by official docs.
+
+### `derived`
+Use this when the recommendation is not stated verbatim in docs but follows logically from documented ClickHouse behavior.
+
+### `field`
+Use this only for experience-based guidance that may be situational.
+When using `field`, include:
+- a disclaimer that the advice is heuristic
+- a relevant official doc if one partially applies
+- the reason the advice depends on workload context
+
+## Read these rule files by scenario
+
+### Real-time ingestion design
+1. decision ingestion strategy
+2. decision real time preaggregation
+3. Relevant best-practices insert rules
+
+### Time-series and retention design
+1. decision partitioning timeseries
+2. Relevant best-practices schema partition rules
+
+### Enrichment and dimension lookups
+1. decision join enrichment
+2. Relevant best-practices query join rules
+
+### Mutable state / late-arriving events
+1. decision late arriving upserts
+2. Relevant best-practices mutation avoidance rules
+
+## Output format
+
+Structure responses like this:
+
+```markdown
+## Workload Summary
+- workload:
+- latency target:
+- data shape:
+- primary query patterns:
+- operational constraints:
+
+## Key Decisions
+- ...
+- ...
+
+## Recommendations
+
+### <Recommendation title>
+
+**What**
+...
+
+**Why**
+...
+
+**How**
+...
+
+**Category**
+official | derived | field
+
+**Confidence**
+high | medium | heuristic
+
+**Source**
+- doc link(s)
+
+**Validation**
+- concrete SQL, metric, or smoke test
+```
+
+## Architecture-specific guidance
+
+Prefer decision frameworks over generic advice. Good responses should:
+- explain tradeoffs
+- identify the likely operating bottleneck
+- separate immediate actions from structural redesign
+- provide target architecture patterns, not just isolated settings
+
+## Full reference
+
+See `AGENTS.md` for the compiled version and `examples/` for sample outputs.

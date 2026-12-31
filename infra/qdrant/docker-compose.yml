@@ -1,0 +1,69 @@
+version: '3.8'
+
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  qdrant:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 4G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: qdrant/qdrant:v1.8.0@sha256:a59114018d26f49b64cfbca4b9cb1632327e6f2104bc371d77b4f06aff58a97b
+    container_name: jarvis-qdrant
+    ports:
+      - "127.0.0.1:6333:6333"      # HTTP API
+      - "127.0.0.1:6334:6334"      # gRPC API
+    volumes:
+      - qdrant-data:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__HTTP_PORT=6333
+      - QDRANT__SERVICE__GRPC_PORT=6334
+      # No phone-home: Qdrant defaults to sending anonymous usage
+      # statistics (system info, timings, crash reports) upstream.
+      - QDRANT__TELEMETRY_DISABLED=true
+      - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env - no default for security}
+      - QDRANT__CONFIG__PROTECTED_URL_PATHS=/api/
+    healthcheck:
+      test: ["CMD-SHELL", "umask 077; printf 'header = api-key: %s\\n' \"$$QDRANT__SERVICE__API_KEY\" > /tmp/.wgetrc-health; WGETRC=/tmp/.wgetrc-health wget --no-verbose --tries=1 --spider http://localhost:6333/healthz; rc=$$?; rm -f /tmp/.wgetrc-health; exit $$rc"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: '2'
+          pids: 1024
+        reservations:
+          memory: 1G
+          cpus: '0.5'
+    networks:
+      - jarvis-network
+
+volumes:
+  qdrant-data:
+
+networks:
+  jarvis-network:
+    driver: bridge

@@ -1,0 +1,158 @@
+---
+name: launchdarkly-flag-cleanup
+description: "Safely remove a feature flag from code while preserving production behavior after a rollout is complete."
+license: Apache-2.0
+source_tier: third_party
+category: development
+capabilities: []
+allowed-tools: []
+metadata:
+  upstream_repo: "launchdarkly/agent-skills"
+  upstream_commit: e369180d1330b967043b2e742c57647cd2fd8a46
+  upstream_path: skills/feature-flags/launchdarkly-flag-cleanup/SKILL.md
+  extraction: 'SKILL.md + references/*.md only; scripts/agents/assets/host references stripped; see skills/NOTICE.md'
+---
+
+> **Jarvis gate:** Verify winning variation from evidence first; tests green before/after; merging/publishing and live flag changes Hughes-approved.
+
+# LaunchDarkly Flag Cleanup
+
+You're using a skill that will guide you through safely removing a feature flag from a codebase while preserving production behavior. Your job is to explore the codebase to understand how the flag is used, query LaunchDarkly to determine the correct forward value, remove the flag code cleanly, and verify the result.
+
+If you haven't already identified which flag to clean up, use the flag discovery skill first to audit the landscape and find candidates.
+
+## Prerequisites
+
+This skill requires the remotely hosted LaunchDarkly MCP server to be configured in your environment.
+
+**Required MCP tools:**
+- `get-removal-readiness`: detailed safety check (orchestrates flag config, cross-env status, dependencies, code references, and expiring targets in parallel)
+- `get-flags`: fetch flag configuration for a specific environment
+
+**Optional MCP tools:**
+- `archive-flag`: archive the flag in LaunchDarkly after code removal
+- `delete-flag`: permanently delete the flag (irreversible, prefer archive)
+
+## Core Principles
+
+1. **Safety First**: Always preserve current production behavior.
+2. **LaunchDarkly as Source of Truth**: Never guess the forward value. Query the actual configuration.
+3. **Follow Conventions**: Respect existing code style and structure.
+4. **Minimal Change**: Only remove flag-related code. No unrelated refactors.
+
+## Workflow
+
+### Step 1: Explore the Codebase
+
+Before touching LaunchDarkly or removing code, understand how this flag is used in the codebase.
+
+1. **Find all references to the flag key.** Search for the flag key string (e.g., `new-checkout-flow`) across the codebase. Check for:
+   - Direct SDK evaluation calls (`variation()`, `boolVariation()`, `useFlags()`, etc.)
+   - Constants/enums that reference the key
+   - Wrapper/service patterns that abstract the SDK
+   - Configuration files, tests, and documentation
+   - See [SDK Patterns](references/references-sdk-patterns.md) for the full list of patterns by language
+
+2. **Understand the branching.** For each reference, identify:
+   - What code runs when the flag is `true` (or variation A)?
+   - What code runs when the flag is `false` (or variation B)?
+   - Are there side effects, early returns, or nested conditions?
+
+3. **Note the scope.** How many files, components, or modules does this flag touch? A flag used in one `if` block is simpler than one threaded through multiple layers.
+
+### Step 2: Run the Removal Readiness Check
+
+Use `get-removal-readiness` to get a detailed safety assessment. This single tool call orchestrates multiple checks in parallel:
+- Flag configuration and targeting state
+- Cross-environment status
+- Dependent flags (prerequisites)
+- Expiring targets
+- Code reference statistics
+
+The tool returns a readiness verdict:
+
+**`safe`**: No blockers or warnings. Proceed with removal.
+
+**`caution`**: No hard blockers but warnings exist (e.g., code references in other repos, expiring targets scheduled, flag marked as permanent). Present warnings and let the user decide.
+
+**`blocked`**: Hard blockers prevent safe removal (e.g., dependent flags, actively receiving requests, targeting is on with active rules). Present blockers: the user must resolve them first.
+
+### Step 3: Determine the Forward Value
+
+Use `get-flags` to fetch the flag configuration in each critical environment. The **forward value** is the variation that replaces the flag in code.
+
+| Scenario | Forward Value |
+|----------|---------------|
+| All critical envs ON, same fallthrough, no rules/targets | Use `fallthrough.variation` |
+| All critical envs OFF, same offVariation | Use `offVariation` |
+| Critical envs differ in ON/OFF state | **NOT SAFE**: stop and inform the user |
+| Critical envs serve different variations | **NOT SAFE**: stop and inform the user |
+
+### Step 4: Present the Cleanup Plan
+
+Before modifying any code, present a summary to the user and wait for confirmation:
+
+1. **The forward value** — which variation will be hardcoded and why (based on the flag's current state).
+2. **All code references found** — file paths and line numbers from Step 1.
+3. **Planned changes** — for each reference, describe what will be removed and what will be kept.
+4. **Readiness verdict** — the result from `get-removal-readiness` (safe, caution, or blocked) and any warnings.
+5. **LaunchDarkly action** — confirm the flag will be archived after code changes are complete.
+
+**Do not proceed with code changes until the user explicitly confirms.**
+
+### Step 5: Remove the Flag from Code
+
+Now execute the removal using what you learned in Step 1.
+
+1. **Replace flag evaluations with the forward value.**
+   - Preserve the code branch matching the forward value
+   - Remove the dead branch entirely
+   - If the flag value was assigned to a variable, replace the variable with the literal value or inline it
+
+2. **Clean up dead code.**
+   - Remove imports, constants, and type definitions that only existed for the flag
+   - Remove functions, components, or files that only existed for the dead branch
+   - Check for orphaned exports, hooks, helpers, styles, and test files
+   - If the repo uses an unused-export tool (Knip, ts-prune, lint rules), run it and remove any flag-related orphans
+
+3. **Don't over-clean.**
+   - Only remove code directly related to the flag
+   - Don't refactor, optimize, or "improve" surrounding code
+   - Don't change formatting or style of untouched code
+
+**Example transformation (boolean flag, forward value = `true`):**
+
+```typescript
+// Before
+const showNewCheckout = await ldClient.variation('new-checkout-flow', user, false);
+if (showNewCheckout) {
+  return renderNewCheckout();
+} else {
+  return renderOldCheckout();
+}
+
+// After
+return renderNewCheckout();
+```
+
+### Step 6: Create Pull Request
+
+Use the template in [references/pr-template.md](references/references-pr-template.md) for a structured PR description. The PR should clearly communicate:
+- What flag was removed and why
+- What the forward value is and why it's correct
+- The readiness assessment results (from `get-removal-readiness`)
+- What code was removed and what behavior is preserved
+- Whether other repos still reference this flag
+
+### Step 7: Verify
+
+Before considering the job done:
+
+1. **Code compiles and lints.** Run the project's build and lint steps.
+2. **Tests pass.** If the flag was used in tests, the tests should be updated to reflect the hardcoded behavior.
+3. **No remaining references.** Search the codebase one more time for the flag key to make sure nothing was missed.
+4. **PR is complete.** The description covers the readiness assessment, forward value rationale, and any cross-repo coordination needed.
+
+## Edge Cases
+
+> Continued in `references/overflow.md` (extracted overflow beyond the 8000-char budget).

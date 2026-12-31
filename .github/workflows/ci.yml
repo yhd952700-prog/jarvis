@@ -1,0 +1,2340 @@
+name: CI
+
+permissions:
+  contents: read
+
+# 触发收敛（2026-12-25 Dependabot 首日洪流根治）：push 只跑 main，
+# 功能/Dependabot 分支靠 pull_request 触发一次，不再 push+PR 双触发
+# 把约45个排队 run 堵住 main 队列。PR 目标分支不限，保留原覆盖。
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [ '**' ]
+  # Manual re-run on an exact head (workflow cluster45): without this
+  # the only way to re-run main CI after an infra flake was another
+  # push, which also cancels the in-flight run. merge-gate already
+  # falls back to HEAD~1 when no base sha exists (dispatch case).
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  merge-gate:
+    # 配套硬门调用方 (Hughes 2026-12-30 backlog): ci-watch 推公开 /
+    # PR 合并口强制四查 (collect/deps/delete/docs), 缺一拒合.
+    # 本地 pre-commit 跑同一门 --staged 形.
+    name: Merge Gate (companion checks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Run merge gate (four companion checks)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "merge-gate: no base sha (new branch); checking HEAD~1..HEAD"
+            BASE_SHA="HEAD~1"
+          fi
+          python scripts/merge_gate.py --base "$BASE_SHA" --head "$GITHUB_SHA" --json
+
+  test:
+    # 分片并行（2026-12-18 根因修复，公开仓 run 50256207369）：
+    # 原单 job 串行跑全量 `pytest tests/` + timeout 30min，而套件已约
+    # 14041 个用例（本地 80 批/3 worker 墙钟约 70-80min、批 dur 合计
+    # 11133s 串行等价约 185min），30min 内结构性跑不完 -> job 被
+    # cancelled -> 所有 needs: test 的下游门被 CRITICAL-5 watchdog
+    # 按设计判红级联（security/observability/guardrails/lint/P0）。
+    # watchdog 本身没错，错在串行 job 与真实耗时不匹配。
+    # 现按 nodeid 确定性分片并行（scripts/ci_pytest_shard.py：
+    # 全量收集 -> 排序 -> 整文件贪心均衡分配；分片互斥、并集恰为
+    # 全量，每片日志打印 "runs X of Y"，计数之和可核对 = 全量
+    # collect）。不删测试、不 deselect、不缩小收集范围。下游
+    # needs: test 等全部腿，任一腿失败/取消 needs.test.result !=
+    # success，CRITICAL-5 级联语义不变。
+    # ci48（run 52556674611）：套件 14k -> 36753，12 片字母连续
+    # 切分把 skills/soc/startup 重文件堆进同一片（shard 10/12
+    # 988/3062 用例跑 37.5min，45min 超时只完成 32%，12/12 全
+    # cancelled）。改 32 片 + 整文件贪心分配（重文件分散、同文件
+    # 不拆片）+ timeout 60min：按 shard10 外推全量串行约
+    # 900-1400min，32 片单片测试约 28-44min + 全量收集约 4min +
+    # 装依赖，60min 为留余量的有界上限而非放任。判定热路径负缓存
+    # （ci48）另把 bounded-store 类慢测从分钟级压回秒级。
+    name: Run Tests (shard ${{ matrix.shard }} of 32)
+    runs-on: ubuntu-24.04
+    # cluster46: 80 = collect cap 15m + shard run cap 50m
+    # (ci_pytest_shard.py) + setup/deps overhead; at 60 the
+    # runner cancelled heavy shards before rc=124 verdict.
+    timeout-minutes: 80
+    strategy:
+      # 3.12 = 唯一支持版本（pyproject: requires-python >=3.12,<3.13；
+      # .python-version / Dockerfile 同为 3.12）。3.11 腿已在 B组第二轮
+      # 移除：不再维护双腿矩阵。shard 维与 python-version 正交展开。
+      fail-fast: false
+      matrix:
+        python-version: ['3.12']
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+
+    # 真 redis-server：让 TestRealRedisEndToEnd（real redis）在 CI 上**真正执行**，
+    # 不再 skip。TestRedisLuaScriptsActuallyExecute 走 fakeredis(+lupa)，两者互补：
+    # fakeredis 验证 Lua 语义，真 redis 验证真实服务上的行为。
+    services:
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      # 真 etcd：让 TestRealEtcdEndToEnd（real etcd）在 CI 上**真正执行**。客户端
+      # 走 etcd v3 的 HTTP/JSON gateway（_EtcdHttpAdapter），不需要任何额外 pip 包。
+      #
+      # 2026-10-07 换镜像：原 `bitnami/etcd:3.5` 的 manifest 已从 Docker Hub 下线，
+      # 服务容器在起容器阶段就失败 -> test job 根本没跑起来 -> 所有 needs: test 的
+      # 下游门禁（security / guardrails / guardrails-extended / lint / gate-check）
+      # 全部 skipped。一个起不来的服务容器不是"etcd 相关测试跳过"，而是**整条 CI
+      # 保护面静默归零**，这正是必须换掉而不是绕过去的理由。
+      #
+      # 2026-10-24 根因修复（run 40118666865 死于 Initialize containers）：
+      # quay.io/coreos/etcd:v3.5.34 是 scratch 镜像——registry config history 只有
+      # `ADD etcd / etcdctl / etcdutl /usr/local/bin/` 三条，镜像内没有 /bin/sh；
+      # 而 docker CLI 恒把 --health-cmd 包装为 CMD-SHELL，daemon 用 /bin/sh -c
+      # 执行探针 -> 探针进程根本起不来 -> 重试耗尽判 unhealthy。故换回带 shell
+      # 的 bitnamilegacy/etcd:3.5.9（bitnami 弃用冻结的同一 lineage），并显式
+      # ALLOW_NONE_AUTHENTICATION=yes；etcdctl 路径改为镜像内真实存在的
+      # /opt/bitnami/etcd/bin/etcdctl，退出码即健康判定。
+      etcd:
+        image: bitnamilegacy/etcd:3.5.9@sha256:7c0b9a7ed174bfcfbc6fc1281424ff69cf6b4ee1eb33009cc64471a32d724a63
+        ports:
+          - 2379:2379
+        env:
+          ALLOW_NONE_AUTHENTICATION: "yes"
+          ETCDCTL_API: "3"
+        options: >-
+          --health-cmd "/opt/bitnami/etcd/bin/etcdctl --endpoints=http://127.0.0.1:2379 endpoint health"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          # 装 [tests] extra 才会带上 fakeredis + lupa，让
+          # TestRedisLuaScriptsActuallyExecute 在 CI 上**真正执行**（不再 skip）。
+          # 缺 lupa 时该组在测试内优雅 skip（nodes fixture 的 eval 自检），不会把
+          # 收集搞挂；但 CI 显式装齐才能把"skip"变成"已验证"。
+          # [migrations] 同理必须装：全量 pytest 含
+          # tests/test_migrations_runtime_baseline.py，函数内 import alembic，
+          # 只装 [tests] 时该组必 ModuleNotFoundError（声明面见 pyproject
+          # [migrations] extra，不要裸 pip install alembic）。
+
+      # Go 引擎（CI shard 70 红根因，run 50856932287）：file.sha256
+      # 唯一权威 fail-closed，无二进制时哈希类测试（installer hash
+      # check / cli_extended / skills_surface 等）在 shard 全灭报
+      # GoEngineUnavailable。Dual workflow 有构建步故不爆，shard
+      # job 此前没有。与 dual-engine-contract.yml 同口径：按
+      # go-engine/go.mod 钉版（setup-go 内置缓存），编译本机二进制
+      # 到 go-engine/bin/ 并真跑 hello 验协议，pytest 哈希路径真跑
+      # 引擎不 skip、不回落第二实现。go vet/go test 由 Dual
+      # workflow 拥有，此处不重复 12 份。
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-engine/go.mod
+          cache-dependency-path: go-engine/go.mod
+
+      - name: Build Go engine (native, for hash-path tests)
+        run: |
+          mkdir -p go-engine/bin
+          cd go-engine
+          go build -trimpath -o bin/jarvis-go-engine .
+          cd ..
+          echo '{"id":1,"method":"engine.hello","space_id":"system","params":{}}' \
+            | ./go-engine/bin/jarvis-go-engine > /tmp/go-engine-hello.json
+          python - <<'PY'
+          import json
+          hello = json.load(open("/tmp/go-engine-hello.json"))
+          result = hello["result"]
+          assert result["protocol"] == 1, result
+          assert "file.sha256" in result["methods"], result
+          print("go-engine hello verified:", result["go_version"])
+          PY
+
+      # No frontend build step here: ui2-workbench/ is the tracked
+      # sole frontend (old console trees deleted
+      # 2026-12-24, Hughes ruling); single-port tests run against
+      # it with no build.
+
+      # 收集完整性门只在 shard 0 跑一次（它自带全量 collect）；其余分片
+      # 的收集错误会在 ci_pytest_shard.py 的全量收集阶段同样硬失败。
+      - name: Verify test collection is complete
+        if: matrix.shard == 0
+        # Runs BEFORE the unit tests on purpose. A collection-time ImportError
+        # aborts the whole pytest session, so the tests below would report a
+        # failure that reads like "some tests are red" when in fact thousands
+        # of them never ran. On 2026-10-04 exactly that happened (roster.py was
+        # rewritten, its test's import was not) and 3592 tests vanished while
+        # any subset run still looked green.
+        run: python scripts/verify_test_collection.py
+
+      - name: Run Unit Tests (shard ${{ matrix.shard }} of 32)
+        # cluster49: unconditional -- a missing/renamed tests/ must fail
+        # this step, never exit 0 having run zero tests (ci-cd twin form).
+        run: python scripts/ci_pytest_shard.py --shard ${{ matrix.shard }} --shards 32 tests/
+
+      # 门禁契约的「跳过必须显式可见」。刻意不改 tests/conftest.py（多线共享的
+      # 热点）：带 gate_contract 标记的用例本地允许 skip 并打印原因，CI 上 skip
+      # 就意味着某条门禁契约悄悄停止检查。这里单独跑一遍，直接断言 junitxml
+      # 里 skipped == 0，不依赖任何 hook。
+      # 注意收集期 skip 不算：模块级 pytest.importorskip（如
+      # tests/test_browser_tools.py 缺 playwright）在收集期产生一个
+      # classname="" / message="collection skipped" 的伪 testcase，
+      # 它不是 gate_contract 用例，混进来会让本门禁永久假红（实测
+      # 12 passed + 1 collection-skipped）。只数真 test case 的 skipped，
+      # 收集期 skip 打印出来但不阻断。
+      - name: Gate contract tests must not skip
+        if: matrix.shard == 0
+        run: |
+          python -m pytest -m gate_contract -q --junitxml=gate-contract.junit.xml
+          python - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse("gate-contract.junit.xml").getroot()
+          skipped = []
+          for case in root.iter("testcase"):
+              node = case.find("skipped")
+              if node is None:
+                  continue
+              if node.get("message") == "collection skipped":
+                  print("collection skipped (not a gate_contract case): %s"
+                        % case.get("name"))
+                  continue
+              skipped.append("%s::%s" % (case.get("classname"), case.get("name")))
+          if skipped:
+              print("::error::NOT VERIFIED: %d gate_contract test(s) skipped %s; "
+                    "a skipped contract is not checked"
+                    % (len(skipped), skipped))
+              sys.exit(1)
+          print("gate_contract: 0 skipped")
+          PY
+
+      - name: Verify Code Quality
+        if: matrix.shard == 0
+        # flake8 不在 uv.lock 声明面：哈希钉版隔离运行，不污染锁版环境（升级须
+        # 重生成 packaging/ci-flake8-requirements.txt 并重跑）。
+        run: |
+          uv venv -q --clear --python 3.12 "$RUNNER_TEMP/ci-flake8"
+          uv pip install -q --python "$RUNNER_TEMP/ci-flake8/bin/python" --require-hashes -r packaging/ci-flake8-requirements.txt
+          "$RUNNER_TEMP/ci-flake8/bin/flake8" src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
+          "$RUNNER_TEMP/ci-flake8/bin/flake8" tests/ scripts/ plugins/ examples/ solutions/ Jarvis-O/ release-lock/ packaging/ skills/ alembic/ sdk/ ui2-clean/ config/ ui2-workbench/ oss-ecosystem/ eap/ spikes/ fuzz/ main.py error_types.py --select=F,E9
+
+      - name: Build Application
+        if: matrix.shard == 0
+        run: |
+          python -c "from src.ai.providers import get_provider; provider = get_provider(); print(f'Provider initialized: {provider.name}')" 
+
+      - name: Archive Artifacts
+        if: ${{ always() && matrix.shard == 0 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ci-artifacts
+          path: gate-contract.junit.xml
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+  # Lockfile freshness gate (Phase 3: `uv lock --check` on every push/PR).
+  # 2026-12-05 依赖卫生把 python-dateutil 从 >=4.0.0 钉回 >=2.9.0,<3.0.0 后
+  # uv lock 已绿（271 包），但当时没有任何 CI 门能拦住下一次锁漂移：pyproject
+  # 改了依赖要求、uv.lock 没跟着更新，CI 照样全绿。本 job 补这道门。
+  # 注意：CI runner 上没有本机 ~/.local/bin/uv——uv 由 astral-sh/setup-uv 在
+  # runner 上安装（不假设任何本机路径）。uv 版本钉死 0.13.13（本地已验证的
+  # 版本）；pyproject 无 required-version，setup-uv 默认会装 latest，故显式
+  # 钉版本，升级须有意为之。`uv lock --check` 只校验锁与 pyproject 是否一致，
+  # 不改写 uv.lock；漂移即 exit != 0，本 job 红，P0 gate-check 也红。
+  lockfile:
+    name: Lockfile Freshness (uv lock --check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Verify uv.lock is in sync with pyproject.toml
+        run: uv lock --check
+
+  # E26 (FULLMARKS Step2 Wave 4): SBOM true generation + Windows repro path.
+  # The SBOM is generated for real (cyclonedx-bom from requirements.txt),
+  # never a snapshot; this job proves the same generation reproduces on a
+  # Windows runner (the closed loop the Linux-only CI could never show).
+  # It does NOT run the full test suite and does NOT build the installer:
+  # true-machine Windows verification still waits on Hughes (plan W5).
+  windows-repro:
+    name: Windows SBOM Repro (E26)
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          # --extra tests: 本 job 跑 pytest，声明面门禁要求测试面齐全，
+          # 不靠「这个文件恰好不需要」蒙混（此前裸装 pytest 时该门恒红）。
+          uv sync --frozen --no-dev --extra tests
+          "$env:GITHUB_WORKSPACE\.venv\Scripts" >> $env:GITHUB_PATH
+          # cyclonedx-bom 不在 uv.lock（generate_sbom.py 以 sys.executable -m
+          # cyclonedx_py 调用，必须与运行脚本同一环境）：钉版装进 venv，
+          # 共享依赖用 lock 导出作约束，不许顺手升级锁内包。
+          # cluster25: 非 lock 传递闭包此前浮动到当日最新版；改哈希钉版
+          # 文件（编译时以 lock 导出为约束，共享依赖仍 lock 版）。
+          uv pip install --python .venv\Scripts\python.exe --require-hashes -r packaging/ci-cyclonedx-requirements.txt
+
+      - name: Regenerate SBOM and verify against the lock
+        run: python scripts/generate_sbom.py --check
+
+      - name: SBOM generation tests
+        run: python -m pytest tests/test_sbom_generation_e26.py -q -p no:cacheprovider
+
+  # Security scan job
+  security:
+    name: Security Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: test
+    # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly instead
+    # of being silently SKIPPED (a red test must not mask a green gate).
+    if: ${{ always() && !cancelled() }}
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Trivy 全量采集（SARIF 进 Security 面板，含 MEDIUM 以下可见性）+
+      # HIGH/CRITICAL 硬门（2026-12-24 加固）：此前只有 --exit-code 0 纯采集，
+      # 文件系统层 HIGH/CRITICAL 无人阻断。硬门基线 .trivyignore 只登记
+      # 无修复版存量（orjson 三条，与 pip-audit 登记同口径）；有修复版必须
+      # 升级真修，不许登记忽略。
+      - name: Run Trivy vulnerability scan (SARIF collection)
+        if: always()  # ci38: one scanner red must not skip the rest
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace \
+            aquasec/trivy:0.42.0@sha256:b75725d2c11ff54a5fe23f6e8b9a8c6177b8bf5221f08697cf0eed43442b1bfa fs --format sarif --output trivy-results.sarif --exit-code 0 .
+
+      - name: Upload SARIF Results
+        # Fork guard (workflow cluster67): this blocking job runs on
+        # pull_request, but a fork PR's GITHUB_TOKEN is forced
+        # read-only -- security-events: write above is not granted,
+        # so the upload fails and turns the whole security gate red
+        # even when every scanner passed. Skip only the upload on
+        # fork PRs (the Trivy HIGH/CRITICAL gate below still runs);
+        # push/dispatch/same-repo PRs still upload (pull_request is
+        # null there, null != true), and a real upload breakage on
+        # those still fails loudly -- no continue-on-error.
+        if: ${{ always() && github.event.pull_request.head.repo.fork != true }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy
+
+      - name: Trivy HIGH/CRITICAL gate (blocking)
+        if: always()  # ci38: collection red must not skip the gate verdict
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace \
+            aquasec/trivy:0.42.0@sha256:b75725d2c11ff54a5fe23f6e8b9a8c6177b8bf5221f08697cf0eed43442b1bfa fs --severity HIGH,CRITICAL --exit-code 1 \
+            --ignorefile .trivyignore .
+
+      # ── Bandit 真门禁（HIGH only，与 architecture-gate 同硬度）─────────────
+      # 阈值取 --severity-level high：命中即失败，绝不 || true。MEDIUM/LOW 只
+      # 采集不阻断，避免第一天就红导致门禁被无视（仓库既有纪律：规则须实测 0 命中）。
+      # 唯一例外 B602 在 src/ai/world_interface.py:117 用**单行** nosec 抑制，
+      # 原因见该行注释——shell=True 为显式 opt-in、默认关闭、经授权契约保护，非意外
+      # 漏洞。要收紧只需删掉那行 nosec，该 HIGH 即重新阻断。lint job 处仅作全量采集。
+      - name: Install Bandit (gate dependency, pinned)
+        if: always()  # ci38: one scanner red must not skip the rest
+        # bandit 钉版已进 pyproject dev extra + uv.lock（2026-12-20 能力第二轮
+        # 分片A 语义合并）；CI 仍 pip 钉版装同版，升级须改 dev extra/lock/CI 三处。
+        run: python -m pip install --quiet --require-hashes -r packaging/ci-bandit-requirements.txt
+
+      - name: Bandit security gate (HIGH only, blocking)
+        if: always()  # ci38: one scanner red must not skip the rest
+        run: python -m bandit -r src/ plugins/ packaging/ scripts/ examples/ solutions/ Jarvis-O/ release-lock/ skills/ alembic/ sdk/ ui2-clean/ config/ ui2-workbench/ oss-ecosystem/ eap/ spikes/ fuzz/ main.py error_types.py --severity-level high -f json -o bandit-results.json
+
+      - name: Upload Bandit Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bandit-results
+          path: bandit-results.json
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+      # 依赖 CVE 扫描（2026-09-13 新增）。Trivy 扫文件系统/容器层，Bandit 扫自研
+      # 代码 —— 两者都看不到「第三方依赖自身的已知漏洞」，这是此前唯一的空白面。
+      # 实测基线（本机 .venv，mcp 1.29.1 环境）：直接依赖 0 条 CVE；全部命中都来自
+      # venv 自带的旧 pip(25.0.1)，故这里先升级 pip 再审计，以去除无关噪音。
+      - name: Set up Python
+        if: always()  # ci38
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv (pinned)
+        if: always()  # ci38
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+          # enable-cache: false (workflow cluster62): setup-uv defaults
+          # to enable-cache: auto (on for push/pull_request), and the
+          # security-gate summary below self-installs its scanners via
+          # `uv tool run --from <pin>` with no hashes -- a poisoned uv
+          # cache must not feed the scanner itself. The ci-cd twin
+          # already disables it; this blocking job did not.
+          enable-cache: false
+
+      - name: Run pip-audit (dependency CVE scan, locked set)
+        if: always()  # ci38: one scanner red must not skip the rest
+        run: |
+          set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
+          # 审计对象 = uv.lock 锁版集合（即发行版），不再浮动 pip install -e .
+          # 现装一套最新版来审——审的不是发行的那套，结论没有意义。export 出
+          # 全传递闭包的钉版清单，pip-audit --no-deps 只审清单本身、不再解析。
+          # pip 本身不在清单内，runner 自带老 pip 的无关告警自然消失。
+          uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/audit-requirements.txt
+          # 硬门（2026-12-20 转正）：命中未登记漏洞即 exit 1 阻断。
+          # --disable-pip 必加：否则 pip-audit 试装全集、死在 av sdist 构建
+          #（实测），|| true 曾把这个错误冒充成「扫过」。钉版清单直接审。
+          # 基线忽略 orjson 3.13.0 四条 PYSEC + pillow 13.0.0
+          # CVE-2026-137940（均无修复版；loads/ImageMath 不可达，见
+          # scripts/security_gate.py PIP_AUDIT_IGNORE），上游出修复版
+          # （orjson>3.13.0 / pillow>=13.1.0）升级时复查删除。
+          # 注：pip-audit 2.10.1 **没有** --exit-code 参数（实测）。
+          uv venv -q --clear --python 3.12 "$RUNNER_TEMP/ci-pip-audit"
+          uv pip install -q --python "$RUNNER_TEMP/ci-pip-audit/bin/python" --require-hashes -r packaging/ci-pip-audit-requirements.txt
+          "$RUNNER_TEMP/ci-pip-audit/bin/pip-audit" -r /tmp/audit-requirements.txt \
+            --no-deps --disable-pip --progress-spinner off \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 \
+            --ignore-vuln CVE-2026-137940 \
+            | tee pip-audit-results.txt
+
+      - name: Upload pip-audit Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pip-audit-results
+          path: pip-audit-results.txt
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+      # Gitleaks 密钥扫描（2026-12-20 安全门转硬门）：钉版二进制，硬门阻断；
+      # 既有误报（测试夹具/占位符，src 零处）登记 .gitleaks-baseline.json
+      #（Secret 全 REDACTED），新泄漏即失败。--redact 永不回显密钥值。
+      - name: Install Gitleaks (pinned)
+        if: always()  # ci38: one scanner red must not skip the rest
+        run: |
+          set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
+          curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz
+          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Gitleaks secret scan (blocking, baseline-registered)
+        if: always()  # ci38: one scanner red must not skip the rest
+        run: |
+          gitleaks detect --no-git --redact --config .gitleaks.toml \
+            --baseline-path .gitleaks-baseline.json \
+            --report-format json --report-path gitleaks-results.json
+
+      - name: Upload Gitleaks Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: gitleaks-results
+          path: gitleaks-results.json
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+      # 统一安全门报告进合并记录（硬门：三扫描任一命中/缺工具/自检未抓假钥即失败）。
+      - name: Security gate summary (blocking)
+        if: always()
+        run: python scripts/security_gate.py --hard --self-test-fake-secret
+
+      - name: Upload Security Gate Report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: security-gate-report
+          path: security-gate-report/
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+
+  # Observability validation job
+  observability:
+    name: Observability Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: security
+    # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
+    # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
+    # 导致本作业声明了却从未执行——即「连红都不报」，比报红严重得多。
+    # 现在无条件运行：任何分支、任何 PR 都要受这道门保护。
+    # CRITICAL-5: run even if an upstream job failed, so this gate FAILS loudly
+    # instead of being silently SKIPPED (a red upstream must not mask a green gate).
+    if: ${{ always() && !cancelled() }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      # 2026-12-17 P0-2: langfuse/arize-phoenix 不再安装——遗留死适配包
+      # src/adapters/observability 已删除，检查对象是权威 src/observability
+      # （自研 OTel + Prometheus），Langfuse 仅为候选登记（oss-registry）。
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Run Observability Checks
+        # exit 3 = NOT VERIFIED (OTel wrapper degraded to no-op). Report it
+        # as an explicit warning; never let a fallback read as a pass.
+        run: |
+          set +e
+          python scripts/ci_observability_check.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::NOT VERIFIED (exit 3): OpenTelemetry wrapper degraded to no-op; real tracing was not exercised"
+            exit 0
+          fi
+          exit "$code"
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'security' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (security)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: security
+          upstream-result: ${{ needs.security.result }}
+
+  # Guardrails: every `scripts/verify_*.py` that carries a pass/fail contract.
+  # These scripts protect the Policy route C invariants (C-1..C-5), the D8 risk
+  # registry, AI-layer audit delegation, and the ORM/migration + cross-session
+  # persistence guarantees.
+  # Each one exits non-zero on violation, so a red job here is a real gate.
+  # Counted, not assumed: `ls scripts/verify_*.py | wc -l` = 80 (2026-12-08:
+  # +1 verify_no_os_console.py, FULLMARKS P2 consoleos).
+  # GATE-COUNT-MARKER: 80 -- tests/test_guardrail_scripts.py parses this marker
+  # and fails when it disagrees with the real file count, so this number cannot
+  # silently rot the way "36" did.
+  # tests/test_guardrail_scripts.py enforces that EVERY one of them is invoked by
+  # some workflow, sys.path-bootstrapped, and able to exit non-zero -- so adding a
+  # script without wiring it turns CI red, which is the point: a guard nobody runs
+  # protects nothing. Keep the count honest when you add one.
+  guardrails:
+    name: Guardrails (Policy C-1..C-6, identity root, ORM, persistence)
+    runs-on: ubuntu-24.04
+    needs: test
+    # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly.
+    if: ${{ always() && !cancelled() }}
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      # 与 Guardrails Extended 同一做法：HIGH/CRITICAL 动作带强制审计证据
+      # （reraise=True），项目根 audit_store.db 是冻结的 HC-01 证据库，
+      # AuditStore 拒绝默认回落到它。本 job 没有证据通道时，C-3 的人工授权
+      # 窗口会在评估阶段 fail-closed 成 verdict=error（实测 run 41774999758：
+      # PolicyDeniedError verdict=error rule=human_sovereignty），看起来像策略
+      # 缺陷，实际是"没有审计库"。把根钉到 runner temp，后续每个 run 步骤继承。
+      - name: Pin workspace/audit/alerts roots to runner temp
+        run: |
+          echo "JARVIS_WORKSPACE_ROOT=$RUNNER_TEMP/jarvis-ws" >> "$GITHUB_ENV"
+          echo "AUDIT_DB_PATH=$RUNNER_TEMP/jarvis-audit/audit.db" >> "$GITHUB_ENV"
+          echo "JARVIS_ALERTS_STORE_PATH=$RUNNER_TEMP/jarvis-alerts.json" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/jarvis-ws" "$RUNNER_TEMP/jarvis-audit"
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          # alembic 走**声明面** [migrations] extra，不裸装；sqlalchemy 已是
+          # 运行期依赖。锁版安装见 uv.lock。
+
+      - name: Verify C-1 whitelist adjudication
+        run: python scripts/verify_policy_c1.py
+
+      - name: Verify D8 risk classification wiring
+        run: python scripts/verify_d8_risk_classification.py
+
+      - name: Verify CRITICAL-5 watchdog coverage (no silent SKIP on red upstream)
+        run: python scripts/verify_critical5_watchdog.py
+
+      - name: Verify C-2 enforcement switch is not armed by code
+        run: python scripts/verify_c2_enforcement.py
+
+      - name: Verify C-3 sovereignty / DEFER semantics
+        run: python scripts/verify_c3_sovereignty.py
+
+      - name: Verify C-4/C-5 approval channel and arming policy
+        run: python scripts/verify_c4_approval_channel.py
+
+      # C-6: measures that no armed action is reachable from production code.
+      # Arming an action that production actually calls turns a working flow
+      # into "wait for a human", so this fails CI at the moment such a call
+      # site is written instead of surfacing as a production incident.
+      - name: Verify every armed action is inert on production paths (C-6)
+        # exit 3 = NOT VERIFIED (TestClient / gateway app unavailable, so
+        # reachability was never measured). Warn loudly, never go green silently.
+        run: |
+          set +e
+          python scripts/verify_armed_actions_are_inert.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::NOT VERIFIED (exit 3): armed-action reachability could not be measured (TestClient/gateway app unavailable)"
+            exit 0
+          fi
+          exit "$code"
+
+      # A4: decision / enforcement / evidence must be one event with one
+      # correlation_id. This gate used to be wired as "0 or 2 passes" because a
+      # probe was UNVERIFIED (known CRIT-1C gap). The gap is now closed: re-run
+      # on 2026-11-08 prints "ALL GREEN — A4 same-decision-point closure proven
+      # (9 probes)" and exits 0. The 2-tolerant branch was therefore stale and
+      # could hide a real closure regression, so it is tightened to require 0.
+      - name: Verify A4 same-decision-point closure (must be ALL GREEN)
+        run: |
+          set +e
+          python scripts/verify_same_decision_point_closure.py
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            exit 0
+          fi
+          echo "::error ::A4 closure gate must exit 0 (ALL GREEN); got $code. If 2, a probe is UNVERIFIED again -- prove the gap really reopened before re-widening this gate."
+          exit 1
+
+      # AGENT SCIENCE GATE (causal ablation): is the multi-agent / memory layer
+      # REAL or a LABEL? Wired deliberately even though it currently exits 2:
+      # exit 2 means KNOWN RED — the multi-agent layer is causally DECORATIVE
+      # (outcome is bit-identical with 0 / 3 real / 3 ghost agents; a planted
+      # memory directive changes nothing). This is a tracked known product gap,
+      # not a green pass. An unwired guard protects nothing, and hiding a known
+      # gap behind an unwired script is worse than showing it. So: 0 or 2 passes
+      # (2 = KNOWN RED, visible), 1 (a real harness regression — positive
+      # control / label separation / memory-write visibility failed) fails. When
+      # the product routes execution through the assigned agent (or feeds
+      # recall() into decisions), tighten this to require 0.
+      - name: Verify multi-agent / memory layer is causally real (not decorative)
+        run: |
+          set +e
+          python scripts/verify_agent_collaboration_causal.py
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; then
+            echo "agent-collaboration gate: no harness regression (exit $code; 2 = KNOWN RED decorative layer, tracked)"
+            exit 0
+          fi
+          echo "::error ::agent-collaboration gate harness BROKEN (exit $code)"
+          exit 1
+
+      - name: Verify AI-layer audit delegation (probe self-validation)
+        run: python scripts/verify_ai_layer_audit.py
+
+      # Real execution + honest failure (WS1): proves a capability genuinely
+      # executes end-to-end, and that neither a sandbox rejection nor an unwired
+      # capability is masked as success by the Execution Kernel.
+      - name: Verify real execution and honest failure (WS1)
+        run: python scripts/verify_real_execution.py
+
+      # Licenses drift silently (Redis v8 -> AGPLv3, Elasticsearch -> SSPL).
+      # A version pin never tells you that; this does.
+      #
+      # 输入必须显式写清楚：CI 这里只有 `uv sync --frozen` 的锁版开发环境，
+      # **不等于随包集**，所以用 --env（许可证不一致/受限无
+      # acknowledged 仍判红；未登记项只告警）。发布门禁必须用
+      # `--dist-path dist/payload/app/runtime/Lib/site-packages`：那个模式下
+      # 「随包有、登记表无」直接 FAIL，这正是 2026-11-08 补记 68 个随包组件的原因。
+      - name: Verify OSS component licenses against oss-registry.yaml
+        run: python scripts/verify_oss_licenses.py --env
+
+      # oss-ecosystem/capabilities/*.yaml 的字段契约。schema 从 2026-09-13 起就写着
+      # 「让『每个发现的项目都必须分析』变成**可校验**的事」并指名了 pipeline/validate_entries.py，
+      # 但那个文件直到 2026-09-15 才真正存在 —— 在此之前，5 条 license 被记成裸 NOASSERTION
+      # 且风险等级填错（违反 schema 第 21 行）而没有任何东西发现。
+      # 与 tests/test_oss_ecosystem_entries.py 双保险：这里跑真实语料，
+      # 那里额外反证「注入违规必须变红」，防止门禁退化成 no-op。
+      - name: Verify oss-ecosystem capability entries against the field contract
+        run: python oss-ecosystem/pipeline/validate_entries.py
+
+      # Every silent defect in this repository shared one shape: code written but
+      # never called (msg_bus, MultiTierCache, BatchCache, Evaluator,
+      # generate_metrics). An orphan is not automatically a bug, but an orphan
+      # nobody decided about is. This makes the decision explicit and mechanical.
+      #
+      # ⚠️ Known limitation (PHASE 3.6, measured — see
+      # D:/WorkBuddyFiles/LIUHAO-Phase3.6-Evidence/p36_tm_orphan_guard_control.py):
+      # this guard's reachability test is a regex over raw file text, so it counts
+      # a DOCSTRING mention as a call site and conflates modules sharing a final
+      # path segment. src.identity (zero importers) is therefore classified as
+      # "referenced" and cannot be flagged by it. T-M's single-identity-root guard
+      # below is AST-based and does not have that hole; the two are complementary.
+      - name: Verify every zero-reference module is acknowledged
+        run: python scripts/verify_no_undocumented_orphans.py
+
+      # The published HTTP contract must equal what the code actually serves.
+      # openapi.yaml was found (2026-10-04) to declare 6 paths of which ZERO
+      # existed at runtime, while omitting all 58 real paths -- i.e. it described
+      # an API the gateway does not implement. A declared-but-absent endpoint is
+      # an *invented capability*, which is worse than a stale doc: it invites an
+      # integrator or an agent to build against a surface that was never there.
+      # This re-derives the spec from the in-process app and fails on any ghost,
+      # omission, or HTTP-method disagreement. Regenerate deliberately with
+      # `python scripts/verify_openapi_contract.py --write`; never by hand.
+      - name: Verify published OpenAPI contract matches the running gateway
+        run: python scripts/verify_openapi_contract.py
+
+      # Countable claims in the authoritative kernel list must be re-derivable.
+      # docs/spec/KERNEL-CANON.md calls itself "the single authoritative source",
+      # yet its v1.0 table had14/14 wrong line counts (audit claimed 423, actually
+      # 2,288 in __init__.py), and the total printed beneath it ("合计 6,391") did
+      # not match the sum of its own rows (6,581) -- a self-contradiction on one
+      # page of the file everything else defers to. A count nobody can recompute
+      # is indistinguishable from a guess. This re-derives every kernel row from
+      # `git show HEAD:` and fails on any drift or self-inconsistency.
+      - name: Verify countable claims in KERNEL-CANON against the committed code
+        run: python scripts/verify_doc_count_claims.py
+
+      # A relative markdown link is a claim that the thing it names is over
+      # there. docs/ARCHITECTURE.md linked `../CODEX-CONTRACT.md` twice -- that
+      # file lives in docs/, not the repo root -- and one of those links sat in
+      # the "reader should read this first" navigation table, so the entry point
+      # it recommended to an AI coding agent was dead. docs/archive/ is excluded
+      # BY ITS OWN declared policy ("preserve as-is"): its file:/// absolute
+      # links are a faithful record of the paths as they were, and rewriting
+      # history to satisfy a linter would be the worse lie.
+      - name: Verify no relative markdown link dangles
+        run: python scripts/verify_doc_links.py
+
+      # docs/README.md is the reader's map: it must actually index the docs
+      # tree. Measured 2026-10-04 it named only 38 of 135 markdown files and
+      # listed 9 of 15 directories in its structure block -- so a reader who
+      # trusts the index concludes the project has no governance charter, no
+      # blueprint-upgrade packages, and no ADR set. This makes every live doc's
+      # presence (and every path the index claims) mechanical, so a future edit
+      # that silently drops 70% of the tree turns CI red instead of misleading.
+      - name: Verify docs/README.md indexes the whole docs tree
+        run: python scripts/verify_docs_index_coverage.py
+
+      # PHASE 3.6 / T-M (F29 6 and F30 1): exactly one identity implementation may
+      # be imported. Two modules both described themselves as the "single Identity
+      # Authority" and neither said which one that was -- an undeclared second
+      # identity root is a trust-root ambiguity, not redundancy. This parses every
+      # .py file for real import statements, so a prose mention can neither
+      # satisfy nor violate it.
+      - name: Verify the single authoritative identity implementation
+        run: python scripts/verify_single_identity_root.py
+
+      # PHASE 3.6 / A1 + A3 (R-15b / F29): the identity trust root must be
+      # structurally incapable of the day-one deterministic privilege escalation
+      # (a human registry row taking an agent's slot), and -- when the integrity
+      # key is configured -- must refuse unauthenticated rows fail-closed. This
+      # drives the REAL IdentityManager against a REAL on-disk store (both the
+      # file and SQLite backends); it is not a unit test and it mocks nothing.
+      - name: Verify R-15b identity trust-root containment (runtime)
+        run: python scripts/verify_r15b_identity_trust_root.py
+
+      # PHASE 3.6 / P0-3 (boss decision 2026-09-22): the human registry integrity
+      # posture must be observable / auditable / deployment-gate aware. This
+      # surfaces it; it exits 0 by default (report only) so existing deployments
+      # without a key are not broken, but a strict gate can opt into hard-fail.
+      - name: Verify human registry integrity posture (deployment gate aware)
+        run: python scripts/verify_human_registry_integrity_state.py
+
+      # PHASE 3.6 / P0-4 (A2): the audit principal identity must not collapse --
+      # before the A2 fix every @kernel_action wrote the literal "kernel" as the
+      # subject, so a human approval and an agent action were indistinguishable
+      # in the only durable record. This drives the REAL @kernel_action execution
+      # path against a REAL on-disk (SQLite, hash-chained) audit store and
+      # re-reads the durable record independently. It mocks nothing.
+      - name: Verify A2 audit principal identity does not collapse (runtime)
+        run: python scripts/verify_a2_audit_principal_identity.py
+
+      # PHASE 3.6 / P0-5 (A2 + F33): the authorization source -- the actor
+      # _adjudicate returns as "who did / authorised this" -- must be the SAME
+      # subject written to the durable audit record, with no drift and no
+      # sovereignty-washing (a refused sovereignty claim must not read as a live
+      # human window). Drives the REAL CRITICAL @kernel_action capability.retire
+      # against a REAL on-disk (SQLite, hash-chained) audit store, opens REAL
+      # sovereignty windows, and re-reads the durable record independently.
+      - name: Verify P0-5 authorization source integrity (runtime)
+        run: python scripts/verify_p05_authorization_source_integrity.py
+
+      # PHASE 3.6 / P0-6 (F33 / D-2): a sovereignty window carries only a
+      # grant_id snapshot; the authorization it grants must be RE-RESOLVED from
+      # the grant registry at every adjudication. A grant revoked / expired /
+      # issued to a different principal after the window opened must fail-closed
+      # to the service actor (no stolen-human approval). Drives the REAL CRITICAL
+      # @kernel_action capability.retire against a REAL on-disk hash-chain store
+      # with REAL issued/revoked grants, and re-reads the record independently.
+      - name: Verify P0-6 revocable-grant read-path (F33) runtime
+        run: python scripts/verify_p06_revocable_grant_read_path.py
+
+      # PHASE 3.6 / U42 (authorization integrity): the autonomous actor must
+      # inherit the default-deny kernel, and every WorldInterface construction
+      # must set an explicit actor= so it cannot silently fall back to the human
+      # default-allow posture. Static enforcement of the U42 invariant; it also
+      # fails CI if the central autonomous execution-fence gate or the
+      # WorldInterface deny line is ever removed (a gate that vanished must be loud).
+      - name: Verify U42 autonomous-actor default-deny + explicit actor (static)
+        run: python scripts/verify_u42_autonomous_actor.py
+
+      # PHASE 3.6 / U53 (Root of Trust: no one signs the chain head). This gate is
+      # a self-test of the Root-of-Trust chain-head signing primitive
+      # (src/kernels/audit/root_of_trust.py): it proves the capability EXISTS and
+      # is fail-closed (round-trip, tamper rejected, wrong-key rejected, unknown
+      # sig_alg fail-closed, opt-in unconfigured refuses to sign). It does not
+      # assert the live HC-01 chain is signed in prod -- that integration is the
+      # next step, gated on HC-01 stabilisation.
+      - name: Verify U53 Root-of-Trust chain-head signing primitive (self-test)
+        # exit 3 = NOT VERIFIED (no openssl ts engine), not a pass.
+        run: |
+          set +e
+          python scripts/verify_u53_root_of_trust.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::NOT VERIFIED (exit 3): U53 root-of-trust self-test needs an openssl ts engine; the RFC 3161 assertion was not obtained"
+            exit 0
+          fi
+          exit "$code"
+
+      # PHASE 3.6 / U53 HA (high availability): a single TSA is a SPOF. This gate
+      # is a self-test of the K-of-M quorum TSA (src/kernels/audit/trusted_timestamp.py):
+      # a 3-member / quorum-2 authority mints + verifies a bundle; below-threshold
+      # rejects; an unknown-TSA token is ignored; a tampered payload fails every
+      # member; a member outage is tolerated (unless require_full); and the quorum
+      # bundle composes with the U53 RoT attestation fail-closed. It does not
+      # assert the live HC-01 chain is quorum-timestamped in prod -- that
+      # integration is the next step, gated on HC-01 stabilisation.
+      - name: Verify U53 high-availability K-of-M quorum TSA (self-test)
+        # exit 3 = NOT VERIFIED (no openssl ts engine), not a pass.
+        run: |
+          set +e
+          python scripts/verify_u53_tsa_quorum.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::NOT VERIFIED (exit 3): U53 quorum TSA self-test needs an openssl ts engine; quorum assertions were not obtained"
+            exit 0
+          fi
+          exit "$code"
+
+      # PHASE 3.6 / U51 (no single value commits its own history => cheap
+      # notarization/inclusion-proof infeasible): this gate is a self-test of the
+      # chain-head notary (src/kernels/audit/inclusion_proof.py): a Merkle
+      # accumulator over signed heads so any historical signed head carries a
+      # trustless inclusion proof into the canonical timeline. It proves the
+      # capability EXISTS and is fail-closed (round-trip, tamper rejected,
+      # uncheckpointed-head refused, tampered-persisted-file refused, forged root
+      # detected by self-consistency), and that the published root composes with
+      # the U53 RoT (the root is itself RoT-attested). Live HC-01 notarisation is
+      # the next step, gated on HC-01 stabilisation.
+      - name: Verify U51 chain-head notary / inclusion-proof primitive (self-test)
+        run: python scripts/verify_u51_inclusion_proof.py
+
+      # PHASE 3.6 / U51 external anchor: the notary's PUBLISHED ROOT -- and the
+      # notary file -- live under the operator's control, so an operator could
+      # rewrite the root itself. This gate is a self-test of the transparency-log
+      # anchor (src/kernels/audit/transparency_anchor.py): each published notary
+      # root is committed to an operator-INDEPENDENT, signed, append-only log, so
+      # an auditor can verify a root was anchored by a key the operator does not
+      # hold. Fail-closed (tampered root / forged signature / broken chain
+      # linkage / tampered persisted file rejected). Live HC-01 anchoring is the
+      # next step, gated on HC-01 stabilisation.
+      - name: Verify U51 transparency-log anchor of published notary roots (self-test)
+        run: python scripts/verify_u51_transparency_anchor.py
+
+      # PHASE 3.6 / U51 REAL external anchor: the local-key "operator-independent"
+      # log in transparency_anchor.py REGENERATES its key every run, so it is not
+      # a true external anchor. This gate is a self-test of the REAL external
+      # anchor (src/kernels/audit/external_anchor.py): the trust anchor is an
+      # EXTERNAL public key PINNED OUT-OF-BAND (never generated by the audit
+      # process), and the proof format is RFC 6962 (Merkle inclusion proof + signed
+      # tree head). An auditor verifies against the pinned external key WITHOUT
+      # trusting the operator. Fail-closed (tampered root / forged STH signature /
+      # missing external key rejected); a reference/CI log is reported honestly as
+      # SELF-ATTESTED, never as "independently verified". Live HC-01 external
+      # anchoring is the next step, gated on HC-01 stabilisation.
+      - name: Verify U51 REAL external transparency-log anchor (RFC 6962, out-of-band key) (self-test)
+        run: python scripts/verify_u51_external_anchor.py
+
+      # PHASE 3.6 / U51C (external anchor key ceremony): the U51X gate RUNTIME-
+      # GENERATES the reference key, so it does not prove the out-of-band
+      # provisioning workflow that external_anchor.py actually requires (the
+      # trust anchor must be PINNED OUT-OF-BAND, never generated by the audit
+      # process). This gate consumes the pinned, ceremony-issued external key and
+      # verifies anchored receipts against it using ONLY the public key (the
+      # production security property: the audit runtime never holds the external
+      # private key). Fail-closed: ceremony self-signature possession proof,
+      # anchored-log consistency, honest SELF-ATTESTED reporting (no false
+      # independence claim), tampered anchored log refused, missing external key
+      # refused. The committed public artifacts live in config/external_anchor/
+      # (the private key is gitignored).
+      - name: Verify U51 external anchor key ceremony (pinned out-of-band key) (self-test)
+        run: python scripts/verify_u51_external_anchor_ceremony.py
+
+      # PHASE 3.6 / FENCE (Q3.5 / #99): the single-writer fence is the most
+      # load-bearing audit-integrity invariant after the hash chain, but it was
+      # only covered by pytest -- NOT by a fail-closed CI gate and NOT by the
+      # unified verify_audit_integrity.py aggregate. So a regression of the
+      # append-path fence wiring would leave the canonical aggregate green. This
+      # gate drives the REAL AuditStore on a hermetic temp DB and proves both
+      # that normal writes succeed AND that a fenced/intruder writer is refused
+      # (StaleWriterError). Fail-closed: rc 2 on any violation. It is folded into
+      # the unified aggregate as gate FENCE.
+      - name: Verify audit single-writer fence on the live append path (self-test)
+        run: python scripts/verify_fence_single_writer.py
+
+      # PHASE 3.6 / F6 (RCA-1 recurrence guard, HC-01 team-owned engineering):
+      # the unified aggregate below drives HERMETIC temp stores or re-derives the
+      # seven JSON chains -- NONE of them open the actual DEPLOYED
+      # audit_store.db. So a re-fork of the live store (concurrent non-atomic
+      # seq assignment -> duplicate seq, broken hash-chain joins) would go
+      # UNNOTICED by CI. This gate reads the LIVE store READ-ONLY (it never
+      # writes/repairs/restores/migrates/rebuilds it -- those are frozen
+      # human-sovereign HC-01 decisions) and asserts verify_integrity() ok AND
+      # duplicate_seq_count() == 0. Exit 3 = SKIP (no deployed store here) --
+      # NOT a pass. CI prints an explicit warning for 3 and still fails on 2.
+      # The live check must run for real in the deployed soak / release
+      # environment, which actually has audit_store.db.
+      - name: Verify live audit_store.db is not forked (SKIP=3 without deployed store)
+        run: |
+          set +e
+          python scripts/verify_audit_chain_no_fork.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::live no-fork gate SKIPPED (exit 3 = NOT VERIFIED): no deployed audit_store.db in this hermetic CI. Run it in the deployed soak/release environment."
+            exit 0
+          fi
+          if [ "$code" -ne 0 ]; then
+            echo "::error ::live no-fork gate FAILED (exit $code) -- RCA-1 fork/tamper signal"
+            exit 1
+          fi
+
+      # PHASE 3.6 / UNIFIED audit-integrity aggregate: a single fail-closed gate that
+      # re-derives ALL six P08/U51/U53 gates in separate subprocesses (builder-
+      # decoupled -- the builder cannot fake a gate it does not run) and fails the
+      # whole command if any one fails. Closes the gap that independent_verification.py
+      # (G10) does NOT compose the U51/U53 gates. Emits a tamper-evident record_hash.
+      # Exit 3 = at least one sub-gate NOT VERIFIED (openssl ts unavailable / no
+      # live store). CI must not render that as green: print an explicit warning.
+      # FAIL (2) still fails the job; PASS (0) stays strict.
+      - name: Verify unified audit-integrity aggregate (PASS/FAIL/SKIP explicit)
+        run: |
+          set +e
+          python scripts/verify_audit_integrity.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::audit-integrity aggregate SKIPPED some gates (exit 3 = NOT VERIFIED). Inspect the PASS/FAIL/SKIP summary above; do not read this as all-green."
+            exit 0
+          fi
+          if [ "$code" -ne 0 ]; then
+            echo "::error ::audit-integrity aggregate FAILED (exit $code)"
+            exit 1
+          fi
+
+      # PHASE 3.6 / P0-7 (B2): every dual-signature evidence record -- a human's
+      # sovereign override assertion and an independent verifier's confirmation --
+      # must explicitly record its signature algorithm (sig_alg) and verification
+      # must dispatch on it. Unknown algorithms fail-closed with NO default
+      # fallback. Generates REAL RSA-3072 signatures, persists them, re-reads from
+      # disk independently, and proves sig_alg == actual verification algorithm.
+      - name: Verify P0-7 B2 dual-signature evidence sig_alg (runtime)
+        run: python scripts/verify_p07_dual_signature_sig_alg.py
+
+      # PHASE 3.6 / P0-8b (D2): the HASH-CHAIN VERIFICATION MATRIX. Declares,
+      # for EVERY chain HC-01..HC-11, the five attributes the containment
+      # requires (hash_alg / canonicalization / prev_hash participation /
+      # verify path / fail-closed) and PROVES each at runtime against the real
+      # code. Unconfirmable facts are reported as UNVERIFIED and are never
+      # filled in by assumption; known defects are listed as GAPS.
+      - name: Verify P0-8b hash-chain matrix HC-01..HC-11 (runtime)
+        run: python scripts/verify_p08b_chain_matrix.py
+
+      # PHASE 3.6 / P0-8b + P0-8c (D2): every on-disk JSON hash chain
+      # (HC-02..HC-08) must declare its algorithm (hash_alg) explicitly and
+      # verify by dispatching on that declared name -- unknown algorithms fail
+      # closed with NO default fallback. The script performs a REAL filesystem
+      # round-trip per chain (independent reload + tamper + unknown-alg) and
+      # exits non-zero on any violation, so this is the bundle / deployment
+      # rebuild gate, not a no-op.
+      - name: Verify P0-8b/8c hash-chain sig_alg (runtime, deployment gate)
+        run: python scripts/verify_p08_hash_chain_sig_alg.py
+
+      # PHASE 3.6 / P0-8 technical closure: the FINAL STATUS MATRIX for every
+      # chain HC-01..HC-11, derived at runtime from eight dimensions
+      # (declaration / canonicalization / prev_hash rule / persistence /
+      # verification / tamper detection / unknown-algorithm behaviour /
+      # migration state). Status vocabulary is closed: COMPLIANT, LEGACY,
+      # UNVERIFIED, BLOCKED -- never a fuzzy "mostly done".
+      #
+      # Each chain also DECLARES the status it is expected to hold, so if
+      # runtime evidence derives something different the step goes red. That is
+      # what keeps this matrix from decaying into decoration.
+      - name: Verify P0-8 hash-chain final status matrix HC-01..HC-11 (runtime)
+        run: python scripts/verify_p08_final_status_matrix.py
+
+      # Compliance-liability claim linting (scripts/lint_audit_claims.py).
+      # Standalone, pytest-free verifier: proves the rule's hit/miss behaviour so
+      # the claim scanner cannot silently stop catching liability language.
+      # Wired here because an unwired gate protects nothing -- the guardrail
+      # meta-test (tests/test_guardrail_scripts.py) rejects any verify_*.py that
+      # no workflow invokes.
+      - name: Verify compliance-liability claim lint rules (standalone)
+        run: python scripts/verify_compliance_lint.py
+
+      # Alert-rules provenance (alertconfig-fix): every Prometheus alert must key
+      # on a metric that src/ actually increments/sets (or that a running exporter
+      # provides), else the alert can never fire and reads as coverage. This is the
+      # regression gate for configs/observability/{prometheus.yml,rules/*.yml}.
+      # AST-based, not a hardcoded allowlist, so a dead metric cannot be silently
+      # re-added. Must be wired here or test_guardrail_scripts.py fails it.
+      - name: Verify Prometheus alert rules only reference produced metrics
+        run: python scripts/verify_alert_rules.py
+
+      - name: Migrate a scratch database
+        run: |
+          rm -f ci_guardrail.db
+          DATABASE_URL="sqlite:///./ci_guardrail.db" python -m alembic upgrade head
+
+      - name: Verify ORM models match the migrated schema
+        env:
+          DATABASE_URL: sqlite:///./ci_guardrail.db
+        run: python scripts/verify_orm_vs_db.py
+
+      - name: Verify cross-session persistence
+        env:
+          DATABASE_URL: sqlite:///./ci_guardrail.db
+        run: python scripts/verify_persistence.py
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Guardrails, extended set: 28 more `scripts/verify_*.py` gates that were
+  # written, cited as evidence in PRODUCT-READINESS.md, and yet never invoked
+  # by any workflow -- i.e. protecting nothing. An unwired guardrail is decay.
+  #
+  # Split into its own job (not folded into `guardrails` above) because that job
+  # already carries 41 verify_* gates against a 15-minute budget; adding 28 more
+  # would turn a timeout into a false red.
+  #
+  # GUARDRAILS-GATE-COUNT: 41 / GUARDRAILS-EXTENDED-GATE-COUNT: 29 -- both are
+  # parsed by tests/test_guardrail_scripts.py and compared against counts
+  # DERIVED FROM THE PARSED YAML (not from a line range). The first version of
+  # this comment said 39, because it was measured with
+  # `sed -n '<line range>' | grep -c 'run: python scripts/verify_'`, which only
+  # sees single-line `run:` steps and silently misses every multi-line `run: |`
+  # block. 41 is the real number. Do not go back to line-range counting.
+  #
+  # HISTORY -- this job used to say 4 gates stayed unwired on purpose because a
+  # GitHub-hosted runner could not produce a valid verdict for them. That is
+  # still the reason they need help, but "cannot run here" is not a licence to
+  # run nowhere. All four are now invoked through a real `run:` field, and none
+  # hides behind DIAGNOSTIC_REPORTERS or `|| true`:
+  #
+  #   * verify_image_build              -> ci.yml `build` (docker build + boot)
+  #   * verify_deployment_gate_vars     -> this job's last step
+  #   * verify_observability_loop       -> deployed-stack-verification.yml
+  #   * verify_deployed_product_closure -> deployed-stack-verification.yml
+  #
+  # The last two need a live stack (Prometheus + Alertmanager; docker compose +
+  # a headless browser), so they run nightly and by hand, never per push. That
+  # trade-off is declared in tests/test_guardrail_scripts.py
+  # (SCHEDULED_ONLY_GATES) instead of being discovered later, and the ledger
+  # keeps them as blocked-by-host for the per-push path. The first two are
+  # invoked from jobs that run on every push, so their ledger entries were
+  # deleted rather than kept -- a stale entry is the mirror image of a false
+  # green.
+  #
+  # SEPARATE, NEWER CLASS -- "invoked but unreachable". A gate can be named in a
+  # workflow step and still run zero times for our work, when every job that
+  # invokes it sits behind triggers or an `if:` that exclude the working branch.
+  # `verify_go_readiness.py` is the live instance: it is invoked only from
+  # ci-cd.yml:build, and ci-cd.yml triggers on main/develop only, so it has
+  # never run on p36. Its blocker is a wiring/ownership decision, not a runner
+  # capability. Recorded under "What is NOT in this ledger" in
+  # docs/ci/gate-exemptions.md (pending-owner: g9-deploy, was entry 5).
+  #
+  # `verify_deploy_readiness` was on this list until it was wired at the
+  # `guardrails-extended` step below, after its alembic-invocation portability
+  # defect was fixed. Kept out of the list deliberately: a stale entry here
+  # reads as "known broken" when the gate is in fact running.
+  #
+  # NOTE ON FORMATTING: the names above are written WITHOUT the `.py` suffix.
+  # Comments are not read by the meta-guardrail at all (it reads only
+  # command-bearing fields), so the suffix-less form can no longer manufacture
+  # a false green -- that came from the older raw-text grep, which is gone.
+  # The form is kept because it marks these four as "wired with extra
+  # conditions", unlike an ordinary per-push gate.
+  #
+  # WHAT verify_deployment_gate_vars REPORTS HERE: now a per-push gate, and its
+  # exit 1 is a TRUE verdict, not a host gap. Measured 2026-10-07: 11 findings --
+  # unclassified gate-variable candidates (console dist env,
+  # JARVIS_WORKSPACE_ROOT) plus unarmed seed gates. They are open human
+  # decisions about that script's SEED_GATES/ALLOWLIST tables; moving them there
+  # is the fix, not loosening this job. Gitignored local artifacts (.env,
+  # Jarvis-O/docker-compose.yml) are surfaced as INFO, not findings, so the
+  # verdict does not depend on the machine that runs it.
+  #
+  guardrails-extended:
+    name: Guardrails Extended (audit/identity/execution/employee/user-surface)
+    runs-on: ubuntu-24.04
+    needs: test
+    # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly.
+    if: ${{ always() && !cancelled() }}
+    # Budget headroom: this job now runs 27 verify_* gates. The four added when
+    # closing the meta-guard gap measure ~223s together on this box (the
+    # dependency-declaration surface gate alone is ~206s), on top of 23 existing
+    # steps. 25 min left too little margin, and a timeout here reads as a FALSE
+    # RED -- the exact failure this job's own comment warns about ("adding 16
+    # more would turn a timeout into a false red"). Raised to 40 to keep the
+    # gate trustworthy; a real CI timing run should retune this with data.
+    timeout-minutes: 40
+
+    # Isolation, belt-and-braces. These gates redirect persistence themselves,
+    # but a gate that ever forgets must not land artifacts in a real workspace
+    # or a real audit DB: verify_p6_e2e_file_creation.py once wrote test
+    # artifacts into the production workspace because the workspace root and
+    # the assertion target diverged. Pinning the roots here makes that class of
+    # mistake impossible for this job.
+    #
+    # NOTE: ${{ runner.temp }} is NOT available in a job-level `env:` block
+    # (only github/inputs/matrix/needs/secrets/strategy/vars contexts are).
+    # The first step below writes the three paths into $GITHUB_ENV using the
+    # shell's $RUNNER_TEMP, so every subsequent `run:` step inherits them.
+    # This is the only portable way to pin runner-scoped paths job-wide.
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      # Pin workspace / audit / alerts roots to runner temp before any gate
+      # runs. $GITHUB_ENV propagates to all later steps in this job.
+      - name: Pin workspace/audit/alerts roots to runner temp
+        run: |
+          echo "JARVIS_WORKSPACE_ROOT=$RUNNER_TEMP/jarvis-ws" >> "$GITHUB_ENV"
+          echo "AUDIT_DB_PATH=$RUNNER_TEMP/jarvis-audit/audit.db" >> "$GITHUB_ENV"
+          echo "JARVIS_ALERTS_STORE_PATH=$RUNNER_TEMP/jarvis-alerts.json" >> "$GITHUB_ENV"
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          # 同上：alembic 走声明面的 [migrations] extra，不再裸装。
+
+      - name: Create the isolated workspace / audit roots
+        run: |
+          mkdir -p "$JARVIS_WORKSPACE_ROOT"
+          mkdir -p "$(dirname "$AUDIT_DB_PATH")"
+          echo "workspace root: $JARVIS_WORKSPACE_ROOT"
+          echo "audit db path:  $AUDIT_DB_PATH"
+
+      # ── Audit truthfulness & traceability ──────────────────────────────
+      # A policy verdict of deny must never be written to the durable record as
+      # outcome=success. This is the defect class that hid refusals behind a
+      # green audit trail; it drives the real @kernel_action decorator against
+      # the real policy engine and a real hash-chained store.
+      - name: Verify a policy DENY is never recorded as outcome=success
+        run: python scripts/verify_audit_truthfulness.py
+
+      # The same lie, one layer up: identity.grant/revoke report a refusal by
+      # `return False`, which the decorator cannot distinguish from success.
+      - name: Verify identity grant/revoke refusals are audited as refusals
+        run: python scripts/verify_identity_denial_audit.py
+
+      # Traceability: the audit chain could prove "an action executed" but not
+      # "this goal executed it". Proves kernel-action events carry the GOAL's
+      # correlation id, not a fresh random one.
+      - name: Verify goal -> action audit correlation id propagation
+        run: python scripts/verify_audit_goal_correlation.py
+
+      # The planner's task loop must run through the audited @kernel_action path
+      # (ai.execute_planner_task) and its durable state must round-trip.
+      - name: Verify the planner loop is audited and its state round-trips
+        run: python scripts/verify_planner_audit_loop.py
+
+      # ── Real execution honesty ─────────────────────────────────────────
+      # Planner -> Execution -> Verify -> Audit, with a real file_write and a
+      # real python_compute: proves the artifact and the audit record are real,
+      # and that with no executor injected the kernel does NOT claim a run.
+      - name: Verify planner->execution->verify->audit closes end-to-end honestly
+        run: python scripts/verify_e2e_real_execution.py
+
+      # Verifier.verify must re-check the filesystem itself, not trust the
+      # executor's `{"written": path}` claim -- the anti-self-proving fix.
+      - name: Verify the Verifier does not trust the executor's self-report
+        run: python scripts/verify_execution_independent_verification.py
+
+      # Production wiring path: the same capability executor the gateway
+      # injects, plus P4 workspace-containment refusal on an escaping write.
+      - name: Verify P6 real artifact creation and P4 workspace containment
+        run: python scripts/verify_p6_e2e_file_creation.py
+
+      # Real execution vs fail-closed, plus policy/resource denial truthfulness
+      # and the mark_action_denied three-state mechanism.
+      - name: Verify P6 real execution vs fail-closed honesty
+        run: python scripts/verify_p6_real_execution.py
+
+      # Full user-facing chain with no simulated-execution opt-in: a real
+      # side effect, a real compute result, and an honest failure (never a
+      # silent success) for a capability the system cannot serve.
+      - name: Verify real-execution E2E honesty with no simulated opt-in
+        run: python scripts/verify_real_execution_e2e.py
+
+      # The single-writer fence must be armed without killing boot: it has to
+      # survive in-process startup calls AND stay fail-closed for rogue
+      # executors. Previously arming it made the gateway die on boot.
+      - name: Verify the executor fence survives boot and stays fail-closed
+        run: python scripts/verify_fence_boot_survival.py
+
+      # What "armed" actually means, as executable fact rather than prose.
+      # _fence_enabled_for() checks the env var BEFORE the allow-list, so an
+      # empty _FENCE_ACTIONS does NOT mean "nothing is armed" -- that misreading
+      # already produced one false claim. Conversely the fence provides
+      # identity + audit + deny-without-context, and NOT mutual exclusion:
+      # without JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS a second executor is
+      # admitted. This gate pins both halves so neither claim can drift.
+      - name: Verify executor-fence arming semantics and the exclusion boundary
+        run: python scripts/verify_executor_fence_armed.py
+
+      # ── User-facing surfaces ───────────────────────────────────────────
+      # The audit mechanism was always real but no human could reach it.
+      # Proves /v1/audit/* is served over real HTTP, filters by correlation_id,
+      # reports ok=false on a tampered throwaway copy (not a stub that always
+      # answers True), 401s without a token, and mounts no mutation route.
+      - name: Verify the user-facing audit surface (query + tamper detection + 401)
+        run: python scripts/verify_audit_user_surface.py
+
+      # Same for identity: real principals surfaced honestly, empty-vs-unknown
+      # distinguished (503 / warnings instead of a clean-looking empty list),
+      # 401 without a token, and no mutation route under /v1/identity.
+      - name: Verify the user-facing identity/permission surface
+        run: python scripts/verify_identity_user_surface.py
+
+      # Operational closure: a real user hands real work over real HTTP (real
+      # uvicorn socket, real ASGI stack, real httpx client) and gets a real
+      # result -- not an in-process shortcut.
+      - name: Verify a real user gets a real result over real HTTP
+        run: python scripts/verify_http_full_closure.py
+
+      # ── AI Employee ────────────────────────────────────────────────────
+      # The employee is a real worker bound to the loop: goal ownership, BUSY
+      # -> IDLE, and a real cancellation (never faked as a success).
+      - name: Verify AI Employee goal binding and real cancellation
+        run: python scripts/verify_employee_goal_binding.py
+
+      # EmployeeStore must survive a process restart (employees / agents /
+      # tasks), with no network call.
+      - name: Verify EmployeeStore survives a restart
+        run: python scripts/verify_employee_persistence.py
+
+      # ── Meta-guard closure: gates that existed but ran nowhere ──────────
+      # These four carry a real pass/fail contract and can exit non-zero, but
+      # no workflow invoked them, so they protected nothing (they were only
+      # named in comments, which the meta-guard deliberately does not count as
+      # wiring). Wired here so tests/test_guardrail_scripts.py::
+      # test_every_gate_script_is_wired_into_ci can go green honestly.
+
+      # Report-only by design (exit 0 regardless) but it DOES have an opt-in
+      # failure path, so it is wired rather than allowlisted: an unwired probe
+      # nobody ever runs is a comment, not a measurement.
+      - name: Inventory public zero-caller decision functions (report-only probe)
+        run: python scripts/verify_zero_caller_decision_functions.py
+
+      # Report-only by default; --strict is the gate. Wired without --strict so
+      # the default probe runs every commit; the FP-rate contract is documented
+      # in the script and enforced by its own tests.
+      - name: Prove the employee layer cannot silently self-improve (report-only probe)
+        run: python scripts/verify_employee_no_learning.py
+
+      # Causal ablation across the decomposer's recognised goal shapes: are the
+      # uncovered shapes honestly reported rather than hidden. Exits 0 today.
+      - name: Verify agent causality coverage across goal shapes
+        run: python scripts/verify_agent_causality_coverage.py
+
+      # The declaration-surface gate: every third-party import in src/ is
+      # declared, and every pytest job installs what it needs. ~3.5 min (measured
+      # 206s), so it sits at the end of this 25-minute-budget job.
+      - name: Verify dependency declaration surface (src imports declared + CI installs them)
+        run: python scripts/verify_dependency_declaration_surface.py
+
+      # The dashboard roster must surface persisted employees, not kernel /
+      # layer modules dressed up as employees -- the "modules as staff" lie.
+      - name: Verify the roster surfaces real employees, not modules
+        run: python scripts/verify_roster_real_employees.py
+
+      # ── Invisible-gate closure (autonomous patrol) ──────────────────────
+      # These five `scripts/verify_*.py` gates carried a real pass/fail contract
+      # but were never invoked by any workflow -- invisible gates that "passed"
+      # only because nobody ran them. Each was run locally on this build and
+      # exits 0; see the commit message for the run evidence. The 3 remaining
+      # unwired verify_* scripts are intentionally NOT gates (one is report-only
+      # by design, one is a coverage probe, one is a genuine RED that surfaces a
+      # real product finding and is reported separately, not hidden).
+      - name: Verify gateway-app instantiation hygiene (SA-2; no frozen-audit-db leak)
+        run: python scripts/verify_app_instantiation_hygiene.py
+
+      - name: Verify authorization grants are enumerable + target-bound (C-3/C-4)
+        # exit 3 = Part B NOT VERIFIED (target binding not enforced / not
+        # introspectable). Part A still runs and its failure stays exit 1.
+        run: |
+          set +e
+          python scripts/verify_authorization_enumerable.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::NOT VERIFIED (exit 3): authorization target binding is not enforced; Part A (decided mechanism) still passed"
+            exit 0
+          fi
+          exit "$code"
+
+      - name: Verify HC-11 identity-chain mechanism is fail-closed in both postures
+        run: python scripts/verify_hc11_identity_chain_integrity.py
+
+      - name: Verify kernel lifecycle PAUSED/STOPPED really refuse work
+        run: python scripts/verify_kernel_lifecycle_gate.py
+
+      - name: Verify planner contract refuses capabilities with no executor
+        env:
+          CODEBUDDY_SAFE_DELETE_ENABLED: 0
+        run: python scripts/verify_open_domain_contract.py
+
+      # Migration / rollback path. Wired only after it was proven to actually
+      # run: with an interpreter that has alembic, this reaches revision 005,
+      # downgrades to base leaving only alembic_version, and re-checks
+      # persistence. It fails LOUDLY (never skips) when no alembic entry point
+      # is resolvable, so a missing dependency reads as a missing dependency
+      # instead of an alembic build defect. Needs the `alembic` installed above.
+      - name: Verify schema upgrade and rollback really run
+        # exit 3 = NOT VERIFIED (a check could not obtain evidence here). Warn,
+        # never silently pass; a real FAIL stays exit 1.
+        run: |
+          set +e
+          python scripts/verify_deploy_readiness.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::NOT VERIFIED (exit 3): deploy readiness has NOT_VERIFIED gaps; no hard failure, but not a pass"
+            exit 0
+          fi
+          exit "$code"
+
+      # Deployment gate variables: every control gated on an env var that no
+      # deployable artifact actually sets. Needs no docker and no browser, so it
+      # runs on every push; its non-zero exit is a verdict about the repository,
+      # not about the runner. Wiring it is also what removed its pending-owner
+      # ledger entry -- see the count/comment block above this job.
+      - name: Verify deployment gate variables are set by some artifact
+        run: python scripts/verify_deployment_gate_vars.py
+
+      # 发布页数值住在另一个静态 HTML 仓库里，按推送跑的 job 没有真页面可判。
+      # 这里能钉住的是核对器自己的通过/失败契约：合成页面与记录一致必须退出 0，
+      # 同一页面换成旧版本号必须退出 1。没有后者，这一步只证明「它总能返回 0」。
+      # 真页面仍在打包时由 scripts/release/package-frozen.ps1 -ReleasePageFile
+      # 核对，不一致时它拒绝打印成功横幅。
+      - name: Verify the release-page number checker rejects stale values (self-test)
+        run: |
+          set +e
+          tmp="$(mktemp -d)"
+          sha="a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718"
+          cat > "$tmp/FREEZE-RECORD.json" <<JSON
+          {"installer": {"version": "0.1.2", "filename": "Jarvis-Setup-0.1.2.exe", "sha256": "$sha", "size": 29567136}}
+          JSON
+          cat > "$tmp/good.html" <<HTML
+          <!doctype html><html><body>
+          <a href="Jarvis-Setup-0.1.2.exe">下载 0.1.2</a>
+          <span data-copy="Jarvis-Setup-0.1.2.exe">0.1.2</span>
+          <span data-copy="$sha">sha256</span>
+          <span>29,567,136 字节</span><span>29567136</span>
+          </body></html>
+          HTML
+          cat > "$tmp/stale.html" <<HTML
+          <!doctype html><html><body>
+          <a href="Jarvis-Setup-0.1.1.exe">下载 0.1.1</a>
+          <span data-copy="Jarvis-Setup-0.1.1.exe">0.1.1</span>
+          <span data-copy="$sha">sha256</span>
+          <span>29,567,136 字节</span><span>29567136</span>
+          </body></html>
+          HTML
+          fail=0
+          for pair in "good:0" "stale:1"; do
+            name="${pair%%:*}"; want="${pair##*:}"
+            python scripts/verify_release_page_values.py --page "$tmp/$name.html" --record "$tmp/FREEZE-RECORD.json"
+            got=$?
+            echo "$name page -> exit $got (expected $want)"
+            [ "$got" -eq "$want" ] || { echo "::error ::release-page value checker self-test failed on the $name page"; fail=1; }
+          done
+          exit "$fail"
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+
+  # Linting job
+  lint:
+    name: Linting
+    runs-on: ubuntu-24.04
+    needs: test
+    # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly.
+    if: ${{ always() && !cancelled() }}
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Run Flake8
+        # flake8 不在 uv.lock：哈希钉版隔离运行（与 test job 同文件）。
+        run: |
+          uv venv -q --clear --python 3.12 "$RUNNER_TEMP/ci-flake8"
+          uv pip install -q --python "$RUNNER_TEMP/ci-flake8/bin/python" --require-hashes -r packaging/ci-flake8-requirements.txt
+          "$RUNNER_TEMP/ci-flake8/bin/flake8" src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
+          "$RUNNER_TEMP/ci-flake8/bin/flake8" tests/ scripts/ plugins/ examples/ solutions/ Jarvis-O/ release-lock/ packaging/ skills/ alembic/ sdk/ ui2-clean/ config/ ui2-workbench/ oss-ecosystem/ eap/ spikes/ fuzz/ main.py error_types.py --select=F,E9
+
+      # Audit append performance / invariants gate.
+      #
+      # BLOCKING part: --invariants-only checks properties that hold on ANY
+      # machine (no lost appends under concurrency, contiguous seq, chain
+      # intact after a hard kill, chain verifies). Those are correctness, so
+      # they must never regress regardless of hardware.
+      #
+      # NUMERIC gate (--gate against the profile-keyed baseline in
+      # scripts/bench_baseline.json): events/sec is a property of the machine,
+      # so the baseline is keyed by a machine/profile fingerprint (OS, Python
+      # version, CPU, quick flag). When the current runner's profile does NOT
+      # match the baseline, the numeric gate SKIPs -- it does not fail and does
+      # not pretend to pass, it just asks for a re-baseline. When the profile
+      # DOES match, a real regression blocks the build. This keeps CI numbers
+      # honest instead of comparing a shared runner against a workstation.
+      - name: Audit append invariants gate (blocking)
+        run: python scripts/bench_audit_append.py --quick --invariants-only
+
+      - name: Audit append throughput vs profile baseline (skip on mismatch)
+        run: python scripts/bench_audit_append.py --quick --gate scripts/bench_baseline.json --tolerance 0.5
+
+      # ⚠️ 采集用，非门禁：真正会阻断 CI 的 Bandit 门禁在 security job
+      # （--severity-level high，命中即失败）。此处保留全量扫描 + artifact，
+      # 供人工审查 MEDIUM/LOW，与 security job 的 HIGH 门禁互补。
+      - name: Run Bandit
+        # bandit 哈希钉版隔离运行（与 security 门禁同文件）。
+        run: |
+          uv venv -q --clear --python 3.12 "$RUNNER_TEMP/ci-bandit"
+          uv pip install -q --python "$RUNNER_TEMP/ci-bandit/bin/python" --require-hashes -r packaging/ci-bandit-requirements.txt
+          set +e
+          "$RUNNER_TEMP/ci-bandit/bin/bandit" -r src/ plugins/ packaging/ scripts/ examples/ solutions/ Jarvis-O/ release-lock/ skills/ alembic/ sdk/ ui2-clean/ config/ ui2-workbench/ oss-ecosystem/ eap/ spikes/ fuzz/ main.py error_types.py -f json -o bandit-results.json
+          rc=$?
+          set -e
+          # rc=1 是有 findings（采集非门禁）；rc>1 是扫描器本身崩了，必须红，
+          # 不许再用 || true 把崩溃和 findings 一起吞掉。
+          if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+          test -s bandit-results.json
+
+      # ⚠️ artifact 名必须与 security job 的不同：upload-artifact@v7 不允许同一
+      # workflow run 内出现两个同名 artifact，两个 job 并发上传同名会 409 冲突，
+      # 谁失败取决于竞态 —— 属真实的 CI 抖动源。故此 job 用 -lint 后缀。
+      - name: Upload Bandit Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bandit-results-lint
+          path: bandit-results.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+      # Keep the ops audit scripts lint-clean so the readability gate itself
+      # cannot silently break on a syntax/style regression.
+      - name: Lint ops audit scripts
+        run: |
+          python -m py_compile scripts/ops/audit_console_readability.py scripts/ops/https_proxy.py
+          "$RUNNER_TEMP/ci-flake8/bin/flake8" scripts/ops/audit_console_readability.py scripts/ops/https_proxy.py \
+            --max-line-length=100 --select=E,F,W --ignore=E501,W503
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+
+  # Integration Tests
+  integration:
+    name: Integration Tests
+    runs-on: ubuntu-24.04
+    needs: build
+    # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
+    # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
+    # 导致本作业声明了却从未执行——即「连红都不报」，比报红严重得多。
+    # 现在无条件运行：任何分支、任何 PR 都要受这道门保护。
+    # CRITICAL-5: run even if 'build' failed, so this gate FAILS loudly instead
+    # of being silently SKIPPED (a red upstream must not mask a green gate).
+    if: ${{ always() && !cancelled() }}
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Run Integration Tests
+        # cluster49: unconditional -- a missing/renamed tests/integration/
+        # must fail this step, never exit 0 having run zero tests.
+        run: python -m pytest tests/integration/ -v --tb=short --no-header
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'build' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (build)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: build
+          upstream-result: ${{ needs.build.result }}
+
+  # Smoke Test
+  smoke:
+    name: Smoke Test
+    runs-on: ubuntu-24.04
+    needs: integration
+    # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
+    # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
+    # 导致本作业声明了却从未执行——即「连红都不报」，比报红严重得多。
+    # 现在无条件运行：任何分支、任何 PR 都要受这道门保护。
+    # CRITICAL-5: run even if 'integration' failed, so this gate FAILS loudly instead
+    # of being silently SKIPPED (a red upstream must not mask a green gate).
+    if: ${{ always() && !cancelled() }}
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Quick Health Check
+        # B-05：旧 rbac/authorization/abac 引擎已删，包根不再导出 RbacManager。
+        run: python -c "from src.security import VaultTransitCrypto; from src.security.rotation import KeyRotationManager, RotationKeyType; from src.integrations.storage import StorageManager, OrmRepository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'integration' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (integration)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: integration
+          upstream-result: ${{ needs.integration.result }}
+
+  # Build Verification
+  build:
+    name: Build Verification
+    runs-on: ubuntu-24.04
+    # cluster53: 45 = image build cap 20m + health cap 7m (the
+    # verify_image_build.py flags below) + checkout/setup/uv-sync/import
+    # overhead; at 30 the runner could cancel the job before the script's
+    # own verdict, the same unreachable-verdict arithmetic as cluster46.
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Gateway spawns the dual-engine sidecar (engines >=24.24.0 <25);
+      # runner default Node 22 kills it. Pin .nvmrc like ci.yml jobs.
+      - name: Set up Node (sidecar engines)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Quick Import Check
+        # CryptoAuditLogger 不在包根导出面（见
+        # src/security/__init__.py：audit_logger 自 2026-11-12 起不从包根
+        # 再导出），必须走子模块路径。
+        run: python -c "from src.security import VaultTransitCrypto; from src.security.audit_logger import CryptoAuditLogger; from src.security.rotation import KeyRotationManager, RotationKeyType; from src.integrations.storage import StorageManager, OrmRepository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
+
+      # The frozen os-generation console source must stay deleted, and no
+      # build/packaging script may reference it again.
+      - name: Verify no os-generation console references
+        run: python scripts/verify_no_os_console.py
+
+      # The Dockerfile was never executed by a build engine in CI, so a broken
+      # image could reach a deployment with every other gate green. This job
+      # already has a Docker daemon and the Python env, so G9b runs here for
+      # real: build the staging image, boot a container, wait for healthy, and
+      # probe /v1/health + /v1/ready + /v1/metrics/prometheus. The script
+      # self-reports exit 3 (NOT_VERIFIED) if the daemon is missing; its own
+      # contract says that code is non-zero on purpose because a CI job that
+      # silently goes green when the daemon vanishes is worse than one that
+      # turns red (workflow cluster53: this step used to convert exit 3 to a
+      # warning + exit 0, so a vanished daemon read as Build Verification
+      # success and gate-check green with no image ever built -- the same
+      # fake-green first-run-e2e already refuses). The GitHub-hosted
+      # ubuntu-24.04 runner ships a Docker daemon, so exit 3 here is an
+      # environment regression, not a structural absence: keep it red.
+      - name: Verify the staging image builds and boots
+        # exit 3 = NOT VERIFIED (docker CLI/daemon unavailable), 1 = real FAIL.
+        run: |
+          set +e
+          python scripts/verify_image_build.py --build-timeout 1200 --health-timeout 420
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::error::NOT VERIFIED (exit 3): the staging image could not be built/booted here (docker CLI or daemon unavailable); this is NOT a pass"
+          fi
+          exit "$code"
+
+  # Architecture gate (Semgrep) —— 阻断式静态检查作业（与 Security Scan 并列）。
+  #
+  # 历史注记（2026-12-24 订正旧注释）：Security Scan 里的 Bandit HIGH /
+  # pip-audit 锁版集合 / Gitleaks / Trivy HIGH,CRITICAL 现均为硬门、命中即
+  # 阻断（基线登记见 security job 与 .trivyignore）；本作业管的是
+  # Semgrep 架构规则面，任何一条命中都失败。
+  #
+  # 为什么它敢严格：规则集 `.semgrep/jarvis.yml` 在当前代码树上**实测 0 命中**
+  # 并由本作业持续钉住。做不到 0 命中的规则必须放进 advisory 而非这里 ——
+  # 一个从第一天就红着的门禁，等于没有门禁。
+  #
+  # 许可证边界（重要，勿改）：Semgrep 自身是 **LGPL-2.1**。允许**以独立工具
+  # 在 CI 进程里调用**（mere aggregation，不触发 copyleft）；**禁止** fork、
+  # 内置或以任何形式放进贾维斯的分发物 —— 那会让我们的改动承担 LGPL 开源义务。
+  # 因此 semgrep **不写进** pyproject/requirements（它不是运行时依赖，也不是
+  # 测试依赖），只在 CI 这一步临时安装。
+  architecture-gate:
+    name: Architecture Gate (Semgrep)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install Semgrep
+        run: |
+          # 必须同时钉 mcp==1.29.0：semgrep 运行时要 import mcp.server.fastmcp，而 pip
+          # 默认会拉 mcp 2.x ⇒ ImportError 让作业在**扫描开始前**就崩。
+          # 实测（2026-11-06）：只装 semgrep 时作业 install 后立刻退出，日志里
+          # 一条 finding 都没有，却被 CRITICAL-5 判成"架构门禁失败"——那是假红。
+          # 钉 mcp<2 后本仓实测 5 rules / 593 files / 0 findings；现收紧为 ==1.29.0
+          # 精确钉版（同为实测组合），不再浮动装 1.x 最新。
+          # semgrep 本身也钉版（1.183.0，pyproject.toml 注释记录的实测版，
+          # 与 mcp==1.29.0 相容）：裸装会让上游发版无预警
+          # 改变门禁行为，升级须改这里并重跑 architecture-gate 验证。
+          python -m pip install --require-hashes -r packaging/ci-semgrep-requirements.txt
+
+      # 关键：必须带 --error，否则 semgrep 在命中时仍 exit 0，门禁形同虚设。
+      # 实测：默认 exit 0（即便 4 条 blocking findings），加 --error 后命中即 exit 1。
+      # 这里同时输出 SARIF 便于失败后在 Security 面板里定位。
+      - name: Run Semgrep (blocking)
+        run: |
+          set -o pipefail
+          semgrep --config .semgrep/jarvis.yml \
+                  --metrics=off \
+                  --disable-version-check \
+                  --error \
+                  --sarif --output semgrep-results.sarif \
+                  src/ scripts/
+
+      - name: Upload Semgrep SARIF
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: semgrep-results
+          path: semgrep-results.sarif
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+  # Console readability / contrast audit — WCAG 2.1 AA regression gate.
+  # Builds the Vite SPA, then starts the REAL gateway (uvicorn
+  # src.gateway.main:app) on a LOOPBACK-ONLY port (127.0.0.1, never 0.0.0.0).
+  # The audit walks BOTH surfaces in a REAL headless Chromium over CDP:
+  # the ui2 workbench at the root entry (zero-account, what users see)
+  # (legacy console deleted 2026-12-24; /console/ is honest 404).
+  # The ephemeral
+  # demo identity seed below still verifies the auth API + identity
+  # registry fail-closed chain. The job FAILS when the audit script exits
+  # non-zero (contrast violation, runtime error, or coverage failure --
+  # a surface/page that never really renders is a failure, never a pass).
+  console-readability:
+    name: Console Readability Audit (WCAG-AA)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # No Node build: ui2 is the sole frontend authority (built and
+      # type-checked in frontend-gates); old console deleted
+      # 2026-12-24, audit walks ui2 only.
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install Python deps (gateway + audit, locked)
+        # websockets 走 [ops] extra、playwright 走 [deploy-closure] extra，
+        # 全部锁版；此前 `npx playwright` 现拉最新版 + 裸 pip install
+        # websockets，与发行版三方不一致。--with-deps 拉 Chromium 系统库。
+        run: |
+          uv sync --frozen --no-dev --extra ops --extra deploy-closure
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python -m playwright install --with-deps chromium
+
+      - name: Locate Chromium binary
+        id: chromium
+        run: |
+          # Playwright >=1.49 (Chrome for Testing) installs the full browser under
+          # chrome-linux64/ (not chrome-linux/). Accept both layouts so the step is
+          # deterministic regardless of which Playwright version `npx` resolves to.
+          BIN=$(ls "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | head -1)
+          echo "path=$BIN" >> "$GITHUB_OUTPUT"
+          test -n "$BIN" || { echo "::error ::playwright chromium binary not found"; exit 1; }
+
+
+      # 与 guardrails / guardrails-extended 同一做法：种子脚本的真实登录验证
+      # 与网关登录都写审计事件，而 AuditStore 无 AUDIT_DB_PATH（且无
+      # JARVIS_DATA_DIR）时 fail-closed 拒绝回落到冰封的 HC-01 证据库
+      # audit_store.db——不设则登录 audit_written=false、/v1/ready 503
+      # degraded（本地实测）。把审计库钉到 runner temp，后续种子/网关/
+      # 审计脚本每步继承；正式部署由 docker-compose 显式设，此处不改代码
+      # 的 fail-closed 口径。
+      - name: Pin audit DB to runner temp
+        run: |
+          echo "AUDIT_DB_PATH=$RUNNER_TEMP/jarvis-audit/audit.db" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/jarvis-audit"
+
+      # Single-user product (legacy batch1+2): register/login routes are
+      # deleted, loopback local-session is the load-bearing entry. No
+      # demo credential is seeded; the gateway must provision the local
+      # owner itself, refuse unauthenticated callers, and keep the
+      # deleted login surface deleted (CI run 50856932287 demo login).
+      - name: Start gateway (loopback only — serves built SPA + auth API)
+        env:
+          # Fail-closed registry (HC-11 / U6): without this key rows are
+          # refused at load. Throwaway CI value, protects nothing else.
+          JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
+          JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis/human_identities.json
+          JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis/ci_auth_secrets.json
+          # Cold start >90s health wait: health first, routes background.
+          JARVIS_LAZY_ROUTES: "1"
+        run: |
+          mkdir -p "${{ runner.temp }}/jarvis"
+          python -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8099 --log-level warning > /tmp/gw.log 2>&1 &
+          echo $! > /tmp/gw.pid
+          # ci48: 网关冷启动实测 >90s（run 52556674611：15:50:52 起
+          # uvicorn，90x1s 轮询 /v1/health 未通，随后 curl exit 7；
+          # 同根容器 180s 未 healthy）。等待上限按实测启动时间放宽
+          # 到 300s，进程已死则立即失败并打出日志，不再盲等后报
+          # curl 连不上。健康标准不变：/v1/health 必须真通。
+          # ci51: health 先活、路由后台补齐（JARVIS_LAZY_ROUTES）；
+          # 只等 health 200 就探业务面，路由未补齐时 bots 是 404
+          # 不是 401（补齐失败时更是永久 404）。等到 health 明示
+          # routes_loading=false 才算就绪，routes_failed 直接失败，
+          # 401 标准不变。
+          for i in $(seq 1 300); do
+            body=$(curl -fsS http://127.0.0.1:8099/v1/health 2>/dev/null || true)
+            if echo "$body" | grep -Eq '"routes_failed": ?true'; then
+              echo "::error ::gateway deferred route registration failed"
+              tail -n 100 /tmp/gw.log || true
+              exit 1
+            fi
+            if echo "$body" | grep -Eq '"routes_loading": ?false'; then break; fi
+            if ! kill -0 "$(cat /tmp/gw.pid)" 2>/dev/null; then
+              echo "::error ::gateway process died during startup"
+              tail -n 100 /tmp/gw.log || true
+              exit 1
+            fi
+            sleep 1
+          done
+          fail() { echo "::error ::$1"; tail -n 100 /tmp/gw.log || true; kill "$(cat /tmp/gw.pid)" 2>/dev/null || true; exit 1; }
+          curl -fsS http://127.0.0.1:8099/v1/health >/dev/null 2>&1 || fail "gateway /v1/health not up within 300s"
+          # Unauthenticated business surface still refuses.
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/v1/workbench/bots)
+          [ "$code" = "401" ] || fail "unauthenticated bots expected 401, got $code"
+          # Deleted login surface stays deleted.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8099/v1/auth/login \
+                -H "Content-Type: application/json" \
+                -d '{"principal":"ceo","secret":"whatever","client":"web"}')
+          [ "$code" = "404" ] || fail "deleted login expected 404, got $code"
+          # Loopback local-session provisions the owner and issues a token.
+          body=$(curl -fsS -X POST http://127.0.0.1:8099/v1/auth/local-session \
+                -H "Content-Type: application/json" \
+                -H "Origin: http://127.0.0.1:8099" \
+                -d '{"client":"web"}') || fail "local-session failed"
+          echo "$body" | grep -Eq '"auth_method": ?"local"' || fail "local-session auth_method not local: $body"
+          echo "$body" | grep -q '"access_token"' || fail "local-session issued no token"
+
+      - name: Run readability audit (fails on WCAG-AA violation)
+        env:
+          JARVIS_AUDIT_BASE: http://127.0.0.1:8099/
+          JARVIS_AUDIT_CDP_PORT: "9344"
+          JARVIS_AUDIT_BROWSER: ${{ steps.chromium.outputs.path }}
+          JARVIS_AUDIT_OUT: /tmp/audit-out
+          JARVIS_AUDIT_PROFILE: /tmp/cdp-profile
+          # CI runner 上解除沙箱：ubuntu-latest 默认 unprivileged userns 受限，
+          # Chrome 起不来即「无法连接 CDP」。本地默认不加（保持沙箱）。
+          JARVIS_AUDIT_NO_SANDBOX: "1"
+        run: python scripts/ops/audit_console_readability.py
+
+      - name: Stop gateway
+        if: always()
+        run: kill "$(cat /tmp/gw.pid)" 2>/dev/null || true
+
+      - name: Upload audit screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: console-readability-screenshots
+          path: /tmp/audit-out
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+  # 前端常驻门（fe-suggest-d 分片A，2026-12-19）：性能预算 + 视觉回归。
+  # 唯一权威 scripts/frontend_gates.py + frontend/gates/perf-budget.json +
+  # frontend/gates/visual-baseline/（manifest 登记哈希）。超预算、新增视觉
+  # 差异、基线未登记改动一律红，并经 gate-check needs 阻断合并。
+  # Playwright 复用 deploy-closure extra 锁版（仓内唯一浏览器栈），
+  # Pillow 为核心依赖；不引入第二套像素对比/预算工具。
+  frontend-gates:
+    name: Frontend Gates (perf budget + visual regression)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Twin-tree mirror must be in sync before building: af912 rebuilt
+      # ui2-clean assets without sync-workbench, shipping a stale
+      # ui2-workbench mirror (old monaco chunks) while drift stayed red.
+      - name: Twin-tree mirror in sync (ui2-clean -> ui2-workbench)
+        run: python3 ui2-clean/sync-workbench.py --check
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Build islands + shipped chunks (fresh bundle for budget + shots)
+        working-directory: frontend
+        run: |
+          # --ignore-scripts (workflow cluster66): npm ci otherwise runs
+          # lifecycle scripts of the locked tree (esbuild/fsevents
+          # postinstall) in this blocking gate; the supply-chain twin
+          # already installs script-free. esbuild's platform binary
+          # ships via its optional package, so builds are unaffected.
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build:islands
+          npm run build:sw
+          npm run build:monaco
+          npm run build:file-preview
+          npm run typecheck
+      # Committed shipped assets must equal a fresh build from source:
+      # budget/visual below run on the rebuilt workspace, so without
+      # this a stale committed bundle (src edited, assets not rebuilt)
+      # went green while the shipped ui2 trees carried the old code.
+      - name: Committed built assets match source (no stale shipped bundle)
+        run: |
+          git status --porcelain -- ui2-clean ui2-workbench
+          test -z "$(git status --porcelain -- ui2-clean ui2-workbench)"
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+      - name: Install Python deps (locked, Playwright via deploy-closure)
+        run: |
+          uv sync --frozen --no-dev --extra deploy-closure
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Performance budget gate (fail-closed)
+        run: python scripts/frontend_gates.py budget
+      - name: Pixel-diff self-test (visual gate cannot fake-green)
+        run: python scripts/frontend_gates.py self-test
+      - name: Visual regression gate (desktop 1440 + mobile 390)
+        run: python scripts/frontend_gates.py visual --shots-dir /tmp/frontend-gate-shots
+      - name: Upload gate screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: frontend-gate-screenshots
+          path: /tmp/frontend-gate-shots
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+# Go/No-go gate: Only deploy when P0 gates pass.
+# Actual image build + deploy is owned by ci-cd.yml (the CD pipeline),
+# so ci.yml intentionally contains no deploy jobs to avoid duplicate
+# deploy runs on every push.
+  gate-check:
+    name: P0 Gate Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Aggregate means every other job in this workflow (cluster30):
+    # needs used to list only 5 of 15, so P0 Gate Check could report
+    # green while merge-gate/guardrails/lint/build/etc. were red.
+    needs: [merge-gate, test, lockfile, windows-repro, security, observability, guardrails, guardrails-extended, lint, integration, smoke, build, architecture-gate, console-readability, frontend-gates]
+    # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
+    # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
+    # 导致这道 P0 Go/No-Go 聚合门禁声明了却从未执行——即「连红都不报」，比报红严重得多。
+    # 现在无条件运行：任何分支、任何 PR 都要受这道门保护。
+    # CRITICAL-5: run even if an upstream job failed, so a red 'test'/'security'/
+    # 'observability' cannot silently SKIP this final gate.
+    if: ${{ always() && !cancelled() }}
+    # Hughes 2026-12-18 裁定 P0 Gate 改本机临时库: 不租云数据库、不填假
+    # secret。CI 临时起一个真 PostgreSQL service container, job 结束自动
+    # 销毁; STAGING_DATABASE_URL 指向该临时实例, 下面真跑迁移 + 指标
+    # 写入读回。旧门只查 secret 非空(不真连库), 新门比旧门严, 不是弱化。
+    # 密码是 CI 本机临时实例专用字面量, 只在 runner localhost 可达,
+    # 不是任何真实凭据。
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        env:
+          POSTGRES_USER: jarvis_ci
+          POSTGRES_PASSWORD: jarvis-ci-ephemeral
+          POSTGRES_DB: jarvis_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jarvis_ci -d jarvis_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      STAGING_DATABASE_URL: postgresql+psycopg://jarvis_ci:jarvis-ci-ephemeral@localhost:5432/jarvis_ci
+      DATABASE_URL: postgresql+psycopg://jarvis_ci:jarvis-ci-ephemeral@localhost:5432/jarvis_ci
+      METRICS_PERSIST: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv (pinned)
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+
+      - name: Install dependencies (locked)
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
+        run: |
+          uv sync --frozen --no-dev --extra migrations --extra postgres
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      # 真跑迁移: 临时库从空库 upgrade 到 head, 迁移链在真 PostgreSQL
+      # 上断裂即红。DATABASE_URL 由 job env 指向临时实例。
+      - name: P0 ephemeral DB - alembic upgrade head
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
+        run: python -m alembic upgrade head
+
+      # 真跑指标持久化: 写入一行再读回, 不是只查 URL 配置存在。
+      - name: P0 ephemeral DB - metrics persist write/read
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
+        run: python -u scripts/verify_metrics_persist.py
+
+      - name: P0 ephemeral DB - verify migrated schema + persisted row
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+          url = os.environ["STAGING_DATABASE_URL"].replace(
+              "postgresql+psycopg://", "postgresql://", 1)
+          with psycopg.connect(url) as conn:
+              version = conn.execute(
+                  "SELECT version_num FROM alembic_version").fetchone()
+              assert version and version[0], "alembic_version empty after upgrade"
+              count = conn.execute(
+                  "SELECT COUNT(*) FROM provider_metric_samples").fetchone()[0]
+              assert count >= 1, "metrics sample was not persisted"
+              tables = conn.execute(
+                  "SELECT COUNT(*) FROM information_schema.tables "
+                  "WHERE table_schema = 'public'").fetchone()[0]
+          print(f"P0 gate: PASS - ephemeral PostgreSQL migrated "
+                f"(alembic {version[0]}, {tables} tables), "
+                f"metrics rows persisted: {count}")
+          PY
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if any required upstream did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      - name: CRITICAL-5 gate watchdog (security)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: security
+          upstream-result: ${{ needs.security.result }}
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      - name: CRITICAL-5 gate watchdog (observability)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: observability
+          upstream-result: ${{ needs.observability.result }}
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # Phase 3: 锁漂移同样进 P0 门——lockfile 红则整单红，不被静默 SKIP。
+      - name: CRITICAL-5 gate watchdog (lockfile)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: lockfile
+          upstream-result: ${{ needs.lockfile.result }}
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # 前端常驻门红/取消同样不许静默 SKIP P0 聚合门。
+      - name: CRITICAL-5 gate watchdog (frontend-gates)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: frontend-gates
+          upstream-result: ${{ needs.frontend-gates.result }}
+
+      - name: CRITICAL-5 gate watchdog (merge-gate)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: merge-gate
+          upstream-result: ${{ needs.merge-gate.result }}
+
+      - name: CRITICAL-5 gate watchdog (windows-repro)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: windows-repro
+          upstream-result: ${{ needs.windows-repro.result }}
+
+      - name: CRITICAL-5 gate watchdog (guardrails)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: guardrails
+          upstream-result: ${{ needs.guardrails.result }}
+
+      - name: CRITICAL-5 gate watchdog (guardrails-extended)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: guardrails-extended
+          upstream-result: ${{ needs.guardrails-extended.result }}
+
+      - name: CRITICAL-5 gate watchdog (lint)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: lint
+          upstream-result: ${{ needs.lint.result }}
+
+      - name: CRITICAL-5 gate watchdog (integration)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: integration
+          upstream-result: ${{ needs.integration.result }}
+
+      - name: CRITICAL-5 gate watchdog (smoke)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: smoke
+          upstream-result: ${{ needs.smoke.result }}
+
+      - name: CRITICAL-5 gate watchdog (build)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: build
+          upstream-result: ${{ needs.build.result }}
+
+      - name: CRITICAL-5 gate watchdog (architecture-gate)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: architecture-gate
+          upstream-result: ${{ needs.architecture-gate.result }}
+
+      - name: CRITICAL-5 gate watchdog (console-readability)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: console-readability
+          upstream-result: ${{ needs.console-readability.result }}

@@ -1,0 +1,848 @@
+/*JarvisClean 地基（详见*/
+(function () {
+  "use strict";
+  if (window.JarvisClean) { /*同名全局覆盖防护*/
+    try {
+      window.JarvisClean.conflicts =
+        (window.JarvisClean.conflicts || []).concat(["JarvisClean redefined ignored"]);
+    } catch (e) { /* 忽略 */ }
+    return;
+  }
+
+  var SCHEMA = 2;
+  var BACKUP_SUFFIX = ".pre-migration-20261218";
+  var ISO_SUFFIX = ".isolated-20261218";
+  var SCHEMA_KEY = "jarvis-clean-schema";
+  var report = { schema: SCHEMA, keys: {}, isolated: 0, backups: [] };
+  var conflicts = [];
+
+  /*单 dispatch 事件层*/
+  var eventBuckets = new WeakMap();
+  function dispatchEvent(bucket, ev) {
+    var immediate = false;
+    var origImmediate = ev.stopImmediatePropagation;
+    ev.stopImmediatePropagation = function () {
+      immediate = true;
+      return origImmediate.call(ev);
+    };
+    try {
+      var list = bucket.handlers.slice();
+      for (var i = 0; i < list.length; i++) {
+        if (immediate) break;
+        if (!list[i].active) continue;
+        if (list[i].once) list[i].active = false;
+        try { list[i].fn.call(bucket.target, ev); }
+        catch (e) { console.error("[JarvisClean.on]", bucket.type, e); }
+      }
+    } finally {
+      ev.stopImmediatePropagation = origImmediate;
+    }
+  }
+  function on(target, type, fn, opts) {
+    opts = opts || {};
+    var capture = !!opts.capture, passive = !!opts.passive;
+    var buckets = eventBuckets.get(target);
+    if (!buckets) { buckets = []; eventBuckets.set(target, buckets); }
+    var bucket = null;
+    for (var i = 0; i < buckets.length; i++) {
+      var b = buckets[i];
+      if (b.type === type && b.capture === capture && b.passive === passive) {
+        bucket = b; break;
+      }
+    }
+    if (!bucket) {
+      bucket = { target: target, type: type, capture: capture,
+                 passive: passive, handlers: [] };
+      buckets.push(bucket);
+      var nativeOpts = { capture: capture };
+      if (passive) nativeOpts.passive = true;
+      target.addEventListener(type, function (ev) {
+        dispatchEvent(bucket, ev);
+      }, nativeOpts);
+    }
+    var entry = { fn: fn, active: true, once: !!opts.once };
+    bucket.handlers.push(entry);
+    return function off() { entry.active = false; };
+  }
+  function onReady(fn) {
+    if (document.readyState === "loading") on(document, "DOMContentLoaded", fn);
+    else fn();
+  }
+
+  function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+
+  /* 备份原文脱敏 */
+  var CRED_KEYS = ["api_key", "apiKey", "key", "token", "access_token", "password", "secret"];
+  function redactCreds(v, depth) {
+    if (!v || typeof v !== "object" || depth > 4) return v;
+    if (Array.isArray(v)) return v.map(function (x) { return redactCreds(x, depth + 1); });
+    var out = {};
+    Object.keys(v).forEach(function (k) {
+      out[k] = CRED_KEYS.indexOf(k) >= 0 ? "[redacted]" : redactCreds(v[k], depth + 1);
+    });
+    return out;
+  }
+  function backup(key, raw) {
+    if (raw == null) return;
+    var bk = key + BACKUP_SUFFIX;
+    if (lsGet(bk) != null) return;
+    var text = raw;
+    try { text = JSON.stringify(redactCreds(JSON.parse(raw), 0)); } catch (e) { /* 非 JSON 原文照存 */ }
+    if (lsSet(bk, text)) report.backups.push(bk);
+  }
+  function isolate(bucket, path, value) {
+    bucket.push({ path: path, value: value });
+    report.isolated++;
+  }
+  /*字符串字段归一*/
+  function normStr(obj, field, dflt, path, bucket, changed) {
+    var v = obj[field];
+    if (typeof v === "string") return changed;
+    if (v == null) { obj[field] = dflt; return true; }
+    if (typeof v === "number" || typeof v === "boolean") { obj[field] = String(v); return true; }
+    isolate(bucket, path + "." + field, v);
+    obj[field] = dflt;
+    return true;
+  }
+  function normArr(obj, field, path, bucket, changed) {
+    if (Array.isArray(obj[field])) return changed;
+    if (obj[field] != null) isolate(bucket, path + "." + field, obj[field]);
+    obj[field] = [];
+    return true;
+  }
+
+  var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
+  function newUuid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var bytes = new Uint8Array(16);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+    else { var seed = Date.now(); for (var i = 0; i < 16; i++) bytes[i] = (seed >> (i % 4 * 8)) & 255; }
+    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+    var hex = Array.prototype.map.call(bytes, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+    return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+  }
+  function normEmployee(e, idx, bucket) {
+    var changed = false, path = "employees[" + idx + "]";
+    changed = normStr(e, "id", "legacy-" + (idx + 1), path, bucket, changed);
+    if (!e.id) { e.id = "legacy-" + (idx + 1); changed = true; }
+    changed = normStr(e, "name", "未命名员工", path, bucket, changed);
+    changed = normStr(e, "role", "", path, bucket, changed);
+    changed = normStr(e, "desc", "", path, bucket, changed);
+    changed = normStr(e, "dept", "未分部门", path, bucket, changed);
+    changed = normStr(e, "status", "idle", path, bucket, changed);
+    if (typeof e.paused !== "boolean") { e.paused = !!e.paused; changed = true; }
+    ["model", "backupModel", "memoryScope", "providerId", "parentAgentId",
+     "permProfile", "approval", "perm", "avatar_id", "birthday", "companyId"]
+      .forEach(function (f) {
+        if (e[f] != null && typeof e[f] !== "string") {
+          if (typeof e[f] === "number" || typeof e[f] === "boolean") e[f] = String(e[f]);
+          else { isolate(bucket, path + "." + f, e[f]); delete e[f]; }
+          changed = true;
+        }
+      });
+    if (e.skills != null && typeof e.skills !== "string") {
+      if (Array.isArray(e.skills)) e.skills = e.skills.map(String).join("、");
+      else { isolate(bucket, path + ".skills", e.skills); delete e.skills; }
+      changed = true;
+    }
+    if (e.notifyEvents != null && !Array.isArray(e.notifyEvents)) {
+      isolate(bucket, path + ".notifyEvents", e.notifyEvents);
+      delete e.notifyEvents; changed = true;
+    }
+    /*根因种子形状*/
+    if (e.advancedConfig != null) {
+      if (!isObj(e.advancedConfig)) {
+        isolate(bucket, path + ".advancedConfig", e.advancedConfig);
+        e.advancedConfig = {}; changed = true;
+      }
+      var st = e.advancedConfig.skills_tools;
+      if (st != null) {
+        if (!isObj(st)) {
+          isolate(bucket, path + ".advancedConfig.skills_tools", st);
+          st = e.advancedConfig.skills_tools = {}; changed = true;
+        }
+        changed = normArr(st, "connected_apps", path + ".advancedConfig.skills_tools", bucket, changed);
+        changed = normArr(st, "disabled_apps", path + ".advancedConfig.skills_tools", bucket, changed);
+      }
+    }
+    return changed;
+  }
+
+  function normState(v, bucket) {
+    if (!isObj(v)) { isolate(bucket, "state", v); v = {}; }
+    var changed = false;
+    if (!Array.isArray(v.employees)) {
+      if (v.employees != null) isolate(bucket, "employees", v.employees);
+      v.employees = []; changed = true;
+    }
+    var kept = [];
+    v.employees.forEach(function (e, i) {
+      if (!isObj(e)) { isolate(bucket, "employees[" + i + "]", e); changed = true; return; }
+      if (normEmployee(e, kept.length, bucket)) changed = true;
+      kept.push(e);
+    });
+    v.employees = kept;
+    /*稳定 ID*/
+    kept.forEach(function (e) {
+      if (!UUID_RE.test(e.id)) {
+        var oldId = e.id;
+        e._legacyId = oldId;
+        e.id = newUuid();
+        if (isObj(v.chats) && Array.isArray(v.chats[oldId])) {
+          v.chats[e.id] = (Array.isArray(v.chats[e.id]) ? v.chats[e.id] : [])
+            .concat(v.chats[oldId]);
+          delete v.chats[oldId];
+        }
+        changed = true;
+      }
+      if (!e.sessionId || typeof e.sessionId !== "string") {
+        e.sessionId = "sess-" + newUuid(); changed = true;
+      }
+      if (e.parentAgentId == null) { e.parentAgentId = "jarvis"; changed = true; }
+    });
+    if (!isObj(v.chats)) {
+      if (v.chats != null) isolate(bucket, "chats", v.chats);
+      v.chats = {}; changed = true;
+    }
+    Object.keys(v.chats).forEach(function (cid) {
+      var list = v.chats[cid];
+      if (!Array.isArray(list)) {
+        isolate(bucket, "chats." + cid, list); v.chats[cid] = []; changed = true; return;
+      }
+      var msgs = [];
+      list.forEach(function (m, i) {
+        if (!isObj(m)) { isolate(bucket, "chats." + cid + "[" + i + "]", m); changed = true; return; }
+        ["from", "text", "time", "kind"].forEach(function (f) {
+          if (m[f] != null && typeof m[f] !== "string") {
+            if (typeof m[f] === "number" || typeof m[f] === "boolean") m[f] = String(m[f]);
+            else { isolate(bucket, "chats." + cid + "[" + i + "]." + f, m[f]); m[f] = ""; }
+            changed = true;
+          }
+        });
+        msgs.push(m);
+      });
+      v.chats[cid] = msgs;
+    });
+    changed = normArr(v, "archived", "state", bucket, changed);
+    if (bucket.length) {
+      v._isolated = (Array.isArray(v._isolated) ? v._isolated : []).concat(bucket);
+      changed = true;
+    }
+    if (v._schemaVersion !== SCHEMA) { v._schemaVersion = SCHEMA; changed = true; }
+    return { value: v, changed: changed };
+  }
+
+  function normProviders(v, bucket) {
+    if (!Array.isArray(v)) { isolate(bucket, "providers", v); return { value: [], changed: true }; }
+    var changed = false, kept = [];
+    v.forEach(function (p, i) {
+      if (!isObj(p) || p.provider_id == null || typeof p.provider_id === "object") {
+        isolate(bucket, "providers[" + i + "]", redactCreds(p, 0)); changed = true; return;
+      }
+      if (typeof p.provider_id !== "string") { p.provider_id = String(p.provider_id); changed = true; }
+      CRED_KEYS.forEach(function (k) {
+        if (k in p) { delete p[k]; changed = true; } /* 凭证值不留存、不隔离复制 */
+      });
+      kept.push(p);
+    });
+    return { value: kept, changed: changed };
+  }
+
+  function normCompanies(v, bucket) {
+    if (!Array.isArray(v)) { isolate(bucket, "companies", v); return { value: [], changed: true }; }
+    var changed = false, kept = [];
+    v.forEach(function (c, i) {
+      if (!isObj(c)) { isolate(bucket, "companies[" + i + "]", c); changed = true; return; }
+      var path = "companies[" + i + "]";
+      changed = normStr(c, "id", "legacy-co-" + (i + 1), path, bucket, changed);
+      changed = normStr(c, "name", "未命名空间", path, bucket, changed);
+      ["members", "tasks", "msgs", "outputs", "acts"].forEach(function (f) {
+        changed = normArr(c, f, path, bucket, changed);
+      });
+      kept.push(c);
+    });
+    return { value: kept, changed: changed };
+  }
+
+  function normBudget(v, bucket) {
+    if (!isObj(v)) { isolate(bucket, "budget", v); return { value: {}, changed: true }; }
+    var changed = false;
+    if (v.global != null && typeof v.global !== "number") {
+      var n = Number(v.global);
+      if (isFinite(n)) v.global = n;
+      else { isolate(bucket, "budget.global", v.global); delete v.global; }
+      changed = true;
+    }
+    if (v.fired != null && !isObj(v.fired)) {
+      isolate(bucket, "budget.fired", v.fired); v.fired = {}; changed = true;
+    }
+    return { value: v, changed: changed };
+  }
+
+  /*已知键注册表*/
+  var KEYS = {
+    "jarvis-avatar-studio-employees-v1": { norm: normState, fallback: function () {
+      return { employees: [], chats: {}, archived: [], _schemaVersion: SCHEMA }; } },
+    "jarvis-ui8-modelhub-v1": { norm: normProviders, fallback: function () { return []; } },
+    "jarvis-companies-v1": { norm: normCompanies, fallback: function () { return []; } },
+    "jarvis-budget-soft-v1": { norm: normBudget, fallback: function () { return {}; } }
+  };
+
+  function persistIsolated(key, bucket) {
+    if (!bucket.length) return;
+    var ik = key + ISO_SUFFIX, prev = [];
+    try { prev = JSON.parse(lsGet(ik) || "[]"); if (!Array.isArray(prev)) prev = []; }
+    catch (e) { prev = []; }
+    lsSet(ik, JSON.stringify(prev.concat(bucket)));
+  }
+
+  function migrateKey(key) {
+    var spec = KEYS[key], raw = lsGet(key);
+    if (raw == null) { report.keys[key] = "absent"; return; }
+    var parsed;
+    try { parsed = JSON.parse(raw); }
+    catch (e) {
+      backup(key, raw);
+      var bucket = [];
+      isolate(bucket, key + " (unparseable)", raw);
+      persistIsolated(key, bucket);
+      lsSet(key, JSON.stringify(spec.fallback()));
+      report.keys[key] = "recovered-parse-error";
+      return;
+    }
+    var bucket2 = [], out;
+    try { out = spec.norm(parsed, bucket2); }
+    catch (e) { /*归一化本身绝不杀页面*/
+      backup(key, raw);
+      var b3 = [];
+      isolate(b3, key + " (normalize-error: " + (e && e.message) + ")", redactCreds(parsed, 0));
+      persistIsolated(key, b3);
+      lsSet(key, JSON.stringify(spec.fallback()));
+      report.keys[key] = "recovered-normalize-error";
+      return;
+    }
+    if (out.changed) {
+      backup(key, raw);
+      persistIsolated(key, bucket2);
+      lsSet(key, JSON.stringify(out.value));
+      report.keys[key] = "migrated";
+    } else {
+      report.keys[key] = "ok";
+    }
+  }
+
+  function migrateAll() {
+    Object.keys(KEYS).forEach(function (k) {
+      try { migrateKey(k); } catch (e) { report.keys[k] = "error:" + (e && e.message); }
+    });
+    var marker = { version: SCHEMA, updatedAt: new Date().toISOString(), keys: report.keys };
+    var prev = null;
+    try { prev = JSON.parse(lsGet(SCHEMA_KEY) || "null"); } catch (e) { /* 重写标记 */ }
+    if (!prev || prev.version !== SCHEMA ||
+        JSON.stringify(prev.keys) !== JSON.stringify(report.keys)) {
+      lsSet(SCHEMA_KEY, JSON.stringify(marker));
+    }
+    return report;
+  }
+
+  /*---- 真/演示标识机制 ----*/
+  var features = {
+    employees: { liveCapable: true, label: "员工列表/创建/编辑" },
+    chat: { liveCapable: true, label: "聊天" },
+    history: { liveCapable: true, label: "聊天历史" },
+    models: { liveCapable: true, label: "模型连接" },
+    companies: { liveCapable: true, label: "空间" },
+    budget: { liveCapable: true, label: "用量预算" },
+    permissions: { liveCapable: true, label: "权限" },
+    approvals: { liveCapable: true, label: "审批" },
+    archive: { liveCapable: true, label: "归档/暂停/删除" },
+    sessions: { liveCapable: true, label: "会话列表/搜索/导出" },
+    attachments: { liveCapable: true, label: "附件上传" },
+    mentions: { liveCapable: true, label: "@提及" },
+    sharedThreads: { liveCapable: true, label: "共享话题" },
+    skills: { liveCapable: true, label: "技能" },
+    tools: { liveCapable: true, label: "工具" },
+    apps: { liveCapable: true, label: "连接应用" },
+    vault: { liveCapable: true, label: "保险库" },
+    living: { liveCapable: true, label: "Living 状态" },
+    tasks: { liveCapable: true, label: "任务" },
+    memory: { liveCapable: true, label: "记忆" },
+    files: { liveCapable: true, label: "文件" },
+    computer: { liveCapable: true, label: "电脑执行" },
+    notifications: { liveCapable: true, label: "通知" },
+    voice: { liveCapable: true, label: "语音" },
+    ops: { liveCapable: true, label: "设置运维" }
+  };
+  var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
+  try {
+    on(window, "unhandledrejection", function (ev) {
+      var r = ev && ev.reason;
+      var msg = String((r && (r.message || r.name)) || r || "");
+      if (r && r.name === "SecurityError" && /serviceWorker|service worker|sandbox/i.test(msg)) {
+        ev.preventDefault();
+      }
+    });
+    void (navigator && navigator.serviceWorker);
+  } catch (e) { /*沙箱禁用 SW*/ }
+
+  function renderModeBadge() {
+    try {
+      if (!document.body) return;
+      document.body.dataset.mode = mode.live ? "live" : "prototype";
+      document.body.dataset.jcMode = mode.live ? "live" : "demo";
+      var hosts = [[".side", "jcModeBadge"], [".ph-head", "jcModeBadgeM"]];
+      hosts.forEach(function (pair) {
+        var host = document.querySelector(pair[0]);
+        if (!host) return;
+        var badge = document.getElementById(pair[1]);
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.id = pair[1];
+          badge.setAttribute("role", "status");
+          badge.style.cssText = "display:inline-flex;align-items:center;min-height:var(--sp-8);box-sizing:border-box;" +
+            "border-radius:var(--rd-pill);background:var(--surface-chip);font-size:var(--fs-11);" +
+            "font-weight:var(--fw-med);color:var(--amber);white-space:nowrap;flex:none";
+          host.insertBefore(badge, host.children[1] || null);
+        }
+        badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
+          "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
+        /*单文件连接入口唯一处*/
+        if (mode.live) {
+          badge.textContent = ""; badge.style.display = "none";
+        } else {
+          badge.style.display = "inline-flex";
+          badge.textContent = "";
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "jc-connect-local";
+          btn.textContent = "连接本机后端";
+          btn.title = "连接本机网关 127.0.0.1:8080（只连回环，保留鉴权）";
+          btn.onclick = function () {
+            var u = new URL(location.href);
+            u.searchParams.set("live", "1");
+            u.searchParams.set("api", "http://127.0.0.1:8080");
+            location.href = u.toString();
+          };
+          badge.appendChild(btn);
+        }
+      });
+    } catch (e) { /* 徽标失败不阻断页面 */ }
+  }
+  function setMode(live, reason) {
+    mode.live = !!live;
+    if (reason) mode.reason = String(reason);
+    renderModeBadge();
+    return mode;
+  }
+  function featureState(name) {
+    var f = features[name];
+    if (!f) return "unknown";
+    return mode.live && f.liveCapable ? "live" : "demo";
+  }
+
+  function auditIds() {
+    var seen = {}, dups = [];
+    document.querySelectorAll("[id]").forEach(function (el) {
+      if (seen[el.id]) { if (dups.indexOf(el.id) < 0) dups.push(el.id); }
+      seen[el.id] = true;
+    });
+    return dups;
+  }
+
+
+  /*F-05/F-06 治理注册表*/
+  var clickHandlers = { capture: [], bubble: [] };
+  function dispatchClick(phase, ev) {
+    var list = clickHandlers[phase].slice();
+    var immediate = false, stopped = false;
+    var origStop = ev.stopPropagation;
+    var origImmediate = ev.stopImmediatePropagation;
+    ev.stopPropagation = function () {
+      stopped = true;
+      return origStop.call(ev);
+    };
+    ev.stopImmediatePropagation = function () {
+      immediate = true;
+      return origImmediate.call(ev);
+    };
+    try {
+      for (var i = 0; i < list.length; i++) {
+        if (immediate || stopped) break;
+        if (!list[i].active) continue;
+        try { list[i].fn.call(document, ev); }
+        catch (e) { console.error("[JarvisClean.onClick]", e); }
+      }
+    } finally {
+      ev.stopPropagation = origStop;
+      ev.stopImmediatePropagation = origImmediate;
+    }
+  }
+  function onClick(fn, capture) {
+    var entry = { fn: fn, active: true };
+    clickHandlers[capture ? "capture" : "bubble"].push(entry);
+    return function off() { entry.active = false; };
+  }
+  /*click 双相注册同样走 on 单*/
+  on(document, "click", function (ev) { dispatchClick("capture", ev); }, { capture: true });
+  on(document, "click", function (ev) { dispatchClick("bubble", ev); });
+
+  /*render* 后置钩子*/
+  var renderHooks = {};
+  function afterRender(name, fn) {
+    (renderHooks[name] = renderHooks[name] || []).push(fn);
+  }
+  function runRenderHooks(name, arg) {
+    (renderHooks[name] || []).slice().forEach(function (fn) {
+      try { fn(arg); } catch (e) { console.error("[JarvisClean.afterRender:" + name + "]", e); }
+    });
+  }
+
+  /*enhancer 注册表*/
+  var enhancers = [], enhQueued = false;
+  function addEnhancer(fn, order) {
+    enhancers.push({ fn: fn, order: order == null ? 50 : order });
+    enhancers.sort(function (a, b) { return a.order - b.order; });
+  }
+  function runEnhancers() {
+    if (enhQueued) return;
+    enhQueued = true;
+    requestAnimationFrame(function () {
+      enhQueued = false;
+      enhancers.slice().forEach(function (e) {
+        try { e.fn(); } catch (err) { console.error("[JarvisClean.enhancer]", err); }
+      });
+    });
+  }
+  on(window, "resize", runEnhancers);
+  if (document.readyState === "loading") {
+    onReady(runEnhancers);
+  }
+
+
+  /* Rakazo 移植 1cf4ae3349e602973d8212eb30edb941a26698b3 Apache-2.0 NOTICE.md: text-direction.ts/copy-text.ts/table-utils.ts */
+
+  /*① text-direction.t*/
+  var RTL_LETTER =
+    /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+  var FIRST_LETTER = /\p{L}/u;
+  var LETTERS = /\p{L}/gu;
+  var textDirection = {
+    /*True when `text` c*/
+    containsRtl: function (text) { return RTL_LETTER.test(text); },
+    /*True when the firs*/
+    isRtl: function (text) {
+      var m = FIRST_LETTER.exec(text);
+      return RTL_LETTER.test(m ? m[0] : "");
+    },
+    /* dir=auto mixed-script */
+    majority: function (text) {
+      var letters = String(text == null ? "" : text).match(LETTERS) || [];
+      var rtl = letters.filter(function (letter) {
+        return RTL_LETTER.test(letter);
+      }).length;
+      if (rtl === 0) return "auto";
+      return rtl > letters.length - rtl ? "rtl" : "auto";
+    },
+    /*Reading direction*/
+    table: function (headers, rows) {
+      var headerText = headers.join(" ");
+      if (FIRST_LETTER.test(headerText)) {
+        return textDirection.isRtl(headerText) ? "rtl" : "ltr";
+      }
+      for (var i = 0; i < rows.length; i++) {
+        var rowText = rows[i].join(" ");
+        if (FIRST_LETTER.test(rowText)) {
+          return textDirection.isRtl(rowText) ? "rtl" : "ltr";
+        }
+      }
+      return "ltr";
+    }
+  };
+
+  /*② copy-text.ts*/
+  function copyBySelection(text) {
+    var active = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    var field = document.createElement("textarea");
+    field.value = text;
+    field.readOnly = true;
+    field.setAttribute("aria-hidden", "true");
+    field.style.cssText =
+      "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0";
+    /*Next to the focuse*/
+    (active && active.parentElement ? active.parentElement : document.body)
+      .append(field);
+    field.select();
+    var copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (e) {
+      copied = false;
+    }
+    field.remove();
+    if (active) active.focus({ preventScroll: true });
+    return copied;
+  }
+  /*Clipboard API firs*/
+  function copyText(text, isCurrent) {
+    var current = typeof isCurrent === "function"
+      ? isCurrent : function () { return true; };
+    if (!(navigator.clipboard && navigator.clipboard.writeText)) {
+      return Promise.resolve(current() && copyBySelection(text));
+    }
+    var attempt;
+    try {
+      attempt = navigator.clipboard.writeText(text);
+    } catch (e) {
+      return Promise.resolve(current() && copyBySelection(text));
+    }
+    return attempt.then(function () { return true; }, function () {
+      return current() && copyBySelection(text);
+    });
+  }
+
+  /* table-utils formula-prefix */
+  var FORMULA_PREFIX = /^\s*[=+\-@]/;
+  var PLAIN_NUMBER = /^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)%?$/;
+  function neutralizeFormula(value) {
+    return FORMULA_PREFIX.test(value) && value.trim() !== "-" &&
+      !PLAIN_NUMBER.test(value.trim()) ? "'" + value : value;
+  }
+  function tableCsv(columns, rows) {
+    var cell = function (value) {
+      var safe = neutralizeFormula(String(value == null ? "" : value));
+      return /[",\r\n]/.test(safe)
+        ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+    };
+    var line = function (cells) { return cells.map(cell).join(","); };
+    return [line(columns)].concat(rows.map(function (row) {
+      return line(columns.map(function (_, i) { return row[i]; }));
+    })).join("\n");
+  }
+
+  /* OpenMausBot 移植 a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11 Apache-2.0 (c)2026 Milind Soni; enterprise/ 未用 */
+
+  /*picker-placement*/
+  var PICKER_GAP = 6;
+  var PICKER_MARGIN = 8;
+  var PICKER_MAX_HEIGHT = 480;
+  function pickerPlacement(anchor, menu, viewport, locked, tallest) {
+    if (tallest == null) tallest = PICKER_MAX_HEIGHT;
+    var edge = (locked && locked.edge) ||
+      ((anchor.left + anchor.right) / 2 > viewport.width / 2 ? "right" : "left");
+    var width = Math.max(0, Math.min(menu.width, viewport.width - PICKER_MARGIN * 2));
+    var wanted = edge === "right" ? anchor.right - width : anchor.left;
+    var left = Math.min(Math.max(wanted, PICKER_MARGIN),
+      Math.max(PICKER_MARGIN, viewport.width - width - PICKER_MARGIN));
+    var below = viewport.height - anchor.bottom - PICKER_GAP - PICKER_MARGIN;
+    var above = anchor.top - PICKER_GAP - PICKER_MARGIN;
+    var vertical = (locked && locked.vertical) ||
+      (menu.height <= below || below >= above ? "below" : "above");
+    var maxHeight = Math.max(0, Math.min(tallest, vertical === "below" ? below : above));
+    var origin = (vertical === "below" ? "top" : "bottom") + " " + edge;
+    return vertical === "below"
+      ? { vertical: vertical, edge: edge, left: left, width: width,
+          top: anchor.bottom + PICKER_GAP, maxHeight: maxHeight, origin: origin }
+      : { vertical: vertical, edge: edge, left: left, width: width,
+          bottom: viewport.height - anchor.top + PICKER_GAP,
+          maxHeight: maxHeight, origin: origin };
+  }
+
+  /* menu-keys：菜单打字跳转。 */
+  var TYPEAHEAD_RESET_MS = 500;
+  function typeaheadText(previous, key, at) {
+    return { text: previous && at - previous.at < TYPEAHEAD_RESET_MS
+      ? previous.text + key : key, at: at };
+  }
+  function typeaheadMatch(labels, focused, text) {
+    var typed = text.toLowerCase();
+    var sameLetter = typed.split("").every(function (letter) { return letter === typed[0]; });
+    var prefix = sameLetter ? typed.slice(0, 1) : typed;
+    var from = sameLetter ? focused + 1 : Math.max(focused, 0);
+    for (var step = 0; step < labels.length; step++) {
+      var index = (from + step) % labels.length;
+      if (labels[index].trim().toLowerCase().indexOf(prefix) === 0) return index;
+    }
+    return null;
+  }
+  function isTypeaheadKey(event) {
+    return event.key.length === 1 && event.key !== " " &&
+      !event.ctrlKey && !event.metaKey && !event.altKey;
+  }
+
+  /*bottom-follow*/
+  var BOTTOM_FOLLOW_THRESHOLD = 4;
+  var chases = typeof WeakMap === "function" ? new WeakMap() : null;
+  var CHASE_RATE = 40;
+  var MAX_CHASE_FRAMES = 120;
+  var SNAP_SHARE = 0.75;
+  function devicePixel() {
+    return 1 / (typeof window !== "undefined" && window.devicePixelRatio > 0
+      ? window.devicePixelRatio : 1);
+  }
+  function bottomOf(scroller) {
+    return Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  }
+  function haltBottomChase(scroller) {
+    var active = scroller && chases && chases.get(scroller);
+    if (!active) return;
+    cancelAnimationFrame(active.raf);
+    chases.delete(scroller);
+  }
+  function canChase(scroller) {
+    return typeof requestAnimationFrame === "function" &&
+      typeof scroller.scrollTop === "number" &&
+      typeof scroller.clientHeight === "number" && scroller.clientHeight > 0;
+  }
+  function landBottom(scroller) {
+    haltBottomChase(scroller);
+    /*JARVIS 适配差异*/
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
+  }
+  function chaseStep(scroller, chase, now) {
+    var top = scroller.scrollTop;
+    if (Math.abs(top - chase.seen) > 1) { chases.delete(scroller); return; }
+    var target = bottomOf(scroller);
+    var remaining = target - chase.pos;
+    var pixel = devicePixel();
+    if (remaining <= pixel / 2 || chase.frames >= MAX_CHASE_FRAMES ||
+        remaining > scroller.clientHeight * SNAP_SHARE) return landBottom(scroller);
+    var dt = Math.min(Math.max(now - chase.lastTime, 4), 64) / 1000;
+    chase.lastTime = now;
+    chase.frames += 1;
+    chase.pos = Math.min(target,
+      chase.pos + Math.max(remaining * (1 - Math.exp(-CHASE_RATE * dt)), pixel));
+    scroller.scrollTop = chase.pos;
+    var after = scroller.scrollTop;
+    if (after === top || chase.pos >= target) return landBottom(scroller);
+    chase.seen = after;
+    chase.raf = requestAnimationFrame(function (time) { chaseStep(scroller, chase, time); });
+  }
+  function followBottomGrowth(scroller, following, smooth) {
+    if (!following) { haltBottomChase(scroller); return false; }
+    if (!smooth) { landBottom(scroller); return true; }
+    if (!canChase(scroller)) {
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+      return true;
+    }
+    var active = chases.get(scroller);
+    var gap = bottomOf(scroller) - (active ? active.pos : scroller.scrollTop);
+    if (gap > scroller.clientHeight * SNAP_SHARE) { landBottom(scroller); return true; }
+    if (active) active.frames = 0;
+    if (gap <= devicePixel() / 2 || active) return true;
+    var chase = { raf: 0, pos: scroller.scrollTop, seen: scroller.scrollTop,
+      lastTime: performance.now(), frames: 0 };
+    chases.set(scroller, chase);
+    chase.raf = requestAnimationFrame(function (time) { chaseStep(scroller, chase, time); });
+    return true;
+  }
+  /*JARVIS 接线胶水（非上游）*/
+  var followState = {};
+  function captureFollow(scroller, key) {
+    if (!scroller) return null;
+    var prev = followState[key];
+    var near = scroller.clientHeight > 0 &&
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+        <= BOTTOM_FOLLOW_THRESHOLD;
+    /*pending*/
+    return { following: !prev || prev.sel !== key || near || prev.pending,
+      scrollTop: scroller.scrollTop };
+  }
+  function restoreFollow(scroller, key, cap) {
+    if (!scroller || !cap) return;
+    if (cap.following) {
+      followBottomGrowth(scroller, true);
+      var landed = scroller.clientHeight > 0 &&
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+          <= BOTTOM_FOLLOW_THRESHOLD;
+      followState[key] = { sel: key, pending: !landed };
+    } else {
+      followState[key] = { sel: key, pending: false };
+      haltBottomChase(scroller);
+      scroller.scrollTo({ top: cap.scrollTop, behavior: "instant" });
+    }
+  }
+
+  /*bot-unread*/
+  function botShowsUnread(bot) {
+    if (!bot.tasks || !bot.tasks.length) return Boolean(bot.unread);
+    return bot.tasks.some(function (task) {
+      return Boolean(task.unread) && !task.routineRunId && task.archivedAt === undefined;
+    });
+  }
+  function openAsksOf(bot) {
+    return (bot.tasks || []).reduce(function (sum, task) {
+      return sum + (task.openAsks || 0);
+    }, 0);
+  }
+  function botUnreadCount(bot) {
+    return Math.max(botShowsUnread(bot) ? 1 : 0, openAsksOf(bot));
+  }
+  var SHOWN_COUNT = /^\(\d+\) /;
+  function titleWithUnread(title, count) {
+    var own = title.replace(SHOWN_COUNT, "");
+    return count > 0 ? "(" + count + ") " + own : own;
+  }
+  function showBrowserUnread(count) {
+    document.title = titleWithUnread(document.title, count);
+    var badge = count > 0
+      ? (navigator.setAppBadge && navigator.setAppBadge(count))
+      : (navigator.clearAppBadge && navigator.clearAppBadge());
+    if (badge && badge.catch) badge.catch(function () {});
+  }
+
+  var ui = {
+    pickerPlacement: pickerPlacement,
+    PICKER_GAP: PICKER_GAP, PICKER_MARGIN: PICKER_MARGIN,
+    PICKER_MAX_HEIGHT: PICKER_MAX_HEIGHT,
+    typeaheadText: typeaheadText, typeaheadMatch: typeaheadMatch,
+    isTypeaheadKey: isTypeaheadKey, TYPEAHEAD_RESET_MS: TYPEAHEAD_RESET_MS,
+    followBottomGrowth: followBottomGrowth, haltBottomChase: haltBottomChase,
+    BOTTOM_FOLLOW_THRESHOLD: BOTTOM_FOLLOW_THRESHOLD,
+    captureFollow: captureFollow, restoreFollow: restoreFollow,
+    botShowsUnread: botShowsUnread, openAsksOf: openAsksOf,
+    botUnreadCount: botUnreadCount, titleWithUnread: titleWithUnread,
+    showBrowserUnread: showBrowserUnread
+  };
+
+  var JC = {
+    version: "clean-redo-m1-20261218",
+    schemaVersion: SCHEMA,
+    conflicts: conflicts,
+    features: features,
+    featureState: featureState,
+    mode: function () { return { live: mode.live, reason: mode.reason, standalone: mode.standalone }; },
+    setMode: setMode,
+    renderModeBadge: renderModeBadge,
+    auditIds: auditIds,
+    store: {
+      keys: Object.keys(KEYS),
+      schemaKey: SCHEMA_KEY,
+      migrationReport: report,
+      get: lsGet,
+      set: lsSet
+    },
+    onClick: onClick,
+    on: on,
+    onReady: onReady,
+    ui: ui,
+    textDirection: textDirection,
+    copyText: copyText,
+    tableCsv: tableCsv,
+    afterRender: afterRender,
+    runRenderHooks: runRenderHooks,
+    addEnhancer: addEnhancer,
+    runEnhancers: runEnhancers,
+    register: function (name, obj) {
+      if (name in JC) { conflicts.push("register refused overwrite: " + name); return JC[name]; }
+      JC[name] = obj;
+      return obj;
+    }
+  };
+  window.JarvisClean = JC;
+
+  migrateAll();
+  onReady(renderModeBadge);
+})();

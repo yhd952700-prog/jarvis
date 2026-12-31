@@ -1,0 +1,40 @@
+{
+  "version": "X.Y.Z",
+  "commit": "<git hash>",
+  "tag": "vX.Y.Z",
+  "changes": [
+    "<change>"
+  ],
+  "dependencies": "<uv.lock / SBOM ref>",
+  "schema": "<alembic head / data-schema version>",
+  "api": "<openapi delta / deprecation state>",
+  "compatibility": "<compat matrix snapshot ref>",
+  "build_time": "<ISO8601>",
+  "sha256": "<64 hex of installer>",
+  "tests": "<suite result ref>",
+  "baseline_trusted": false,
+  "acceptance_12": {
+    "clean tree on the single mainline branch; version == commit == tag": false,
+    "full test suite green (deterministic failures = 0)": false,
+    "backup + verify + restore drill passes on a copy of real-shaped data": false,
+    "migration registry: every shipped migration registered, destructive ones carry Hughes authorization": false,
+    "compat matrix updated for plugin/Connector/Provider/DB/API/config/credential/signing with evidence": false,
+    "program/data separation: installer never overwrites user data dir": false,
+    "upgrade path from previous release tested end-to-end (not just fresh install)": false,
+    "failure recovery tested: interrupted upgrade restores or forward-fixes": false,
+    "package SHA256 recorded; signature verified or unsigned stated plainly": false,
+    "no plaintext credentials in package, logs, or release record": false,
+    "desktop + mobile click-through acceptance in the user's real state": false,
+    "release record complete (this module) and eight-piece set present": false
+  },
+  "eight_pieces": {
+    "installer/package artifact": false,
+    "SHA256SUMS for every artifact": false,
+    "release record (RECORD.json: version/commit/changes/deps/schema/api/compat/build time/sha256/tests)": false,
+    "changelog / release notes": false,
+    "compat matrix snapshot": false,
+    "migration list for this version (from migration_registry)": false,
+    "backup-restore drill report": false,
+    "acceptance checklist result (12 items, each pass/fail with evidence)": false
+  }
+}

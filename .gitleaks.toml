@@ -1,0 +1,67 @@
+# Gitleaks config (MIT tool, pinned 8.24.3 in CI).
+# Default rules stay on; allowlist only clearly-fake test material.
+title = "JARVIS gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Clearly-fake fixtures and generated/vendor trees"
+paths = [
+  '''(^|/)tests/fixtures/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)__pycache__/''',
+]
+regexes = [
+  '''AKIAFAKEFAKEFAKEFAKE''',
+  '''(?i)(example|placeholder|changeme|your[-_ ]?(api[-_ ]?)?key)''',
+  # Pinned paperclip upstream commit hash in dual-engine registry rows (not a secret);
+  # baseline fingerprints are line-based and shift every dual batch.
+  '''76e93e69032b5e95ea6023fbfba7c8f02b5ffb77''',
+  # ci-da: localStorage key NAMES in ui2 index (not credentials) and
+  # the stock16 e2e doc_key fixture id. Exact-value anchored so a real
+  # key with any other value still blocks; line-based baseline entries
+  # for these shifted on every UI batch (2493->2711->2986->3022).
+  '''^jarvis-(idem-pending|companies)-v1$''',
+  '''^policy-stock16$''',
+  # CI 51940794984: GitHub secret REFERENCES (not values) and the RFC6455
+  # sample nonce; baseline fingerprints are line-based and drift on edits.
+  '''secrets\.(JARVIS|LIUHAO)_E2E_API_KEY''',
+  '''^dGhlIHNhbXBsZSBub25jZQ==$''',
+  # ci37-misc CI 52351514520: clearly-fake strong fixture key shared
+  # by three test/verify files (exact-value anchored; any other hex
+  # key still blocks) and doc prose where "secret:" is followed by
+  # the PUA/unassigned glyph classes, not a credential value.
+  '''^9f2c7a41b8e05d63c1f4a9276b3e58d0a4c6f19e2b7d3058a9c4e6f1b2d8073a$''',
+  '''^PUA/unassigned(/enclosing)?$''',
+  # ci39: clearly-fake endpoint/vapid/probation test fixtures,
+  # exact-value anchored (any other value still blocks).
+  '''^BGsX0fLhLEJH\-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT\-NC4v4af5uO5\-tKfA\-eFivOM1drMV7Oy7ZAaDe_UfU$''',
+  '''^AQIDBAUGBwgJCgsMDQ4PEA$''',
+  '''^sk\-probe1234567890abcdef$''',
+  '''^sk\-live\-1234567890abcdef$''',
+  # patrol113 security fix: documentation placeholders only
+  # (NOAA YOUR_TOKEN, shell ${VAR} reference, ellipsis value);
+  # exact-value anchored, any real token still blocks.
+  '''^YOUR_TOKEN$''',
+  '''^\$\{[A-Z][A-Z0-9_]*\}$''',
+  '''^\.\.\.$''',
+  '''^[A-Z][A-Z0-9_]*=\.\.\.$''',
+  '''^[A-Z][A-Z0-9_]*TOKEN_HERE$''',
+  # ci-lint-security-cluster37: CI 52920303145 gitleaks 13 findings are
+  # clearly-fake test/workflow fixtures whose baseline fingerprints drifted
+  # by line; exact-value anchored (any other value still blocks).
+  '''^0123456789abcdef$''',
+  '''^AKIA1234567890ABCDEF$''',
+  '''^abc123def456$''',
+  '''^ci\-observability\-scrape\-token$''',
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.$''',
+  '''^owner\-pass\-123$''',
+  '''^pytest\-b23\-main\-key$''',
+  '''^secret/invisible/huge$''',
+  '''^sk\-1234567890abcdef$''',
+  '''^sk\-1234567890abcdefghijklmnop$''',
+  '''^sk\-SENTINELKEY\-9f8e7d6c5b4a$''',
+  '''^test\-integrity\-key\-0123456789$''',
+]

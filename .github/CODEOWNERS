@@ -1,0 +1,12 @@
+# CODEOWNERS (gatekeeper cluster69): Hughes owns everything;
+# sensitive surfaces listed explicitly so branch protection /
+# review requests name them instead of silently covering by *.
+* @yhd952700-prog
+/.github/workflows/ @yhd952700-prog
+/scripts/merge_gate.py @yhd952700-prog
+/scripts/prepush_full_test.py @yhd952700-prog
+/dangerfile.js @yhd952700-prog
+/pyproject.toml @yhd952700-prog
+/uv.lock @yhd952700-prog
+/NOTICE.md @yhd952700-prog
+/compliance/ @yhd952700-prog

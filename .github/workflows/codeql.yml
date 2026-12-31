@@ -1,0 +1,119 @@
+# CodeQL (whitehat suitable-47 CI batch, 2026-12-25).
+# Terms check: yhd952700-prog/jarvis is a public repository (verified via
+# gh api 2026-12-25: private=false, visibility=public), so CodeQL code
+# scanning is available under GitHub's public-repo terms. If the repo ever
+# goes private, this workflow must be re-reviewed against the CodeQL CLI
+# licence before it keeps running.
+# Dedup vs existing gates: semgrep (architecture gate) and bandit already
+# run in ci.yml and stay the blocking SAST layer. CodeQL adds
+# interprocedural taint-tracking queries neither covers; it starts
+# non-blocking (continue-on-error, SARIF only) so its baseline findings
+# can be triaged before anyone considers a gate. Overlap during the
+# baseline period is accepted and recorded in docs/OSS-WHITEHAT-CI-20261225.md.
+# All actions SHA-pinned: actions/checkout v7.0.1,
+# github/codeql-action v4.39.7 (SHAs verified via gh api 2026-12-25).
+# Language coverage (workflow cluster38): the matrix originally held
+# only python + javascript-typescript while the tree ships Go
+# (go-engine + sdk/go), Java, C#, Ruby and Rust SDKs and 18 workflow
+# files -- none of that code ever got a CodeQL database. Build modes
+# are per-language because build-mode none is only supported for
+# c-cpp/csharp/java/rust and the interpreted languages (python,
+# javascript-typescript, ruby, actions); Go has no none mode, so it
+# builds manually (both modules; examples/ is not a module and stays
+# unextracted). Still uncovered, recorded not hidden: Kotlin (the
+# java-kotlin none mode extracts Java only; Kotlin needs a Gradle
+# build and sdk/kotlin has no wrapper), Swift (needs a macOS runner,
+# outside the pinned runner labels), PHP (CodeQL has no PHP
+# extractor). Those three need an owner decision, same as the
+# supply-chain-audit tail note.
+name: CodeQL (non-blocking)
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+  # PR leg (workflow cluster42): without it PR code merged unscanned
+  # and findings surfaced only after landing on main. Still a
+  # non-blocking baseline; this moves when it runs, not whether it gates.
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: ruby
+            build-mode: none
+          - language: csharp
+            build-mode: none
+          - language: java-kotlin
+            build-mode: none
+          - language: rust
+            build-mode: none
+          - language: go
+            build-mode: manual
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Go manual build only: same setup-go SHA pin and version file
+      # as supply-chain-audit's go jobs. cache: false (workflow
+      # cluster60): setup-go enables its module/build cache by
+      # default; this job uploads SARIF to code scanning, so a
+      # poisoned cache must not feed the analyzed build.
+      - name: Set up Go (go language only)
+        if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-engine/go.mod
+          cache: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/codeql-config.yml
+          # Model packs under .github/codeql/extensions/ are picked up
+          # automatically by code scanning; the init "packs" input only
+          # accepts registry query packs and rejects local paths
+          # ("is not a valid pack", run 51921054736).
+
+      - name: Build Go modules (go language only)
+        if: matrix.language == 'go'
+        run: |
+          go version
+          (cd go-engine && go build ./...)
+          (cd sdk/go/jarvis && go build ./...)
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

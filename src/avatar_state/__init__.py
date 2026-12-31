@@ -1,0 +1,58 @@
+"""吉祥物 13 状态事件核心引擎（E 线）。原 11 状态 + waiting_for_input/blocked。"""
+
+from .engine import (
+    DEPENDENCY_BLOCKED,
+    DEPENDENCY_RESOLVED,
+    EVENT_ALIASES,
+    EVENT_STATE_MAP,
+    EXECUTABLE_STATES,
+    LOCKED_STATES,
+    PRIORITY_ORDER,
+    STATE_LABELS_ZH,
+    STATE_PRIORITY,
+    UNLOCK_EVENTS,
+    ApplyReason,
+    AvatarApplyResult,
+    AvatarState,
+    AvatarStateEngine,
+    AvatarEvent,
+    Snapshot,
+    TaskSnapshot,
+    AvatarTaskStatus,
+    USER_INPUT_RECEIVED,
+    USER_INPUT_REQUIRED,
+)
+from .persistence import AvatarStateStore, attach_persistence
+from .presentation import (
+    MASCOT_IDS,
+    full_presentation_matrix,
+    presentation_for,
+)
+
+__all__ = [
+    "AvatarState",
+    "AvatarTaskStatus",
+    "TaskSnapshot",
+    "EVENT_ALIASES",
+    "EXECUTABLE_STATES",
+    "USER_INPUT_REQUIRED",
+    "USER_INPUT_RECEIVED",
+    "DEPENDENCY_BLOCKED",
+    "DEPENDENCY_RESOLVED",
+    "MASCOT_IDS",
+    "presentation_for",
+    "full_presentation_matrix",
+    "STATE_LABELS_ZH",
+    "PRIORITY_ORDER",
+    "STATE_PRIORITY",
+    "LOCKED_STATES",
+    "UNLOCK_EVENTS",
+    "EVENT_STATE_MAP",
+    "AvatarEvent",
+    "ApplyReason",
+    "AvatarApplyResult",
+    "Snapshot",
+    "AvatarStateEngine",
+    "AvatarStateStore",
+    "attach_persistence",
+]

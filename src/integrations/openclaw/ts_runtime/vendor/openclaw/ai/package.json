@@ -1,0 +1,34 @@
+{
+  "name": "@openclaw/ai",
+  "version": "0.0.0-private",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./internal/shared": {
+      "types": "./src/internal/shared.ts",
+      "default": "./src/internal/shared.ts"
+    },
+    "./diagnostics": {
+      "types": "./src/diagnostics.ts",
+      "default": "./src/diagnostics.ts"
+    },
+    "./transports": {
+      "types": "./src/transports.ts",
+      "default": "./src/transports.ts"
+    },
+    "./event-stream": {
+      "types": "./src/event-stream.ts",
+      "default": "./src/event-stream.ts"
+    }
+  },
+  "dependencies": {
+    "@openclaw/llm-core": "file:../llm-core",
+    "@openclaw/normalization-core": "file:../normalization-core"
+  }
+}

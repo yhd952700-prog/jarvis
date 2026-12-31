@@ -1,0 +1,15 @@
+# CLICK-AUDIT b83 2026-12-27
+- 范围: b82查者残缺陷六项逐页五看(逻辑/美观/空白/重复/合理), 最终代码单文件截图 click-audit-b83/ 手机390+桌面1440, overflow0 pageerror0。
+- 设置孤行: 孤零‹隐藏(面包屑返回已在), 五页签手机等宽一行, 用量不孤行。图 mobile-settings。
+- 详情面包屑泛称: 当前员工真名(贾维斯), 孤零‹隐藏。图 mobile-after-create, crumb实测「贾维斯」。
+- toast遮卡: 入流横幅插面包屑下, 不遮卡/输入/员工头, 全文不截; 弹窗开时仍底部fixed。图 mobile-after-create。
+- 占位截断: 手机「跟贾维斯说…」全见。图 mobile-after-create。
+- 手机深色: 跟随系统真深+系统切换实时监听。图 mobile-dark-home(dataset.theme=dark实测)。默认仍浅色(设置文案定版), 未改默认。
+- 发现键层级: 搜索整行主角, 发现/已连接/需要处理等宽一行, 选中柔底不棕重涂。图 mobile-apps。
+- 登记续批: Google Drive说明截断+已跳过挤占; 技能卡空高; 英文截断复拍; 工作=日历同图复核; 说明重复(还没连接后端)。
+- 独立查者见 click-audit-b83-checker/REPORT.md。不报查完。
+- 未验: 真后端账号/Windows GPU/Hughes视觉验收/CI终态/多员工长列表/手机深色详情页。
+- 查者续修: toast入流去四行截断; 英文页签按内容分宽全见(mobile-en-settings); 输入16px防iOS放大; 工作页创建员工与汉堡叠位修(crumb右留52px, mobile-work)。
+- 查者误判更正: 桌面左栏菜单/通知/应用是桌面side-foot设计键, .phone display:none实测, 非手机底栏泄漏。
+- 待Hughes裁定: 默认主题跟随系统还是默认浅色(现默认浅色, 选跟随系统后实时)。
+- toast入流推挤布局是与遮挡的取舍, 登记观察。

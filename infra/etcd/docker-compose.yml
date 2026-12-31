@@ -1,0 +1,185 @@
+version: '3.8'
+
+# Bounded container logs for every service: Docker's default json-file
+# driver keeps stdout/stderr forever, so one chatty service can fill
+# the host disk. Cap each service at 10m x 3 files.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  etcd-0:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 1G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: quay.io/coreos/etcd:v3.5.10@sha256:f13f0a5cbd27a004c766fb322adfb0cccb2d8c8dd2a8fd208a23d546522be196
+    container_name: jarvis-etcd-0
+    command: etcd
+      --name=jarvis-etcd-0
+      --data-dir=/etcd-data
+      --listen-client-urls=http://0.0.0.0:2379
+      --advertise-client-urls=http://jarvis-etcd-0:2379
+      --listen-peer-urls=http://0.0.0.0:2380
+      --initial-advertise-peer-urls=http://jarvis-etcd-0:2380
+      --initial-cluster=jarvis-etcd-0=http://jarvis-etcd-0:2380
+      --initial-cluster-token=jarvis-etcd-cluster
+      --initial-cluster-state=new
+      --auto-compaction-mode=periodic
+      --auto-compaction-retention=1h
+      --quota-backend-bytes=2147483648
+    volumes:
+      - etcd-0-data:/etcd-data
+    ports:
+      - "127.0.0.1:2379:2379"
+      # Peer port 2380 is NOT published: raft peer traffic is
+      # unauthenticated plaintext and peers reach each other over
+      # the container network; publishing it would hand any local
+      # process peer-level access (guard: lint-security cluster48).
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+          pids: 1024
+        reservations:
+          memory: 256M
+          cpus: '0.1'
+    networks:
+      - jarvis-network
+
+  etcd-1:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 1G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: quay.io/coreos/etcd:v3.5.10@sha256:f13f0a5cbd27a004c766fb322adfb0cccb2d8c8dd2a8fd208a23d546522be196
+    container_name: jarvis-etcd-1
+    command: etcd
+      --name=jarvis-etcd-1
+      --data-dir=/etcd-data-1
+      --listen-client-urls=http://0.0.0.0:2378
+      --advertise-client-urls=http://jarvis-etcd-1:2378
+      --listen-peer-urls=http://0.0.0.0:2380
+      --initial-advertise-peer-urls=http://jarvis-etcd-1:2380
+      --initial-cluster=jarvis-etcd-0=http://jarvis-etcd-0:2380,jarvis-etcd-1=http://jarvis-etcd-1:2380,jarvis-etcd-2=http://jarvis-etcd-2:2380
+      --initial-cluster-token=jarvis-etcd-cluster
+      --initial-cluster-state=new
+      --auto-compaction-mode=periodic
+      --auto-compaction-retention=1h
+      --quota-backend-bytes=2147483648
+    volumes:
+      - etcd-1-data:/etcd-data-1
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+          pids: 1024
+        reservations:
+          memory: 256M
+          cpus: '0.1'
+    networks:
+      - jarvis-network
+
+  etcd-2:
+    restart: unless-stopped
+    logging: *default-logging
+    memswap_limit: 1G
+    read_only: true
+    init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    image: quay.io/coreos/etcd:v3.5.10@sha256:f13f0a5cbd27a004c766fb322adfb0cccb2d8c8dd2a8fd208a23d546522be196
+    container_name: jarvis-etcd-2
+    command: etcd
+      --name=jarvis-etcd-2
+      --data-dir=/etcd-data-2
+      --listen-client-urls=http://0.0.0.0:2379
+      --advertise-client-urls=http://jarvis-etcd-2:2379
+      --listen-peer-urls=http://0.0.0.0:2380
+      --initial-advertise-peer-urls=http://jarvis-etcd-2:2380
+      --initial-cluster=jarvis-etcd-0=http://jarvis-etcd-0:2380,jarvis-etcd-1=http://jarvis-etcd-1:2380,jarvis-etcd-2=http://jarvis-etcd-2:2380
+      --initial-cluster-token=jarvis-etcd-cluster
+      --initial-cluster-state=new
+      --auto-compaction-mode=periodic
+      --auto-compaction-retention=1h
+      --quota-backend-bytes=2147483648
+    volumes:
+      - etcd-2-data:/etcd-data-2
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+          pids: 1024
+        reservations:
+          memory: 256M
+          cpus: '0.1'
+    networks:
+      - jarvis-network
+
+volumes:
+  etcd-0-data:
+  etcd-1-data:
+  etcd-2-data:
+
+networks:
+  jarvis-network:
+    driver: bridge

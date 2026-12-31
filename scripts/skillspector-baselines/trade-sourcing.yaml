@@ -1,0 +1,20 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Class A/B findings and design-accepted class C findings from
+# CLASSIFY-106 (2026-12-26) are suppressed, each with reason + expiry
+# in the reason text. Fingerprints bind the whole component file:
+# any edit to a listed file requires review and regeneration.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:3e9ce543182690510b9098a977fcb58a23eaecb59b1503274f88bd3fc50a343d
+  rule_id: AST3
+  file: scripts/request_pricing.py
+  reason: 'class C #88 trade-sourcing AST3 scripts/request_pricing.py: design-accepted fixed same-directory quote.py load only, symlinked escape refused, guard-tested; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:ac22548fa3c718c6a02ed63f92ca976841a7e6f4ea56da1e78d5497aed9953f6
+  rule_id: AST3
+  file: scripts/request_pricing.py
+  reason: 'class C #89 trade-sourcing AST3 scripts/request_pricing.py: design-accepted fixed same-directory quote.py load only, path never caller-controlled, guard-tested; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'

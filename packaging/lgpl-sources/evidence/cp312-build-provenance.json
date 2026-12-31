@@ -1,0 +1,131 @@
+{
+  "asset_release": "2026.05.17",
+  "evidence_strength": {
+    "directly_verified": "Run/job identity, windows-2022 label, trigger tag/commit, step time windows, PE timestamp inside Build wheels step, Release asset hash = PyPI = uv.lock, log expiry (webpage expired notice + 90-day retention + 101-day age), unauthenticated log download 403.",
+    "missing": "Original log text (unrecoverable from GitHub; maintainer local copy only possible source), MSVC cl minor, Windows SDK, runner image exact version, CPython 3.12 patch, Cython resolved version, cache-hit lines, PyPI attestation.",
+    "strongly_corroborated": "Four native-library assets are the win-binaries 2026.05.17 win64 zips with the hashes above; cp312 shared the same run and digest-pinned asset set as other win_amd64 builds."
+  },
+  "not_fully_reproduced": {
+    "cache_hit_lines": "Whether each zip was a cache hit (Using local copy) or re-downloaded (Retrieving) is unknown; either way final zip contents are identical due to digest pinning.",
+    "cpython_patch_version": "Only CPython 3.12 series win_amd64 is verified (wheel tag / job name); exact 3.12.x patch installed by cibuildwheel 4.2.0 is not directly evidenced. NOT claimed.",
+    "cython_exact_version": "Only the range >=3.2.9,<3.3 is verified from requirements/pyproject at head commit; exact resolved version unknown. NOT claimed.",
+    "full_reproduction_claim": "NONE. This evidence does not claim the original build environment is fully reproduced.",
+    "msvc_minor_version": "Only linker 14.44 is measured from the PE; exact cl minor version (14.44.xxxxx) was only in the expired logs and is NOT claimed. The 6.1.2 log value 14.44.35207 must not be substituted.",
+    "runner_image_version": "Only the windows-2022 family label is verified; exact image version was only in the expired Set up job log. NOT claimed.",
+    "windows_sdk_version": "Unknown; only in expired logs, PE import table carries no SDK version. NOT claimed."
+  },
+  "open_items": [
+    "release-lock ratify",
+    "written-offer mailbox yhd952700@gmail.com usability evidence (address changed 2026-12-13 Owner-authorized; test mail marker LGPL-MAILBOX-TEST-20261213-80K487 received; team@liuhao.ai deprecated NXDOMAIN)",
+    "lxml maintainer original CP312 build log request (draft pending Owner approval, not sent)",
+    "commercial release legal review",
+    "bzip2/CPython license materials and NOTICE verification",
+    "CP312 log-expiry disclosure archival (this slot discloses the limitation; archival sign-off remains open)"
+  ],
+  "original_ci_logs": {
+    "detail": "The original CI logs for run 33619264082 / job 100212452276 exceeded GitHub Actions 90-day retention (built 2026-09-02, investigated 2026-12-12 at 101 days). The job page states the logs have expired and are no longer available; unauthenticated log download returns 403 (admin rights required), and even repository admins cannot restore expired logs. No original log content is reproduced or fabricated in this evidence; the only remaining possible source is a maintainer-held local copy, which has not been obtained (maintainer log request remains OPEN, not yet sent).",
+    "retention_reference": "https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization",
+    "status": "EXPIRED AND UNRECOVERABLE from GitHub"
+  },
+  "owner_approval": "Owner approved backfilling this slot with the existing tracing report and substitute evidence chain (2026-12-13), explicitly without fabricating original logs or claiming full reproduction. This slot being filled does not equal LGPL overall gate PASS; Windows build #12 remains frozen, no signing, no release.",
+  "retrieved_at": "2026-12-12",
+  "run_identity": {
+    "build_wheels_step_utc": "2026-09-02T11:04:59Z to 2026-09-02T11:06:34Z",
+    "cp312_job_conclusion": "completed / success",
+    "cp312_job_id": 100212452276,
+    "cp312_job_name": "Build for cp312-win_amd64",
+    "cp312_job_url": "https://github.com/lxml/lxml/actions/runs/33619264082/job/100212452276",
+    "cp312_job_window_utc": "2026-09-02T11:04:48Z to 2026-09-02T11:06:39Z",
+    "disambiguation": "An earlier same-day run 33615138284 for tag lxml-6.1.3 was cancelled and is not the source of the published asset; cp313 or 6.1.2 records are not used as substitutes for cp312.",
+    "etree_pyd_pe_timestamp_utc": "2026-09-02T11:06:19Z (inside the Build wheels step, before Upload wheels)",
+    "head_commit": "f9e4999ef79e1caa369f84cece0bdaf19a1ef550",
+    "head_commit_message": "Avoid Cython 3.3 for lxml 6.1.x.",
+    "jobs_total": 157,
+    "release_id": 381272281,
+    "release_published_utc": "2026-09-02T13:12:39Z",
+    "release_tag": "lxml-6.1.3-1",
+    "repository": "lxml/lxml",
+    "run_attempt": 1,
+    "run_conclusion": "completed / success",
+    "run_created_utc": "2026-09-02T10:24:04Z",
+    "run_id": 33619264082,
+    "run_updated_utc": "2026-09-02T13:12:43Z",
+    "runner_labels": "windows-2022 (GitHub-hosted)",
+    "tag_object": "8df7c24de62c0c3f33e617e3595c7bf006c5d93d",
+    "trigger": "push of tag lxml-6.1.3-1",
+    "upload_release_assets_job_id": 100261048892,
+    "workflow": "Wheel build (.github/workflows/wheels.yml, workflow_id 14827824)"
+  },
+  "schema": "jarvis.lgpl-cp312-build-provenance/1",
+  "source_report": "CP312-来源追索报告.md (208 lines, 2026-12-12, closing/rebuild/ evidence archive); investigation via public GitHub REST API (unauthenticated) + public web + PyPI JSON API, read-only.",
+  "status": "DISCLOSED WITH LIMITATIONS / Accepted as substitute evidence chain",
+  "verified_build_inputs": {
+    "build_input_files_at_head_commit": [
+      {
+        "bytes": 8988,
+        "path": ".github/workflows/wheels.yml",
+        "sha256": "16e5ba2ae3588552205f47bc1f52a5c2e7c0805c9066faa79bdb3cd2f139c302"
+      },
+      {
+        "bytes": 2583,
+        "path": "pyproject.toml",
+        "sha256": "98210cb689d4fbb2d79bc80d72a60746f5488133a34a65a62d5e530b00a18c2c"
+      },
+      {
+        "bytes": 27132,
+        "path": "buildlibxml.py",
+        "sha256": "be99cde194739f2676e415e7b457d1dc6b94c00c5d86cae60ead44fcf3ea4c00"
+      }
+    ],
+    "cibuildwheel": "4.2.0 (pinned in workflow: pipx install cibuildwheel==4.2.0; pypa/cibuildwheel@1828c10ab37f080699c7b81cea34097c684a7074)",
+    "cross_corroboration": "Timeline uniqueness of the 2026.05.17 release + digest-check download logic + wheel bundled headers byte-identical to 2026.05.17 asset headers + pyproject Windows declared versions. cp312 and other win_amd64 jobs were in the same run with the same digest-pinned asset set (independent runner VMs, identical zip contents).",
+    "digest_pinned_cache_logic": "buildlibxml.py download_and_extract_windows_binaries() reuses a local zip only when size and GitHub asset digest (sha256) both match the latest release, otherwise re-downloads; asset identity is therefore pinned by digest, not by cache state. Cache key version numbers (2.14.6/1.1.43/1.18) are the Linux/macOS source-build caliber and are not the Windows asset versions.",
+    "runner_family": "windows-2022 (GitHub-hosted, VS2022 family), job label directly verified via API",
+    "setuptools_generator": "84.0.0 (measured in wheel WHEEL file)",
+    "win64_assets": [
+      {
+        "bytes": 992481,
+        "file": "iconv-1.17.1.win64.zip",
+        "sha256": "090225898fc0b37fe1f0d3ecc3938c926de77cd7f8c3636a5c9712b61e7af849"
+      },
+      {
+        "bytes": 3455109,
+        "file": "libxml2-2.11.9.win64.zip",
+        "sha256": "ff23c75d4b3991042f9bbe7fd38ccc50616349a3c1b583c328d996be22e52b64"
+      },
+      {
+        "bytes": 461024,
+        "file": "libxslt-1.1.45.win64.zip",
+        "sha256": "e6fcfa1cf6719630e83c39a5448687db65084b0a375af366c9a857b62c3e4bf7"
+      },
+      {
+        "bytes": 206914,
+        "file": "zlib-1.3.2.win64.zip",
+        "sha256": "e1c1bcaa1dea202057f96614565c5773ee9c9be7033b470f2b746ab8a9070f01"
+      }
+    ],
+    "win_binaries_release": "2026.05.17 (published 2026-05-17T19:07:49Z; the only possible latest release on 2026-09-02, next was 2026.10.05)",
+    "windows_declared_versions": {
+      "LIBICONV_VERSION": "1.17.1",
+      "LIBXML2_VERSION": "2.11.9",
+      "LIBXSLT_VERSION": "1.1.45",
+      "STATIC_DEPS": "true",
+      "ZLIB_VERSION": "1.3.2"
+    }
+  },
+  "wheel_bytes": 4005999,
+  "wheel_filename": "lxml-6.1.3-cp312-cp312-win_amd64.whl",
+  "wheel_identity_chain": {
+    "conclusion": "uv.lock locked hash = PyPI file = GitHub Release asset = output of run 33619264082 Upload Release Assets. Wheel identity is unambiguous.",
+    "github_release_asset_created_utc": "2026-09-02T13:12:32Z",
+    "github_release_asset_digest": "sha256:3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c",
+    "github_release_asset_size_bytes": 4005999,
+    "pypi_provenance": "empty (no PyPI attestation; provenance rests on the GitHub chain, not PyPI)",
+    "pypi_sha256": "3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c",
+    "pypi_size_bytes": 4005999,
+    "pypi_upload_utc": "2026-09-02T14:48:12Z",
+    "uv_lock_sha256": "3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c"
+  },
+  "wheel_sha256": "3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c",
+  "workflow_run_url": "https://github.com/lxml/lxml/actions/runs/33619264082"
+}

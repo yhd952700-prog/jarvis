@@ -1,0 +1,304 @@
+{
+  "entries": [
+    {
+      "mode": "exact",
+      "sha256": "c6303d2dd1336a6660ab9c898f742bbde1e04269b65964a7e35c3a9f008f49b1",
+      "size": 59840,
+      "source": "scripts/release/package-frozen.ps1",
+      "target": "scripts/release/package-frozen.ps1"
+    },
+    {
+      "mode": "exact",
+      "sha256": "d486bc227d224d3f435ccf9df7c85460d7407532a888e58efc70d8e7d90fd128",
+      "size": 41800,
+      "source": "scripts/release/freeze_checks.py",
+      "target": "scripts/release/freeze_checks.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "74209b4770f197f8f0642d7a2bf98a13635757ea97bfeec3a9770e5e3d95d2a3",
+      "size": 31288,
+      "source": "scripts/release/preflight.py",
+      "target": "scripts/release/preflight.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "e07a0746b69f59287e28477a1a62170a25f26ab24cbc0fb81354f11d27a1e30c",
+      "size": 21078,
+      "source": "scripts/release/verify_publish_source.py",
+      "target": "scripts/release/verify_publish_source.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "f03cd65385a65abeaab7586977e2e64026cefa30c1077d4fb5cdfdf34cb4c55a",
+      "size": 16522,
+      "source": "scripts/release/release-pipeline.ps1",
+      "target": "scripts/release/release-pipeline.ps1"
+    },
+    {
+      "mode": "exact",
+      "sha256": "20b7c4d2d445f60e6e8be287eda041fac21a176d6dbd16069c89e81e3e652ece",
+      "size": 18106,
+      "source": "scripts/verify_openapi_contract.py",
+      "target": "scripts/verify_openapi_contract.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "9ed2e93548b9db166d7e3a555f89ad4d8159e269e95ab22587d9237321fddf04",
+      "size": 6074,
+      "source": "scripts/verify_test_collection.py",
+      "target": "scripts/verify_test_collection.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "243b70d52300a75ab7787630949a8e56a6179fe35fb3505d4692fe19cdc1147e",
+      "size": 7873,
+      "source": "scripts/verify_release_page_values.py",
+      "target": "scripts/verify_release_page_values.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "91198b6bb47d70125a2dc630e3b4e85d4d028d5415e03401ba0b725f585735e8",
+      "size": 2413,
+      "source": "scripts/verify_orm_vs_db.py",
+      "target": "scripts/verify_orm_vs_db.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "b232647f32a98b45c8d5b6bb84c4b86c2056f3c69b5576d769c126f4c7f29e56",
+      "size": 36414,
+      "source": "scripts/verify_dependency_declaration_surface.py",
+      "target": "scripts/verify_dependency_declaration_surface.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "4a7170c85315a54f22a44825372e882f46fb9c297bdb516b80b57fa1628c782b",
+      "size": 8657,
+      "source": "scripts/verify_app_instantiation_hygiene.py",
+      "target": "scripts/verify_app_instantiation_hygiene.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "92740ffb9293b07063e896d6384c4db98cd5dc2058a954e9b01b511a3b2f37df",
+      "size": 7839,
+      "source": "scripts/verify_doc_links.py",
+      "target": "scripts/verify_doc_links.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "c37f533509ec240612d15b3d4d634ebf4527a1b052917f40e62aa8cf77cb7ff5",
+      "size": 17237,
+      "source": "scripts/verify_docs_index_coverage.py",
+      "target": "scripts/verify_docs_index_coverage.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "99ce0dccf7d5fbea140ed14a8a43f0c7842377ce9f906d86a61b0a500eeb0c8a",
+      "size": 17167,
+      "source": "scripts/verify_doc_count_claims.py",
+      "target": "scripts/verify_doc_count_claims.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "88784e7f14f3b34fd83c25bac457098b5fb997cd6a93d6b55124635d7d091f86",
+      "size": 45810,
+      "source": "scripts/check_docs_commands.py",
+      "target": "scripts/check_docs_commands.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "eddb293af74750879eb3e93c8d5bd374c365782682016ba057c441c24ddb922e",
+      "size": 45808,
+      "source": "scripts/lint_audit_claims.py",
+      "target": "scripts/lint_audit_claims.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "d9e773b7db39222eb8c63cc058a40d98782967893d37c39cf3ae7d5b72e417ec",
+      "size": 14873,
+      "source": "scripts/lint_control_claims.py",
+      "target": "scripts/lint_control_claims.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "0cf2352f7277acfc0424299b57ce8b800d32145deddb2a5debe68035c65675dd",
+      "size": 70728,
+      "source": "scripts/acceptance/local_attack_surface_e2e.py",
+      "target": "scripts/acceptance/local_attack_surface_e2e.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "6db9e340ce3d0c02441f78d4b4c53a51a34cfdc78603b1e40ea38aeb1930cff5",
+      "size": 33830,
+      "source": "packaging/build_windows_installer.ps1",
+      "target": "packaging/build_windows_installer.ps1"
+    },
+    {
+      "mode": "exact",
+      "sha256": "5286232e1090ad8b446f254aa056e467dc341732f983999be49cf6d569ff5288",
+      "size": 151483,
+      "source": "packaging/stage_payload.py",
+      "target": "packaging/stage_payload.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "37b9fce1533a9abf17086857aa64de6fee071443465781f97d6ebc115b97d028",
+      "size": 26223,
+      "source": "packaging/smoke_payload.py",
+      "target": "packaging/smoke_payload.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "1e723dcc9e115417e5ff3fe1b20f771b43cccf64692ce361cfa9b91dbab2e0d3",
+      "size": 39021,
+      "source": "packaging/make_release.py",
+      "target": "packaging/make_release.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "52fc3834c8e674fc2a0cf22882e8cf4ea8cad20d30d6439ef95ba83425183dd0",
+      "size": 16430,
+      "source": "packaging/brand_guard.py",
+      "target": "packaging/brand_guard.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "39444b36b454adee5ecbf79736aa6277377e2cbaafef4fa7959c955ecab8e304",
+      "size": 7024,
+      "source": "packaging/env_guard.py",
+      "target": "packaging/env_guard.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "4731e3f87c6619a8b55024208e500087bd8a9248220a55c9d43062da79f1dff5",
+      "size": 6429,
+      "source": "packaging/sign_installer.ps1",
+      "target": "packaging/sign_installer.ps1"
+    },
+    {
+      "mode": "exact",
+      "sha256": "c5dbce8e06149dcbb6e2c47df5c2ea664d3ad2581492907e8ad24667636659a1",
+      "size": 27575,
+      "source": "packaging/third_party_notices.py",
+      "target": "packaging/third_party_notices.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "094278ff7113611b618912690feb4aa1d3913145f9dd306adc7ebf7770b66f48",
+      "size": 17464,
+      "source": "packaging/verify_payload_clean.py",
+      "target": "packaging/verify_payload_clean.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "386b99cfbf09d2998310beb7bf48c626daa1a98cfae9d8df51494ec612065f84",
+      "size": 4404,
+      "source": "packaging/prepare_release_venv.ps1",
+      "target": "packaging/prepare_release_venv.ps1"
+    },
+    {
+      "mode": "normalized",
+      "sha256": "7dc97c3540bbc800fc9f18c4b174ee3f0ee056168a320a215e4ea3fb9ddabdbb",
+      "size": 648936,
+      "source": "installer/jarvis.iss",
+      "target": "installer/jarvis.iss"
+    },
+    {
+      "mode": "exact",
+      "sha256": "bf0751fa176569c6faa2f6e17ed2734617bef325d5cc06eae030fdd0258ee778",
+      "size": 21099,
+      "source": "installer/ChineseSimplified.isl",
+      "target": "installer/ChineseSimplified.isl"
+    },
+    {
+      "mode": "exact",
+      "sha256": "f27e2e556a5b801f35c83334466fda0157a8776c2841a3a2fe5ffa6918a53ce4",
+      "size": 10021,
+      "source": "installer/assets/BEFORE-INSTALL.txt",
+      "target": "installer/assets/BEFORE-INSTALL.txt"
+    },
+    {
+      "mode": "exact",
+      "sha256": "8091cc5932e59efceb4118fdbb10d52703c893ba1a11a19e52cb9a48b2e91cbd",
+      "size": 38081,
+      "source": "release-lock/release-gate/verify_package_compliance.py",
+      "target": "release-gate/verify_package_compliance.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "57a0f06ba219be5197e7126b91dadba0a4e8b5c821b45f5af87c0c981547862b",
+      "size": 64356,
+      "source": "release-lock/release-gate/sbom_audit.py",
+      "target": "release-gate/sbom_audit.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "33c64a4af5b3b27c2796bfb5b32dee02d752ee3b2489dc9998529b80ba19498d",
+      "size": 4248,
+      "source": "release-lock/release-gate/pe_imports.py",
+      "target": "release-gate/pe_imports.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "adf4651932a6cd6dc0957c06c5c6eab14b6cd83be8913130f49a8376860c8d18",
+      "size": 15434,
+      "source": "release-lock/release-gate/verify_installed_compliance.py",
+      "target": "release-gate/verify_installed_compliance.py"
+    },
+    {
+      "mode": "tool",
+      "sha256": "ab58400460cfda503ec88702dd3d82f6ee207b28e0548c9f8861ef008f85b644",
+      "size": 1798656,
+      "source": "release-lock/release-gate/tools/innounp-2/innounp.exe",
+      "target": "release-gate/tools/innounp-2/innounp.exe"
+    },
+    {
+      "mode": "exact",
+      "sha256": "1eaac288981f1545a1fecb636e3b9fdcfed448e9cce2f50b6d1e60360be7f997",
+      "size": 5835,
+      "source": "release-lock/release-gate/tools/innounp-2/innounp-cl.txt",
+      "target": "release-gate/tools/innounp-2/innounp-cl.txt"
+    },
+    {
+      "mode": "exact",
+      "sha256": "6aa6bc3c5cf689dcadde91ccede78362e89f33f1e3fef713e2efe7b42cd65f9f",
+      "size": 31201,
+      "source": "release-lock/release-gate/tools/innounp-2/innounp.htm",
+      "target": "release-gate/tools/innounp-2/innounp.htm"
+    },
+    {
+      "mode": "exact",
+      "sha256": "6c0de3a42e0e3b422ec63a60e853ebd8270168c1e542f0c17d328d2956452b7d",
+      "size": 2737,
+      "source": "release-lock/release-gate/tools/innounp-2/innounp.css",
+      "target": "release-gate/tools/innounp-2/innounp.css"
+    },
+    {
+      "mode": "exact",
+      "sha256": "a557747c9768dd94172fb164fc806ae38262820c484a98d3fcf6bcfa42c343fc",
+      "size": 2238,
+      "source": "release-lock/release-gate/tools/innounp-2/innounp.ico",
+      "target": "release-gate/tools/innounp-2/innounp.ico"
+    },
+    {
+      "mode": "derived",
+      "sha256": "53664cf26c60a51568e115fbfaf7e3f7cb6986e18f71c111c7e553794c975a2a",
+      "size": 9150,
+      "source": "tests/test_version_consistency.py",
+      "target": "tests/test_version_consistency.py"
+    },
+    {
+      "mode": "exact",
+      "sha256": "ab89798640bc16f600e3ba9e747ca7b1a8be90bb86665d3c4dfd3d719991ae69",
+      "size": 26041,
+      "source": "release-lock/release-gate/lgpl_materials.py",
+      "target": "release-gate/lgpl_materials.py"
+    }
+  ],
+  "git_author": "Jarvis",
+  "reason": "Hughes 16:44 backlog修红: 同步3份exact锁定副本漂移配套重盖章",
+  "schema": "liuhao.release-lock/1",
+  "seq": 4,
+  "source_commit": "c17854cd4f676e4e6d1ace506b8c37a4428c977d",
+  "stamped_at": "2026-12-31T01:16:53+00:00"
+}

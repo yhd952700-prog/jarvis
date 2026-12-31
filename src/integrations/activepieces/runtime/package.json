@@ -1,0 +1,10 @@
+{
+  "name": "jarvis-activepieces-piece-http-runtime",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Official @activepieces/piece-http locked, invoked by JARVIS connect_apps channel subprocess. Not a connector authority.",
+  "dependencies": {
+    "@activepieces/piece-http": "0.13.8"
+  }
+}

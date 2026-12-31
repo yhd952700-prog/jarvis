@@ -1,0 +1,20 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Class A/B findings and design-accepted class C findings from
+# CLASSIFY-106 (2026-12-26) are suppressed, each with reason + expiry
+# in the reason text. Fingerprints bind the whole component file:
+# any edit to a listed file requires review and regeneration.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:296423ba855003a54517ca69e08bd0dc78527a0ddb28ab1b0bec3164a268d35a
+  rule_id: RA2
+  file: SKILL.md
+  reason: 'class C #21 delivery-gate RA2 SKILL.md: design-accepted persistence; install only with explicit user consent, revoke by removing hook entry and script; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:410ae0171cc65843fb68ec7bf986aee4f972518f4d8630f3dbe1f8e9ed2b0f5b
+  rule_id: RA2
+  file: SKILL.md
+  reason: 'class C #22 delivery-gate RA2 SKILL.md: design-accepted persistence; learning libraries are user-owned and deletable, consent and revoke wording in Install section; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'

@@ -1,0 +1,36 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Class A/B findings and design-accepted class C findings from
+# CLASSIFY-106 (2026-12-26) are suppressed, each with reason + expiry
+# in the reason text. Fingerprints bind the whole component file:
+# any edit to a listed file requires review and regeneration.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:3adacc761a01796e08df7c39ea7d5065f737d2bdfcb47c29254f4d48e65d6060
+  rule_id: TM1
+  file: SKILL.md
+  reason: 'class C #41 git-workflow TM1 SKILL.md: design-accepted conditional instruction; force-with-lease only as sole contributor after explicit user confirmation; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:985fd4564ec6ca672c902667049bfcd6c48e279fd90520819224e16d4282ff5b
+  rule_id: TM1
+  file: references/overflow.md
+  reason: 'class A #42 git-workflow TM1 references/overflow.md: documentation counter-example/defensive mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:4e7de1def7724c9f1950506f43854eef380715ccd4be4faf7d9508f98ebddb14
+  rule_id: AE1
+  file: SKILL.md
+  reason: 'class B #43 git-workflow AE1 SKILL.md: scanner coverage gap, referenced artifact not fully inspected; not a skill content defect; expires 2027-03-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:5e9637463bc69d10b9dbb319ce8a58a991c72f30b01c8fa4ec0011c73e4a91aa
+  rule_id: TM1
+  file: references/overflow.md
+  reason: 'class C #44 git-workflow TM1 references/overflow.md: design-accepted conditional instruction; DESTRUCTIVE warning plus explicit user confirmation gate before reset --hard; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:b5a8eda17a8c3e533164043450c92568107ba90fad1465c1b2595026fa006d09
+  rule_id: PE3
+  file: references/overflow.md
+  reason: 'class A #45 git-workflow PE3 references/overflow.md: documentation counter-example/defensive mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:53c0d6bf22e9c36d7af72f993b4024a85279ade0fbb73846db2b1f3661bab0ce
+  rule_id: RP1
+  file: references/overflow.md
+  reason: 'class A #46 git-workflow RP1 references/overflow.md: documentation counter-example/defensive mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade, whichever first; rescan and re-review on expiry'

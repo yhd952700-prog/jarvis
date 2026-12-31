@@ -1,0 +1,1 @@
+NO-VISUAL-CHANGE gzip-budget-20261226: comment-only trim in index.html/foundation for first-screen gzip budget (640439 -> 634429, budget 640000 unchanged), headings retained, no visual or functional change. Also restores foundation inline invariant broken by prior comment trim.

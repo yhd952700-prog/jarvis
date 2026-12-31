@@ -1,0 +1,556 @@
+"""
+Sentiment Analysis Plugin for Jarvis AI OS
+
+Provides sentiment analysis with positive/negative/neutral classification,
+confidence scores, emotion detection, and aspect-based sentiment analysis.
+
+Capabilities:
+- analyze_sentiment: Classify text sentiment
+- detect_emotions: Detect emotions in text
+- analyze_aspect: Aspect-based sentiment analysis
+- batch_analyze: Analyze multiple texts at once
+"""
+
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass, field
+from collections import defaultdict
+
+from ..plugin_base import (
+    BasePlugin,
+    PluginMetadata,
+    PluginStatus,
+)
+
+
+@dataclass
+class SentimentResult:
+    """Result of a sentiment analysis operation."""
+    text: str
+    sentiment: str  # "positive", "negative", "neutral"
+    confidence: float
+    scores: Dict[str, float]  # positive, negative, neutral scores
+    positive_words: List[str] = field(default_factory=list)
+    negative_words: List[str] = field(default_factory=list)
+    compound_score: float = 0.0
+
+
+@dataclass
+class EmotionResult:
+    """Result of emotion detection."""
+    text: str
+    primary_emotion: str
+    emotions: Dict[str, float]  # emotion -> score
+    confidence: float
+
+
+@dataclass
+class AspectSentimentResult:
+    """Result of aspect-based sentiment analysis."""
+    text: str
+    aspects: Dict[str, Dict[str, Any]]  # aspect -> {sentiment, score, phrases}
+    overall_sentiment: str
+    overall_confidence: float
+
+
+class SentimentPlugin(BasePlugin):
+    """Sentiment analysis plugin using lexicon-based approach.
+
+    Supports:
+    - Positive/negative/neutral classification
+    - Confidence scoring
+    - Multi-emotion detection (joy, anger, sadness, fear, surprise, disgust)
+    - Aspect-based sentiment analysis
+
+    Example:
+        plugin = SentimentPlugin()
+        plugin.initialize()
+        plugin.activate()
+
+        result = plugin.analyze_sentiment("I love this product!")
+        print(result.sentiment)  # "positive"
+    """
+
+    # Positive sentiment words
+    POSITIVE_WORDS = {
+        # General positive
+        "good": 2.0, "great": 3.0, "excellent": 3.5, "amazing": 3.5,
+        "wonderful": 3.0, "fantastic": 3.5, "awesome": 3.0, "best": 3.0,
+        "love": 3.5, "loved": 3.0, "loving": 2.5, "like": 2.0, "liked": 2.0,
+        "happy": 3.0, "glad": 2.5, "pleased": 2.5, "satisfied": 2.5,
+        "beautiful": 2.5, "nice": 2.0, "perfect": 3.5, "brilliant": 3.0,
+        "superb": 3.0, "outstanding": 3.0, "impressive": 2.5, "remarkable": 2.5,
+        "enjoy": 2.0, "enjoyed": 2.0, "enjoyable": 2.5, "delightful": 3.0,
+        "charming": 2.0, "cute": 2.0, "lovely": 2.5, "gorgeous": 2.5,
+        "successful": 2.5, "success": 2.0, "win": 2.0, "won": 2.5,
+        "helpful": 2.0, "useful": 2.0, "valuable": 2.0, "important": 1.5,
+        "recommend": 2.5, "recommended": 2.5,
+        "thank": 2.0, "thanks": 2.0, "thankful": 2.5, "grateful": 2.5,
+        "excited": 3.0, "exciting": 2.5, "thrilled": 3.5, "ecstatic": 3.5,
+        "fun": 2.0, "cool": 1.5, "wow": 2.0, "yes": 1.0, "agree": 1.5,
+    }
+
+    # Negative sentiment words
+    NEGATIVE_WORDS = {
+        # General negative
+        "bad": 2.0, "terrible": 3.0, "awful": 3.5, "horrible": 3.5,
+        "worst": 3.5, "poor": 2.0, "disappointing": 2.5, "disappointed": 2.5,
+        "sad": 2.5, "unhappy": 2.5, "angry": 3.0, "upset": 2.5,
+        "hate": 3.5, "hated": 3.0, "hateful": 3.0, "dislike": 2.0,
+        "ugly": 2.0, "boring": 2.0, "dull": 1.5, "annoying": 2.5,
+        "frustrating": 2.5, "frustrated": 2.5, "annoyed": 2.0,
+        "fail": 2.5, "failed": 2.5, "failure": 2.5, "lose": 2.0,
+        "lost": 2.5, "broken": 2.0, "wrong": 1.5,
+        "problem": 1.5, "issue": 1.0, "trouble": 1.5, "difficult": 1.5,
+        "hard": 1.0, "expensive": 1.0, "cheap": 1.0, "waste": 2.0,
+        "useless": 2.5, "worthless": 3.0, "stupid": 2.5, "dumb": 2.0,
+        "pathetic": 2.5, "shameful": 2.5,
+        "scared": 2.0, "afraid": 2.0, "fear": 2.0, "worried": 2.0,
+        "nervous": 1.5, "anxious": 2.0, "depressed": 3.0, "miserable": 3.0,
+        "disagree": 1.5,
+        "sorry": 1.5, "apologize": 1.5, "regret": 2.0,
+    }
+
+    # Emotion word dictionaries
+    EMOTION_WORDS: Dict[str, Dict[str, float]] = {
+        "joy": {
+            "happy": 3.0, "joy": 3.0, "joyful": 3.0, "delight": 3.0,
+            "delighted": 3.0, "elated": 3.5, "ecstatic": 3.5, "thrilled": 3.5,
+            "excited": 3.0, "excitement": 3.0, "glad": 2.5, "cheerful": 2.5,
+            "smile": 2.0, "laugh": 2.5, "love": 3.0, "wonderful": 2.5,
+            "fantastic": 3.0, "amazing": 3.0, "great": 2.5, "fun": 2.0,
+        },
+        "anger": {
+            "angry": 3.0, "anger": 3.0, "furious": 3.5, "rage": 3.5,
+            "mad": 2.5, "annoyed": 2.0, "annoying": 2.0, "frustrated": 2.5,
+            "frustrating": 2.5, "irritated": 2.0, "hate": 3.0, "hateful": 3.0,
+            "outrage": 3.0, "outraged": 3.0, "resentful": 2.5,
+        },
+        "sadness": {
+            "sad": 2.5, "sadness": 2.5, "unhappy": 2.5, "depressed": 3.0,
+            "depression": 3.0, "miserable": 3.0, "sorrow": 3.0, "sorrowful": 3.0,
+            "grief": 3.0, "grieving": 3.0, "heartbroken": 3.5, "lonely": 2.5,
+            "tears": 2.0, "crying": 2.0, "cry": 2.0, "disappointed": 2.0,
+            "disappointment": 2.0, "regret": 2.0, "regretful": 2.0,
+        },
+        "fear": {
+            "fear": 2.5, "afraid": 2.5, "scared": 2.5, "fearful": 2.5,
+            "terrified": 3.5, "horrified": 3.0, "panic": 3.0, "panicked": 3.0,
+            "anxious": 2.5, "anxiety": 2.5, "worried": 2.0, "worry": 2.0,
+            "nervous": 2.0, "dread": 2.5, "threat": 2.0, "threatened": 2.5,
+            "dangerous": 2.0, "danger": 2.5,
+        },
+        "surprise": {
+            "surprise": 2.5, "surprised": 2.5, "surprising": 2.5,
+            "amazed": 3.0, "amazing": 3.0, "astonished": 3.0, "shocked": 3.0,
+            "shocking": 3.0, "unexpected": 2.0, "wow": 2.0, "whoa": 2.0,
+            "incredible": 2.5, "unbelievable": 2.5, "remarkable": 2.0,
+        },
+        "disgust": {
+            "disgust": 2.5, "disgusted": 2.5, "disgusting": 3.0,
+            "gross": 2.0, "nasty": 2.0, "revolting": 3.0, "sick": 1.5,
+            "sickening": 2.5, "repulsive": 3.0, "vile": 2.5, "filthy": 2.0,
+        },
+    }
+
+    # Negation words that flip sentiment
+    # barely/hardly/scarcely are diminishers only, never
+    # negation too: double-counting read "barely bad" as
+    # positive (sentiment-check-b, same modifier-exclusion
+    # rule as the sweep).
+    NEGATION_WORDS = {
+        "not", "no", "never", "neither", "nor", "none", "nobody",
+        "nothing", "nowhere",
+        "doesn't", "don't", "didn't", "won't", "wouldn't", "shouldn't",
+        "couldn't", "can't", "cannot", "isn't", "aren't", "wasn't",
+        "weren't", "haven't", "hasn't", "hadn't",
+    }
+
+    # Intensifiers that multiply sentiment
+    INTENSIFIERS = {
+        "very": 1.5, "really": 1.5, "extremely": 2.0, "incredibly": 2.0,
+        "absolutely": 1.8, "totally": 1.5, "completely": 1.5, "utterly": 1.8,
+        "so": 1.3, "too": 1.3, "quite": 1.3, "rather": 1.2, "fairly": 1.1,
+        "pretty": 1.2, "super": 1.5, "highly": 1.5, "deeply": 1.3,
+        "greatly": 1.3, "strongly": 1.4,
+    }
+
+    # Diminishers that reduce sentiment
+    DIMINISHERS = {
+        "slightly": 0.7, "somewhat": 0.7, "kind of": 0.8, "kinda": 0.8,
+        "sort of": 0.8, "bit": 0.8, "little": 0.8, "barely": 0.5,
+        "hardly": 0.5, "scarcely": 0.5,
+    }
+
+    # Common aspects for aspect-based analysis
+    COMMON_ASPECTS = {
+        "quality": ["quality", "well", "poorly", "made", "build", "material"],
+        "price": ["price", "cost", "expensive", "cheap", "value", "money", "worth"],
+        "service": ["service", "staff", "support", "help", "customer", "delivery"],
+        "design": ["design", "look", "style", "appearance", "beautiful", "ugly"],
+        "performance": ["performance", "speed", "fast", "slow", "efficient", "lag"],
+        "usability": ["easy", "simple", "intuitive", "difficult", "hard", "use", "useful"],
+    }
+
+    def __init__(self) -> None:
+        """Initialize the sentiment plugin."""
+        metadata = PluginMetadata(
+            name="sentiment",
+            version="1.0.0",
+            description="Sentiment analysis plugin with emotion detection",
+            author="Jarvis AI OS Team",
+            categories=["nlp", "analysis", "text"],
+            keywords=["sentiment", "emotion", "analysis", "nlp", "text"],
+            requires_internet=False,
+            dependencies=[],
+        )
+        super().__init__(metadata)
+
+        self._analysis_count: int = 0
+
+    # ==================== Lifecycle Methods ====================
+
+    def initialize(self, config: Optional[Dict[str, Any]] = None) -> bool:
+        """Initialize the sentiment plugin."""
+        try:
+            self._set_status(PluginStatus.INITIALIZED)
+            return True
+        except Exception as e:
+            self._set_error(f"Initialization failed: {e}")
+            return False
+
+    def activate(self) -> bool:
+        """Activate the sentiment plugin."""
+        try:
+            self._set_status(PluginStatus.ACTIVE)
+            return True
+        except Exception as e:
+            self._set_error(f"Activation failed: {e}")
+            return False
+
+    def deactivate(self) -> bool:
+        """Deactivate the sentiment plugin."""
+        try:
+            self._set_status(PluginStatus.INACTIVE)
+            return True
+        except Exception as e:
+            self._set_error(str(e))
+            return False
+
+    def shutdown(self) -> bool:
+        """Shut down the sentiment plugin."""
+        try:
+            self._set_status(PluginStatus.SHUTDOWN)
+            return True
+        except Exception as e:
+            self._set_error(str(e))
+            return False
+
+    def get_capabilities(self) -> List[str]:
+        """Return the list of capabilities."""
+        return [
+            "analyze_sentiment",
+            "detect_emotions",
+            "analyze_aspect",
+            "batch_analyze",
+            "batch_emotions",
+        ]
+
+    # ==================== Sentiment Analysis Methods ====================
+
+    @staticmethod
+    def _checked_text(text: str) -> str:
+        # Dictionary judgement authority (dictionary-sweep
+        # 2026-12-26): non-str crashed .strip(), unbounded text
+        # tokenized without limit.
+        from src.common.dictionary_value import dictionary_text_or_none
+        checked = dictionary_text_or_none(text)
+        if checked is None:
+            raise ValueError("待分析文本须为字符串且长度有界。")
+        return checked
+
+    @staticmethod
+    def _checked_batch(texts) -> List[str]:
+        from src.common.dictionary_value import dictionary_batch_or_none
+        checked = dictionary_batch_or_none(texts)
+        if checked is None:
+            raise ValueError("批量分析须为文本列表且条数有界。")
+        return checked
+
+    def analyze_sentiment(self, text: str) -> SentimentResult:
+        """Analyze the sentiment of a text.
+
+        Args:
+            text: The text to analyze.
+
+        Returns:
+            SentimentResult with classification and confidence.
+        """
+        self._ensure_active()
+        self._increment_call_count()
+        text = self._checked_text(text)
+        self._analysis_count += 1
+        return self._analyze_checked(text)
+
+    def _analyze_checked(self, text: str) -> SentimentResult:
+        # Core judgement without call counting, so aspect
+        # clause analysis does not inflate the counters.
+        if not text or not text.strip():
+            return SentimentResult(
+                text=text,
+                sentiment="neutral",
+                confidence=0.5,
+                scores={"positive": 0.0, "negative": 0.0, "neutral": 1.0},
+            )
+
+        words = self._tokenize(text)
+        pos_score = 0.0
+        neg_score = 0.0
+        positive_words = []
+        negative_words = []
+
+        for i, word in enumerate(words):
+            word_lower = word.lower()
+
+            # Check for negation context (within 3 words before)
+            multiplier = 1.0
+            is_negated = self._is_negated(words, i)
+
+            from src.common.dictionary_value import lexicon_multiplier
+            multiplier = lexicon_multiplier(
+                words, i, self.INTENSIFIERS, self.DIMINISHERS)
+
+            # Positive words
+            if word_lower in self.POSITIVE_WORDS:
+                score = self.POSITIVE_WORDS[word_lower] * multiplier
+                if is_negated:
+                    neg_score += score
+                    negative_words.append(word)
+                else:
+                    pos_score += score
+                    positive_words.append(word)
+
+            # Negative words
+            elif word_lower in self.NEGATIVE_WORDS:
+                score = self.NEGATIVE_WORDS[word_lower] * multiplier
+                if is_negated:
+                    pos_score += score * 0.7  # Not negative = mild positive
+                    positive_words.append(word)
+                else:
+                    neg_score += score
+                    negative_words.append(word)
+
+        # Sentiment judgement authority (sentiment-sweep
+        # 2026-12-26): evidence shares against a neutral mass,
+        # never both sides saturating to 1.0 (which read
+        # "good good good bad" as neutral, confidence 0.0).
+        from src.common.sentiment_value import sentiment_shares
+        sentiment, confidence, scores, compound = sentiment_shares(
+            pos_score, neg_score)
+        return SentimentResult(
+            text=text,
+            sentiment=sentiment,
+            confidence=confidence,
+            scores=scores,
+            positive_words=positive_words,
+            negative_words=negative_words,
+            compound_score=compound,
+        )
+
+    def detect_emotions(self, text: str) -> EmotionResult:
+        """Detect emotions in a text.
+
+        Args:
+            text: The text to analyze.
+
+        Returns:
+            EmotionResult with detected emotions and scores.
+        """
+        self._ensure_active()
+        self._increment_call_count()
+        text = self._checked_text(text)
+
+        from src.common.emotion_value import (
+            emotion_shares,
+            text_emotion_evidence,
+        )
+        if not text or not text.strip():
+            primary, confidence, emotions = emotion_shares({})
+            return EmotionResult(
+                text=text,
+                primary_emotion=primary,
+                emotions=emotions,
+                confidence=confidence,
+            )
+
+        words = self._tokenize(text)
+        emotion_scores: Dict[str, float] = defaultdict(float)
+
+        for i, word in enumerate(words):
+            word_lower = word.lower()
+            multiplier = 1.0
+
+            from src.common.dictionary_value import lexicon_multiplier
+            # Emotion judgement authority (emotion-sweep
+            # 2026-12-26): diminishers apply here too --
+            # "slightly angry" is not "angry".
+            multiplier = lexicon_multiplier(
+                words, i, self.INTENSIFIERS, self.DIMINISHERS)
+
+            # Sentiment judgement authority: a negated emotion
+            # is evidence of absence, never of the opposite
+            # emotion ("not angry" is not joy); a word in two
+            # emotion tables splits its strongest weight once.
+            if self._is_negated(words, i):
+                continue
+            from src.common.sentiment_value import emotion_evidence
+            for emotion, weight in emotion_evidence(
+                    word_lower, self.EMOTION_WORDS):
+                emotion_scores[emotion] += weight * multiplier
+
+        # Chinese words and emoji are emotion evidence the
+        # English tokenizer cannot see (emotion authority).
+        for emotion, weight in text_emotion_evidence(text).items():
+            emotion_scores[emotion] += weight
+
+        # Shares against the neutral mass, one stable shape
+        # (six emotions + neutral): one weak word no longer
+        # claims confidence 1.0.
+        primary, confidence, emotions = emotion_shares(emotion_scores)
+        return EmotionResult(
+            text=text,
+            primary_emotion=primary,
+            emotions=emotions,
+            confidence=confidence,
+        )
+
+    def analyze_aspect(self, text: str) -> AspectSentimentResult:
+        """Perform aspect-based sentiment analysis.
+
+        Args:
+            text: The text to analyze.
+
+        Returns:
+            AspectSentimentResult with per-aspect sentiment.
+        """
+        self._ensure_active()
+        self._increment_call_count()
+        text = self._checked_text(text)
+
+        if not text or not text.strip():
+            return AspectSentimentResult(
+                text=text,
+                aspects={},
+                overall_sentiment="neutral",
+                overall_confidence=0.5,
+            )
+
+        from src.common.sentiment_value import split_clauses
+        sentences = split_clauses(text)
+        aspects: Dict[str, Dict[str, Any]] = {}
+
+        for aspect, keywords in self.COMMON_ASPECTS.items():
+            aspect_sentences = []
+            aspect_phrases = []
+            pos_score = 0.0
+            neg_score = 0.0
+
+            for sent in sentences:
+                from src.common.dictionary_value import (
+                    dictionary_keyword_in_text,
+                    normalize_dictionary_key,
+                )
+                if any(dictionary_keyword_in_text(kw, sent)
+                       for kw in keywords):
+                    aspect_sentences.append(sent)
+                    # Analyze sentiment of this sentence
+                    sent_result = self._analyze_checked(sent)
+                    pos_score += sent_result.scores["positive"]
+                    neg_score += sent_result.scores["negative"]
+
+                    # Extract relevant phrases
+                    words = sent.split()
+                    for i, word in enumerate(words):
+                        if normalize_dictionary_key(word) in keywords:
+                            start = max(0, i - 3)
+                            end = min(len(words), i + 4)
+                            phrase = " ".join(words[start:end])
+                            aspect_phrases.append(phrase)
+                            break
+
+            if aspect_sentences:
+                n = len(aspect_sentences)
+                pos_avg = pos_score / n
+                neg_avg = neg_score / n
+
+                if pos_avg > neg_avg:
+                    sentiment = "positive"
+                    conf = pos_avg
+                elif neg_avg > pos_avg:
+                    sentiment = "negative"
+                    conf = neg_avg
+                else:
+                    sentiment = "neutral"
+                    conf = 0.5
+
+                aspects[aspect] = {
+                    "sentiment": sentiment,
+                    "confidence": round(conf, 3),
+                    "scores": {
+                        "positive": round(pos_avg, 3),
+                        "negative": round(neg_avg, 3),
+                    },
+                    "mentions": n,
+                    "phrases": aspect_phrases[:3],
+                }
+
+        # Overall sentiment
+        overall = self._analyze_checked(text)
+
+        return AspectSentimentResult(
+            text=text,
+            aspects=aspects,
+            overall_sentiment=overall.sentiment,
+            overall_confidence=overall.confidence,
+        )
+
+    def batch_analyze(self, texts: List[str]) -> List[SentimentResult]:
+        """Analyze sentiment of multiple texts.
+
+        Args:
+            texts: List of text strings.
+
+        Returns:
+            List of SentimentResult objects.
+        """
+        self._ensure_active()
+        return [self.analyze_sentiment(t)
+                for t in self._checked_batch(texts)]
+
+    def batch_emotions(self, texts: List[str]) -> List[EmotionResult]:
+        """Detect emotions in multiple texts.
+
+        Args:
+            texts: List of text strings.
+
+        Returns:
+            List of EmotionResult objects.
+        """
+        self._ensure_active()
+        return [self.detect_emotions(t)
+                for t in self._checked_batch(texts)]
+
+    # ==================== Internal Helpers ====================
+
+    def _tokenize(self, text: str) -> List[str]:
+        """Word tokens with sentence-boundary markers
+        (dictionary authority)."""
+        from src.common.dictionary_value import lexicon_tokens
+        return lexicon_tokens(text)
+
+    def _is_negated(self, words: List[str], index: int, window: int = 3) -> bool:
+        """Negation parity within window, same sentence and
+        clause only; double negation cancels (sentiment
+        authority)."""
+        from src.common.sentiment_value import negation_parity
+        return negation_parity(words, index, self.NEGATION_WORDS,
+                               window=window)

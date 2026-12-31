@@ -1,0 +1,40 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Only class A/B findings from CLASSIFY-106 (2026-12-26) are suppressed,
+# each with reason + expiry in the reason text. C findings stay active.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:e856cbdbbab064d9b74f4d032907329ce6a515ddacb4bb936bbe5c66106f4c65
+  rule_id: PE3
+  file: SKILL.md
+  reason: 'class A #25 docker-patterns PE3 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'
+- hash: sha256:b6df57bc6afbd848da12ecdba1214820ae4b44fd90724852d03323b9da9e5e2b
+  rule_id: PE3
+  file: SKILL.md
+  reason: 'class A #25 docker-patterns PE3 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'
+- hash: sha256:89bbf9617402ebc3949d9b58c1ac1915996f59b5f88e91c857b1f042e546d514
+  rule_id: PE3
+  file: SKILL.md
+  reason: 'class A #25 docker-patterns PE3 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'
+- hash: sha256:0d01c320aa07b5f0057661bd785a7d9a737356206d12c602a48f59b6a5629000
+  rule_id: PE3
+  file: references/overflow.md
+  reason: 'class A #28 docker-patterns PE3 references/overflow.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'
+- hash: sha256:6320cc08dd335468594dbe390e32873e1db6e2bc67d3a8c3a1ec5112fb2ea56f
+  rule_id: TM3
+  file: SKILL.md
+  reason: 'class A #30 docker-patterns TM3 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'

@@ -1,0 +1,151 @@
+/**
+ * Jarvis AI OS JavaScript SDK
+ *
+ * Main entry point for the Jarvis AI OS SDK. Exports the
+ * JarvisClient class, all resource classes, types, enums,
+ * and error classes.
+ *
+ * @example
+ * ```ts
+ * import { JarvisClient, AgentStatus, MemoryCategory } from '@jarvis/sdk';
+ *
+ * const client = new JarvisClient({
+ *   baseUrl: 'https://api.jarvis.ai',
+ *   apiKey: 'your-api-key',
+ * });
+ *
+ * const agents = await client.agents.list();
+ * ```
+ *
+ * @module @jarvis/sdk
+ */
+
+// --------------------------------------------------------
+// SDK Version
+// --------------------------------------------------------
+
+/**
+ * Current SDK version.
+ */
+export const SDK_VERSION = '1.0.0';
+
+/**
+ * SDK package name.
+ */
+export const SDK_NAME = '@jarvis/sdk';
+
+// --------------------------------------------------------
+// Main Client
+// --------------------------------------------------------
+
+export { JarvisClient } from './client';
+
+// --------------------------------------------------------
+// Resources
+// --------------------------------------------------------
+
+export {
+  AgentsResource,
+  MemoryResource,
+  KnowledgeResource,
+  TasksResource,
+  HealthResource,
+} from './resources';
+
+// --------------------------------------------------------
+// Types & Enums
+// --------------------------------------------------------
+
+export {
+  // Enums
+  AgentStatus,
+  MemoryCategory,
+  TaskStatus,
+  HealthStatus,
+  HttpMethod,
+  SortDirection,
+  KnowledgeBaseType,
+
+  // Core interfaces
+  type PaginatedResponse,
+  type PaginationParams,
+  type SortParams,
+  type ErrorResponse,
+  type RequestOptions,
+  type JarvisConfig,
+  type SDKInfo,
+
+  // Agent types
+  type Agent,
+  type AgentCreateParams,
+  type AgentUpdateParams,
+  type AgentExecuteParams,
+  type AgentExecuteResult,
+  type AgentMetrics,
+  type AgentListParams,
+  type TokenUsage,
+
+  // Memory types
+  type MemoryItem,
+  type MemoryStoreParams,
+  type MemoryUpdateParams,
+  type MemorySearchParams,
+  type MemoryListParams,
+
+  // Knowledge types
+  type KnowledgeBase,
+  type KnowledgeBaseCreateParams,
+  type KnowledgeBaseListParams,
+  type Document,
+  type DocumentUploadParams,
+  type DocumentListParams,
+  type SearchResult,
+  type KnowledgeSearchParams,
+  type KnowledgeCollection,
+  type KnowledgeCollectionCreateParams,
+
+  // Task types
+  type Task,
+  type TaskCreateParams,
+  type TaskListParams,
+  type TaskRetryParams,
+
+  // Health types
+  type HealthCheckResult,
+  type DetailedHealthResult,
+  type ComponentHealth,
+  type SystemHealth,
+} from './types';
+
+// --------------------------------------------------------
+// Errors
+// --------------------------------------------------------
+
+export {
+  JarvisError,
+  AuthenticationError,
+  NotFoundError,
+  ValidationError,
+  RateLimitError,
+  APIError,
+  TimeoutError,
+  PermissionDeniedError,
+  ConflictError,
+  ServiceUnavailableError,
+  fromResponse,
+} from './errors';
+
+// --------------------------------------------------------
+// Config
+// --------------------------------------------------------
+
+export {
+  DEFAULT_CONFIG,
+  ENV_VARS,
+  resolveConfig,
+  validateConfig,
+  mergeConfig,
+  getEnvConfig,
+} from './config';
+
+export type { JarvisConfigInput } from './config';

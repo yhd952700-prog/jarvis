@@ -1,0 +1,270 @@
+name: Release Readiness
+
+permissions:
+  contents: read
+
+# RELEASE-READINESS-CONTRACT.md gate battery (scripts/verify_readiness.py).
+# Wired here on purpose: an unwired verify_*.py fails tests/test_guardrail_scripts.py,
+# which is the meta-guardrail that keeps the 25+ gate scripts from silently decaying.
+# The script exits 2 only when a condition is genuinely contradicted (FAIL); NOT
+# VERIFIED / BLOCKED are pending verification and do not fail the run. As of this
+# commit every condition is PASS / NOT VERIFIED / BLOCKED, so this job is green;
+# if a real regression makes a check FAIL, CI goes red -- which is the point.
+
+on:
+  push:
+    # p36 是门禁契约的原始目标分支；release-0.3.0 是当前发版分支 ——
+    # 只挂 p36 时，在发版分支上的推送永远不跑这条门禁，C3/C12 也就永远
+    # 停留在 NOT VERIFIED（见 2026-11-12 C 组：release_ready=false 的
+    # 部分原因就是这条 workflow 在发版分支上从未触发）。不要另建 workflow：
+    # 同一份 verify_readiness.py --full 只应有一处接线，否则两处会漂移。
+    # main 是现行默认/落地分支：只挂旧分支时这道门在 main 上永不触发、
+    # 静默假绿（workflow cluster11）。旧分支保留不删。
+    branches: ['main', 'p36', 'release-0.3.0', 'jarvis-0.4.0']
+  pull_request:
+    branches: ['main', 'p36', 'release-0.3.0', 'jarvis-0.4.0']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  readiness:
+    # Sharded (cluster40, Release Readiness #13): the suite grew to
+    # ~36753 tests (~900+ min serial); one serial job under a 90-min
+    # subprocess cap could only die with no verdict. 32 matrix legs
+    # each run one ci_pytest_shard slice via JARVIS_READINESS_SHARD
+    # (disjoint, union == full collection, JUnit verdict per leg);
+    # shard 0 also runs the full C1..C12 battery, other legs run
+    # C3/C12 only. A full-suite PASS requires ALL legs green.
+    name: Release Readiness Contract shard ${{ matrix.shard }}/32
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+                30, 31]
+    # cluster61: 80 = collect cap 15m (ci_pytest_shard.collect_nodeids
+    # subprocess timeout=900, runs BEFORE the shard slice) + shard run
+    # cap 50m (_SHARD_SUITE_TIMEOUT_S=3000) + setup/deps/battery
+    # overhead -- same arithmetic as ci.yml/ci-cd.yml test jobs
+    # (cluster46). At 60 the runner cancelled a heavy leg before the
+    # gate's own rc=124 -> ERROR classification could fire (pinned by
+    # test_readiness_full_timeout.py).
+    timeout-minutes: 80
+
+    services:
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      # 2026-10-07 换镜像：原 `bitnami/etcd:3.5` 的 manifest 已从 Docker Hub 下线，
+      # 服务容器起不来 -> 整个 job 在 setup 阶段就死，pytest 从未执行（实测 53 次
+      # 运行 0 成功）。
+      #
+      # 2026-10-24 根因修复（run 40118666865 死于 Initialize containers）：
+      # quay.io/coreos/etcd:v3.5.34 是 scratch 镜像——registry config history 只有
+      # `ADD etcd / etcdctl / etcdutl /usr/local/bin/` 三条，镜像内没有 /bin/sh；
+      # 而 docker CLI 恒把 --health-cmd 包装为 CMD-SHELL（docker/cli
+      # cli/command/container/opts.go: probe = []string{"CMD-SHELL", ...}），daemon
+      # 用 /bin/sh -c 执行探针 -> 探针进程根本起不来 -> 重试耗尽判 unhealthy。
+      # 当时 etcd 本身启动 1 秒内即 SERVING（容器日志可证），坏的只是探针；该镜像
+      # 上任何 --health-cmd 都不可能工作，故必须换带 shell 的镜像。
+      #
+      # 现用 bitnamilegacy/etcd:3.5.9——bitnami 弃用时冻结的官方 legacy 命名空间
+      # （Debian 底，含 /bin/bash 与 etcdctl），即被下线前可用的同一 lineage；
+      # 3.5.9 是其中最新的 3.5.x（amd64+arm64，tag 已实测存在）。bitnami
+      # entrypoint 要求显式 ALLOW_NONE_AUTHENTICATION=yes 才肯无鉴权启动；监听/
+      # 公告地址用其默认（0.0.0.0:2379 / localhost:2379）即可。健康探针使用镜像内
+      # 真实存在的 /opt/bitnami/etcd/bin/etcdctl，退出码即健康判定。
+      etcd:
+        image: bitnamilegacy/etcd:3.5.9@sha256:7c0b9a7ed174bfcfbc6fc1281424ff69cf6b4ee1eb33009cc64471a32d724a63
+        ports:
+          - 2379:2379
+        env:
+          ALLOW_NONE_AUTHENTICATION: "yes"
+          ETCDCTL_API: "3"
+        options: >-
+          --health-cmd "/opt/bitnami/etcd/bin/etcdctl --endpoints=http://127.0.0.1:2379 endpoint health"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Assert Node version (env error must surface in minutes, not after 1h39m)
+        run: |
+          v="$(node --version)"
+          echo "node $v"
+          if [ "$v" != "v24.24.0" ]; then
+            echo "::error::Node $v != pinned v24.24.0 (sidecar engines >=24.24.0 <25); refusing to run the battery on a wrong runtime"
+            exit 1
+          fi
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+          enable-cache: false
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          # [migrations] 必须装：本 workflow 真跑全量 pytest（--full），含 alembic
+          # 迁移/startup_migration 用例；只装 [tests] 时它们只会诚实
+          # skip 而非真跑（与 ci.yml 同一安装面，q 批实测 21 passed）。
+
+      - name: Run release-readiness contract (full — executes the suite for C3/C12)
+        # --full makes check_tests / check_no_major_failures actually EXECUTE the
+        # full pytest suite (not just collect), so C3 (Stable tests) and C12 (No
+        # unexplained major failures) flip from NOT VERIFIED to PASS on a permanent
+        # CI artifact. C7 stays NOT VERIFIED on CI by design (its numeric gate is
+        # profile-keyed and SKIPs on the Linux runner — the machine-independent
+        # invariants remain the blocking check and PASS). The script exits 2 only
+        # on a real FAIL/ERROR; NOT VERIFIED / BLOCKED exit 3 and are surfaced as
+        # an explicit ::warning:: -- a pending condition is never rendered as a
+        # pass (this includes C7, which stays NOT_VERIFIED on Linux by design).
+        env:
+          JARVIS_READINESS_SHARD: ${{ matrix.shard }}/32
+        run: |
+          set +e
+          if [ "${{ matrix.shard }}" = "0" ]; then
+            python scripts/verify_readiness.py --full
+          else
+            python scripts/verify_readiness.py --full --only C3,C12
+          fi
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::NOT VERIFIED (exit 3): conditions remain NOT_VERIFIED/BLOCKED (e.g. C7 on Linux); NOT release-ready, NOT a pass"
+            exit 0
+          fi
+          exit "$code"
+
+  independent-verification:
+    name: Independent Verification (C10 harness)
+    runs-on: ubuntu-24.04
+    needs: readiness
+    # CRITICAL-5: run even if 'readiness' failed, so this gate FAILS loudly
+    # instead of being silently SKIPPED.
+    if: ${{ always() && !cancelled() }}
+    timeout-minutes: 30
+
+    services:
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      # 2026-10-07 换镜像：原 `bitnami/etcd:3.5` 的 manifest 已从 Docker Hub 下线，
+      # 服务容器起不来 -> 整个 job 在 setup 阶段就死，pytest 从未执行（实测 53 次
+      # 运行 0 成功）。
+      #
+      # 2026-10-24 根因修复（run 40118666865 死于 Initialize containers）：
+      # quay.io/coreos/etcd:v3.5.34 是 scratch 镜像——registry config history 只有
+      # `ADD etcd / etcdctl / etcdutl /usr/local/bin/` 三条，镜像内没有 /bin/sh；
+      # 而 docker CLI 恒把 --health-cmd 包装为 CMD-SHELL（docker/cli
+      # cli/command/container/opts.go: probe = []string{"CMD-SHELL", ...}），daemon
+      # 用 /bin/sh -c 执行探针 -> 探针进程根本起不来 -> 重试耗尽判 unhealthy。
+      # 当时 etcd 本身启动 1 秒内即 SERVING（容器日志可证），坏的只是探针；该镜像
+      # 上任何 --health-cmd 都不可能工作，故必须换带 shell 的镜像。
+      #
+      # 现用 bitnamilegacy/etcd:3.5.9——bitnami 弃用时冻结的官方 legacy 命名空间
+      # （Debian 底，含 /bin/bash 与 etcdctl），即被下线前可用的同一 lineage；
+      # 3.5.9 是其中最新的 3.5.x（amd64+arm64，tag 已实测存在）。bitnami
+      # entrypoint 要求显式 ALLOW_NONE_AUTHENTICATION=yes 才肯无鉴权启动；监听/
+      # 公告地址用其默认（0.0.0.0:2379 / localhost:2379）即可。健康探针使用镜像内
+      # 真实存在的 /opt/bitnami/etcd/bin/etcdctl，退出码即健康判定。
+      etcd:
+        image: bitnamilegacy/etcd:3.5.9@sha256:7c0b9a7ed174bfcfbc6fc1281424ff69cf6b4ee1eb33009cc64471a32d724a63
+        ports:
+          - 2379:2379
+        env:
+          ALLOW_NONE_AUTHENTICATION: "yes"
+          ETCDCTL_API: "3"
+        options: >-
+          --health-cmd "/opt/bitnami/etcd/bin/etcdctl --endpoints=http://127.0.0.1:2379 endpoint health"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # CRITICAL-5 watchdog: fail loudly if the required 'readiness' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (readiness)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: readiness
+          upstream-result: ${{ needs.readiness.result }}
+
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Assert Node version (env error must surface in minutes, not after 1h39m)
+        run: |
+          v="$(node --version)"
+          echo "node $v"
+          if [ "$v" != "v24.24.0" ]; then
+            echo "::error::Node $v != pinned v24.24.0 (sidecar engines >=24.24.0 <25); refusing to run the battery on a wrong runtime"
+            exit 1
+          fi
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+          enable-cache: false
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          # [migrations] 必须装：本 workflow 真跑全量 pytest（--full），含 alembic
+          # 迁移/startup_migration 用例；只装 [tests] 时它们只会诚实
+          # skip 而非真跑（与 ci.yml 同一安装面，q 批实测 21 passed）。
+
+      - name: Run independent verification harness
+        run: python scripts/independent_verification.py --emit verification_record.json
+
+      - name: Upload verification record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: independent-verification-record
+          path: verification_record.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s

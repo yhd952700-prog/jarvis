@@ -1,0 +1,473 @@
+name: Windows Installer (real build)
+
+# 真编译：固定 windows-2022（Hughes 批准，禁只用 latest 不记录版本）上跑 packaging/build_windows_installer.ps1 全链
+# （payload 组装 -> 冒烟 -> 升级包 -> Inno Setup 编译 exe -> SHA256）。
+# 手动触发或打 v* tag 时运行；产物只上传为 Actions artifact，不自动发布
+# Release（发布须 Hughes 批准）。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Installer version (blank = pyproject version)"
+        required: false
+        default: ""
+      old_ref:
+        description: "Old version git ref to build first for upgrade lifecycle (blank = same installer)"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# Serialize publishing runs workflow-wide (not ref-scoped): a dispatch
+# and a tag push, or two tags, must not publish in parallel or the
+# older build finishing last overwrites the newer release. Queue,
+# never cancel (cluster4: a release build is never cancelled).
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  build-installer:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      # 合规材料按字节核对：关 autocrlf，避免许可证文本 CRLF 膨胀
+      - name: Disable git autocrlf
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # old-version upgrade lifecycle needs history
+
+      - name: Record runner environment (fixed label, OS build, arch, commit, start)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          $os = Get-CimInstance Win32_OperatingSystem
+          $rec = [ordered]@{
+            runner_label = "windows-2022"
+            os_caption = $os.Caption
+            os_version = $os.Version
+            os_build = $os.BuildNumber
+            arch = $env:PROCESSOR_ARCHITECTURE
+            commit = "${{ github.sha }}"
+            started_at = (Get-Date).ToUniversalTime().ToString("o")
+            uac_note = "GitHub hosted runner UAC off; interactive UAC/desktop NOT verified here"
+          }
+          $rec | ConvertTo-Json | Set-Content "$env:RUNNER_TEMP\runner-env.json" -Encoding UTF8
+          $rec.GetEnumerator() | ForEach-Object { "- $($_.Key): $($_.Value)" } |
+            Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:RUNNER_TEMP\runner-env.json"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned uv (toolchain.py requires ==0.13.13)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          python -m pip install --require-hashes -r packaging/ci-windows-uv-requirements.txt
+          uv --version
+
+      # 双引擎随包 Node 钉版 24.24.0（Rakazo ^24.24，与
+      # packaging/dual-engine-manifest.json / .nvmrc 同一钉版面）：
+      # setup-node 装钉版，再把 node.exe + 官方 LICENSE 暂存到
+      # packaging/node-runtime/ 供 stage_payload.copy_sidecar 校验入包。
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Stage pinned Node runtime for dual-engine sidecar
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          # Fail early, before the venv/payload build: the staged
+          # runtime must be exactly the pin and byte-identical to the
+          # official win-x64/node.exe registered in the manifest
+          # (stage_payload re-verifies at payload time; this is the
+          # same single manifest authority, checked at staging).
+          $manifest = Get-Content packaging\dual-engine-manifest.json -Raw | ConvertFrom-Json
+          $pin = $manifest.node.version
+          $version = (node --version).Trim()
+          if ($version -ne "v$pin") { throw "Node $version != pinned v$pin" }
+          $nodeExe = (Get-Command node).Source
+          $nodeDir = Split-Path $nodeExe
+          New-Item -ItemType Directory -Force packaging\node-runtime | Out-Null
+          Copy-Item $nodeExe packaging\node-runtime\node.exe
+          Copy-Item (Join-Path $nodeDir "LICENSE") packaging\node-runtime\LICENSE
+          $expected = $manifest.node.official_sha256.'win-x64/node.exe'
+          $actual = (Get-FileHash packaging\node-runtime\node.exe -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "staged node.exe SHA256 $actual != official $expected" }
+          # LICENSE 全文哈希门（第十一批 C）：此前暂存只验存在，
+          # 截断/改尾的假全文可进 payload。登记值读 manifest 单一
+          # 权威，CRLF 归一化等价（与 stage_payload/组装门同口径）。
+          $licenseBytes = [System.IO.File]::ReadAllBytes((Resolve-Path packaging\node-runtime\LICENSE))
+          $normalized = [System.Text.Encoding]::UTF8.GetBytes(
+            [System.Text.Encoding]::UTF8.GetString($licenseBytes).Replace("`r`n", "`n"))
+          $sha = [System.Security.Cryptography.SHA256]::Create()
+          $licenseActual = [System.BitConverter]::ToString(
+            $sha.ComputeHash($normalized)).Replace("-", "").ToLower()
+          $licenseExpected = $manifest.node.license_sha256
+          if ($licenseActual -ne $licenseExpected) {
+            throw "staged LICENSE SHA256 (CRLF-normalized) $licenseActual != official $licenseExpected"
+          }
+          Write-Host "Staged Node $version, official SHA256 + LICENSE hash verified"
+          Get-ChildItem packaging\node-runtime
+
+      # The pinned runtime must actually run the sidecar cores on
+      # Windows before it is bundled (zero-dependency node:test).
+      - name: Sidecar tests on pinned Node
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          node --test "sidecar/src/**/*.test.ts"
+
+      # Go 引擎随包二进制（第十九批 C）：file.sha256 唯一权威、
+      # fail-closed 无回落，此前 CI 不编译、payload 不带二进制，
+      # 装完哈希判定全灭。按 go-engine/go.mod 钉版编译 win-amd64
+      # 到 go-engine/bin/ 供 stage_payload PE 形态门暂存，并真跑
+      # engine.hello（协议 1 + file.sha256 方法）后才许入包。
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-engine/go.mod
+          cache: false
+
+      - name: Build and smoke Go engine (win-amd64)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          New-Item -ItemType Directory -Force go-engine\bin | Out-Null
+          Push-Location go-engine
+          go vet ./...
+          go test ./...
+          go build -trimpath -o bin\jarvis-go-engine.exe .
+          Pop-Location
+          $hello = '{"id":1,"method":"engine.hello","space_id":"system","params":{}}' |
+            & go-engine\bin\jarvis-go-engine.exe | ConvertFrom-Json
+          if ($hello.result.protocol -ne 1) { throw "go-engine protocol != 1" }
+          if ($hello.result.methods -notcontains "file.sha256") {
+            throw "go-engine methods missing file.sha256"
+          }
+          Write-Host "go-engine hello verified: $($hello.result.go_version)"
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: |
+          # Exact pin (latest stable on Chocolatey at pin time): the
+          # installer compiler must not float under CI with no diff.
+          choco install innosetup --version=6.7.1 --no-progress -y
+          if ($LASTEXITCODE -notin @(0, 1641, 3010)) { throw "choco install failed: $LASTEXITCODE" }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found after install" }
+          Write-Host "ISCC: $iscc"
+
+      # restic 随包归档（正式包 staging 闸）：stage_payload copy_restic
+      # 拒绝无归档出包，暂存目录不入库；按 restic-manifest.json 钉版
+      # 下载官方归档并 sha256 校验后才许组装。
+      - name: Fetch pinned restic archive (sha256 verified)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          python packaging\fetch_restic.py --platform windows_amd64
+          Get-ChildItem packaging\restic-runtime
+
+      # Activepieces piece 运行时（B15 正式包 staging 闸）：
+      # stage_payload copy_activepieces_runtime 拒绝无 node_modules
+      # 出包；按 activepieces-manifest.json + lock 钉版 npm ci 暂存
+      # （--ignore-scripts），node_modules 不入库。
+      - name: Fetch pinned Activepieces piece runtime (lock verified)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          python packaging\fetch_activepieces_runtime.py
+          Get-ChildItem src\integrations\activepieces\runtime\node_modules\@activepieces\piece-http
+
+      # agent-desktop 随包归档（正式包 staging 闸）：stage_payload
+      # copy_agent_desktop 拒绝无归档出包，暂存目录不入库；按
+      # agent-desktop-manifest.json 钉版下载官方归档并 sha256
+      # 校验后才许组装（哈希不符脚本即失败，绝不静默跳过）。
+      - name: Fetch pinned agent-desktop archive (sha256 verified)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          python packaging\fetch_agent_desktop.py --platform windows_amd64
+          Get-ChildItem packaging\agent-desktop-runtime
+
+      - name: Prepare release venv (locked requirements.txt)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          powershell -ExecutionPolicy Bypass -File packaging\prepare_release_venv.ps1 -EnvDir "$env:RUNNER_TEMP\jarvis-release-venv"
+
+      - name: Build installer (payload + smoke + Inno Setup)
+        shell: pwsh
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          $args = @("-PythonExe", "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe", "-SkipSigning")
+          if ("$env:VERSION_INPUT") { $args += @("-Version", "$env:VERSION_INPUT") }
+          powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1 @args
+
+      - name: Verify installer artifact exists
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          $exe = Get-ChildItem dist\installer\Jarvis-Setup-*.exe -ErrorAction Stop
+          if (-not $exe) { throw "No Jarvis-Setup-*.exe produced" }
+          $exe | ForEach-Object { Write-Host "$($_.Name)  $($_.Length) bytes" }
+          Get-Content dist\installer\SHA256SUMS.txt
+          # artifact 完整性逐项核查：upload-artifact 的
+          # if-no-files-found: error 只在零匹配时报错，七条路径缺六条
+          # 照样绿（2026-12-18 正式包 artifact 缺 upgrade.zip 与 lgpl
+          # MANIFEST 即此形）。上传清单每一项必须先在此点名存在。
+          foreach ($p in @("dist\installer\Jarvis-Setup-*.exe",
+                           "dist\installer\jarvis-*-upgrade.zip",
+                           "dist\installer\SHA256SUMS.txt",
+                           "dist\installer\JARVIS-2.0-workbench-single-file.html",
+                           "dist\release-gate\lgpl-sources\MANIFEST.json",
+                           "dist\payload\manifest.json",
+                           "dist\smoke-report.json")) {
+            if (-not (Get-ChildItem $p -ErrorAction SilentlyContinue)) {
+              throw "Missing installer artifact file: $p"
+            }
+          }
+          # ui2 随包必备文件核查（与 build 脚本 requiredEntries 同口径）
+          foreach ($p in @("dist\payload\app\ui2-workbench\index.html",
+                           "dist\payload\app\ui2-workbench\sw.js",
+                           "dist\payload\app\ui2-workbench\rig\rig-engine.js",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-00\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-01\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-02\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-03\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-04\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-05\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-06\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-07\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-08\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-09\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-10\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-11\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-12\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-13\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png",
+                           "dist\payload\app\sidecar\src\server.ts",
+                           "dist\payload\app\go-engine\bin\jarvis-go-engine.exe",
+                           "dist\payload\app\compliance\DUAL-ENGINE-SBOM.json",
+                           "dist\payload\app\runtime-node\node.exe",
+                           "dist\payload\app\runtime-node\LICENSE",
+                           "dist\payload\app\runtime-agent-desktop\agent-desktop.exe",
+                           "dist\payload\app\runtime-agent-desktop\LICENSE",
+                           "dist\payload\app\packaging\agent-desktop-manifest.json",
+                           "dist\payload\app\packaging\dual-engine-manifest.json")) {
+            if (-not (Test-Path $p)) { throw "Missing payload file: $p" }
+          }
+          # sidecar payload 集 == 源非测试集（第七批 C）：逐个点名
+          # TS 核心必漏新文件，整集比对与 stage_payload 同门。
+          $srcRoot = (Resolve-Path sidecar).Path
+          $payRoot = (Resolve-Path dist\payload\app\sidecar).Path
+          $srcSet = Get-ChildItem sidecar -Recurse -File |
+            Where-Object { $_.Name -notlike "*.test.ts" -and $_.FullName -notmatch "node_modules" } |
+            ForEach-Object { $_.FullName.Substring($srcRoot.Length + 1) } | Sort-Object
+          $paySet = Get-ChildItem dist\payload\app\sidecar -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($payRoot.Length + 1) } | Sort-Object
+          if (Compare-Object $srcSet $paySet) {
+            throw "sidecar payload set != source non-test set"
+          }
+          Write-Host "sidecar payload set verified: $($paySet.Count) files"
+          # Sidecar 内容同源（第十批 C）：此前 artifact 核查只比
+          # 集名，payload 内 TS 核心被删改/损坏（集名不变）可静默
+          # 进 artifact；逐文件哈希与源比对，与本地组装后单一
+          # 校验同口径。
+          foreach ($rel in $paySet) {
+            $srcHash = (Get-FileHash (Join-Path $srcRoot $rel) -Algorithm SHA256).Hash
+            $payHash = (Get-FileHash (Join-Path $payRoot $rel) -Algorithm SHA256).Hash
+            if ($srcHash -ne $payHash) {
+              throw "sidecar payload content != source: $rel"
+            }
+          }
+          Write-Host "sidecar payload content verified against source"
+          # Payload 本体哈希核查（第八批 C）：此前只验存在，payload
+          # node.exe 损坏/顶替与 manifest 漂移可静默进 artifact。
+          # 期望值只读 manifest 单一权威，不硬编码副本。
+          $payloadManifest = Get-Content dist\payload\app\packaging\dual-engine-manifest.json -Raw | ConvertFrom-Json
+          $expectedExe = $payloadManifest.node.official_sha256.'win-x64/node.exe'
+          $actualExe = (Get-FileHash dist\payload\app\runtime-node\node.exe -Algorithm SHA256).Hash.ToLower()
+          if ($actualExe -ne $expectedExe) { throw "payload node.exe SHA256 $actualExe != official $expectedExe" }
+          $srcManifestHash = (Get-FileHash packaging\dual-engine-manifest.json -Algorithm SHA256).Hash
+          $payManifestHash = (Get-FileHash dist\payload\app\packaging\dual-engine-manifest.json -Algorithm SHA256).Hash
+          if ($srcManifestHash -ne $payManifestHash) { throw "payload dual-engine-manifest.json != source manifest" }
+          # SBOM 同源 + runtime-node 精确集（第九批 C）：此前 SBOM
+          # 只验存在、runtime-node 多余二进制不拦，artifact 可带
+          # 漂移登记或未登记运行时文件静默出包。
+          $srcSbomHash = (Get-FileHash compliance\DUAL-ENGINE-SBOM.json -Algorithm SHA256).Hash
+          $paySbomHash = (Get-FileHash dist\payload\app\compliance\DUAL-ENGINE-SBOM.json -Algorithm SHA256).Hash
+          if ($srcSbomHash -ne $paySbomHash) { throw "payload DUAL-ENGINE-SBOM.json != source registration" }
+          # 相对路径精确集（第十二批 C）：此前只比文件名，
+          # 子目录里的同名件与顶层件在集名上不可区分。
+          $runtimeRoot = (Resolve-Path dist\payload\app\runtime-node).Path
+          $runtimeSet = Get-ChildItem dist\payload\app\runtime-node -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($runtimeRoot.Length + 1) } | Sort-Object
+          if (Compare-Object @("LICENSE", "node.exe") $runtimeSet) {
+            throw "runtime-node payload set != node.exe + LICENSE"
+          }
+          $runtimeDirs = Get-ChildItem dist\payload\app\runtime-node -Recurse -Directory
+          if ($runtimeDirs) {
+            throw "runtime-node payload contains subdirectories"
+          }
+          # go-engine 精确集（第十九批 C）：多余二进制/子目录
+          # 不随 artifact 静默出包，与组装门同口径。
+          $goRoot = (Resolve-Path dist\payload\app\go-engine).Path
+          $goSet = Get-ChildItem dist\payload\app\go-engine -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($goRoot.Length + 1) } | Sort-Object
+          if (Compare-Object @("bin\jarvis-go-engine.exe") $goSet) {
+            throw "go-engine payload set != bin/jarvis-go-engine.exe"
+          }
+          $goHash = (Get-FileHash dist\payload\app\go-engine\bin\jarvis-go-engine.exe -Algorithm SHA256).Hash
+          $stagedGoHash = (Get-FileHash go-engine\bin\jarvis-go-engine.exe -Algorithm SHA256).Hash
+          if ($goHash -ne $stagedGoHash) {
+            throw "payload go-engine binary != CI-built binary"
+          }
+          # LICENSE 同源（第十批 C）：此前只验存在，payload LICENSE
+          # 与暂存的官方件不一致（假冒/截断）可进 artifact。
+          $stagedLicenseHash = (Get-FileHash packaging\node-runtime\LICENSE -Algorithm SHA256).Hash
+          $payloadLicenseHash = (Get-FileHash dist\payload\app\runtime-node\LICENSE -Algorithm SHA256).Hash
+          if ($stagedLicenseHash -ne $payloadLicenseHash) {
+            throw "payload runtime-node LICENSE != staged official LICENSE"
+          }
+          # Payload LICENSE 直核 manifest 官方哈希（第十二批 C）：
+          # 此前只与暂存件同源（暂存时已核哈希，传递成立）；
+          # artifact 面直读 payload manifest 登记再核一遍，
+          # CRLF 归一化与暂存门同口径。
+          $payloadLicenseBytes = [System.IO.File]::ReadAllBytes(
+            (Resolve-Path dist\payload\app\runtime-node\LICENSE))
+          $payloadNormalized = [System.Text.Encoding]::UTF8.GetBytes(
+            [System.Text.Encoding]::UTF8.GetString($payloadLicenseBytes).Replace("`r`n", "`n"))
+          $payloadSha = [System.Security.Cryptography.SHA256]::Create()
+          $payloadLicenseActual = [System.BitConverter]::ToString(
+            $payloadSha.ComputeHash($payloadNormalized)).Replace("-", "").ToLower()
+          if ($payloadLicenseActual -ne $payloadManifest.node.license_sha256) {
+            throw "payload LICENSE SHA256 (CRLF-normalized) $payloadLicenseActual != official $($payloadManifest.node.license_sha256)"
+          }
+          Write-Host "payload node.exe official SHA256 + manifest/SBOM identity + runtime-node exact set + LICENSE identity/hash verified"
+
+      # 安装生命周期实装（P0 线4）：payload 冒烟 13 步测的是未安装的 payload，
+      # 这里把刚编译的 exe 真装到隔离目录，跑全新装/快捷方式实启/版本 Commit/
+      # 缓存旧 HTML/覆盖升级保留数据/端口占用/旧服务残留/DB 迁移回滚/
+      # 卸载残留/卸载重装（scripts/acceptance/install_lifecycle_e2e.ps1 L01~L13）。
+      # ExpectedCommit 传 github.sha：装后无 Commit 来源即 FAIL（安装树无 .git，
+      # 必须靠构建 stamp 证明装的是哪一版）。
+      - name: Build old-version installer for upgrade lifecycle
+        if: inputs.old_ref != ''
+        shell: pwsh
+        env:
+          OLD_REF_INPUT: ${{ inputs.old_ref }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          git worktree add -b integration/jarvis-2.0 "$env:RUNNER_TEMP\old-tree" "$env:OLD_REF_INPUT"
+          # Old tree installer script predates Inno compile fixes; use
+          # current iss with old payload/version for upgrade testing.
+          Copy-Item installer\jarvis.iss "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Force
+          $oldVer0 = (Select-String -Path "$env:RUNNER_TEMP\old-tree\src\version.py" -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $iss = (Get-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Raw) -replace '#define AppVersion "[^"]+"', "#define AppVersion `"$oldVer0`""
+          foreach ($dual in @('sidecar\src\server.ts','go-engine\bin\jarvis-go-engine.exe','runtime-node\node.exe','runtime-node\LICENSE','packaging\dual-engine-manifest.json','compliance\DUAL-ENGINE-SBOM.json','runtime-restic\restic.exe','runtime-restic\LICENSE','packaging\restic-manifest.json','src\integrations\activepieces\runtime\node_modules\@activepieces\piece-http\package.json','src\integrations\activepieces\runtime\runner.cjs','packaging\activepieces-manifest.json','runtime-agent-desktop\agent-desktop.exe','runtime-agent-desktop\LICENSE','packaging\agent-desktop-manifest.json')) { $iss = $iss.Replace($dual, 'src\__init__.py') }
+          $iss | Set-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Encoding utf8
+          Push-Location "$env:RUNNER_TEMP\old-tree"
+          $env:JARVIS_BUILD_ALLOW_DIRTY = "1"
+          $env:JARVIS_BUILD_EXPECT_BRANCH = "integration/jarvis-2.0"
+          # Old payload import graph needs taskiq (removed from current deps)
+          & "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe" -m pip install -q --require-hashes -r packaging/ci-windows-taskiq-requirements.txt
+          powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1 `
+            -PythonExe "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe" -SkipSigning -SkipSmoke
+          Pop-Location
+          $oldExe = Get-ChildItem "$env:RUNNER_TEMP\old-tree\dist\installer\Jarvis-Setup-*.exe" -ErrorAction Stop |
+            Select-Object -First 1
+          "OLD_INSTALLER=$($oldExe.FullName)" | Add-Content $env:GITHUB_ENV
+          $oldVer = (Select-String -Path "$env:RUNNER_TEMP\old-tree\src\version.py" -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          "OLD_VERSION=$oldVer" | Add-Content $env:GITHUB_ENV
+          Write-Host "old installer $($oldExe.Name) version $oldVer sha256 $((Get-FileHash $oldExe.FullName -Algorithm SHA256).Hash.ToLower())"
+
+      # StartupTimeoutSec 360 = 桌面壳健康等待 DEFAULT_TIMEOUT 300s + 60s 余量；
+      # 240s 时壳还在等就被判死（Run 50841878226 L07/L09/L12）。
+      - name: Install lifecycle E2E (real install/upgrade/uninstall)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist\installer\Jarvis-Setup-*.exe -ErrorAction Stop |
+            Select-Object -First 1
+          $version = (Select-String -Path src\version.py -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          Write-Host "new installer $($exe.Name) version $version sha256 $((Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()) commit ${{ github.sha }}"
+          $lcArgs = @("-InstallerPath", $exe.FullName, "-ExpectedVersion", $version,
+                      "-ExpectedCommit", "${{ github.sha }}",
+                      "-ReportPath", "$env:RUNNER_TEMP\lifecycle-report.json",
+                      "-StartupTimeoutSec", "360", "-CleanupData")
+          if ($env:OLD_INSTALLER) {
+            $lcArgs = @("-InstallerPath", $env:OLD_INSTALLER,
+                        "-UpgradeInstallerPath", $exe.FullName,
+                        "-ExpectedVersion", $env:OLD_VERSION,
+                        "-ExpectedUpgradeVersion", $version,
+                        "-ReportPath", "$env:RUNNER_TEMP\lifecycle-report.json",
+                        "-StartupTimeoutSec", "360", "-CleanupData")
+          }
+          powershell -ExecutionPolicy Bypass -File scripts\acceptance\install_lifecycle_e2e.ps1 @lcArgs
+          if ($LASTEXITCODE -ne 0) {
+            # Surface FAIL rows as annotations: artifact/log blob download is
+            # not always reachable, annotations are.
+            if (Test-Path "$env:RUNNER_TEMP\lifecycle-report.json") {
+              $rep = Get-Content "$env:RUNNER_TEMP\lifecycle-report.json" -Raw | ConvertFrom-Json
+              foreach ($r in @($rep.results)) {
+                if ($r.status -ne 'PASS') { Write-Host "::error::lifecycle $($r.id) $($r.status): $($r.note)" }
+              }
+            }
+            $lcRoot = "$env:RUNNER_TEMP\jarvis-lifecycle"
+            $logFiles = @(Get-ChildItem $lcRoot -Filter '*.log' -File -Recurse -ErrorAction SilentlyContinue |
+                          Sort-Object Length -Descending | Select-Object -First 4)
+            if ($logFiles.Count -eq 0) { Write-Host "::error::bootlog none under $lcRoot" }
+            foreach ($f in $logFiles) {
+              $tail = (Get-Content $f.FullName -Tail 25 -Encoding UTF8 -ErrorAction SilentlyContinue) -join '%0A'
+              if ($tail) { Write-Host "::error::bootlog $($f.FullName) ($($f.Length)B) tail:%0A$tail" }
+            }
+            throw "Install lifecycle E2E failed (exit $LASTEXITCODE)"
+          }
+
+      - name: Upload lifecycle report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: jarvis-install-lifecycle-report
+          path: |
+            ${{ runner.temp }}/lifecycle-report.json
+            ${{ runner.temp }}/runner-env.json
+          if-no-files-found: warn
+          retention-days: 30
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: jarvis-windows-installer
+          # SHA256SUMS.txt 登记的每一项都必须在 artifact 里，否则下载方
+          # 无法校验（2026-12-18 正式包 artifact 缺 upgrade.zip 与
+          # lgpl MANIFEST，sums 两行无从核对）。
+          path: |
+            dist/installer/Jarvis-Setup-*.exe
+            dist/installer/jarvis-*-upgrade.zip
+            dist/installer/SHA256SUMS.txt
+            dist/installer/JARVIS-2.0-workbench-single-file.html
+            dist/release-gate/lgpl-sources/MANIFEST.json
+            dist/payload/manifest.json
+            dist/smoke-report.json
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s

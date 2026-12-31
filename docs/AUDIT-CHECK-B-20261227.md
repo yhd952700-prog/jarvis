@@ -1,0 +1,6 @@
+# Audit check b 20261227
+Residual: dual-engine separation-audit contract + upgrade separation adapter (audit a/b/c, chain, trail, reconciliation, metrics already judged, not redone). Probes first.
+Defects: container space_id repr (secret) rode envelope, unhashable method/bare params crashed, secret params crossed IPC; non-mapping response/error crashed unwrap, container error repr rode raise; transport/sidecar exception text (secret) rode unavailable error, garbage outcome crashed; TS-core env override read model-discovery variable; adapter garbage paths/patterns crashed, verdict ok="false" read passing separated with no issues, unknown check name crashed, empty checks faked ok.
+Fix: judgement extended sole authority src/common/audit_value (separation_facts_or_none/separation_verdict_or_none); contract/adapter judged, unknown/secret fact keys dropped, errors redacted/type-name only, garbage verdict/inputs fail-closed invalid, env var corrected to JARVIS_DUAL_ENGINE_SEPARATION_AUDIT_TS_CORE.
+Guard tests/test_audit_check_b_20261227.py red6->green6; regression separation+audit+audit-b/c 28 passed --noconftest (CI final); stock bad rows untouched.
+Unverified: CI terminal, full conftest, resident old tree, Windows.

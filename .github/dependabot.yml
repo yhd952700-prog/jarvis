@@ -1,0 +1,491 @@
+# Dependabot hosted updates (whitehat suitable-47 CI batch, 2026-12-25).
+# Directories verified against the tree at integration/jarvis-2.0 3b7cd9b23:
+#   uv              /                      pyproject.toml + uv.lock
+#     (pip ecosystem failed every push 2026-12-30: hashed
+#     uv-generated requirements.txt is not pip-updater native;
+#     uv ecosystem is GA and updates manifest + lockfile.
+#     requirements.txt regen stays a review配套 step.)
+#   github-actions  /                      .github/workflows/*.yml
+#   npm             /frontend              package.json + package-lock.json
+#   npm             /sidecar               package.json, zero third-party deps
+#                                          today (kept so a future dep is
+#                                          covered from day one; no PRs
+#                                          while the manifest stays empty)
+#   npm             /sdk/javascript/jarvis-sdk  package.json + lock
+#   npm             /src/integrations/activepieces/runtime
+#                                          package.json + lock (shipped
+#                                          connect_apps subprocess dep)
+#   npm             /src/integrations/openclaw/ts_runtime
+#                                          package.json + lock (workspace
+#                                          root; vendor members ride it)
+#   npm             /eap/01-browser-click-through
+#                                          package.json, no lock in repo
+#                                          (Dependabot resolves manifest)
+#   gomod           /go-engine             go.mod (stdlib only today)
+#   gomod           /sdk/go/jarvis         go.mod (stdlib only today)
+#   cargo           /sdk/rust/jarvis-sdk   Cargo.toml (no Cargo.lock in repo;
+#                                          Dependabot resolves from manifest)
+#   maven           /sdk/java/jarvis-sdk   pom.xml (okhttp/gson/slf4j/junit)
+#   composer        /sdk/php/jarvis-sdk    composer.json (guzzle/phpunit)
+#   nuget           /sdk/csharp/jarvis-sdk JarvisSdk.csproj (zero external
+#                                          deps today; kept so a future
+#                                          PackageReference is covered)
+#     (maven/composer/nuget added ci-workflow-cluster27: the three SDK
+#     manifests had no entry, so their pins never got an update PR.)
+#   gradle          /sdk/kotlin/jarvis-sdk build.gradle.kts (ktor/kotlinx)
+#   bundler         /sdk/ruby/jarvis-sdk   jarvis-sdk.gemspec (faraday/json)
+#   swift           /sdk/swift/jarvis-sdk  Package.swift (zero external
+#                                          deps today; kept so a future
+#                                          package dependency is covered)
+#     (gradle/bundler/swift added ci-workflow-cluster37: cluster27
+#     covered maven/composer/nuget and left these three SDK manifests
+#     with no entry, so their pins never got an update PR.)
+#   docker          / + /.clusterfuzzlite   Dockerfile FROM pins
+#   docker-compose  / + /infra/{etcd,kafka,observability,postgres,
+#                   qdrant,redis,staging}   compose image: pins
+#                   (cluster15 added docker entries for all nine
+#                   dirs, but docker only reads Dockerfiles: the
+#                   seven infra entries were dead and compose pins
+#                   never got an update PR. cluster40 splits the
+#                   ecosystems; root docker-compose*.yml variants
+#                   ride the / entry -- variant-name coverage is
+#                   unverified until Dependabot opens a real PR.)
+# Grouping + open-PR limits keep this from flooding the heavy 12-shard CI:
+# minor/patch arrive as one grouped PR per ecosystem directory, and major
+# updates get their OWN grouped PR per directory (2026-12-25: ungrouped
+# majors opened one PR each on day one, ~45 queued runs blocked main).
+# Majors are grouped, never ignored, so no update is dropped; the major
+# PR is reviewed separately from the safe minor/patch PR.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      python-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      python-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(ci)
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      actions-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      frontend-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      frontend-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /sidecar
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sidecar-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sidecar-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /sdk/javascript/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-js-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-js-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: gomod
+    directory: /go-engine
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      go-engine-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      go-engine-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: gomod
+    directory: /sdk/go/jarvis
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-go-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-go-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: cargo
+    directory: /sdk/rust/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-rust-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-rust-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /src/integrations/activepieces/runtime
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      activepieces-runtime-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      activepieces-runtime-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /src/integrations/openclaw/ts_runtime
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      openclaw-ts-runtime-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      openclaw-ts-runtime-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /eap/01-browser-click-through
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      eap-clickthrough-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      eap-clickthrough-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-root-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-root-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      compose-root-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-root-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /.clusterfuzzlite
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-clusterfuzzlite-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-clusterfuzzlite-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker-compose
+    directory: /infra/etcd
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      compose-infra-etcd-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-infra-etcd-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker-compose
+    directory: /infra/kafka
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      compose-infra-kafka-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-infra-kafka-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker-compose
+    directory: /infra/observability
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      compose-infra-observability-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-infra-observability-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker-compose
+    directory: /infra/postgres
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      compose-infra-postgres-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-infra-postgres-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker-compose
+    directory: /infra/qdrant
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      compose-infra-qdrant-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-infra-qdrant-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker-compose
+    directory: /infra/redis
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      compose-infra-redis-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-infra-redis-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker-compose
+    directory: /infra/staging
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      compose-infra-staging-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-infra-staging-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: maven
+    directory: /sdk/java/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-java-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-java-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: composer
+    directory: /sdk/php/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-php-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-php-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: nuget
+    directory: /sdk/csharp/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-csharp-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-csharp-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: gradle
+    directory: /sdk/kotlin/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-kotlin-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-kotlin-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: bundler
+    directory: /sdk/ruby/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-ruby-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-ruby-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: swift
+    directory: /sdk/swift/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-swift-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-swift-major:
+        patterns: ["*"]
+        update-types: [major]

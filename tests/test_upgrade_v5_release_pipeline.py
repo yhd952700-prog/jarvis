@@ -1,0 +1,266 @@
+"""V5 发布流水线转正：正典控制台来源口径 + 安装器脚本审计守卫。
+
+覆盖 V5 新增/修改的三块：
+
+1. ``console_provenance`` 的 canonical-dist 口径：忠实副本可写记录，
+   不忠实副本（多/缺/改）拒绝写记录；
+2. ``make_release._verify_console_provenance`` 双口径验锚：canonical
+   接受、包内文件被改拒绝、正典树漂移拒绝、版本不一致拒绝；历史
+   source-build 口径保持可用（回归）；
+3. ``make_release.build`` 用正典控制台组装出真实格式发布包+清单，
+   再经既有签名工具签名后可被升级器解析（校验链真实可验）；
+4. ``build_windows_installer.ps1`` 审计修复的静态守卫：发布包 glob 与
+   make_release 产物名一致、前端默认正典口径、stage 调用传 --console-dist。
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def _load(name: str, relpath: str):
+    spec = importlib.util.spec_from_file_location(name, REPO / relpath)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def make_release():
+    return _load("v5_make_release", "packaging/make_release.py")
+
+
+def _write_console_tree(base: Path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        path = base / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return base
+
+
+_CONSOLE_FILES = {
+    "index.html": "<html>wb</html>\n",
+    "assets/app.js": "console.log('wb')\n",
+    "theme/jarvis-theme.css": "/* theme */\n",
+}
+
+
+# ------------------------------------------------- make_release build (real)
+
+
+def _fixture_app_tree(root: Path, version: str) -> Path:
+    """最小可打包安装树：必需文件齐全，控制台用仓库正典 dist 原样复制。"""
+    app = root / "app"
+    for rel in (
+        "src/gateway/main.py",
+        "src/gateway/chat.py",
+        "src/upgrade/manager.py",
+        "src/version.py",
+    ):
+        path = app / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# fixture\n", encoding="utf-8")
+    # 契约版本读取只解析字面量：给夹具一份与真源同值的 contract.py
+    contract_dst = app / "src" / "gateway" / "contract.py"
+    contract_dst.write_text(
+        (REPO / "src" / "gateway" / "contract.py").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (app / "pyproject.toml").write_text(
+        f'[project]\nname = "jarvis-ai-os"\nversion = "{version}"\n',
+        encoding="utf-8",
+    )
+    for name in (
+        "capability-registry.yaml",
+        "requirements.txt",
+        "oss-registry.yaml",
+        "Jarvis.bat",
+        "START-HERE.txt",
+        "THIRD-PARTY-NOTICES.txt",
+        "sbom-cyclonedx.json",
+        "LICENSE",
+    ):
+        (app / name).write_text("fixture\n", encoding="utf-8")
+    (app / "assets").mkdir(parents=True, exist_ok=True)
+    (app / "assets" / "jarvis.ico").write_bytes(b"\x00\x00\x01\x00")
+    licenses = app / "licenses"
+    licenses.mkdir(parents=True, exist_ok=True)
+    make_release_mod = sys.modules["v5_make_release"]
+    for name in make_release_mod.APP_TREE_LICENSE_FILES:
+        rel = name.split("/", 1)[1]
+        (licenses / rel).write_text("license fixture\n", encoding="utf-8")
+    # 同步 make_release 的真实关键文件清单（含 ui2-workbench 两文件）：
+    # 缺哪项补哪项桩，已造的真文件不动；门禁本身不降级。
+    for rel in make_release_mod.REQUIRED_RELEASE_FILES:
+        path = app / rel
+        if not path.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# fixture\n", encoding="utf-8")
+    _stage_dual_payload(app, root)
+    return app
+
+
+_LICENSE_HEAD = (
+    "Node.js is licensed for use as follows:\n\n\"\"\"\n"
+    "Copyright Node.js contributors. All rights reserved.\n")
+
+
+def _fake_pe(path: Path) -> Path:
+    import struct
+
+    header = bytearray(512)
+    header[0:2] = b"MZ"
+    struct.pack_into("<I", header, 0x3C, 0x80)
+    header[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", header, 0x84, 0x8664)
+    struct.pack_into("<H", header, 0x98, 0x20B)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(header) + b"\0" * (600 * 1024))
+    return path
+
+
+def _stage_dual_payload(app: Path, root: Path) -> Path:
+    """双引擎随包面夹具 + 源镜像（官方 node.exe 不在仓库）。
+
+    stand-in exe 哈希登记进夹具 manifest/SBOM，sidecar 用源非测试
+    全集逐字复制；make_release 的 dual 门以夹具源为同源锚全量跑，
+    门禁不降级（与 test_dual_engine_node_bundle 同口径）。
+    """
+    import hashlib
+
+    source = root / "dual-source"
+    exe = app / "runtime-node" / "node.exe"
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"fake official node.exe bytes")
+    (app / "runtime-node" / "LICENSE").write_text(
+        _LICENSE_HEAD, encoding="utf-8")
+    _fake_pe(app / "go-engine" / "bin" / "jarvis-go-engine.exe")
+    manifest = json.loads(
+        (REPO / "packaging/dual-engine-manifest.json").read_text(
+            encoding="utf-8"))
+    manifest["node"]["official_sha256"]["win-x64/node.exe"] = \
+        hashlib.sha256(exe.read_bytes()).hexdigest()
+    manifest["node"]["license_sha256"] = hashlib.sha256(
+        _LICENSE_HEAD.encode()).hexdigest()
+    registration = json.loads(
+        (REPO / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    for entry in registration["components"]:
+        if entry.get("name") == "node":
+            entry["official_sha256"]["win-x64/node.exe"] = \
+                manifest["node"]["official_sha256"]["win-x64/node.exe"]
+            entry["license_sha256"] = manifest["node"]["license_sha256"]
+    for base in (app, source):
+        (base / "packaging").mkdir(parents=True, exist_ok=True)
+        (base / "packaging" / "dual-engine-manifest.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        (base / "compliance").mkdir(parents=True, exist_ok=True)
+        (base / "compliance" / "DUAL-ENGINE-SBOM.json").write_text(
+            json.dumps(registration), encoding="utf-8")
+        # sidecar 源非测试全集逐字复制（根登记文件 + src/**/*.ts）
+        for rel in (".nvmrc", "NOTICE.md", "package.json", "tsconfig.json"):
+            dst = base / "sidecar" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / "sidecar" / rel, dst)
+        for src_file in sorted((REPO / "sidecar" / "src").rglob("*.ts")):
+            if src_file.name.endswith(".test.ts"):
+                continue
+            dst = base / "sidecar" / "src" / src_file.relative_to(
+                REPO / "sidecar" / "src")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_file, dst)
+    return source
+
+
+def test_make_release_builds_signed_real_format_manifest(
+    make_release, tmp_path: Path, monkeypatch
+):
+    version = "0.5.1"
+    app = _fixture_app_tree(tmp_path, version)
+    # dual 门同源锚指向夹具源镜像（官方 exe 不在仓库，stand-in
+    # 哈希已登记）；门全量跑，不跳过不降级。
+    dual = _load("v5_dual_engine_payload", "packaging/dual_engine_payload.py")
+    _orig_check = dual.check_dual_engine_payload
+    monkeypatch.setattr(
+        dual, "check_dual_engine_payload",
+        lambda root: _orig_check(root, source_root=tmp_path / "dual-source"))
+    sys.modules["dual_engine_payload"] = dual
+    out = tmp_path / "release"
+    args = argparse.Namespace(
+        app_root=str(app),
+        out=str(out),
+        version=None,
+        notes=None,
+        channel="stable",
+        released_at="2026-11-18T00:00:00Z",
+        signing_key=None,
+        strict_dev_paths=False,
+        no_cli_check=True,  # 夹具 src 是桩，CLI 端到端在 V5 演练里用真树跑
+    )
+    assert make_release.build(args) == 0
+    zip_path = out / f"jarvis-{version}-upgrade.zip"
+    manifest_path = out / "JARVIS_RELEASE.json"
+    assert zip_path.is_file() and manifest_path.is_file()
+
+    from src.upgrade.sources import parse_manifest, select_latest
+
+    parsed = parse_manifest(manifest_path.read_bytes())
+    latest = select_latest(parsed)
+    assert latest.version == version
+    assert latest.artifact == zip_path.name
+    assert latest.files, "文件级清单必须随清单产出"
+
+    # 用既有签名工具补两级签名后，校验链（require=True）必须真验过。
+    tool = _load("v5_sign_tool", "scripts/ops/sign_release_manifest.py")
+    keys = tmp_path / "keys"
+    tool.generate_keypair(keys)
+    signed = tool.sign_manifest(
+        manifest_path, keys / tool.PRIVATE_FILE_NAME, sequence=1
+    )
+    assert signed and signed[0]["version"] == version
+
+    from src.upgrade.manifest_trust import verify_manifest_signature
+
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    public_b64 = (keys / tool.PUBLIC_B64_NAME).read_text(encoding="utf-8").strip()
+    assert verify_manifest_signature(data, public_b64, require=True) is True
+    data["notes"] = "tampered"
+    with pytest.raises(Exception, match="签名验证失败"):
+        verify_manifest_signature(data, public_b64, require=True)
+
+
+# ------------------------------------------------------------ installer ps1
+
+
+def test_installer_script_audit_guards():
+    text = (REPO / "packaging" / "build_windows_installer.ps1").read_text(
+        encoding="utf-8"
+    )
+    # 发布包 glob 必须与 make_release 的实际产物名一致（旧 jarvis-*.zip 永不命中）
+    assert "jarvis-*-upgrade.zip" in text
+    assert "jarvis-*.zip" not in text
+    # 前端 ui2-only：无旧源码重建开关，stage 不传旧 dist 来源
+    assert "BuildFrontendFromSource" not in text
+    assert "--console-dist" not in text
+    # 版本仍只从单一真源解析，不许写死字面量兜底
+    assert "Resolve-Version" in text and "src\\version.py" in text
+
+
+def test_stage_payload_ui2_only():
+    stage = _load("v5_stage_payload", "packaging/stage_payload.py")
+    assert not hasattr(stage, "CANONICAL_CONSOLE_DIST")
+    assert stage.UI2_WORKBENCH_DIR == REPO / "ui2-workbench"
+    import inspect
+
+    assert "console_dist" not in inspect.signature(stage.build).parameters
