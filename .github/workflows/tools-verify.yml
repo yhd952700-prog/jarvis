@@ -73,4 +73,4 @@ jobs:
           curl -sSfL -o /tmp/grype.tar.gz https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz
           echo "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe  /tmp/grype.tar.gz" | sha256sum -c -
           tar -xzf /tmp/grype.tar.gz -C /tmp grype
-          /tmp/grype version; /tmp/grype sbom:/tmp/sbom.json --fail-on critical || true
+          /tmp/grype version; /tmp/grype sbom:/tmp/sbom.json --fail-on critical
