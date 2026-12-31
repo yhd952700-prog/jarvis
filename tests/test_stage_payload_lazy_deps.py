@@ -83,6 +83,11 @@ MODULE_TO_DIST = {
     "snappy": "python-snappy",
     "stl": "numpy-stl",
     "ulid": "python-ulid",
+    "Bio": "biopython",
+    "currency_converter": "currencyconverter",
+    "kafka": "kafka-python",
+    "nats": "nats-py",
+    "opencc": "opencc-python-reimplemented",
 }
 
 #: pywin32 的顶层模块（发行包统一 pywin32，EXPLICIT_DISTS 整包兜底）。
@@ -100,7 +105,6 @@ DEGRADE_ALLOWLIST = {
     "keyring": "OS 钥匙串可选，缺失返回 None 走文件存储",
     "mem0": "记忆引擎可选，缺失 _mem0_class=None 走自研记忆",
     "pydantic_monty": "沙箱后端可选，缺失返回错误结果不崩",
-    "segno": "TOTP 二维码可选，缺失提示手动输入密钥",
     "trafilatura": "网页提取有 _fallback 降级路径",
     "uiautomation": "电脑操控组件可选，缺失报 native_available=False",
 }
