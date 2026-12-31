@@ -23,6 +23,8 @@ deep/giant-int output crashed the report save.
 """
 from __future__ import annotations
 
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
+
 import hashlib
 import itertools
 import json
@@ -55,10 +57,7 @@ _SAFE_RE = re.compile(r"[A-Za-z0-9_.-]+")
 _RUN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _STATUSES = {"completed", "failed"}
 _PROMOTION = {"none", "pending", "promoted", "rejected"}
-_WINDOWS_RESERVED = frozenset(
-    {"con", "prn", "aux", "nul", "clock$"}
-    | {f"com{i}" for i in range(1, 10)}
-    | {f"lpt{i}" for i in range(1, 10)})
+_WINDOWS_RESERVED = WINDOWS_RESERVED_STEMS_LOWER
 _USAGE_KEYS = {"model", "tokens_in", "tokens_out", "calls", "by_label"}
 _SENSITIVE_KEY_PARTS = ("api_key", "apikey", "token", "secret",
                         "password", "credential", "private_key")

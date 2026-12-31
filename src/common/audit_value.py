@@ -29,7 +29,7 @@ import unicodedata
 from enum import Enum
 from typing import Any, Optional
 
-from src.common.policy_value import bounded_value_ok, int_in_range_or_none, strict_int
+from src.common.policy_value import JOINER_CHARS, bounded_value_ok, int_in_range_or_none, strict_int
 from src.common.redaction import contains_secret, redact_text
 from src.common.retention_value import epoch_or_none
 
@@ -39,7 +39,7 @@ MAX_TEXT = 1024
 MAX_MESSAGE = 8192
 MAX_EVENTS_CAP = 1_000_000
 
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 
 
 def _unsafe(char: str, *, body: bool = False) -> bool:
@@ -878,7 +878,8 @@ def projection_redact(value: Any, *, max_items: int = 20,
     before truncation; non-finite/huge numbers and unsupported
     shapes read a placeholder, never repr, never crash.
     """
-    if _depth > max_depth:
+    if type(max_depth) is not int or type(max_items) is not int \
+            or type(max_string) is not int or _depth > max_depth:
         return "[truncated]"
     if type(value) is dict:
         result: dict = {}

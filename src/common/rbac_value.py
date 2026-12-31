@@ -26,6 +26,7 @@ from typing import Any, List, Optional, Tuple
 
 from .grant_value import grant_id_or_none
 from .policy_value import finite_number_or_none, int_in_range_or_default
+from .schema_value import catastrophic_pattern
 
 SCOPE_TIERS: Tuple[str, ...] = tuple(f"L{i}" for i in range(8))
 _SCOPE_LEVEL = {tier: i for i, tier in enumerate(SCOPE_TIERS)}
@@ -287,7 +288,8 @@ def abac_compare(actual: Any, operator: Any, expected: Any) -> bool:
         return any(_strict_equal(expected, item) for item in items)
     # regex
     if type(actual) is not str or type(expected) is not str \
-            or len(actual) > MAX_ATTR_CHARS or len(expected) > 512:
+            or len(actual) > MAX_ATTR_CHARS or len(expected) > 512 \
+            or catastrophic_pattern(expected):
         return False
     try:
         return re.match(expected, actual) is not None

@@ -16,6 +16,9 @@ the store/bridge approval gates.
 """
 from __future__ import annotations
 
+from src.common.principal_names import (RESERVED_SPACE_IDS,
+                                          RESERVED_SPACE_PREFIXES)
+
 import hashlib
 import json
 import math
@@ -71,8 +74,8 @@ def rpc_identity_or_none(value: Any) -> Optional[str]:
     # agent/Space identity on the execution attribution path.
     squashed = unicodedata.normalize(
         "NFKC", clean).replace(" ", "").casefold()
-    if squashed in ("__unassigned__", "global_legacy") \
-            or squashed.startswith(("role:", "principal:")):
+    if squashed in RESERVED_SPACE_IDS \
+            or squashed.startswith(RESERVED_SPACE_PREFIXES):
         return None
     return clean
 

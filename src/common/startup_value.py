@@ -83,6 +83,9 @@ def count_or_zero(value: Any) -> int:
 
 def _bounded_number(value: Any, cap: float) -> float | None:
     """Exact finite number bounded before float() (giant int safe)."""
+    if type(cap) not in (int, float) \
+            or (type(cap) is float and not math.isfinite(cap)):
+        return None
     if type(value) is int:
         if value < 0:
             return None

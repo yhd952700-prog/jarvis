@@ -35,6 +35,10 @@ verdict indices/counts are exact ints (bool never rides).
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
+from src.common.principal_names import RESERVED_SPACE_IDS
+
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 
 import math
@@ -43,6 +47,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from src.common.policy_value import is_exact_int
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import finite_number_or_none
 from src.common.policy_value import has_substance
 from src.common.policy_value import has_control
@@ -87,7 +92,7 @@ def _unsafe_text(text: str) -> bool:
         if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
             if not prev or not unicodedata.category(prev).startswith("S"):
                 return True
-        elif category == "Cf" and ch not in "\u200c\u200d":
+        elif category == "Cf" and ch not in JOINER_CHARS:
             return True
         elif category == "Cc" and ch not in "\n\t\r":
             return True
@@ -146,7 +151,7 @@ def _reserved_identity(text: str) -> bool:
 
     squashed = "".join(shadow_fold_text(text).split())
     return squashed.startswith(RESERVED_IDENTITY_PREFIXES) \
-        or squashed in ("global_legacy", "__unassigned__")
+        or squashed in RESERVED_SPACE_IDS
 
 
 def text_or_empty(value: Any, max_len: int = MAX_FIELD, *,
@@ -354,7 +359,7 @@ def valid_http_url(value: Any) -> bool:
     from src.common.url_parse import UrlParseError, parse_absolute_url
 
     try:
-        parsed = parse_absolute_url(url, allowed_schemes=("http", "https"))
+        parsed = parse_absolute_url(url, allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         return False
     if parsed.has_userinfo:
@@ -381,7 +386,7 @@ def safe_file_path_or_empty(value: Any) -> str:
     from src.common.path_value import alias_component_or_none
 
     parts = text.split("/")
-    if any(part in ("", ".", "..")
+    if any(part in EMPTY_DOT_SEGMENTS
            or alias_component_or_none(part) is None
            or not _has_substance(part) or _shadow_spelling(part)
            for part in parts):

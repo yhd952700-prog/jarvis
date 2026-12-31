@@ -49,9 +49,13 @@ def interval_or_raise(
     ``time.sleep`` or parking the chain effectively forever.
     """
     number = _number(value)
-    if number is None or not low <= number <= high:
+    lo = _number(low)
+    hi = _number(high)
+    if lo is None or hi is None:
+        raise ValueError("interval_seconds bounds must be finite")
+    if number is None or not lo <= number <= hi:
         raise ValueError("interval_seconds must be a finite number "
-                         f"between {low:g} and {high:g}")
+                         f"between {lo:g} and {hi:g}")
     return number
 
 
@@ -61,14 +65,18 @@ def interval_seconds_or_default(
     allow_zero: bool = False,
 ) -> float:
     """Judged interval seconds, else the caller's safe ``default``."""
+    lo = _number(low)
+    hi = _number(high)
+    fallback = _number(default)
+    if lo is None or hi is None:
+        return fallback if fallback is not None else 1.0
     number = _number(value)
     if number is not None:
         if allow_zero and number <= 0:
             return 0.0
-        if low <= number <= high:
+        if lo <= number <= hi:
             return number
-    fallback = _number(default)
-    if fallback is not None and low <= fallback <= high:
+    if fallback is not None and lo <= fallback <= hi:
         return fallback
     return 1.0
 
@@ -78,7 +86,12 @@ def interval_ms_or_default(
 ) -> int:
     """Judged interval milliseconds: valid numbers clamp into
     ``[low, high]`` (existing SSE contract), garbage reads default."""
+    lo = _number(low)
+    hi = _number(high)
+    fallback = default if type(default) is int else 0
+    if lo is None or hi is None:
+        return fallback
     number = _number(value)
     if number is None or number <= 0:
-        return int(default)
-    return int(min(max(number, low), high))
+        return fallback
+    return int(min(max(number, lo), hi))

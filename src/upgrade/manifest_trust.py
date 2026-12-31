@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, load_json_file
 
 from .downloader import _decode_public_key
 from .errors import ManifestError, SignatureError
@@ -172,7 +172,7 @@ class ManifestTrustStore:
         if not self.path.is_file():
             return None
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = load_json_file(self.path)
         except (OSError, json.JSONDecodeError) as exc:
             raise ManifestError(
                 f"清单可信状态文件损坏（{self.path}）：{exc}。"

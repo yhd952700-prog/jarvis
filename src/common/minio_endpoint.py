@@ -13,6 +13,8 @@ credentials.  Fail-closed: bad input -> None.
 
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import re
 from urllib.parse import urlsplit
 
@@ -44,7 +46,7 @@ def minio_endpoint_check(text: object) -> dict | None:
         rest = item
         if "://" in item:
             scheme, rest = item.split("://", 1)
-            if scheme not in ("http", "https"):
+            if scheme not in HTTP_SCHEMES:
                 return None
             secure = scheme == "https"
         bucket = None

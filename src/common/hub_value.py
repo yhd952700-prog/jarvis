@@ -14,6 +14,8 @@ to catalog_value, never re-implemented here.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import math
 import re
 import urllib.parse
@@ -148,7 +150,7 @@ def weight_source_or_empty(value: Any) -> dict:
             parts = urllib.parse.urlsplit(url)
         except ValueError:
             parts = None
-        if parts is not None and parts.scheme in ("http", "https") \
+        if parts is not None and parts.scheme in HTTP_SCHEMES \
                 and parts.netloc:
             host = parts.hostname or ""
             netloc = host

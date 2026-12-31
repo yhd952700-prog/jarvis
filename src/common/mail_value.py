@@ -219,8 +219,8 @@ def mail_url_or_raise(value: Any, what: str = "url") -> str:
 
 def mail_text_or_raise(value: Any, what: str,
                        limit: int = 1000) -> str:
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > limit:
+    if type(limit) is not int or not isinstance(value, str) \
+            or not value.strip() or len(value) > limit:
         raise ValueError(f"invalid mail {what}")
     return _no_format(value.strip(), what)
 
@@ -596,7 +596,8 @@ def mail_id_text(value: Any, cap: int = 200) -> str:
 def mail_strict_json(text: Any, max_chars: int = 1_000_000):
     """(ok, value): bounded strict JSON (duplicate keys/NaN refuse),
     delegating to atomic_value, the strict-JSON authority."""
-    if type(text) is not str or len(text) > max_chars:
+    if type(text) is not str or type(max_chars) is not int \
+            or len(text) > max_chars:
         return (False, None)
     from src.common.atomic_value import strict_json_loads
     return strict_json_loads(text)

@@ -386,8 +386,9 @@ def parse_json_config_mapping(content: Any) -> Optional[Dict[str, Any]]:
         raise ValueError("non-finite config number")
 
     try:
+        from src.common.json_codec import finite_parse_float
         parsed = json.loads(content, object_pairs_hook=_no_duplicates,
-                            parse_constant=_no_nonfinite)
+                            parse_constant=_no_nonfinite, parse_float=finite_parse_float)
     except (ValueError, RecursionError):
         return None
     if type(parsed) is not dict:

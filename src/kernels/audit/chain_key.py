@@ -174,7 +174,9 @@ def _decode_env_key(raw: str) -> Optional[bytes]:
 
 def _read_file(path: Path) -> Optional[bytes]:
     try:
-        payload = path.read_bytes()
+        from src.common.atomic_write import read_bounded_bytes
+
+        payload = read_bounded_bytes(path, 1024 * 1024)
     except OSError:
         return None
     for prefix in (_DPAPI_PREFIX, _LEGACY_DPAPI_PREFIX):

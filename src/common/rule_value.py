@@ -7,14 +7,14 @@
 from __future__ import annotations
 
 import unicodedata
-from src.common.policy_value import finite_nonnegative_or_none
+from src.common.policy_value import JOINER_CHARS, finite_nonnegative_or_none
 
 
 def _bad_char(ch: str, multiline: bool) -> bool:
     if ch in "\n\t" and multiline:
         return False
     if unicodedata.category(ch) in ("Cc", "Cs", "Cf"):
-        return ch not in ("\u200c", "\u200d")
+        return ch not in JOINER_CHARS
     return False
 
 

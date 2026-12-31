@@ -11,6 +11,11 @@ on:
     branches: [main]
   pull_request:
     branches: [ '**' ]
+  # Manual re-run on an exact head (workflow cluster45): without this
+  # the only way to re-run main CI after an infra flake was another
+  # push, which also cancels the in-flight run. merge-gate already
+  # falls back to HEAD~1 when no base sha exists (dispatch case).
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -76,7 +81,10 @@ jobs:
     # （ci48）另把 bounded-store 类慢测从分钟级压回秒级。
     name: Run Tests (shard ${{ matrix.shard }} of 32)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # cluster46: 80 = collect cap 15m + shard run cap 50m
+    # (ci_pytest_shard.py) + setup/deps overhead; at 60 the
+    # runner cancelled heavy shards before rc=124 verdict.
+    timeout-minutes: 80
     strategy:
       # 3.12 = 唯一支持版本（pyproject: requires-python >=3.12,<3.13；
       # .python-version / Dockerfile 同为 3.12）。3.11 腿已在 B组第二轮
@@ -212,12 +220,9 @@ jobs:
         run: python scripts/verify_test_collection.py
 
       - name: Run Unit Tests (shard ${{ matrix.shard }} of 32)
-        run: |
-          if [ -d tests/ ]; then
-            python scripts/ci_pytest_shard.py --shard ${{ matrix.shard }} --shards 32 tests/
-          else
-            echo "No tests directory found - skipping"
-          fi
+        # cluster49: unconditional -- a missing/renamed tests/ must fail
+        # this step, never exit 0 having run zero tests (ci-cd twin form).
+        run: python scripts/ci_pytest_shard.py --shard ${{ matrix.shard }} --shards 32 tests/
 
       # 门禁契约的「跳过必须显式可见」。刻意不改 tests/conftest.py（多线共享的
       # 热点）：带 gate_contract 标记的用例本地允许 skip 并打印原因，CI 上 skip
@@ -382,6 +387,7 @@ jobs:
       # 无修复版存量（orjson 三条，与 pip-audit 登记同口径）；有修复版必须
       # 升级真修，不许登记忽略。
       - name: Run Trivy vulnerability scan (SARIF collection)
+        if: always()  # ci38: one scanner red must not skip the rest
         run: |
           docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace \
             aquasec/trivy:0.42.0@sha256:b75725d2c11ff54a5fe23f6e8b9a8c6177b8bf5221f08697cf0eed43442b1bfa fs --format sarif --output trivy-results.sarif --exit-code 0 .
@@ -394,6 +400,7 @@ jobs:
           category: trivy
 
       - name: Trivy HIGH/CRITICAL gate (blocking)
+        if: always()  # ci38: collection red must not skip the gate verdict
         run: |
           docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace \
             aquasec/trivy:0.42.0@sha256:b75725d2c11ff54a5fe23f6e8b9a8c6177b8bf5221f08697cf0eed43442b1bfa fs --severity HIGH,CRITICAL --exit-code 1 \
@@ -1651,12 +1658,9 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Run Integration Tests
-        run: |
-          if [ -d tests/integration/ ]; then
-            python -m pytest tests/integration/ -v --tb=short --no-header
-          else
-            echo "No integration tests directory found - skipping"
-          fi
+        # cluster49: unconditional -- a missing/renamed tests/integration/
+        # must fail this step, never exit 0 having run zero tests.
+        run: python -m pytest tests/integration/ -v --tb=short --no-header
 
       # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
       # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。

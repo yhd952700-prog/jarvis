@@ -34,7 +34,7 @@ from typing import Any, Dict, Optional
 
 from src.common.approval_value import (
     approval_id_or_none, binding_record_or_none, epoch_or_none)
-from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock
+from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock, read_bounded_bytes
 
 BINDINGS_FILENAME = "desktop_approval_bindings.json"
 _LOCK_FILENAME = "desktop_approval_bindings.lock"
@@ -89,7 +89,7 @@ class ApprovalBindingStore:
         if not self._path.exists():
             return {"version": _FORMAT_VERSION, "bindings": {}}, 0
         try:
-            raw = self._path.read_bytes()
+            raw = read_bounded_bytes(self._path)
             data = json.loads(raw.decode("utf-8"))
         except (OSError, ValueError, UnicodeDecodeError) as exc:
             raise ApprovalBindingError(

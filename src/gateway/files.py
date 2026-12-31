@@ -1421,6 +1421,12 @@ def save_file_content(
             status_code=400, detail="符号链接文件不能原地保存，请改它指向的原文件")
     if not os.path.isfile(abs_path):
         raise _neutral_not_found()
+    if os.path.getsize(abs_path) > _MAX_READ_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="现有文件过大，拒绝整块读入比对：上限 %d 字节"
+            % _MAX_READ_BYTES,
+        )
     try:
         with open(abs_path, "rb") as handle:
             current = handle.read()

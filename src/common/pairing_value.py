@@ -14,6 +14,8 @@ fail-closed and never str()-ify containers into repr ids.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import re
 from typing import Any, Dict, Optional
 
@@ -306,7 +308,7 @@ def peer_url_or_raise(value: Any) -> str:
 
     try:
         parsed = parse_absolute_url(
-            url, allowed_schemes=("http", "https"))
+            url, allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         raise ValueError(
             "peer base_url must be a bounded label") from None

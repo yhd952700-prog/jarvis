@@ -25,7 +25,7 @@ from functools import partial
 from src.common.hash_chain import sha256_text
 from src.common.hash_chain import canonical_bytes
 from src._time import utc_now_iso_aware_seconds as _utc_now
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, load_json_file
 from src.common.selfmod_value import (
     edits_or_none, extra_or_empty, hashes_or_empty, text_or_none)
 
@@ -170,7 +170,7 @@ def read_evidence(state_dir: Path, proposal_id: str) -> Optional[Dict[str, Any]]
     if not path.is_file():
         return None
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = load_json_file(path)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
     return payload if isinstance(payload, dict) else None

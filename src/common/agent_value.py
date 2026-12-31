@@ -16,7 +16,7 @@ Write faces refuse (``None`` -> caller raises), read faces fail
 closed -- never str()-ified, never character-split.
 """
 from __future__ import annotations
-from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import JOINER_CHARS, int_in_range_or_none
 from src.common.policy_value import finite_number_or_none
 
 import math as _math
@@ -360,7 +360,7 @@ def bounded_text(value: Any, limit: int = MAX_TEXT_CHARS) -> str:
             or _labelled_bad(text):
         return ""
     for ch in text:
-        if ch in "\u200c\u200d":
+        if ch in JOINER_CHARS:
             continue
         if _unicodedata.category(ch) in ("Cf", "Co", "Cn") \
                 or ch in "\u2028\u2029":
@@ -792,7 +792,7 @@ def goal_text_or_none(value: Any) -> Optional[str]:
             or _filler(value) or _labelled_bad(value):
         return None
     for ch in value:
-        if ch in "\u200c\u200d":
+        if ch in JOINER_CHARS:
             continue
         if _unicodedata.category(ch) in ("Cf", "Co", "Cn"):
             return None

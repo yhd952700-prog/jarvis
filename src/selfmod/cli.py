@@ -14,6 +14,7 @@ Examples::
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import argparse
 import json
@@ -105,8 +106,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.command == "propose":
             # Missing/bad edits file is a refusal, not a traceback.
             try:
-                edits = json.loads(
-                    Path(args.edits_file).read_text(encoding="utf-8"))
+                edits = load_json_file(Path(args.edits_file))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 print(f"失败：编辑文件无法读取：{exc}", file=sys.stderr)
                 return 1

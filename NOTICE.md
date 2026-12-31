@@ -1278,7 +1278,10 @@ tomlkit (MIT, Copyright (c) 2018 Sebastien Eustace, 0.15.3):
 TOML config editing with comments preserved for
 `src/common/toml_edit.py`, used unmodified as a library;
 declared in pyproject.toml.
-docling-slim (MIT, Copyright The Docling Contributors, 2.159.2):
+docling-slim (MIT, Copyright The Docling Contributors, 2.159.2) and
+docling-core (MIT, 2.110.0, declared directly 2026-12-31 guard34 --
+the single exit imports docling_core.types.doc, previously only a
+docling-slim transitive dependency):
 DoclingDocument validation/render for `src/common/docling_doc.py`,
 used unmodified as a library; slim base only, no torch/OCR/model
 extras taken; declared in pyproject.toml. Its transitive

@@ -12,6 +12,7 @@ import json
 import unicodedata
 from typing import Any, Optional
 from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 __all__ = [
     "share_text", "share_skill_id", "share_relpath", "share_files",
@@ -51,7 +52,7 @@ def share_relpath(value: Any) -> Optional[str]:
     if text is None or "\\" in text or text.startswith("/"):
         return None
     for part in text.split("/"):
-        if part in ("", ".", "..") or ":" in part:
+        if part in EMPTY_DOT_SEGMENTS or ":" in part:
             return None
         if part.endswith((".", " ")):
             return None
@@ -108,7 +109,7 @@ def share_manifest(raw: Any) -> Optional[dict]:
     if type(raw) is not bytes or len(raw) > _MAX_MANIFEST:
         return None
 
-    from src.common.json_codec import strict_object_pairs as no_dupes
+    from src.common.json_codec import strict_object_pairs as no_dupes, finite_parse_float
 
     def no_const(_name):
         raise ValueError("constant")
@@ -116,7 +117,7 @@ def share_manifest(raw: Any) -> Optional[dict]:
     try:
         parsed = json.loads(raw.decode("utf-8"),
                             object_pairs_hook=no_dupes,
-                            parse_constant=no_const)
+                            parse_constant=no_const, parse_float=finite_parse_float)
     except (UnicodeDecodeError, ValueError, RecursionError):
         return None
     return parsed if type(parsed) is dict else None

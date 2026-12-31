@@ -10,7 +10,7 @@ truncated and newline-riding.  Text judgement delegates to
 canonical True/1.
 """
 from __future__ import annotations
-from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import JOINER_CHARS, finite_number_or_none
 
 import re
 import unicodedata
@@ -32,7 +32,7 @@ def _shadow_text(text: str) -> bool:
         return True
     if unicodedata.category(text[0]).startswith("M"):
         return True
-    if text[0] in ("\u200c", "\u200d") or text[-1] in ("\u200c", "\u200d"):
+    if text[0] in JOINER_CHARS or text[-1] in JOINER_CHARS:
         return True
     return any(
         unicodedata.category(ch) in ("Co", "Cn", "Me")

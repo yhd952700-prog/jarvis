@@ -130,7 +130,8 @@ def feed_link_or_empty(value: Any) -> str:
 
 def _exact_int(value: Any, low: int = 0,
                high: int = 1000000) -> Optional[int]:
-    if type(value) is int and low <= value <= high:
+    if type(value) is int and type(low) is int \
+            and type(high) is int and low <= value <= high:
         return value
     return None
 

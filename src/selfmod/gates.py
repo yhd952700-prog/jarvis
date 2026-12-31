@@ -16,6 +16,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import hashlib
 import json
@@ -420,7 +421,7 @@ def validate_snapshot(snapshot_dir: Path, edits: Sequence[FileEdit]) -> List[str
     if not manifest_path.is_file():
         return [f"回滚点缺少 backup.json：{manifest_path}"]
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = load_json_file(manifest_path)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return [f"回滚点 manifest 无法解析：{type(exc).__name__}"]
     rows = backup_entries_or_none(manifest)

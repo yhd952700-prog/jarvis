@@ -15,7 +15,7 @@ secret 键 params 原样进请求与拒绝记录。
 from __future__ import annotations
 
 from typing import Any, Optional
-from src.common.policy_value import strict_int
+from src.common.policy_value import JOINER_CHARS, strict_int
 
 __all__ = [
     "health_error_parts", "judged_cache_fresh", "judged_cache_moment",
@@ -198,7 +198,7 @@ def _remind_invisible(text: str) -> bool:
     import unicodedata
     for ch in text:
         code = ord(ch)
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue  # ZWNJ/ZWJ legitimate in names/labels
         if unicodedata.category(ch) in (
                 "Cc", "Cf", "Cs", "Zl", "Zp", "Co", "Cn") \

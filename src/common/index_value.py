@@ -9,6 +9,9 @@ legacy bad row never poisons the whole index read.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, WINDOWS_RESERVED_STEMS
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
+
 import math
 import re
 import unicodedata
@@ -43,13 +46,10 @@ _SOURCE_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _META_KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 RESERVED_META_KEYS = frozenset({"schema", "scope_id", "fingerprint"})
-_DOS_RESERVED = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)})
+_DOS_RESERVED = WINDOWS_RESERVED_STEMS
 
 
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 
 
 def _unsafe_char(text: str, index: int) -> bool:
@@ -226,7 +226,7 @@ def path_key_or_none(value: Any) -> Optional[str]:
             or "%" in text or any(ch in '<>"|?*' for ch in text):
         return None
     parts = text.split("/")
-    if any(part in ("", ".", "..") or part != part.strip()
+    if any(part in EMPTY_DOT_SEGMENTS or part != part.strip()
            or part.endswith(".") or not _has_substance(part)
            or len(part.encode("utf-8")) > 255
            or part.split(".", 1)[0].strip().upper() in _DOS_RESERVED

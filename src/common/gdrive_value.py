@@ -29,6 +29,8 @@ def _clean(value: Any, limit: int,
     # exact str：evil 子类 strip() 钩子造 secret 身份不跑
     # （drive-check-b）；secret 形名/id/query 不骑行，
     # token 本体是合法 secret 单独放行。
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value.strip()

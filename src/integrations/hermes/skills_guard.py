@@ -21,7 +21,7 @@ from datetime import datetime, UTC
 from pathlib import Path
 
 from src.common.atomic_value import strict_json_loads
-from src.common.atomic_write import atomic_write_json
+from src.common.atomic_write import atomic_write_json, read_bounded_bytes
 from src.common.threat_value import (
     SEVERITIES,
     effective_verdict,
@@ -1107,7 +1107,7 @@ def _unscanned_text_padded_code(file_path: Path, rel_path: str) -> list[SkillsGu
     try:
         if file_path.suffix.lower() in _PADDED_CODE_EXEMPT_SUFFIXES or file_path.stat().st_size > 2_000_000:
             return []
-        data = file_path.read_bytes()
+        data = read_bounded_bytes(file_path, 2_000_000)
     except OSError:
         return [_unreadable_finding(rel_path)]
     if b"\0" in data[:8192]:

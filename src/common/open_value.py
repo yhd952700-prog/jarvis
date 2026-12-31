@@ -13,6 +13,8 @@ echoes. Loopback judgement delegates to ``loopback.is_loopback_host``.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -56,7 +58,7 @@ def judged_open_url(value: Any) -> str:
         port = parts.port
     except ValueError:
         return ""
-    if parts.scheme not in ("http", "https"):
+    if parts.scheme not in HTTP_SCHEMES:
         return ""
     if parts.username or parts.password:
         return ""

@@ -540,7 +540,8 @@ def _known_values_or_none(values: Any, cap: int):
     dimensions (critique-check-b).  Names are exact bounded
     tokens, shadow duplicates refuse.
     """
-    if type(values) not in (set, frozenset, tuple, list) \
+    if type(cap) is not int \
+            or type(values) not in (set, frozenset, tuple, list) \
             or len(values) > cap:
         return None
     known = set()

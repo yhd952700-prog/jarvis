@@ -77,7 +77,7 @@ def judged_reversibility(value: Any) -> Optional[str]:
 
 
 def _cap(value: Any, default: int, high: int) -> int:
-    if type(value) is not int:
+    if type(value) is not int or type(high) is not int:
         return default
     return max(0, min(high, value))
 

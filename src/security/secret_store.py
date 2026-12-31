@@ -44,7 +44,12 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock, fsync_directory
+from src.common.atomic_write import (
+    atomic_write_bytes,
+    exclusive_file_lock,
+    fsync_directory,
+    read_bounded_bytes,
+)
 from src.common.data_paths import resolve_store_path
 from src.common.path_value import literal_glob_pattern_or_none
 from src.common.env_compat import (
@@ -285,7 +290,7 @@ def _copy_store_dir_and_verify(source: Path, target: Path) -> None:
             dst.parent.mkdir(parents=True, exist_ok=True)
             if src.is_symlink() or src.stat().st_size > _MAX_TREE_FILE_BYTES:
                 raise OSError("密钥库迁移源文件形状异常")
-            payload = src.read_bytes()
+            payload = read_bounded_bytes(src, _MAX_TREE_FILE_BYTES)
             with open(dst, "wb") as handle:
                 handle.write(payload)
                 handle.flush()

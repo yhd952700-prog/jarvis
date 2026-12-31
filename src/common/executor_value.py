@@ -419,6 +419,8 @@ def bounded_text_or_empty(value: Any, cap: int = MAX_TEXT) -> str:
 
 def redacted_text_or_empty(value: Any, cap: int = MAX_ERROR) -> str:
     """Bounded redacted text for error/feedback read surfaces."""
+    if type(cap) is not int or cap < 0:
+        return ""
     text = bounded_text_or_empty(value, cap * 4).strip()
     if not text:
         return ""
@@ -572,7 +574,8 @@ def finite_float_or_none(value: Any) -> Optional[float]:
 def bounded_count_or_default(value: Any, default: int,
                              low: int, high: int) -> int:
     number = strict_int(value)
-    if number is None or not low <= number <= high:
+    if number is None or type(low) is not int \
+            or type(high) is not int or not low <= number <= high:
         return default
     return number
 

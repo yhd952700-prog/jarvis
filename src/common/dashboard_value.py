@@ -215,6 +215,8 @@ def text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
 
 def count_or_none(value: Any, cap: int = MAX_COUNT) -> Optional[int]:
     """Exact int in [0, cap]; decimal-string verdict counts too."""
+    if type(cap) is not int:
+        return None
     if type(value) is int:
         return value if 0 <= value <= cap else None
     if type(value) is str and len(value) <= 64:

@@ -15,7 +15,7 @@ read available.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import math
 import time
@@ -63,7 +63,7 @@ def _unsafe_text(text: str, *, identity: bool = True) -> bool:
     # variation-selector / noncharacter shadow suffixes (c);
     # detail body keeps emoji variation selectors.
     for ch in text:
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return True
@@ -87,7 +87,7 @@ def _visible_substance(text: str) -> bool:
     # Pure combining marks / pure joiners read as an identity (c).
     return any(
         unicodedata.category(ch)[0] not in ("M", "Z")
-        and ch not in ("\u200c", "\u200d")
+        and ch not in JOINER_CHARS
         for ch in text)
 
 

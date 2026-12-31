@@ -23,6 +23,7 @@ import unicodedata
 from typing import Any, Optional
 
 from src.common.policy_value import (
+    JOINER_CHARS,
     bounded_value_ok,
     finite_number,
     int_in_range_or_none,
@@ -63,12 +64,12 @@ def _shadow_or_split(text: str) -> bool:
     if _leading_mark(text) or _shadow_glyph(text) \
             or _split_secret(text):
         return True
-    if text and (text[0] in ("\u200c", "\u200d")
-                 or text[-1] in ("\u200c", "\u200d")):
+    if text and (text[0] in JOINER_CHARS
+                 or text[-1] in JOINER_CHARS):
         return True
     return any(
         unicodedata.category(ch) in ("Me", "Cf")
-        and ch not in ("\u200c", "\u200d")
+        and ch not in JOINER_CHARS
         or ch == "\u034f"
         for ch in text)
 

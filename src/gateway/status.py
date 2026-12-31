@@ -43,6 +43,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import logging
@@ -278,7 +279,7 @@ def _collect_last_death_report() -> dict[str, Any]:
         if not name.endswith(".json") or name.startswith(".") or ".tmp-" in name:
             continue
         try:
-            state = json.loads(entry.read_text(encoding="utf-8"))
+            state = load_json_file(entry)
         except (OSError, ValueError):
             saw_corrupt_state = True
             continue
@@ -291,7 +292,7 @@ def _collect_last_death_report() -> dict[str, Any]:
             continue
         report_path = Path(str(recorded))
         try:
-            report = json.loads(report_path.read_text(encoding="utf-8"))
+            report = load_json_file(report_path)
         except (OSError, ValueError):
             saw_stale_path = True
             continue

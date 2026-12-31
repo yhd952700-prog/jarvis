@@ -68,13 +68,16 @@ def positive_int_or_default(value: Any, default: int, *,
                             high: int = 100000) -> int:
     if type(value) is not int:
         return default
-    return value if 1 <= value <= high else default
+    return value if type(high) is int and 1 <= value <= high \
+        else default
 
 
 def finite_seconds_or_default(value: Any, default: float, *,
                               low: float = 0.1, high: float = 86400.0) -> float:
     number = finite_time_or_none(value)
-    if number is None or not low <= number <= high:
+    lo_n, hi_n = finite_time_or_none(low), finite_time_or_none(high)
+    if number is None or lo_n is None or hi_n is None \
+            or not lo_n <= number <= hi_n:
         return float(default)
     return number
 

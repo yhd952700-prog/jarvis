@@ -16,7 +16,7 @@ the TS core -- this module only judges verdict shape.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import math
 import unicodedata
@@ -61,7 +61,7 @@ _VOICE_SOURCES = frozenset({"stored", "default", "env"})
 
 def _unsafe_text(text: str) -> bool:
     return any(
-        ch not in ("\u200c", "\u200d")
+        ch not in JOINER_CHARS
         and unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
         for ch in text)
 
@@ -176,7 +176,7 @@ def _identity_text(value: Any, max_chars: int) -> str:
     # Invisible format chars are shadow spelling, not a second
     # identity beside the plain one (ZWJ/ZWNJ names keep theirs).
     text = "".join(ch for ch in text
-                   if ch in ("\u200c", "\u200d")
+                   if ch in JOINER_CHARS
                    or unicodedata.category(ch) != "Cf")
     if not text or len(text) > max_chars \
             or any(ch.isspace() for ch in text) \

@@ -1590,7 +1590,9 @@ doclang==0.11.0 \
 docling-core==2.110.0 \
     --hash=sha256:3b3f0862d40e1621c50e2294fcdc439f7cd1360798745ba2582a6b5176973f8d \
     --hash=sha256:2f16100582f6abc4d8407acb8101471223288c6f3a2730f507ef529d2e4136b8
-    # via docling-slim
+    # via
+    #   docling-slim
+    #   jarvis-ai-os (pyproject.toml)
 docling-slim==2.159.2 \
     --hash=sha256:564f3d988470e92da57a2b1e38856d5b03bea039190f8b5865caf83423481587 \
     --hash=sha256:4b77c3dd2755c5c46ea0e9448de1d8c989ad67e46a50fbbd15475a9da31f213f

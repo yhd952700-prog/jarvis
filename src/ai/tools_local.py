@@ -531,11 +531,12 @@ def _verify_written_artifact(path: str, content: str) -> Dict[str, Any]:
                     "error": f"写入后回读校验失败：文件不存在：{path}"}
         stat = os.stat(path)
         with open(path, "rb") as handle:
-            data = handle.read()
+            # Streamed digest: a swapped-in huge file must not be
+            # loaded whole just to prove it differs.
+            disk_sha = hashlib.file_digest(handle, "sha256").hexdigest()
     except OSError as exc:
         return {"ok": False, "path": os.path.abspath(path),
                 "error": f"写入后回读校验失败：无法读取 {path}（{exc}）"}
-    disk_sha = hashlib.sha256(data).hexdigest()
     ok = stat.st_size > 0 and disk_sha in accepted
     verification: Dict[str, Any] = {
         "ok": ok,

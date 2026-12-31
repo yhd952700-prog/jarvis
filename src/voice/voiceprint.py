@@ -352,7 +352,9 @@ def _pairwise_intra(embeddings: Sequence[Any]) -> List[float]:
 def _load_or_create_key() -> bytes:
     path = Path(key_path())
     if path.is_file():
-        key = path.read_bytes()
+        from src.common.atomic_write import read_bounded_bytes
+
+        key = read_bounded_bytes(path, 1024 * 1024)
         if len(key) != 32:
             raise ValueError("声纹密钥文件损坏（长度不对），请删除声纹注册后重新注册")
         return key

@@ -55,7 +55,8 @@ _finite_number = finite_number_or_none
 def snapshot_age(stamp: Any, now: float) -> Optional[float]:
     """Age of a judged past epoch stamp; garbage/future -> None."""
     at = _finite_number(stamp)
-    if at is None or at <= 0 or at > now:
+    if at is None or _finite_number(now) is None \
+            or at <= 0 or at > now:
         return None
     return now - at
 
@@ -65,7 +66,8 @@ def snapshot_age(stamp: Any, now: float) -> Optional[float]:
 def backoff_active(failed_at: Any, now: float, window: float) -> bool:
     """Failure backoff only from a judged past stamp in-window."""
     age = snapshot_age(failed_at, now)
-    return age is not None and age <= window
+    return age is not None and _finite_number(window) is not None \
+        and age <= window
 
 
 snapshot_dict = exact_dict_copy

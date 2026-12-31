@@ -23,6 +23,8 @@ fail-closed。CORS 配置面判定仍归 cors_value（浏览器序列化
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import ipaddress
 import re
 import unicodedata
@@ -114,7 +116,7 @@ def parse_origin_or_none(value: Any) -> Optional[ParsedUrl]:
         return None
     try:
         parsed = parse_absolute_url(
-            raw, allowed_schemes=("http", "https"))
+            raw, allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         return None
     if (parsed.has_userinfo or parsed.has_fragment
@@ -241,7 +243,7 @@ def referer_same_origin_as_host(value: Any, host_header: Any, *,
     if any(_split_secret(seg) for seg in
            re.split(r"[^A-Za-z0-9._\-]+", decoded) if seg):
         return False
-    schemes = ("http", "https") if allow_https is True else ("http",)
+    schemes = HTTP_SCHEMES if allow_https is True else ("http",)
     try:
         parsed = parse_absolute_url(raw, allowed_schemes=schemes)
     except UrlParseError:
@@ -343,9 +345,9 @@ def urls_same_origin(old: Any, new: Any, *,
     """
     try:
         old_parsed = parse_absolute_url(
-            old, allowed_schemes=("http", "https"))
+            old, allowed_schemes=HTTP_SCHEMES)
         new_parsed = parse_absolute_url(
-            new, allowed_schemes=("http", "https"))
+            new, allowed_schemes=HTTP_SCHEMES)
     except (UrlParseError, TypeError):
         return False
     # origin-check-c: userinfo/secret/未指定主机与

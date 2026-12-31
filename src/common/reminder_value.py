@@ -12,7 +12,7 @@ lead/run_at 垃圾）绝不拖垮整表 list/describe。通用
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import finite_number_or_none
 
 import re
@@ -70,7 +70,7 @@ def _invisible(text: str, *, body: bool = False) -> bool:
     绝不拆影子身份或骑行标题；正文保留换行/制表与 emoji 变体
     选择符（补充变体选择符正文亦拒，g），ZWNJ/ZWJ 保留人名用法。"""
     for ch in text:
-        if ch in "\u200c\u200d":
+        if ch in JOINER_CHARS:
             continue
         if body and ch in "\n\t":
             continue
@@ -97,7 +97,7 @@ def _canonical(text: str, *, collapse: bool = False) -> str:
 def _has_substance(text: str) -> bool:
     """须有可见基字（g）：纯组合标记/纯连接符不是身份/标题。"""
     return any(
-        ch not in "\u200c\u200d"
+        ch not in JOINER_CHARS
         and not ("\ufe00" <= ch <= "\ufe0f")
         and unicodedata.category(ch) not in ("Mn", "Me", "Zs")
         for ch in text)
@@ -289,7 +289,8 @@ def judged_reminder_space_ids(value: Any) -> List[str]:
 def _judged_clock(value: Any, high: int) -> Optional[int]:
     if type(value) is not int:
         return None
-    return value if 0 <= value <= high else None
+    return value if type(high) is int and 0 <= value <= high \
+        else None
 
 
 def _judged_run_at(value: Any, *, past: bool = False) -> str:

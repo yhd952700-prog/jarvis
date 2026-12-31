@@ -46,6 +46,7 @@ Space 漏拦；gateway speak/status 的 space_id 服务端验 membership，
 Bot voice_speak 只认服务端 contextvar。
 """
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import logging
@@ -78,7 +79,7 @@ def _settings_file_providers() -> Dict[str, str]:
 
         path = settings_path()
         if path.is_file():
-            loaded = json.loads(path.read_text(encoding="utf-8"))
+            loaded = load_json_file(path)
             # speech-check-d: shadow keys/values one identity,
             # conflict-drop; judgement in voice_shape_value.
             from src.common.voice_shape_value import (
@@ -313,7 +314,7 @@ def _load_tts_spend() -> Dict[str, Any]:
         if path.stat().st_size > 4 * 1024 * 1024:
             logger.warning("云端 TTS 台账过大，按空账处理：%s", path)
             return empty
-        loaded = json.loads(path.read_text(encoding="utf-8"))
+        loaded = load_json_file(path)
     except FileNotFoundError:
         return empty
     except Exception as exc:  # noqa: BLE001 - 台账损坏不许拖垮语音

@@ -44,7 +44,7 @@ judgement to the principal shadow fold; no local copies.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import math
 import unicodedata
@@ -119,7 +119,7 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
         if multiline and ch in "\n\t\r":
             continue
         # ZWNJ/ZWJ are legitimate in names and emoji sequences.
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         # CGJ and variation selectors split one visual identity
         # into shadow identities; VS stays legal in body text
@@ -138,7 +138,8 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
 
 
 def _judged_cap(cap: Any, default: int, maximum: int) -> Optional[int]:
-    if type(cap) is not int or not 0 <= cap <= maximum:
+    if type(cap) is not int or type(maximum) is not int \
+            or not 0 <= cap <= maximum:
         return None
     return cap
 
@@ -151,6 +152,8 @@ def _field_name(what: Any) -> str:
 
 def _clean_label_text(value: Any, cap: int) -> Optional[str]:
     """Exact bounded non-secret single-line text, stripped."""
+    if type(cap) is not int:
+        return None
     text = _exact_text(value, cap + _RAW_SLACK)
     if text is None:
         return None
@@ -496,7 +499,7 @@ def judged_qualified_indices(value: Any, total: int) -> list:
 
 
 def _clean_hit_text(value: Any, cap: int) -> str:
-    if cap <= 0:
+    if type(cap) is not int or cap <= 0:
         return ""
     text = _exact_text(value, _TEXT_RAW_CAP)
     if text is None or _unsafe(text, multiline=True) \

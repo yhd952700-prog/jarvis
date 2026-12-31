@@ -14,7 +14,8 @@ and never a substring-matchable string).
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import int_in_range_or_raise
 
 import binascii
@@ -108,7 +109,7 @@ def _invisible(ch: str, *, display: bool = False) -> bool:
     # the same visual identity into shadow spellings (jwt-check-c,
     # same rule as auth-check-d).  Display text (user_agent) keeps
     # emoji variation selectors; identity faces refuse them.
-    if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ: names, emoji
+    if ch in JOINER_CHARS:  # ZWNJ/ZWJ: names, emoji
         return False
     # Filler glyphs (Hangul/Braille blank, object replacement,
     # Khmer filler) are invisible shadow spellings in identity
@@ -1439,7 +1440,7 @@ def audience_clean(value: Any) -> Optional[Any]:
 
 
 def _strict_json_object(raw: bytes) -> Optional[Dict[str, Any]]:
-    from src.common.json_codec import strict_object_pairs as no_duplicates
+    from src.common.json_codec import strict_object_pairs as no_duplicates, finite_parse_float
 
     def no_constant(name):
         raise ValueError("non-finite constant")
@@ -1448,7 +1449,7 @@ def _strict_json_object(raw: bytes) -> Optional[Dict[str, Any]]:
         parsed = json.loads(
             raw.decode("utf-8"),
             object_pairs_hook=no_duplicates,
-            parse_constant=no_constant)
+            parse_constant=no_constant, parse_float=finite_parse_float)
     except (ValueError, UnicodeDecodeError, RecursionError):
         return None
     return parsed if type(parsed) is dict else None
@@ -1571,7 +1572,7 @@ def store_path_or_raise(value: Any) -> str:
     from src.common.path_value import component_or_none
     segments = value.replace("\\", "/").split("/")
     for index, segment in enumerate(segments):
-        if segment in ("", ".", ".."):
+        if segment in EMPTY_DOT_SEGMENTS:
             continue
         if index == 0 and len(segment) == 2 \
                 and segment[1] == ":" and segment[0].isalpha():

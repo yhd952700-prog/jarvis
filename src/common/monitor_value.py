@@ -19,6 +19,8 @@ identity, a baseline, or an alert. Judgement only.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import math
 import unicodedata
 from typing import Any, Optional
@@ -484,7 +486,7 @@ def evidence_link_or_none(value: Any) -> Optional[str]:
         host = parts.hostname
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not host \
+    if parts.scheme not in HTTP_SCHEMES or not host \
             or parts.username or parts.password:
         return None
     return judged

@@ -20,6 +20,7 @@ IPC，只有空布尔、状态枚举值与 created_at 字符串排序 rank
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import os
@@ -81,7 +82,7 @@ def _load_raw() -> Optional[List[Any]]:
     try:
         if path.stat().st_size > _MAX_STORE_BYTES:
             return None
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = load_json_file(path)
     except (OSError, ValueError):
         return []
     return data if isinstance(data, list) else []

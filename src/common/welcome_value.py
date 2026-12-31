@@ -22,6 +22,8 @@ lines, control/format characters, or lone surrogates.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
 import unicodedata
 from typing import Any
 from urllib.parse import urlsplit
@@ -124,13 +126,13 @@ def model_item_enabled(item: Any) -> bool:
 
 def wizard_text_or_none(value: Any, max_chars: int) -> str | None:
     """Bounded single-line wizard input, or None when invalid."""
-    if not isinstance(value, str):
+    if not isinstance(value, str) or type(max_chars) is not int:
         return None
     text = value.strip()
     if not text or len(text) > max_chars:
         return None
     if any(unicodedata.category(ch) in ("Cc", "Cf")
-           and ch not in ("\u200c", "\u200d") for ch in text):
+           and ch not in JOINER_CHARS for ch in text):
         return None
     return text
 
@@ -144,6 +146,6 @@ def wizard_base_url_or_none(value: Any) -> str | None:
         parts = urlsplit(text)
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not parts.netloc:
+    if parts.scheme not in HTTP_SCHEMES or not parts.netloc:
         return None
     return text

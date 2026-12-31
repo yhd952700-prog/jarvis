@@ -20,6 +20,17 @@ from dataclasses import dataclass
 
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
+MAX_TOTAL_DICE = 100_000
+MAX_SIDES = 1_000_000
+MAX_NOTATION = 10_000
+MAX_MODIFIER = 1_000_000_000
+
+
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
 
 @dataclass
 class DiceRollResult:
@@ -201,10 +212,9 @@ class DicePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if count < 1:
-            raise ValueError("Dice count must be at least 1")
-        if sides < 2:
-            raise ValueError("Dice must have at least 2 sides")
+        _check_int("count", count, 1, MAX_TOTAL_DICE)
+        _check_int("sides", sides, 2, MAX_SIDES)
+        _check_int("modifier", modifier, -MAX_MODIFIER, MAX_MODIFIER)
 
         rolls = [self._rng.randint(1, sides) for _ in range(count)]
         total = sum(rolls) + modifier
@@ -243,6 +253,8 @@ class DicePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_int("sides", sides, 2, MAX_SIDES)
+        _check_int("modifier", modifier, -MAX_MODIFIER, MAX_MODIFIER)
         rolls = [self._rng.randint(1, sides) for _ in range(2)]
         kept = max(rolls)
         total = kept + modifier
@@ -274,6 +286,8 @@ class DicePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        _check_int("sides", sides, 2, MAX_SIDES)
+        _check_int("modifier", modifier, -MAX_MODIFIER, MAX_MODIFIER)
         rolls = [self._rng.randint(1, sides) for _ in range(2)]
         kept = min(rolls)
         total = kept + modifier
@@ -313,8 +327,9 @@ class DicePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if count < 1 or sides < 2:
-            raise ValueError("Invalid dice parameters")
+        _check_int("count", count, 1, MAX_TOTAL_DICE)
+        _check_int("sides", sides, 2, MAX_SIDES)
+        _check_int("modifier", modifier, -MAX_MODIFIER, MAX_MODIFIER)
 
         min_val = count + modifier
         max_val = count * sides + modifier
@@ -409,6 +424,8 @@ class DicePlugin(BasePlugin):
         Returns:
             Tuple of (dice_groups, modifier).
         """
+        if not isinstance(notation, str) or len(notation) > MAX_NOTATION:
+            raise ValueError("Invalid dice notation")
         notation = notation.strip().lower()
         dice_groups: List[Tuple[int, int]] = []
         modifier = 0
@@ -436,8 +453,10 @@ class DicePlugin(BasePlugin):
             if sign == '-':
                 count = -count
 
-            if sides < 2:
+            if sides < 2 or sides > MAX_SIDES:
                 raise ValueError(f"Invalid die sides: d{sides}")
+            if abs(count) > MAX_TOTAL_DICE:
+                raise ValueError("Too many dice")
 
             dice_groups.append((abs(count), sides))
 
@@ -466,7 +485,11 @@ class DicePlugin(BasePlugin):
         # Actually, negative dice don't make sense mathematically the same way
         # Let's just use positive groups
         dice_groups = [(abs(c), s) for c, s in dice_groups if c > 0]
+        if sum(c for c, _ in dice_groups) > MAX_TOTAL_DICE:
+            raise ValueError("Too many dice")
         modifier += neg_adjustment  # This is a simplification
+        if abs(modifier) > MAX_MODIFIER:
+            raise ValueError("Modifier too large")
 
         return dice_groups, modifier
 
@@ -484,6 +507,8 @@ class DicePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        if type(limit) is not int:
+            raise ValueError("limit must be an int")
         recent = self._history[-limit:] if limit > 0 else []
         return [
             {

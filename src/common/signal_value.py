@@ -16,6 +16,7 @@ import signal as _signal
 import unicodedata as _unicodedata
 from typing import Any, Optional
 from src.common.distill_value import secret_shaped
+from src.common.policy_value import JOINER_CHARS
 
 MAX_REASON = 256
 MAX_TYPE = 256
@@ -53,7 +54,7 @@ def _unsafe_text(text: str) -> bool:
         category = _unicodedata.category(ch)
         if category in ("Cc", "Cs", "Zl", "Zp", "Co", "Cn"):
             return True
-        if category == "Cf" and ch not in ("\u200c", "\u200d"):
+        if category == "Cf" and ch not in JOINER_CHARS:
             return True
         if 0xFDD0 <= ord(ch) <= 0xFDEF or (ord(ch) & 0xFFFE) == 0xFFFE:
             return True
@@ -69,7 +70,8 @@ def _clean_text(raw: Any, max_len: int) -> Optional[str]:
     Only ordinary space/tab padding trims; shadow-whitespace
     padding is a second spelling, never laundered into the bare
     text."""
-    if type(raw) is not str or len(raw) > max_len + 64:
+    if type(raw) is not str or type(max_len) is not int \
+            or len(raw) > max_len + 64:
         return None
     text = raw.strip(" \t")
     if not text or len(text) > max_len:

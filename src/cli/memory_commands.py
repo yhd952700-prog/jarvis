@@ -22,7 +22,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, load_json_file
 from src.common.search_value import (
     search_identity_or_none,
     search_limit,
@@ -662,8 +662,7 @@ def handle_memory_command(
                 )
                 result = {"status": "exported", "file": output, "count": result["count"]}
         elif args.memory_command == "import":
-            with open(path_text_or_raise(args.file, "file"), "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = load_json_file(path_text_or_raise(args.file, "file"))
             result = manager.import_memory(data)
         else:
             print(f"Unknown memory command: {command_label(args.memory_command)}")

@@ -21,7 +21,7 @@ from .principal_names import (
     MAX_PRINCIPAL_CHARS, MAX_PRINCIPALS, normalize_principal,
     principal_or_none, shadow_fold_text)
 from .profile_value import judge_single_line
-from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import JOINER_CHARS, true_bool as _true_bool
 from src.common.policy_value import int_in_range_or_none
 owner_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 __all__ = ["MAX_PRINCIPAL_CHARS"]
@@ -144,7 +144,7 @@ def _unsafe_text(text: str) -> bool:
             return True
         if 0x20D0 <= ord(ch) <= 0x20F0 or 0xFE20 <= ord(ch) <= 0xFE2F:
             return True
-        if unicodedata.category(ch) == "Cf" and ch not in ("\u200c", "\u200d"):
+        if unicodedata.category(ch) == "Cf" and ch not in JOINER_CHARS:
             return True
         if unicodedata.category(ch) == "Cc" and ch not in ("\n", "\t", "\r"):
             return True

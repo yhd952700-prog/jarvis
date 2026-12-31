@@ -132,7 +132,7 @@ def bounded_count(value: Any, *, maximum: int, name: str) -> int:
     """Real int count in [0, maximum]; bool/garbage/huge fail closed."""
     if type(value) is not int:
         raise TypeError(f"{name} must be an integer")
-    if value < 0 or value > maximum:
+    if type(maximum) is not int or value < 0 or value > maximum:
         raise ValueError(f"{name} must be in [0, {maximum}]")
     return value
 

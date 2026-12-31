@@ -528,7 +528,7 @@ def secret_name_or_none(value: Any) -> Optional[str]:
 def opaque_or_none(value: Any, high: int) -> Optional[str]:
     """Opaque flow value (code/state/challenge): bounded text,
     no whitespace/control; containers never repr-ride."""
-    if type(value) is not str:
+    if type(value) is not str or type(high) is not int:
         return None
     if not value or len(value) > high:
         return None

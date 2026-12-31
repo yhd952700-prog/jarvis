@@ -144,6 +144,11 @@ def _construct_metric(match, classes, regex):
     """
     cls = classes[match]
     if match == 4:
+        from src.common.schema_value import catastrophic_pattern
+
+        if type(regex) is not str or len(regex) > 2000 \
+                or catastrophic_pattern(regex):
+            raise ValueError("catastrophic regex pattern rejected")
         return cls(regex=regex, track=False)
     return cls(track=False)
 

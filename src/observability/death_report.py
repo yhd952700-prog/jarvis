@@ -30,6 +30,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file, read_prefix_bytes
 from src.common.cli_value import argv_or_raise
 
 import argparse
@@ -138,7 +139,7 @@ def read_proc_snapshot(pid: int) -> dict[str, Any] | None:
         # 进程仍在时有界重试，避免把活进程误报成无命令。
         command = []
         for _attempt in range(50):
-            raw_cmdline = (proc / "cmdline").read_bytes()
+            raw_cmdline = read_prefix_bytes(proc / "cmdline", 1024 * 1024)
             command = [part for part in raw_cmdline.decode("utf-8", "replace").split("\0") if part]
             if command or not proc.is_dir():
                 break
@@ -202,7 +203,7 @@ def read_sample_file(path: Path | str | None) -> dict[str, Any] | None:
     if text is None:
         return None
     try:
-        data = json.loads(Path(text).read_text(encoding="utf-8"))
+        data = load_json_file(Path(text))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -704,7 +705,7 @@ def latest_report(report_dir: Path | str, name: str) -> dict[str, Any] | None:
         return None
     path = Path(directory) / f"{judged_name}-latest.json"
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return load_json_file(path)
     except (FileNotFoundError, OSError, ValueError):
         return None
 
@@ -762,7 +763,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv_or_raise(argv))
     if args.mode == "validate":
         try:
-            report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+            report = load_json_file(Path(args.report))
         except (OSError, ValueError) as exc:
             print(f"invalid: cannot read report: {exc}", file=sys.stderr)
             return 1

@@ -41,6 +41,8 @@ none redone here.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_SPACE_IDS
+
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 
 import ipaddress
@@ -50,7 +52,7 @@ from urllib.parse import unquote, urlparse
 
 from src.common.provider_value import model_or_none
 from src.common.session_value import secret_shaped_text
-from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import JOINER_CHARS, int_in_range_or_none
 
 MAX_MODELS = 1000
 MAX_DISPLAY_NAME = 256
@@ -67,7 +69,7 @@ def _unsafe(text: str, *, identity: bool = False) -> bool:
     # shadow suffixes, but legal after a non-ASCII display base
     # (emoji presentation), so display text keeps those.
     for index, ch in enumerate(text):
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         # Invisible fillers (braille blank, Hangul filler, object
         # replacement, Khmer inherent) are shadow suffixes (f).
@@ -225,7 +227,7 @@ def model_id_or_none(value: Any) -> Optional[str]:
     from src.common.principal_names import shadow_fold_text
 
     squashed = "".join(shadow_fold_text(text).split())
-    if squashed in ("global_legacy", "__unassigned__") \
+    if squashed in RESERVED_SPACE_IDS \
             or squashed.startswith(RESERVED_IDENTITY_PREFIXES):
         return None
     return text

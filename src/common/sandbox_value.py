@@ -47,7 +47,7 @@ def bounded_positive_int(value: Any, *, high: int) -> Optional[int]:
         number = int(value)
     else:
         return None
-    if number <= 0:
+    if number <= 0 or type(high) is not int:
         return None
     return min(number, high)
 
@@ -62,6 +62,9 @@ def bounded_positive_number(value: Any, *, high: float) -> Optional[float]:
         return None
     if not math.isfinite(number) or number <= 0:
         return None
+    if type(high) not in (int, float) \
+            or (type(high) is float and not math.isfinite(high)):
+        return None
     return min(number, high)
 
 
@@ -70,6 +73,8 @@ def timeout_or_default(value: Any, default: int, *,
     """A usable timeout in seconds: garbage/<=0/bool/non-finite take
     ``default``; a huge value clamps to ``high`` instead of becoming
     effectively no timeout."""
+    if type(high) is not int:
+        return default
     parsed = bounded_positive_int(value, high=high)
     if parsed is not None:
         return parsed
@@ -84,6 +89,8 @@ def timeout_or_default(value: Any, default: int, *,
 def first_timeout(*values: Any, default: int,
                   high: int = MAX_TIMEOUT_SECONDS) -> int:
     """First usable timeout among caller/limit values, else default."""
+    if type(high) is not int:
+        return default
     for value in values:
         parsed = bounded_positive_number(value, high=float(high))
         if parsed is not None:
@@ -166,7 +173,7 @@ exit_code_or_none = strict_int
 
 def nonneg_int_or_zero(value: Any, *, high: int = 10 ** 15) -> int:
     if type(value) is not int \
-            or value < 0:
+            or value < 0 or type(high) is not int:
         return 0
     return min(value, high)
 

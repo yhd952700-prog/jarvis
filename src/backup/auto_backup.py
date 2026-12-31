@@ -143,7 +143,9 @@ def _read_backup_key(data_dir: Path) -> bytes:
             "恢复前也没法给当前数据备一份，所以这次没敢动手。"
         )
     try:
-        raw = key_path.read_bytes()
+        from src.common.atomic_write import read_bounded_bytes
+
+        raw = read_bounded_bytes(key_path, 1024 * 1024)
     except OSError as exc:
         raise ValueError("备份密钥读不出来，旧备份打不开；请检查数据目录权限。") from exc
     try:

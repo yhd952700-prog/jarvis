@@ -10,6 +10,8 @@ this module judges the wire shapes callers present.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import base64
 import binascii
 import re
@@ -340,7 +342,7 @@ def authorize_redirect_or_none(value: Any) -> Optional[str]:
         return None
     try:
         parsed = parse_absolute_url(
-            text, allowed_schemes=("https", "http"))
+            text, allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         return None
     if parsed.has_userinfo or parsed.has_fragment:

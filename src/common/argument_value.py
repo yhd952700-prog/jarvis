@@ -173,14 +173,14 @@ def strict_tool_call_object_or_none(text: Any) -> Optional[dict]:
     if type(text) is not str or len(text) > MAX_TOOL_CALL_TEXT_CHARS:
         return None
 
-    from src.common.json_codec import strict_object_pairs as _pairs
+    from src.common.json_codec import strict_object_pairs as _pairs, finite_parse_float
 
     def _constant(_name):
         raise ValueError("non-finite constant")
 
     try:
         data = json.loads(
-            text, object_pairs_hook=_pairs, parse_constant=_constant)
+            text, object_pairs_hook=_pairs, parse_constant=_constant, parse_float=finite_parse_float)
     except (ValueError, RecursionError):
         return None
     return data if type(data) is dict else None
@@ -261,6 +261,6 @@ def tool_result_text_or_empty(output: Any, error: Any,
         text = error
     else:
         text = ""
-    if len(text) > cap:
+    if type(cap) is int and len(text) > cap:
         text = text[:cap] + "\n[truncated by host cap]"
     return text

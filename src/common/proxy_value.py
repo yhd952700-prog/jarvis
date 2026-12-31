@@ -13,6 +13,8 @@ trusted* -- fail-closed for credential-bearing requests.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import ipaddress
 import re
 import socket
@@ -440,7 +442,7 @@ def env_proxy_for_url(url: Any) -> Optional[str]:
         scheme = (parsed.scheme or "").lower()
     except ValueError:
         return None
-    if scheme not in ("http", "https") or not host:
+    if scheme not in HTTP_SCHEMES or not host:
         return None
     from src.common.loopback import is_loopback_host
 

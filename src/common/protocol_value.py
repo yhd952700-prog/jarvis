@@ -336,9 +336,10 @@ def decode_jsonrpc_frame(line: Any) -> Optional[Dict[str, Any]]:
             or len(line) > MAX_FRAME_BYTES:
         return None
     try:
+        from src.common.json_codec import finite_parse_float
         obj = json.loads(bytes(line).decode("utf-8"),
                          object_pairs_hook=_no_duplicates,
-                         parse_constant=_reject_constant)
+                         parse_constant=_reject_constant, parse_float=finite_parse_float)
     except (ValueError, UnicodeDecodeError, RecursionError):
         return None
     return jsonrpc_envelope_or_none(obj)
@@ -404,8 +405,9 @@ def parse_ndjson_event_lines(value: Any) -> Tuple[List[Dict[str, Any]], List[str
                 truncated = True
             continue
         try:
+            from src.common.json_codec import finite_parse_float
             obj = json.loads(line, object_pairs_hook=_no_duplicates,
-                             parse_constant=_reject_constant)
+                             parse_constant=_reject_constant, parse_float=finite_parse_float)
             cleaned = clean_json_value(obj)
         except (ValueError, RecursionError):
             if len(unparsed) < MAX_NDJSON_UNPARSED:

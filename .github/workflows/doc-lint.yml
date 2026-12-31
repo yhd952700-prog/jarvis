@@ -4,6 +4,9 @@ permissions:
   contents: read
 
 on:
+  # Manual re-run (workflow cluster45): paths filters do not apply to
+  # dispatch, so this also re-lints the whole surface on demand.
+  workflow_dispatch:
   pull_request:
     paths:
       - 'docs/**/*.md'

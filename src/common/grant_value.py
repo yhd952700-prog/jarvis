@@ -35,7 +35,7 @@ from .principal_names import (
     identity_edge_refused, identity_shape_refused,
     is_reserved_role_principal, normalize_principal,
     shadow_fold_text as _fold_shadow)
-from src.common.policy_value import is_noncharacter
+from src.common.policy_value import JOINER_CHARS, is_noncharacter
 from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
 from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
 consent_flag_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
@@ -702,7 +702,7 @@ def _identity_shape_refused(canonical: str) -> bool:
     demarked = "".join(
         ch for ch in unicodedata.normalize("NFKD", canonical)
         if not unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
+        and ch not in JOINER_CHARS).casefold()
     homoglyph = any(ch.isascii() and ch.isalpha()
                     for ch in canonical) \
         and _fold_shadow(canonical) != demarked

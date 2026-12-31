@@ -24,8 +24,9 @@ _SEMI_SENTINEL = 10 ** 18
 
 def midi_int_or_raise(value: Any, field: str, low: int,
                       high: int | None) -> int:
-    if type(value) is not int or value < low \
-            or (high is not None and value > high):
+    if type(value) is not int or type(low) is not int \
+            or (high is not None and type(high) is not int) \
+            or value < low or (high is not None and value > high):
         raise ValueError(f"{field} must be an integer in range")
     return value
 

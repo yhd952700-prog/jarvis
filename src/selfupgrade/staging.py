@@ -5,6 +5,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import os
 import shutil
@@ -49,7 +50,7 @@ def prepare_staging(repo: Path, commit: str, lock_dir: Path, staging_root: Path)
     files_spec = lock_dir / "FILES.json"
     import json
 
-    spec = json.loads(files_spec.read_text(encoding="utf-8-sig"))
+    spec = load_json_file(files_spec, encoding="utf-8-sig")
     old = datetime.now() - timedelta(minutes=10)
     for entry in spec.get("files", []):
         target = entry.get("target", "")

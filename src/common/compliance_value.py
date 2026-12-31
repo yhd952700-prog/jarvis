@@ -9,6 +9,8 @@ evidence-check 已判定证据链 source/claim 形状，evidence-check-b
 """
 from __future__ import annotations
 
+from src.common.policy_value import SEVERITY_WORDS as _SEVERITY_WORDS
+
 from typing import Any, Optional
 import math
 from src.common.policy_value import has_surrogate
@@ -68,7 +70,7 @@ __all__ = [
     "compliance_stored_identity_key",
 ]
 
-_PRIORITIES = ("critical", "high", "medium", "low")
+_PRIORITIES = tuple(reversed(_SEVERITY_WORDS))
 
 
 # compliance-check-c: old helpers delegate to the exact authority

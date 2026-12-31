@@ -28,6 +28,8 @@ the member plan and readable-header judgement live here.
 """
 from __future__ import annotations
 
+from src.common.policy_value import WINDOWS_RESERVED_STEMS
+
 import os
 import re
 import unicodedata
@@ -69,11 +71,7 @@ MAX_VERIFY_TOTAL_BYTES = 64 * 1024 * 1024
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _LABEL_BAD = re.compile(r'[/\\:*?"<>|]')
-_RESERVED = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)}
-)
+_RESERVED = WINDOWS_RESERVED_STEMS
 
 
 def exact_text_or_none(value: Any, max_chars: int) -> Optional[str]:

@@ -6,6 +6,8 @@ salesforce_value/bulk_value 既有权威，不重判；路径段转义归
 path_quote 既有权威。
 """
 from __future__ import annotations
+
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
 from src.common.policy_value import int_in_range_or_raise
 
 from decimal import Decimal
@@ -27,7 +29,7 @@ _MAX_TEXT = 10000
 
 
 def _clean_text(value: Any, limit: int) -> Optional[str]:
-    if not type(value) is str:
+    if not type(value) is str or type(limit) is not int:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -77,7 +79,7 @@ def crm_bool_or_raise(value: Any, what: str) -> bool:
 
 
 def crm_limit_or_raise(value: Any, maximum: int) -> int:
-    if type(value) is not int \
+    if type(value) is not int or type(maximum) is not int \
             or not 1 <= value <= maximum:
         raise ValueError("invalid crm limit")
     return value
@@ -598,7 +600,7 @@ def crm_deep_copy(value: Any, _depth: int = 0) -> Any:
             key = unicodedata.normalize("NFKC", k)[:256]
             if not key or key in out or any(
                     unicodedata.category(ch) in ("Cc", "Cf", "Cs")
-                    and ch not in ("\u200c", "\u200d") for ch in key):
+                    and ch not in JOINER_CHARS for ch in key):
                 continue
             out[key] = crm_deep_copy(v, _depth + 1)
         return out
@@ -632,7 +634,7 @@ def crm_config_base_url(value: Any) -> str:
         parts = urlsplit(text)
     except ValueError:
         return "https://api.hubapi.com/"
-    if parts.scheme not in ("http", "https") or not parts.hostname \
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname \
             or parts.username or parts.password:
         return "https://api.hubapi.com/"
     return text if text.endswith("/") else text + "/"

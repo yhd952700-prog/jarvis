@@ -50,7 +50,7 @@ def tracker_epoch_or_none(value: Any) -> Optional[float]:
 
 def tracker_count_or_none(value: Any, cap: int) -> Optional[int]:
     """Real int in [1, cap]; bool/float/str garbage reads None."""
-    if type(value) is not int:
+    if type(value) is not int or type(cap) is not int:
         return None
     return value if 1 <= value <= cap else None
 
@@ -60,7 +60,8 @@ def tracker_seconds_or_none(value: Any, cap: int) -> Optional[float]:
     if type(value) not in (int, float):
         return None
     number = float(value)
-    if not math.isfinite(number) or not 0 < number <= cap:
+    if not math.isfinite(number) or type(cap) is not int \
+            or not 0 < number <= cap:
         return None
     return number
 
@@ -82,4 +83,5 @@ def tracker_lockout_active(unlock_time: Any, now: float) -> bool:
     """Real finite future unlock time only; inf/container
     lockouts read inactive instead of permanent/crashing."""
     ts = tracker_epoch_or_none(unlock_time)
-    return ts is not None and now < ts
+    return ts is not None and type(now) in (int, float) \
+        and math.isfinite(now) and now < ts

@@ -60,6 +60,8 @@ _BODY_LIMIT = 1_000_000
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
+    if type(limit) is not int:
+        return None
     if not type(value) is str:
         return None
     text = value.strip() if not multiline else value

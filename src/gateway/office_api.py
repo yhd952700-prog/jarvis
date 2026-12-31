@@ -32,8 +32,12 @@ from ..office.meeting_minutes import align_transcript, minutes_input
 from ..office.scheduling import find_conflicts, find_free_slots
 from .account_context import (AccountContext, require_account_principal,
                               require_write_account_principal)
-from .space_guard import (space_read_gate as _read_gate,
-                          space_write_gate as _write_gate)
+from .space_guard import (require_space_context,
+                          space_read_gate_for,
+                          space_write_gate_for)
+
+_read_gate = space_read_gate_for(lambda: require_space_context)
+_write_gate = space_write_gate_for(lambda: require_space_context)
 
 router = APIRouter(prefix="/v1/office", tags=["office"])
 

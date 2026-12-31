@@ -15,6 +15,8 @@ descriptions (``None`` -> caller raises), read faces fail closed --
 never str()-ified, never character-split.
 """
 from __future__ import annotations
+
+from src.common.policy_value import JOINER_CHARS, SEVERITY_WORDS as _SEVERITY_WORDS
 from src.common.policy_value import clamped_int
 import itertools
 import math
@@ -32,7 +34,7 @@ MAX_ID_CHARS = 256
 MAX_DESCRIPTION_CHARS = 20000
 MAX_TYPE_CHARS = 128
 MAX_DEPS = 200
-GOAL_PRIORITIES = ("low", "medium", "high", "critical")
+GOAL_PRIORITIES = _SEVERITY_WORDS
 GOAL_STATUSES = ("pending", "decomposing", "decomposed", "executing",
                  "completed", "partial", "failed")
 TASK_STATUSES = ("pending", "ready", "running", "completed",
@@ -258,7 +260,7 @@ def goal_text_or_none(value: Any,
                 or char == "\u034f":
             return None
         if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") \
-                and char not in "\u200c\u200d":
+                and char not in JOINER_CHARS:
             return None
         if 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
             neighbours = value[max(0, index - 1):index] \

@@ -108,10 +108,16 @@ def judged_record_json(text: Any) -> Optional[dict]:
     if type(text) is not str or len(text) > 1024 * 1024:
         return None
 
-    from src.common.json_codec import strict_object_pairs as _pairs
+    from src.common.json_codec import (
+        finite_parse_float, strict_object_pairs as _pairs)
+
+    def _constant(_value):
+        raise ValueError("non-finite constant")
 
     try:
-        raw = json.loads(text, object_pairs_hook=_pairs)
+        raw = json.loads(text, object_pairs_hook=_pairs,
+                         parse_constant=_constant,
+                         parse_float=finite_parse_float)
     except (ValueError, RecursionError):
         return None
     return raw if type(raw) is dict else None

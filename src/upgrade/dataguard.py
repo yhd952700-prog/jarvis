@@ -10,6 +10,7 @@ parsed. Nothing is written.
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import os
@@ -94,7 +95,7 @@ def verify_data_paths(
         if path.suffix.lower() == ".json":
             report.json_checked += 1
             try:
-                json.loads(path.read_text(encoding="utf-8"))
+                load_json_file(path)
             except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 report.ok = False
                 report.issues.append(DataGuardIssue(str(path), "json", str(exc)))

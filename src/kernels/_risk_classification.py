@@ -328,7 +328,7 @@ KERNEL_ACTION_RISK: Dict[str, ActionRisk] = {
         "PersonalContextManager.delete_fact / delete_preference / clear 调用它，"
         "HTTP 入口是 DELETE /v1/profile、/v1/profile/facts/{key}、"
         "/v1/profile/preferences/{key}，全部经 require_human_principal"
-        "（非 kind=human 令牌 403），且前缀由服务端拼成 "
+        "（非 kind=human 身份一律 403），且前缀由服务端拼成 "
         "profile:user-{令牌主体}:，调用方无法指定别人的命名空间。",
     ),
     "event.clear_history": ActionRisk(

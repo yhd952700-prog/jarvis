@@ -26,6 +26,8 @@ families are delegated to :mod:`src.common.license_value`.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import ipaddress
 import re
 import unicodedata
@@ -246,7 +248,7 @@ def judged_home(value: Any) -> str:
         port = parts.port
     except ValueError:
         return ""
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
         return ""
     if parts.username or parts.password or parts.fragment:
         return ""

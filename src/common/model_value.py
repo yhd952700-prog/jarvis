@@ -5,6 +5,8 @@ money_amount.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_SPACE_PREFIXES
+
 import math
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -25,7 +27,8 @@ def _label(v: Any, cap: int, *, allow_reserved: bool = False) -> Optional[str]:
     whole before the length check. Raw length first, secret and
     unsafe categories refused; catalog_value stays the shape
     delegate for the cleaned text."""
-    if type(v) is not str or len(v) > cap + 1024:
+    if type(v) is not str or type(cap) is not int \
+            or len(v) > cap + 1024:
         return None
     # Bare email identity (model-check-k): alice@example.com
     # read no identity (secret shape), contradicting the
@@ -99,7 +102,7 @@ def _identity(v: Any) -> Optional[str]:
         return None
     squashed = x.casefold().replace(" ", "")
     if squashed in _RESERVED_IDENTITIES or squashed.startswith(
-            ("role:", "principal:")):
+            RESERVED_SPACE_PREFIXES):
         return None
     # Injection separators (model-check-j): alice;bob /
     # alice|bob / comma / ? / # posed beside the bare
@@ -110,7 +113,7 @@ def _identity(v: Any) -> Optional[str]:
     # Traversal identity (model-check-h): ../alice, a\\b and
     # a//b posed beside the bare id while provider/model
     # slash ids (openai/gpt-4) are legitimate single segments.
-    if "\\" in x or any(seg in ("", ".", "..")
+    if "\\" in x or any(seg in EMPTY_DOT_SEGMENTS
                         for seg in x.split("/")):
         return None
     # Edge punctuation (model-check-i): .alice / -alice /
@@ -1056,6 +1059,7 @@ _VIRTUAL_KEY_FIELDS = frozenset(
 
 
 from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 _exact_money = _finite_number_or_none  # sole authority (ci-other-cluster-b13)
 
 

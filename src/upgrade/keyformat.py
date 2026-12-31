@@ -47,7 +47,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, read_bounded_bytes
 from src.common.compat_value import judged_dir_path
 from src.common.upgrade_value import (
     judged_count, judged_marker_field, parse_marker_json,
@@ -231,7 +231,7 @@ def _load_rows(data_dir: Union[str, Path]) -> Optional[list]:
         if path.is_symlink() or not path.is_file() or \
                 path.stat().st_size > 16 * 1024 * 1024:
             return None
-        raw = path.read_bytes()
+        raw = read_bounded_bytes(path, 16 * 1024 * 1024)
     except OSError:
         return None
     # parse_marker_json 只认 dict 顶层；登记表也可能是裸 list，

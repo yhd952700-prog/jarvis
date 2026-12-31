@@ -24,6 +24,8 @@ API shapes, it only checks them.
 """
 from __future__ import annotations
 
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
+
 import math
 import re
 import unicodedata
@@ -141,9 +143,7 @@ def expires_or_zero(value: Any) -> float:
 
 #: Windows device stems are never a state file segment
 #: (``CON.ico`` is the console device, tray-check-b).
-_DEVICE_STEMS = {"con", "prn", "aux", "nul"} | {
-    f"{prefix}{digit}" for prefix in ("com", "lpt")
-    for digit in "123456789"}
+_DEVICE_STEMS = WINDOWS_RESERVED_STEMS_LOWER
 
 
 def state_name_or_none(value: Any) -> Optional[str]:

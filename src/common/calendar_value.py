@@ -9,6 +9,10 @@
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
+
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from itertools import islice
@@ -285,7 +289,7 @@ def path_or_none(value: Any) -> Optional[Path]:
     from src.common.path_value import alias_component_or_none
 
     for index, part in enumerate(text.replace("\\", "/").split("/")):
-        if part in ("", ".", ".."):
+        if part in EMPTY_DOT_SEGMENTS:
             continue
         if index == 0 and len(part) == 2 and part[1] == ":" \
                 and part[0].isascii() and part[0].isalpha():
@@ -314,7 +318,7 @@ def caldav_url_or_none(value: Any) -> Optional[str]:
     # calendar-check-h: a query string rode credentials
     # (?password=/ ?token=) into the connector beside the
     # judged host/path; a CalDAV endpoint needs no query.
-    if parts.scheme not in ("http", "https") or not host \
+    if parts.scheme not in HTTP_SCHEMES or not host \
             or parts.username or parts.password or parts.fragment \
             or parts.query \
             or "%" in host or (port is not None

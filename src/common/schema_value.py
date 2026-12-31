@@ -153,6 +153,130 @@ def _strip_group_prefix(body: str):
     return body, None
 
 
+def _escape_atom(text: str, i: int):
+    """(kind, value, next) for an escape at ``i`` (backslash).
+
+    kind is ``lit`` (decoded char), ``class`` (w/d/s family),
+    ``zero`` (zero-width assertion) or ``dot`` (backreference /
+    undecodable: content unknown, overlaps everything).  Judging
+    ``\\x61`` as the literal ``x`` let ``(\\x61|aa)+`` and
+    ``([\\x61]|a)+`` pass as disjoint from ``a`` while matching
+    ``a`` exactly, so every literal spelling (hex, unicode, octal,
+    named, control) decodes to the char it matches.
+    """
+    esc = text[i + 1]
+    if esc in "wdsWDS":
+        return "class", esc, i + 2
+    if esc in "bBAZ":
+        return "zero", esc, i + 2
+    control = {"a": "\a", "f": "\f", "n": "\n", "r": "\r",
+               "t": "\t", "v": "\v"}
+    if esc in control:
+        return "lit", control[esc], i + 2
+    if esc in "xuU":
+        width = {"x": 2, "u": 4, "U": 8}[esc]
+        digits = text[i + 2:i + 2 + width]
+        if len(digits) == width and all(
+                c in "0123456789abcdefABCDEF" for c in digits) \
+                and int(digits, 16) <= 0x10FFFF:
+            return "lit", chr(int(digits, 16)), i + 2 + width
+        return "dot", "", i + 2
+    if esc == "N" and text[i + 2:i + 3] == "{":
+        end = text.find("}", i + 3)
+        if end > 0:
+            try:
+                return "lit", unicodedata.lookup(text[i + 3:end]), end + 1
+            except (KeyError, ValueError):
+                pass
+        return "dot", "", i + 2
+    if esc == "g" and text[i + 2:i + 3] == "<":
+        end = text.find(">", i + 3)
+        return "dot", "", end + 1 if end > 0 else i + 2
+    if esc.isdigit():
+        octal = re.match(r"[0-3][0-7][0-7]|0[0-7]{0,2}", text[i + 1:])
+        if octal and (len(octal.group(0)) == 3 or esc == "0"):
+            return "lit", chr(int(octal.group(0), 8)), \
+                i + 1 + len(octal.group(0))
+        return "dot", "", i + 2  # backreference: unknown content
+    return "lit", esc, i + 2
+
+
+def _strip_verbose(text: str) -> str:
+    """Pattern with verbose-mode whitespace/comments removed.
+
+    ``(?x)(a |aa)+`` judged branch ``a `` disjoint from ``aa``
+    though verbose mode makes it ``a``.  Whitespace and ``#``
+    comments are dropped only where the ``x`` flag is in scope
+    (global or ``(?x:...)`` / ``(?-x:...)``), never inside a
+    character class or after a backslash, where they are literal.
+    """
+    out, stack, i = [], [False], 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text):
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if ch == "[":
+            j = i + 1
+            if j < len(text) and text[j] == "^":
+                j += 1
+            if j < len(text) and text[j] == "]":
+                j += 1
+            while j < len(text) and text[j] != "]":
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+            continue
+        if ch == "(":
+            comment = re.match(r"\(\#[^)]*\)", text[i:])
+            if comment:
+                out.append(comment.group(0))
+                i += comment.end()
+                continue
+            flag_only = re.match(
+                r"\(\?([aiLmsux]+)(?:-([aiLmsux]*))?\)", text[i:])
+            if flag_only:
+                if "x" in flag_only.group(1):
+                    stack[-1] = True
+                elif "x" in (flag_only.group(2) or ""):
+                    stack[-1] = False
+                out.append(flag_only.group(0))
+                i += flag_only.end()
+                continue
+            scoped = re.match(
+                r"\(\?([aiLmsux]*)(?:-([aiLmsux]*))?:", text[i:])
+            if scoped:
+                if "x" in scoped.group(1):
+                    stack.append(True)
+                elif "x" in (scoped.group(2) or ""):
+                    stack.append(False)
+                else:
+                    stack.append(stack[-1])
+                out.append(scoped.group(0))
+                i += scoped.end()
+                continue
+            stack.append(stack[-1])
+            out.append(ch)
+            i += 1
+            continue
+        if ch == ")" and len(stack) > 1:
+            stack.pop()
+            out.append(ch)
+            i += 1
+            continue
+        if stack[-1] and ch in " \t\n\r\f\v":
+            i += 1
+            continue
+        if stack[-1] and ch == "#":
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _branch_first_atom(branch: str):
     """First-atom descriptor + can-match-empty for one alternation branch."""
     atoms = []
@@ -193,10 +317,12 @@ def _branch_first_atom(branch: str):
             empty = False
             i = j + 1
         elif ch == "\\" and i + 1 < len(branch):
-            esc = branch[i + 1]
-            desc = ("esc", esc) if esc in "wdsWDS" else ("lit", esc)
+            kind, value, i = _escape_atom(branch, i)
+            if kind == "zero":
+                continue
+            desc = ("esc", value) if kind == "class" else \
+                ("dot", "") if kind == "dot" else ("lit", value)
             empty = False
-            i += 2
         elif ch == ".":
             desc = ("dot", "")
             empty = False
@@ -261,29 +387,46 @@ def _split_branches(body: str):
 
 
 def _class_chars(cls: str):
-    """(chars, negated) for a [...] descriptor; ranges capped."""
+    """(chars, negated) for a [...] descriptor; ranges capped.
+
+    Escape spellings decode (``[\\x61]`` holds ``a``, not
+    ``x``/``6``/``1``); an escaped ``-`` is a literal, never a
+    range dash.
+    """
     inner = cls[1:-1]
     negated = inner.startswith("^")
     if negated:
         inner = inner[1:]
-    chars = set()
+    tokens = []  # (char or None for class escape, was_escaped)
     i = 0
     while i < len(inner):
         if inner[i] == "\\" and i + 1 < len(inner):
-            esc = inner[i + 1]
-            if esc in "wdsWDS":
-                return None, negated
-            chars.add(esc)
-            i += 2
+            if inner[i + 1] == "b":  # backspace inside a class
+                tokens.append(("\x08", True))
+                i += 2
+                continue
+            kind, value, i = _escape_atom(inner, i)
+            tokens.append((value if kind == "lit" else None, True))
             continue
-        if i + 2 < len(inner) and inner[i + 1] == "-":
-            lo, hi = ord(inner[i]), ord(inner[i + 2])
-            if hi - lo > 512:
+        tokens.append((inner[i], False))
+        i += 1
+    chars = set()
+    i = 0
+    while i < len(tokens):
+        char = tokens[i][0]
+        if char is None:
+            return None, negated
+        if i + 2 < len(tokens) and tokens[i + 1] == ("-", False):
+            hi_char = tokens[i + 2][0]
+            if hi_char is None:
+                return None, negated
+            lo, hi = ord(char), ord(hi_char)
+            if hi < lo or hi - lo > 512:
                 return None, negated
             chars.update(chr(c) for c in range(lo, hi + 1))
             i += 3
             continue
-        chars.add(inner[i])
+        chars.add(char)
         i += 1
     return chars, negated
 
@@ -345,6 +488,7 @@ def _branches_overlap(a, b) -> bool:
     if a[2] is not None and b[2] is not None:
         return a[2].startswith(b[2]) or b[2].startswith(a[2])
     return _atoms_overlap(a[0], b[0])
+
 
 def _fold_desc(desc):
     if desc[0] == "lit":
@@ -435,12 +579,31 @@ def _alternation_hazard(text: str) -> bool:
 
 
 def _adjacent_unbounded_hazard(text: str) -> bool:
-    """Six adjacent overlapping variable-quantified atoms hang too:
-    ``a*a*a*a*a*a*b`` partitions a 45-char near-miss for >1s and
-    ``a*`` x8 never finishes on 40 chars, though no group exists for
-    the nested-quantifier scan to see.  Runs break on any other atom.
+    """Adjacent overlapping quantified atoms hang with no group:
+    five variable atoms ``a*a*a*a*a*b`` partition polynomially and
+    22+ optional atoms ``a?a?a?...b`` partition into 2**22 ways
+    though each atom matches at most once.  Runs break on any
+    other atom; an optional atom inside a variable run continues
+    it without counting as variable.
     """
-    run_desc, run = None, 0
+    run_desc, variable_run, optional_run = None, 0, 0
+
+    def feed(desc, kind):
+        nonlocal run_desc, variable_run, optional_run
+        if kind is None:
+            run_desc, variable_run, optional_run = None, 0, 0
+            return False
+        if run_desc is not None and _atoms_overlap(run_desc, desc):
+            if kind == "variable":
+                variable_run += 1
+            else:
+                optional_run += 1
+        else:
+            run_desc = desc
+            variable_run = 1 if kind == "variable" else 0
+            optional_run = 1 if kind == "optional" else 0
+        return variable_run >= 5 or optional_run >= 22
+
     i = 0
     while i < len(text):
         ch = text[i]
@@ -455,17 +618,17 @@ def _adjacent_unbounded_hazard(text: str) -> bool:
                     depth -= 1
                 j += 1
             inner = _strip_group_prefix(text[i + 1:j - 1])[0]
-            desc, i = _single_variable_atom(inner), j
+            desc = _single_variable_atom(inner)
+            kind = "variable" if desc is not None else None
             if desc is None:
-                run_desc, run = None, 0
-                continue
-            # (a+)(a+)... the group itself is the variable atom
-            _, i = _variable_quantifier(text, i)
-            if run_desc is not None and _atoms_overlap(run_desc, desc):
-                run += 1
-            else:
-                run_desc, run = desc, 1
-            if run >= 5:
+                desc = _single_optional_atom(inner)
+                kind = "optional" if desc is not None else None
+            outer, i = _quantifier_kind(text, j)
+            if desc is None and outer is not None:
+                # (ab)*(ab)*... / (ab)?(ab)?... the quantified
+                # group itself is the adjacent atom.
+                desc, kind = _branch_first_atom(inner)[0], outer
+            if feed(desc, kind):
                 return True
             continue
         elif ch == "[":
@@ -478,65 +641,88 @@ def _adjacent_unbounded_hazard(text: str) -> bool:
                 j += 2 if text[j] == "\\" else 1
             desc, i = ("class", text[i:j + 1]), j + 1
         elif ch == "\\" and i + 1 < len(text):
-            esc = text[i + 1]
-            desc = ("esc", esc) if esc in "wdsWDS" else ("lit", esc)
-            i += 2
+            kind, value, i = _escape_atom(text, i)
+            if kind == "zero":
+                continue
+            desc = ("esc", value) if kind == "class" else \
+                ("dot", "") if kind == "dot" else ("lit", value)
         elif ch == ".":
             desc, i = ("dot", ""), i + 1
         elif ch in "^$|":
-            run_desc, run = None, 0
+            run_desc, variable_run, optional_run = None, 0, 0
             i += 1
             continue
         else:
             desc, i = ("lit", ch), i + 1
-        variable, i = _variable_quantifier(text, i)
-        if not variable:
-            run_desc, run = None, 0
-            continue
-        if run_desc is not None and _atoms_overlap(run_desc, desc):
-            run += 1
-        else:
-            run_desc, run = desc, 1
-        if run >= 5:
+        kind, i = _quantifier_kind(text, i)
+        if feed(desc, kind):
             return True
     return False
+
+
+def _single_atom(body: str):
+    """(descriptor, rest) when a group body starts with one plain
+    atom (literal / class / escape / dot), else (None, body)."""
+    if not body:
+        return None, body
+    if body[0] == "[":
+        j = body.find("]")
+        if j < 0:
+            return None, body
+        return ("class", body[:j + 1]), body[j + 1:]
+    if body[0] == "\\" and len(body) > 1:
+        kind, value, end = _escape_atom(body, 0)
+        if kind == "zero":
+            return None, body
+        desc = ("esc", value) if kind == "class" else \
+            ("dot", "") if kind == "dot" else ("lit", value)
+        return desc, body[end:]
+    if body[0] == ".":
+        return ("dot", ""), body[1:]
+    if body[0] in "()+*?{}|^$":
+        return None, body
+    return ("lit", body[0]), body[1:]
 
 
 def _single_variable_atom(body: str):
     """Descriptor when a group body is one variable-quantified atom
     (``(a+)``, ``(?:\\w*)``), else None."""
-    if not body:
+    desc, rest = _single_atom(body)
+    if desc is None:
         return None
-    if body[0] == "[":
-        j = body.find("]")
-        if j < 0:
-            return None
-        desc, rest = ("class", body[:j + 1]), body[j + 1:]
-    elif body[0] == "\\" and len(body) > 1:
-        esc = body[1]
-        desc = ("esc", esc) if esc in "wdsWDS" else ("lit", esc)
-        rest = body[2:]
-    elif body[0] == ".":
-        desc, rest = ("dot", ""), body[1:]
-    elif body[0] in "()+*?{}|^$":
-        return None
-    else:
-        desc, rest = ("lit", body[0]), body[1:]
-    variable, end = _variable_quantifier(rest, 0)
-    return desc if variable and end == len(rest) else None
+    kind, end = _quantifier_kind(rest, 0)
+    return desc if kind == "variable" and end == len(rest) else None
 
 
-def _variable_quantifier(text: str, i: int):
-    """(is_variable, next_index) for a quantifier at ``i``: ``+``,
-    ``*``, ``{n,}`` and bounded ranges with width (``{1,3}``);
-    ``?``/exact ``{3}`` partition deterministically and keep."""
+def _single_optional_atom(body: str):
+    """Descriptor when a group body is one optional atom
+    (``(a?)``, ``(?:\\w{0,1})``), else None."""
+    desc, rest = _single_atom(body)
+    if desc is None:
+        return None
+    kind, end = _quantifier_kind(rest, 0)
+    return desc if kind == "optional" and end == len(rest) else None
+
+
+def _quantifier_kind(text: str, i: int):
+    """(kind, next_index) for a quantifier at ``i``: ``variable``
+    for ``+``/``*``/``{n,}``/bounded ranges with width
+    (``{1,3}``), ``optional`` for ``?``/``{0,1}`` (matches at
+    most once, but 22+ in a row partition exponentially), else
+    None with the quantifier still consumed (exact ``{3}``
+    partitions deterministically and keeps)."""
     if i >= len(text):
-        return False, i
+        return None, i
+    if text[i] == "?":
+        j = i + 1
+        if j < len(text) and text[j] in "?+":
+            j += 1
+        return "optional", j
     if text[i] in "+*":
         j = i + 1
         if j < len(text) and text[j] in "?+":
             j += 1
-        return True, j
+        return "variable", j
     if text[i] == "{":
         m = re.match(r"\{(\d*)(?:,(\d*))?\}", text[i:])
         if m and (m.group(1) or m.group(2) is not None):
@@ -546,17 +732,27 @@ def _variable_quantifier(text: str, i: int):
             j = i + m.end()
             if j < len(text) and text[j] in "?+":
                 j += 1
-            return hi is None or (hi > lo and hi >= 2), j
-    return False, i
+            if hi is None or (hi > lo and hi >= 2):
+                return "variable", j
+            if lo == 0 and hi == 1:
+                return "optional", j
+            return None, j
+    return None, i
 
 
-def _catastrophic_pattern(text: str) -> bool:
+def _variable_quantifier(text: str, i: int):
+    kind, j = _quantifier_kind(text, i)
+    return kind == "variable", j
+
+
+def catastrophic_pattern(text: str) -> bool:
     """Nested unbounded quantifier (``(a+)+``) hangs the validator.
 
     A quantified group whose body itself carries an unbounded
     quantifier backtracks exponentially on a near-miss string
     (schema-check-e); bounded groups and plain alternation keep.
     """
+    text = _strip_verbose(text)
     stack: List[bool] = []
     closed: Optional[bool] = None
     index = 0
@@ -621,10 +817,10 @@ def pattern_or_none(value: Any):
         pat = value.pattern
         return value if type(pat) is str and pat \
             and len(pat) <= MAX_PATTERN and not _unsafe_text(pat) \
-            and not _catastrophic_pattern(pat) else None
+            and not catastrophic_pattern(pat) else None
     if type(value) is not str or not value \
             or len(value) > MAX_PATTERN or _unsafe_text(value) \
-            or _catastrophic_pattern(value):
+            or catastrophic_pattern(value):
         return None
     try:
         return re.compile(value)
@@ -1067,7 +1263,7 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
                         re.compile(judged)
                     except re.error:
                         raise ValueError from None
-                    if _catastrophic_pattern(judged):
+                    if catastrophic_pattern(judged):
                         raise ValueError
                 else:
                     if _has_filler(judged):
@@ -1194,7 +1390,7 @@ def json_schema_or_none(schema: Any) -> Optional[Dict[str, Any]]:
                         re.compile(judged)
                     except re.error:
                         raise ValueError from None
-                    if _catastrophic_pattern(judged):
+                    if catastrophic_pattern(judged):
                         raise ValueError
                     out[judged_key] = judged
                 elif judged_key in _TEXT_KEYS:
@@ -1652,11 +1848,11 @@ def _openapi_schema_data_ok(value: Any, depth: int = 0,
                         or _unsafe_text(item) or _filler_text(item):
                     return False
             elif key == "pattern" and type(item) is str \
-                    and _catastrophic_pattern(item):
+                    and catastrophic_pattern(item):
                 return False
             elif key == "patternProperties" \
                     and type(item) is dict and any(
-                        _catastrophic_pattern(pat)
+                        catastrophic_pattern(pat)
                         for pat in item if type(pat) is str):
                 return False
             elif key in ("title", "description") \

@@ -14,6 +14,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import logging
@@ -261,7 +262,7 @@ def read_status() -> Dict[str, Any]:
     from src.common.redteam_value import clean_status, never_run_status
 
     try:
-        data = json.loads(_status_path().read_text(encoding="utf-8"))
+        data = load_json_file(_status_path())
     except Exception:
         return never_run_status()
     return clean_status(data)

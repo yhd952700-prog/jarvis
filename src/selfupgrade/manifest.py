@@ -10,6 +10,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file, read_bounded_bytes
 
 import difflib
 import hashlib
@@ -56,7 +57,7 @@ def read_json(path: Path) -> dict[str, Any]:
     if text is None:
         return {}
     try:
-        obj = json.loads(Path(text).read_text(encoding="utf-8-sig"))
+        obj = load_json_file(Path(text), encoding="utf-8-sig")
     except (OSError, ValueError):
         return {}
     return obj if isinstance(obj, dict) else {}
@@ -174,7 +175,7 @@ def verify_manifest(
             return _fail([f"缺少 {path}"])
 
     try:
-        manifest_bytes = manifest_path.read_bytes()
+        manifest_bytes = read_bounded_bytes(manifest_path, 16 * 1024 * 1024)
         manifest = json.loads(manifest_bytes.decode("utf-8-sig"))
     except (OSError, ValueError):
         return _fail(["MANIFEST.json 不是合法 JSON"])

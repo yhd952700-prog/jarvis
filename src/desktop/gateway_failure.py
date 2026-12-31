@@ -49,6 +49,8 @@ from ..integrations.hermes.text_sanitize import (
 
 #: 归因时读的日志尾部行数（证据再从中挑）。
 MAX_TAIL_LINES = 80
+#: 尾读字节上限：日志再大也只读最后 4MiB（80 行证据绰绰有余）。
+MAX_TAIL_BYTES = 4 * 1024 * 1024
 #: 报错页上最多展示的关键行数。
 MAX_EVIDENCE_LINES = 6
 #: 单行证据最长字符数（traceback 行可能很长）。
@@ -92,7 +94,9 @@ def read_gateway_log_tail(path: Path | str | None, max_lines: int = MAX_TAIL_LIN
     if isinstance(max_lines, bool) or not isinstance(max_lines, int):
         max_lines = MAX_TAIL_LINES
     try:
-        raw = Path(judged_path).read_bytes()
+        from ..common.atomic_write import read_tail_bytes
+
+        raw = read_tail_bytes(judged_path, MAX_TAIL_BYTES)
     except OSError:
         return ""
     text = raw.decode("utf-8", errors="replace")

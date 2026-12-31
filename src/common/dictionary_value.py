@@ -18,6 +18,7 @@ import math
 import re
 import unicodedata
 from typing import List, Mapping, Optional, Sequence, Tuple
+from src.common.policy_value import JOINER_CHARS
 
 #: Lexicon (sentiment) text bound; dictionary translation keeps
 #: its own 5000 cap in translate_value.
@@ -55,7 +56,7 @@ def _unsafe_text(plain: str) -> bool:
     for index, char in enumerate(plain):
         if char in "\n\t\r":
             continue
-        if char in ("‌", "‍") and 0 < index < len(plain) - 1 \
+        if char in JOINER_CHARS and 0 < index < len(plain) - 1 \
                 and not plain[index - 1].isspace() \
                 and not plain[index + 1].isspace():
             continue
@@ -121,7 +122,7 @@ def normalize_dictionary_key(value: object) -> str:
     if plain is None:
         return ""
     if any(unicodedata.category(char) == "Cf"
-           and char not in ("‌", "‍") for char in plain):
+           and char not in JOINER_CHARS for char in plain):
         return ""
     if any(char.isascii() and char.isalpha() for char in plain):
         from .principal_names import shadow_fold_text
@@ -129,7 +130,7 @@ def normalize_dictionary_key(value: object) -> str:
         demarked = "".join(
             char for char in unicodedata.normalize("NFKD", plain)
             if not unicodedata.category(char).startswith("M")
-            and char not in ("‌", "‍")).casefold()
+            and char not in JOINER_CHARS).casefold()
         if shadow_fold_text(plain) != demarked:
             return ""
     text = unicodedata.normalize("NFKC", plain).casefold()

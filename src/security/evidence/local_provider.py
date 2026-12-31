@@ -89,7 +89,7 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
             self.load(pem)
         elif key_file and os.path.isfile(key_file):
             with open(key_file, "r", encoding="utf-8") as fh:
-                self.load(fh.read())
+                self.load(fh.read(_sev.MAX_PEM + 1))
         else:
             # Ephemeral in-process key (verifiable within this process only).
             self._private_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)

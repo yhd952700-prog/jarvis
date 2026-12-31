@@ -326,7 +326,7 @@ def eval_unit(value: Any) -> Optional[float]:
 
 def eval_count(value: Any, cap: int = 1_000_000) -> int:
     """Exact non-negative count; garbage reads 0."""
-    if type(value) is not int or value < 0:
+    if type(value) is not int or value < 0 or type(cap) is not int:
         return 0
     return min(value, cap)
 

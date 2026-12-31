@@ -27,6 +27,7 @@ core outage fails closed.
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import re
@@ -199,7 +200,7 @@ def _probe_release(app_root: Any):
     if not is_file:
         return facts, None, None
     try:
-        data = json.loads(marker.read_text(encoding="utf-8"))
+        data = load_json_file(marker)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         facts["caught"] = True
         return facts, None, None

@@ -24,7 +24,8 @@ import re
 import unicodedata
 from datetime import date
 from typing import Any, Optional
-from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+from src.common.policy_value import JOINER_CHARS, exact_bool_or_none as _exact_bool_or_none
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 ledger_flag_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
 
 MAX_ACCOUNT_NAME_CHARS = 100
@@ -52,7 +53,7 @@ _DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 #: ZWNJ/ZWJ stay allowed (meaningful in names); every
 #: other format/surrogate/line-separator char spoofs or
 #: crashes identity faces (ledger check E).
-_ALLOWED_FORMAT = frozenset("\u200c\u200d")
+_ALLOWED_FORMAT = frozenset(JOINER_CHARS)
 
 
 def _unsafe_text(text: str, *, multiline: bool = False) -> bool:
@@ -566,7 +567,7 @@ def ledger_path_or_none(value: Any) -> Optional[str]:
     from .mascot_value import _labelled_bad_text
     from .path_value import alias_component_or_none
     for segment in text.replace("\\", "/").split("/"):
-        if segment in ("", ".", ".."):
+        if segment in EMPTY_DOT_SEGMENTS:
             continue
         if alias_component_or_none(segment) is None \
                 or _labelled_bad_text(segment) \

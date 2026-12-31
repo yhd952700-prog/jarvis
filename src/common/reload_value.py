@@ -60,7 +60,8 @@ _finite = finite_number
 
 
 def _count(value: Any, default: int, lo: int, hi: int) -> int:
-    if type(value) is not int:
+    if type(value) is not int or type(lo) is not int \
+            or type(hi) is not int:
         return default
     return max(lo, min(hi, value))
 

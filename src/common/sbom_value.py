@@ -8,6 +8,8 @@ pass, and judged text never carries container reprs.
 """
 from __future__ import annotations
 
+from src.common.policy_value import SEVERITY_WORDS as _SEVERITY_WORDS
+
 import re
 import unicodedata
 from functools import lru_cache
@@ -25,7 +27,7 @@ MAX_LOCKFILE_CHARS = 1_000_000
 _NO_LICENSE = {"noassertion", "none", "false", "unknown",
                "unlicensed", "unknownlicense", "na", "proprietary",
                "nolicense", "notspecified", "notdeclared", "-"}
-_SEVERITIES = ("critical", "high", "medium", "low", "unknown")
+_SEVERITIES = tuple(reversed(_SEVERITY_WORDS)) + ("unknown",)
 _NAME = r"[A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]"
 _PINNED = re.compile(
     rf"^({_NAME})(?:\[({_NAME}(?:\s*,\s*(?:{_NAME}))*)\])?"

@@ -26,7 +26,9 @@ from typing import Any, Callable, Optional
 
 from .journal_value import event_type_or_none, log_field_key_or_none
 from .policy_value import plain_text_or_none
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import exact_bool_or_none
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
 
 MAX_LOG_PATH_CHARS = 4096
 MAX_LOG_MESSAGE_CHARS = 20000
@@ -146,10 +148,7 @@ def judged_message_or_none(value: Any) -> Optional[str]:
     return text
 
 
-_DEVICE_NAMES = frozenset(
-    {"con", "prn", "aux", "nul"}
-    | {f"com{i}" for i in range(1, 10)}
-    | {f"lpt{i}" for i in range(1, 10)})
+_DEVICE_NAMES = WINDOWS_RESERVED_STEMS_LOWER
 
 
 def _bad_path_component(piece: str) -> bool:
@@ -201,7 +200,7 @@ def judged_log_path(value: Any) -> Path:
         raise ValueError("invalid log path")
     pieces = text.replace("\\", "/").split("/")
     for index, piece in enumerate(pieces):
-        if piece in ("", ".", ".."):
+        if piece in EMPTY_DOT_SEGMENTS:
             continue
         if index == 0 and len(piece) == 2 and piece[1] == ":" \
                 and piece[0].isalpha():
@@ -296,6 +295,9 @@ def judged_jsonable(
     documents the TS core must judge whole). Subclass hooks never run: unbound base-class
     access reads the stored value, so an evil dict/list/str
     subclass cannot crash the cleaner or throw its secret."""
+    if type(max_depth) is not int or type(max_items) is not int \
+            or type(max_string_chars) is not int:
+        return None
     # log-check-c: total budget, not only per-container caps --
     # 20x1000x20k strings judged to 400MB of JSON. Wider explicit
     # bounds scale the budget so skill documents still judge whole.
@@ -511,7 +513,8 @@ MAX_WRITER_CHARS = 1_000_000
 
 
 def judged_rotation_int_or_none(value: Any, maximum: int) -> Optional[int]:
-    if type(value) is not int or not 0 <= value <= maximum:
+    if type(value) is not int or type(maximum) is not int \
+            or not 0 <= value <= maximum:
         return None
     return value
 
@@ -553,6 +556,8 @@ def capped_redact(text: Any, redact: Callable[[str], str],
     otherwise stalls the redaction regexes for over a minute."""
     if type(text) is not str:
         return "<unformattable log record>"
+    if type(cap) is not int or cap < 0:
+        cap = MAX_LOG_LINE_CHARS
     if len(text) > cap:
         return redact(text[:cap]) + "…<truncated>"
     return redact(text)

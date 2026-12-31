@@ -33,7 +33,12 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from src.common.secret_value import secret_env_flag
-from src.common.atomic_write import atomic_write_bytes, atomic_write_text, exclusive_file_lock
+from src.common.atomic_write import (
+    atomic_write_bytes,
+    atomic_write_text,
+    exclusive_file_lock,
+    read_bounded_bytes,
+)
 from src.common.env_compat import get_env
 from src.common.path_value import literal_glob_pattern_or_none
 from src.common.fs_permissions import (
@@ -1014,7 +1019,7 @@ def _copy_with_verification(source: Path, target: Path) -> None:
     旧版本进程（不认这把锁）可能改写过旧密钥，不能把过期快照当成最新值。
     """
     target.parent.mkdir(parents=True, exist_ok=True)
-    payload = source.read_bytes()
+    payload = read_bounded_bytes(source, 1024 * 1024)
     staging = target.with_name(
         f"{target.name}.migrating.{os.getpid()}.{secrets.token_hex(4)}"
     )
@@ -1026,8 +1031,8 @@ def _copy_with_verification(source: Path, target: Path) -> None:
         # Windows 的 chmod 不等于访问控制：必须显式去掉继承、只授予当前用户，
         # 否则 %TEMP%/数据目录的 Users:RX 会原样继承到迁移出的密钥上。
         ensure_restricted_to_current_user(staging)
-        copied = staging.read_bytes()
-        if copied != payload or source.read_bytes() != payload:
+        copied = read_bounded_bytes(staging, 1024 * 1024)
+        if copied != payload or read_bounded_bytes(source, 1024 * 1024) != payload:
             raise OSError(f"master key verification failed for {target}")
         os.replace(staging, target)
         # os.replace 在同卷内保留 DACL；再复核一次，跨卷/复制语义变化也不会漏掉。
@@ -1170,7 +1175,7 @@ class EncryptionManager:
         写入路径而让存量文件继续裸露。
         """
         ensure_restricted_to_current_user(Path(path))
-        key_data = Path(path).read_bytes()
+        key_data = read_bounded_bytes(path, 1024 * 1024)
         # Support both raw 32-byte and base64 encoded
         if len(key_data) == 32:
             return key_data
@@ -1663,7 +1668,7 @@ def read_machine_bound_text(
     target = Path(path)
     if not target.is_file():
         return "", "missing"
-    raw = target.read_bytes()
+    raw = read_bounded_bytes(target, 1024 * 1024)
     if is_machine_bound_payload(raw):
         try:
             data, _mode = unwrap_machine_bound(raw, purpose=purpose)

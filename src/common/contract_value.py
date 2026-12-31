@@ -20,7 +20,8 @@ from typing import Any, Optional
 
 from src.common.memory_value import judged_timestamp
 from src.common.profile_value import judge_single_line, single_line_for_prompt
-from src.common.policy_value import is_exact_int
+from src.common.policy_value import JOINER_CHARS, is_exact_int
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 MAX_SPACE_CHARS = 128
 MAX_LABEL_CHARS = 10000
@@ -175,7 +176,7 @@ def store_path_or_none(value: Any) -> Optional[Path]:
     if text is None or "\x00" in text or secret_shaped(text):
         return None
     parts = text.replace("\\", "/").split("/")
-    if any(part not in ("", ".", "..")
+    if any(part not in EMPTY_DOT_SEGMENTS
            and component_or_none(part) is None for part in parts):
         return None
     return Path(text)
@@ -275,7 +276,7 @@ def review_text_or_none(value: Any) -> Optional[str]:
         code = ord(ch)
         if 0xD800 <= code <= 0xDFFF or 0x80 <= code <= 0x9F \
                 or unicodedata.category(ch) in ("Co", "Cf") \
-                and ch not in ("\u200c", "\u200d"):
+                and ch not in JOINER_CHARS:
             return None
     return value
 

@@ -9,6 +9,7 @@ monitor_value，升级编排归 upgrade_value，本模块不重做。
 """
 from __future__ import annotations
 from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import re
 from pathlib import Path
@@ -103,7 +104,7 @@ def judged_rel_path(value: Any) -> Optional[str]:
     if text.startswith("/") or _DRIVE_RE.match(text):
         return None
     parts = text.split("/")
-    if any(part in ("", ".", "..") for part in parts):
+    if any(part in EMPTY_DOT_SEGMENTS for part in parts):
         return None
     if len(text) > 1024:
         return None

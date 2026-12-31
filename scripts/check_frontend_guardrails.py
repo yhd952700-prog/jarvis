@@ -95,7 +95,23 @@
        web_accessible_resources/action/options/devtools/
        sandbox/chrome_url_overrides/rule_resources/
        managed_schema/nacl/plugins/app launch）与
-       tab_strip new_tab_button。fetch 相对
+       tab_strip new_tab_button。fix42 补：入口/配置形
+       （RequireJS data-main 入口、SSI include file/
+       virtual、Stimulus src/image/file 等 *-value）、
+       JS 配置赋值（workerSrc/wasmBinaryFile/
+       mainScriptUrlOrBlob 赋值与对象形、Monaco
+       getWorkerUrl 返回字面）、遗留安装/导航形
+       （AddSearchProvider/mozApps.install/
+       registerContentHandler/sidebar addPanel 与
+       addSearchEngine/InstallTrigger/chrome.webstore/
+       loadOverlay/openDialog）与 Turbo.visit/
+       htmx.ajax/InAppBrowser.open/openExternal/
+       showModalDialog 本地目标、manifest 余键
+       （sidebar_action/theme images/user_scripts/
+       dictionaries/default_locale 语言包/
+       chrome_settings_overrides/input_components/
+       file_browser_handlers/webview partitions/
+       languages chrome_resources）。fetch 相对
        目标与后端 API 不可分，不在此门判定。
 旧 console 五项（canon/reachability/fingerprint/dom/copy）已随旧树
 删除（2026-12-24 Hughes 裁定）；旧树复活由
@@ -529,6 +545,251 @@ _DATA_BGSET_RE = re.compile(
 _STIMULUS_URL_RE = re.compile(
     r"(?<![\w$.])data-[\w-]+-url-value\s*=\s*"
     + _ATTR_VALUE, re.IGNORECASE)
+# fix42 入口/配置形：RequireJS data-main 是入口模块（无扩展名
+# 加载器补 .js）；Stimulus 值名以 src/image/file/href/poster/
+# icon/video/audio/download 结尾者为文件值；SSI include 在
+# 注释形里，check_ui2 剥注释前单独扫 raw。
+_DATA_MAIN_RE = re.compile(
+    r"(?<![\w$.])data-main\s*=\s*" + _ATTR_VALUE, re.IGNORECASE)
+_STIMULUS_FILE_VALUE_RE = re.compile(
+    r"(?<![\w$.])data-[\w-]+-(?:src|image|file|href|poster|icon"
+    r"|video|audio|download)-value\s*=\s*" + _ATTR_VALUE,
+    re.IGNORECASE)
+_SSI_INCLUDE_RE = re.compile(
+    r"<!--\s*#include\s+(?:file|virtual)\s*=\s*"
+    r"(?:\"([^\"]+)\"|'([^']+)')", re.IGNORECASE)
+# JS 配置赋值形：worker/wasm 入口写在配置属性里不是 src/href，
+# 赋值与对象字面两形同判；Monaco getWorkerUrl 返回字面即
+# worker 文件。遗留安装/导航与 Turbo/htmx 等本地目标同
+# window.open 口径（绝对后端路由由 _local_target 跳过）。
+_CONFIG_ASSIGN_RE = re.compile(
+    r"(?:\.\s*(?:workerSrc|wasmBinaryFile|mainScriptUrlOrBlob)"
+    r"|\[\s*[\"'](?:workerSrc|wasmBinaryFile"
+    r"|mainScriptUrlOrBlob)[\"']\s*\])"
+    r"\s*(?:\|\||&&|\?\?)?=(?!=)\s*" + _LITERAL)
+_CONFIG_PROP_RE = re.compile(
+    r"\b(?:workerSrc|wasmBinaryFile|mainScriptUrlOrBlob)"
+    r"\s*:\s*" + _LITERAL)
+_GET_WORKER_URL_RE = re.compile(
+    r"\bgetWorkerUrl\s*:\s*(?:function\s*\([^)]*\)\s*"
+    r"\{\s*return\s+|\([^)]*\)\s*=>\s*|\w+\s*=>\s*)" + _LITERAL)
+_LEGACY_NAV_RE = re.compile(
+    r"(?:\bAddSearchProvider|\bmozApps\s*\.\s*install"
+    r"|\bchrome\s*\.\s*webstore\s*\.\s*install"
+    r"|\bdocument\s*\.\s*loadOverlay"
+    r"|\bwindow\s*\.\s*openDialog|(?<![\w$.])openDialog"
+    r"|\bTurbo\s*\.\s*visit|\bInAppBrowser\s*\.\s*open"
+    r"|\.\s*openExternal|\bshowModalDialog)"
+    r"\s*\(\s*" + _LITERAL)
+_LEGACY_NAV_SECOND_RE = re.compile(
+    r"(?:\bregisterContentHandler|\.\s*addPanel)"
+    r"\s*\(\s*" + _LITERAL + r"\s*,\s*" + _LITERAL)
+_ADD_SEARCH_ENGINE_RE = re.compile(
+    r"\.\s*addSearchEngine\s*\(\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_HTMX_AJAX_RE = re.compile(
+    r"\bhtmx\s*\.\s*ajax\s*\(\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_INSTALL_TRIGGER_RE = re.compile(
+    r"\bInstallTrigger\s*\.\s*install\s*\(\s*"
+    r"\{([^;]{0,400}?)\}\s*\)")
+# fix43 按名文件加载器（ML/播放器/地图层/Babylon/通知/
+# 内容索引/jQuery 片段/Papa 下载形）。目录形加载器
+# （faceapi loadFromUri、FilesetResolver wasm 目录、
+# setDecoderPath 等）与 baseUrl 同口径不判定：脚本引用
+# 按文件判定，目录存在也会误报。
+_NAMED_FILE_LOAD_RE = re.compile(
+    r"(?:\.\s*getBinaryContent|\bnsfwjs\s*\.\s*load"
+    r"|\bSC\s*\.\s*Widget\s*\([^)]*\)\s*\.\s*load)"
+    r"\s*\(\s*" + _LITERAL)
+_TM_LOAD_RE = re.compile(
+    r"\btm(?:Image|Pose|Audio)\s*\.\s*load\s*\(\s*"
+    + _LITERAL + r"(?:\s*,\s*" + _LITERAL + r")?")
+_BABYLON_ASSET_RE = re.compile(
+    r"\bBABYLON\s*\.\s*(?:CubeTexture|HDRCubeTexture"
+    r"|EquiRectangularCubeTexture|Texture|VideoTexture|Sound"
+    r"|PhotoDome|VideoDome)\s*\(\s*(?:"
+    + _LITERAL + r"\s*,\s*)?" + _LITERAL)
+_PLAYER_CTOR_RE = re.compile(
+    r"\b(?:flowplayer|new\s+(?:DPlayer|Artplayer|Plyr))"
+    r"\s*\(")
+_DECK_LAYER_RE = re.compile(r"\bnew\s+\w+Layer\s*\(")
+_NOTIFICATION_CTOR_RE = re.compile(
+    r"(?:new\s+Notification|\.\s*showNotification)\s*\(")
+_CONTENT_INDEX_RE = re.compile(r"\.\s*index\s*\.\s*add\s*\(")
+_JQUERY_LOAD_RE = re.compile(
+    r"(?:\$|\bjQuery)\s*\([^;]{0,200}?\)\s*\.\s*load"
+    r"\s*\(\s*" + _LITERAL)
+_PAPA_PARSE_RE = re.compile(
+    r"\bPapa\s*\.\s*parse\s*\(\s*" + _LITERAL)
+_SPEECH_COMMANDS_RE = re.compile(
+    r"\bspeechCommands\s*\.\s*create\s*\(")
+# fix44 按名文件加载器续（Tesseract/ePub/Ruffle/p5/three
+# loadAsync/Babylon 任务/Pixi Assets/CreateJS Sound/Spine/
+# PlayCanvas/js-dos/CheerpJ/micropip/DuckDB/locateFile/
+# Reveal/DotLottie/Webamp/Bitmovin/Amplitude）与自定义
+# 元素文件属性（model-viewer 环境/天空盒、spline-viewer
+# url）。目录形（Tesseract langPath/corePath、MIDI
+# soundfontUrl、transformers 模型名/目录、Godot
+# executable 无扩展名基路径）与 baseUrl 同口径不判定。
+_NAMED_LOAD44_RE = re.compile(
+    r"(?:\bTesseract\s*\.\s*recognize"
+    r"|(?<![\w$.])ePub|\.\s*loadFromUrl"
+    r"|\bcheerpjRunJar|\.\s*registerSound)"
+    r"\s*\(\s*" + _LITERAL)
+_BOOK_RE = re.compile(r"\bnew\s+Book\s*\(\s*" + _LITERAL)
+_RUFFLE_RE = re.compile(
+    r"\.\s*load\s*\(\s*(?:\{[^;]{0,200}?\burl\s*:\s*)?"
+    + _LITERAL)
+_P5_LOAD_RE = re.compile(
+    r"(?<![\w$.])load(?:Image|Sound|Font|JSON|Model|Table"
+    r"|Strings|XML|Bytes|SpriteSheet|Animation)"
+    r"\s*\(\s*" + _LITERAL
+    # fix45: 双字面参是 kaboom 的 name+file 形，首字面是名字
+    # 不是文件（p5 第二参是回调非字面），不收首字面。
+    + r"(?!\s*,\s*['\"`])")
+_P5_SHADER_RE = re.compile(
+    r"(?<![\w$.])loadShader\s*\(\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_LOADER_ASYNC_RE = re.compile(
+    r"\b\w*[Ll]oader\s*(?:\([^)]*\))?\s*\.\s*loadAsync"
+    r"\s*\(\s*" + _LITERAL)
+_BABYLON_TASK_RE = re.compile(
+    r"\.\s*add(?:Texture|CubeTexture|HDRCubeTexture|Image"
+    r"|BinaryFile)Task\s*\(\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL)
+_BABYLON_MESH_TASK_RE = re.compile(
+    r"\.\s*addMeshTask\s*\(\s*" + _LITERAL
+    + r"\s*,\s*(?:\[[^\]]*\]|" + _LITERAL + r")"
+    + r"\s*,\s*" + _LITERAL + r"\s*,\s*" + _LITERAL)
+_FILE_PROP44_RE = re.compile(
+    r"\b(?:workerPath|coreURL|wasmURL|workerURL"
+    r"|mainModule|mainWorker|pthreadWorker|skeleton|atlas)"
+    r"\s*:\s*" + _LITERAL)
+_LOCATE_FILE_RE = re.compile(
+    r"\blocateFile\s*:\s*(?:function\s*\([^)]*\)"
+    r"\s*\{\s*return\s+|\([^)]*\)\s*=>\s*|\w+\s*=>\s*)"
+    + _LITERAL)
+_MICROPIP_RE = re.compile(
+    r"\bmicropip\s*\.\s*install\s*\(\s*" + _LITERAL)
+_SEGMENT44_RE = re.compile(
+    r"(?:\bAssets\s*\.\s*add\b|\.\s*registerSounds"
+    r"|\bnew\s+(?:DotLottie|DotLottieWorker|Webamp|SpinePlayer)"
+    r"|\bspine\s*\.\s*SpinePlayer"
+    r"|\bReveal\s*\.\s*initialize"
+    r"|\bAmplitude\s*\.\s*init)\s*\(")
+_ASSETS_BUNDLE_RE = re.compile(
+    r"\bAssets\s*\.\s*addBundle\s*\(\s*" + _LITERAL
+    + r"\s*,\s*\{([^;]{0,600}?)\}\s*\)")
+_CHEERPJ_MAIN_RE = re.compile(r"\bcheerpjRunMain\s*\(")
+_JS_DOS_RE = re.compile(
+    r"\bDos\s*\([^)]*\)\s*\.\s*run\s*\(\s*" + _LITERAL)
+_BITMOVIN_RE = re.compile(
+    r"\.\s*load\s*\(\s*\{\s*source\s*:\s*\{")
+_CUSTOM_EL_RE = re.compile(
+    r"(?<![\w$.])(?:environment-image|skybox-image)"
+    r"\s*=\s*" + _ATTR_VALUE, re.IGNORECASE)
+_SPLINE_VIEWER_RE = re.compile(
+    r"<spline-viewer\b[^>]*?(?<![\w$.])url\s*=\s*"
+    + _ATTR_VALUE, re.IGNORECASE)
+# fix45 按名文件加载器续二（wavesurfer/fabric/Konva/Pixi
+# Texture.from/d3 数据加载/onnx 已覆盖外：Vosk/ZXing/TUI/
+# Snap/Jimp/cocos/Laya/RES/buzz/AV/Tone Buffer/MathJax/
+# Impact/map loadImage/three Loader.load/kaboom 双参/
+# OpenSeadragon/Unity 配置/mindar/arjs 属性）。目录形
+# （Godot executable、Unity streamingAssetsUrl）不判定；
+# 通用 .load/.open 只在 Loader 变量与 .dzi 形下判定。
+_NAMED_LOAD45_RE = re.compile(
+    r"(?:\bwavesurfer\s*\.\s*load"
+    r"|\bfabric\s*\.\s*(?:Image\s*\.\s*fromURL"
+    r"|loadSVGFromURL)"
+    r"|\bKonva\s*\.\s*Image\s*\.\s*fromURL"
+    r"|\bPIXI\s*\.\s*(?:Texture|Sprite|BaseTexture)"
+    r"\s*\.\s*from"
+    r"|\bd3\s*\.\s*(?:json|csv|tsv|text|xml|html|image|svg)"
+    r"|\bVosk\s*\.\s*createModel"
+    r"|\.\s*decodeFromImageUrl|\.\s*loadImageFromURL"
+    r"|\bSnap\s*\.\s*load|\bJimp\s*\.\s*read"
+    r"|\.\s*loadBundle|\bLaya\s*\.\s*loader\s*\.\s*load"
+    r"|\bRES\s*\.\s*loadConfig"
+    r"|\bnew\s+buzz\s*\.\s*sound"
+    r"|\bAV\s*\.\s*Player\s*\.\s*fromURL"
+    r"|\bTone\s*\.\s*Buffer\s*\.\s*fromUrl"
+    r"|\bMathJax\s*\.\s*loader\s*\.\s*load"
+    r"|\bnew\s+ig\s*\.\s*Image"
+    r"|\.\s*loadImage"
+    r"|\b\w*[Ll]oader\s*(?:\([^)]*\))?\s*\.\s*load)"
+    r"\s*\(\s*" + _LITERAL)
+_KABOOM_RE = re.compile(
+    r"(?<![\w$.])load(?:Sprite|Sound|Font|JSON)"
+    r"\s*\(\s*" + _LITERAL + r"\s*,\s*" + _LITERAL)
+_FILE_PROP45_RE = re.compile(
+    r"\b(?:frameworkUrl|codeUrl|mainPack|tileSources"
+    r"|manifestId|imageTargetSrc|sourceUrl"
+    r"|cameraParametersUrl)\s*:\s*" + _LITERAL)
+_SEGMENT45_RE = re.compile(
+    r"(?:\bsoundManager\s*\.\s*createSound"
+    r"|\bme\s*\.\s*loader\s*\.\s*load"
+    r"|\bnew\s+(?:Aliplayer|XGPlayer|Player)"
+    r"|\.\s*addSource"
+    r"|\bjwplayer\s*\([^)]*\)\s*\.\s*setup)\s*\(")
+_OSD_TILES_RE = re.compile(
+    r"\btileSources\s*:\s*\[([^\]]*)\]")
+_OSD_OPEN_RE = re.compile(r"\.\s*open\s*\(\s*" + _LITERAL)
+_SCENE_ATTR_RE = re.compile(
+    r"\b(?:imageTargetSrc|sourceUrl|cameraParametersUrl)"
+    r"\s*:\s*([^\s;\"']+)", re.IGNORECASE)
+# fix46 按名文件加载器续三（文档/数据/ML：SheetJS 与
+# ExcelJS readFile、danfo/arquero 读表、mammoth path、
+# pdf.js getDocument、ml5 模型、MediaPipe modelAssetPath、
+# TinyMCE/CKEditor 配置文件属性、ffmpeg corePath、peaks
+# dataUri、hyparquet file、PGlite/sqlocal/AsyncDuckDB、
+# pyodide loadPackage、FairyGUI UIPackage、Pizzicato/Wad、
+# Excalibur ImageSource/Sound、kaboom 余 load* 双参）与
+# 后缀门通用 .load/.open（splinecode/riv/lottie/glb/
+# gltf/fbx/usdz/epub/pdf 形，spline Application.load 与
+# foliate/viewer.open 同形）。目录/名字形（UIPackage 无
+# .fui 基路径、ml5 模型名、loadPackage 包名、TinyMCE
+# skin_url 目录）与 baseUrl 同口径不判定；fetch 相对
+# 目标与后端 API 不可分不判定（fix33 口径延续）。
+_NAMED_LOAD46_RE = re.compile(
+    r"(?:\bXLSX\s*\.\s*readFile|\.\s*xlsx\s*\.\s*readFile"
+    r"|\b(?:dfd|danfo)\s*\.\s*read(?:CSV|Excel|JSON)"
+    r"|\b(?:arquero|aq)\s*\.\s*load(?:CSV|JSON|Arrow|Parquet)"
+    r"|\.\s*readParquet|\.\s*tableFromIPC"
+    r"|\bduckdb\s*\.\s*instantiate"
+    r"|\bnew\s+Pizzicato\s*\.\s*Sound"
+    r"|\bnew\s+ImageSource)"
+    r"\s*\(\s*" + _LITERAL)
+_KABOOM46_RE = re.compile(
+    r"(?<![\w$.])load(?:BitmapFont|Aseprite|SpriteAtlas"
+    r"|Pedit|Music|Bean)\s*\(\s*" + _LITERAL
+    + r"\s*,\s*" + _LITERAL
+    + r"(?:\s*,\s*" + _LITERAL + r")?")
+_FILE_PROP46_RE = re.compile(
+    r"\b(?:modelUrl|modelAssetPath|wasmLoaderPath"
+    r"|wasmBinaryPath|content_css|language_url|icons_url"
+    r"|customConfig|contentsCss|corePath)\s*:\s*" + _LITERAL)
+_SUFFIX_LOAD_RE = re.compile(
+    r"\.\s*(?:load|open)\s*\(\s*" + _LITERAL)
+_SEGMENT46_RE = re.compile(
+    r"(?:\bmammoth\s*\.\s*(?:convertToHtml|extractRawText)"
+    r"|\bnew\s+Wad|\bpeaks\s*\.\s*init"
+    r"|\bparquetRead|\bgetDocument)\s*\(\s*\{")
+_ASYNC_DUCK_RE = re.compile(
+    r"\bnew\s+AsyncDuckDB\s*\(\s*[^,()]+,\s*" + _LITERAL)
+_PGLITE_RE = re.compile(r"\bnew\s+PGlite\s*\(\s*" + _LITERAL)
+_SQLocal_RE = re.compile(r"\bsqlocal\s*\(\s*" + _LITERAL)
+_EXCAL_SOUND_RE = re.compile(
+    r"\bnew\s+Sound\s*\(\s*" + _LITERAL)
+_ML5_RE = re.compile(r"\bml5\s*\.\s*\w+\s*\(\s*" + _LITERAL)
+_LOAD_PACKAGE_RE = re.compile(
+    r"\bpyodide\s*\.\s*loadPackage\s*\(\s*" + _LITERAL)
+_UIPACKAGE_RE = re.compile(
+    r"\bUIPackage\s*\.\s*loadPackage\s*\(\s*" + _LITERAL)
+_GET_DOC_RE = re.compile(r"\bgetDocument\s*\(\s*" + _LITERAL)
+_WASM_PATHS_RE = re.compile(
+    r"\bwasmPaths\s*[:=]\s*\{([^;]{0,400}?)\}")
 _MISC_REF_RE = re.compile(
     r"(?<![\w$.])(?:altimg|glyphref|definitionurl)\s*=\s*"
     + _ATTR_VALUE, re.IGNORECASE)
@@ -708,8 +969,23 @@ def _collect_html_refs(html: str, depth: int = 0):
                  for url in _srcset_urls(_attr_value(match))]
     for match in _STIMULUS_URL_RE.finditer(html):
         refs.append((_attr_value(match), None, False))
+    for match in _STIMULUS_FILE_VALUE_RE.finditer(html):
+        refs.append((_attr_value(match), None, False))
+    for match in _DATA_MAIN_RE.finditer(html):
+        value = _attr_value(match).strip()
+        if value and "." not in value.rsplit("/", 1)[-1]:
+            value += ".js"  # RequireJS 入口无扩展名补 .js
+        if value:
+            refs.append((value, None, False))
+    for match in _SSI_INCLUDE_RE.finditer(html):
+        refs.append((next(g for g in match.groups()
+                          if g is not None), None, False))
     for match in _MISC_REF_RE.finditer(html):
         refs.append((_attr_value(match), None, False))
+    for pattern in (_CUSTOM_EL_RE, _SPLINE_VIEWER_RE,
+                    _SCENE_ATTR_RE):
+        for match in pattern.finditer(html):
+            refs.append((_attr_value(match), None, False))
     for match in _DOCTYPE_RE.finditer(html):
         refs.append((next(g for g in match.groups()
                           if g is not None), None, False))
@@ -1141,6 +1417,221 @@ def _js_literal_refs(content: str, depth: int = 0) -> list[str]:
         for match in _REFLECT_MARKUP_RE.finditer(content):
             markup = next(g for g in match.groups() if g is not None)
             refs += _markup_refs(markup, depth)
+    # fix42 入口/配置赋值与遗留安装/导航本地目标。
+    for pattern in (_CONFIG_ASSIGN_RE, _CONFIG_PROP_RE,
+                    _GET_WORKER_URL_RE, _LEGACY_NAV_RE):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in pattern.finditer(content)]
+    for pattern in (_LEGACY_NAV_SECOND_RE, _HTMX_AJAX_RE):
+        refs += [next(g for g in m.groups()[3:] if g is not None)
+                 for m in pattern.finditer(content)]
+    for match in _ADD_SEARCH_ENGINE_RE.finditer(content):
+        refs += [next(g for g in match.groups()[:3]
+                      if g is not None),
+                 next(g for g in match.groups()[3:]
+                      if g is not None)]
+    for match in _INSTALL_TRIGGER_RE.finditer(content):
+        for entry in _OBJECT_ENTRY_RE.finditer(match.group(1)):
+            refs.append(next(g for g in entry.groups()[2:]
+                             if g is not None))
+    # fix43 按名文件加载器与配置段本地目标。
+    for match in _NAMED_FILE_LOAD_RE.finditer(content):
+        refs.append(next(g for g in match.groups()
+                         if g is not None))
+    for match in _BABYLON_ASSET_RE.finditer(content):
+        # Sound/VideoTexture/PhotoDome 首参是名字，末字面
+        # 才是文件；Texture/CubeTexture 首参即文件。
+        refs.append([g for g in match.groups()
+                     if g is not None][-1])
+    for match in _TM_LOAD_RE.finditer(content):
+        refs += [g for g in match.groups() if g is not None]
+    for match in _JQUERY_LOAD_RE.finditer(content):
+        value = next(g for g in match.groups() if g is not None)
+        token = value.split()[0] if value.split() else ""
+        # jQuery .load 片段形：带扩展名/路径才判定，裸词
+        # 可能是事件名或后端路由，不判定。
+        if token and ("." in token.rsplit("/", 1)[-1]
+                      or "/" in token):
+            refs.append(token)
+    for match in _PAPA_PARSE_RE.finditer(content):
+        segment = content[match.end():match.end() + 300] \
+            .split(";")[0]
+        if re.search(r"download\s*:\s*true", segment):
+            refs.append(next(g for g in match.groups()
+                             if g is not None))
+    for match in _SPEECH_COMMANDS_RE.finditer(content):
+        segment = content[match.end():match.end() + 600] \
+            .split(";")[0]
+        lits = [next(g for g in m.groups() if g is not None)
+                for m in _LITERAL_FIND_RE.finditer(segment)]
+        refs += lits[1:]  # 首字面是识别器类型，不是文件
+    for ctor, keys in ((_PLAYER_CTOR_RE,
+                        ("url", "src", "cover", "poster", "pic")),
+                       (_DECK_LAYER_RE, ("data", "iconatlas")),
+                       (_NOTIFICATION_CTOR_RE,
+                        ("icon", "image", "badge")),
+                       (_CONTENT_INDEX_RE, ("src",))):
+        for match in ctor.finditer(content):
+            segment = content[match.end():match.end() + 800] \
+                .split(";")[0]
+            for entry in _OBJECT_ENTRY_RE.finditer(segment):
+                if (entry.group(1)
+                        or entry.group(2)).lower() in keys:
+                    value = next(
+                        g for g in entry.groups()[2:]
+                        if g is not None)
+                    if "{" not in value:  # 瓦片模板不是文件
+                        refs.append(value)
+    # fix44 按名文件加载器续与配置段本地目标。
+    for pattern in (_NAMED_LOAD44_RE, _P5_LOAD_RE,
+                    _LOADER_ASYNC_RE, _FILE_PROP44_RE,
+                    _LOCATE_FILE_RE, _JS_DOS_RE):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in pattern.finditer(content)]
+    for match in _BOOK_RE.finditer(content):
+        value = next(g for g in match.groups() if g is not None)
+        if value.lower().endswith(".epub"):
+            refs.append(value)
+    for match in _RUFFLE_RE.finditer(content):
+        value = next(g for g in match.groups() if g is not None)
+        if value.lower().endswith(".swf"):
+            refs.append(value)
+    for match in _P5_SHADER_RE.finditer(content):
+        vals = [g for g in match.groups() if g is not None]
+        # fix46: 三字面形是 kaboom loadShader(name, vert,
+        # frag)，首字面是名字不是文件；p5 双参两文件全收。
+        third = re.match(r"\s*,\s*" + _LITERAL,
+                         content[match.end():match.end() + 300])
+        if third:
+            refs += vals[1:] + [next(
+                g for g in third.groups() if g is not None)]
+        else:
+            refs += vals
+    for match in _BABYLON_TASK_RE.finditer(content):
+        # 首参是任务名，末字面才是文件。
+        refs.append([g for g in match.groups()
+                     if g is not None][-1])
+    for match in _BABYLON_MESH_TASK_RE.finditer(content):
+        vals = [g for g in match.groups() if g is not None]
+        refs.append(vals[-2] + vals[-1])
+    for match in _MICROPIP_RE.finditer(content):
+        value = next(g for g in match.groups() if g is not None)
+        # 包名不是文件，只查路径/轮子形。
+        if "/" in value or value.lower().endswith(
+                (".whl", ".zip")):
+            refs.append(value)
+    for match in _SEGMENT44_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "src", "url", "cover_art_url", "skeleton",
+                    "atlas"):
+                refs.append(next(
+                    g for g in entry.groups()[2:]
+                    if g is not None))
+    for match in _ASSETS_BUNDLE_RE.finditer(content):
+        for entry in _OBJECT_ENTRY_RE.finditer(match.group(4)):
+            refs.append(next(g for g in entry.groups()[2:]
+                             if g is not None))
+    for match in _CHEERPJ_MAIN_RE.finditer(content):
+        segment = content[match.end():match.end() + 400] \
+            .split(";")[0]
+        lits = [next(g for g in m.groups() if g is not None)
+                for m in _LITERAL_FIND_RE.finditer(segment)]
+        refs += lits[1:]  # 首字面是主类名，不是文件
+    for match in _BITMOVIN_RE.finditer(content):
+        segment = content[match.end():match.end() + 600] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "dash", "hls", "smooth", "poster"):
+                refs.append(next(
+                    g for g in entry.groups()[2:]
+                    if g is not None))
+    # fix45 按名文件加载器续二与配置段本地目标。
+    for pattern in (_NAMED_LOAD45_RE, _FILE_PROP45_RE):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in pattern.finditer(content)]
+    for match in _KABOOM_RE.finditer(content):
+        # 首参是资源名，末字面才是文件。
+        refs.append([g for g in match.groups()
+                     if g is not None][-1])
+    for match in _SEGMENT45_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "url", "src", "source", "data", "file",
+                    "image"):
+                value = next(
+                    g for g in entry.groups()[2:]
+                    if g is not None)
+                if "{" not in value:  # 瓦片模板不是文件
+                    refs.append(value)
+    for match in _OSD_TILES_RE.finditer(content):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in _LITERAL_FIND_RE.finditer(
+                     match.group(1))]
+    for match in _OSD_OPEN_RE.finditer(content):
+        value = next(g for g in match.groups() if g is not None)
+        if value.lower().endswith((".dzi", ".xml")):
+            refs.append(value)
+    # fix46 按名文件加载器续三与后缀门通用 load/open。
+    for pattern in (_NAMED_LOAD46_RE, _FILE_PROP46_RE):
+        refs += [next(g for g in m.groups() if g is not None)
+                 for m in pattern.finditer(content)]
+    for match in _KABOOM46_RE.finditer(content):
+        # 首参是资源名，其余字面才是文件。
+        refs += [g for g in match.groups()
+                 if g is not None][1:]
+    for match in _SUFFIX_LOAD_RE.finditer(content):
+        value = next(g for g in match.groups() if g is not None)
+        if value.split("?")[0].split("#")[0].lower().endswith(
+                (".splinecode", ".riv", ".lottie", ".glb",
+                 ".gltf", ".fbx", ".usdz", ".epub", ".pdf")):
+            refs.append(value)
+    for match in _SEGMENT46_RE.finditer(content):
+        segment = content[match.end():match.end() + 800] \
+            .split(";")[0]
+        for entry in _OBJECT_ENTRY_RE.finditer(segment):
+            if (entry.group(1) or entry.group(2)).lower() in (
+                    "path", "source", "arraybuffer", "json",
+                    "file", "url"):
+                refs.append(next(
+                    g for g in entry.groups()[2:]
+                    if g is not None))
+    for pattern, suffixes in (
+            (_PGLITE_RE, (".tar.gz", ".tgz")),
+            (_SQLocal_RE, (".sqlite", ".sqlite3", ".db")),
+            (_EXCAL_SOUND_RE,
+             (".mp3", ".wav", ".ogg", ".m4a", ".flac")),
+            (_UIPACKAGE_RE, (".fui",)),
+            (_GET_DOC_RE, (".pdf",))):
+        for match in pattern.finditer(content):
+            value = next(g for g in match.groups()
+                         if g is not None)
+            if value.lower().endswith(suffixes):
+                refs.append(value)
+    for match in _ASYNC_DUCK_RE.finditer(content):
+        refs.append(next(g for g in match.groups()
+                         if g is not None))
+    for match in _ML5_RE.finditer(content):
+        value = next(g for g in match.groups() if g is not None)
+        # 模型名（MobileNet 等）不是文件，只查路径/模型形。
+        if "/" in value or value.lower().endswith(
+                (".json", ".task", ".bin")):
+            refs.append(value)
+    for match in _LOAD_PACKAGE_RE.finditer(content):
+        value = next(g for g in match.groups() if g is not None)
+        # 包名不是文件，只查路径/轮子形。
+        if "/" in value or value.lower().endswith(
+                (".whl", ".zip")):
+            refs.append(value)
+    for match in _WASM_PATHS_RE.finditer(content):
+        for entry in _OBJECT_ENTRY_RE.finditer(match.group(1)):
+            refs.append(next(g for g in entry.groups()[2:]
+                             if g is not None))
     for match in _DYN_IMPORT_RE.finditer(content):
         ref = next(g for g in match.groups() if g is not None)
         # 裸 specifier 由 importmap 解析，不在静态树内判定。
@@ -1321,6 +1812,11 @@ def _manifest_icon_refs(manifest: dict) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
 
     def add(label: str, items) -> None:
+        if isinstance(items, dict):
+            # 扩展 manifest icons 字典形 {"16": "icon16.png"}。
+            for src in items.values():
+                if isinstance(src, str) and src:
+                    out.append((label, src))
         if isinstance(items, list):
             for item in items:
                 src = item.get("src") if isinstance(item, dict) else None
@@ -1383,6 +1879,10 @@ def check_ui2(ui2_dir: Path | None = None) -> list[str]:
                    for ref, sub, allow in _collect_html_refs(html_after)]
     sided_refs += [(ref, None, False, True)
                    for ref in _script_refs(problems, ui2, script_blocks)]
+    # SSI include 在注释形里，剥注释前从 raw 单独扫（fix42）。
+    sided_refs += [(next(g for g in m.groups() if g is not None),
+                    None, False, True)
+                   for m in _SSI_INCLUDE_RE.finditer(raw)]
     manifests: list[tuple[str, Path]] = []
     for side_html, side_base in ((html_before, ui2),
                                  (html_after, doc_base)):
@@ -1446,7 +1946,8 @@ def check_ui2(ui2_dir: Path | None = None) -> list[str]:
             problems.append(f"{ui2.name} manifest 不是 JSON 对象：{ref}")
             continue
         icons = manifest.get("icons")
-        if not isinstance(icons, list) or not icons:
+        if not ((isinstance(icons, list) and icons)
+                or (isinstance(icons, dict) and icons)):
             problems.append(f"{ui2.name} manifest 无 icons：{ref}")
         for label, src in _manifest_icon_refs(manifest):
             _check_ref(problems, ui2, src, target.parent, label)
@@ -1521,6 +2022,8 @@ def check_ui2(ui2_dir: Path | None = None) -> list[str]:
         if isinstance(background, dict):
             page_refs.append(("background service_worker",
                               background.get("service_worker")))
+            page_refs.append(("background page",
+                              background.get("page")))
             scripts = background.get("scripts")
             if isinstance(scripts, list):
                 page_refs += [("background script", item)
@@ -1617,6 +2120,92 @@ def check_ui2(ui2_dir: Path | None = None) -> list[str]:
             if isinstance(new_tab, dict):
                 page_refs.append(("tab_strip new_tab_button url",
                                   new_tab.get("url")))
+        # fix42 manifest 余键本地文件（扩展/主题/语言包形）。
+        sidebar = manifest.get("sidebar_action")
+        if isinstance(sidebar, dict):
+            page_refs.append(("sidebar_action default_panel",
+                              sidebar.get("default_panel")))
+            sidebar_icon = sidebar.get("default_icon")
+            if isinstance(sidebar_icon, dict):
+                page_refs += [("sidebar_action default_icon",
+                               item)
+                              for item in sidebar_icon.values()]
+            else:
+                page_refs.append(
+                    ("sidebar_action default_icon", sidebar_icon))
+        theme = manifest.get("theme")
+        if isinstance(theme, dict) and isinstance(
+                theme.get("images"), dict):
+            for name, item in theme["images"].items():
+                if isinstance(item, list):
+                    page_refs += [(f"theme image {name}", entry)
+                                  for entry in item]
+                else:
+                    page_refs.append((f"theme image {name}", item))
+        user_scripts = manifest.get("user_scripts")
+        if isinstance(user_scripts, dict):
+            page_refs.append(("user_scripts api_script",
+                              user_scripts.get("api_script")))
+        dictionaries = manifest.get("dictionaries")
+        if isinstance(dictionaries, dict):
+            page_refs += [("dictionary", item)
+                          for item in dictionaries.values()]
+        default_locale = manifest.get("default_locale")
+        if isinstance(default_locale, str) and default_locale:
+            page_refs.append((
+                "default_locale messages",
+                f"_locales/{default_locale}/messages.json"))
+        settings_overrides = manifest.get(
+            "chrome_settings_overrides")
+        if isinstance(settings_overrides, dict):
+            page_refs.append(("chrome_settings homepage",
+                              settings_overrides.get("homepage")))
+            startup = settings_overrides.get("startup_pages")
+            if isinstance(startup, list):
+                page_refs += [("startup_page", item)
+                              for item in startup]
+            provider = settings_overrides.get("search_provider")
+            if isinstance(provider, dict):
+                page_refs.append(("search_provider favicon",
+                                  provider.get("favicon_url")))
+        input_components = manifest.get("input_components")
+        if isinstance(input_components, list):
+            for entry in input_components:
+                if isinstance(entry, dict):
+                    page_refs.append(("input_component input_view",
+                                      entry.get("input_view")))
+                    page_refs.append(("input_component options",
+                                      entry.get("options_page")))
+        file_browser = manifest.get("file_browser_handlers")
+        if isinstance(file_browser, list):
+            for entry in file_browser:
+                if isinstance(entry, dict):
+                    fb_icon = entry.get("default_icon")
+                    if isinstance(fb_icon, dict):
+                        page_refs += [("file_browser default_icon",
+                                       item)
+                                      for item in fb_icon.values()]
+                    else:
+                        page_refs.append(
+                            ("file_browser default_icon", fb_icon))
+        webview = manifest.get("webview")
+        if isinstance(webview, dict) and isinstance(
+                webview.get("partitions"), list):
+            for entry in webview["partitions"]:
+                if isinstance(entry, dict) and isinstance(
+                        entry.get("accessible_resources"), list):
+                    page_refs += [
+                        ("webview accessible_resource", item)
+                        for item in entry["accessible_resources"]]
+        languages = manifest.get("languages")
+        if isinstance(languages, dict):
+            for entry in languages.values():
+                if isinstance(entry, dict) and isinstance(
+                        entry.get("chrome_resources"), dict):
+                    page_refs += [
+                        ("language chrome_resource", item)
+                        for item in
+                        entry["chrome_resources"].values()]
         for key, value in page_refs:
             if isinstance(value, str) and value:
                 target2 = _local_target(ui2, value, target.parent)

@@ -31,7 +31,9 @@ notification caps and canonical-shape reads:
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.principal_names import RESERVED_SPACE_IDS
+
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import re
 import unicodedata
@@ -92,7 +94,7 @@ def _text_unsafe(text: str, *, body: bool = False) -> bool:
         if body and char in "\n\t":
             prev = char
             continue
-        if char in ("\u200c", "\u200d"):
+        if char in JOINER_CHARS:
             prev = char
             continue
         if char == "\ufe0f" and prev \
@@ -105,7 +107,7 @@ def _text_unsafe(text: str, *, body: bool = False) -> bool:
     return False
 
 
-_RESERVED_IDENTITIES = frozenset({"global_legacy", "__unassigned__"})
+_RESERVED_IDENTITIES = RESERVED_SPACE_IDS
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES
 
 
@@ -253,7 +255,7 @@ def _mixed_homoglyph(text: str) -> bool:
     demarked = "".join(
         char for char in unicodedata.normalize("NFKD", text)
         if not unicodedata.category(char).startswith("M")
-        and char not in ("\u200c", "\u200d")).casefold()
+        and char not in JOINER_CHARS).casefold()
     return shadow_fold_text(text) != demarked
 
 

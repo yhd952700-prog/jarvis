@@ -23,6 +23,7 @@ from typing import Any
 
 try:  # package import (src.common.packaging_value)
     from .atomic_value import strict_json_loads
+    from .policy_value import EMPTY_DOT_SEGMENTS
     from .redaction import contains_secret
 except ImportError:  # direct file load (packaging script / guards)
     import importlib.util
@@ -38,6 +39,7 @@ except ImportError:  # direct file load (packaging script / guards)
         return mod
 
     strict_json_loads = _sibling("atomic_value").strict_json_loads
+    EMPTY_DOT_SEGMENTS = _sibling("policy_value").EMPTY_DOT_SEGMENTS
     contains_secret = _sibling("redaction").contains_secret
 
 MAX_MANIFEST_BYTES = 64 * 1024 * 1024
@@ -79,7 +81,7 @@ def judged_relpath(value: Any) -> str | None:
     if re.match(r"^[A-Za-z]:", text):
         return None
     parts = text.split("/")
-    if any(part in ("", ".", "..") for part in parts):
+    if any(part in EMPTY_DOT_SEGMENTS for part in parts):
         return None
     return text
 
@@ -89,7 +91,8 @@ def judged_sha256(value: Any) -> str | None:
 
 
 def judged_count(value: Any, limit: int = MAX_FILES) -> int | None:
-    if type(value) is not int or not 0 <= value <= limit:
+    if type(value) is not int or type(limit) is not int \
+            or not 0 <= value <= limit:
         return None
     return value
 
@@ -368,7 +371,9 @@ def read_strict_json_file(path: Path, limit: int = MAX_MANIFEST_BYTES):
             return False, None
         if path.stat().st_size > limit:
             return False, None
-        raw = path.read_bytes()
+        from .atomic_write import read_bounded_bytes
+
+        raw = read_bounded_bytes(path, limit)
     except OSError:
         return False, None
     if len(raw) > limit:

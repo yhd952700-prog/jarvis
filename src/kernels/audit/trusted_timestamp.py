@@ -78,7 +78,7 @@ from src.common.anchor_value import (
     signature_text_or_none,
     token_text_or_none,
 )
-from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.atomic_write import atomic_write_bytes, atomic_write_text, read_bounded_bytes
 from src.common.base64_codec import b64_decode
 
 der_generalized_time = encode_generalized_time  # der_* 薄别名面（__all_der__）
@@ -189,7 +189,7 @@ def _mint_via_openssl(
                 "openssl ts -reply failed: "
                 + (r.stderr.decode("utf-8", "replace") or r.stdout.decode("utf-8", "replace"))
             )
-        return tok.read_bytes()
+        return read_bounded_bytes(tok, 16 * 1024 * 1024)
 
 
 def _verify_via_openssl(
@@ -543,7 +543,11 @@ class TrustedTimestampAuthority:
                 "JARVIS_AUDIT_TSA_CERT points to a missing cert: %s" % cert_path
             )
         with open(cert_path, "rb") as fh:
-            cert = fh.read()
+            cert = fh.read(1024 * 1024 + 1)
+        if len(cert) > 1024 * 1024:
+            raise ValueError(
+                "JARVIS_AUDIT_TSA_CERT cert file exceeds 1 MiB: %s"
+                % cert_path)
         url = os.environ.get("JARVIS_AUDIT_TSA_URL")
         return cls(tsa_cert_pem=cert, tsa_url=url)
 
@@ -693,4 +697,6 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
                 "openssl x509 (test TSA leaf) failed: "
                 + (r.stderr.decode("utf-8", "replace") or r.stdout.decode("utf-8", "replace"))
             )
-        return tsa_key.read_bytes(), tsa_crt.read_bytes(), ca_crt.read_bytes()
+        return (read_bounded_bytes(tsa_key, 1024 * 1024),
+                read_bounded_bytes(tsa_crt, 1024 * 1024),
+                read_bounded_bytes(ca_crt, 1024 * 1024))

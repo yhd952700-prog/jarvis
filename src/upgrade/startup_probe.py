@@ -262,8 +262,14 @@ class _LogCapture:
         self.path = path
 
     def read(self) -> str:
+        # Bounded tail: _cap() keeps only the last lines/chars, so a
+        # runaway child log must not load whole before capping.
         try:
-            return self.path.read_text(encoding="utf-8", errors="replace")
+            with open(self.path, "rb") as handle:
+                handle.seek(0, 2)
+                size = handle.tell()
+                handle.seek(max(0, size - 1024 * 1024))
+                return handle.read().decode("utf-8", errors="replace")
         except OSError:
             return ""
 

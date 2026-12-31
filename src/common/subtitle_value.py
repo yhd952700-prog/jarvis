@@ -162,7 +162,8 @@ def plain_text_or_empty(value: Any) -> str:
 
 
 def _index_or_none(value: Any, count: int) -> int | None:
-    if type(value) is int and 0 <= value < count:
+    if type(value) is int and type(count) is int \
+            and 0 <= value < count:
         return value
     return None
 

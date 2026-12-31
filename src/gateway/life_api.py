@@ -31,8 +31,11 @@ from .account_context import (
 )
 from .idempotency import idempotent_response
 from .space_guard import (require_space_context,
-                          space_read_gate as _read_gate,
-                          space_write_gate as _write_gate)
+                          space_read_gate_for,
+                          space_write_gate_for)
+
+_read_gate = space_read_gate_for(lambda: require_space_context)
+_write_gate = space_write_gate_for(lambda: require_space_context)
 
 router = APIRouter(prefix="/v1/life", tags=["life"])
 

@@ -13,6 +13,8 @@ legacy 读观察计数已接线（api_usage.legacy_space_read_counts），
 """
 from __future__ import annotations
 
+from src.common.atomic_write import load_json_file
+
 import json
 import logging
 import os
@@ -225,8 +227,7 @@ def _goals_section(goals_json: Optional[str],
     unreadable = False
     if present:
         try:
-            with open(goals_json, encoding="utf-8") as fh:
-                data = json.load(fh)
+            data = load_json_file(goals_json)
             if isinstance(data, dict):
                 for key, value in data.items():
                     if isinstance(value, dict):

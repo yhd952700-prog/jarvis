@@ -6,6 +6,8 @@ leak_scan 规则本体、upload_scan TS 判定、intel 编排判定不重做；
 """
 from __future__ import annotations
 
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
+
 from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import clamped_int_or_none
 import html
@@ -25,6 +27,8 @@ _PLACEHOLDER = re.compile(
 
 
 def _judged_limit(limit, maximum=100000):
+    if type(maximum) is not int:
+        return None
     return limit if type(limit) is int and 1 <= limit <= maximum else None
 
 
@@ -168,10 +172,7 @@ def upload_bytes(data):
     raise ValueError("scan_bytes requires bytes")
 
 
-_DEVICE = frozenset(
-    {"con", "prn", "aux", "nul"}
-    | {f"com{i}" for i in range(1, 10)}
-    | {f"lpt{i}" for i in range(1, 10)})
+_DEVICE = WINDOWS_RESERVED_STEMS_LOWER
 
 
 def bad_member_name(name):

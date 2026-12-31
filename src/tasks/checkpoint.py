@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src._time import utc_now_iso_aware as _utc_now_iso
-from src.common.atomic_write import exclusive_file_lock
+from src.common.atomic_write import exclusive_file_lock, load_json_file
 from src.common.checkpoint_value import (
     checkpoint_payload_or_none, item_id_or_none, lock_timeout_or_none,
     result_or_none, scope_or_none)
@@ -214,8 +214,7 @@ class CheckpointedBatch:
         if not self.checkpoint_path.exists():
             return None
         try:
-            with open(self.checkpoint_path, "r", encoding="utf-8") as f:
-                payload = json.load(f)
+            payload = load_json_file(self.checkpoint_path)
         except (ValueError, OSError) as exc:
             raise CheckpointCorruptError(
                 f"checkpoint {self.checkpoint_path} is unreadable ({exc}); "

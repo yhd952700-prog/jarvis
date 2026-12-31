@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from src._time import utc_now_iso_aware as _utc_now
-from src.common.atomic_write import atomic_write_bytes
+from src.common.atomic_write import atomic_write_bytes, load_json_file
 from src.common.selfmod_value import (
     backup_entries_or_none, bounded_positive_int, edit_shape_ok,
     limits_ok, text_or_none, true_only)
@@ -717,7 +717,7 @@ class SelfModService:
             raise SelfModError("自改备份目录不在状态目录内，拒绝恢复")
         manifest_path = backup_dir / "backup.json"
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = load_json_file(manifest_path)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise SelfModError(f"自改备份无法读取：{exc}") from exc
         if not isinstance(manifest, dict) or manifest.get("schema") != _BACKUP_SCHEMA:

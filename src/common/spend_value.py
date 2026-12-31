@@ -164,6 +164,7 @@ def judged_spend_params(value):
 
 from src.common.failure_value import labelled_error_parts as spend_error_parts  # noqa: F401
 from src.common.policy_value import int_in_range_or_default
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 
 def spend_rows_or_raise(value: Any, name: str) -> Any:
@@ -297,7 +298,8 @@ def _same_money(a: float, b: float) -> bool:
 def spend_index_or_none(value: Any, size: int,
                         seen: set) -> Optional[int]:
     index = _count(value)
-    if index is None or index >= size or index in seen:
+    if index is None or type(size) is not int \
+            or index >= size or index in seen:
         return None
     seen.add(index)
     return index
@@ -427,7 +429,7 @@ def spend_id_or_none(value: Any, max_chars: int = 512):
             or _shadow_identity(judged) \
             or squashed.startswith(_NAMESPACE_PREFIXES) \
             or _windows_alias_stem(segments[0].split(":")[0]) \
-            or any(seg in ("", ".", "..") for seg in segments) \
+            or any(seg in EMPTY_DOT_SEGMENTS for seg in segments) \
             or judged.startswith((".", "-")) \
             or squashed.endswith((":ads", ":$data")) \
             or judged.endswith("."):

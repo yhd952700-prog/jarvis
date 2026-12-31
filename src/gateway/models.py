@@ -15,6 +15,7 @@
   ``upstream_error`` 分类，前端据此给出不同提示。
 """
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import ipaddress
 import json
@@ -303,7 +304,7 @@ def _load_prices() -> Dict[str, float]:
     """读取价目文件；任何读/解析问题都返回空表并记 warning（绝不让 UI 500）。"""
     path = _pricing_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = load_json_file(path)
     except FileNotFoundError:
         logger.info("model pricing file %s not found; all models are unpriced", path)
         return {}
@@ -1388,7 +1389,7 @@ def register_model_price(model_name: str, price_per_1k_tokens: float) -> Dict[st
     path = _pricing_path()
     data: Dict[str, Any] = {}
     try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
+        loaded = load_json_file(path)
         if isinstance(loaded, dict):
             data = loaded
     except FileNotFoundError:

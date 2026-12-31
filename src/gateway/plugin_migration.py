@@ -211,9 +211,20 @@ def _write_target_kind(
     return "fixed"
 
 
-def _analyze(path: str) -> Dict[str, Any]:
+_MAX_PLUGIN_SOURCE_CHARS = 8 * 1024 * 1024
+
+
+def _read_plugin_source(path: str) -> str:
     with open(path, "r", encoding="utf-8") as handle:
-        source = handle.read()
+        source = handle.read(_MAX_PLUGIN_SOURCE_CHARS + 1)
+    if len(source) > _MAX_PLUGIN_SOURCE_CHARS:
+        raise ValueError(
+            f"插件源码超过 {_MAX_PLUGIN_SOURCE_CHARS // (1024 * 1024)} MB，拒绝解析")
+    return source
+
+
+def _analyze(path: str) -> Dict[str, Any]:
+    source = _read_plugin_source(path)
     tree = ast.parse(source)
     parents = _parent_map(tree)
     meta = _metadata_kwargs(tree)
@@ -583,7 +594,7 @@ def inventory(plugins_dir: str) -> List[Dict[str, Any]]:
         path = os.path.join(subdir, files[0])
         try:
             analysis = _analyze(path)
-        except SyntaxError as exc:
+        except (SyntaxError, ValueError) as exc:
             rows.append(
                 {
                     "plugin": name,
@@ -704,8 +715,7 @@ def convert_plugin(plugins_dir: str, plugin_name: str, out_root: str) -> Dict[st
     if row["status"] != "migratable":
         raise ValueError(f"插件 {plugin_name} 不可迁：{row['reason']}")
     src_path = os.path.join(plugins_dir, plugin_name, row["file"])
-    with open(src_path, "r", encoding="utf-8") as handle:
-        source = handle.read()
+    source = _read_plugin_source(src_path)
     source = source.replace(
         "from ..plugin_base import", "from plugin_base import"
     ).replace("from .plugin_base import", "from plugin_base import")

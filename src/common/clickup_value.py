@@ -70,6 +70,8 @@ def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
     # clickup-check-b: exact str only (evil strip hook rode),
     # PUA shadow glyphs refused like Cf controls.
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value.strip()
@@ -126,6 +128,8 @@ def clickup_text_or_raise(value: Any, what: str, limit: int = 255,
 
 def clickup_text_value(value: Any, limit: int = 10000) -> str:
     """读面文字：非文字/控制/PUA/secret 读空，绝不 repr 骑行。"""
+    if type(limit) is not int:
+        return ""
     if type(value) is not str:
         return ""
     text = value.strip()
@@ -437,8 +441,9 @@ def clickup_json_loads(text: Any) -> Any:
     def _constant(_value):
         raise ValueError("invalid clickup response constant")
 
+    from src.common.json_codec import finite_parse_float
     return json.loads(
-        text, object_pairs_hook=_pairs, parse_constant=_constant)
+        text, object_pairs_hook=_pairs, parse_constant=_constant, parse_float=finite_parse_float)
 
 
 def clickup_attachment_or_raise(filename: Any, file_data: Any,

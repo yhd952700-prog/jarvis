@@ -463,12 +463,13 @@ def judged_json_loads(text: Any):
     if type(text) is not str or len(text) > 1024 * 1024:
         return (False, None)
 
-    from src.common.json_codec import strict_object_pairs as _no_duplicates
+    from src.common.json_codec import strict_object_pairs as _no_duplicates, finite_parse_float_or_none
 
     try:
         return (True, json.loads(
             text, object_pairs_hook=_no_duplicates,
-            parse_constant=lambda _name: None))
+            parse_constant=lambda _name: None,
+            parse_float=finite_parse_float_or_none))
     except (ValueError, RecursionError):
         return (False, None)
 

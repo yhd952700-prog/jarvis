@@ -1191,7 +1191,7 @@ class LoopStallWatchdog:
             ) as tmp:
                 faulthandler.dump_traceback(file=tmp, all_threads=True)
                 tmp.seek(0)
-                raw = tmp.read()
+                raw = tmp.read(4_000_000)
         except Exception:  # pragma: no cover - 诊断失败不能拖垮看门狗
             return
         try:

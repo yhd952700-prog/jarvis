@@ -634,7 +634,18 @@ class CsvPlugin(BasePlugin):
         elif operator == "in":
             return row_value in (value if isinstance(value, list) else [value])
         elif operator == "regex":
-            return bool(re.search(str(value), str(row_value)))
+            # Caller pattern is untrusted: gate catastrophic shapes
+            # (schema authority) instead of hanging the filter.
+            if type(value) is not str or len(value) > 2000:
+                return False
+            from src.common.schema_value import catastrophic_pattern
+
+            if catastrophic_pattern(value):
+                return False
+            try:
+                return bool(re.search(value, str(row_value)))
+            except re.error:
+                return False
         elif operator == "is_empty":
             return row_value == "" or row_value is None
         elif operator == "not_empty":

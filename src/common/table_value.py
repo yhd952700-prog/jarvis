@@ -57,7 +57,8 @@ def table_error_parts(error: Any) -> dict:
 
 
 def _index(value: Any, bound: int) -> bool:
-    return type(value) is int and 0 <= value < bound
+    return type(value) is int and type(bound) is int \
+        and 0 <= value < bound
 
 
 def _actions(value: Any, classes: Any) -> bool:

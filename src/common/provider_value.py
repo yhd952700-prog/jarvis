@@ -12,7 +12,10 @@ capability, a healthy circuit, or an enabled anything.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
 from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import math
 import re
@@ -46,7 +49,7 @@ def _unsafe_text(text: str) -> bool:
     # text (emoji) but not identity fields (_unsafe_identity).
     return any(
         (unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
-         and ch not in ("\u200c", "\u200d"))
+         and ch not in JOINER_CHARS)
         or ch == "\u034f"
         or 0xFDD0 <= ord(ch) <= 0xFDEF
         or ord(ch) & 0xFFFE == 0xFFFE
@@ -57,8 +60,8 @@ def _unsafe_identity(text: str) -> bool:
     # PUA/unassigned/enclosing/leading-mark/edge-joiner shadow
     # glyphs split one identity into two (j).
     if text and (unicodedata.category(text[0]).startswith("M")
-                 or text[0] in ("\u200c", "\u200d")
-                 or text[-1] in ("\u200c", "\u200d")):
+                 or text[0] in JOINER_CHARS
+                 or text[-1] in JOINER_CHARS):
         return True
     return _unsafe_text(text) or any(
         "\ufe00" <= ch <= "\ufe0f"
@@ -203,7 +206,7 @@ def credential_ref_or_none(value: Any) -> Optional[str]:
     # vault://space/ref is the canonical credential ref shape;
     # the empty segment is the scheme separator, not traversal.
     body = text[len("vault://"):] if text.startswith("vault://") else text
-    if not body or any(segment in ("", ".", "..")
+    if not body or any(segment in EMPTY_DOT_SEGMENTS
                        for segment in body.split("/")):
         return None
     # Encoded traversal/separator segments escape the vault
@@ -258,7 +261,7 @@ def base_url_or_none(value: Any) -> Optional[str]:
         parsed = urllib.parse.urlparse(text)
     except ValueError:
         return None
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    if parsed.scheme not in HTTP_SCHEMES or not parsed.hostname:
         return None
     # Credentials/query/fragment never belong in a base URL: userinfo
     # would ride into endpoint echoes, a query breaks path joining and

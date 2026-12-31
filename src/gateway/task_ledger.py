@@ -85,6 +85,7 @@ from typing import (
     Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple,
 )
 
+from src.common.atomic_write import load_json_file
 from src.common.coded_error import CodedError
 from src.common.deliverable_value import (
     MAX_ERROR as _MAX_ERROR_TEXT,
@@ -2519,8 +2520,7 @@ class TaskLedger(SqliteTxMixin):
 
     @staticmethod
     def _read_json_file(path: str) -> Any:
-        with open(path, "r", encoding="utf-8") as handle:
-            return json.load(handle)
+        return load_json_file(path)
 
     @staticmethod
     def _iter_jsonl(path: str) -> Iterator[Dict[str, Any]]:

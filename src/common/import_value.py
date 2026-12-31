@@ -39,7 +39,7 @@ def judged_import_rows(value: Any) -> Optional[List[Any]]:
 
 def judged_import_text(value: Any, cap: int) -> Optional[str]:
     """正文只认文本且不超 cap；容器/数字/超长读 None（跳过该行）。"""
-    if not isinstance(value, str):
+    if not isinstance(value, str) or type(cap) is not int:
         return None
     text = value.strip()
     if not text or len(text) > cap:

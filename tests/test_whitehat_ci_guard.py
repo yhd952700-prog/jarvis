@@ -95,9 +95,14 @@ def test_new_workflows_non_blocking_sha_pinned_least_privilege():
         jobs = workflow.get("jobs") or {}
         assert jobs, name
         for job_name, job in jobs.items():
-            assert job.get("continue-on-error") is True, (
-                f"{name}:{job_name} must stay non-blocking until its "
-                "baseline is triaged")
+            if (name, job_name) == ("supply-chain-audit.yml", "cargo-check"):
+                # Compile check, not a findings baseline: gates for
+                # real (workflow header); a32 aligned this guard.
+                assert job.get("continue-on-error") is not True
+            else:
+                assert job.get("continue-on-error") is True, (
+                    f"{name}:{job_name} must stay non-blocking until "
+                    "its baseline is triaged")
             for scope, level in (job.get("permissions") or {}).items():
                 assert level in ("read", "write"), (name, job_name, scope)
                 if level == "write":
@@ -134,12 +139,12 @@ def test_rust_sdk_cargo_check_job_and_native_tls_pin():
     """2026-12-25: sdk/rust had cargo-audit but no CI job ever compiled
     it, and reqwest's TLS backend rode on defaults (0.13 flipped
     default-tls native-tls -> rustls). Lock both: a cargo-check job
-    (non-blocking baseline like its siblings, path-triggered on
+    (blocking compile gate unlike its baseline siblings, path-triggered on
     sdk/rust) and the explicit native-tls feature in Cargo.toml."""
     workflow = _load(WORKFLOWS / "supply-chain-audit.yml")
     job = (workflow.get("jobs") or {}).get("cargo-check")
     assert job, "supply-chain-audit.yml lost its cargo-check job"
-    assert job.get("continue-on-error") is True
+    assert job.get("continue-on-error") is not True  # blocking compile gate
     runs = " ".join(
         str(step.get("run") or "") for step in job.get("steps") or [])
     assert "cargo check --all-targets" in runs

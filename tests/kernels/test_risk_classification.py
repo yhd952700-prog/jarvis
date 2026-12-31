@@ -218,6 +218,24 @@ class TestEnforcementCutLine:
         critical = {a for a, rec in KERNEL_ACTION_RISK.items() if rec.tier is RiskTier.CRITICAL}
         assert critical == {"capability.retire", "security.set_abac_rule"}, critical
 
+    def test_every_declared_row_judges_back_to_itself(self):
+        # guard34: get_action_risk re-judges each static row and reads a
+        # garbage row as CRITICAL (fail-closed). A rationale that the
+        # secret-text judgement flags (memory.delete_by_key_prefix said
+        # the human-token wording) therefore silently escalated HIGH ->
+        # CRITICAL, drifting parse_spec counts and the armed surface.
+        # Every declared row must round-trip tier + flags unchanged.
+        drift = {
+            a: (rec.tier, judged.tier)
+            for a, rec in KERNEL_ACTION_RISK.items()
+            for judged in [get_action_risk(a)]
+            if judged is None
+            or judged.tier is not rec.tier
+            or judged.authority_changing is not rec.authority_changing
+            or judged.destructive is not rec.destructive
+        }
+        assert drift == {}, drift
+
     def test_is_enforced_tier_helper(self):
         assert is_enforced_tier(RiskTier.HIGH)
         assert is_enforced_tier(RiskTier.CRITICAL)

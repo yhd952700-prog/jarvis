@@ -9,6 +9,8 @@ database/page/block/search/user 的写面形状与读面解析
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 from src.common.crm_value import bool_or_default as _bool_or_default
 from src.common.crm_value import dict_copy_value as _dict_copy_value
 
@@ -54,6 +56,8 @@ _COLORS = {
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
+    if type(limit) is not int:
+        return None
     if not type(value) is str:
         return None
     text = value.strip() if not multiline else value
@@ -134,7 +138,7 @@ def ntn_url_or_raise(value: Any, what: str = "url") -> str:
     if text is None or any(ch.isspace() for ch in text):
         raise ValueError(f"invalid notion {what}")
     parts = urlsplit(text)
-    if parts.scheme not in ("http", "https") \
+    if parts.scheme not in HTTP_SCHEMES \
             or not parts.hostname or parts.username \
             or parts.password:
         raise ValueError(f"invalid notion {what}")

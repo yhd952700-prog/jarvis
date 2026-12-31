@@ -599,7 +599,12 @@ def identity_timeout_or_default(value: Any, default: float,
         timeout = float(value)  # huge int crashed float() (f)
     except OverflowError:
         return default
-    if not math.isfinite(timeout) or not low <= timeout <= high:
+    def _finite_bound(bound: Any) -> bool:
+        return (type(bound) is float and math.isfinite(bound)) \
+            or (type(bound) is int and bound.bit_length() <= 1023)
+    if not _finite_bound(low) or not _finite_bound(high) \
+            or not math.isfinite(timeout) \
+            or not low <= timeout <= high:
         return default
     return timeout + 0.0
 

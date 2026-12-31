@@ -42,7 +42,8 @@ def judged_retention(value: Any, *, default: int, low: int,
                      high: int) -> int:
     """settings/env 保留份数：只认真 int（env 文本由调用方先解析），
     垃圾回默认，合法值钳制。bool/float/容器不截断冒充。"""
-    if type(value) is not int:
+    if type(value) is not int or type(low) is not int \
+            or type(high) is not int:
         return default
     return max(low, min(high, value))
 

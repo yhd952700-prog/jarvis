@@ -2,7 +2,10 @@
 
 Six gateway *_api modules each copied _read_gate/_write_gate; a copy
 that dropped SPACE_WRITE_ROLES would silently let viewers write.
-Gates now live once in space_guard; the six faces alias-import them.
+Gates now live once in space_guard; the six faces bind them via
+space_read_gate_for/space_write_gate_for to their own
+require_space_context seam (ci-other-cluster-a29: alias-imported
+gates bypassed that seam and 404'd valid spaces).
 """
 import ast
 from pathlib import Path
@@ -28,8 +31,12 @@ def test_no_gate_copies_in_api_faces():
             if isinstance(node, ast.ImportFrom) and node.module == "space_guard":
                 for a in node.names:
                     aliases[a.asname or a.name] = a.name
-        assert aliases.get("_read_gate") == "space_read_gate", name
-        assert aliases.get("_write_gate") == "space_write_gate", name
+        assert aliases.get("space_read_gate_for") == \
+            "space_read_gate_for", name
+        assert aliases.get("space_write_gate_for") == \
+            "space_write_gate_for", name
+        assert aliases.get("require_space_context") == \
+            "require_space_context", name
 
 
 def test_gate_behavior_write_requires_write_roles(monkeypatch):

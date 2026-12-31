@@ -539,14 +539,14 @@ def parse_marker_json(raw: Any) -> Optional[dict]:
     if type(raw) is not str or len(raw) > _MARKER_CAP:
         return None
 
-    from src.common.json_codec import strict_object_pairs as _pairs
+    from src.common.json_codec import strict_object_pairs as _pairs, finite_parse_float
 
     def _constant(_value):
         raise ValueError("non-finite constant")
 
     try:
         parsed = _json.loads(raw, object_pairs_hook=_pairs,
-                             parse_constant=_constant)
+                             parse_constant=_constant, parse_float=finite_parse_float)
     except (ValueError, RecursionError):
         return None
     return parsed if type(parsed) is dict else None
@@ -600,7 +600,8 @@ _CMD_FORBIDDEN = frozenset('"%^&|<>`\r\n')
 
 def judged_exact_int(value: Any, low: int, high: int) -> Optional[int]:
     """Exact int in range; bool/float/str/subclass garbage reads None."""
-    if type(value) is not int:
+    if type(value) is not int or type(low) is not int \
+            or type(high) is not int:
         return None
     return value if low <= value <= high else None
 
@@ -735,6 +736,8 @@ def judged_cmd_path(value: Any) -> Optional[str]:
 def parse_bounded_json(raw: Any, cap: int) -> Optional[dict]:
     """Bounded dict JSON: dup keys / non-finite constants refuse."""
     import json as _json
+    if type(cap) is not int:
+        return None
     if type(raw) is bytes:
         if len(raw) > cap:
             return None
@@ -745,14 +748,14 @@ def parse_bounded_json(raw: Any, cap: int) -> Optional[dict]:
     if type(raw) is not str or len(raw) > cap:
         return None
 
-    from src.common.json_codec import strict_object_pairs as _pairs
+    from src.common.json_codec import strict_object_pairs as _pairs, finite_parse_float
 
     def _constant(_value):
         raise ValueError("non-finite constant")
 
     try:
         parsed = _json.loads(raw, object_pairs_hook=_pairs,
-                             parse_constant=_constant)
+                             parse_constant=_constant, parse_float=finite_parse_float)
     except (ValueError, RecursionError):
         return None
     return parsed if type(parsed) is dict else None

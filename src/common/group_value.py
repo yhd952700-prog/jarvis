@@ -5,7 +5,7 @@ exact types only, evil subclass hooks never run, garbage fail-closed.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 import unicodedata
 from typing import Any, Dict, List, Optional
 from src.common.chat_value import chat_label_or_none
@@ -26,7 +26,7 @@ def _exact_text(value: Any, max_chars: int) -> Optional[str]:
     if not text or len(text) > max_chars:
         return None
     if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
-           and ch not in ("‌", "‍") for ch in text):
+           and ch not in JOINER_CHARS for ch in text):
         return None
     if any(ch.isspace() for ch in text):
         return None

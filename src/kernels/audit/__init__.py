@@ -18,7 +18,7 @@ from src.common.env_parse import env_flag, env_int
 from src.common.chunking import chunked_batches
 from src.common.hash_chain import HASH_ALGORITHMS, DEFAULT_HASH_ALG
 from .durability import configure_audit_durability, vacuum_into
-from src.common.atomic_write import atomic_write_json, exclusive_file_lock
+from src.common.atomic_write import atomic_write_json, exclusive_file_lock, load_json_file
 from .hashutil import canonical_json, event_payload
 from . import verification as _verification
 from . import chain_key as _chain_key
@@ -1691,8 +1691,7 @@ class AuditStore(Kernel):
 
         def _marker_tail(path):
             try:
-                with open(path, encoding="utf-8") as fh:
-                    marker = json.load(fh)
+                marker = load_json_file(path)
                 reason = marker.get("reason") or {}
                 if not isinstance(reason, dict):
                     return None
@@ -3361,8 +3360,7 @@ class AuditStore(Kernel):
             return status
         sidecar = self._backup_sidecar_path()
         try:
-            with open(sidecar, encoding="utf-8") as fh:
-                saved = json.load(fh)
+            saved = load_json_file(sidecar)
             if isinstance(saved, dict):
                 for key in ("ok", "last_backup_at", "last_backup_seq",
                             "last_backup_hash", "last_attempt_at",
@@ -5717,10 +5715,12 @@ def _truncate_audit_failure_alerts(path: str) -> None:
     """Shrink an over-cap alert file to its newest half (line-aligned)."""
     try:
         with open(path, "rb") as fh:
-            data = fh.read()
-        if len(data) <= _AUDIT_FAILURE_ALERT_MAX_BYTES:
-            return
-        keep = data[-(_AUDIT_FAILURE_ALERT_MAX_BYTES // 2):]
+            fh.seek(0, 2)
+            size = fh.tell()
+            if size <= _AUDIT_FAILURE_ALERT_MAX_BYTES:
+                return
+            fh.seek(size - _AUDIT_FAILURE_ALERT_MAX_BYTES // 2)
+            keep = fh.read()
         nl = keep.find(b"\n")
         keep = keep[nl + 1:] if nl >= 0 else keep
         with open(path, "wb") as fh:
@@ -5856,8 +5856,12 @@ def read_audit_failure_alerts(db_path: str, *, limit: int = 100) -> list[dict[st
     """
     path = audit_failure_alerts_path(db_path)
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            lines = fh.read().splitlines()
+        with open(path, "rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - 4 * 1024 * 1024))
+            lines = fh.read().decode(
+                "utf-8", errors="replace").splitlines()
     except (FileNotFoundError, OSError):
         return []
     out: list[dict[str, Any]] = []

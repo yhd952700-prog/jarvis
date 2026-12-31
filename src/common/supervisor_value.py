@@ -130,7 +130,8 @@ def judged_command(value: Any) -> list[str]:
 
 def clean_count(value: Any, *, minimum: int = 1,
                 maximum: int = MAX_FAILURES) -> int | None:
-    if type(value) is not int:
+    if type(value) is not int or type(minimum) is not int \
+            or type(maximum) is not int:
         return None
     return value if minimum <= value <= maximum else None
 
@@ -138,12 +139,16 @@ def clean_count(value: Any, *, minimum: int = 1,
 def clean_seconds(value: Any, *, minimum: float = 0.0,
                   exclusive_minimum: bool = False,
                   maximum: float | None = MAX_SECONDS) -> float | None:
+    lo = finite_number_or_none(minimum)
+    hi = None if maximum is None else finite_number_or_none(maximum)
+    if lo is None or (maximum is not None and hi is None):
+        return None
     out = finite_number_or_none(value)
-    if out is None or (maximum is not None and out > maximum):
+    if out is None or (hi is not None and out > hi):
         return None
     if exclusive_minimum:
-        return out if out > minimum else None
-    return out if out >= minimum else None
+        return out if out > lo else None
+    return out if out >= lo else None
 
 
 def clean_multiplier(value: Any, *, capped: bool = True) -> float | None:

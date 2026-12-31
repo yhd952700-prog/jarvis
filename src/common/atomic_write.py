@@ -271,6 +271,8 @@ def read_text_with_retry(
                 raise ValueError("invalid text encoding") from None
         except FileNotFoundError:
             raise
+        except StorageWriteError:
+            raise  # oversize/non-regular is deterministic; never retry
         except OSError as exc:
             last = exc
             if attempt + 1 >= _READ_ATTEMPTS:
@@ -536,8 +538,19 @@ def save_ledger_state(store_path: Any, state: Dict[str, Any],
     atomic_write_json(store_path(path), state)
 
 
-def _read_bounded_text(target: Path, max_bytes: int) -> str:
-    """Bounded whole-file read with the replace-race short retry."""
+def read_bounded_bytes(
+    path: str | os.PathLike[str], max_bytes: int = _MAX_READ_BYTES
+) -> bytes:
+    """Bounded whole-file bytes read (single authority, backend A32).
+
+    ``Path.read_bytes()`` materialises the whole file before any
+    size judgement runs, so one oversize input OOMs the caller even
+    when a MAX_BYTES check sits right after it. Read at most
+    ``max_bytes + 1`` through the regular-file gate; oversize or
+    non-regular raises ``StorageWriteError`` (an ``OSError``),
+    missing raises ``FileNotFoundError`` unchanged.
+    """
+    target = Path(path)
     last: OSError | None = None
     for attempt in range(_READ_ATTEMPTS):
         try:
@@ -546,12 +559,11 @@ def _read_bounded_text(target: Path, max_bytes: int) -> str:
             if len(raw) > max_bytes:
                 raise StorageWriteError(
                     f"无法读取「{target}」：文件过大，拒绝整份读入。")
-            try:
-                return raw.decode("utf-8")
-            except UnicodeDecodeError:
-                raise ValueError("invalid text encoding") from None
+            return raw
         except FileNotFoundError:
             raise
+        except StorageWriteError:
+            raise  # oversize/non-regular is deterministic; never retry
         except OSError as exc:
             last = exc
             if attempt + 1 >= _READ_ATTEMPTS:
@@ -559,6 +571,62 @@ def _read_bounded_text(target: Path, max_bytes: int) -> str:
             time.sleep(min(_READ_RETRY_DELAY * (attempt + 1), 0.2))
     assert last is not None
     raise last
+
+
+def read_prefix_bytes(path: str | os.PathLike[str], max_bytes: int) -> bytes:
+    """Bounded prefix read (single authority, backend A33).
+
+    ``Path.read_bytes()[:n]`` materialises the whole file just to
+    keep a head slice. Read at most ``max_bytes`` through the
+    regular-file gate; a longer file is not an error, the prefix
+    is the answer. Missing raises ``FileNotFoundError`` unchanged.
+    """
+    with _open_regular_read(Path(path)) as handle:
+        return handle.read(max_bytes)
+
+
+def read_tail_bytes(path: str | os.PathLike[str], max_bytes: int) -> bytes:
+    """Bounded tail read (single authority, backend A34).
+
+    Log-tail readers used ``Path.read_bytes()`` then kept the last
+    lines, materialising a multi-GB log to show 80 lines. Seek to
+    ``size - max_bytes`` through the regular-file gate and read at
+    most ``max_bytes``; a shorter file reads whole. Missing raises
+    ``FileNotFoundError`` unchanged.
+    """
+    with _open_regular_read(Path(path)) as handle:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        handle.seek(max(0, size - max_bytes))
+        return handle.read(max_bytes)
+
+
+def _read_bounded_text(target: Path, max_bytes: int, encoding: str = "utf-8") -> str:
+    """Bounded whole-file read with the replace-race short retry."""
+    raw = read_bounded_bytes(target, max_bytes)
+    try:
+        return raw.decode(encoding)
+    except UnicodeDecodeError:
+        raise ValueError("invalid text encoding") from None
+
+
+def load_json_file(
+    path: str | os.PathLike[str],
+    max_bytes: int = _MAX_READ_BYTES,
+    encoding: str = "utf-8",
+) -> Any:
+    """Bounded whole-file JSON load (single authority, backend A30).
+
+    ``json.load(open(...))`` materialises the whole file before any
+    judgement runs, so a tampered/corrupt multi-GB store OOMs the
+    gateway on startup. Read through the bounded reader first
+    (oversize/non-regular raises ``StorageWriteError``, an
+    ``OSError`` existing handlers already catch), then parse with
+    stdlib semantics identical to ``json.load``.
+    """
+    import json as _json
+
+    return _json.loads(_read_bounded_text(Path(path), max_bytes, encoding))
 
 
 def _default_state(default_factory: Any) -> Dict[str, Any]:

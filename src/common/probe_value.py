@@ -13,6 +13,8 @@ port/timeout judgement delegates to ``show_value``/``timeout_value``.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import ipaddress
 import re
 from typing import Any
@@ -68,7 +70,7 @@ def probe_url_or_none(value: Any) -> str | None:
         port = parts.port
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
         return None
     if parts.username or parts.password:
         return None

@@ -142,7 +142,7 @@ def optional_timestamp(value: Any) -> Optional[int]:
 def text_or_empty(value: Any, max_chars: int = MAX_TEXT_CHARS) -> str:
     """Bounded single-value text, or "" when absent/invalid."""
     text = _canonical(value)
-    if len(text) > max_chars:
+    if type(max_chars) is not int or len(text) > max_chars:
         return ""
     if any(ord(ch) < 0x20 and ch not in "\n\t" for ch in text):
         return ""

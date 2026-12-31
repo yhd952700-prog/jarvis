@@ -351,6 +351,8 @@ def _exceeds_depth(value: Any, limit: int) -> bool:
     # Container depth only (input-check-b): a scalar inside
     # the 64th container is not a 65th level; scan allows
     # exactly MAX_JSON_DEPTH containers, ensure must agree.
+    if type(limit) is not int:
+        return True
     _containers = (dict, list, tuple, set, frozenset)
     stack: list[tuple[Any, int, bool]] = [
         (value, 1 if type(value) in _containers else 0, False)]

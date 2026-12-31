@@ -49,11 +49,10 @@ from src.common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
     read_text_with_retry,
+    load_json_file,
 )
 
-_DATA: dict[str, Any] = json.loads(
-    Path(__file__).with_name("brand.json").read_text(encoding="utf-8")
-)
+_DATA: dict[str, Any] = load_json_file(Path(__file__).with_name("brand.json"))
 
 BRAND_NAME_EN: str = str(_DATA["name_en"])
 BRAND_NAME_ZH: str = str(_DATA["name_zh"])

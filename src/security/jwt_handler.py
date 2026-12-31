@@ -43,7 +43,12 @@ from .encryption import (
 from .secret_store import SecretBackendUnavailable
 from .posture import is_production  # unified posture source of truth
 from .._time import stable_now_epoch
-from ..common.atomic_write import atomic_write_bytes, atomic_write_text, exclusive_file_lock
+from ..common.atomic_write import (
+    atomic_write_bytes,
+    atomic_write_text,
+    exclusive_file_lock,
+    read_bounded_bytes,
+)
 from ..common.duration_value import bounded_duration
 from ..common.env_file import parse_env_line
 from ..common.redaction import log_fingerprint
@@ -321,7 +326,7 @@ def _adopt_legacy_revocation_db(new_path: str) -> None:
         directory = os.path.dirname(os.path.abspath(new_path))
         if directory:
             os.makedirs(directory, exist_ok=True)
-        atomic_write_bytes(new_path, Path(legacy).read_bytes())
+        atomic_write_bytes(new_path, read_bounded_bytes(legacy))
         logger.info(
             "jwt revocation store migrated from legacy repo-root DB: %s -> %s",
             log_fingerprint(legacy),

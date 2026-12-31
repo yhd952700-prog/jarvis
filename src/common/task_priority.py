@@ -31,11 +31,13 @@ repr 本地回填不进 IPC，探针异常按 TS 选定来源
 
 from __future__ import annotations
 
+from src.common.policy_value import SEVERITY_WORDS as _SEVERITY_WORDS
+
 import math
 import time
 from typing import Any
 
-PRIORITIES = ("low", "medium", "high", "critical")
+PRIORITIES = _SEVERITY_WORDS
 DEFAULT_PRIORITY = "medium"
 PRIORITY_RANK = {name: rank for rank, name in enumerate(PRIORITIES)}
 AGING_PROMOTION_SECONDS = 4 * 3600

@@ -162,7 +162,7 @@ def _canonical_key(key: str) -> str:
     folded = shadow_fold_text(decoded).strip()
     squashed = "".join(
         ch for ch in strip_shadow_glyphs(folded)
-        if ch not in "-._/\\ \t")
+        if ch not in "-._/\\ \t@")
     known = _KNOWN_KEYS.get(squashed)
     if known is not None:
         return known

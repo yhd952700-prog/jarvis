@@ -12,7 +12,7 @@ plugin may activate stays with the kernel/gateway gates.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import itertools
 import keyword
@@ -21,6 +21,7 @@ import re
 import unicodedata
 from typing import Any, Optional
 from src.common.policy_value import has_substance
+from src.common.policy_value import WINDOWS_RESERVED_STEMS
 
 MAX_LABEL = 128
 MAX_ID = 200
@@ -48,7 +49,7 @@ _has_substance = has_substance  # sole authority (ci-other-cluster-a18)
 def _cap(high: Any, default: int, ceiling: int = 2000) -> int:
     # plugin-check-f: a garbage cap crashed the judgement and an
     # astronomical cap widened it; caps are exact bounded ints.
-    if type(high) is not int:
+    if type(high) is not int or type(ceiling) is not int:
         return default
     return min(max(high, 1), ceiling)
 
@@ -59,7 +60,7 @@ def _invisible(ch: str, *, body: bool = False) -> bool:
     # identities (Mn/Z categories the old C-only check missed);
     # ZWNJ/ZWJ keep legitimate name/emoji use, body text keeps
     # variation selectors and newline/tab.
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     if body and ch in ("\n", "\t"):
         return False
@@ -122,9 +123,7 @@ def plugin_id_or_none(value: Any) -> Optional[str]:
     # ``con¹.txt`` reserved spellings rode as ids.
     stem = re.split(r"[.:]", text, maxsplit=1)[0].strip().upper()
     stem = stem.translate(str.maketrans("¹²³", "123"))
-    if stem in ("CON", "PRN", "AUX", "NUL") or (
-            len(stem) == 4 and stem[:3] in ("COM", "LPT")
-            and stem[3] in "0123456789"):
+    if stem in WINDOWS_RESERVED_STEMS:
         return None
     return text
 
@@ -226,7 +225,7 @@ def text_or_empty(value: Any, high: int = MAX_TEXT) -> str:
         return ""
     if text.strip() and not _has_substance(text) and any(
             unicodedata.category(ch) in ("Mn", "Me")
-            or ch in ("\u200c", "\u200d") for ch in text):
+            or ch in JOINER_CHARS for ch in text):
         return ""
     if _secret_shaped(text):
         return ""

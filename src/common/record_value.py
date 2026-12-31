@@ -44,12 +44,15 @@ drop, known fields read first.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_SPACE_PREFIXES
+
 import math
 import time
 import unicodedata
 from typing import Any, Dict, Optional
 
 from .principal_names import shadow_fold_text
+from .policy_value import JOINER_CHARS
 
 RECORD_KIND_MAX_CHARS = 64
 #: Gateway writes cap payload at 8000; internal task/intro
@@ -63,13 +66,13 @@ RECORD_ID_MAX_CHARS = 128
 #: never rides the JSON face whole.
 RECORD_PAYLOAD_READ_MAX_CHARS = 1_000_000
 
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 _RAW_TOKEN_MAX = 4096
 from .principal_names import RESERVED_PRINCIPAL_IDENTITIES \
     as _RESERVED_IDS  # sole authority (ci-guard-value-cluster31)
 _RECORD_ROW_MAX_KEYS = 128
 _RECORD_KEY_MAX_CHARS = 128
-_RESERVED_PREFIXES = ("role:", "principal:")
+_RESERVED_PREFIXES = RESERVED_SPACE_PREFIXES
 _INVISIBLE_FILLERS = frozenset(
     "\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
 _IDENTITY_FIELDS = frozenset(

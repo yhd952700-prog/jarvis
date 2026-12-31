@@ -22,7 +22,7 @@ import json
 import math
 import unicodedata
 from typing import Any
-from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import JOINER_CHARS, int_in_range_or_none
 
 _MAX_TEXT = 20000
 _MAX_DUMP = 2000
@@ -59,7 +59,7 @@ def _clean(value: Any, cap: int, *, multiline: bool = False) -> str:
             out.append(char)
             continue
         if unicodedata.category(char) in ("Cc", "Cf") \
-                and char not in "‍‌":
+                and char not in JOINER_CHARS:
             out.append(" ")
         else:
             out.append(char)

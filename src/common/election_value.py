@@ -50,11 +50,16 @@ def token_int_or_none(value: Any) -> Optional[int]:
     Zero never counts: the first minted token is 1, so a zero
     verdict is backend garbage, not a crown (leader-check).
     """
-    if type(value) is not int:
+    # Delegate to lease_value.fence_or_none: it alone knows the
+    # canonical FencingToken (int subclass) shape and reads the
+    # underlying int so subclass hooks cannot forge a token.
+    # Exact-type-only here rejected every real backend token and
+    # no leader could ever be crowned (ci-other-cluster-a29).
+    from src.common.lease_value import fence_or_none
+    judged = fence_or_none(value)
+    if judged is None or judged < 1:
         return None
-    if not 1 <= value <= 2**63 - 1:
-        return None
-    return int(value)
+    return judged
 
 
 def acquire_verdict_or_none(

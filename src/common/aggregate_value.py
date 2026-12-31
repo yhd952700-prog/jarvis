@@ -10,6 +10,8 @@ copy of the rules.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_SPACE_IDS
+
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 
 import math
@@ -61,7 +63,7 @@ def _reserved(text: str) -> bool:
     from src.common.report_value import _squashed
     squashed = _squashed(text)
     return squashed.startswith(RESERVED_IDENTITY_PREFIXES) \
-        or squashed in ("global_legacy", "__unassigned__")
+        or squashed in RESERVED_SPACE_IDS
 
 
 def _identity_shape_bad(text: str) -> bool:

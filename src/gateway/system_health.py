@@ -134,7 +134,9 @@ def _gateway_port() -> int:
     try:
         # Bounded read: a giant port file is garbage, not a port;
         # ASCII digits only (int() accepts Unicode digits).
-        raw = (_data_dir() / "gateway.port").read_bytes()[:64] \
+        from ..common.atomic_write import read_prefix_bytes
+
+        raw = read_prefix_bytes(_data_dir() / "gateway.port", 64) \
             .decode("utf-8", "replace")
         port = judged_gateway_port(raw)
         if port is not None:

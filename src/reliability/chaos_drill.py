@@ -40,7 +40,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, List
 
-from src.common.atomic_write import atomic_write_text, is_database_busy
+from src.common.atomic_write import atomic_write_text, is_database_busy, load_json_file
 from src.common.disk_pressure import is_disk_full_error, probe_write
 from src.common.redaction import contains_secret, redact_text
 from src.common.simulation_value import (
@@ -201,8 +201,7 @@ def _drill_process_kill(work: Path) -> Dict[str, Any]:
         while time.monotonic() < deadline:
             if proc.poll() is None and state.is_file():
                 try:
-                    count = json.loads(
-                        state.read_text(encoding="utf-8"))["count"]
+                    count = load_json_file(state)["count"]
                 except Exception:  # noqa: BLE001 - mid-write, retry
                     count = None
                 if type(count) is int and count > min_count:
@@ -225,7 +224,7 @@ def _drill_process_kill(work: Path) -> Dict[str, Any]:
 
     first = spawn()
     try:
-        before = json.loads(state.read_text(encoding="utf-8"))["count"]
+        before = load_json_file(state)["count"]
     finally:
         first.kill()  # 只杀本演练刚拉起的替身子进程
         try:
@@ -234,7 +233,7 @@ def _drill_process_kill(work: Path) -> Dict[str, Any]:
             pass
     second = spawn(min_count=before if type(before) is int else -1)
     try:
-        after = json.loads(state.read_text(encoding="utf-8"))["count"]
+        after = load_json_file(state)["count"]
     finally:
         second.kill()
         try:
@@ -266,13 +265,12 @@ def _drill_network_outage(work: Path) -> Dict[str, Any]:
         urllib.request.ProxyHandler({}))
     try:
         _opener.open(
-            f"http://127.0.0.1:{dead_port}/", timeout=2).read()
+            f"http://127.0.0.1:{dead_port}/", timeout=2).read(65536)
     except Exception as exc:  # noqa: BLE001 - 断网期失败即预期
         outage_error = type(exc).__name__
     _check("network_outage", {
         "error_present": bool(outage_error),
-        "queue_preserved": bool(outage_error) and json.loads(
-            queue.read_text(encoding="utf-8"))["pending"]
+        "queue_preserved": bool(outage_error) and load_json_file(queue)["pending"]
         == ["drill-message"],
     }, {"reachable": "断网替身端口竟然可达，演练前提不成立",
         "queue_lost": "断网期间待发队列丢失"})

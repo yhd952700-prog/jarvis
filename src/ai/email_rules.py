@@ -49,6 +49,7 @@ from src.common.engines import data_dir
 from src.common.mail_value import (mail_connected_value, mail_exact_text,
                                    mail_id_text, mail_plan_id, mail_strict_json)
 from src.common.rule_value import rule_text_or_none, stored_text_or_empty
+from src.common.schema_value import catastrophic_pattern
 
 logger = logging.getLogger(__name__)
 
@@ -395,6 +396,8 @@ def add_rule(rule: EmailRule, path: Optional[Path] = None) -> EmailRule:
     verdict = _judge("add_regex", params)
     probes.raise_replay(verdict)
     if verdict["compile"]:
+        if catastrophic_pattern(rule.subject_regex):
+            raise ValueError("主题正则会灾难回溯，拒绝保存")
         re.compile(rule.subject_regex)  # 正则写错了现在就报错，别等邮件来了
     _validate_rule(rule)
     if rule.id and any(r.id == rule.id for r in rules):
@@ -445,6 +448,9 @@ def match_rule(email: EmailMessage, rule: EmailRule) -> bool:
                 continue
             if index == 2:
                 def _regex() -> bool:
+                    if catastrophic_pattern(
+                            mail_exact_text(rule.subject_regex, 500)):
+                        return False
                     try:
                         return bool(re.search(
                             mail_exact_text(rule.subject_regex, 500),

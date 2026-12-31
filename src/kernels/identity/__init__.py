@@ -81,7 +81,7 @@ def identity_implementation_fingerprint(path: Optional[str] = None) -> str:
     """
     target = path or __file__
     with open(target, "rb") as handle:
-        return hashlib.sha256(handle.read()).hexdigest()
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def identity_implementation_manifest() -> Dict[str, Any]:

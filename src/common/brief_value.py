@@ -72,6 +72,6 @@ def judged_brief_owner(value: Any) -> Optional[str]:
 
 def judged_brief_index(value: Any, length: int) -> Optional[int]:
     """Real in-range chunk index; bool/float/str read None."""
-    if type(value) is not int:
+    if type(value) is not int or type(length) is not int:
         return None
     return value if 0 <= value < length else None

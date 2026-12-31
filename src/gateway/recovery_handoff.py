@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from ..common.atomic_write import atomic_write_bytes
+from ..common.atomic_write import atomic_write_bytes, read_bounded_bytes
 from ..common.windows_acl import (
     acl_is_current_user_only,
     tighten_current_user_only,
@@ -489,7 +489,7 @@ def handoff_selfcheck() -> List[str]:
         problems.append("恢复码交接文件异常过大")
         return problems
     try:
-        raw = path.read_bytes()
+        raw = read_bounded_bytes(path, 65536)
     except OSError:
         problems.append(f"恢复码交接文件不可读：{path.name}")
         return problems

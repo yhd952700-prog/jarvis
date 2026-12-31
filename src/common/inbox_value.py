@@ -133,7 +133,8 @@ def _label_or_raise(value: Any, what: str, limit: int = _LABEL_MAX,
     if value is None or (type(value) is str and value == ""):
         return default
     text = _exact(value)
-    if text is None or len(text.strip()) > limit or _bad_chars(text) \
+    if text is None or type(limit) is not int \
+            or len(text.strip()) > limit or _bad_chars(text) \
             or _shadow_or_secret(text.strip()):
         raise ValueError(f"invalid inbox {what}")
     return text.strip() or default
@@ -143,7 +144,7 @@ def _text_or_raise(value: Any, what: str, limit: int) -> str:
     if value is None or (type(value) is str and value == ""):
         return ""
     text = _exact(value)
-    if text is None or len(text) > limit \
+    if text is None or type(limit) is not int or len(text) > limit \
             or _bad_chars(text, multiline=True):
         raise ValueError(f"invalid inbox {what}")
     return text

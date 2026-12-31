@@ -858,7 +858,9 @@ class ModelConfigStore:
     def _read_key_file(self, path: Path) -> bytes:
         """读取密钥文件：新格式解封 / 旧格式迁移。"""
         try:
-            raw = path.read_bytes()
+            from src.common.atomic_write import read_bounded_bytes
+
+            raw = read_bounded_bytes(path, 1024 * 1024)
         except OSError as exc:
             raise ModelConfigError(
                 503,
@@ -1923,7 +1925,9 @@ class ModelConfigStore:
         protection = "env-passphrase" if source == "env" else "missing"
         if source == "file":
             try:
-                head = Path(self._key_path).read_bytes()[: len(DPAPI_PREFIX) + 8]
+                from src.common.atomic_write import read_prefix_bytes
+
+                head = read_prefix_bytes(self._key_path, len(DPAPI_PREFIX) + 8)
             except OSError:
                 head = b""
             if head.startswith(

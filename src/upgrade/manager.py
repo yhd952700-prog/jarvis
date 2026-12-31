@@ -29,7 +29,12 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from packaging.version import Version
 
-from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.atomic_write import (
+    atomic_write_bytes,
+    atomic_write_text,
+    load_json_file,
+    read_bounded_bytes,
+)
 from src.common.backup_value import judged_backup_id
 from src.common.env_compat import get_env, platform_data_dir
 from src.common.instance_lock import (
@@ -266,7 +271,7 @@ def _marker_data_dir(app_root: Path) -> Path | None:
     """
     marker = app_root / _DATA_DIR_MARKER
     try:
-        raw = marker.read_bytes()
+        raw = read_bounded_bytes(marker, 1024 * 1024)
     except OSError:
         return None
     if raw.startswith(b"\xef\xbb\xbf"):
@@ -677,9 +682,7 @@ class UpgradeManager:
     def backup_migration(self) -> Optional[Dict[str, Any]]:
         """读旧备份迁移记录；没有迁移过返回 ``None``。"""
         try:
-            data = json.loads(
-                (self.config.state_dir / BACKUP_MIGRATION_RECORD).read_text(encoding="utf-8")
-            )
+            data = load_json_file(self.config.state_dir / BACKUP_MIGRATION_RECORD)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return None
         return clean_backup_migration(data, "jarvis.backup-migration/1")
@@ -774,7 +777,7 @@ class UpgradeManager:
         if not self.status_path.is_file():
             return {"phase": "idle", "message": "尚未执行升级操作", "updated_at": ""}
         try:
-            data = json.loads(self.status_path.read_text(encoding="utf-8"))
+            data = load_json_file(self.status_path)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return {"phase": "unknown", "message": "状态文件无法读取", "updated_at": ""}
         cleaned = clean_status_data(data)
@@ -987,7 +990,7 @@ class UpgradeManager:
         if not self.check_state_path.is_file():
             return {}
         try:
-            data = json.loads(self.check_state_path.read_text(encoding="utf-8"))
+            data = load_json_file(self.check_state_path)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return {"status": "unreadable", "message": "上次检查记录无法读取"}
         cleaned = clean_check_state(data, _CHECK_STATE_SCHEMA)
@@ -1029,7 +1032,7 @@ class UpgradeManager:
         items: List[Dict[str, Any]] = []
         for meta_path in self.config.backup_root.glob("*/backup.json"):
             try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                meta = load_json_file(meta_path)
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 continue
             if not isinstance(meta, dict) or \
@@ -2410,7 +2413,7 @@ class UpgradeManager:
             raise RollbackError("升级备份标识非法，拒绝使用")
         path = self.config.backup_root / judged / "backup.json"
         try:
-            meta = json.loads(path.read_text(encoding="utf-8"))
+            meta = load_json_file(path)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise RollbackError(f"升级备份元数据无法读取：{exc}") from exc
         if not isinstance(meta, dict) or \

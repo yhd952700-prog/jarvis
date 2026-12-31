@@ -18,6 +18,8 @@ with ``preset_value`` and the TS ``mcp.presets`` core.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
 import math
 import re
 import unicodedata
@@ -60,7 +62,7 @@ def _unsafe_text(text: str, *, multiline: bool = False,
     if stripped and unicodedata.category(stripped[0]).startswith("M"):
         return True
     for ch in text:
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         if multiline and ch in "\n\t\r":
             continue
@@ -327,7 +329,7 @@ def mcp_url_or_none(value: Any) -> Optional[str]:
         _ = parts.port
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
         return None
     return text
 

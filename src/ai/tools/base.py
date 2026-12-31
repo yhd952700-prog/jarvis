@@ -193,6 +193,12 @@ class ParameterSchema:
         if self.pattern is not None:
             if not isinstance(self.pattern, str) or len(self.pattern) > 2000:
                 raise ValueError("parameter pattern shape invalid")
+            # b28: caller pattern straight into re.match hung on
+            # catastrophic shapes; judge with the schema authority.
+            from src.common.schema_value import catastrophic_pattern
+
+            if catastrophic_pattern(self.pattern):
+                raise ValueError("parameter pattern shape invalid")
             try:
                 re.compile(self.pattern)
             except re.error as exc:
@@ -263,7 +269,22 @@ class ParameterSchema:
 
         # Check pattern (for strings)
         if isinstance(value, str) and self.pattern is not None:
-            if not re.match(self.pattern, value):
+            # b28: pattern may be reassigned after construction;
+            # re-judge before re.match, fail closed as no-match.
+            from src.common.schema_value import catastrophic_pattern
+
+            if type(self.pattern) is not str \
+                    or len(self.pattern) > 2000 \
+                    or catastrophic_pattern(self.pattern):
+                return False, (
+                    f"Parameter '{self.name}' does not match pattern "
+                    f"{self.pattern}"
+                )
+            try:
+                matched = re.match(self.pattern, value)
+            except re.error:
+                matched = None
+            if not matched:
                 return False, (
                     f"Parameter '{self.name}' does not match pattern {self.pattern}"
                 )

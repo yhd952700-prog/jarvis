@@ -37,7 +37,7 @@ from src.kernels._crosscutting import kernel_action, mark_action_denied
 # and never imports the kernel layer, so there is no circular dependency.
 from src.plugins.base import Plugin as PluginInterface, PluginMetadata
 from src.common.data_paths import legacy_plugins_dir, resolve_store_path
-from src.common.atomic_write import atomic_write_json as _atomic_write_json
+from src.common.atomic_write import atomic_write_json as _atomic_write_json, load_json_file
 from src.common.atomic_write import atomic_write_text
 from src.common.redaction import redact_log_text
 from src.common.plugin_value import (
@@ -247,8 +247,7 @@ class PluginRegistry(Kernel):
         if not index_path.exists():
             return
         try:
-            with open(index_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = load_json_file(index_path)
         except (OSError, ValueError) as exc:
             logging.getLogger(__name__).warning(
                 "plugin registry index unreadable, starting empty: %s", exc)
@@ -339,8 +338,7 @@ class PluginRegistry(Kernel):
         archive: Dict[str, Any] = {}
         if archive_path.exists():
             try:
-                with open(archive_path, "r", encoding="utf-8") as f:
-                    archive = json.load(f)
+                archive = load_json_file(archive_path)
             except (OSError, json.JSONDecodeError):
                 archive = {}
         raw_entries = archive.get("entries", []) \
@@ -780,7 +778,7 @@ class PluginRegistry(Kernel):
         """
         index_path = self._registry_path / "registry_index.json"
         try:
-            disk = json.loads(index_path.read_text(encoding="utf-8"))
+            disk = load_json_file(index_path)
         except (OSError, ValueError):
             disk = None
         if isinstance(disk, dict) and isinstance(disk.get("plugins"), list):

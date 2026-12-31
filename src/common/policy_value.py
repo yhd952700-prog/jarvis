@@ -28,7 +28,12 @@ def exact_str_items(allowed: Any) -> tuple:
     eq/hash/iter hooks crash judgement; only exact strings are
     ever members, so garbage entries drop before any comparison.
     """
-    if type(allowed) not in (tuple, list, set, frozenset, dict):
+    # dict_keys of an exact dict is the same membership surface
+    # as the dict itself (ci-orphan-cluster38: image_format passed
+    # FORMAT_MEDIA_TYPES.keys(), every format read unknown and
+    # probe_image raised on valid PNG/JPEG/... in CI).
+    if type(allowed) not in (tuple, list, set, frozenset, dict) \
+            and type(allowed) is not type({}.keys()):
         return ()
     # Bounded scan (ci-other-cluster-b12): a huge caller
     # container must not turn membership into unbounded work;
@@ -82,6 +87,7 @@ def probe_gate(judge: Any, method: Any, envelope: Any, phase: Any,
 #: Single authority: slices alias this instead of copying the set
 #: (guard-value cluster32; seven copies stood beside it).
 UNSAFE_TEXT_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+JOINER_CHARS = ("\u200c", "\u200d")  # ZWNJ/ZWJ: names, emoji
 
 # Shared literal vocabularies (ci-guard-value-cluster33): each set
 # below was copied as a named literal in 3-5 judgement modules
@@ -89,12 +95,41 @@ UNSAFE_TEXT_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 # differently per slice, so the words live here once and every
 # surface aliases or derives from them.
 RISK_LEVEL_NAMES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+# Lowercase severity/priority words, ascending (cluster35): five
+# named copies plus an "unknown" superset lived beside this leaf;
+# descending faces derive tuple(reversed(...)).
+SEVERITY_WORDS = ("low", "medium", "high", "critical")
 SPACE_FAILURE_REASONS = ("space_missing", "space_mismatch",
                          "unknown_method")
 TRUTHY_WORDS = frozenset({"1", "true", "yes", "on"})
 OFF_WORDS = ("0", "false", "no", "off", "disabled")
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 TREND_WORDS = frozenset({"increasing", "decreasing", "stable"})
+
+# Empty/dot path segments (ci-guard-value-cluster37): thirty
+# judgement faces spelled ("", ".", "..") inline beside this leaf;
+# one authority so a segment judged traversal in one slice cannot
+# read as a plain name in the next. Faces reference it directly.
+EMPTY_DOT_SEGMENTS = ("", ".", "..")
+
+# HTTP(S) URL schemes (ci-guard-value-cluster38): forty-five
+# judgement faces spelled ("http", "https") inline beside this
+# leaf (one reversed); one authority so a scheme judged
+# web-safe in one slice cannot drift (ws/ftp creeping in,
+# https dropped) in the next. Faces reference it directly;
+# membership semantics unchanged.
+HTTP_SCHEMES = ("http", "https")
+
+# Windows reserved device stems (ci-guard-value-cluster36): fifteen
+# judgement faces copied this table beside this leaf and drifted --
+# some lacked CONIN$/CONOUT$/CLOCK$, some COM0/LPT0 -- so the same
+# device name judged reserved in one slice and a plain file in the
+# next. One authority, upper and lower spellings; faces alias it.
+WINDOWS_RESERVED_STEMS = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
+    | {f"{kind}{n}" for kind in ("COM", "LPT") for n in range(10)})
+WINDOWS_RESERVED_STEMS_LOWER = frozenset(
+    stem.lower() for stem in WINDOWS_RESERVED_STEMS)
 
 
 def _unsafe_text(text: str) -> bool:
@@ -177,7 +212,8 @@ def _identity_refused(text: str) -> bool:
 
 
 def _judged_cap(cap: Any, maximum: int = 1000000):
-    if type(cap) is not int or not 1 <= cap <= maximum:
+    if type(cap) is not int or type(maximum) is not int \
+            or not 1 <= cap <= maximum:
         return None
     return cap
 
@@ -234,7 +270,9 @@ def finite_in_range_or_none(value: Any, lo: float,
     """Finite exact number inside lo..hi only (sole authority,
     ci-guard-value-cluster30)."""
     number = finite_number_or_none(value)
-    if number is None or not lo <= number <= hi:
+    if number is None or finite_number_or_none(lo) is None \
+            or finite_number_or_none(hi) is None \
+            or not lo <= number <= hi:
         return None
     return number
 
@@ -243,7 +281,8 @@ def exact_text_within_cap(value: Any, cap: int) -> Optional[str]:
     """Exact str within raw cap only; subclass hooks never run
     and length is judged before any copy/regex (sole
     authority, ci-other-cluster-a20)."""
-    if type(value) is not str or len(value) > cap:
+    if type(value) is not str or type(cap) is not int \
+            or len(value) > cap:
         return None
     return value
 
@@ -254,7 +293,8 @@ def bounded_plain_text_or_none(value: Any, limit: int, *,
     """Exact str within limit, no C0/DEL controls; evil str
     subclass len/iteration hooks never run (sole authority,
     ci-other-cluster-a20)."""
-    if type(value) is not str or len(value) > limit:
+    if type(value) is not str or type(limit) is not int \
+            or len(value) > limit:
         return None
     if not allow_empty and not value:
         return None
@@ -401,7 +441,7 @@ def has_control(value: str) -> bool:
 def clean_text_or_none(value: Any, limit: int,
                        multiline: bool = False) -> Optional[str]:
     """Bounded stripped real text; control/format/secret reads None."""
-    if type(value) is not str:
+    if type(value) is not str or type(limit) is not int:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -892,7 +932,8 @@ def bounded_int_or_none(value: Any,
     """Exact int in 0..maximum only; an astronomical limit never
     widens the bound silently (sole authority,
     ci-guard-value-cluster22)."""
-    if type(value) is not int or not 0 <= value <= maximum:
+    if type(value) is not int or type(maximum) is not int \
+            or not 0 <= value <= maximum:
         return None
     return value
 
@@ -901,7 +942,8 @@ def int_in_range_or_none(value: Any, lo: int,
                          hi: int) -> Optional[int]:
     """Exact int inside lo..hi only (sole authority,
     ci-guard-value-cluster22)."""
-    if type(value) is not int:
+    if type(value) is not int or type(lo) is not int \
+            or type(hi) is not int:
         return None
     return value if lo <= value <= hi else None
 
@@ -913,7 +955,8 @@ def int_in_range_or_default(value: Any, lo: int, hi: int,
     (sole authority, ci-other-cluster-a23). Bool/str/evil
     subclass and astronomical ints read the default, never
     clamp into range."""
-    if type(value) is not int:
+    if type(value) is not int or type(lo) is not int \
+            or type(hi) is not int:
         return default
     return value if lo <= value <= hi else default
 
@@ -928,7 +971,8 @@ def int_in_range_or_raise(value: Any, lo: int, hi: int,
     message differing.  A non-exact message reads a generic label so
     judgement never str()-ifies a caller object into the error.
     """
-    if type(value) is not int or not lo <= value <= hi:
+    if type(value) is not int or type(lo) is not int \
+            or type(hi) is not int or not lo <= value <= hi:
         raise ValueError(message if type(message) is str
                          else "invalid integer")
     return value
@@ -942,7 +986,8 @@ def clamped_int_or_none(value: Any, lo: int,
     clamp an astronomical limit instead of refusing it, but a
     negative/garbage limit must never read as "all rows".
     """
-    if type(value) is not int or value < lo:
+    if type(value) is not int or type(lo) is not int \
+            or type(hi) is not int or value < lo:
         return None
     return min(value, hi)
 
@@ -984,8 +1029,8 @@ def decoded_copies(text: str) -> list:
 def single_line_or_none(value: Any, cap: int) -> Optional[str]:
     """Bounded non-blank single-line text only (sole authority,
     ci-guard-value-cluster22)."""
-    if not isinstance(value, str) or not value.strip() \
-            or len(value) > cap:
+    if not isinstance(value, str) or type(cap) is not int \
+            or not value.strip() or len(value) > cap:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
         return None
@@ -1032,7 +1077,8 @@ def epoch_us(value: Any) -> int:
 def exact_int_between(value: Any, lo: int, hi: int) -> bool:
     """Exact int inside lo..hi only (sole authority,
     ci-other-cluster-a22)."""
-    return type(value) is int and lo <= value <= hi
+    return type(value) is int and type(lo) is int \
+        and type(hi) is int and lo <= value <= hi
 
 
 def index_or_none(value: Any, bound: Any) -> Optional[int]:
@@ -1054,7 +1100,7 @@ def shadow_spelling(text: str) -> bool:
     demarked = "".join(
         ch for ch in _unicodedata.normalize("NFKD", text)
         if not _unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
+        and ch not in JOINER_CHARS).casefold()
     return shadow_fold_text(text) != demarked
 
 def installed_version_or_none(distribution: Any,

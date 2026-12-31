@@ -26,6 +26,10 @@ def expiry_ok(created: Any, expires: Any, now: float,
             return False
         if not math.isfinite(float(value)):
             return False
+    if type(now) not in (int, float) or type(max_ttl) not in (int, float) \
+            or not math.isfinite(float(now)) \
+            or not math.isfinite(float(max_ttl)):
+        return False
     return (float(created) <= now < float(expires)
             and float(expires) - float(created) <= max_ttl + 1.0)
 

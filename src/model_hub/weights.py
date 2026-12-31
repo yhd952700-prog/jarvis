@@ -12,6 +12,7 @@ provider 账本；凭证只引用——本地权重 auth_kind=none，无凭证�
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import hashlib
 import json
@@ -148,7 +149,7 @@ class LocalWeightsManager:
         if not self._registry_path.is_file():
             return []
         try:
-            data = json.loads(self._registry_path.read_text(encoding="utf-8"))
+            data = load_json_file(self._registry_path)
             rows = data.get("weights") if isinstance(data, dict) else None
             if not isinstance(rows, list):
                 raise ValueError("registry shape")

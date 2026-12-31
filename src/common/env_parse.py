@@ -143,9 +143,9 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
 
 def _clamp_env_int(value: int, minimum: int | None,
                    maximum: int | None) -> int:
-    if minimum is not None:
+    if type(minimum) is int:
         value = max(minimum, value)
-    if maximum is not None:
+    if type(maximum) is int:
         value = min(maximum, value)
     return value
 

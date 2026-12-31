@@ -60,7 +60,13 @@ _SLASH = (r"(?:/|\\|&#0*47(?!\d);?|&#x0*2f(?![0-9a-f]);?"
 # slashes optional, so https:cdn.example/x and https:/cdn.example/x
 # load off-origin exactly like https://cdn.example/x (cluster29).
 # Protocol-relative still needs both slashes.
+# cluster40: ws/wss are external loads in the same counted
+# contexts (turbo-stream-source src, link/img/setAttribute
+# spellings measured 0); only the WebSocket constructor
+# pattern knew the scheme. Navigation stays uncounted
+# because <a href> is in no counted pattern.
 _EXT_URL = (rf"(?:h[\t\r\n]*t[\t\r\n]*t[\t\r\n]*p[\t\r\n]*s?"
+            rf"|w[\t\r\n]*s[\t\r\n]*s?"
             rf"[\t\r\n]*(?::|&#0*58(?!\d);?|&#x0*3a(?![0-9a-f]);?"
             rf"|&colon;?)"
             rf"(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])"
@@ -216,14 +222,63 @@ def _external_load_count(text: str) -> int:
     # spellings; a bare String.raw URL with no load context
     # stays uncounted.
     text = re.sub(r"\bString\.raw\s*`", "`", text)
+    # cluster39: the counting alternation below tries ~100
+    # branches at every position; on the shipped 3.4MB monaco
+    # chunk that alone took >110s under load (measure_budget
+    # scans ~15MB of shipped text), so the gate timed out
+    # instead of giving a verdict. Every counted form carries
+    # an external URL (or stun/turn) after the normalisations
+    # above, and candidates are sparse (~100 in monaco), so
+    # large texts count only merged +/-1KB windows around
+    # each candidate. Small texts keep the exact whole-text
+    # scan; in a large text a load whose context sits more
+    # than 1KB from its URL is the bounded miss this trades
+    # for a verdict at all.
+    if len(text) > 262144:
+        spans = []
+        # Cheap superset trigger: every _EXT_URL spelling
+        # carries a scheme+colon/ampersand, a doubled slash
+        # (literal, backslash or entity), or stun/turn/wss.
+        for m in re.finditer(
+                r"https?[\t\r\n]*[:&]|wss?[\t\r\n]*[:&]"
+                r"|//|\\\\|\\/|/\\"
+                r"|&#0*47(?!\d)|&#x0*2f(?![0-9a-f])"
+                r"|&sol|&bsol|['\"`](?:stun|turns?):",
+                text, re.I):
+            spans.append((max(0, m.start() - 1024),
+                          min(len(text), m.end() + 1024)))
+        if not spans:
+            return 0
+        merged = [list(spans[0])]
+        for a, b in spans[1:]:
+            if a <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        return sum(_count_external_loads(text[a:b])
+                   for a, b in merged)
+    return _count_external_loads(text)
+
+
+def _count_external_loads(text: str) -> int:
     count = len(re.findall(
-        rf"<(?:script|link|img|iframe|video|audio|source|track|embed|input"
+        rf"<(?:[\w-]+:)?(?:script|link|img|iframe|video|audio|source|track|embed|input"
         rf"|frame|image|use|feimage|base|mpath|color-profile|cursor|bgsound|mglyph"
         rf"|definition-src|portal|fencedframe|webview|layer|ilayer|xml"
         rf"|square\w*logo|wide\w*logo"
         rf"|font-face-uri|tref|altglyph|glyphref)"
         rf"\b{_TAG_GAP}(?<!attribution)(?:src|xlink:href|href|poster)\s*=\s*['\"]?\s*{_EXT_URL}"
         rf"|<object\b{_TAG_GAP}data\s*=\s*['\"]?\s*{_EXT_URL}"
+        # cluster40: namespace-prefixed spellings (svg:image,
+        # xhtml:img, math:mglyph) load like the bare tags and
+        # measured 0; esi/xi include, the xml-stylesheet
+        # processing instruction and webpack's public-path
+        # assignment repoint/fetch off-origin likewise.
+        rf"|<(?:esi|xi):include\b{_TAG_GAP}(?:src|alt|href)"
+        rf"\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|<?xml-stylesheet\b{_TAG_GAP}href\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\b(?:__webpack_public_path__|__webpack_require__\s*\.\s*p)"
+        rf"\s*=\s*['\"`]\s*{_EXT_URL}"
         rf"|@import\s+['\"]\s*{_EXT_URL}"
         rf"|\b(?:import|importScripts|fetch|sendBeacon)"
         rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
@@ -1179,6 +1234,24 @@ def _entry_static_imports(entry_src: str) -> int:
         r"(?:\*(?:(?:\s|/\*[^*]*\*/)+as(?:\s|/\*[^*]*\*/)+\w+)?"
         r"|\{[^}]*\})" + _CALL_GAP + r"from" + _CALL_GAP + r"['\"]",
         entry_src, re.M))
+    # cluster48: a block comment or a closing brace before the
+    # declaration on the same line (`/*c*/ import x from ...`,
+    # `{} import x from ...`, `/*c*/ export * from ...`) pulls
+    # exactly like the line-start form, but the per-line scan
+    # and the export pattern (line-start or ';' only) read 0.
+    # Dynamic import( and import.meta stay uncounted, as does
+    # import/export type (erased at build).
+    count += len(re.findall(
+        r"(?:/\*[^*]*\*/|\})[ \t]*(?:/\*[^*]*\*/[ \t]*)*import"
+        r"(?:(?:\s|/\*[^*]*\*/)+(?!type[\s{]|\(|\.)"
+        r"|[{\'\"*])",
+        entry_src))
+    count += len(re.findall(
+        r"(?:/\*[^*]*\*/|\})[ \t]*(?:/\*[^*]*\*/[ \t]*)*export"
+        + _CALL_GAP + r"(?!type\b)"
+        r"(?:\*(?:(?:\s|/\*[^*]*\*/)+as(?:\s|/\*[^*]*\*/)+\w+)?"
+        r"|\{[^}]*\})" + _CALL_GAP + r"from" + _CALL_GAP + r"['\"]",
+        entry_src))
     # A CJS require() in entry bundles the module exactly like a
     # static import but measured 0 (cluster24). `import x =
     # require(...)` already counted as an import line above.
@@ -1195,6 +1268,124 @@ def _entry_static_imports(entry_src: str) -> int:
     # but read 0 (fix24).
     count += len(re.findall(
         r"\brequire" + _CALL_GAP + r"\(\s*['\"`]", joined))
+    # Eager glob/context pulls bundle every matched module into
+    # the entry exactly like static imports, but measured 0:
+    # import.meta.glob(p, {eager: true}) / globEager (Vite) and
+    # require.context(dir, true, re) (webpack, sync by default)
+    # hid a whole heavy directory behind one call (cluster43).
+    # Lazy glob (no eager) and require.context mode 'lazy' are
+    # the lazy path and do not count. cluster46: the deprecated
+    # globEagerDefault alias, bracket access
+    # (import.meta['glob'], require['context']) and
+    # optional-chain calls pull exactly like the dotted forms
+    # and measured 0.
+    # cluster47: import.meta?.glob / ?.['glob'] and a quoted
+    # 'eager' key pull exactly like the dotted/unquoted forms
+    # and measured 0. cluster48: a computed ['eager'] key and
+    # truthy !!1 / 1 values are the same eager pull.
+    for m in re.finditer(
+            r"import\.meta(?:(?:\?\.|\.)glob(EagerDefault|Eager)?"
+            r"|(?:\?\.)?\[['\"]glob(EagerDefault|Eager)?['\"]\])"
+            + _CALL_GAP + r"(?:\?\.)?\(", entry_src):
+        depth, i = 1, m.end()
+        while i < len(entry_src) and depth:
+            depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
+            i += 1
+        if m.group(1) or m.group(2) or re.search(
+                r"(?:(?<![\w$'\"])['\"]?eager['\"]?"
+                r"|\[\s*['\"`]eager['\"`]\s*\])"
+                r"\s*:\s*(?:true|!0|!!1|1)\b",
+                entry_src[m.end():i]):
+            count += 1
+    for m in re.finditer(
+            r"\brequire(?:(?:\?\.|\.)context"
+            r"|(?:\?\.)?\[['\"]context['\"]\])"
+            + _CALL_GAP + r"(?:\?\.)?\(", entry_src):
+        depth, i = 1, m.end()
+        while i < len(entry_src) and depth:
+            depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
+            i += 1
+        # 'weak' loads nothing new (like resolveWeak, cluster44);
+        # only sync/eager context modes pull into the entry.
+        if not re.search(
+                r"['\"](?:lazy|weak)['\"]"
+                r"|mode\s*:\s*['\"](?:lazy|weak)['\"]",
+                entry_src[m.end():i]):
+            count += 1
+    # Dynamic import() is the lazy path, but the webpack magic
+    # comment webpackMode: "eager" bundles the module into the
+    # entry chunk with no separate chunk, exactly like a static
+    # import, and measured 0 (cluster44). Modes lazy/lazy-once
+    # stay lazy chunks and weak pulls nothing new, so only
+    # eager counts.
+    for m in re.finditer(r"\bimport" + _CALL_GAP + r"\(", entry_src):
+        depth, i = 1, m.end()
+        while i < len(entry_src) and depth:
+            depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
+            i += 1
+        if re.search(r"webpackMode\s*:\s*['\"]eager['\"]",
+                     entry_src[m.end():i]):
+            count += 1
+    # require.include() folds the module into the current chunk
+    # and require.resolve() bundles it for its id, both entry
+    # pulls like require() itself, but measured 0 (cluster44).
+    # resolveWeak pulls nothing and stays uncounted.
+    count += len(re.findall(
+        r"\brequire" + _CALL_GAP
+        + r"(?:(?:\?\.|\.)" + _CALL_GAP
+        + r"(?:include|resolve)\b"
+        + r"|(?:\?\.)?\[['\"](?:include|resolve)['\"]\])"
+        + _CALL_GAP + r"(?:\?\.)?\(\s*['\"`]",
+        joined))
+    # AMD define()/requirejs() dependency arrays load eagerly
+    # when the entry module runs, exactly like static imports,
+    # but measured 0 (cluster45); count each dependency string
+    # in the first array argument. A factory with no array
+    # pulls nothing. importScripts() loads synchronously into
+    # the worker entry and likewise measured 0; count its
+    # string arguments. System.import() is a lazy runtime
+    # load and stays uncounted.
+    # cluster46: plain AMD require([...], cb) and
+    # System.register([...], ...) dependency arrays are the
+    # same eager pull define/requirejs counted in cluster45,
+    # and optional-chain calls (define?.([...])) pull like
+    # the plain form; all measured 0. require.ensure stays
+    # an async chunk and does not match (no bare paren).
+    # cluster47: System?.register / System['register'] and
+    # bracket-global window['define'] / ['requirejs'] deps
+    # arrays are the same eager pull and measured 0.
+    for m in re.finditer(
+            r"\b(?:define|requirejs|require"
+            r"|System(?:(?:\?\.|\.)register"
+            r"|(?:\?\.)?\[['\"]register['\"]\])"
+            r"|\[['\"](?:define|requirejs)['\"]\])"
+            + _CALL_GAP + r"(?:\?\.)?\(", entry_src):
+        depth, i = 1, m.end()
+        while i < len(entry_src) and depth:
+            depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
+            i += 1
+        args = entry_src[m.end():i - 1]
+        bracket = args.find("[")
+        if bracket < 0 or "=>" in args[:bracket] or re.search(
+                r"\bfunction\b", args[:bracket]):
+            continue
+        depth, j = 1, bracket + 1
+        while j < len(args) and depth:
+            depth += {"[": 1, "]": -1}.get(args[j], 0)
+            j += 1
+        count += len(re.findall(
+            r"['\"`][^'\"`]*['\"`]", args[bracket:j]))
+    # cluster47: globalThis['importScripts'] / ?.['importScripts']
+    # load synchronously like the bare form and measured 0.
+    for m in re.finditer(
+            r"(?:\bimportScripts|\[['\"]importScripts['\"]\])"
+            + _CALL_GAP + r"(?:\?\.)?\(", entry_src):
+        depth, i = 1, m.end()
+        while i < len(entry_src) and depth:
+            depth += {"(": 1, ")": -1}.get(entry_src[i], 0)
+            i += 1
+        count += len(re.findall(
+            r"['\"`][^'\"`]*['\"`]", entry_src[m.end():i - 1]))
     return count
 
 
@@ -1205,10 +1396,16 @@ def measure_budget(root: Path = ROOT) -> dict:
         raise ValueError(f"首屏文件缺失: {index}")
     raw = index.read_bytes()
     html = raw.decode("utf-8", "replace")
-    if ISLANDS_START not in html or ISLANDS_END not in html:
-        raise ValueError("islands bundle 注入标记缺失，无法量 bundle（fail-closed）")
+    # cluster41: reversed markers measured bundle=0 (the slice
+    # is empty) and duplicated markers hid a second bundle in
+    # the author source; either shape defeats the bundle cap
+    # while the gate stays green. Exactly one ordered pair.
+    if html.count(ISLANDS_START) != 1 or html.count(ISLANDS_END) != 1:
+        raise ValueError("islands bundle 注入标记须恰一对（fail-closed）")
     a = html.index(ISLANDS_START)
     b = html.index(ISLANDS_END)
+    if b < a:
+        raise ValueError("islands bundle 注入标记顺序颠倒（fail-closed）")
     bundle = html[a:b].encode()
     author = (html[:a] + html[b:]).encode()
     # Every data:image URI counts, not only lowercase ;base64, ones:
@@ -1241,8 +1438,13 @@ def measure_budget(root: Path = ROOT) -> dict:
     # shipped non-JS assets outside the gate (cluster19).
     shipped = [p for p in sorted(assets.rglob("*")) if p.is_file()] \
         if assets.is_dir() else []
-    lazy_sizes = [p.stat().st_size for p in shipped if p.suffix == ".js"]
-    non_js_sizes = [p.stat().st_size for p in shipped if p.suffix != ".js"]
+    # cluster41: .mjs/.cjs (and .JS) chunks classified as non-JS
+    # payload, escaping the lazy-chunk caps their .js twins obey.
+    js_suffixes = {".js", ".mjs", ".cjs"}
+    lazy_sizes = [p.stat().st_size for p in shipped
+                  if p.suffix.lower() in js_suffixes]
+    non_js_sizes = [p.stat().st_size for p in shipped
+                    if p.suffix.lower() not in js_suffixes]
     if not lazy_sizes:
         raise ValueError(f"出货懒 chunk 缺失: {assets}（fail-closed）")
     icons = {}
@@ -1275,10 +1477,42 @@ def measure_budget(root: Path = ROOT) -> dict:
     asset_font_faces = 0
     asset_external_fonts = 0
     asset_external_refs = 0
-    text_suffixes = {".js", ".css", ".html", ".json", ".txt",
-                     ".svg", ".xml"}
+    # cluster41: the scan set missed whole shipped surfaces --
+    # .mjs/.cjs/.webmanifest assets, the ui2-workbench runtime
+    # twin (index.html + assets/, byte-identical today but a
+    # drifted external ref there ships to Hughes uncounted),
+    # rig text (rig-engine.js/segment.py/README), and the
+    # ui2-clean root *.inline.js inlined into index. Each
+    # measured 0 against the 0 budget. Mirror/rig surfaces are
+    # external/font-ref scanned only: @font-face counting
+    # stays on the clean tree so the mirror does not double
+    # the exact-locked 7. A missing manifest was silently
+    # skipped; both trees ship one, so missing is fail-closed
+    # like icons/sw/rig above.
+    # cluster42: .htm/.yaml/.toml/.ini/.sh shipped text and
+    # extensionless files (config, _redirects) were sized as
+    # non-JS payload but never external-scanned.
+    text_suffixes = {".js", ".mjs", ".cjs", ".mts", ".cts", ".jsx",
+                     ".tsx", ".css", ".html", ".htm", ".xhtml",
+                     ".json", ".txt", ".svg", ".xml", ".webmanifest",
+                     ".md", ".py", ".yaml", ".yml", ".toml", ".ini",
+                     ".cfg", ".conf", ".properties", ".sh", ".bat",
+                     ".ps1"}
+
+    def _is_text(p):
+        return p.suffix.lower() in text_suffixes \
+            or p.suffix == "" or p.name.startswith("LICENSE")
+
+    def _scan_external(p):
+        nonlocal asset_external_fonts, asset_external_refs
+        text = p.read_bytes().decode("utf-8", "replace")
+        asset_external_fonts += len(re.findall(
+            rf"url\({_CSS_GAP}['\"]?\s*{_EXT_URL}[^)]*\.(?:woff2?|ttf|otf)",
+            text, re.I))
+        asset_external_refs += _external_load_count(text)
+
     for p in [*shipped, sw]:
-        if p.suffix.lower() not in text_suffixes:
+        if not _is_text(p):
             continue
         text = p.read_bytes().decode("utf-8", "replace")
         asset_font_faces += len(re.findall(r"@font-face", text, re.I))
@@ -1289,11 +1523,42 @@ def measure_budget(root: Path = ROOT) -> dict:
     # cluster26: the PWA manifests sit at the tree roots, outside
     # assets/, so their icon srcs were never scanned; an external
     # icon URL measured 0 against the 0 budget.
+    manifest_sizes = []
     for manifest in (root / "ui2-clean/manifest.webmanifest",
                      root / "ui2-workbench/manifest.webmanifest"):
-        if manifest.exists():
-            asset_external_refs += _external_load_count(
-                manifest.read_bytes().decode("utf-8", "replace"))
+        if not manifest.exists():
+            raise ValueError(f"PWA manifest 缺失: {manifest}（fail-closed）")
+        _scan_external(manifest)
+        # cluster43: manifests were external-scanned but never
+        # sized; a multi-MB manifest (huge icons/description)
+        # shipped outside every budget key.
+        manifest_sizes.append(manifest.stat().st_size)
+    workbench_index = root / "ui2-workbench/index.html"
+    if not workbench_index.exists():
+        raise ValueError(f"运行时孪生 index 缺失: {workbench_index}（fail-closed）")
+    _scan_external(workbench_index)
+    for p in sorted((root / "ui2-clean").glob("*.js")):
+        _scan_external(p)
+    # cluster42: the whole ui2-workbench tree is copied into
+    # the bundle (build_cloud_bundle _copy_tree), but only
+    # assets/+rig/ were scanned and only sw/rig sized: a root
+    # extra.html, icons/icon-1024.png or a new media/ subdir
+    # shipped unmeasured and unscanned. Scan every remaining
+    # text file in the tree once (sw/manifest/index already
+    # scanned above) and size the rest under its own budget.
+    workbench = root / "ui2-workbench"
+    already_scanned = {sw, workbench_index,
+                       workbench / "manifest.webmanifest"}
+    other_sizes = []
+    for p in sorted(workbench.rglob("*")):
+        if not p.is_file():
+            continue
+        if p not in already_scanned and _is_text(p):
+            _scan_external(p)
+        rel = p.relative_to(workbench)
+        if rel.parts[0] in ("assets", "rig") or p in already_scanned:
+            continue
+        other_sizes.append(p.stat().st_size)
     # HTML tag/attribute names and the lazy keyword are
     # case-insensitive and allow spaces around '=': <IMG> measured
     # 0 non-lazy and loading = "lazy" measured non-lazy (fix19).
@@ -1335,11 +1600,15 @@ def measure_budget(root: Path = ROOT) -> dict:
         "lazy_chunks_total_max_raw_bytes": sum(lazy_sizes),
         "non_lazy_img_max": non_lazy_img,
         "workbench_sw_max_bytes": sw.stat().st_size,
+        "manifest_max_bytes": max(manifest_sizes),
         "workbench_rig_asset_max_raw_bytes": max(rig_sizes),
         "workbench_rig_assets_total_max_raw_bytes": sum(rig_sizes),
+        "workbench_other_asset_max_raw_bytes": max(other_sizes, default=0),
+        "workbench_other_assets_total_max_raw_bytes": sum(other_sizes),
         "_lazy_chunk_count": len(lazy_sizes),
         "_non_js_asset_count": len(non_js_sizes),
         "_rig_file_count": len(rig_sizes),
+        "_workbench_other_file_count": len(other_sizes),
     }
 
 

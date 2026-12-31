@@ -170,7 +170,8 @@ def discord_name_value(value: Any, limit: int = 128) -> str:
 def discord_text_or_raise(value: Any, what: str,
                           limit: int = 10000) -> str:
     text = channel_text_or_none(value)
-    if text is None or len(text) > limit or secret_shaped(text) \
+    if text is None or type(limit) is not int or len(text) > limit \
+            or secret_shaped(text) \
             or _labelled(text):
         raise ValueError(f"invalid discord {what}")
     return text
@@ -471,8 +472,9 @@ def discord_json_loads(text: Any) -> Any:
     def _const(_name):
         raise ValueError("invalid discord json constant")
 
+    from src.common.json_codec import finite_parse_float
     return json.loads(text, object_pairs_hook=_pairs,
-                      parse_constant=_const)
+                      parse_constant=_const, parse_float=finite_parse_float)
 
 
 def _false_vocab(value: Any) -> bool:

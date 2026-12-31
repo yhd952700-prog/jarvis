@@ -43,7 +43,7 @@ def ent_text(value: Any, what: str, limit: int = 1000,
     if required and not text:
         raise ValueError(f"invalid enterprise {what}")
     allowed = "\n\t\r" if multiline else ""
-    if len(text) > limit or any(
+    if type(limit) is not int or len(text) > limit or any(
             unicodedata.category(ch) in ("Cc", "Cs")
             and ch not in allowed for ch in text):
         raise ValueError(f"invalid enterprise {what}")
@@ -150,7 +150,7 @@ def ent_mail_message_id(value: Any) -> str:
 
 def ent_mail_limit(value: Any, cap: int = 50) -> int:
     """邮件列表条数：真整数 >=1，上限钳 cap，负数/零拒绝。"""
-    if type(value) is not int \
+    if type(value) is not int or type(cap) is not int \
             or value < 1:
         raise ValueError("invalid enterprise mail limit")
     return min(value, cap)

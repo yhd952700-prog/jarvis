@@ -31,11 +31,13 @@ verdicts deleted.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_SPACE_IDS
+
 import datetime as _datetime
 import math as _math
 import unicodedata
 from typing import Any, Optional
-from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import JOINER_CHARS, int_in_range_or_none
 from src.common.policy_value import TREND_WORDS as _REPORT_TRENDS
 
 
@@ -122,7 +124,7 @@ def _unsafe_label(value: str) -> bool:
                 or code in (0x180B, 0x180C, 0x180D, 0x180F):
             # ZWNJ/ZWJ keep only between substance (Persian /
             # emoji joins); a joiner suffix is a shadow spelling.
-            if ch in ("\u200c", "\u200d") \
+            if ch in JOINER_CHARS \
                     and 0 < index < len(value) - 1 \
                     and value[index - 1] != " " \
                     and value[index + 1] != " ":
@@ -252,7 +254,8 @@ def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
     pass.  Analytics labels delegate here."""
     if value is None:
         return ""
-    if type(value) is not str or len(value) > 8192:
+    if type(value) is not str or type(cap) is not int \
+            or len(value) > 8192:
         return None
     if any(unicodedata.category(ch) in ("Cc", "Zl", "Zp")
            for ch in value):
@@ -288,7 +291,7 @@ def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
                for ch in label):
         return None
     squashed = _squashed(label)
-    if squashed in ("global_legacy", "__unassigned__") \
+    if squashed in RESERVED_SPACE_IDS \
             or squashed.startswith(_RESERVED_PREFIXES):
         return None
     return label
@@ -847,6 +850,9 @@ def _summary_count(value: Any) -> Optional[int]:
 
 def _summary_money(value: Any,
                    cap: float = 1e12) -> Optional[float]:
+    if type(cap) not in (int, float) \
+            or (type(cap) is float and not _math.isfinite(cap)):
+        return None
     if type(value) not in (int, float):
         return None
     if type(value) is int and not 0 <= value <= cap:

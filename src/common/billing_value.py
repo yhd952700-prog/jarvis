@@ -433,8 +433,12 @@ def reconcile_metering_cap(capped, warning, cap, cost,
     """
     ratio = None
     import math
+    # unknown is the judged unknown-model list (bool also
+    # accepted); treating it as a bool flag failed every
+    # real call closed with ratio None (395 metering reds).
     if any(type(flag) is not bool
-           for flag in (capped, warning, complete, unknown)):
+           for flag in (capped, warning, complete)) \
+            or type(unknown) not in (bool, list, tuple):
         return {"capped": True, "warning": False,
                 "usage_ratio": None, "cost_complete": False}
     # Evil-subclass flags never touch hooks: exact shapes keep
@@ -485,7 +489,10 @@ def reconcile_metering_savings(unknown, actual, baseline,
     normalised), never a tampered savings figure.
     """
     import math
-    if unknown is not False or actual is None or baseline is None \
+    # unknown is the judged unknown-model list; []/False
+    # price, anything else (non-empty, garbage) never does.
+    if not (unknown is False or type(unknown) in (list, tuple)
+            and not unknown) or actual is None or baseline is None \
             or type(status) is not str or status != "priced" \
             or type(actual) not in (int, float) \
             or type(baseline) not in (int, float) \

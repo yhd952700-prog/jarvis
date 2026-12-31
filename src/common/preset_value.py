@@ -14,7 +14,7 @@ with the existing gates and the TS judgement cores
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import unicodedata
 from types import MappingProxyType
@@ -127,7 +127,7 @@ def _text_or_none(value: Any, high: int, *, empty_ok: bool = False):
 def _unsafe_text(value: str) -> bool:
     return any(
         (unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
-         and ch not in ("\u200c", "\u200d"))
+         and ch not in JOINER_CHARS)
         or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f"
         or "\U000e0100" <= ch <= "\U000e01ef"
         for ch in value)

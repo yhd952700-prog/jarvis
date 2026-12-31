@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from itertools import islice
 from typing import Any, Optional
-from src.common.policy_value import is_exact_int
+from src.common.policy_value import finite_number_or_none, is_exact_int
 
 MAX_WORKERS = 64
 MAX_TASKS_PER_THREAD = 100000
@@ -32,7 +32,9 @@ def _exact_number(value: Any) -> bool:
 
 def count_or_raise(value: Any, name: str, *, minimum: int,
                    maximum: int) -> int:
-    if not _exact_int(value) or not minimum <= value <= maximum:
+    if not _exact_int(value) or type(minimum) is not int \
+            or type(maximum) is not int \
+            or not minimum <= value <= maximum:
         raise ValueError(f"invalid {name}")
     return value
 
@@ -245,6 +247,8 @@ def cap_read(value: Any, *, built_cap: Any, maximum: int,
              minimum: int = 1) -> int:
     """Tampered-cap read: judged current value, never above the
     built cap; garbage reads the built cap itself."""
+    if type(minimum) is not int:
+        minimum = 1
     built = pool_bound_read(built_cap, minimum=minimum,
                             maximum=maximum, fallback=minimum)
     current = pool_bound_read(value, minimum=minimum,
@@ -384,7 +388,12 @@ def attempt_events_judged(rows: Any, *, now: float,
     or before ``now`` (future stock events never lock a key
     forever), inside ``window`` when given. Head+tail scan so
     a garbage prefix/tail cannot hide the real events."""
-    if type(rows) is not list:
+    now = finite_number_or_none(now)
+    if window is not None:
+        window = finite_number_or_none(window)
+        if window is None:
+            return []
+    if now is None or type(rows) is not list:
         return []
     if len(rows) <= MAX_ATTEMPT_SCAN:
         scanned = rows

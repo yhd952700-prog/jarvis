@@ -102,7 +102,7 @@ def count_or_none(value: Any, field: str,
                   hi: int = 10 ** 12) -> Optional[int]:
     if value is None:
         return None
-    if type(value) is not int \
+    if type(value) is not int or type(hi) is not int \
             or value < 0 or value > hi:
         raise ValueError(f"{field} must be a bounded non-negative integer")
     return value

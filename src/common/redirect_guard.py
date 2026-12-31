@@ -28,6 +28,8 @@ httpx 只剥 Authorization/Cookie，自定义凭据头照带（实测
 
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import urllib.error
 import urllib.request
 from typing import Any, Callable, Optional
@@ -203,7 +205,7 @@ def _origin_of(url: str) -> Optional[tuple]:
     from src.common.url_parse import UrlParseError, parse_absolute_url
 
     try:
-        parsed = parse_absolute_url(url, allowed_schemes=("http", "https"))
+        parsed = parse_absolute_url(url, allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         return None
     if not parsed.host_ascii:

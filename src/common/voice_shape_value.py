@@ -74,6 +74,10 @@ def _bounded_number(value: Any, low: float, high: float):
     float(10**400) raised OverflowError out of similarities/
     cost/budget/turn judgement (voice-check-h): int range
     compares before any float conversion."""
+    if type(low) not in (int, float) or type(high) not in (int, float) \
+            or (type(low) is float and not math.isfinite(low)) \
+            or (type(high) is float and not math.isfinite(high)):
+        return None
     if type(value) is int:
         return float(value) + 0.0 if low <= value <= high else None
     if type(value) is float and math.isfinite(value) \

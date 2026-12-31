@@ -49,7 +49,7 @@ _MAX_TEXT_CHARS = 20_000_000
 
 def exact_text_or_none(value: Any, max_len: int) -> Optional[str]:
     """Exact bounded str copy; subclass hooks never run."""
-    if type(value) is not str:
+    if type(value) is not str or type(max_len) is not int:
         return None
     if str.__len__(value) > max_len:
         return None

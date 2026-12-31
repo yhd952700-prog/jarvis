@@ -22,6 +22,10 @@ before the release venv exists.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
+
 import base64
 import os
 import binascii
@@ -117,7 +121,7 @@ def judged_tsa_url(value: Any) -> Optional[str]:
         _ = parts.port
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
         return None
     if parts.username or parts.password or parts.fragment:
         return None
@@ -179,8 +183,7 @@ def same_path(a: Any, b: Any) -> bool:
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _ARCHIVE_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+\-]{0,254}$")
-_WINDOWS_DEVICE_STEMS = {"con", "prn", "aux", "nul"} | {
-    f"{prefix}{n}" for prefix in ("com", "lpt") for n in range(1, 10)}
+_WINDOWS_DEVICE_STEMS = WINDOWS_RESERVED_STEMS_LOWER
 
 
 def judged_sha256(value: Any) -> Optional[str]:

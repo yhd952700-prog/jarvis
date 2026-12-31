@@ -41,6 +41,7 @@ inf cooldown 抑制其后任意 stamp；NaN stamp
 出处按旧序抛。
 """
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import math
@@ -122,7 +123,7 @@ def _store_path(path: Path | None = None) -> Path:
 
 def _load(path: Path | None = None) -> dict[str, Any]:
     try:
-        raw = json.loads(_store_path(path).read_text(encoding="utf-8"))
+        raw = load_json_file(_store_path(path))
     except Exception:
         return {"last_fired": {}}
     if not isinstance(raw, dict):

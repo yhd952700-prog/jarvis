@@ -261,10 +261,21 @@ def completed_names_or_none(value: Any) -> Optional[list]:
     newline name must not hash-collide with two names
     (``{"a\\nb"}`` vs ``{"a", "b"}`` under the legacy join).
     """
-    if type(value) not in (list, tuple, set, frozenset):
+    # Exact containers plus the real callers' shapes: dict /
+    # dict_keys and a plain generator (ci-orphan-cluster38:
+    # CheckpointedBatch._ids_hash passes a generator, every
+    # batch checkpoint raised ValueError in CI). Generator
+    # materialisation is bounded by the cap below.
+    if type(value) not in (list, tuple, set, frozenset, dict) \
+            and type(value) is not type({}.keys()) \
+            and type(value).__name__ != "generator":
         return None
     try:
-        names = list(value)
+        names = []
+        for name in value:
+            names.append(name)
+            if len(names) > MAX_COMPLETED_NAMES:
+                return None
     except TypeError:
         return None
     if len(names) > MAX_COMPLETED_NAMES:

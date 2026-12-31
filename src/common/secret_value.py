@@ -6,11 +6,14 @@ value back to the caller.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_SPACE_PREFIXES
+
 import unicodedata
 from typing import Optional
 
 from .session_value import secret_shaped_text
-from src.common.policy_value import TRUTHY_WORDS as _TRUE_FLAGS
+from src.common.policy_value import JOINER_CHARS, TRUTHY_WORDS as _TRUE_FLAGS
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 _OWNERSHIP_SUFFIX = ".__ownership__"
 _MAX_NAME = 512
@@ -41,7 +44,7 @@ def _invisible(ch: str) -> bool:
     """Format/invisible characters that split one visual identity
     into shadow spellings (Cf/Zl/Zp, CGJ, variation selectors, tag
     characters, noncharacters). ZWNJ/ZWJ keep legitimate name use."""
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     code = ord(ch)
     if code == 0x034F or 0x20D0 <= code <= 0x20F0 \
@@ -223,7 +226,7 @@ def secret_name(value) -> Optional[str]:
     # legitimate internal key shape and stay.
     from .path_value import _windows_alias_stem
 
-    if any(seg in ("", ".", "..") or _windows_alias_stem(seg)
+    if any(seg in EMPTY_DOT_SEGMENTS or _windows_alias_stem(seg)
            or seg.endswith(".") for seg in value.split("/")):
         return None
     return value
@@ -272,7 +275,7 @@ def secret_value_or_raise(value) -> str:
     return judged
 
 
-_RESERVED_SPACE_PREFIXES = ("role:", "principal:")
+_RESERVED_SPACE_PREFIXES = RESERVED_SPACE_PREFIXES
 
 
 def secret_space_key(value) -> Optional[str]:
@@ -331,7 +334,7 @@ def secret_path(value) -> Optional[str]:
     from .tag_value import (
         _NAMESPACE_STEMS, _SYNONYM_STEMS, _wrapped_or_tail)
     for segment in value.replace("\\", "/").split("/"):
-        if segment in ("", ".", "..") or (
+        if segment in EMPTY_DOT_SEGMENTS or (
                 len(segment) == 2 and segment[1] == ":"
                 and segment[0].isalpha()):
             continue

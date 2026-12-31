@@ -9,6 +9,8 @@ query or a citable source: a repr URL, a ``javascript:`` link, or
 a bare string split per character must never read as research.
 """
 from __future__ import annotations
+
+from src.common.policy_value import HTTP_SCHEMES
 from src.common.policy_value import finite_number_or_none
 from src.common.policy_value import TRUTHY_WORDS
 from src.common.policy_value import int_in_range_or_default
@@ -116,7 +118,7 @@ def http_url_or_empty(value: Any) -> str:
         parts = urllib.parse.urlsplit(text)
     except ValueError:
         return ""
-    if parts.scheme not in ("http", "https") or not parts.netloc:
+    if parts.scheme not in HTTP_SCHEMES or not parts.netloc:
         return ""
     return text
 

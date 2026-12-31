@@ -23,6 +23,17 @@ from dataclasses import dataclass
 
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
+MAX_GENERATED_LENGTH = 10_000
+MAX_PASSPHRASE_WORDS = 1_000
+MAX_SEPARATOR = 1_000
+MAX_CUSTOM_SYMBOLS = 10_000
+
+
+def _check_int(name, value, lo, hi):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f"{name} must be an int in [{lo}, {hi}]")
+    return value
+
 
 @dataclass
 class PasswordStrength:
@@ -202,8 +213,11 @@ class PasswordPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if length < 4:
-            raise ValueError("Password length must be at least 4")
+        _check_int("length", length, 4, MAX_GENERATED_LENGTH)
+        if not isinstance(custom_symbols, str) or len(custom_symbols) > MAX_CUSTOM_SYMBOLS:
+            raise ValueError("custom_symbols too large")
+        if include_symbols and not custom_symbols:
+            raise ValueError("custom_symbols must not be empty")
 
         charset = ""
         if include_lowercase:
@@ -282,8 +296,9 @@ class PasswordPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if num_words < 2:
-            raise ValueError("Passphrase must have at least 2 words")
+        _check_int("num_words", num_words, 2, MAX_PASSPHRASE_WORDS)
+        if not isinstance(separator, str) or len(separator) > MAX_SEPARATOR:
+            raise ValueError("separator too large")
 
         words = []
         for _ in range(num_words):
@@ -312,8 +327,7 @@ class PasswordPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if length < 4:
-            raise ValueError("PIN length must be at least 4")
+        _check_int("length", length, 4, MAX_GENERATED_LENGTH)
 
         return "".join(secrets.choice(string.digits) for _ in range(length))
 

@@ -6,6 +6,8 @@ tag must never be read as usable.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, EMPTY_DOT_SEGMENTS
+
 import math as _math
 import os
 from pathlib import Path
@@ -31,7 +33,7 @@ def _invisible_shadow(text: str, *, joiner: bool = True) -> bool:
 
     if _invisible(text):
         return True
-    return joiner and any(ch in "\u200c\u200d" for ch in text)
+    return joiner and any(ch in JOINER_CHARS for ch in text)
 
 
 def judged_integrity_key(value) -> Optional[str]:
@@ -82,7 +84,7 @@ def judged_key_path(value) -> Optional[Path]:
             return None
         from src.common.path_value import alias_component_or_none
         for part in text.replace("\\", "/").split("/"):
-            if part in ("", ".", "..") or part.endswith(":"):
+            if part in EMPTY_DOT_SEGMENTS or part.endswith(":"):
                 continue
             if alias_component_or_none(part) is None \
                     or _invisible_shadow(part, joiner=False):

@@ -407,6 +407,10 @@ def _bounded_text(value: Any, limit: int) -> str:
 
 
 def _finite_number(value: Any, *, low: float, high: float) -> Optional[float]:
+    if type(low) not in (int, float) or type(high) not in (int, float) \
+            or (type(low) is float and not math.isfinite(low)) \
+            or (type(high) is float and not math.isfinite(high)):
+        return None
     if type(value) not in (int, float):
         return None
     # Giant ints crashed float() in presentation/approval

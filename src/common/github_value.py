@@ -63,7 +63,8 @@ def count(value):
 
 
 def req_int(value, what, minimum=1):
-    if type(value) is not int or not minimum <= value <= 10**12:
+    if type(value) is not int or type(minimum) is not int \
+            or not minimum <= value <= 10**12:
         raise ValueError(
             f"invalid {what if type(what) is str and what else 'value'}")
     return value
@@ -72,7 +73,8 @@ def req_int(value, what, minimum=1):
 def str_list(value, what, maximum=100):
     if value is None:
         return None
-    if type(value) is not list or len(value) > maximum:
+    if type(value) is not list or type(maximum) is not int \
+            or len(value) > maximum:
         raise ValueError(
             f"invalid {what if type(what) is str and what else 'value'}")
     return [req_text(v, what, 200) for v in value]

@@ -19,6 +19,7 @@ from typing import Any, Optional
 from src.common.interval_value import interval_seconds_or_default
 from src.common.memory_value import judged_bytes
 from src.common.policy_value import true_bool
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
@@ -117,7 +118,7 @@ def _segments_ok(text: str) -> bool:
     from src.common.path_value import alias_component_or_none
     parts = text.replace("\\", "/").split("/")
     for index, part in enumerate(parts):
-        if part in ("", ".", ".."):
+        if part in EMPTY_DOT_SEGMENTS:
             continue
         if index == 0 and len(part) == 2 and part[1] == ":" \
                 and part[0].isalpha():

@@ -51,6 +51,20 @@ def client(tmp_path, monkeypatch):
         return None
 
     monkeypatch.setattr(office_api, "require_space_context", fake_space_gate)
+    # Endpoints call the consolidated _read_gate/_write_gate
+    # aliases (space_guard single authority); patching only
+    # require_space_context left the real gate in place and
+    # every s1/s2 request 404'd (CI 52920303145).
+    def fake_read_gate(ctx, space_id):
+        fake_space_gate(ctx, space_id)
+        return space_id
+
+    def fake_write_gate(ctx, space_id):
+        fake_space_gate(ctx, space_id)
+        return space_id
+
+    monkeypatch.setattr(office_api, "_read_gate", fake_read_gate)
+    monkeypatch.setattr(office_api, "_write_gate", fake_write_gate)
     monkeypatch.setattr(office_api, "_calendar_events", lambda ctx: [
         {"id": "e1", "title": "周会", "start": T0,
          "end": T0 + timedelta(hours=1)}])

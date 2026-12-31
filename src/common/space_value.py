@@ -177,6 +177,9 @@ it); the stored row itself is never rewritten.
 
 from __future__ import annotations
 
+from src.common.principal_names import (RESERVED_SPACE_IDS,
+                                          RESERVED_SPACE_PREFIXES)
+
 import math
 import re
 import time
@@ -189,7 +192,7 @@ from .member_value import member_epoch, member_space_id_or_none
 from .path_value import component_or_none, filler_or_noncharacter
 from .principal_names import principal_or_none
 from .wall_value import WALL_STATUSES, wall_intro_out, wall_task_out
-from src.common.policy_value import has_substance
+from src.common.policy_value import JOINER_CHARS, has_substance
 
 #: Gateway caps company names at 128 and space names at 64;
 #: the store bound only refuses unbounded/multiline names and
@@ -198,12 +201,12 @@ SPACE_NAME_MAX = 256
 _RAW_ID_MAX = 4096
 _COUNT_MAX = 10_000_000
 _VERSION_MAX = 1_000_000
-_RESERVED_IDS = frozenset({"global_legacy", "__unassigned__"})
-_RESERVED_PREFIXES = ("role:", "principal:")
+_RESERVED_IDS = RESERVED_SPACE_IDS
+_RESERVED_PREFIXES = RESERVED_SPACE_PREFIXES
 
 
 def _invisible_char(ch: str) -> bool:
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     code = ord(ch)
     # Enclosing marks (Me / U+20D0-U+20F0) are invisible shadow
@@ -1445,7 +1448,7 @@ def _strict_json_object(text: Any) -> Dict[str, Any]:
     if not isinstance(text, str) or len(text) > 65536:
         return {}
 
-    from src.common.json_codec import strict_object_pairs as no_dup
+    from src.common.json_codec import strict_object_pairs as no_dup, finite_parse_float
 
     def no_const(_v):
         raise ValueError("non-finite")
@@ -1453,7 +1456,7 @@ def _strict_json_object(text: Any) -> Dict[str, Any]:
     try:
         parsed = json.loads(str.__str__(text),
                             object_pairs_hook=no_dup,
-                            parse_constant=no_const)
+                            parse_constant=no_const, parse_float=finite_parse_float)
     except Exception:
         return {}
     return parsed if isinstance(parsed, dict) else {}

@@ -67,6 +67,8 @@ def _clean(value: Any, limit: int,
     # exact str：evil 子类 strip() 钩子造 secret 不跑
     # （drive-check-b）；secret 形名/id/路径不骑行，
     # 共享密码本体合法 secret 单独放行。
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value.strip()
@@ -406,13 +408,13 @@ def box_response_json(body: Any,
     """严格 JSON 应答：重复键/NaN 此前 last-wins 换身份
     （box-check-b），严格判定委托 atomic_value。"""
     if type(body) is bytes:
-        if len(body) > limit:
+        if type(limit) is not int or len(body) > limit:
             raise ValueError("box response too large")
         try:
             text = body.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ValueError("invalid box response") from exc
-    elif type(body) is str and len(body) <= limit:
+    elif type(body) is str and type(limit) is int and len(body) <= limit:
         text = body
     else:
         raise ValueError("invalid box response")

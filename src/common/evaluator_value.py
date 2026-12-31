@@ -213,6 +213,8 @@ def judged_ratings(value: Any) -> Optional[dict]:
 
 
 def nonneg_number(value: Any, cap: float = 1e7) -> Optional[float]:
+    if type(cap) not in (int, float) or not math.isfinite(cap):
+        return None
     if type(value) not in (int, float):
         return None
     if type(value) is int and not 0 <= value <= cap:
@@ -224,7 +226,8 @@ def nonneg_number(value: Any, cap: float = 1e7) -> Optional[float]:
 
 
 def positive_count(value: Any, cap: int = 100) -> Optional[int]:
-    if type(value) is not int or not 1 <= value <= cap:
+    if type(value) is not int or type(cap) is not int \
+            or not 1 <= value <= cap:
         return None
     return value
 

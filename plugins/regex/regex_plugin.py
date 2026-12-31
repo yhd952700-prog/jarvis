@@ -23,6 +23,14 @@ from dataclasses import dataclass, field
 
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
 
+MAX_PATTERN = 2000
+MAX_TEXT = 1_000_000
+MAX_REPLACEMENT = 100_000
+MAX_RESULT = 10_000_000
+MAX_MATCHES = 100_000
+MAX_ENTRIES = 1_000_000
+MAX_CACHE = 10_000
+
 
 @dataclass
 class MatchInfo:
@@ -281,7 +289,13 @@ class RegexPlugin(BasePlugin):
         """Initialize the regex plugin."""
         try:
             if config:
-                self._cache_size = config.get("cache_size", 500)
+                cache_size = config.get("cache_size", 500)
+                # b30: a garbage/huge cache_size crashed _compile
+                # (len >= "x") or unbound the pattern cache.
+                if type(cache_size) is not int \
+                        or not 1 <= cache_size <= MAX_CACHE:
+                    raise ValueError("cache_size out of range")
+                self._cache_size = cache_size
 
             self._set_status(PluginStatus.INITIALIZED)
             return True
@@ -356,6 +370,7 @@ class RegexPlugin(BasePlugin):
         self._increment_call_count()
 
         try:
+            self._check_text(text)
             compiled = self._compile(pattern, flags)
             return bool(compiled.match(text))
         except re.error:
@@ -381,6 +396,7 @@ class RegexPlugin(BasePlugin):
         self._increment_call_count()
 
         try:
+            self._check_text(text)
             compiled = self._compile(pattern, flags)
             m = compiled.search(text)
             if m:
@@ -411,12 +427,27 @@ class RegexPlugin(BasePlugin):
         self._increment_call_count()
 
         try:
+            self._check_text(text)
             compiled = self._compile(pattern, flags)
+            if max_matches is not None and (
+                    type(max_matches) is not int or max_matches < 0):
+                raise re.error("max_matches must be a non-negative int")
+            # b30: find_all materialised every match with all its
+            # groups -- "()"*500 on 20k text built 10M group slots,
+            # nested groups copy the same chars per group. Bound
+            # match count, entry slots and copied chars; an
+            # explicit in-cap max_matches still truncates as before.
+            limit = MAX_MATCHES if max_matches is None \
+                else min(max_matches, MAX_MATCHES)
             matches: List[MatchInfo] = []
-
+            slots = chars = 0
             for i, m in enumerate(compiled.finditer(text)):
-                if max_matches and i >= max_matches:
-                    break
+                if i >= limit:
+                    if max_matches is not None \
+                            and max_matches <= MAX_MATCHES:
+                        break
+                    raise re.error("too many matches")
+                slots, chars = self._match_budget(m, slots, chars)
                 matches.append(self._match_to_info(m))
 
             return RegexResult(
@@ -460,11 +491,35 @@ class RegexPlugin(BasePlugin):
         self._increment_call_count()
 
         try:
+            self._check_text(text)
             compiled = self._compile(pattern, flags)
+            if type(replacement) is not str \
+                    or len(replacement) > MAX_REPLACEMENT:
+                raise re.error("replacement too large")
+            if type(count) is not int or count < 0:
+                raise re.error("count must be a non-negative int")
 
             # Count replacements
             matches = list(compiled.finditer(text))
             num_replacements = len(matches) if count == 0 else min(count, len(matches))
+
+            # b29: replacement amplification -- pattern "a" on
+            # 100k text with a 100k replacement materialised a
+            # 10GB result (MemoryError). Bound the result before
+            # sub: plain replacement expands by its own length
+            # per match; backrefs expand by group length, at
+            # least two replacement chars per group reference.
+            effective = matches[:num_replacements]
+            if "\\" in replacement:
+                max_group = max(
+                    (len(g or "") for m in effective
+                     for g in (m.group(0),) + m.groups()),
+                    default=0)
+                per_match = len(replacement) * (max_group // 2 + 1)
+            else:
+                per_match = len(replacement)
+            if len(text) + num_replacements * per_match > MAX_RESULT:
+                raise re.error("replacement result too large")
 
             result = compiled.sub(replacement, text, count=count)
 
@@ -509,11 +564,16 @@ class RegexPlugin(BasePlugin):
         self._increment_call_count()
 
         try:
+            self._check_text(text)
             compiled = self._compile(pattern, flags)
+            if not callable(replacement_func):
+                raise re.error("replacement_func must be callable")
             count = 0
 
+            produced = 0
+
             def replacer(m: Match) -> str:
-                nonlocal count
+                nonlocal count, produced
                 count += 1
                 groups = {
                     "match": m.group(0),
@@ -522,9 +582,17 @@ class RegexPlugin(BasePlugin):
                     "start": m.start(),
                     "end": m.end(),
                 }
-                return replacement_func(groups)
+                piece = replacement_func(groups)
+                if type(piece) is not str:
+                    raise re.error("replacement must be str")
+                produced += len(piece)
+                if produced > MAX_RESULT:
+                    raise re.error("replacement result too large")
+                return piece
 
             result = compiled.sub(replacer, text)
+            if len(result) > MAX_RESULT:
+                raise re.error("replacement result too large")
 
             return ReplaceResult(
                 pattern=pattern,
@@ -567,7 +635,18 @@ class RegexPlugin(BasePlugin):
         self._increment_call_count()
 
         try:
+            self._check_text(text)
             compiled = self._compile(pattern, flags)
+            if type(maxsplit) is not int or maxsplit < 0:
+                raise re.error("maxsplit must be a non-negative int")
+            # b30: split inserts every capturing group per split,
+            # so group slots/copied chars amplify like find_all.
+            # Pre-count within the same budgets before splitting.
+            slots = chars = 0
+            for i, m in enumerate(compiled.finditer(text)):
+                if maxsplit and i >= maxsplit:
+                    break
+                slots, chars = self._match_budget(m, slots, chars)
             return compiled.split(text, maxsplit=maxsplit)
         except re.error:
             return [text]
@@ -585,7 +664,7 @@ class RegexPlugin(BasePlugin):
         self._increment_call_count()
 
         try:
-            re.compile(pattern)
+            self._compile(pattern, 0)
             return ValidationResult(
                 pattern=pattern,
                 is_valid=True,
@@ -618,10 +697,14 @@ class RegexPlugin(BasePlugin):
         self._increment_call_count()
 
         try:
+            self._check_text(text)
             compiled = self._compile(pattern, flags)
             results = []
-
+            slots = chars = 0
             for m in compiled.finditer(text):
+                if len(results) >= MAX_MATCHES:
+                    raise re.error("too many matches")
+                slots, chars = self._match_budget(m, slots, chars)
                 results.append({
                     "full_match": m.group(0),
                     "groups": list(m.groups()),
@@ -675,6 +758,8 @@ class RegexPlugin(BasePlugin):
         """
         self._ensure_active()
 
+        if type(name) is not str:
+            return None
         for p in self.COMMON_PATTERNS:
             if p.name.lower() == name.lower():
                 return p
@@ -693,6 +778,18 @@ class RegexPlugin(BasePlugin):
         """
         self._ensure_active()
         self._increment_call_count()
+
+        # b29: explain was the one op with no pattern cap; a
+        # multi-MB pattern built a component dict per char.
+        if type(pattern) is not str or len(pattern) > MAX_PATTERN:
+            return {
+                "pattern": pattern if type(pattern) is str else "",
+                "length": len(pattern) if type(pattern) is str else 0,
+                "components": [],
+                "group_count": 0,
+                "summary": "Pattern too large to explain",
+                "error": "pattern too large",
+            }
 
         components = []
 
@@ -796,23 +893,74 @@ class RegexPlugin(BasePlugin):
 
     # ==================== Internal Helpers ====================
 
+    @staticmethod
+    def _check_text(text: str) -> None:
+        if type(text) is not str or len(text) > MAX_TEXT:
+            raise re.error("text too large")
+
     def _compile(self, pattern: str, flags: int) -> re.Pattern:
-        """Compile and cache a regex pattern."""
+        """Compile and cache a regex pattern.
+
+        Caller patterns are untrusted: an unbounded catastrophic
+        pattern ((a+)+$) hangs the match forever, so the schema
+        authority judgement gates compile, with the caller's
+        IGNORECASE/VERBOSE flags folded in as inline prefixes
+        (flags alone would hide (a|A)+ / verbose hazards).
+        """
+        if type(pattern) is not str or len(pattern) > MAX_PATTERN:
+            raise re.error("pattern too large")
+        if type(flags) is not int:
+            raise re.error("flags must be an int")
+        from src.common.schema_value import catastrophic_pattern
+
+        probe = pattern
+        if flags & re.IGNORECASE:
+            probe = "(?i)" + probe
+        if flags & re.VERBOSE:
+            probe = "(?x)" + probe
+        try:
+            catastrophic = catastrophic_pattern(probe)
+        except (RecursionError, ValueError):
+            raise re.error("pattern too deeply nested")
+        if catastrophic:
+            raise re.error("catastrophic pattern rejected")
         cache_key = f"{pattern}:{flags}"
 
         if cache_key in self._pattern_cache:
             return self._pattern_cache[cache_key]
 
-        compiled = re.compile(pattern, flags)
+        try:
+            compiled = re.compile(pattern, flags)
+        except (RecursionError, ValueError) as e:
+            # b30: "(" * 500 + "a" + ")" * 500 is inside the
+            # pattern cap but crashes re.compile with
+            # RecursionError; bad flag bits raise ValueError.
+            # Both escaped every op's re.error handler.
+            raise re.error(str(e) or "pattern rejected")
 
         # Simple cache with size limit
-        if len(self._pattern_cache) >= self._cache_size:
+        cache_size = self._cache_size \
+            if type(self._cache_size) is int \
+            and 1 <= self._cache_size <= MAX_CACHE else 500
+        if len(self._pattern_cache) >= cache_size:
             # Remove oldest entry
             oldest = next(iter(self._pattern_cache))
             del self._pattern_cache[oldest]
 
         self._pattern_cache[cache_key] = compiled
         return compiled
+
+    @staticmethod
+    def _match_budget(m: Match, slots: int, chars: int):
+        groups = m.groups()
+        group_dict = m.groupdict()
+        slots += 1 + len(groups) + len(group_dict)
+        chars += len(m.group(0)) \
+            + sum(len(g or "") for g in groups) \
+            + sum(len(v or "") for v in group_dict.values())
+        if slots > MAX_ENTRIES or chars > MAX_RESULT:
+            raise re.error("match result too large")
+        return slots, chars
 
     def _match_to_info(self, m: Match) -> MatchInfo:
         """Convert a regex Match object to MatchInfo."""

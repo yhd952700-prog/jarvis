@@ -103,6 +103,8 @@ _MONTH_MAX_DAY = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 def _field_value(token: str, lo: int, hi: int,
                  names: dict) -> Optional[int]:
+    if type(lo) is not int or type(hi) is not int:
+        return None
     if token.lower() in names:
         return names[token.lower()]
     if not token.isascii() or not token.isdigit() or len(token) > 2:
@@ -120,6 +122,8 @@ def _field_values(field: str, lo: int, hi: int,
     stored schedules rode through as canonical. Wrap ranges
     (``fri-sun``, ``10-1``) keep the croniter contract.
     """
+    if type(lo) is not int or type(hi) is not int:
+        return None
     values: set = set()
     for item in field.split(","):
         if not item:

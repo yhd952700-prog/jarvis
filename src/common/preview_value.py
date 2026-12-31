@@ -17,6 +17,8 @@ and safe-echo shapes.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
 import math
 import re
 import unicodedata
@@ -59,7 +61,7 @@ def _unsafe_text(text: str) -> bool:
         category = unicodedata.category(ch)
         if category in ("Zl", "Zp"):
             return True
-        if category == "Cf" and ch not in ("\u200c", "\u200d"):
+        if category == "Cf" and ch not in JOINER_CHARS:
             return True
     return False
 
@@ -231,7 +233,7 @@ def safe_base_url_echo(value: Any) -> Optional[str]:
         port = parts.port
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https"):
+    if parts.scheme not in HTTP_SCHEMES:
         return None
     host = host_or_none(raw)
     if host is None:

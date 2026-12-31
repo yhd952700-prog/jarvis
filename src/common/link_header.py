@@ -37,6 +37,8 @@ token/key 哈希）进 IPC，头值/条目 URL/rel token/查询
 
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import hashlib
 from typing import Any, Optional
 from urllib.parse import parse_qs
@@ -182,7 +184,7 @@ def _probe_value(facts, value, phase, wanted, param, out) -> None:
             break
         urls.append(url)
         try:
-            parse_absolute_url(url, allowed_schemes=("http", "https"))
+            parse_absolute_url(url, allowed_schemes=HTTP_SCHEMES)
         except UrlParseError as exc:
             out["entry_exc"] = exc
             statuses.append("invalid")
@@ -247,7 +249,7 @@ def _probe_rel(facts, entries, urls, phase, wanted, param, out) -> None:
         return
     try:
         parsed = parse_absolute_url(
-            selected_url, allowed_schemes=("http", "https"))
+            selected_url, allowed_schemes=HTTP_SCHEMES)
         query = parse_qs(parsed.query_string)
         values = query.get(param)
     except BaseException as exc:  # noqa: BLE001 - 旧序探针

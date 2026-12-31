@@ -40,8 +40,12 @@ from ..music.playlists import PlaylistStore
 from .account_context import (AccountContext, require_account_principal,
                               require_write_account_principal)
 from .idempotency import idempotent_response
-from .space_guard import (space_read_gate as _read_gate,
-                          space_write_gate as _write_gate)
+from .space_guard import (require_space_context,
+                          space_read_gate_for,
+                          space_write_gate_for)
+
+_read_gate = space_read_gate_for(lambda: require_space_context)
+_write_gate = space_write_gate_for(lambda: require_space_context)
 from src.common.base64_codec import b64_decode
 
 router = APIRouter(prefix="/v1/biz", tags=["biz"])

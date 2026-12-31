@@ -6,6 +6,8 @@ filename/http/url-check 已覆盖文件名清洗与 URL 判定；本模块管升
 由调用方按各自错误口径拒绝。文件名封顶委托 filename_value。
 """
 from __future__ import annotations
+
+from src.common.policy_value import HTTP_SCHEMES
 from src.common.policy_value import finite_number_or_none
 
 import os as _os
@@ -116,7 +118,7 @@ def judged_media_url(value: Any) -> Optional[str]:
         parts = _urlsplit(value)
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not parts.netloc:
+    if parts.scheme not in HTTP_SCHEMES or not parts.netloc:
         return None
     return value
 

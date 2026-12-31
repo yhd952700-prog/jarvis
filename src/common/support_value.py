@@ -43,12 +43,14 @@ def support_verdict_or_none(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def support_len_or_none(value: Any, cap: int = 100000) -> Optional[int]:
-    if type(value) is not int:
+    if type(value) is not int or type(cap) is not int:
         return None
     return value if 0 <= value <= cap else None
 
 
 def support_index_or_none(value: Any, count: int) -> Optional[int]:
+    if type(count) is not int:
+        return None
     index = support_len_or_none(value, max(count - 1, 0))
     return index if index is not None and index < count else None
 

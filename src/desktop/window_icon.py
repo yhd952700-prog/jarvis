@@ -35,6 +35,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
+from src.common.atomic_write import read_bounded_bytes
 from src.common.data_paths import repo_root as app_root
 from src.common.desktop_value import window_icon_verdict_or_none
 from src.common.icon_value import ico_file_valid, png_file_valid
@@ -158,7 +159,7 @@ def mascot_data_uri() -> str:
     if probe_exc is None and path is not None:
         try:
             encoded = base64.b64encode(
-                path.read_bytes()).decode("ascii")
+                read_bounded_bytes(path, 16 * 1024 * 1024)).decode("ascii")
             facts["outcome"] = "ok"
         except OSError as exc:
             facts["outcome"] = "oserror"

@@ -19,7 +19,9 @@ scope never widens to every Space.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.principal_names import RESERVED_SPACE_PREFIXES
+
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import unicodedata
 from typing import Any, Optional
@@ -57,7 +59,7 @@ def identity(value: Any) -> str:
     if not cleaned or len(cleaned) > MAX_IDENTITY:
         return ""
     for ch in cleaned:
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES \
                 or ch == "\u034f" \
@@ -81,7 +83,7 @@ def identity(value: Any) -> str:
     # reserved envelope while member/chain faces refused.
     from src.common.catalog_value import _leet_reserved_refused
     if _leet_reserved_refused(cleaned) or squashed.startswith(
-            ("role:", "principal:")):
+            RESERVED_SPACE_PREFIXES):
         return ""
     try:
         cleaned.encode("utf-8")
@@ -89,7 +91,7 @@ def identity(value: Any) -> str:
         return ""
     compact = "".join(
         ch for ch in cleaned
-        if ch != " " and ch not in ("\u200c", "\u200d")
+        if ch != " " and ch not in JOINER_CHARS
         and unicodedata.category(ch) not in ("Mn", "Me"))
     if len(compact) >= 8 and (contains_secret(cleaned)
                               or contains_secret(compact)):

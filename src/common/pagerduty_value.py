@@ -521,9 +521,10 @@ def pagerduty_strict_json(body: bytes) -> Any:
     if type(body) is not bytes:
         raise ValueError("json body must be bytes")
     try:
+        from src.common.json_codec import finite_parse_float
         return json.loads(body.decode("utf-8"),
                           object_pairs_hook=_no_dupes,
-                          parse_constant=_no_const)
+                          parse_constant=_no_const, parse_float=finite_parse_float)
     except RecursionError:
         raise ValueError("json nesting too deep") from None
 

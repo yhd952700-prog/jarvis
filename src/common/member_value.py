@@ -132,6 +132,9 @@ bare email, model colon/slash forms and prose keep.
 
 from __future__ import annotations
 
+from src.common.principal_names import (RESERVED_SPACE_IDS,
+                                          RESERVED_SPACE_PREFIXES)
+
 import math
 import re
 import time
@@ -145,19 +148,19 @@ from .path_value import component_or_none
 from .principal_names import principal_or_none, shadow_fold_text
 from .record_value import record_id_or_none
 from .distill_value import bare_email_text
-from src.common.policy_value import has_substance
+from src.common.policy_value import JOINER_CHARS, has_substance
 
 #: Same epoch ceiling as the other *_value authorities (2100-01-01).
 MEMBER_EPOCH_MAX = 4102444800.0
 
 
-_RESERVED_SPACE_IDS = frozenset({"global_legacy", "__unassigned__"})
-_RESERVED_SPACE_PREFIXES = ("role:", "principal:")
+_RESERVED_SPACE_IDS = RESERVED_SPACE_IDS
+_RESERVED_SPACE_PREFIXES = RESERVED_SPACE_PREFIXES
 _RAW_ID_MAX = 4096
 
 
 def _invisible_char(ch: str) -> bool:
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     code = ord(ch)
     # Enclosing marks (Me / U+20D0-U+20F0) are invisible shadow

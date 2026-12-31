@@ -25,6 +25,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from .atomic_write import read_bounded_bytes
+
 MAX_CERT_BYTES = 1024 * 1024
 MAX_KEY_BYTES = 256 * 1024
 MAX_BODY_BYTES = 128 * 1024 * 1024
@@ -359,8 +361,8 @@ def tls_pair_reason(cert: Any, key: Any, now: Any = None) -> Optional[str]:
         if mode & 0o077:
             return "key_permissions"
     try:
-        cert_bytes = cert_path.read_bytes()
-        key_bytes = key_path.read_bytes()
+        cert_bytes = read_bounded_bytes(cert_path, MAX_CERT_BYTES)
+        key_bytes = read_bounded_bytes(key_path, MAX_CERT_BYTES)
     except OSError:
         return "missing_or_invalid_file"
     leaf, reason = _parsed_certs(cert_bytes, now)
@@ -409,7 +411,7 @@ def judged_tls_client_context(cert: Any) -> Optional[ssl.SSLContext]:
     if cert_path is None:
         return None
     try:
-        cert_bytes = cert_path.read_bytes()
+        cert_bytes = read_bounded_bytes(cert_path, MAX_CERT_BYTES)
     except OSError:
         return None
     # An expired/weak/CA leaf must not read as a ready pin: OpenSSL
@@ -438,7 +440,7 @@ def judged_ca_context(ca_file: Any) -> Optional[ssl.SSLContext]:
     if ca_path is None:
         return None
     try:
-        data = ca_path.read_bytes()
+        data = read_bounded_bytes(ca_path, MAX_CERT_BYTES * 4)
     except OSError:
         return None
     blocks = _pem_only(data, frozenset({b"CERTIFICATE"}))

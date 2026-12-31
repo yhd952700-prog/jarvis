@@ -42,7 +42,7 @@ recall-check-c 20261228 残留：包裹/编码拼写召回不到裸名、
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 import math
 import re
 import time
@@ -174,7 +174,7 @@ def _unsafe(text: str, *, multiline: bool = True,
         if multiline and ch in "\n\t\r":
             prev = ch
             continue
-        if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ: names, emoji
+        if ch in JOINER_CHARS:  # ZWNJ/ZWJ: names, emoji
             if identity:
                 return True
             prev = ch
@@ -195,7 +195,8 @@ def _unsafe(text: str, *, multiline: bool = True,
 
 
 def _judged_cap(cap: Any, maximum: int, default: Optional[int] = None):
-    if type(cap) is not int or not 1 <= cap <= maximum:
+    if type(cap) is not int or type(maximum) is not int \
+            or not 1 <= cap <= maximum:
         return default
     return cap
 
@@ -251,7 +252,8 @@ def judged_identity(value: Any) -> Optional[str]:
 
 
 def _judged_default_int(value: Any, fallback: int, lo: int, hi: int) -> int:
-    if type(value) is not int or not lo <= value <= hi:
+    if type(value) is not int or type(lo) is not int \
+            or type(hi) is not int or not lo <= value <= hi:
         return fallback
     return value
 

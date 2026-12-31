@@ -12,6 +12,8 @@ core），本模块只判形状不重判业务。
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 
 import re
@@ -35,6 +37,8 @@ __all__ = [
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value if multiline else value.strip()
@@ -140,7 +144,7 @@ def soc_url_or_raise(value: Any, what: str = "url",
         parts = urlsplit(text)
     except ValueError:
         raise ValueError(f"invalid social {what}") from None
-    schemes = ("https",) if https_only else ("http", "https")
+    schemes = ("https",) if https_only else HTTP_SCHEMES
     try:
         port = parts.port
     except ValueError:
@@ -264,7 +268,8 @@ def soc_contract_error_parts(error: Any) -> Dict[str, Any]:
 # callers re-verify row ownership before refill.
 
 def soc_verdict_index(value: Any, count: int) -> Optional[int]:
-    if type(value) is not int or not 0 <= value < count:
+    if type(value) is not int or type(count) is not int \
+            or not 0 <= value < count:
         return None
     return value
 
@@ -283,6 +288,7 @@ def soc_verdict_indices(value: Any, count: int) -> list:
 
 
 def soc_verdict_text_len(value: Any, body_len: int) -> Optional[int]:
-    if type(value) is not int or not 0 <= value <= min(5000, body_len):
+    if type(value) is not int or type(body_len) is not int \
+            or not 0 <= value <= min(5000, body_len):
         return None
     return value

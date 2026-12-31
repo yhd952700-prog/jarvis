@@ -15,7 +15,7 @@ import math
 import socket
 import unicodedata
 from typing import Any, List, Optional, Tuple
-from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import JOINER_CHARS, true_bool as _true_bool
 permit_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_HOST_TEXT = 512
@@ -47,7 +47,7 @@ def _has_invisible_shadow(text: str, *, allow_emoji_vs: bool = False) -> bool:
     ZWNJ/ZWJ 合法人名保留；emoji 变体选择符只在正文面保留。
     """
     for index, ch in enumerate(text):
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         code = ord(ch)
         if unicodedata.category(ch) in ("Cf", "Cs", "Zl", "Zp") \
@@ -193,7 +193,7 @@ def admin_text_or_none(value: Any, limit: int) -> Optional[str]:
     tokens = "".join(
         ch if (ch.isalnum() or ch == "-") else " "
         for ch in unicodedata.normalize("NFKC", text)
-        if ch not in ("\u200c", "\u200d")
+        if ch not in JOINER_CHARS
         and not unicodedata.category(ch).startswith("M")).split()
     for start in range(len(tokens)):
         joined = ""

@@ -13,7 +13,7 @@ import json
 import time
 from datetime import datetime
 from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, load_json_file
 from typing import Dict, List, Optional, Any
 
 from .models import SandboxExecutionContext, SandboxResult
@@ -54,8 +54,7 @@ class PluginSandboxStore(HashChainStoreMixin):
         """Load existing executions from storage."""
         if self.storage_path.exists():
             try:
-                with open(self.storage_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
+                data = load_json_file(self.storage_path)
                 if not isinstance(data, dict):
                     data = {}
                 # One bad stored row must not wipe the whole store

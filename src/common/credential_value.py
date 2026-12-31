@@ -8,7 +8,13 @@
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
+from src.common.principal_names import (RESERVED_SPACE_IDS,
+                                          RESERVED_SPACE_PREFIXES)
+
 from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import ast as _ast
 import ipaddress as _ipaddress
@@ -42,7 +48,7 @@ def _invisible(ch: str) -> bool:
     # paragraph separators, CGJ, variation selectors and
     # noncharacters split one visual identity into a shadow spelling
     # (credential-check-d).
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     return _unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES or ch == "\u034f" or (
         "\ufe00" <= ch <= "\ufe0f") or (
@@ -144,8 +150,8 @@ def _identity_line(value: Any, cap: int) -> str:
     from src.common.principal_names import shadow_fold_text
     squashed = "".join(shadow_fold_text(text).split())
     if squashed in ("null", "none", "undefined", "n/a",
-                    "global_legacy", "__unassigned__") or \
-            squashed.startswith(("role:", "principal:")):
+                    *RESERVED_SPACE_IDS) or \
+            squashed.startswith(RESERVED_SPACE_PREFIXES):
         return ""
     # Wrapped/variant/namespace/overlay spellings posed as a
     # second credential identity beside the bare one while
@@ -220,12 +226,12 @@ def secret_or_empty(value: Any) -> str:
         return ""
     # Control/invisible-only secrets are not a credential anyone can
     # retype; a stored one reads empty fail-closed (check-d).
-    if any(_invisible(ch) and ch not in ("\u200c", "\u200d")
+    if any(_invisible(ch) and ch not in JOINER_CHARS
            for ch in value):
         return ""
     if not any(not ch.isspace()
                and _unicodedata.category(ch) not in ("Mn", "Me")
-               and ch not in ("\u200c", "\u200d") for ch in value):
+               and ch not in JOINER_CHARS for ch in value):
         return ""
     return value
 
@@ -525,7 +531,7 @@ def loopback_base_or_empty(value: Any) -> str:
             return ""
     except ValueError:
         return ""
-    if parts.scheme not in ("http", "https"):
+    if parts.scheme not in HTTP_SCHEMES:
         return ""
     if parts.username or parts.password or parts.query or parts.fragment:
         return ""
@@ -581,7 +587,7 @@ def data_dir_or_none(value: Any) -> Optional[str]:
     # judgement delegates to the path authority.
     from src.common.path_value import component_or_none
     for part in _re.split(r"[/\\]", text):
-        if part in ("", ".", "..") or _re.fullmatch(r"[A-Za-z]:", part):
+        if part in EMPTY_DOT_SEGMENTS or _re.fullmatch(r"[A-Za-z]:", part):
             continue
         if component_or_none(part) is None:
             return None

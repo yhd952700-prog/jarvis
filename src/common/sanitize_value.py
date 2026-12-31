@@ -6,14 +6,12 @@
 """
 from __future__ import annotations
 
+from src.common.policy_value import WINDOWS_RESERVED_STEMS
+
 from typing import Any, Optional
 from src.common.policy_value import true_bool
 
-_WINDOWS_RESERVED = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)}
-)
+_WINDOWS_RESERVED = WINDOWS_RESERVED_STEMS
 
 
 def judged_text(value: Any, *, allow_int: bool = False) -> Optional[str]:

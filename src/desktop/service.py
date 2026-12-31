@@ -35,6 +35,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import contextlib
 import json
@@ -185,7 +186,7 @@ def desktop_port_file() -> Path:
 def load_saved_port() -> int | None:
     """读取上次选定的端口；文件不存在/损坏/非法时返回 None（绝不抛异常）。"""
     try:
-        payload = json.loads(desktop_port_file().read_text(encoding="utf-8"))
+        payload = load_json_file(desktop_port_file())
     except (OSError, ValueError):
         return None
     if not isinstance(payload, dict):
@@ -492,7 +493,10 @@ def _read_log_since(path: Path | None, offset: int) -> str:
             size = handle.seek(0, os.SEEK_END)
             if offset > size:
                 offset = 0
-            handle.seek(max(0, offset))
+            # Bounded tail: shutdown markers live at the end; a log
+            # that grew unbounded since offset must not load whole.
+            start = max(max(0, offset), size - 4 * 1024 * 1024)
+            handle.seek(start)
             data = handle.read()
     except (OSError, ValueError):
         return ""

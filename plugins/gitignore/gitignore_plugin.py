@@ -15,12 +15,16 @@ Capabilities:
 - get_categories: Get template categories
 """
 
-import re
 import fnmatch
 from typing import Dict, Any, Optional, List, Set, Tuple
 from dataclasses import dataclass
 
 from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
+
+# Caller pattern/path/text caps: matching must stay bounded.
+MAX_PATTERN = 2000
+MAX_FILEPATH = 4096
+MAX_GITIGNORE_TEXT = 1_000_000
 
 
 @dataclass
@@ -972,6 +976,11 @@ class GitignorePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
+        if type(filepath) is not str or type(gitignore_text) is not str \
+                or len(filepath) > MAX_FILEPATH \
+                or len(gitignore_text) > MAX_GITIGNORE_TEXT:
+            return False
+
         parsed = self.parse(gitignore_text)
         ignored = False
 
@@ -999,6 +1008,9 @@ class GitignorePlugin(BasePlugin):
 
     def _match_pattern(self, filepath: str, pattern: str, is_dir: bool) -> bool:
         """Check if a filepath matches a gitignore pattern."""
+        if type(filepath) is not str or type(pattern) is not str \
+                or len(filepath) > MAX_FILEPATH or len(pattern) > MAX_PATTERN:
+            return False
         # Normalize paths
         filepath = filepath.lstrip("./")
         parts = filepath.split("/")
@@ -1016,23 +1028,57 @@ class GitignorePlugin(BasePlugin):
         return fnmatch.fnmatch(filepath, pattern)
 
     def _match_double_star(self, filepath: str, pattern: str) -> bool:
-        """Match a pattern with ** against a filepath."""
-        # Convert ** to regex-like pattern
-        regex_parts = []
-        pattern_parts = pattern.split("/")
+        """Match a pattern with ** against a filepath.
 
-        for pp in pattern_parts:
+        Token DP instead of a translated regex: "**" segments became
+        ".*" and segment "*" became "[^/]*", so a caller pattern
+        with many "**" (or "*a" repeats) backtracked exponentially
+        in re.  DP over reachable positions is O(tokens x path)
+        and preserves the old semantics exactly ("**" = any chars
+        including "/", "*" = any chars except "/", "?" = one
+        non-"/" char, everything else literal).
+        """
+        # Tokens: ("lit", ch) / ("any", "") / ("segstar", "") /
+        # ("segany", "").
+        tokens = []
+        for i, pp in enumerate(pattern.split("/")):
+            if i:
+                tokens.append(("lit", "/"))
             if pp == "**":
-                regex_parts.append(".*")
+                tokens.append(("any", ""))
             else:
-                # Convert fnmatch pattern to regex
-                escaped = re.escape(pp)
-                escaped = escaped.replace(r"\*", "[^/]*")
-                escaped = escaped.replace(r"\?", "[^/]")
-                regex_parts.append(escaped)
-
-        regex = "^" + "/".join(regex_parts) + "$"
-        return bool(re.match(regex, filepath))
+                for ch in pp:
+                    if ch == "*":
+                        tokens.append(("segstar", ""))
+                    elif ch == "?":
+                        tokens.append(("segany", ""))
+                    else:
+                        tokens.append(("lit", ch))
+        n = len(filepath)
+        reachable = {0}
+        for kind, ch in tokens:
+            if not reachable:
+                return False
+            if kind == "lit":
+                reachable = {pos + 1 for pos in reachable
+                             if pos < n and filepath[pos] == ch}
+            elif kind == "segany":
+                reachable = {pos + 1 for pos in reachable
+                             if pos < n and filepath[pos] != "/"}
+            elif kind == "any":
+                reachable = set(range(min(reachable), n + 1))
+            else:  # segstar: extend within the current segment
+                nxt = set()
+                active = False
+                for pos in range(n + 1):
+                    if pos in reachable:
+                        active = True
+                    if active:
+                        nxt.add(pos)
+                    if pos < n and filepath[pos] == "/":
+                        active = False
+                reachable = nxt
+        return n in reachable
 
     # ==================== Merging ====================
 

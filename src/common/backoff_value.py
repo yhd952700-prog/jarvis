@@ -59,7 +59,8 @@ def finite_number_or_none(value: Any) -> Optional[float]:
 def attempt_or_default(value: Any, default: int = 1,
                        *, lo: int = 0, hi: int = 10000) -> int:
     """True int attempt clamped to [lo, hi]; garbage reads default."""
-    if type(value) is not int:
+    if type(value) is not int or type(lo) is not int \
+            or type(hi) is not int:
         return default
     return max(lo, min(hi, value))
 
@@ -100,9 +101,10 @@ def bounded_seconds(value: Any, default: float,
     scheduler read a negative base as "jump to the cap".
     """
     number = _finite_number(value)
-    if number is None or number < 0:
+    lo_n, hi_n = _finite_number(lo), _finite_number(hi)
+    if number is None or number < 0 or lo_n is None or hi_n is None:
         return default
-    return max(lo, min(hi, number))
+    return max(lo_n, min(hi_n, number))
 
 
 def bounded_multiplier(value: Any, default: float = 2.0) -> float:

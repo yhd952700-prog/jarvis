@@ -12,7 +12,8 @@ Casbin policy 里角色主体写作 ``role:<role>``。若账号名本身可以�
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import itertools
 import re
@@ -48,6 +49,14 @@ RESERVED_PRINCIPAL_PREFIX = "principal:"
 RESERVED_IDENTITY_PREFIXES = (
     RESERVED_ROLE_PREFIX, RESERVED_PRINCIPAL_PREFIX, HUMAN_ID_PREFIX)
 UNASSIGNED_PRINCIPAL = "__unassigned__"
+
+#: Reserved Space spellings (cluster35): the two identity-namespace
+#: prefixes and the two sentinel Space ids were copied as named
+#: literals in 4/3 modules and inline in 6/11 more; slices alias
+#: these instead of re-spelling them.
+RESERVED_SPACE_PREFIXES = (RESERVED_ROLE_PREFIX,
+                           RESERVED_PRINCIPAL_PREFIX)
+RESERVED_SPACE_IDS = frozenset({"global_legacy", UNASSIGNED_PRINCIPAL})
 
 #: Total entries scanned for a visibility set: garbage/duplicate
 #: prefix rows must not mask real principals past the output cap
@@ -296,7 +305,7 @@ def identity_shape_refused(text: str) -> bool:
     segments = text.replace("\\", "/").split("/")
     # Traversal / empty segments, ;params dot segments, drive
     # and UNC spellings address a different place than spelled.
-    if any(seg in ("", ".", "..")
+    if any(seg in EMPTY_DOT_SEGMENTS
            or seg.split(";", 1)[0] in (".", "..")
            for seg in segments) and len(segments) > 1 \
             or text.split(";", 1)[0] in (".", "..") \
@@ -447,7 +456,7 @@ def principal_or_none(value: Any) -> Optional[str]:
     # spelling (owner-check-h).  Noncharacters likewise.
     raw = str.__str__(value)
     if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
-           and ch not in ("\u200c", "\u200d") for ch in raw):
+           and ch not in JOINER_CHARS for ch in raw):
         return None
     if any(0xFDD0 <= ord(ch) <= 0xFDEF
            or (ord(ch) & 0xFFFE) == 0xFFFE for ch in raw):
@@ -463,7 +472,7 @@ def principal_or_none(value: Any) -> Optional[str]:
                for ch in canonical):
         return None
     if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
-           and ch not in ("\u200c", "\u200d") for ch in canonical):
+           and ch not in JOINER_CHARS for ch in canonical):
         return None
     # Invisible Mn suffixes (CGJ, variation selectors) split one
     # visual name into shadow principals (principal-check-g).
@@ -501,8 +510,8 @@ def principal_or_none(value: Any) -> Optional[str]:
     # Edge joiners split one visual name into shadow
     # principals; internal ZWNJ/ZWJ (legitimate names) keep
     # (principal-check-l).
-    if canonical[0] in ("\u200c", "\u200d") \
-            or canonical[-1] in ("\u200c", "\u200d"):
+    if canonical[0] in JOINER_CHARS \
+            or canonical[-1] in JOINER_CHARS:
         return None
     # Never a Windows alias / path identity
     # (principal-check-l; redteam-check-m approval shape):

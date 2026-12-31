@@ -20,7 +20,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional
 
 from .catalog_value import registry_label_or_none, timeout_or_none
-from .policy_value import single_line_text, str_entries, true_bool
+from .policy_value import JOINER_CHARS, single_line_text, str_entries, true_bool
 from .policy_value import int_in_range_or_default
 from src.common.policy_value import RISK_LEVEL_NAMES as RISKS
 
@@ -35,7 +35,7 @@ MAX_SCHEMA_CHARS = 1_000_000
 def _invisible(ch: str, body: bool = False) -> bool:
     # ZWNJ/ZWJ keep legitimate name use; body text keeps emoji
     # variation selectors. CGJ / bidi / noncharacters never ride.
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     if body and "\ufe00" <= ch <= "\ufe0f":
         return False
@@ -106,7 +106,7 @@ def tool_text_or_none(value: Any, cap: int = MAX_DESCRIPTION) -> Optional[str]:
            or _invisible(ch, body=True) for ch in text):
         return None
     if all(unicodedata.category(ch).startswith("M")
-           or ch in ("\u200c", "\u200d") or ch.isspace()
+           or ch in JOINER_CHARS or ch.isspace()
            for ch in text):
         return None
     if _secret(text):

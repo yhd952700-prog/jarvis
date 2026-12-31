@@ -17,6 +17,10 @@ judgement with ``skill.library`` -- neither is redone here.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
+from src.common.principal_names import RESERVED_SPACE_IDS
+
 import unicodedata
 import urllib.parse
 from itertools import islice
@@ -36,7 +40,7 @@ MAX_URL = 2000
 def _unsafe(ch: str) -> bool:
     # ZWNJ/ZWJ keep legitimate name use; CGJ / variation selectors
     # split one visual label into a shadow identity.
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     # Private-use / unassigned / enclosing-mark codepoints render
     # as nothing portable and split one visual label into a
@@ -214,7 +218,7 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     demarked = "".join(
         ch for ch in unicodedata.normalize("NFKD", text)
         if not unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
+        and ch not in JOINER_CHARS).casefold()
     if shadow_fold_text(text) != demarked:
         return None
     # Joiner shadow (label-check-d): ZWNJ/ZWJ keep legitimate
@@ -223,7 +227,7 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     # edge or beside space/punctuation is invisible filler
     # splitting one label into a shadow identity.
     for i, ch in enumerate(text):
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             neighbours = (text[i - 1] if i else "",
                           text[i + 1] if i + 1 < len(text) else "")
             if any(not nb or unicodedata.category(nb)[0] in "PZ"
@@ -420,7 +424,7 @@ def registry_label_or_none(
     from src.common.principal_names import shadow_fold_text
     squashed = shadow_fold_text(label).replace(" ", "").casefold()
     if squashed in ("null", "none", "undefined", "n/a",
-                    "global_legacy", "__unassigned__") \
+                    *RESERVED_SPACE_IDS) \
             or _leet_reserved_refused(label):
         return None
     # Non-ASCII namespace separator (label-check-h):
@@ -568,7 +572,7 @@ def base_url_or_none(value: Any) -> Optional[str]:
         port = parsed.port
     except ValueError:
         return None
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    if parsed.scheme not in HTTP_SCHEMES or not parsed.hostname:
         return None
     # Empty userinfo (https://@host) is still userinfo
     # (catalog-check-h); any @ in the netloc refuses.

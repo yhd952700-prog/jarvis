@@ -27,6 +27,7 @@ server，照旧停。Go 引擎 ``go-engine/bin/jarvis-go-engine.exe`` 同理：e
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import logging
@@ -209,7 +210,7 @@ def _candidate_ports(base: Path, matched: List[dict[str, Any]]) -> List[int]:
     ports: List[int] = []
     for candidate in (base / "run" / "instance.json", base / "data" / "run" / "instance.json"):
         try:
-            payload = json.loads(candidate.read_text(encoding="utf-8"))
+            payload = load_json_file(candidate)
         except FileNotFoundError:
             continue  # 已停止或从未启动过，没有实例文件属正常
         except (OSError, ValueError) as exc:

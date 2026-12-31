@@ -152,6 +152,8 @@ def _shadow_key(key: str) -> str:
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
+    if type(limit) is not int:
+        return None
     if type(value) is not str or len(value) > limit:
         return None
     if _shadow_blank(value) or _unsafe(value, multiline):
@@ -509,9 +511,10 @@ def slk_json_loads(body: bytes) -> dict:
     def _no_const(_value):
         raise ValueError("invalid slack response")
 
+    from src.common.json_codec import finite_parse_float
     result = json.loads(
         body.decode("utf-8"), object_pairs_hook=_no_dup,
-        parse_constant=_no_const)
+        parse_constant=_no_const, parse_float=finite_parse_float)
     if type(result) is not dict:
         raise ValueError("invalid slack response")
     return result

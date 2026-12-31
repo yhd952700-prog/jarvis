@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import unicodedata
 from typing import Any, Optional
+from src.common.policy_value import JOINER_CHARS
 
 #: Task-draft intake caps (title later becomes a task title).
 TASK_DRAFT_CAPS = {
@@ -43,7 +44,7 @@ TASK_DRAFT_CAPS = {
 
 # ZWNJ/ZWJ are legitimate in some scripts/emoji; every other
 # format character (bidi controls, BOM, word joiner) is refused.
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 
 
 def _unsafe(char: str, *, body: bool) -> bool:
@@ -92,7 +93,8 @@ def draft_body_or_none(value: Any) -> Optional[str]:
 
 def clean_draft_label(value: Any, max_chars: int) -> str:
     """External intake label: one bounded clean line, "" if none."""
-    if not isinstance(value, str) or max_chars <= 0:
+    if not isinstance(value, str) or type(max_chars) is not int \
+            or max_chars <= 0:
         return ""
     cleaned = "".join(
         " " if _unsafe(char, body=False) else char for char in value)
@@ -101,7 +103,8 @@ def clean_draft_label(value: Any, max_chars: int) -> str:
 
 def clean_draft_body(value: Any, max_chars: int) -> str:
     """External intake body: bounded clean multiline, "" if none."""
-    if not isinstance(value, str) or max_chars <= 0:
+    if not isinstance(value, str) or type(max_chars) is not int \
+            or max_chars <= 0:
         return ""
     text = value.replace("\r\n", "\n").replace("\r", "\n")
     cleaned = "".join(

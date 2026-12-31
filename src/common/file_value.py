@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 from src.common.catalog_value import label_or_empty, principals_or_empty
 from src.common.sanitize_value import only_true
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
 
 SPACE_ID_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$")
 
@@ -24,10 +25,8 @@ _MAX_MANIFEST = 10000
 _MAX_MANIFEST_TEXT = 1024 * 1024
 # Layout segment / Windows device names are never a space identity:
 # ``spaces/shared/...`` and ``spaces/con/...`` alias other areas.
-_RESERVED_SPACE_IDS = frozenset({
-    "con", "prn", "aux", "nul", "shared", "accounts", "spaces",
-    "private"} | {f"com{i}" for i in range(1, 10)}
-    | {f"lpt{i}" for i in range(1, 10)})
+_RESERVED_SPACE_IDS = WINDOWS_RESERVED_STEMS_LOWER | frozenset(
+    {"shared", "accounts", "spaces", "private"})
 _ENCODED = re.compile(r"%[0-9a-fA-F]{2}")
 
 

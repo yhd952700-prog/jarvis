@@ -6,6 +6,8 @@ errors, headers or paths, and bare strings never split per character.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import math
 import os
 from typing import Any
@@ -61,7 +63,7 @@ def optional_text_or_raise(value: Any, field: str) -> str | None:
 def int_or_raise(value: Any, field: str, *, minimum: int | None = None) -> int:
     if type(value) is not int:
         raise ValueError(f"{field} must be an integer")
-    if minimum is not None and value < minimum:
+    if minimum is not None and (type(minimum) is not int or value < minimum):
         raise ValueError(f"{field} must be at least {minimum}")
     return value
 
@@ -70,7 +72,8 @@ def finite_number_or_raise(value: Any, field: str, *, minimum: float = 0.0) -> f
     if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
     number = float(value)
-    if not math.isfinite(number) or number < minimum:
+    if not math.isfinite(number) or type(minimum) not in (int, float) \
+            or not math.isfinite(float(minimum)) or number < minimum:
         raise ValueError(f"{field} must be a finite number")
     return number
 
@@ -93,7 +96,7 @@ def gateway_url_or_raise(value: Any) -> str:
     except ValueError:
         port = -1
     if (
-        parsed.scheme not in ("http", "https")
+        parsed.scheme not in HTTP_SCHEMES
         or not parsed.hostname
         or parsed.username
         or parsed.password

@@ -866,6 +866,12 @@ dependencies = [
     # entry text-tools docling-doc; same-batch lock/requirements/
     # NOTICE/registry/SBOM).
     "docling-slim>=2.159.2",
+    # docling-core: declared directly (2026-12-31 guard34; the single
+    # exit src/common/docling_doc.py imports docling_core.types.doc,
+    # previously only a docling-slim transitive dependency -- guardrails
+    # extended lazy-import gate red; locked 2.110.0 already in
+    # requirements/SBOM/NOTICE, same-batch lock).
+    "docling-core>=2.110.0",
     # Faker: seeded fake test-data sole authority (2026-12-30 Hughes
     # global hot patrol1; 19,568 stars MIT LICENSE original Copyright
     # (c) 2012 Daniele Faraglia read in wheel; missed ten-thousand-star

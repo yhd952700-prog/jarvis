@@ -24,7 +24,7 @@ clean, never rewritten or deleted here.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -125,7 +125,7 @@ def component_name_or_none(value: Any) -> Optional[str]:
     if not text or len(text) > MAX_COMPONENT_CHARS:
         return None
     if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
-           and ch not in ("\u200c", "\u200d") for ch in text):
+           and ch not in JOINER_CHARS for ch in text):
         return None
     if _shadow_glyph(text) or _secret(text):
         return None

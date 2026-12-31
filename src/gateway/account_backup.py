@@ -51,6 +51,7 @@ from .account_context import (
 from .account_context import (
     require_account_principal as _require_account_principal,
 )
+from src.common.atomic_write import load_json_file, read_bounded_bytes
 from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src._time import utc_now_iso as _now_iso
 
@@ -901,8 +902,7 @@ def _read_json_store(path: str, *, label: str) -> Dict[str, Any]:
     if not path or not os.path.exists(path):
         return {}
     try:
-        with open(path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
+        data = load_json_file(path)
     except (OSError, ValueError) as exc:
         raise _account_error(
             500, "ACCOUNT_BACKUP_STORE_UNREADABLE",
@@ -1095,7 +1095,7 @@ def _collect_workbench(
                 avatars_skipped += 1
                 continue
             try:
-                raw = avatar_file.read_bytes()
+                raw = read_bounded_bytes(avatar_file, MAX_AVATAR_BYTES)
             except OSError:
                 avatars_skipped += 1
                 continue
@@ -1238,7 +1238,7 @@ def _collect_knowledge_enterprise(
             files_skipped += 1
             continue
         try:
-            raw = source_file.read_bytes()
+            raw = read_bounded_bytes(source_file, MAX_FILE_BYTES)
         except OSError:
             files_skipped += 1
             continue
@@ -2513,7 +2513,7 @@ def _stream_workbench_value(fh, principals, include_public, *, diff=None):
                 avatars_skipped += 1
                 continue
             try:
-                raw = avatar_file.read_bytes()
+                raw = read_bounded_bytes(avatar_file, MAX_AVATAR_BYTES)
             except OSError:
                 avatars_skipped += 1
                 continue

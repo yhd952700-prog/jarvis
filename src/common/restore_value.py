@@ -10,9 +10,12 @@ None/False 由调用方按各自口径拒绝。
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_SPACE_IDS
+
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import hashlib
 import json
@@ -300,7 +303,7 @@ _FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
 
 def _invisible(text: str, *, allow_vs: bool = False) -> bool:
     for ch in text:
-        if ch in ("‌", "‍"):
+        if ch in JOINER_CHARS:
             continue
         code = ord(ch)
         if code == 0x034F or 0xE0000 <= code <= 0xE007F \
@@ -323,7 +326,7 @@ _canonical = canonical_text
 def _has_visible(text: str) -> bool:
     return any(
         unicodedata.category(ch) not in ("Mn", "Me")
-        and ch not in ("‌", "‍")
+        and ch not in JOINER_CHARS
         for ch in text)
 
 
@@ -362,12 +365,12 @@ def _label(value: Any, cap: int = 256) -> Optional[str]:
     from src.common.principal_names import shadow_fold_text
     squashed = "".join(shadow_fold_text(text).split())
     if squashed.startswith(RESERVED_IDENTITY_PREFIXES) \
-            or squashed in ("global_legacy", "__unassigned__"):
+            or squashed in RESERVED_SPACE_IDS:
         return None
     demarked = "".join(
         ch for ch in unicodedata.normalize("NFKD", text)
         if not unicodedata.category(ch).startswith("M")
-        and ch not in ("‌", "‍")).casefold()
+        and ch not in JOINER_CHARS).casefold()
     if shadow_fold_text(text) != demarked and any(
             ch.isascii() and ch.isalpha() for ch in text):
         return None
@@ -842,7 +845,7 @@ def parse_drill_evidence(raw: Any) -> bool:
     if type(raw) is not bytes or len(raw) > 1024 * 1024:
         return False
 
-    from src.common.json_codec import strict_object_pairs as _no_dup
+    from src.common.json_codec import strict_object_pairs as _no_dup, finite_parse_float
 
     def _no_const(_value):
         raise ValueError("non-finite constant")
@@ -850,7 +853,7 @@ def parse_drill_evidence(raw: Any) -> bool:
     try:
         payload = json.loads(raw.decode("utf-8"),
                              object_pairs_hook=_no_dup,
-                             parse_constant=_no_const)
+                             parse_constant=_no_const, parse_float=finite_parse_float)
     except Exception:
         return False
     return judged_drill_evidence_ok(payload)
@@ -1281,7 +1284,7 @@ def clean_archive_data(backup_data: Any) -> Optional[dict]:
                 # Windows 别名/保留名段装不上目标机，校验期拒绝，
                 # 绝不解压/恢复中途失败留半成品。
                 for segment in rel_path.replace("\\", "/").split("/"):
-                    if segment in ("", ".", "..") \
+                    if segment in EMPTY_DOT_SEGMENTS \
                             or not _alias_ok(segment):
                         return None
                 if not _judged_archive_entry(file_info):
@@ -1308,12 +1311,14 @@ def parse_archive_json(raw: Any) -> Optional[dict]:
             out[key] = value
         return out
 
+    from src.common.json_codec import finite_parse_float
+
     def _no_constant(value):
         raise ValueError("non-finite archive constant")
 
     try:
         parsed = json.loads(text, object_pairs_hook=_no_dup,
-                            parse_constant=_no_constant)
+                            parse_constant=_no_constant, parse_float=finite_parse_float)
     except (ValueError, RecursionError):
         return None
     return clean_archive_data(parsed)
@@ -1376,7 +1381,7 @@ def judged_stage_plan(value: Any) -> Optional[list]:
         if type(item) is not tuple or len(item) != 3:
             return None
         final = judged_concrete_path(item[0])
-        if final is None or final.name in ("", ".", "..") \
+        if final is None or final.name in EMPTY_DOT_SEGMENTS \
                 or "/" in final.name or "\\" in final.name \
                 or "\x00" in final.name \
                 or _path_text(str(final)) is None \

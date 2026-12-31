@@ -19,7 +19,7 @@ str()-ified into the approval subject/requester/action, and
 summary/by/reason text was unbounded into pending/history/audit.
 """
 from __future__ import annotations
-from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import JOINER_CHARS, finite_number_or_none
 
 import math as _math
 import unicodedata as _unicodedata
@@ -85,7 +85,7 @@ def _secret_text(text: str) -> bool:
 
 def _unsafe_text(text: str) -> bool:
     for ch in text:
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         category = _unicodedata.category(ch)
         if category in ("Cc", "Cf", "Cs", "Zl", "Zp", "Co", "Cn"):
@@ -170,6 +170,8 @@ def counter_or_zero(value: Any, cap: int = MAX_COUNTER) -> int:
     """Judged non-negative counter; tampered stock reads 0.
     Canonical decimal-string / integer-float stock shapes the TS
     core already parsed keep reading (dual-gate contract)."""
+    if type(cap) is not int:
+        return 0
     if type(value) is int:
         return value if 0 <= value <= cap else 0
     if type(value) is float and _math.isfinite(value):

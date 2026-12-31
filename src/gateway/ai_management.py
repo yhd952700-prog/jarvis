@@ -49,6 +49,7 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 # honest artifact reference (never inventing a path that isn't real).
 from src.ai.workspace import workspace_root
 from src.common.atomic_write import (
+    load_json_file,
     atomic_write_bytes,
     atomic_write_text,
     describe_storage_failure,
@@ -1939,8 +1940,7 @@ class AIStateManager(SingletonMixin):
         if not os.path.exists(path):
             if os.path.exists(sentinel):
                 try:
-                    with open(sentinel, "r", encoding="utf-8") as fh:
-                        blocked = json.load(fh)
+                    blocked = load_json_file(sentinel)
                     detail = str(blocked.get("detail") or "").strip()
                 except (OSError, ValueError, TypeError):
                     detail = ""
@@ -1951,8 +1951,7 @@ class AIStateManager(SingletonMixin):
                 )
             return {}
         try:
-            with open(path, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
+            data = load_json_file(path)
             if not isinstance(data, dict):
                 raise ValueError("目标记录根节点不是 JSON 对象")
         except Exception as exc:  # noqa: BLE001 - 损坏必须显式处理
@@ -2224,8 +2223,7 @@ class AIStateManager(SingletonMixin):
         if not os.path.exists(path):
             return
         try:
-            with open(path, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
+            data = load_json_file(path)
             if isinstance(data, dict):
                 self._goals = data
         except Exception as exc:

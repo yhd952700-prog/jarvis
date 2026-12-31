@@ -34,7 +34,7 @@ from __future__ import annotations
 import math
 import unicodedata
 from typing import Any, Dict, List, Optional
-from src.common.policy_value import finite_nonnegative_or_none
+from src.common.policy_value import JOINER_CHARS, finite_nonnegative_or_none
 
 STEP_ID_MAX_CHARS = 200
 STEP_LABEL_MAX_CHARS = 500
@@ -60,7 +60,7 @@ WORKFLOW_STEP_STATUSES = (
     "failed", "rejected", "cancelled",
 )
 
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 
 
 def _unsafe(char: str, *, body: bool) -> bool:

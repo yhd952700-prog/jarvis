@@ -25,6 +25,8 @@
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import re
 import unicodedata
 from typing import Any, List, Optional, Tuple
@@ -176,7 +178,7 @@ def _token_shape(item: str, max_len: int) -> Optional[str]:
     # ".Authorization") rode the lists and never matches a
     # browser preflight token.  Cheap shape only; the
     # secret judgement runs on judged rows within cap.
-    if len(item) > max_len + 64:
+    if type(max_len) is not int or len(item) > max_len + 64:
         return None
     text = item.strip(" \t")
     # cors-check-f: percent-encoded token spellings
@@ -358,7 +360,7 @@ def _origin_prescreen(item: str) -> bool:
     junk rows.  Full judgement stays in origin_value.
     """
     scheme, sep, rest = item.partition("://")
-    if not sep or scheme.lower() not in ("http", "https"):
+    if not sep or scheme.lower() not in HTTP_SCHEMES:
         return False
     authority, slash, tail = rest.partition("/")
     if slash and tail:

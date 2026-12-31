@@ -11,7 +11,7 @@ payloads.  This module only judges shapes, fail-closed.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import int_in_range_or_none
 
 import math
@@ -708,7 +708,7 @@ def _chaos_text(value: Any, limit: int,
     if any(ch in _INVISIBLE_FILLERS for ch in text):
         return None
     for ch in text:
-        if ch in ("‌", "‍"):
+        if ch in JOINER_CHARS:
             continue
         code = ord(ch)
         if code == 0x034F or 0xE0000 <= code <= 0xE007F \
@@ -721,7 +721,7 @@ def _chaos_text(value: Any, limit: int,
         if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return None
     if not any(unicodedata.category(ch) not in ("Mn", "Me")
-               and ch not in ("‌", "‍") for ch in text):
+               and ch not in JOINER_CHARS for ch in text):
         return None
     # chaos-check-b: secret-shaped text content (not just secret
     # key names) never rides detail/evidence into the ledger;
@@ -947,7 +947,7 @@ def chaos_error_text(value: Any) -> str:
             or (pii_violations(text[:1024])
                 and not bare_email) or not any(
             unicodedata.category(ch) not in ("Mn", "Me")
-            and ch not in ("\u200c", "\u200d") for ch in text):
+            and ch not in JOINER_CHARS for ch in text):
         return "Error: [redacted]"
     return text[:512]
 

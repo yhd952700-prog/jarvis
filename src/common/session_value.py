@@ -19,7 +19,9 @@ principal authority); label text delegates to ``draft_value``.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.principal_names import RESERVED_SPACE_PREFIXES
+
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import math
 import re
@@ -660,8 +662,12 @@ def _secret_shaped_delegated(text: str, plain: bool,
         # Exact reserved spellings are not secret-shaped:
         # identity faces refuse them separately and the
         # exact global_legacy Space bucket must keep (q).
+        # Wrapped exact spellings keep too: a JSON result
+        # tail ``null}`` is the exact word plus structure,
+        # not a leet identity, and judging it secret-shaped
+        # dropped whole MCP results (ci-orphan-cluster40).
         if _synonym_namespace_refused(text) \
-                or (text not in _RESERVED_IDS
+                or (_wrapped_strip(text) not in _RESERVED_IDS
                     and _leet_reserved(text)):
             return True
         # Non-ASCII namespace only in stem shape (q):
@@ -793,7 +799,7 @@ def _reserved_or_homoglyph(token: str) -> bool:
     # principal shadow-fold authority, no second table.
     folded = "".join(shadow_fold_text(token).split())
     if folded in _RESERVED_IDS or folded.startswith(
-            ("role:", "principal:")):
+            RESERVED_SPACE_PREFIXES):
         return True
     # Namespace synonym identity (o): subject:/login:/chief:/
     # agent:/human:/session: beside the bare name is a second
@@ -1376,7 +1382,7 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
                 or len(item) > COMMAND_ITEM_MAX_CHARS \
                 or any(unicodedata.category(ch)
                        in UNSAFE_TEXT_CATEGORIES
-                       and ch not in ("\u200c", "\u200d")
+                       and ch not in JOINER_CHARS
                        for ch in item) \
                 or any(_noncharacter(ch) for ch in item):
             return None
@@ -1407,7 +1413,7 @@ def session_text_clean(value: Any, max_chars: int) -> str:
     text = value.strip()[:cap]
     if _filler(text) or _pure_invisible(text) or any(
             unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
-            and ch not in ("\u200c", "\u200d") for ch in text) \
+            and ch not in JOINER_CHARS for ch in text) \
             or any(_noncharacter(ch) for ch in text):
         return ""
     return "" if text and _secret_shaped(text) else text

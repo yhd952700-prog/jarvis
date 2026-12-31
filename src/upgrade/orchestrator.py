@@ -39,7 +39,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
-from src.common.atomic_write import atomic_write_json as _atomic_write_json
+from src.common.atomic_write import atomic_write_json as _atomic_write_json, load_json_file
 from src.common.interval_value import interval_seconds_or_default
 from src.common.upgrade_value import (
     clean_commit_marker, clean_journal_data, clean_request,
@@ -163,7 +163,7 @@ def load_commit_marker(
     data_dir: str | os.PathLike[str],
 ) -> Optional[Dict[str, Any]]:
     try:
-        data = json.loads(commit_path(data_dir).read_text(encoding="utf-8"))
+        data = load_json_file(commit_path(data_dir))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
     return clean_commit_marker(data, "jarvis.upgrade-commit/1")
@@ -203,7 +203,7 @@ class Journal:
     def load(cls, data_dir: str | os.PathLike[str]) -> Optional["Journal"]:
         path = journal_path(data_dir)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = load_json_file(path)
         except (OSError, ValueError):
             return None
         if not isinstance(data, dict) or data.get("schema") != JOURNAL_SCHEMA:
@@ -306,7 +306,7 @@ def write_request(
 
 def read_request(data_dir: str | os.PathLike[str]) -> Optional[Dict[str, Any]]:
     try:
-        payload = json.loads(request_path(data_dir).read_text(encoding="utf-8"))
+        payload = load_json_file(request_path(data_dir))
     except (OSError, ValueError):
         return None
     return clean_request(payload, REQUEST_SCHEMA)
@@ -315,11 +315,7 @@ def read_request(data_dir: str | os.PathLike[str]) -> Optional[Dict[str, Any]]:
 def recorded_gateway_port(data_dir: str | os.PathLike[str]) -> int:
     """网关上一次运行时记录的端口；读不到就回退到 ``PORT`` / 8080。"""
     try:
-        instance = json.loads(
-            (Path(data_dir).expanduser().resolve() / "run" / "instance.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        instance = load_json_file(Path(data_dir).expanduser().resolve() / "run" / "instance.json")
         port = judged_port(instance.get("port")) if isinstance(instance, dict) else None
         if port:
             return port
@@ -439,7 +435,7 @@ def stop_recorded_gateway(
         "steps": [],
     }
     try:
-        instance = json.loads((data / "run" / "instance.json").read_text(encoding="utf-8"))
+        instance = load_json_file(data / "run" / "instance.json")
     except (OSError, ValueError):
         instance = {}
     pid = int(instance.get("pid") or 0)

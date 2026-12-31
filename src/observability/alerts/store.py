@@ -15,7 +15,7 @@ import os
 import threading
 import time
 from typing import Dict, List, Optional, Any
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, load_json_file
 from src.common.data_paths import resolve_store_path
 from src.common.hash_chain import compute_hash, verify_declared_hash, DEFAULT_HASH_ALG
 from .models import Alert, AlertRule, AlertThreshold, AlertSeverity, AlertState, AlertType
@@ -92,8 +92,7 @@ class AlertStore:
         """Load existing alerts and rules from storage."""
         if self.storage_path.exists():
             try:
-                with open(self.storage_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
+                data = load_json_file(self.storage_path)
                 if not isinstance(data, dict):
                     raise ValueError("alert store root must be an object")
                 # 存量坏行逐行跳过：一条坏告警/规则不整库清零，

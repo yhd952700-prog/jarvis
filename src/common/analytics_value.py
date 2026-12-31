@@ -80,7 +80,7 @@ _CREATED_CHARS = 64
 _VERSION_CHARS = 64
 
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES  # noqa: F401
 _ROW_FIELDS = ("created_at", "model", "actor", "space_id",
                "tokens_in", "tokens_out", "cost")
@@ -98,7 +98,7 @@ def _unsafe(value: str) -> bool:
                 or code in (0x180B, 0x180C, 0x180D, 0x180F):
             # ZWNJ/ZWJ keep only between substance (Persian /
             # emoji joins); a joiner suffix is a shadow spelling.
-            if ch in ("\u200c", "\u200d") and 0 < index < len(value) - 1 \
+            if ch in JOINER_CHARS and 0 < index < len(value) - 1 \
                     and value[index - 1] != " " \
                     and value[index + 1] != " ":
                 continue

@@ -518,11 +518,14 @@ def load_snapshot_bundle(snapshot_id: str) -> Dict[str, Any]:
     bundle_path = _bundle_path(snapshot_id)
     try:
         # 先 stat 对账再读：篡改的巨型包绝不整读进内存才发现对不上。
-        if not bundle_size_matches(meta, bundle_path.stat().st_size):
+        bundle_size = bundle_path.stat().st_size
+        if not bundle_size_matches(meta, bundle_size):
             raise _error(
                 400, "CLOUD_BACKUP_SNAPSHOT_CORRUPT",
                 "快照文件校验对不上，可能已损坏；请换一份快照恢复")
-        raw = bundle_path.read_bytes()
+        from src.common.atomic_write import read_bounded_bytes
+
+        raw = read_bounded_bytes(bundle_path, bundle_size)
     except FileNotFoundError:
         raise _error(404, "CLOUD_BACKUP_SNAPSHOT_NOT_FOUND", "快照文件不见了")
     except OSError:

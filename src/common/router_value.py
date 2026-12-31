@@ -139,7 +139,8 @@ def capability_set(value: Any, enum_cls: Any,
 
 
 def count(value: Any, field: str, hi: int = MAX_TOKENS_ESTIMATE) -> int:
-    if type(value) is not int or value < 0 or value > hi:
+    if type(value) is not int or type(hi) is not int \
+            or value < 0 or value > hi:
         raise ValueError(f"{field} must be a bounded non-negative integer")
     return value
 

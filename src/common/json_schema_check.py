@@ -42,6 +42,46 @@ def validate_json_schema(
     except (TypeError, ValueError, RecursionError):
         return None
 
+    # b28: caller schema pattern / patternProperties keys go
+    # straight into re inside jsonschema and hung on
+    # catastrophic shapes; judge every regex in schema
+    # position with the schema authority before validating.
+    # Data positions (enum/const/default, a property merely
+    # named "pattern") are not regexes and stay unjudged.
+    from src.common.schema_value import catastrophic_pattern
+
+    def _bad_regex(pat: object) -> bool:
+        return type(pat) is not str or len(pat) > 2000 \
+            or catastrophic_pattern(pat)
+
+    stack = [schema]
+    while stack:
+        node = stack.pop()
+        if type(node) is not dict:
+            continue
+        for key, item in node.items():
+            if key == "pattern":
+                if _bad_regex(item):
+                    return None
+            elif key == "patternProperties" and type(item) is dict:
+                if any(_bad_regex(pat) for pat in item):
+                    return None
+                stack.extend(item.values())
+            elif key in ("properties", "$defs", "definitions",
+                         "dependentSchemas") \
+                    and type(item) is dict:
+                stack.extend(item.values())
+            elif key in ("items", "additionalProperties",
+                         "contains", "propertyNames", "not",
+                         "if", "then", "else",
+                         "unevaluatedItems",
+                         "unevaluatedProperties",
+                         "additionalItems", "contentSchema"):
+                stack.append(item)
+            elif key in ("allOf", "anyOf", "oneOf",
+                         "prefixItems") and type(item) is list:
+                stack.extend(item)
+
     from jsonschema import Draft202012Validator
     from jsonschema.exceptions import SchemaError
 

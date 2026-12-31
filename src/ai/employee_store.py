@@ -35,6 +35,7 @@ import weakref
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from src.common.atomic_write import (
+    load_json_file,
     StorageWriteError,
     atomic_write_bytes,
     exclusive_file_lock,
@@ -155,8 +156,7 @@ class EmployeeStore:
         last_error: Optional[BaseException] = None
         for attempt in range(_READ_ATTEMPTS):
             try:
-                with open(read_path, "r", encoding="utf-8") as fh:
-                    data = json.load(fh)
+                data = load_json_file(read_path)
             except OSError as exc:
                 last_error = exc
                 if attempt + 1 < _READ_ATTEMPTS:

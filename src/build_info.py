@@ -40,6 +40,7 @@ locally.
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import os
@@ -142,7 +143,7 @@ def _from_file() -> Optional[Dict[str, Any]]:
     payload: Any = None
     stage = "payload"
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = load_json_file(path)
         stage = "is_dict"
         params["payload_is_dict"] = isinstance(payload, dict)
     except BaseException as exc:  # noqa: BLE001 - TS selects

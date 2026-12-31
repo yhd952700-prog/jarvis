@@ -84,6 +84,10 @@ def rrf_k_or_raise(value: Any) -> int:
 
 def timeout_or_default(raw: Any, default: float,
                        low: float, high: float) -> float:
+    if type(low) not in (int, float) or type(high) not in (int, float) \
+            or (type(low) is float and not math.isfinite(low)) \
+            or (type(high) is float and not math.isfinite(high)):
+        return default
     try:
         value = float(raw) if type(raw) is str and raw.strip() else default
     except (TypeError, ValueError):

@@ -33,11 +33,13 @@ def alert_number_or_none(value: Any, *, low: float = 0.0,
                          exclusive_low: bool = False) -> Optional[float]:
     """有限真数值（bool/串/NaN/inf 读 None），有界。"""
     number = finite_number_or_none(value)
-    if number is None:
+    lo = finite_number_or_none(low)
+    hi = finite_number_or_none(high)
+    if number is None or lo is None or hi is None:
         return None
-    if number < low or number > high:
+    if number < lo or number > hi:
         return None
-    if exclusive_low and number == low:
+    if exclusive_low and number == lo:
         return None
     return number
 

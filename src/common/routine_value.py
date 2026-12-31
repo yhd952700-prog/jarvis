@@ -450,8 +450,9 @@ def _strict_json_loads(value: str) -> Any:
     def _constant(name):
         raise ValueError(name)
 
+    from src.common.json_codec import finite_parse_float
     return json.loads(value, object_pairs_hook=_pairs,
-                      parse_constant=_constant)
+                      parse_constant=_constant, parse_float=finite_parse_float)
 
 
 def plan_steps_json_or_none(value: Any) -> Optional[str]:

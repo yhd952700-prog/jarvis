@@ -3054,8 +3054,9 @@ def _run_header_check(text: str,
 
 def _run_pe_check(text: str,
                   options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
     import binascii
+
+    from src.common.base64_codec import b64_decode
 
     from src.common.pe_inspect import inspect_pe
 
@@ -3065,7 +3066,7 @@ def _run_pe_check(text: str,
     if not compact:
         raise _bad("text must be non-empty base64 of a PE file")
     try:
-        raw = base64.b64decode(compact, validate=True)
+        raw = b64_decode(compact)
     except (binascii.Error, ValueError) as exc:
         raise _bad("text must be valid base64") from exc
     __import__("pefile")  # (absent -> honest 503 upstream)
@@ -3100,8 +3101,9 @@ def _run_html_date(text: str,
 
 def _run_font_check(text: str,
                     options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
     import binascii
+
+    from src.common.base64_codec import b64_decode
 
     from src.common.font_info import font_info
 
@@ -3111,7 +3113,7 @@ def _run_font_check(text: str,
     if not compact:
         raise _bad("text must be non-empty base64 of a font file")
     try:
-        raw = base64.b64decode(compact, validate=True)
+        raw = b64_decode(compact)
     except (binascii.Error, ValueError) as exc:
         raise _bad("text must be valid base64") from exc
     __import__("fontTools")  # (absent -> honest 503 upstream)
@@ -3167,8 +3169,9 @@ def _run_html_select(text: str,
 def _run_audio_tag_check(text: str,
                          options: Dict[str, Any]) -> Dict[str, Any]:
     """Pasted audio base64 metadata entry (patrol112)."""
-    import base64
     import binascii
+
+    from src.common.base64_codec import b64_decode
 
     from src.common.audio_tag import audio_tag_summary
 
@@ -3178,7 +3181,7 @@ def _run_audio_tag_check(text: str,
     if not compact:
         raise _bad("text must be non-empty base64 of an audio file")
     try:
-        raw = base64.b64decode(compact, validate=True)
+        raw = b64_decode(compact)
     except (binascii.Error, ValueError) as exc:
         raise _bad("text must be valid base64") from exc
     __import__("tinytag")  # (absent -> honest 503 upstream)
@@ -3483,8 +3486,9 @@ def _run_five_pages_check(text: str,
 
 def _run_doc_to_markdown(text: str,
                          options: Dict[str, Any]) -> Dict[str, Any]:
-    import base64
     import binascii
+
+    from src.common.base64_codec import b64_decode
 
     from src.common.markdown_convert import (
         MARKDOWN_FORMATS, convert_to_markdown)
@@ -3498,7 +3502,7 @@ def _run_doc_to_markdown(text: str,
     if not compact:
         raise _bad("text must be non-empty base64 of a document")
     try:
-        raw = base64.b64decode(compact, validate=True)
+        raw = b64_decode(compact)
     except (binascii.Error, ValueError) as exc:
         raise _bad("text must be valid base64") from exc
     __import__("markitdown")  # (absent -> honest 503 upstream)

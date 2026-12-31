@@ -47,7 +47,11 @@ from datetime import datetime, timezone
 from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, List, Optional
 
-from src.common.atomic_write import atomic_write_text, exclusive_file_lock
+from src.common.atomic_write import (
+    atomic_write_text,
+    exclusive_file_lock,
+    read_bounded_bytes,
+)
 from src.common.retention_value import (
     cutoff_epoch_or_none,
     cutoff_text_or_none,
@@ -477,7 +481,8 @@ def _prune_briefs_locked(root, cutoff_date, max_delete, client, space_id):
             if runs_path.stat().st_size > 16 * 1024 * 1024:
                 runs_writable = False
             else:
-                raw_lines = runs_path.read_bytes().splitlines(
+                raw_lines = read_bounded_bytes(
+                    runs_path, 16 * 1024 * 1024).splitlines(
                     keepends=True)
                 for raw_line in raw_lines:
                     try:

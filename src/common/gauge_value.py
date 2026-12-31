@@ -35,6 +35,8 @@ def stepped(current: Any, amount: float, sign: int, what: str) -> float:
     """Result of current +/- amount; overflow to inf is rejected
     before the gauge is touched, so it never reads inf."""
     base = finite_number(current, what)
+    if finite_number_or_none(amount) is None:
+        raise ValueError(f"{what} would overflow")
     try:
         result = base + sign * amount
     except (OverflowError, TypeError):

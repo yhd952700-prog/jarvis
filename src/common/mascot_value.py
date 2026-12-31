@@ -16,7 +16,8 @@ always persist them.
 
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import math
 import re
@@ -88,7 +89,7 @@ def _has_visible(text: str) -> bool:
     """Only combining marks / joiners is an invisible identity."""
     return any(
         unicodedata.category(ch) not in ("Mn", "Me")
-        and ch not in ("\u200c", "\u200d")
+        and ch not in JOINER_CHARS
         and not _is_invisible(ch)
         for ch in text)
 
@@ -125,7 +126,7 @@ def _has_control(text: str) -> bool:
     # characters (incl. bidi overrides, soft hyphen, CGJ, ALM,
     # variation selectors) do not ride into ids/text.
     return any(
-        ch not in ("\u200d", "\u200c")
+        ch not in JOINER_CHARS
         and (_is_invisible(ch)
              or unicodedata.category(ch)
              in UNSAFE_TEXT_CATEGORIES)
@@ -786,7 +787,7 @@ def _mascot_text_or_none(
     # id folded to a space ("a\nb" -> "a b"), a shadow of the
     # spaced spelling; edge ASCII spaces still strip.
     if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
-           and ch not in ("\u200c", "\u200d") for ch in value):
+           and ch not in JOINER_CHARS for ch in value):
         return None
     # NFKC identity (e): fullwidth/NFD spellings are the same
     # agent/avatar beside the canonical one (session parity);
@@ -1400,7 +1401,7 @@ def persist_path_or_none(value: Any) -> str | None:
     # and "." / ".." navigation segments stay legal paths.
     from src.common.path_value import alias_component_or_none
     for segment in text.replace("\\", "/").split("/"):
-        if segment in ("", ".", "..") or (
+        if segment in EMPTY_DOT_SEGMENTS or (
                 len(segment) == 2 and segment[1] == ":"):
             continue
         # NBSP/ideographic-space segments are visual shadows of

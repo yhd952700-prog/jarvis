@@ -97,7 +97,10 @@ class LocalFsColdStorage(ColdStorageBackend):
         if one is None:
             raise ValueError("cold storage key shape invalid")
         with open(self._path(one), "rb") as fh:
-            return fh.read()
+            data = fh.read(MAX_COLD_PAYLOAD + 1)
+        if len(data) > MAX_COLD_PAYLOAD:
+            raise ValueError("cold storage payload exceeds cap")
+        return data
 
     def exists(self, key: str) -> bool:
         one = record_id_or_none(key)

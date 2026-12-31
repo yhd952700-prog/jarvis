@@ -30,7 +30,7 @@ from .release_record import ReleaseRecord, ReleaseRecordError, bump_kind
 from .selfcheck import SelfCheckConfig, run_self_check
 from .sources import build_source
 from .startup_probe import StartupCheckConfig
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_text, read_bounded_bytes
 from src.common.cli_value import argv_or_raise
 from src.common.release_value import (
     judged_record_json, judged_record_keys_ok)
@@ -203,7 +203,7 @@ def _load_public_key(value: Optional[str]) -> Optional[str | bytes]:
         return None
     path = Path(value)
     if path.is_file():
-        return path.read_bytes()
+        return read_bounded_bytes(path, 1024 * 1024)
     return value
 
 

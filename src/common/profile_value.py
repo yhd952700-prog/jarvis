@@ -31,7 +31,7 @@ from types import MappingProxyType
 from typing import Any, Optional
 
 from .session_value import secret_shaped_text
-from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import JOINER_CHARS, int_in_range_or_none
 
 #: Same caps as the gateway BotCreate/BotPatch payloads.
 #: Immutable under both names: the private table was the same
@@ -65,7 +65,7 @@ PROFILE_LABELS = _PROFILE_LABELS
 # a label; ZWNJ/ZWJ stay (legitimate in some scripts/emoji).
 # Category Cf covers bidi/ZWSP/soft-hyphen/ALM/tag/word-joiner;
 # CGJ and Zl/Zp ride beside it (profile-check-c).
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 
 # Visible-category invisible fillers (braille blank, Hangul
 # fillers, object replacement, Khmer inherent, Mongolian

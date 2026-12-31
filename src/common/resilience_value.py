@@ -54,8 +54,11 @@ def number(value: Any, field: str, *, lo: float, hi: float,
     if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
     number_value = finite_number_or_none(value)
-    if number_value is None or number_value > hi or (
-            number_value <= lo if lo_open else number_value < lo):
+    lo_n, hi_n = finite_number_or_none(lo), finite_number_or_none(hi)
+    if number_value is None or lo_n is None or hi_n is None \
+            or number_value > hi_n or (
+            number_value <= lo_n if lo_open
+            else number_value < lo_n):
         raise ValueError(f"{field} out of range")
     return number_value
 
@@ -65,9 +68,10 @@ def clamped_number(value: Any, field: str, *, lo: float, hi: float) -> float:
     if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
     number_value = finite_number_or_none(value)
-    if number_value is None:
+    lo_n, hi_n = finite_number_or_none(lo), finite_number_or_none(hi)
+    if number_value is None or lo_n is None or hi_n is None:
         raise ValueError(f"{field} must be finite")
-    return min(max(number_value, lo), hi)
+    return min(max(number_value, lo_n), hi_n)
 
 
 def clamped_or_default(value: Any, field: str, *, lo: float, hi: float,
@@ -76,9 +80,12 @@ def clamped_or_default(value: Any, field: str, *, lo: float, hi: float,
     if type(value) not in (int, float):
         raise ValueError(f"{field} must be a number")
     number_value = finite_number_or_none(value)
+    lo_n, hi_n = finite_number_or_none(lo), finite_number_or_none(hi)
     if number_value is None:
         return default
-    return min(max(number_value, lo), hi)
+    if lo_n is None or hi_n is None:
+        raise ValueError(f"{field} must be finite")
+    return min(max(number_value, lo_n), hi_n)
 
 
 def timeout_or_none(value: Any, field: str = "timeout") -> Optional[float]:

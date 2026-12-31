@@ -42,8 +42,21 @@ def _fact(value: Any):
         return {"kind": "none", "value": None}
     if isinstance(value, bool):
         return {"kind": "bool", "value": None}
-    if type(value).__name__ in ("bool_", "bool8"):
+    if type(value).__name__ in ("bool_", "bool8") or (
+            type(value).__module__ == "numpy"
+            and type(value).__name__ == "bool"):
         return {"kind": "bool", "value": None}
+    if type(value).__module__ == "numpy" and type(value).__name__ in (
+            "float16", "float32", "float64",
+            "int8", "int16", "int32", "int64",
+            "uint8", "uint16", "uint32", "uint64"):
+        # Exact numpy scalars are the audio data plane's numbers
+        # (ci-orphan-cluster38: float32 samples probed invalid,
+        # every voice chunk read as silence in CI).
+        try:
+            return {"kind": "value", "value": repr(float(value))}
+        except (TypeError, ValueError, OverflowError):
+            return {"kind": "invalid", "value": None}
     if type(value) not in (int, float, str, Decimal, Fraction):
         return {"kind": "invalid", "value": None}
     try:
@@ -117,6 +130,14 @@ def rms_volume(samples: Iterable[Any]) -> float:
     so huge/tiny amplitudes neither overflow to Inf nor underflow
     to 0. Empty chunk is silence.
     """
+    if type(samples).__module__ == "numpy" \
+            and type(samples).__name__ == "ndarray":
+        # Voice chunks arrive as float32 ndarrays; exact 1-D
+        # numeric arrays snapshot to Python numbers (same
+        # shape as audio_value.wav_samples_or_raise).
+        if samples.ndim != 1 or samples.dtype.kind not in "fiu":
+            return 0.0
+        samples = samples.tolist()
     if type(samples) not in (list, tuple):
         return 0.0
     facts = [_fact(sample) for sample in samples]

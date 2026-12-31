@@ -26,7 +26,7 @@ import re
 import time
 import unicodedata
 from typing import Any, Optional
-from src.common.policy_value import finite_number
+from src.common.policy_value import JOINER_CHARS, finite_number
 from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
 from src.common.policy_value import int_in_range_or_none
 job_flag = _stored_flag_is_on  # sole authority: policy_value.stored_flag_is_on (ci-other-cluster-a21)
@@ -397,7 +397,7 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
                         or not message["content"].strip() \
                         or any(unicodedata.category(ch) in (
                             "Cf", "Zl", "Zp")
-                            and ch not in ("\u200c", "\u200d")
+                            and ch not in JOINER_CHARS
                             for ch in message["content"]) \
                         or _contains_secret_joined(message["content"]) \
                         or pii_violations(message["content"]):

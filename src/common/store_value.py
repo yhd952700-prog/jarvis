@@ -27,7 +27,8 @@ def _bad_chars(text: str) -> bool:
 
 def exact_text(value: Any, *, max_len: int = _TEXT_MAX,
                allow_empty: bool = False) -> str:
-    if type(value) is not str or len(value) > max_len \
+    if type(value) is not str or type(max_len) is not int \
+            or len(value) > max_len \
             or (not allow_empty and not value.strip()) \
             or _bad_chars(value):
         raise ValueError("intel store text shape is invalid")

@@ -56,7 +56,7 @@ import math
 import time
 import unicodedata
 from typing import Any, Dict, Optional
-from src.common.policy_value import has_substance
+from src.common.policy_value import JOINER_CHARS, has_substance
 
 WALL_TITLE_MAX_CHARS = 500
 WALL_PERSON_MAX_CHARS = 128
@@ -64,7 +64,7 @@ WALL_INTRO_MAX_CHARS = 2000
 WALL_ITEM_ID_MAX_CHARS = 128
 WALL_STATUSES = ("todo", "doing", "done")
 
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 _RAW_PAD = 4096
 _FIELDS = frozenset({
     "item_id", "space_id", "title", "status", "assignee",

@@ -70,6 +70,8 @@ Encoded/split-secret judgement delegates ``grant_value``.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, WINDOWS_RESERVED_STEMS
+
 import json
 import math
 import re
@@ -95,11 +97,7 @@ __all__ = [
 
 _MAX_SEGMENTS = 128
 _MAX_SEGMENT_CHARS = 255
-_RESERVED = frozenset(
-    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)}
-)
+_RESERVED = WINDOWS_RESERVED_STEMS
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _ILLEGAL_SEGMENT = frozenset('<>:"|?*')
 _SUPERSCRIPT = {"\u00b9": "1", "\u00b2": "2", "\u00b3": "3"}
@@ -238,8 +236,8 @@ def _namespace_leet_labelled(text: str, *, labelled: bool = True) -> bool:
 
 
 def _joiner_edge(text: str) -> bool:
-    return text[:1] in ("\u200c", "\u200d") \
-        or text[-1:] in ("\u200c", "\u200d")
+    return text[:1] in JOINER_CHARS \
+        or text[-1:] in JOINER_CHARS
 
 
 def archive_relpath_or_none(value: Any) -> Optional[str]:
@@ -418,8 +416,9 @@ def package_marker_or_none(raw: Any) -> Optional[dict]:
         raise ValueError("non-finite marker constant")
 
     try:
+        from src.common.json_codec import finite_parse_float
         parsed = json.loads(text, object_pairs_hook=_no_dup,
-                            parse_constant=_no_constant)
+                            parse_constant=_no_constant, parse_float=finite_parse_float)
     except (ValueError, RecursionError):
         return None
     if type(parsed) is not dict or len(parsed) > 64:

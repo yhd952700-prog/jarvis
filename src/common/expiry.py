@@ -100,7 +100,10 @@ def epoch_expired(value: Any, *, now: Optional[float] = None) -> bool:
         state, epoch = _probe_epoch(value)
     facts: dict[str, Any] = {"state": state, "epoch": epoch}
     if state == "finite":
-        # now 探针只在有限值时触碰（旧口径短路一致）。
+        # now 探针只在有限值时触碰（旧口径短路一致）；垃圾 now
+        # 先判定再 float()，已过期 fail-closed 不崩。
+        if now is not None and _probe_epoch(now)[0] != "finite":
+            return True
         facts["now"] = repr(float(time.time() if now is None else now))
     try:
         verdict = _judge("epoch_expired", facts)
@@ -122,6 +125,9 @@ def epoch_not_yet_valid(value: Any, *, now: Optional[float] = None,
         state, epoch = _probe_epoch(value)
     facts: dict[str, Any] = {"state": state, "epoch": epoch}
     if state == "finite":
+        if (now is not None and _probe_epoch(now)[0] != "finite") \
+                or _probe_epoch(leeway)[0] != "finite":
+            return True
         facts["now"] = repr(float(time.time() if now is None else now))
         facts["leeway"] = repr(float(leeway))
     try:

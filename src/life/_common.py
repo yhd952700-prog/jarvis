@@ -4,6 +4,7 @@
 JSON 原子落盘。判定为确定性本地计算，零新依赖、不联网、不外发。
 """
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import threading
@@ -98,8 +99,7 @@ def store_path(name: str, env_var: str,
 def load(name: str, env_var: str, key: str,
          path: Optional[Path] = None) -> dict:
     try:
-        raw = json.loads(store_path(name, env_var, path)
-                         .read_text(encoding="utf-8"))
+        raw = load_json_file(store_path(name, env_var, path))
     except Exception:
         return {key: []}
     if not isinstance(raw, dict):

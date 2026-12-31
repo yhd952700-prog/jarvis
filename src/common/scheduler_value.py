@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import clamped_int
 
 from pathlib import Path
@@ -47,7 +47,7 @@ def _finite_number(value: Any) -> Optional[float]:
 
 
 def _judged_cap(value: Any, fallback: int, maximum: int) -> int:
-    if type(value) is not int:
+    if type(value) is not int or type(maximum) is not int:
         return fallback
     return min(maximum, value) if value > 0 else 0
 
@@ -97,7 +97,7 @@ def _second_identity_text(text: str) -> bool:
 def _is_invisible(ch: str) -> bool:
     import unicodedata
 
-    if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ legitimate in names
+    if ch in JOINER_CHARS:  # ZWNJ/ZWJ legitimate in names
         return False
     return unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES \
         or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0d" \
@@ -142,6 +142,8 @@ def _has_visible_base(text: str) -> bool:
 def _clean_display(text: str, limit: int) -> str:
     """Bounded display text: secret-shaped reads empty,
     invisible format chars stripped, window before scan."""
+    if type(limit) is not int or limit < 0:
+        return ""
     window = text[:limit + 1024]
     if _secret_shaped(window) or _labelled_bad(window) \
             or _second_identity_text(window):

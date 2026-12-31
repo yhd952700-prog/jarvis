@@ -40,6 +40,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.common.atomic_write import load_json_file
 from src.common.hash_chain import canonical_json_text as _canonical
 from src.common.org_value import org_flag, org_seq, org_sort_order
 from . import org
@@ -561,8 +562,7 @@ def _load_builtins() -> List[Dict[str, Any]]:
             continue
         path = os.path.join(BUILTIN_DIR, filename)
         try:
-            with open(path, "r", encoding="utf-8") as handle:
-                payload = _validate_payload(json.load(handle))
+            payload = _validate_payload(load_json_file(path))
             template = payload["template"]
             key = template.get("key") or f"builtin.{filename[:-5]}"
             payload["template"]["key"] = key

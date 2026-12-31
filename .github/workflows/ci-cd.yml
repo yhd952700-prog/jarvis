@@ -45,7 +45,10 @@ jobs:
     # authority), same services + Go engine as ci.yml's test job, and
     # per-shard coverage data feeds the coverage combine gate below
     # (the old serial --cov-fail-under=80 rerun never produced a verdict).
-    timeout-minutes: 60
+    # cluster46: 80 = collect cap 15m + shard run cap 50m
+    # (ci_pytest_shard.py) + setup/deps overhead; at 60 the
+    # runner cancelled heavy shards before rc=124 verdict.
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -207,6 +210,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # Trivy HIGH/CRITICAL hard gate, same pinned image + baseline as
+      # ci.yml security (cluster51 twin gap): ci.yml triggers on main
+      # pushes only, so a v* tag push never ran this gate before the
+      # image publish below -- the publishing pipeline was weaker than
+      # the per-push one it claims to mirror. Gate only here (no SARIF
+      # collection/upload; that visibility surface stays in ci.yml).
+      - name: Trivy HIGH/CRITICAL gate (blocking)
+        if: always()  # ci38 twin: one scanner red must not skip the rest
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace \
+            aquasec/trivy:0.42.0@sha256:b75725d2c11ff54a5fe23f6e8b9a8c6177b8bf5221f08697cf0eed43442b1bfa fs --severity HIGH,CRITICAL --exit-code 1 \
+            --ignorefile .trivyignore .
       - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -239,6 +254,7 @@ jobs:
       # 双重失效：bandit 1.9.4 无 sarif formatter（实测 exit 2），|| true 又把
       # 失败吞成绿——该步从未真扫过。改 ci.yml 同款 JSON + artifact。
       - name: Bandit security gate (HIGH only, blocking)
+        if: always()  # ci38 twin: one scanner red must not skip the rest
         run: |
           uv venv -q --clear --python 3.12 "$RUNNER_TEMP/ci-bandit"
           uv pip install -q --python "$RUNNER_TEMP/ci-bandit/bin/python" --require-hashes -r packaging/ci-bandit-requirements.txt
@@ -256,6 +272,7 @@ jobs:
       # PIP_AUDIT_IGNORE 同一批五条（无修复版存量），四处一致性由
       # tests/test_security_gate.py 守住；上游出修复版升级时同批删除。
       - name: Run pip-audit (dependency CVE scan, locked set)
+        if: always()  # ci38 twin: one scanner red must not skip the rest
         run: |
           set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
           uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/audit-requirements.txt
@@ -277,6 +294,7 @@ jobs:
           retention-days: 7
           overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
       - name: Install Gitleaks (pinned)
+        if: always()  # ci38 twin: one scanner red must not skip the rest
         run: |
           set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
           curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz
@@ -285,6 +303,7 @@ jobs:
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
           gitleaks version
       - name: Gitleaks secret scan (blocking, baseline-registered)
+        if: always()  # ci38 twin: one scanner red must not skip the rest
         run: |
           gitleaks detect --no-git --redact --config .gitleaks.toml \
             --baseline-path .gitleaks-baseline.json \

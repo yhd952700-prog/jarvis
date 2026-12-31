@@ -13,6 +13,8 @@ True、base_url 只认官方 Graph 主机或回环（token 绝不
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import re
 from typing import Any, Mapping
 from urllib.parse import urlsplit
@@ -120,7 +122,7 @@ def meta_base_url_ok(value: Any) -> bool:
     host = host.rstrip(".").lower()
     if host == _GRAPH_HOST:
         return parts.scheme == "https" and port in (None, 443)
-    return parts.scheme in ("http", "https") \
+    return parts.scheme in HTTP_SCHEMES \
         and is_loopback_host(host)
 
 

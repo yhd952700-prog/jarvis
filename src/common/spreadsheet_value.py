@@ -12,6 +12,8 @@ sheet 的 KeyError repr 骑行 secret；无 zip 炸弹声明体积
 """
 from __future__ import annotations
 
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
+
 import math
 import zipfile
 from pathlib import Path, PosixPath, WindowsPath
@@ -125,7 +127,7 @@ def judged_workbook_sheet_target(target: Any):
     if not path.startswith("xl/"):
         path = "xl/" + path
     parts = path.split("/")
-    if any(part in ("", ".", "..") for part in parts):
+    if any(part in EMPTY_DOT_SEGMENTS for part in parts):
         return None
     if not path.startswith("xl/worksheets/") \
             or not path.endswith(".xml") or len(parts) != 3:

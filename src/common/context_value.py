@@ -68,7 +68,7 @@ real entries, and case-duplicate profile keys coexisted.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import ipaddress
 import json
@@ -101,7 +101,7 @@ def _joiner_shadow(text: str) -> bool:
     # joiner is an invisible shadow suffix/prefix splitting
     # one identity in two (personal-check).
     for index, ch in enumerate(text):
-        if ch not in ("\u200c", "\u200d"):
+        if ch not in JOINER_CHARS:
             continue
         neighbours = text[index - 1:index] + text[index + 1:index + 2]
         if len(neighbours) != 2 or not all(
@@ -122,7 +122,7 @@ def _invisible_identity(text: str) -> bool:
         or 0xFDD0 <= ord(ch) <= 0xFDEF
         or (ord(ch) & 0xFFFE) == 0xFFFE
         or unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
-        and ch not in ("\u200c", "\u200d")
+        and ch not in JOINER_CHARS
         for ch in text)
 
 

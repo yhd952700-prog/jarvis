@@ -56,6 +56,8 @@ def hex_digest_or_none(value: Any, hex_len: int = 64) -> Optional[str]:
 
 
 def hex_bytes_or_none(value: Any, byte_len: int = 32) -> Optional[bytes]:
+    if type(byte_len) is not int:
+        return None
     text = hex_digest_or_none(value, byte_len * 2)
     return bytes.fromhex(text) if text is not None else None
 

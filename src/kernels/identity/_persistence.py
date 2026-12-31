@@ -903,7 +903,12 @@ class JsonFileStore:
         self.last_salvage_report = None
         try:
             with open(self.location, "r", encoding="utf-8") as handle:
-                text = handle.read()
+                text = handle.read(64 * 1024 * 1024 + 1)
+            if len(text) > 64 * 1024 * 1024:
+                logger.error(
+                    "registry file %r exceeds 64 MiB; refusing the "
+                    "whole file (fail-closed)", self.location)
+                return None, None
         except FileNotFoundError:
             return None, None
         except Exception as exc:  # noqa: BLE001

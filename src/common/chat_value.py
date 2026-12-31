@@ -20,7 +20,9 @@ without crashing and without promoting them: unknown roles
 never feed the model, blob/garbage fields read empty/zero.
 """
 from __future__ import annotations
-from src.common.policy_value import clamped_int_or_none
+
+from src.common.principal_names import RESERVED_SPACE_IDS
+from src.common.policy_value import JOINER_CHARS, clamped_int_or_none
 
 import json
 import math
@@ -256,7 +258,7 @@ def stored_content(value: Any) -> str:
             or _noncharacter(char) or ord(char) == 0x034F
             or unicodedata.category(char) in ("Co", "Zl", "Zp")
             or (unicodedata.category(char) == "Cf"
-                and char not in "\u200c\u200d")))
+                and char not in JOINER_CHARS)))
 
 
 def stored_summary(value: Any, max_chars: int) -> str:
@@ -446,7 +448,7 @@ def chat_attachments_or_none(
     return judged
 
 
-from src.common.json_codec import strict_object_pairs as _strict_object
+from src.common.json_codec import strict_object_pairs as _strict_object, finite_parse_float
 
 
 def stored_attachments(raw: Any) -> List[Dict[str, Any]]:
@@ -461,7 +463,7 @@ def stored_attachments(raw: Any) -> List[Dict[str, Any]]:
         parsed = json.loads(
             raw, object_pairs_hook=_strict_object,
             parse_constant=lambda _c: (_ for _ in ()).throw(
-                ValueError("constant")))
+                ValueError("constant")), parse_float=finite_parse_float)
     except (ValueError, TypeError, RecursionError):
         return []
     if type(parsed) is not list:
@@ -638,8 +640,7 @@ def shared_thread_id_or_none(value: Any) -> Optional[str]:
     label = session_id_or_none(
         unicodedata.normalize("NFC", value),
         SHARED_THREAD_ID_MAX_CHARS)
-    if not label or label.casefold() in (
-            "global_legacy", "__unassigned__"):
+    if not label or label.casefold() in RESERVED_SPACE_IDS:
         return None
     # Chat check f: namespace/ADS thread ids listed beside
     # the generated shared-<hex> shape get could never reach.

@@ -21,6 +21,10 @@ port judgement to desktop_value.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
+
 import math
 import os
 import re
@@ -72,7 +76,7 @@ def judged_text(value: Any, limit: int = _TEXT_MAX) -> Optional[str]:
 
 def judged_count(value: Any, cap: int = _COUNT_MAX) -> int:
     """Exact non-negative bounded count; garbage reads 0."""
-    if type(value) is int and 0 <= value <= cap:
+    if type(value) is int and type(cap) is int and 0 <= value <= cap:
         return value
     return 0
 
@@ -244,7 +248,7 @@ def sanitize_url(value: Any) -> Optional[str]:
         port = parts.port
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
         return None
     host = parts.hostname
     # Empty DNS labels (``example.com..``) are a second spelling
@@ -339,7 +343,7 @@ def judged_member_name(value: Any) -> Optional[str]:
     if type(value) is not str or not _MEMBER_RE.fullmatch(value):
         return None
     segments = value.split("/")
-    if any(segment in ("", ".", "..") for segment in segments):
+    if any(segment in EMPTY_DOT_SEGMENTS for segment in segments):
         return None
     for index, segment in enumerate(segments):
         if _segment_refused(segment, first=index == 0,

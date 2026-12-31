@@ -24,6 +24,7 @@ from .base64_codec import b64_decode as _b64_decode
 from .redaction import contains_secret as _contains_secret
 from .validator_value import required_text_or_none
 from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 MAX_ROWS = 100_000
 MAX_SCRUB_NODES = 100_000
@@ -68,7 +69,7 @@ def path_or_none(value: Any, cap: int = 2048) -> Optional[str]:
             or "\\" in value:
         return None
     segments = value.split("/")[1:]
-    if any(seg in ("", ".", "..") for seg in segments):
+    if any(seg in EMPTY_DOT_SEGMENTS for seg in segments):
         return None
     return value
 
@@ -409,13 +410,13 @@ def judged_client_id(value: Any) -> Optional[int]:
 
 
 def _strict_field_json(encoded: str) -> Any:
-    from src.common.json_codec import strict_object_pairs as no_dupes
+    from src.common.json_codec import strict_object_pairs as no_dupes, finite_parse_float
 
     def no_constant(_name):
         raise ValueError("non-finite constant")
 
     return _json.loads(encoded, object_pairs_hook=no_dupes,
-                       parse_constant=no_constant)
+                       parse_constant=no_constant, parse_float=finite_parse_float)
 
 
 def clean_crdt_fields(fields: Any):

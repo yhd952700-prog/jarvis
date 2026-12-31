@@ -7,7 +7,6 @@ Provides unified interface compatible with 10-layer memory architecture.
 from __future__ import annotations
 import hashlib
 import os
-import json
 import threading
 import uuid
 from datetime import datetime
@@ -16,7 +15,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from abc import ABC, abstractmethod
 
-from ..common.atomic_write import atomic_write_json
+from ..common.atomic_write import atomic_write_json, load_json_file
 from ..common.memory_value import (
     judged_access_count, judged_embedding, judged_enum, judged_flag,
     judged_identity, judged_metadata, judged_recall_limit,
@@ -918,8 +917,7 @@ class InMemoryBackend(MemoryBackend):
 
         if os.path.exists(persist_file):
             try:
-                with open(persist_file, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
+                data = load_json_file(persist_file)
 
                 if not isinstance(data, list):
                     data = []

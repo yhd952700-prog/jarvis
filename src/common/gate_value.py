@@ -20,6 +20,7 @@ from src.common.automation_value import identity_or_none, verdict_flag
 from src.common.dispatch_value import judged_dispatch_text
 from src.common.timeout_value import timeout_seconds_or_none
 from src.common.policy_value import TRUTHY_WORDS as _TRUTHY
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 __all__ = [
     "automation_verdict_or_none", "canary_verdict_or_none",
@@ -249,7 +250,7 @@ def gate_path(value: Any) -> Path:
         from src.common.mascot_value import (
             _labelled_bad_text, _space_token_identity_refused)
         for segment in value.replace("\\", "/").split("/"):
-            if segment in ("", ".", ".."):
+            if segment in EMPTY_DOT_SEGMENTS:
                 continue
             stem = segment.rsplit(".", 1)[0] \
                 if "." in segment else segment

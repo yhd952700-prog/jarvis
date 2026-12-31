@@ -136,7 +136,7 @@ def twin_rows_or_empty(value: Any, kinds: tuple) -> list:
 
 def count_or_none(value: Any, cap: int = MAX_TWIN_ROWS) -> Optional[int]:
     number = strict_int(value)
-    if number is None or number < 0 or number > cap:
+    if number is None or type(cap) is not int or number < 0 or number > cap:
         return None
     return number
 

@@ -13,6 +13,8 @@ junk value is never guessed into a plausible receipt.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import ipaddress
 import re
 import unicodedata
@@ -105,7 +107,7 @@ def receipt_url_or_empty(value: Any) -> str:
         parts = urlsplit(url)
     except ValueError:
         return ""
-    if parts.scheme.lower() not in ("http", "https") \
+    if parts.scheme.lower() not in HTTP_SCHEMES \
             or not parts.netloc or parts.username or parts.password:
         return ""
     host = (parts.hostname or "").lower()

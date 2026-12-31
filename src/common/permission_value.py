@@ -34,6 +34,7 @@ from src.common.principal_names import (
     identity_edge_refused, identity_shape_refused, shadow_fold_text)
 from src.common.profile_value import judge_single_line
 from .distill_value import bare_email_text as _bare_email
+from src.common.policy_value import JOINER_CHARS
 
 MAX_NAME_CHARS = 128
 MAX_DESCRIPTION_CHARS = 2000
@@ -121,7 +122,7 @@ def _alias_identity(text: str, *, slash: bool = False) -> bool:
     from src.common.path_value import _windows_alias_stem
 
     if _windows_alias_stem(text) or text.endswith(".") \
-            or any(ch in "\u200c\u200d" for ch in text) \
+            or any(ch in JOINER_CHARS for ch in text) \
             or any(ch in _UNICODE_SLASHES for ch in text):
         return True
     if not slash and ("/" in text or "\\" in text):
@@ -134,7 +135,7 @@ def _homoglyph_shadow(text: str) -> bool:
     demarked = "".join(
         ch for ch in unicodedata.normalize("NFKD", text)
         if not unicodedata.category(ch).startswith("M")
-        and ch not in ("\u200c", "\u200d")).casefold()
+        and ch not in JOINER_CHARS).casefold()
     return any(ch.isascii() and ch.isalpha() for ch in text) \
         and shadow_fold_text(text) != demarked
 
@@ -415,7 +416,7 @@ def id_or_none(value: Any) -> Optional[str]:
     segments = folded.replace("\\", "/").split("/")
     if any(seg in (".", "..") for seg in segments) \
             or folded.endswith(".") \
-            or any(ch in "\u200c\u200d" for ch in folded) \
+            or any(ch in JOINER_CHARS for ch in folded) \
             or any(ch in _UNICODE_SLASHES for ch in folded):
         return None
     from src.common.path_value import _RESERVED_STEMS

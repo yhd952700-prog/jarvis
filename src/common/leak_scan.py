@@ -756,6 +756,8 @@ _DECODED_LABEL = re.compile(
 def _decode_encoded_tokens(text: str) -> str:
     import base64 as _b64
 
+    from src.common.base64_codec import b64_decode as _b64_decode
+
     attempts = [0]
 
     def repl(m):
@@ -775,7 +777,7 @@ def _decode_encoded_tokens(text: str) -> str:
             else:
                 body = token.translate(str.maketrans("-_", "+/"))
                 body += "=" * (-len(body) % 4)
-                raw = _b64.b64decode(body, validate=True)
+                raw = _b64_decode(body)
         except Exception:
             return token
         try:

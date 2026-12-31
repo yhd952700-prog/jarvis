@@ -27,7 +27,7 @@ _HISTORY_CAP = 50
 
 def state_counter_or_none(value: Any, *, minimum: int = 0) -> Optional[int]:
     """Exact bounded counter; bool/float/str/negative/huge refuse."""
-    if type(value) is not int:
+    if type(value) is not int or type(minimum) is not int:
         return None
     if value < minimum or value > _COUNTER_CAP:
         return None

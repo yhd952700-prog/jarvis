@@ -38,7 +38,12 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.atomic_write import (
+    atomic_write_bytes,
+    atomic_write_text,
+    load_json_file,
+    read_bounded_bytes,
+)
 from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src.common.pagination import clamp_page
 from src.common.file_hash import sha256_file as _sha256_file
@@ -445,11 +450,11 @@ class BackupCommandManager:
             if path.suffix == _ENCRYPTED_SUFFIX:
                 # 加密归档的头部是明文（只有 payload 是密文），因此无需口令
                 # 也能列出/校验它的存在与大小。
-                payload = json.loads(path.read_text(encoding="utf-8"))
+                payload = load_json_file(path)
                 if payload.get("format") != _ENCRYPTED_FORMAT:
                     return None
             else:
-                raw = path.read_bytes()
+                raw = read_bounded_bytes(path, cap)
                 if path.suffix == ".gz":
                     raw = _bounded_gzip_decompress(raw)
                 payload = json.loads(raw.decode("utf-8"))
@@ -603,7 +608,7 @@ class BackupCommandManager:
         plain_path = Path(meta.file_path)
         if plain_path.stat().st_size > _MAX_ARCHIVE_BYTES:
             raise ValueError("备份包超过大小上限，无法加密封存。")
-        raw = plain_path.read_bytes()
+        raw = read_bounded_bytes(plain_path, _MAX_ARCHIVE_BYTES)
         header = {
             "backup_id": meta.backup_id,
             "backup_type": meta.backup_type.value,
@@ -837,7 +842,7 @@ class BackupCommandManager:
                 raise ValueError(
                     "备份包超过大小上限，无法恢复；现有数据未被改动。")
             try:
-                compressed = archive.read_bytes()
+                compressed = read_bounded_bytes(archive, _MAX_ARCHIVE_BYTES)
             except OSError as exc:
                 raise ValueError(f"备份文件读取失败：{archive}（{exc}）") from exc
         try:

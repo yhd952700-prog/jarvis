@@ -10,6 +10,8 @@ ValueError，零调用拒绝；读面垃圾清洗读空/跳过坏行，绝不
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 from src.common.crm_value import bool_or_default as _bool_or_default
 from src.common.crm_value import dict_copy_value as _dict_copy_value
 
@@ -46,6 +48,8 @@ _MAX_ITEMS = 100
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
+    if type(limit) is not int:
+        return None
     if not type(value) is str:
         return None
     text = value.strip()
@@ -235,7 +239,7 @@ def asana_url_value(value: Any) -> str:
     if text is None or any(ch.isspace() for ch in text):
         return ""
     parts = urlsplit(text)
-    if parts.scheme not in ("http", "https") \
+    if parts.scheme not in HTTP_SCHEMES \
             or not parts.hostname or parts.username \
             or parts.password:
         return ""

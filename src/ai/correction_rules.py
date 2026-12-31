@@ -71,6 +71,7 @@ from src.common.rule_value import (
 )
 from src.common.state_audit import state_change_audit
 from src.common.atomic_write import (
+    load_json_file,
     StorageWriteError,
     atomic_write_bytes,
     exclusive_file_lock,
@@ -281,8 +282,7 @@ class CorrectionRuleStore:
     def _read_all(self) -> List[Dict[str, Any]]:
         read_path = effective_store_read_path(self.path, self._legacy_path)
         try:
-            with open(read_path, "r", encoding="utf-8") as fh:
-                doc = json.load(fh)
+            doc = load_json_file(read_path)
         except FileNotFoundError:
             return []
         except (OSError, json.JSONDecodeError) as exc:

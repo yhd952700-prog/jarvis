@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
+from src.common.atomic_write import read_bounded_bytes as _read_bounded_bytes
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -64,8 +65,8 @@ def export_lrc_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         if path.suffix.lower() != ".lrc":
             skipped += 1
             continue
-        raw = path.read_bytes()
         try:
+            raw = _read_bounded_bytes(path, MAX_BYTES)
             row = _row(raw)
         except Exception as exc:
             failed += 1

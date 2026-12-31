@@ -11,9 +11,11 @@ MigrationGateError），读面垃圾行跳过 fail-closed。
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_SPACE_IDS
+
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 from src.common.policy_value import http_status_or_none as _http_status_or_none
 
@@ -69,7 +71,7 @@ def _secret_shaped(text: str) -> bool:
 
 
 def _invisible(ch: str, *, body: bool = False) -> bool:
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     if body and ch in ("\n", "\t"):
         return False
@@ -110,7 +112,7 @@ def _shadow_identity_refused(text: str) -> bool:
     from src.common.principal_names import shadow_fold_text
     squashed = "".join(shadow_fold_text(text).split())
     if squashed.startswith(RESERVED_IDENTITY_PREFIXES) \
-            or squashed in ("global_legacy", "__unassigned__"):
+            or squashed in RESERVED_SPACE_IDS:
         return True
     # Leet reserved spelling (gl0bal_legacy) poses beside the
     # placeholder the exact spelling refuses (registry-check-l);

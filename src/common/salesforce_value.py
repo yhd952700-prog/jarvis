@@ -34,6 +34,8 @@ _MAX_TEXT = 10000
 
 
 def _token(value: Any, limit: int = 128) -> Optional[str]:
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value.strip()
@@ -45,6 +47,8 @@ def _token(value: Any, limit: int = 128) -> Optional[str]:
 
 
 def _text(value: Any, limit: int = 255) -> Optional[str]:
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value.strip()

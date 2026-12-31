@@ -14,7 +14,8 @@ delegates to path_value; lock path/timeout stay with lock_value.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import json
 import math
@@ -60,7 +61,7 @@ def _invisible(text: str) -> bool:
     ZWNJ/ZWJ keep their legit name/emoji use (knowledge-h).
     """
     for ch in text:
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         code = ord(ch)
         if code == 0x034F or 0xFE00 <= code <= 0xFE0F \
@@ -78,7 +79,7 @@ def atomic_path_or_none(value: Any) -> Optional[Path]:
     if text is None or text.endswith(("/", "\\")):
         return None
     path = Path(text)
-    if path.name in ("", ".", ".."):
+    if path.name in EMPTY_DOT_SEGMENTS:
         return None
     # Windows alias/reserved component judgement delegates to
     # path_value (sole authority, path-check-b).

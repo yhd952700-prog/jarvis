@@ -187,7 +187,7 @@ def judged_graph_json(text: Any) -> Optional[Dict[str, Any]]:
         return None
     import json
 
-    from src.common.json_codec import strict_object_pairs as no_dupes
+    from src.common.json_codec import strict_object_pairs as no_dupes, finite_parse_float
 
     def bounded_int(raw):
         if len(raw.lstrip("-")) > 19:
@@ -198,7 +198,7 @@ def judged_graph_json(text: Any) -> Optional[Dict[str, Any]]:
         data = json.loads(
             text, object_pairs_hook=no_dupes,
             parse_constant=lambda raw: (_ for _ in ()).throw(
-                ValueError("non-json constant")),
+                ValueError("non-json constant")), parse_float=finite_parse_float,
             parse_int=bounded_int)
     except (ValueError, RecursionError):
         return None

@@ -257,7 +257,11 @@ class StagedPackage:
             raise SkillInstallError("技能清单路径越界，拒绝读取。")
         try:
             with open(path, "r", encoding="utf-8-sig") as handle:
-                return handle.read()
+                text = handle.read(4 * 1024 * 1024 + 1)
+            if len(text) > 4 * 1024 * 1024:
+                raise SkillInstallError(
+                    "技能清单超过 4 MB，拒绝安装；请精简清单后重试。")
+            return text
         except UnicodeDecodeError as exc:
             raise SkillInstallError(
                 "技能清单不是 UTF-8 文本，拒绝安装；"

@@ -36,6 +36,8 @@ def _bad(text: str) -> bool:
 def _clean(value: Any, limit: int) -> Optional[str]:
     # gmail-check: exact str only (subclass strip/eq hooks never
     # run), bidi/format chars and secret shapes never ride.
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value.strip()

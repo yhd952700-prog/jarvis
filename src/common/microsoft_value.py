@@ -66,7 +66,8 @@ def ms_text_or_raise(value: Any, what: str, limit: int = _MAX_ITEM,
     if not type(value) is str or _bad_chars(value):
         raise ValueError(f"invalid microsoft {what}")
     text = value.strip()
-    if (not text and not allow_empty) or len(text) > limit:
+    if (not text and not allow_empty) or type(limit) is not int \
+            or len(text) > limit:
         raise ValueError(f"invalid microsoft {what}")
     return text
 

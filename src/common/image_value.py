@@ -12,6 +12,7 @@ the TS cores; this module only judges shapes.
 from __future__ import annotations
 
 from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 import math
 import re
@@ -113,7 +114,7 @@ def image_path(value: Any) -> Optional[Path]:
             ch in text for ch in "／＼："):
         return None
     for segment in re.split(r"[/\\]", text):
-        if segment in ("", ".", ".."):
+        if segment in EMPTY_DOT_SEGMENTS:
             continue
         if ":" in segment and len(segment) == 2 \
                 and segment[0].isalpha():

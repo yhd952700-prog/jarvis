@@ -129,6 +129,29 @@ def space_write_gate(ctx: AccountContext, space_id: str) -> str:
     require_space_context(ctx, space_id, SPACE_WRITE_ROLES)
     return space_id
 
+
+def space_read_gate_for(get_require):
+    """Read gate bound to a face's own require_space_context.
+
+    The six *_api faces alias-imported the gates above, so their
+    module-level ``require_space_context`` (the seam every gateway
+    test and face-level override patches) was bypassed and real
+    store lookups 404'd valid spaces (ci-other-cluster-a29).
+    Gate logic stays here; only the require lookup is per-face.
+    """
+    def _read_gate(ctx: AccountContext, space_id: str) -> str:
+        get_require()(ctx, space_id)
+        return space_id
+    return _read_gate
+
+
+def space_write_gate_for(get_require):
+    """Write gate bound to a face's own require_space_context."""
+    def _write_gate(ctx: AccountContext, space_id: str) -> str:
+        get_require()(ctx, space_id, SPACE_WRITE_ROLES)
+        return space_id
+    return _write_gate
+
 def space_principals(context: AccountContext):
     """Space 可见性判定用的 principal 集合（space-tighten）。
 

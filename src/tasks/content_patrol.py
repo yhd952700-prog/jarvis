@@ -59,6 +59,7 @@ complete」之一，或已完成数 >= 计划数（计划数 > 0 时）即视为
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import asyncio
 import csv
@@ -394,7 +395,7 @@ class DictLedgerSource:
 
 def _read_json_snapshot(path: Path) -> LedgerSnapshot:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = load_json_file(path)
     except (OSError, json.JSONDecodeError) as exc:
         raise LedgerLoadError(f"台账 JSON 读不到：{exc}") from exc
     if isinstance(payload, dict):

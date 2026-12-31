@@ -75,7 +75,7 @@ def maybe_test_crash(point: str) -> None:
         return
     try:
         with open(path, "r", encoding="utf-8") as handle:
-            target = handle.read().strip()
+            target = handle.read(128).strip()
     except OSError:
         return
     if target != point:

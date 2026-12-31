@@ -76,9 +76,13 @@ def judged_duration_window(
     low>high rode into the TS facts and the verdict check, so a
     garbage window could widen or void the judgement.
     """
+    floor_n = judged_duration_number(floor)
+    if floor_n is None:
+        floor_n = -MAX_DURATION_SECONDS
     judged_low = judged_duration_number(low)
-    if judged_low is None or not floor <= judged_low <= MAX_DURATION_SECONDS:
-        judged_low = max(floor, 0.0)
+    if judged_low is None or not floor_n <= judged_low \
+            <= MAX_DURATION_SECONDS:
+        judged_low = max(floor_n, 0.0)
     judged_high = judged_duration_number(high)
     if judged_high is None or not judged_low <= judged_high \
             <= MAX_DURATION_SECONDS:
@@ -94,6 +98,10 @@ def judged_duration_default(
     rode straight out of or_default/clamped on garbage input
     (a permanent or crashing duration); garbage reads ``low``.
     """
+    if judged_duration_number(low) is None \
+            or judged_duration_number(high) is None:
+        judged = judged_duration_number(default)
+        return judged if judged is not None else 0.0
     judged = judged_duration_number(default)
     if judged is None:
         return float(low)

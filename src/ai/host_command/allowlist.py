@@ -38,6 +38,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 import logging
@@ -347,7 +348,7 @@ def list_versions() -> List[Dict[str, Any]]:
         count = -1
         try:
             if path.stat().st_size <= ALLOWLIST_MAX_FILE_BYTES:
-                loaded = json.loads(path.read_text(encoding="utf-8"))
+                loaded = load_json_file(path)
                 if isinstance(loaded, dict):
                     payload = loaded
                     raw_entries = payload.get("entries")
@@ -462,7 +463,7 @@ def rollback_allowlist(version: str, *, principal: str) -> List[Dict[str, Any]]:
     try:
         if backup.stat().st_size > ALLOWLIST_MAX_FILE_BYTES:
             raise ValueError("旧版本文件损坏")
-        payload = json.loads(backup.read_text(encoding="utf-8"))
+        payload = load_json_file(backup)
         if not isinstance(payload, dict) \
                 or not isinstance(payload.get("entries"), list) \
                 or len(payload["entries"]) > ALLOWLIST_MAX_ENTRIES:

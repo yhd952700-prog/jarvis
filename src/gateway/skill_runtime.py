@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .skill_import import DEFAULT_LIMITS, resolve_source_tier
 from .skill_store import SkillStore
-from src.common.atomic_write import atomic_write_json as _atomic_write
+from src.common.atomic_write import atomic_write_json as _atomic_write, load_json_file
 from src.common.atomic_write import atomic_write_text
 from src.common.atomic_write import exclusive_file_lock
 from src.common.iso_time import parse_iso_or_none as _parse_iso
@@ -135,8 +135,7 @@ def latest_path() -> str:
 def _load_json(path: str, default: Any) -> Any:
     if not os.path.exists(path):
         return default
-    with open(path, "r", encoding="utf-8") as handle:
-        return json.load(handle)
+    return load_json_file(path)
 
 
 # ---------------------------------------------------------------------- #

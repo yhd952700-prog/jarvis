@@ -476,6 +476,8 @@ _DECODED_LABEL = re.compile(
 def _decode_encoded_tokens(text: str) -> str:
     import base64 as _b64
 
+    from src.common.base64_codec import b64_decode as _b64_decode
+
     attempts = [0]
 
     def repl(m):
@@ -495,7 +497,7 @@ def _decode_encoded_tokens(text: str) -> str:
             else:
                 body = token.translate(str.maketrans("-_", "+/"))
                 body += "=" * (-len(body) % 4)
-                raw = _b64.b64decode(body, validate=True)
+                raw = _b64_decode(body)
         except Exception:
             return token
         try:
@@ -1930,14 +1932,33 @@ def log_fingerprint(value: object) -> str:
 
 
 __all__ = [
+    "ADDRESS_PLACEHOLDER",
+    "APP_PLACEHOLDER",
+    "BANK_CARD_PLACEHOLDER",
     "EMAIL_PLACEHOLDER",
+    "ENV_PLACEHOLDER",
+    "HIERARCHY_PLACEHOLDER",
+    "ID_CARD_PLACEHOLDER",
+    "LABELLED_PLACEHOLDER",
+    "NAME_PLACEHOLDER",
+    "PASSPORT_PLACEHOLDER",
+    "PATH_PLACEHOLDER",
+    "PHONE_PLACEHOLDER",
     "POLICY_ID_PLACEHOLDER",
+    "REDACTED",
     "REDACTION_VERSION",
+    "USER_PLACEHOLDER",
     "contains_secret",
+    "find_labelled_pii_spans",
     "find_valid_ibans",
+    "is_pii_key",
+    "is_secret_key",
+    "judgement_scope",
     "leak_violations",
     "log_fingerprint",
     "mask_user_path",
+    "memoised_judgement",
+    "normalize_pii_text",
     "pii_violations",
     "redact_log_text",
     "redact_pii_obj",
@@ -1987,6 +2008,11 @@ def _is_secret_key(key: str) -> bool:
 #: 结构化脱敏总节点预算：广度无界的审计 details 会把脱敏本身拖成
 #: DoS（每键全套正则）；超预算读占位符/截断，不无界展开。
 _STRUCT_NODE_BUDGET = 10000
+
+
+# Public alias: 30 modules import this judgement; private name kept for
+# existing callers, new code should use the public name.
+is_secret_key = _is_secret_key
 
 
 def _redact_value(value: Any, depth: int, seen: frozenset,
@@ -3178,6 +3204,9 @@ def _is_pii_key(key: str) -> bool:
                 ("draft", "registration"), ("adoption", "record")}:
         return True
     return "name" in tokens and tokens[0] not in _NAME_KEY_EXEMPT_PREFIX
+
+
+is_pii_key = _is_pii_key
 
 
 def _numeric_pii_placeholder(value: Any) -> str | None:

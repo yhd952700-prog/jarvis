@@ -11,6 +11,8 @@ excerpt_value，不各写一份。垃圾写形状抛 ValueError
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import re
 import unicodedata
 from typing import Any, Optional
@@ -51,6 +53,8 @@ _BIDI = frozenset(
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value.strip()
@@ -184,7 +188,7 @@ def wp_optional_url_or_raise(value: Any, what: str) -> str:
         parts = urlsplit(text)
     except ValueError:
         raise ValueError(f"invalid wordpress {what}") from None
-    if parts.scheme not in ("http", "https") or not parts.hostname \
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname \
             or parts.username or parts.password:
         raise ValueError(f"invalid wordpress {what}")
     return text

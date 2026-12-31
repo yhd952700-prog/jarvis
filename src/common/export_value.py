@@ -12,6 +12,8 @@ upgrade_value/capability_value，不另立副本。
 """
 from __future__ import annotations
 
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
+
 import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -213,7 +215,7 @@ def judged_relpath(value: Any) -> str:
     ):
         raise ValueError("导出路径形状无效")
     parts = rel.split("/")
-    if any(part in ("", ".", "..") for part in parts):
+    if any(part in EMPTY_DOT_SEGMENTS for part in parts):
         raise ValueError("导出路径形状无效")
     return "/".join(parts)
 

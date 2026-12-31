@@ -9,6 +9,8 @@ config_error），零调用拒绝；读面垃圾清洗读空，绝不崩
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import re
 import unicodedata
 from datetime import date, datetime
@@ -57,6 +59,8 @@ _MAX_ITEMS = 200
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
+    if type(limit) is not int:
+        return None
     if not type(value) is str:
         return None
     text = value.strip()
@@ -249,7 +253,7 @@ def zendesk_base_url(value: Any) -> str:
     except ValueError:
         raise ValueError(
             "Zendesk adapter requires base_url configuration") from None
-    if parts.scheme not in ("http", "https") or not parts.hostname \
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname \
             or parts.username or parts.password:
         raise ValueError("Zendesk adapter requires base_url configuration")
     return text if text.endswith("/") else text + "/"

@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 from src.common.session_value import (
     secret_shaped_text, session_epoch_or_none, session_label_or_none,
     session_params_or_none, session_principal_or_none, session_text_clean)
-from src.common.policy_value import is_variation_selector
+from src.common.policy_value import JOINER_CHARS, is_variation_selector
 from src.common.policy_value import is_noncharacter
 from src.common.policy_value import int_in_range_or_none
 
@@ -155,7 +155,7 @@ _is_noncharacter = is_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _invisible(ch: str, *, identity: bool = False) -> bool:
-    if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ: names, emoji
+    if ch in JOINER_CHARS:  # ZWNJ/ZWJ: names, emoji
         return identity
     if ch == "\u034f" or _is_variation_selector(ch) \
             or "\U000e0000" <= ch <= "\U000e007f" \
@@ -402,7 +402,7 @@ def auth_principal_or_none(value: Any) -> Optional[str]:
 def _visible_substance(value: str) -> bool:
     # Invisible-only secrets/passwords (ZWSP padding) read as
     # length-satisfying credentials (auth-check-d).
-    return any(not ch.isspace() and ch not in ("\u200c", "\u200d")
+    return any(not ch.isspace() and ch not in JOINER_CHARS
                and not _invisible(ch)
                and unicodedata.category(ch) != "Mn"
                for ch in value)

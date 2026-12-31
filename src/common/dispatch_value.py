@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 from src.common.delegate_value import (
     judged_approval_required, judged_delegate_id, judged_timestamp)
 from src.common.memory_value import clean_context
+from src.common.policy_value import JOINER_CHARS
 
 __all__ = [
     "clean_dispatch_item", "clean_overflow", "dispatch_error_parts",
@@ -105,7 +106,7 @@ def _unsafe_text(text: str) -> bool:
             return True
         if category == "Cc" and ch not in "\n\t\r":
             return True
-        if category == "Cf" and ch not in "\u200c\u200d":
+        if category == "Cf" and ch not in JOINER_CHARS:
             return True
     return False
 

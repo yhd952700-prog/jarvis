@@ -31,6 +31,8 @@ Telegram Secret/webhook URL 不跨 IPC，文本与密钥塑形留本地）。
 
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
 from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import finite_number_or_none
 
@@ -309,7 +311,7 @@ def webhook_url_or_none(value: Any) -> Optional[str]:
     from src.common.url_parse import UrlParseError, parse_absolute_url
 
     try:
-        parsed = parse_absolute_url(text, allowed_schemes=("http", "https"))
+        parsed = parse_absolute_url(text, allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         return None
     if parsed.has_userinfo or parsed.has_fragment or not parsed.host_ascii:
@@ -366,7 +368,7 @@ def _url_tail_shadow(tail: str) -> bool:
 
     decoded = unquote_to_bytes(tail).decode("utf-8", "replace")
     for ch in decoded:
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn",
                                         "Zl", "Zp"):

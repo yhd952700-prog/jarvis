@@ -17,6 +17,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import contextlib
 import json
@@ -192,7 +193,7 @@ def desktop_config_path() -> Path:
 def _read_config() -> dict[str, Any]:
     path = desktop_config_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = load_json_file(path)
     except FileNotFoundError:
         return {}  # 首次使用还没有配置，属正常
     except (OSError, ValueError) as exc:

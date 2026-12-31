@@ -77,6 +77,7 @@ best-effort 边界：单个 Bot 的判定/拉起失败只记进本轮报告，�
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 from src.common.monitor_value import (
     GOAL_VERDICTS,
     PUMP_VERDICTS,
@@ -145,7 +146,7 @@ def _state_path() -> Path:
 
 def _load_state(path: Optional[Path] = None) -> Dict[str, Any]:
     try:
-        loaded = json.loads((path or _state_path()).read_text(encoding="utf-8"))
+        loaded = load_json_file(path or _state_path())
         return clean_patrol_state(loaded)
     except Exception:  # noqa: BLE001 - 状态不存在/损坏按空处理
         pass
@@ -311,7 +312,7 @@ def _collect_goals():
     """默认目标面：jarvis_goals.json 单一账本只读收集（不另存真相）。"""
     try:
         from src.common.data_paths import workspace_store_path
-        raw = json.loads(Path(workspace_store_path("jarvis_goals.json")).read_text(encoding="utf-8"))
+        raw = load_json_file(Path(workspace_store_path("jarvis_goals.json")))
     except Exception:
         return []
     return patrol_goals(raw)

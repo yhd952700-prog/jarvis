@@ -11,6 +11,8 @@ unknown trust level is community, an unknown verdict is dangerous.
 """
 from __future__ import annotations
 
+from src.common.policy_value import SEVERITY_WORDS as _SEVERITY_WORDS
+
 import base64
 import binascii
 import codecs
@@ -26,7 +28,7 @@ from .session_value import secret_shaped_text
 THREAT_SCOPES = ("all", "context", "strict")
 TRUST_LEVELS = ("builtin", "trusted", "community", "agent-created")
 VERDICTS = ("safe", "caution", "dangerous")
-SEVERITIES = ("critical", "high", "medium", "low")
+SEVERITIES = tuple(reversed(_SEVERITY_WORDS))
 
 # Zero-width / bidi / BOM codepoints used to split attack phrases so a
 # plain regex misses them (``ignore<ZWSP> previous``). The detector

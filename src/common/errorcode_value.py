@@ -21,6 +21,8 @@ executor intent_mentions，不另立副本。
 """
 from __future__ import annotations
 
+from src.common.policy_value import SEVERITY_WORDS as _SEVERITY_WORDS
+
 import math
 from typing import Any, Optional
 
@@ -37,7 +39,7 @@ __all__ = [
 ]
 
 _MAX_TEXT = 2000
-_SEVERITIES = ("low", "medium", "high", "critical")
+_SEVERITIES = _SEVERITY_WORDS
 _KINDS = (
     "rate_limited", "quota_exhausted", "invalid_key", "key_revoked",
     "model_not_found", "incomplete_stream",

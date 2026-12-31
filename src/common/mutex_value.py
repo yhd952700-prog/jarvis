@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .lock_value import lock_root_or_none
+from src.common.policy_value import WINDOWS_RESERVED_STEMS
 
 __all__ = [
     "mutex_key_or_none", "mutex_stem_or_none", "mutex_name_stem",
@@ -154,10 +155,7 @@ def mutex_name_stem(name: Any) -> Optional[str]:
     return stem
 
 
-_WINDOWS_RESERVED = frozenset(
-    ["CON", "PRN", "AUX", "NUL"]
-    + [f"COM{i}" for i in range(1, 10)]
-    + [f"LPT{i}" for i in range(1, 10)])
+_WINDOWS_RESERVED = WINDOWS_RESERVED_STEMS
 
 
 def mutex_root_or_none(value: Any):

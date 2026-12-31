@@ -53,6 +53,8 @@ from src.common.atomic_write import (
     atomic_write_bytes,
     atomic_write_json,
     atomic_write_text,
+    load_json_file,
+    read_bounded_bytes,
 )
 from src.common.base64_codec import b64_decode
 from src.common.backup_value import (
@@ -268,7 +270,7 @@ def _read_sqlite_snapshot(path: Path) -> bytes:
     with tempfile.TemporaryDirectory(prefix="jarvis_backup_snapshot_") as tmp:
         dst = Path(tmp) / "snapshot.db"
         vacuum_into(str(path), str(dst))
-        return dst.read_bytes()
+        return read_bounded_bytes(dst, MAX_ARCHIVE_BYTES)
 
 
 # =====================================================================
@@ -923,7 +925,7 @@ class BackupManager:
         found = 0
         for sidecar in sorted(self.backup_dir.glob("*.meta.json")):
             try:
-                data = json.loads(sidecar.read_text(encoding="utf-8"))
+                data = load_json_file(sidecar)
                 meta = BackupMetadata.from_dict(data)
             except Exception:  # noqa: BLE001 - 坏 sidecar 只跳过
                 logger.warning("跳过损坏的备份元数据：%s", sidecar.name)
@@ -1222,7 +1224,8 @@ class BackupManager:
         失败、不写归档 —— 写一个恢复不了的包比不备份更糟。
         """
         is_sqlite = _is_sqlite_file(path)
-        raw = _read_sqlite_snapshot(path) if is_sqlite else path.read_bytes()
+        raw = (_read_sqlite_snapshot(path) if is_sqlite
+               else read_bounded_bytes(path, MAX_ARCHIVE_BYTES))
         content, marker = extract_machine_bound_material(path.name, raw)
         entry: Dict[str, Any] = {
             "encoding": "base64",
@@ -1271,7 +1274,7 @@ class BackupManager:
         """读父备份的每文件清单；缺失/损坏返回 None（调用方回落全量）。"""
         path = self.backup_dir / f"{backup_id}.manifest.json"
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = load_json_file(path)
         except (OSError, ValueError):
             return None
         if not isinstance(raw, dict) or raw.get("backup_id") != backup_id:
@@ -1598,7 +1601,7 @@ class BackupManager:
             content_override: Optional[bytes] = None
             marker: Optional[Dict[str, Any]] = None
             if gated:
-                raw = data_path.read_bytes()
+                raw = read_bounded_bytes(data_path, 16 * 1024 * 1024)
                 content_override, marker = extract_machine_bound_material(
                     fpath.name, raw
                 )
@@ -1756,7 +1759,7 @@ class BackupManager:
         try:
             if filepath.stat().st_size > MAX_ARCHIVE_BYTES:
                 return False
-            raw = filepath.read_bytes()
+            raw = read_bounded_bytes(filepath, MAX_ARCHIVE_BYTES)
             raw = self._decrypt_blob(raw, meta)
             if meta.compressed:
                 bounded_gzip_decompress(raw)
@@ -1876,7 +1879,7 @@ class BackupManager:
 
             if filepath.stat().st_size > MAX_ARCHIVE_BYTES:
                 raise ValueError("backup archive too large")
-            raw = filepath.read_bytes()
+            raw = read_bounded_bytes(filepath, MAX_ARCHIVE_BYTES)
             try:
                 raw = self._decrypt_blob(raw, meta)
             except ValueError:

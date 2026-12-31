@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 from src.common.crm_value import nested_dict_value as _nested_dict_value
 
 import json
@@ -30,6 +32,8 @@ from src.common.catalog_value import squashed_key
 from src.common.distill_value import secret_shaped
 from src.common.principal_names import shadow_fold_text
 from src.common.policy_value import clean_text_or_none
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
 
 __all__ = [
     "crm_bool_or_raise", "crm_date_or_raise", "crm_retry_after",
@@ -79,10 +83,7 @@ _AUTH_SQUASHED = frozenset(
     })
 _URL_SQUASHED = frozenset(
     "".join(ch for ch in name if ch.isalnum()) for name in _URL_KEYS)
-_DEVICE_SEGMENTS = frozenset(
-    {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"}
-    | {f"com{i}" for i in range(1, 10)}
-    | {f"lpt{i}" for i in range(1, 10)})
+_DEVICE_SEGMENTS = WINDOWS_RESERVED_STEMS_LOWER
 _CRED_QUERY = frozenset({
     "privatetoken", "accesstoken", "token", "apikey",
     "clientsecret", "password", "authorization",
@@ -362,7 +363,7 @@ def gitlab_url_value(value: Any) -> str:
         parts = urlsplit(text)
     except ValueError:
         return ""
-    if parts.scheme not in ("http", "https") or not parts.hostname \
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname \
             or parts.username or parts.password \
             or "%" in parts.hostname:
         return ""
@@ -392,7 +393,7 @@ def gitlab_ssh_url_value(value: Any) -> str:
     if any(not label or label.startswith("-")
            or label.endswith("-") for label in host.split(".")):
         return ""
-    if any(seg in ("", ".", "..") for seg in path.split("/")):
+    if any(seg in EMPTY_DOT_SEGMENTS for seg in path.split("/")):
         return ""
     return text
 
@@ -468,9 +469,10 @@ def gitlab_strict_json(body: bytes) -> Any:
     if type(body) is not bytes:
         raise ValueError("json body must be bytes")
     try:
+        from src.common.json_codec import finite_parse_float
         return json.loads(body.decode("utf-8"),
                           object_pairs_hook=_no_dupes,
-                          parse_constant=_no_const)
+                          parse_constant=_no_const, parse_float=finite_parse_float)
     except RecursionError:
         # gitlab-check: deep nesting crashed the transport
         # with RecursionError instead of a judged refusal.

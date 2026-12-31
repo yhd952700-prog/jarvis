@@ -28,6 +28,7 @@ from typing import Any
 from src.common.atomic_write import (
     atomic_write_json,
     exclusive_file_lock,
+    load_json_file,
 )
 
 from src.common.state_value import (
@@ -82,7 +83,7 @@ def _verdict_event(verdict: dict[str, Any]) -> str:
 
 def _read_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"))
+        return load_json_file(path, encoding="utf-8-sig")
     except (OSError, ValueError):
         raise ValueError("自升级状态文件形状不对") from None
 
@@ -299,8 +300,7 @@ class StateStore:
         if not self.known_good_path.is_file():
             return None
         try:
-            data = json.loads(
-                self.known_good_path.read_text(encoding="utf-8-sig"))
+            data = load_json_file(self.known_good_path, encoding="utf-8-sig")
         except (OSError, ValueError):
             return None
         return clean_known_good(data)

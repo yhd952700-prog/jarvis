@@ -8,6 +8,7 @@ SHA-256 哈希；发起方保存的对端令牌是凭据，落盘前经机器绑
 并删除。同步总开关默认关（``enabled: false``）——用户显式开启才跑。
 """
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import hashlib
 import hmac
@@ -139,7 +140,7 @@ def load_state() -> Dict[str, Any]:
         path = _state_path()
         if path.exists():
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = load_json_file(path)
                 if isinstance(data, dict):
                     state = _default_state()
                     state.update(data)

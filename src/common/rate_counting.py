@@ -77,7 +77,9 @@ def _check_positive_number(name: str, value,
     except OverflowError:
         raise RateCountingError(
             f"{name} must be a positive finite number") from None
-    if not math.isfinite(number) or number <= 0 or number > hi:
+    if type(hi) not in (int, float) \
+            or (type(hi) is float and not math.isfinite(hi)) \
+            or not math.isfinite(number) or number <= 0 or number > hi:
         raise RateCountingError(f"{name} must be a positive finite number")
     return number
 

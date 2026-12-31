@@ -28,6 +28,7 @@ from src.common.draft_value import clean_draft_body, clean_draft_label
 from src.common.draft_value import draft_label_or_none
 from src.common.metadata_value import metadata_or_empty
 from src.common.session_value import secret_shaped_text
+from src.common.policy_value import JOINER_CHARS
 
 __all__ = [
     "binding_verdict_or_none", "clean_skill_record",
@@ -45,7 +46,7 @@ MAX_SKILL_FIELD = 512
 MAX_SKILL_ID = 128
 
 _ALLOWED_SOURCES = ("user", "imported", "learned")
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 
 
 def skill_label_or_none(
@@ -365,6 +366,8 @@ def _bool_list(params, key):
 
 
 def _int_list(params, key, minimum=0):
+    if type(minimum) is not int:
+        return None
     value = params.get(key)
     if type(value) is not list or any(
             type(item) is not int or item < minimum

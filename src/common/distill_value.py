@@ -10,7 +10,7 @@ import math
 import unicodedata as _unicodedata
 import re as _re
 from typing import Any, Optional
-from src.common.policy_value import exact_bool_or_none
+from src.common.policy_value import JOINER_CHARS, exact_bool_or_none
 from src.common.policy_value import bounded_int_or_none
 
 MAX_BODY = 200_000
@@ -284,7 +284,7 @@ def _invisible_format_glyph(text: str) -> bool:
 
     return any(
         (unicodedata.category(ch) in ("Cf", "Zl", "Zp")
-         and ch not in ("\u200c", "\u200d"))
+         and ch not in JOINER_CHARS)
         or ch == "\u034f" for ch in text)
 
 
@@ -490,6 +490,9 @@ flag_or_none = exact_bool_or_none  # sole authority (ci-other-cluster-a18)
 def _bounded_float(value: Any, maximum: float) -> Optional[float]:
     """Bound before converting: a giant int (10**400) crashed
     float() instead of reading invalid (distill-check-b)."""
+    if type(maximum) not in (int, float) \
+            or not math.isfinite(maximum):
+        return None
     if type(value) is int:
         if not 0 <= value <= maximum:
             return None

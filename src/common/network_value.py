@@ -37,10 +37,13 @@ integers.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
 import unicodedata
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from src.common.policy_value import is_exact_int
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 
 MAX_HISTORY = 10_000
 MAX_PAYLOAD = 1_048_576
@@ -83,7 +86,7 @@ def _invisible(ch, *, body=False):
     # into shadow spellings; variation selectors do the same in
     # identities and paths but stay legitimate in body text
     # (emoji presentation). ZWNJ/ZWJ keep legitimate name use.
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     # network-check-h: blank glyphs with a visible category
     # (braille blank / Hangul filler / object replacement)
@@ -201,7 +204,7 @@ def judged_history_path(value):
 
     parts = cleaned.replace("\\", "/").split("/")
     for index, part in enumerate(parts):
-        if part in ("", ".", ".."):
+        if part in EMPTY_DOT_SEGMENTS:
             continue
         if index == 0 and len(part) == 2 and part[1] == ":" \
                 and part[0].isalpha():
@@ -264,7 +267,7 @@ def judged_identity(value):
     if not cleaned.endswith("*") \
             and identity_edge_refused(cleaned):
         return None
-    if any(segment in ("", ".", "..")
+    if any(segment in EMPTY_DOT_SEGMENTS
            for segment in cleaned.split("/")):
         return None
     return cleaned
@@ -567,7 +570,7 @@ def _projection_count(value):
 
 _ENDPOINT_SCHEMES = {
     "internal": ("inproc",),
-    "http": ("http", "https"),
+    "http": HTTP_SCHEMES,
     "websocket": ("ws", "wss"),
     "a2a": ("a2a", "http", "https"),
     "mcp": ("mcp", "http", "https"),
@@ -608,7 +611,7 @@ def judged_endpoint(value, protocol):
     from src.common.provider_value import base_url_or_none
 
     judge_scheme = {"ws": "http", "wss": "https"}.get(scheme, scheme)
-    if judge_scheme not in ("http", "https"):
+    if judge_scheme not in HTTP_SCHEMES:
         judge_scheme = "https"
     judged = base_url_or_none(f"{judge_scheme}://{rest}")
     if judged is None:

@@ -101,6 +101,7 @@ def validate_composition(html: str) -> Dict[str, Any]:
         proc = subprocess.run(
             [node, "--input-type=module", "-e", _SCRIPT],
             input=html, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
             timeout=15, cwd=str(workdir))
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"available": False, "valid": None,

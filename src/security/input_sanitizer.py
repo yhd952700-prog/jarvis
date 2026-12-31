@@ -733,9 +733,21 @@ class InputValidator:
                     errors.append(f"String contains disallowed character: {repr(char)}")
                     break
 
-        # Pattern check
-        if pattern and not re.match(pattern, value):
-            errors.append("String does not match required pattern")
+        # Pattern check (caller pattern gated: catastrophic shapes
+        # must not hang the sanitizer)
+        if pattern:
+            from src.common.schema_value import catastrophic_pattern
+
+            if type(pattern) is not str or len(pattern) > 2000 \
+                    or catastrophic_pattern(pattern):
+                errors.append("Invalid required pattern")
+            else:
+                try:
+                    matched = re.match(pattern, value)
+                except re.error:
+                    matched = None
+                if not matched:
+                    errors.append("String does not match required pattern")
 
         # Security checks
         if check_xss and self.xss_guard.is_suspicious(value):

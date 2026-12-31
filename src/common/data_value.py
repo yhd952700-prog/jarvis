@@ -34,6 +34,7 @@ from .principal_names import (
     identity_shape_refused, reserved_principal_identity,
     shadow_fold_text)
 from .redaction import contains_secret, pii_violations
+from .policy_value import JOINER_CHARS
 
 __all__ = [
     "MAX_DATASET_BATCH", "MAX_DATASET_SAMPLES",
@@ -108,7 +109,7 @@ def _text_or_none(value: Any, limit: int,
         # U+180E (Cf), line/paragraph separators (Zl/Zp) and
         # CGJ reorder/forge reviewed text (sample-check-c).
         # ZWNJ/ZWJ keep: Persian text and emoji sequences.
-        if ch not in ("\u200c", "\u200d") and (
+        if ch not in JOINER_CHARS and (
                 unicodedata.category(ch) in ("Cf", "Zl", "Zp")
                 or ch == "\u034f"):
             return _MISSING
@@ -193,7 +194,7 @@ def _label_or_none(value: Any) -> Any:
     # (data-check-b; Cyrillic/Greek-only copy deleted).
     if mixed_homoglyph(folded):
         return _MISSING
-    if any(c in ("\u200c", "\u200d") and 0 < i < len(folded) - 1
+    if any(c in JOINER_CHARS and 0 < i < len(folded) - 1
            and folded[i - 1].isalnum()
            and folded[i + 1].isalnum()
            for i, c in enumerate(folded)):

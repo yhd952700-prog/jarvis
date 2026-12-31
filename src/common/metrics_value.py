@@ -10,7 +10,7 @@ snapshot. Judgement only: counting/aggregation stays with callers.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import TREND_WORDS
 
 from src.common.policy_value import http_status_or_none as _http_status_or_none
@@ -36,7 +36,7 @@ def _invisible(ch: str, *, variation: bool = True) -> bool:
     joiner, variation selectors (identity faces), tag and
     noncharacters. ZWNJ/ZWJ legitimate name joiners stay."""
     code = ord(ch)
-    if ch in ("\u200c", "\u200d"):
+    if ch in JOINER_CHARS:
         return False
     if code == 0x034F or 0xFDD0 <= code <= 0xFDEF \
             or (code & 0xFFFE) == 0xFFFE \

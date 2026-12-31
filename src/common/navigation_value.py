@@ -11,6 +11,8 @@ types only (subclass hooks never run).
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
@@ -56,7 +58,7 @@ def navigate_url_or_none(value: Any) -> Optional[str]:
         port = parts.port
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
         return None
     if parts.username or parts.password:
         return None

@@ -932,8 +932,20 @@ class YamlPlugin(BasePlugin):
             errors.append(f"{path}: must be at least {min_length} characters")
         if max_length is not None and len(value) > max_length:
             errors.append(f"{path}: must be at most {max_length} characters")
-        if pattern and not re.match(pattern, value):
-            errors.append(f"{path}: does not match pattern '{pattern}'")
+        if pattern:
+            from src.common.schema_value import catastrophic_pattern
+
+            if type(pattern) is not str or len(pattern) > 2000 \
+                    or catastrophic_pattern(pattern):
+                errors.append(f"{path}: invalid pattern '{pattern}'")
+            else:
+                try:
+                    matched = re.match(pattern, value)
+                except re.error:
+                    matched = None
+                if not matched:
+                    errors.append(
+                        f"{path}: does not match pattern '{pattern}'")
 
     def _validate_number(
         self,

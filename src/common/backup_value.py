@@ -21,6 +21,7 @@ from typing import Any, Optional
 from src.common.sanitize_value import judged_text
 from src.common.upgrade_value import judged_count, judged_flag
 from src.common.policy_value import exact_bool_or_none
+from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import int_in_range_or_default
 
 __all__ = [
@@ -559,7 +560,7 @@ def judged_backup_manifest(value: Any) -> Optional[dict]:
         if (any(ch in normalized for ch in
                 "\u3002\uff61\uff0f\uff3c")
                 or normalized.startswith("/")
-                or any(part in ("", ".", "..") for part in parts)
+                or any(part in EMPTY_DOT_SEGMENTS for part in parts)
                 or any(part != part.strip()
                        or part.endswith(".") for part in parts)
                 or ":" in normalized or ";" in normalized

@@ -338,7 +338,9 @@ class LocalDirectorySource(ReleaseSource):
                 reason=f"无法检查更新：发布目录中没有 {expected}",
             )
         try:
-            payload = manifest_path.read_bytes()
+            from src.common.atomic_write import read_bounded_bytes
+
+            payload = read_bounded_bytes(manifest_path, _MAX_MANIFEST_BYTES)
         except OSError as exc:
             return ManifestLoad(ok=False, reason=f"无法检查更新：读取发布清单失败（{exc}）")
         if len(payload) > _MAX_MANIFEST_BYTES:
@@ -381,7 +383,9 @@ class LocalManifestFileSource(ReleaseSource):
                 reason=f"无法检查更新：发布清单不存在（{self.path}）",
             )
         try:
-            payload = self.path.read_bytes()
+            from src.common.atomic_write import read_bounded_bytes
+
+            payload = read_bounded_bytes(self.path, _MAX_MANIFEST_BYTES)
         except OSError as exc:
             return ManifestLoad(ok=False, reason=f"无法检查更新：读取发布清单失败（{exc}）")
         if len(payload) > _MAX_MANIFEST_BYTES:

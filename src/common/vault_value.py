@@ -209,14 +209,16 @@ def _decoded_vocab(text: str) -> str:
 
 def _cap(value: Any, maximum: int) -> int:
     """cap 判定：垃圾/天文 cap 读 0（拒绝），绝不崩/扩宽。"""
-    if type(value) is not int or not 1 <= value <= maximum:
+    if type(value) is not int or type(maximum) is not int \
+            or not 1 <= value <= maximum:
         return 0
     return value
 
 
 def _stripped(value: Any, limit: int) -> str:
     """原始长度先判再 strip，巨填充不整段扫描。"""
-    if type(value) is not str or len(value) > limit + 1024:
+    if type(value) is not str or type(limit) is not int \
+            or len(value) > limit + 1024:
         return ""
     return value.strip()
 

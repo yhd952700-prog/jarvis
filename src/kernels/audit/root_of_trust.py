@@ -123,6 +123,9 @@ def generate_keypair() -> KeyPair:
     return KeyPair(private_pem=priv, public_pem=pub)
 
 
+_MAX_PEM_BYTES = 1024 * 1024
+
+
 def _load_rot_key(path: Optional[str], env_name: str) -> Optional[bytes]:
     """RoT 钥文件读唯一判定（backend-five24）：未配置回 None，
     配置了却缺文件 fail-closed 抛错，绝不静默当未配置。"""
@@ -134,7 +137,10 @@ def _load_rot_key(path: Optional[str], env_name: str) -> Optional[bytes]:
             "%s points to a missing key: %s" % (env_name, path)
         )
     with open(path, "rb") as fh:
-        return fh.read()
+        data = fh.read(_MAX_PEM_BYTES + 1)
+    if len(data) > _MAX_PEM_BYTES:
+        raise ValueError("%s key file exceeds 1 MiB: %s" % (env_name, path))
+    return data
 
 
 def load_rot_private_key(path: Optional[str] = None) -> Optional[bytes]:
@@ -177,7 +183,11 @@ class KeyRing:
             return cls({})
         for p in candidates:
             try:
-                pem = p.read_bytes()
+                if p.stat().st_size > _MAX_PEM_BYTES:
+                    continue
+                from src.common.atomic_write import read_bounded_bytes
+
+                pem = read_bounded_bytes(p, _MAX_PEM_BYTES)
             except OSError:
                 continue
             ring[key_id_of(pem)] = pem
@@ -191,7 +201,10 @@ class KeyRing:
         single = os.environ.get("JARVIS_AUDIT_ROT_KEY_PUB")
         if single and os.path.exists(single):
             with open(single, "rb") as fh:
-                return cls.from_pem(fh.read())
+                pem = fh.read(_MAX_PEM_BYTES + 1)
+            if len(pem) > _MAX_PEM_BYTES:
+                return cls({})
+            return cls.from_pem(pem)
         return cls({})
 
     def get(self, key_id: str) -> Optional[bytes]:

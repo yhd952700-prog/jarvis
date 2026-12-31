@@ -26,7 +26,7 @@ MAX_EXPENSE_NOTE_CHARS = 500
 
 def note_or_none(value: Any, max_chars: int) -> Optional[str]:
     """Trimmed note within ``max_chars``, or None when invalid."""
-    if not type(value) is str:
+    if not type(value) is str or type(max_chars) is not int:
         return None
     trimmed = value.strip()
     if len(trimmed) > max_chars:

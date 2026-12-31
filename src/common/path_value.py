@@ -45,7 +45,7 @@ components and padded path text refuse here too.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import glob as _glob
 import re
@@ -53,6 +53,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 from src.common.policy_value import true_bool
+from src.common.policy_value import WINDOWS_RESERVED_STEMS
 
 __all__ = [
     "alias_component_or_none",
@@ -75,9 +76,7 @@ _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _DRIVE = re.compile(r"[A-Za-z]:")
 _MAX_INT_BITS = 256
 _MAX_COMPONENT_BYTES = 255
-_RESERVED_STEMS = frozenset(
-    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"} | {
-        f"{kind}{n}" for kind in ("COM", "LPT") for n in range(1, 10)})
+_RESERVED_STEMS = WINDOWS_RESERVED_STEMS
 # Encoded/entity/env-expansion/shadow-separator spellings name the
 # same file after a later decode or expansion (match-check glob
 # authority); component identities refuse them too.  Real
@@ -121,7 +120,7 @@ def mixed_homoglyph(text: str) -> bool:
         demarked = "".join(
             ch for ch in unicodedata.normalize("NFKD", run)
             if not unicodedata.category(ch).startswith("M")
-            and ch not in ("\u200c", "\u200d")).casefold()
+            and ch not in JOINER_CHARS).casefold()
         if shadow_fold_text(run) != demarked:
             return True
     return False
@@ -159,7 +158,7 @@ def _split_secret_shape(text: str) -> bool:
 def _invisible(text: str) -> bool:
     """Invisible format chars split one visual name into shadows."""
     for ch in text:
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             continue
         code = ord(ch)
         if code == 0x034F or 0xFE00 <= code <= 0xFE0F \
@@ -178,7 +177,7 @@ def _joiner_edge(text: str) -> bool:
         return bool(c) and unicodedata.category(c)[0] in "LNS"
 
     for i, ch in enumerate(text):
-        if ch in ("\u200c", "\u200d"):
+        if ch in JOINER_CHARS:
             prev = text[i - 1] if i else ""
             nxt = text[i + 1] if i + 1 < len(text) else ""
             if not (ok(prev) and ok(nxt)):

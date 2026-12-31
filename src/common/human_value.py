@@ -12,9 +12,11 @@ or deleted here.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_SPACE_PREFIXES
+
 from typing import Any, Optional
 import unicodedata
-from .policy_value import safe_attr as _safe_attr
+from .policy_value import JOINER_CHARS, safe_attr as _safe_attr
 
 __all__ = [
     "MAX_HUMAN_WAITS", "MAX_PARTICIPANTS", "MAX_PARTICIPANT_SESSIONS",
@@ -36,7 +38,7 @@ MAX_NOTICE_VIOLATIONS = 1000
 
 # ZWNJ/ZWJ are real name joiners (principal_or_none keeps them);
 # every other format char spoofs identity/text on screen.
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 
 
 def _unsafe_char(c: str, *, multiline: bool, identity: bool) -> bool:
@@ -217,7 +219,7 @@ def judged_participant_id(value: Any) -> Optional[str]:
     if not clean or len(clean) > MAX_ID \
             or squashed == "__unassigned__" \
             or compact == "globallegacy" \
-            or squashed.startswith(("role:", "principal:")) \
+            or squashed.startswith(RESERVED_SPACE_PREFIXES) \
             or not _substance(clean) or _secret(clean) \
             or _participant_namespace_refused(clean) \
             or _identity_refused(clean, reserved=True):

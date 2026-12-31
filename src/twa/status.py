@@ -24,6 +24,7 @@ next_steps 选择序、ready_to_build）唯一权威是 TS 核心
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import json
 from pathlib import Path
@@ -60,9 +61,7 @@ def inspect_pwa(console_dir: Optional[Path]) -> Dict[str, Any]:
         state = "no_manifest"
     else:
         try:
-            manifest = json.loads(
-                (console_dir / "manifest.webmanifest").read_text(
-                    encoding="utf-8"))
+            manifest = load_json_file(console_dir / "manifest.webmanifest")
         except Exception as exc:  # noqa: BLE001 - 解析失败如实报，不编
             state = "parse_error"
             parse_error = str(exc)
@@ -144,7 +143,7 @@ def inspect_kit(kit_dir: Path) -> Dict[str, Any]:
         twa_manifest = kit_dir / "twa-manifest.json"
         if twa_manifest.is_file():
             try:
-                config = json.loads(twa_manifest.read_text(encoding="utf-8"))
+                config = load_json_file(twa_manifest)
                 result["package_id"] = str(config.get("packageId") or "")
                 result["host"] = str(config.get("host") or "")
             except Exception:  # noqa: BLE001 - 坏配置按没配好处理
@@ -157,7 +156,7 @@ def inspect_kit(kit_dir: Path) -> Dict[str, Any]:
         assetlinks = kit_dir / "assetlinks.json"
         if assetlinks.is_file():
             try:
-                links = json.loads(assetlinks.read_text(encoding="utf-8"))
+                links = load_json_file(assetlinks)
                 fingerprints: List[str] = []
                 for item in links if isinstance(links, list) else []:
                     target = item.get("target") or {}

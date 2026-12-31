@@ -12,6 +12,8 @@ CRLF/坏名照进请求、重复 Authorization 被 httpx 合并成
 
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import math
 import re
 import unicodedata
@@ -87,7 +89,7 @@ def http_url_or_raise(value: Any) -> str:
             or _CTL_RE.search(value):
         raise ValueError("invalid http url")
     parsed = urlparse(value)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    if parsed.scheme not in HTTP_SCHEMES or not parsed.hostname:
         raise ValueError("invalid http url")
     from src.common.redaction import contains_secret
     if contains_secret(parsed.hostname):

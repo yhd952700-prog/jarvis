@@ -31,7 +31,7 @@ from typing import Any, Optional
 from .draft_value import (
     clean_draft_body, clean_draft_label, draft_body_or_none,
     draft_label_or_none)
-from src.common.policy_value import has_substance
+from src.common.policy_value import JOINER_CHARS, has_substance
 from src.common.policy_value import int_in_range_or_default
 from src.common.policy_value import int_in_range_or_none
 from src.common.policy_value import RISK_LEVEL_NAMES
@@ -291,7 +291,7 @@ def _exact_text(value: Any, cap: int) -> Optional[str]:
 # approval-check-g: draft_value refuses Cc/Cf only, so Zl/Zp line
 # separators, CGJ and variation-selector/tag suffixes split one
 # visual identity into shadow spellings on every approval face.
-_FORMAT_KEEP = frozenset("\u200c\u200d")
+_FORMAT_KEEP = frozenset(JOINER_CHARS)
 # approval-check-k: private-use (Co) / unassigned (Cn) codepoints
 # and invisible fillers (braille blank, Hangul/Khmer fillers,
 # object replacement) rode every approval face as shadow

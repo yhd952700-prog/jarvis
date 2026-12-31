@@ -230,6 +230,8 @@ class InstanceLock:
                 out[key] = value
             return out
 
+        from src.common.json_codec import finite_parse_float
+
         def _no_const(_value):
             raise ValueError("non-finite holder constant")
 
@@ -245,6 +247,7 @@ class InstanceLock:
                     raw.decode("utf-8"),
                     object_pairs_hook=_no_dup,
                     parse_constant=_no_const,
+                    parse_float=finite_parse_float,
                 )
             )
         except (OSError, ValueError, UnicodeDecodeError, RecursionError):

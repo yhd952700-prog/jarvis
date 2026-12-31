@@ -37,13 +37,14 @@ RESERVED_EVIDENCE_KEYS = frozenset({
 
 
 def bounded_positive_int(value: Any, high: int = MAX_CONTENT_BYTES) -> Optional[int]:
-    if type(value) is not int:
+    if type(value) is not int or type(high) is not int:
         return None
     return value if 1 <= value <= high else None
 
 
 def text_or_none(value: Any, high: int = 10000) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > high:
+    if not isinstance(value, str) or type(high) is not int \
+            or len(value) > high:
         return None
     return value
 

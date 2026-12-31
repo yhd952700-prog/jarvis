@@ -30,6 +30,7 @@
 """
 
 from __future__ import annotations
+from src.common.atomic_write import load_json_file
 
 import contextlib
 import json
@@ -1450,7 +1451,7 @@ class DesktopApp:
 
         meta = instance_root(self.service.root) / "run" / "instance.json"
         try:
-            payload = json.loads(meta.read_text(encoding="utf-8"))
+            payload = load_json_file(meta)
         except (OSError, ValueError):
             return {}
         return payload if isinstance(payload, dict) else {}

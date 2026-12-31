@@ -743,8 +743,21 @@ class JsonToolPlugin(BasePlugin):
                 errors.append(f"{path}: must be at least {schema['minLength']} characters")
             if "maxLength" in schema and len(data) > schema["maxLength"]:
                 errors.append(f"{path}: must be at most {schema['maxLength']} characters")
-            if "pattern" in schema and not re.search(schema["pattern"], data):
-                errors.append(f"{path}: does not match pattern '{schema['pattern']}'")
+            if "pattern" in schema:
+                from src.common.schema_value import catastrophic_pattern
+
+                pat = schema["pattern"]
+                if type(pat) is not str or len(pat) > 2000 \
+                        or catastrophic_pattern(pat):
+                    errors.append(f"{path}: invalid pattern '{pat}'")
+                else:
+                    try:
+                        matched = re.search(pat, data)
+                    except re.error:
+                        matched = None
+                    if not matched:
+                        errors.append(
+                            f"{path}: does not match pattern '{pat}'")
 
         elif isinstance(data, (int, float)):
             if "minimum" in schema and data < schema["minimum"]:

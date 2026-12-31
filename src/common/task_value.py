@@ -22,7 +22,7 @@ key/error parts, and goal-exception property hooks crashed with
 the secret in the error.
 """
 from __future__ import annotations
-from src.common.policy_value import int_in_range_or_default
+from src.common.policy_value import JOINER_CHARS, int_in_range_or_default
 
 import re as _re
 import unicodedata
@@ -324,7 +324,7 @@ def task_mapping(value: Any) -> Mapping[str, Any]:
                     or unicodedata.category(ch) in ("Co", "Cn")
                     or unicodedata.category(ch) in ("Zl", "Zp")
                     or (unicodedata.category(ch) == "Cf"
-                        and ch not in ("\u200c", "\u200d"))
+                        and ch not in JOINER_CHARS)
                     for ch in item):
                 return None
             return item if take() else None

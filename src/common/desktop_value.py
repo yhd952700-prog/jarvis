@@ -616,7 +616,7 @@ def clean_ps_rows(rows: Any, limit: int = 1000) -> list:
     dropped (redaction authority), containers never ride out."""
     from src.common.redaction import _is_secret_key
 
-    if type(rows) is not list:
+    if type(rows) is not list or type(limit) is not int:
         return []
     out = []
     for row in rows[:limit]:

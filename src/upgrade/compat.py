@@ -40,7 +40,7 @@ from typing import Any
 
 from packaging.version import Version
 
-from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.atomic_write import atomic_write_bytes, atomic_write_text, read_bounded_bytes
 from src.common.compat_value import (
     clean_finding_data,
     judged_action,
@@ -402,7 +402,7 @@ def _check_model_key(data_dir: Path, target_version: str) -> CompatFinding:
             detail="密钥文件不存在（尚未保存任何模型凭据）。",
         )
     try:
-        raw = path.read_bytes()
+        raw = read_bounded_bytes(path, 1024 * 1024)
     except OSError as exc:
         return CompatFinding(
             component="model_config_key",
@@ -704,7 +704,7 @@ def _downgrade_model_key(data_dir: Path) -> dict[str, Any]:
     path = data_dir / MODEL_KEY_REL
     if path.is_symlink():
         raise DataCompatError("模型主密钥是符号链接，拒绝降级写穿。")
-    raw = path.read_bytes()
+    raw = read_bounded_bytes(path, 1024 * 1024)
     if not is_machine_bound_payload(raw):
         return {"changed": False, "reason": "已是旧版可读的原始密钥"}
     key, mode = unwrap_machine_bound(raw, purpose=KEY_DPAPI_PURPOSE)

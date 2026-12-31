@@ -268,6 +268,24 @@ def loads_or(text: Any, fallback: Any) -> Any:
     except Exception:
         return fallback
 
+def finite_parse_float(raw: str) -> float:
+    """json.loads parse_float 唯一权威：1e999 溢出 inf 拒绝。
+
+    parse_constant 只拦 NaN/Infinity 字面量，溢出浮点走
+    parse_float；只配前者的严格解析面照样放行 inf。
+    """
+    value = float(raw)
+    if not math.isfinite(value):
+        raise ValueError("non-finite number")
+    return value
+
+
+def finite_parse_float_or_none(raw: str) -> Optional[float]:
+    """同上，溢出读 None（常量读 None 的面保持同一语义）。"""
+    value = float(raw)
+    return value if math.isfinite(value) else None
+
+
 def strict_object_pairs(pairs: Any) -> Dict[str, Any]:
     """JSON object_pairs_hook 唯一权威：重复键拒，绝不后写覆盖先写。
 
@@ -421,6 +439,8 @@ __all__ = [
     "deep_merge",
     "merge_known_fields",
     "strict_object_pairs",
+    "finite_parse_float",
+    "finite_parse_float_or_none",
 ]
 
 

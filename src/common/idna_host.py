@@ -33,6 +33,7 @@ import unicodedata
 import idna
 
 from .principal_names import _INVISIBLE_FILLERS
+from .policy_value import JOINER_CHARS
 
 
 def hostname_has_invisible(text: str) -> bool:
@@ -50,7 +51,7 @@ def hostname_has_invisible(text: str) -> bool:
                 or 0xFE00 <= code <= 0xFE0F \
                 or 0xE0100 <= code <= 0xE01EF:
             return True
-        if ch not in "\u200c\u200d" \
+        if ch not in JOINER_CHARS \
                 and unicodedata.category(ch) == "Cf":
             return True
     return False

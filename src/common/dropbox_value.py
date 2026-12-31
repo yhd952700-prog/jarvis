@@ -73,6 +73,8 @@ def _clean(value: Any, limit: int,
     # exact str：evil 子类 strip() 钩子造 secret 不跑
     # （drive-check-b）；secret 形名/id/路径不骑行，
     # 共享密码本体合法 secret 单独放行。
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value.strip()
@@ -435,7 +437,7 @@ def dbx_response_json(body: Any,
     """严格 JSON 应答：重复键/NaN 此前 last-wins 换身份
     （dropbox-check-b），严格判定委托 atomic_value。"""
     if type(body) is bytes:
-        if len(body) > limit:
+        if type(limit) is not int or len(body) > limit:
             raise ValueError("dropbox response too large")
         try:
             text = body.decode("utf-8")

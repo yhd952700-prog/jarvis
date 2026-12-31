@@ -73,6 +73,8 @@ def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
     # figma-check-b: exact str only (evil subclass hooks rode),
     # PUA/shadow-blank glyphs are a second identity, never text.
+    if type(limit) is not int:
+        return None
     if type(value) is not str:
         return None
     text = value.strip(" \t\r\n")
@@ -103,6 +105,8 @@ def figma_text_or_raise(value: Any, what: str, limit: int = 255,
 
 def figma_text_value(value: Any, limit: int = 10000) -> str:
     """读面文字：非文字/控制字符读空，绝不 repr 骑行。"""
+    if type(limit) is not int:
+        return ""
     if type(value) is int:
         return str(value) if abs(value) <= 10 ** 15 else ""
     if type(value) is not str:

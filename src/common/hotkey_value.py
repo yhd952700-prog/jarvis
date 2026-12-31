@@ -71,7 +71,11 @@ def timeout_or_none(value: Any, low: float, high: float) -> Optional[float]:
     if type(value) not in (int, float):
         return None
     number = float(value)
-    if not math.isfinite(number) or not low <= number <= high:
+    if not math.isfinite(number) \
+            or type(low) not in (int, float) \
+            or type(high) not in (int, float) \
+            or not math.isfinite(low) or not math.isfinite(high) \
+            or not low <= number <= high:
         return None
     return number
 

@@ -27,7 +27,7 @@ no second copy.
 """
 from __future__ import annotations
 
-from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES
 
 import json
 import math
@@ -83,7 +83,7 @@ _is_noncharacter = is_noncharacter
 
 
 def _is_invisible_identity(char: str) -> bool:
-    if char in ("\u200c", "\u200d"):
+    if char in JOINER_CHARS:
         return False
     return unicodedata.category(char) in UNSAFE_TEXT_CATEGORIES or char == "\u034f" or (
         "\ufe00" <= char <= "\ufe0f") or (
@@ -239,7 +239,7 @@ def _leet_fold(text: str) -> str:
 def _has_visible_base(text: str) -> bool:
     return any(
         not unicodedata.category(char).startswith("M")
-        and char not in ("\u200c", "\u200d")
+        and char not in JOINER_CHARS
         and not char.isspace()
         and unicodedata.category(char) != "Zs"
         for char in text)
@@ -381,6 +381,9 @@ def _past_epoch_or_none(
         value: Any, *, future_seconds: float =
         WORKFLOW_FUTURE_TOLERANCE_SECONDS) -> Optional[float]:
     judged = workflow_now_or_none(value)
+    if type(future_seconds) not in (int, float) \
+            or not math.isfinite(future_seconds):
+        return None
     if judged is None or judged > time.time() + future_seconds:
         return None
     return judged

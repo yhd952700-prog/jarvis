@@ -24,6 +24,8 @@ are not redone.
 """
 from __future__ import annotations
 
+from src.common.policy_value import JOINER_CHARS, HTTP_SCHEMES
+
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 
 import json as _json
@@ -557,7 +559,7 @@ _LEDGER_FIELDS = {
 
 
 def _bad_char(ch: str, *, whitespace: bool = False) -> bool:
-    if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ are legitimate
+    if ch in JOINER_CHARS:  # ZWNJ/ZWJ are legitimate
         return False
     from src.common.audit_value import _unsafe
     if _unsafe(ch, body=whitespace):
@@ -667,7 +669,7 @@ def rss_link_or_empty(raw: Any, base_url: Any = None) -> str:
             for segment in _re.split(r"[/\?#&=;]+", link)):
         return ""
     parsed = _urlparse(link)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    if parsed.scheme not in HTTP_SCHEMES or not parsed.hostname:
         return ""
     if parsed.username or parsed.password:
         return ""
@@ -815,9 +817,11 @@ def rss_ledger_or_none(text: Any) -> Optional[Dict[str, Any]]:
     def no_constant(name):
         raise ValueError("non-finite constant")
 
+    from src.common.json_codec import finite_parse_float
+
     try:
         raw = _json.loads(text, object_pairs_hook=no_dupes,
-                          parse_constant=no_constant)
+                          parse_constant=no_constant, parse_float=finite_parse_float)
     except (ValueError, RecursionError):
         return None
     if type(raw) is not dict:

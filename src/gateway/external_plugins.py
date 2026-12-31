@@ -88,6 +88,7 @@ from .policy import require_human_principal
 from .space_guard import effective_space_scope, require_space_context
 from .skill_runtime import _sha256_file, data_root
 from src._time import utc_now_iso_z as _now_iso
+from src.common.atomic_write import load_json_file
 from src.common.bool_value import parse_bool
 from src.common.sandbox_value import true_flag
 from src.common.plugin_value import (
@@ -142,8 +143,7 @@ def _load_registry() -> Dict[str, Any]:
     if not path.exists():
         return {"plugins": []}
     try:
-        with open(path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
+        data = load_json_file(path)
     except (ValueError, OSError):
         return {"plugins": []}
     if not isinstance(data, dict) or not isinstance(data.get("plugins"), list):
@@ -481,7 +481,7 @@ def install_external_plugin(
     if not manifest_path.is_file():
         raise _err(400, "manifest_missing", "插件包内缺少 manifest.json。")
     try:
-        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        raw = load_json_file(manifest_path)
         manifest = _validate_manifest(raw)
     except ValueError as exc:
         raise _err(400, "manifest_invalid", str(exc)) from exc

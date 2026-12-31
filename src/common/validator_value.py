@@ -388,10 +388,13 @@ def parse_json_object(text: Any) -> Optional[dict]:
     last = cleaned.rfind("}")
     if last < 0:
         return None
+    from src.common.json_codec import finite_parse_float
+
     try:
         parsed = json.loads(
             cleaned[:last + 1],
             parse_constant=_reject_constant,
+            parse_float=finite_parse_float,
             object_pairs_hook=_reject_duplicates)
     except (json.JSONDecodeError, ValueError, RecursionError):
         return None

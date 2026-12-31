@@ -47,7 +47,8 @@ MAX_BODY_NODES = 10000
 
 def exact_text(value: Any, max_chars: int) -> Optional[str]:
     """Exact bounded single-line text; garbage None."""
-    if type(value) is not str or len(value) > max_chars:
+    if type(value) is not str or type(max_chars) is not int \
+            or len(value) > max_chars:
         return None
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
         return None
@@ -241,14 +242,16 @@ def judged_expect_or_none(value: Any) -> Optional[dict]:
 
 def judged_index(value: Any, size: int) -> Optional[int]:
     """Exact in-range index; bool/-1/999 garbage None."""
-    if type(value) is not int or not 0 <= value < size:
+    if type(value) is not int or type(size) is not int \
+            or not 0 <= value < size:
         return None
     return value
 
 
 def judged_count(value: Any, cap: int) -> Optional[int]:
     """Exact bounded non-negative count; garbage None."""
-    if type(value) is not int or not 0 <= value <= cap:
+    if type(value) is not int or type(cap) is not int \
+            or not 0 <= value <= cap:
         return None
     return value
 
@@ -258,6 +261,10 @@ def judged_finite(value: Any, low: float,
     if type(value) not in (int, float):
         return None
     number = float(value)
-    if not math.isfinite(number) or not low <= number <= high:
+    if not math.isfinite(number) \
+            or type(low) not in (int, float) \
+            or type(high) not in (int, float) \
+            or not math.isfinite(low) or not math.isfinite(high) \
+            or not low <= number <= high:
         return None
     return number

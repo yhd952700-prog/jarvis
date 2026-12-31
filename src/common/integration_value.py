@@ -8,6 +8,8 @@ registry / approval_gate / base_adapter 的名字、旗标、审批
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 from src.common.policy_value import finite_number_or_none
 from src.common.policy_value import http_status_or_none as _http_status_or_none
 
@@ -73,7 +75,7 @@ def config_text(value: Any, what: str, limit: int = 2048,
     text = value.strip()
     if required and not text:
         raise ValueError(f"invalid integration config {what}")
-    if len(text) > limit or any(
+    if type(limit) is not int or len(text) > limit or any(
             unicodedata.category(ch) in ("Cc", "Cs")
             for ch in text):
         raise ValueError(f"invalid integration config {what}")
@@ -85,7 +87,8 @@ def config_int_or_default(value: Any, default: int,
     """timeout/max_retries：真整数钳带宽，垃圾回默认不崩。"""
     if type(value) is not int:
         return default
-    if not low <= value <= high:
+    if type(low) is not int or type(high) is not int \
+            or not low <= value <= high:
         return default
     return value
 
@@ -176,7 +179,7 @@ def base_url_or_raise(value: Any) -> str:
 
     try:
         parsed = parse_absolute_url(
-            text, allowed_schemes=("http", "https"))
+            text, allowed_schemes=HTTP_SCHEMES)
     except UrlParseError:
         raise ValueError(
             "invalid integration config base_url") from None
@@ -245,7 +248,10 @@ def finite_wait(value: Any, cap: float = 3600.0) -> float:
     num = finite_number_or_none(value)
     if num is None:
         return 0.0
-    return min(max(num, 0.0), cap)
+    cap_n = finite_number_or_none(cap)
+    if cap_n is None:
+        return 0.0
+    return min(max(num, 0.0), cap_n)
 
 
 _CREDENTIAL_HEADER_PARTS = {

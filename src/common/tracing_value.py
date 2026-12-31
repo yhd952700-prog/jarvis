@@ -13,6 +13,8 @@ never crashes the business path. Judgement only.
 """
 from __future__ import annotations
 
+from src.common.policy_value import HTTP_SCHEMES
+
 import math
 import re
 import unicodedata
@@ -233,7 +235,7 @@ def endpoint_or_none(value: Any) -> Optional[str]:
         port = parts.port
     except ValueError:
         return None
-    if "://" in text and parts.scheme.lower() not in ("http", "https"):
+    if "://" in text and parts.scheme.lower() not in HTTP_SCHEMES:
         return None
     if parts.username or parts.password or parts.query or parts.fragment:
         return None

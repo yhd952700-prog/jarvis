@@ -79,7 +79,7 @@ def judged_id_list(value: Any) -> list[int] | None:
 
 
 def judged_limit(value: Any, default: int = 50, maximum: int = 250) -> int:
-    if type(value) is not int:
+    if type(value) is not int or type(maximum) is not int:
         raise ValueError("invalid inventory limit")
     return max(1, min(value, maximum))
 

@@ -41,6 +41,8 @@ _MAX_EXTRA_NODES = 4096
 
 def _token(value: Any, limit: int = 128) -> Optional[str]:
     """身份判定委托 grant 权威：第二拼写绝不与裸名并存。"""
+    if type(limit) is not int:
+        return None
     judged = grant_id_or_none(value)
     if judged is None or len(judged) > limit:
         return None

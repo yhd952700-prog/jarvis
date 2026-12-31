@@ -14,6 +14,8 @@ redaction missed dict keys, sets and bytes. Identity judgement
 delegates to ``session_value``; bounded text to ``action_value``.
 """
 from __future__ import annotations
+
+from src.common.policy_value import HTTP_SCHEMES
 from src.common.policy_value import finite_number_or_none
 
 from .policy_value import http_status_or_none as _http_status_or_none
@@ -417,7 +419,7 @@ def pages_base_or_none(value: Any) -> Optional[str]:
         port = parsed.port
     except ValueError:
         return None
-    if parsed.scheme not in ("http", "https"):
+    if parsed.scheme not in HTTP_SCHEMES:
         return None
     if parsed.username or parsed.password or parsed.fragment:
         return None
@@ -672,7 +674,7 @@ def _origin_parts(value: Any, *, pattern: bool):
     except ValueError:
         return None
     scheme = parsed.scheme.lower()
-    if scheme not in ("http", "https") or not host:
+    if scheme not in HTTP_SCHEMES or not host:
         return None
     if parsed.username or parsed.password:
         return None

@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from ..common.atomic_value import strict_json_loads
+from ..common.atomic_write import read_prefix_bytes
 from ..common.desktop_value import (
     about_verdict_or_none, judged_desktop_root,
     judged_desktop_text)
@@ -58,7 +59,7 @@ def _read_build_info(root: Path) -> Any:
     """Bounded strict build-info JSON; garbage reads {} sentinel
     via (False, None) handled by callers' facts."""
     try:
-        raw = (root / "build-info.json").read_bytes()[:262_144]
+        raw = read_prefix_bytes(root / "build-info.json", 262_144)
         text = raw.decode("utf-8")
     except (OSError, UnicodeDecodeError):
         return False, None
@@ -104,7 +105,7 @@ def _package_version(root: Path) -> str | None:
         if is_file:
             match = re.search(
                 r'^version\s*=\s*"([^"]+)"',
-                pyproject.read_bytes()[:262_144].decode(
+                read_prefix_bytes(pyproject, 262_144).decode(
                     "utf-8", "replace"), re.MULTILINE)
             match_found = bool(match)
             if match:

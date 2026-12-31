@@ -38,12 +38,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    env:
-      # Optional. Lifts Docker Hub's anonymous pull rate limit when set; the
-      # probe works anonymously without it (a 429 becomes PROBE_INCONCLUSIVE,
-      # never a false "gone").
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -55,6 +49,13 @@ jobs:
       - name: Probe every pinned image manifest
         id: probe
         shell: bash
+        env:
+          # Optional. Lifts Docker Hub's anonymous pull rate limit when set; the
+          # probe works anonymously without it (a 429 becomes PROBE_INCONCLUSIVE,
+          # never a false "gone"). Step-level only (workflow cluster48): the
+          # checkout/setup/upload steps must not inherit the credentials.
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -uo pipefail
           # The runner shell is bash -e: a bare probe call exiting 1/2 would
@@ -95,6 +96,14 @@ jobs:
           # loudly but does not fail the scheduled run.
           if [ "$rc" -eq 2 ]; then
             echo "::warning::mirror liveness NOT_VERIFIED (blind probe: offline or rate-limited) -- this is not a claim that any image is gone"
+            exit 0
+          fi
+          # Any other rc is a crash, not a verdict (workflow cluster50):
+          # the probe documents exits 0/1/2 only, so OOM/segfault/timeout
+          # (137/139/124) or a future code must fail, never read green.
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::mirror probe exited $rc (not 0/1/2) -- crash, not a verdict"
+            exit "$rc"
           fi
           exit 0
       - name: Upload report

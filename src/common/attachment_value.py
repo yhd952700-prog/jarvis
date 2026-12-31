@@ -20,6 +20,8 @@ staged facts.
 """
 from __future__ import annotations
 
+from src.common.policy_value import WINDOWS_RESERVED_STEMS_LOWER
+
 import unicodedata
 from typing import Any, Dict, List, Optional
 
@@ -53,10 +55,7 @@ def _exact_text(value: Any, max_chars: int) -> Optional[str]:
     return value
 
 
-_WINDOWS_RESERVED = frozenset(
-    {"con", "prn", "aux", "nul"}
-    | {f"com{i}" for i in range(10)}
-    | {f"lpt{i}" for i in range(10)})
+_WINDOWS_RESERVED = WINDOWS_RESERVED_STEMS_LOWER
 
 
 def _reserved_segment(segment: str) -> bool:

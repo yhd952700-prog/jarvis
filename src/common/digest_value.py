@@ -20,6 +20,7 @@ import unicodedata
 from typing import Any, Optional
 
 from .hash_value import judged_sha256
+from .policy_value import JOINER_CHARS
 
 __all__ = ["digest_epoch_or_none", "digest_text", "digest_rows",
            "digest_word", "digest_owner_ok", "package_digest_rows"]
@@ -58,7 +59,7 @@ def _unsafe_text(text: str) -> bool:
                                         "Zl", "Zp") \
                 and ch not in "\t\n":
             # ZWJ/ZWNJ (Cf) keep for emoji sequences.
-            if ch not in ("\u200c", "\u200d"):
+            if ch not in JOINER_CHARS:
                 return True
     from .distill_value import secret_shaped
     return secret_shaped(text)

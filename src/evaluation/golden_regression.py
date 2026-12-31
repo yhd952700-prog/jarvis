@@ -55,6 +55,8 @@ bootstrap no-baseline.
 """
 from __future__ import annotations
 
+from ..common.atomic_write import load_json_file
+
 import contextlib
 import copy
 import json
@@ -320,8 +322,7 @@ class GoldenRegression:
         self._ledger = {}
         self._ledger_error = None
         try:
-            with open(self._store_path, encoding="utf-8") as fh:
-                data = json.load(fh)
+            data = load_json_file(self._store_path)
         except FileNotFoundError:
             marker = self._marker_path
             if marker and os.path.exists(marker):

@@ -138,7 +138,10 @@ def judged_failure_stamps(values: Any, *, now: float,
     table into the memory fallback (throttle bypass), and a
     far-future stamp must not lock a principal out forever.
     """
-    if type(values) not in (list, tuple):
+    now = finite_number_or_none(now)
+    window = finite_number_or_none(window)
+    if now is None or window is None \
+            or type(values) not in (list, tuple):
         return []
     cutoff = now - window
     out = []
