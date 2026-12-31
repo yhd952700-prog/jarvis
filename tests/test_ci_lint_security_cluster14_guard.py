@@ -62,6 +62,7 @@ def test_infra_datastores_still_published_on_loopback():
     }
     expected = {
         f"127.0.0.1:{port}:{port}"
-        for port in (5432, 6379, 6333, 6334, 2379, 2380)
+        # etcd peer 2380 is raft-internal, deliberately unpublished.
+        for port in (5432, 6379, 6333, 6334, 2379)
     }
     assert infra == expected

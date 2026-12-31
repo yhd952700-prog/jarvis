@@ -42,7 +42,16 @@ def _static_prefix(pattern):
 def test_workflow_paths_filters_exist():
     entries = list(_path_entries())
     assert entries, "no paths entries found; scan is broken"
+    def _exists(pat):
+        prefix = _static_prefix(pat)
+        if not prefix:
+            return True
+        if (ROOT / prefix).exists():
+            return True
+        # Root-level glob (docker-compose*.yml): static prefix is a
+        # filename stem, existence means the glob matches a file.
+        return "/" not in pat and bool(list(ROOT.glob(pat)))
+
     bad = [f"{name}: {pat}" for name, pat in entries
-           if _static_prefix(pat)
-           and not (ROOT / _static_prefix(pat)).exists()]
+           if not _exists(pat)]
     assert bad == []

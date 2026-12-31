@@ -46,10 +46,12 @@ def _shard_targets() -> list[str]:
 
 
 def _tracked_top_level() -> tuple[set[str], set[str]]:
+    # -z: plain ls-files C-quotes non-ASCII paths ("docs/spec/.."),
+    # inventing quoted top-level dirs that match no shard.
     out = subprocess.run(
-        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True,
-        timeout=120, check=True,
-    ).stdout
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True,
+        text=True, timeout=120, check=True,
+    ).stdout.replace("\0", "\n")
     dirs: set[str] = set()
     files: set[str] = set()
     for line in out.splitlines():

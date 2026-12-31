@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 EXPECTED_ROOT_YAMLS = {
+    ".pre-commit-config.yaml",  # pre-commit framework local hooks
     "blueprint-traceability.yaml",  # tests/test_repay4_next40_* guard
     "capability-registry.yaml",  # payload ROOT_FILES + src consumers
     "docker-compose.infra.yml",  # README optional-infra entry

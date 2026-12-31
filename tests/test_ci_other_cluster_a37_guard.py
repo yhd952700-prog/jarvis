@@ -19,7 +19,9 @@ def test_observability_loop_pins_nvmrc_node():
     text = (ROOT / ".github/workflows/deployed-stack-verification.yml"
             ).read_text()
     pinned = (ROOT / ".nvmrc").read_text().strip()
-    block = text.split("observability-loop:", 1)[1]
+    # Scope to the job: later jobs carry their own setup-node.
+    block = re.split(r"\n  [A-Za-z0-9_-]+:\n",
+                     text.split("observability-loop:", 1)[1])[0]
     assert "uvicorn src.gateway" in block
     assert re.findall(r"node-version:\s*'([^']+)'", block) == [pinned]
 

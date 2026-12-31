@@ -41,6 +41,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Set up Node (pinned .nvmrc)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
       - name: Docker and Compose versions
         run: |
           docker --version
@@ -114,6 +120,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Set up Node (pinned .nvmrc)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
       - name: Ephemeral test env (test DB, no production secrets)
         run: |
           for v in POSTGRES_PASSWORD REDIS_PASSWORD QDRANT_API_KEY; do
@@ -176,6 +188,8 @@ jobs:
           name: docker-verify-infra-logs-${{ github.run_id }}
           path: docker-verify-logs/
           if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
       - name: Cleanup only this project
         if: always()
         run: docker compose -f docker-compose.infra.yml down -v --remove-orphans || true
@@ -204,6 +218,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Set up Node (pinned .nvmrc)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
       - name: Ephemeral test env
         run: |
           for v in POSTGRES_PASSWORD REDIS_PASSWORD QDRANT_API_KEY; do
@@ -259,6 +279,8 @@ jobs:
           name: docker-verify-${{ matrix.stack }}-logs-${{ github.run_id }}
           path: docker-verify-logs/
           if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
       - name: Cleanup only this project
         if: always()
         run: |
@@ -277,6 +299,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Set up Node (pinned .nvmrc)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
       - name: Ephemeral test env (no production secrets)
         run: |
           for v in JWT_SECRET_KEY ENCRYPTION_MASTER_KEY API_KEY_MASTER_KEY \
@@ -367,6 +395,8 @@ jobs:
           name: docker-verify-app-logs-${{ github.run_id }}
           path: docker-verify-logs/
           if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
       - name: Cleanup only this project
         if: always()
         run: docker compose -f docker-compose.prod.yml --profile infra down -v --remove-orphans || true

@@ -65,7 +65,6 @@ def test_infra_subdir_stacks_still_published_on_loopback():
     }
     expected = {
         ("infra/etcd/docker-compose.yml", "127.0.0.1:2379:2379"),
-        ("infra/etcd/docker-compose.yml", "127.0.0.1:2380:2380"),
         ("infra/observability/docker-compose.yml", "127.0.0.1:9090:9090"),
         ("infra/observability/docker-compose.yml", "127.0.0.1:9093:9093"),
         ("infra/postgres/docker-compose.yml", "127.0.0.1:5432:5432"),

@@ -477,7 +477,7 @@ jobs:
           # enable-cache: false (workflow cluster62): setup-uv defaults
           # to enable-cache: auto (on for push/pull_request), and the
           # security-gate summary below self-installs its scanners via
-          # `uv tool run --from <pin>` with no hashes -- a poisoned uv
+          # `uv-tool-run --from <pin>` with no hashes -- a poisoned uv
           # cache must not feed the scanner itself. The ci-cd twin
           # already disables it; this blocking job did not.
           enable-cache: false

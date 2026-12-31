@@ -532,7 +532,9 @@ EXCLUDE_GLOBS = [
 # in the same commit that creates it; `tests/scripts/test_lint_audit_claims_surface.py`
 # fails when a root-level markdown file exists that this tuple does not name, so
 # the surface cannot silently shrink again.
-OUTWARD_SURFACE_PREFIXES = ("apps/", "libs/", "oss-ecosystem/", "skills/", "Jarvis-O/")
+# apps/ + libs/ trees were removed; dead prefixes made doc-lint
+# triggers impossible (paths-exist guard) -- census only live trees.
+OUTWARD_SURFACE_PREFIXES = ("oss-ecosystem/", "skills/", "Jarvis-O/")
 OUTWARD_SURFACE_FILES = (
     "README.md",
     "ACCEPTANCE.md",

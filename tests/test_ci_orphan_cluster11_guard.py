@@ -41,5 +41,9 @@ def test_scancode_targets_exist() -> None:
     for line in re.findall(r'targets:\s*"([^"]+)"', workflow):
         targets.update(t for t in line.split() if t != "__ROOT_FILES__")
     assert targets, "no scancode targets parsed"
-    missing = sorted(t for t in targets if not (ROOT / t).exists())
+    # Glob tokens (click-audit-* etc.) resolve in the shell;
+    # a glob matching nothing is the missing case.
+    missing = sorted(
+        t for t in targets
+        if not (ROOT / t).exists() and not list(ROOT.glob(t)))
     assert not missing, f"scancode targets missing: {missing}"

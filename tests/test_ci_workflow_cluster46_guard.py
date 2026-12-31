@@ -20,8 +20,11 @@ SCRIPT = ROOT / "scripts" / "ci_pytest_shard.py"
 
 def _caps():
     text = SCRIPT.read_text(encoding="utf-8")
-    caps = sorted(int(m) for m in re.findall(r"timeout=(\d+)", text))
-    assert len(caps) == 2, f"expected collect+run caps, got {caps}"
+    caps = []
+    for name in ("COLLECT_TIMEOUT_S", "SHARD_RUN_TIMEOUT_S"):
+        m = re.search(rf"^{name} = (\d+)$", text, re.M)
+        assert m, f"{name} constant missing from ci_pytest_shard.py"
+        caps.append(int(m.group(1)))
     return caps  # [collect, run]
 
 
