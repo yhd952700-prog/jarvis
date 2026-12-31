@@ -138,6 +138,15 @@ only reload the list with no success status at all, so
 success_feedback is honestly False for those two until the nod
 wiring adds a landed signal there. Feedback in source is still
 not a switched backend.
+Batch28: a known result is still not fresh data -- in the
+ready state only memory can re-fetch (its search button reloads
+the current query); apps onRetry lives only on the error page
+and skills/tools/channels load() runs only on mount and
+offline/error retry, so channel status, skill approvals, the
+tool catalogue and connection state freeze at open time with
+no refresh entry, and ready_refresh is honestly False for
+those four until the nod wiring adds a ready-state refresh.
+A refresh in source is still not a switched backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -421,6 +430,30 @@ FEEDBACK = {
 }
 
 
+# page -> (frontend file, ready-refresh needles); a page can
+# re-fetch in the ready state only if a ready-state control
+# reloads it (memory search reloads the current query); retry
+# on the offline/error page does not count.
+REFRESH = {
+    "apps": ("frontend/src/workbench/apps-island.tsx",
+             (">刷新<", "bridge.onRetry()")),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               (">刷新<", "onClick={load}")),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              (">刷新<", "onClick={load}")),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 (">刷新<", "onClick={load}")),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ("onClick={() => load(q)}",)),
+}
+
+
+def _refresh_match(root, page):
+    front_file, needles = REFRESH[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return all(n in front for n in needles)
+
+
 def _feedback_match(root, page):
     front_file, needles = FEEDBACK[page]
     front = (root / front_file).read_text(encoding="utf-8")
@@ -556,6 +589,7 @@ def scan(root):
             "truncation_notice": _truncation_match(root, page),
             "destructive_confirm": _confirm_match(root, page),
             "success_feedback": _feedback_match(root, page),
+            "ready_refresh": _refresh_match(root, page),
             "auth_header": (
                 'headers["Authorization"] = "Bearer " + token' in host
                 if page == "apps" else
@@ -612,10 +646,12 @@ def main(argv=None):
                     else "高风险确认缺")
             feed = ("成功反馈齐" if r["success_feedback"]
                     else "成功反馈缺")
+            fresh = ("就绪刷新齐" if r["ready_refresh"]
+                     else "就绪刷新缺")
             print(f"{r['title']} {r['mount']} exported="
                   f"{r['exported']} {chain} {route} {reg} {calls} {auth} "
                   f"{shape} {req} {enc} {err} {busy} {tout} {off} "
-                  f"{srch} {trunc} {conf} {feed} "
+                  f"{srch} {trunc} {conf} {feed} {fresh} "
                   f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
@@ -635,6 +671,7 @@ def main(argv=None):
                    or not r["truncation_notice"]
                    or not r["destructive_confirm"]
                    or not r["success_feedback"]
+                   or not r["ready_refresh"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]

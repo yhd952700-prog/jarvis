@@ -185,6 +185,16 @@ def test_scan_reports_real_host_call_sites():
         assert by[page]["success_feedback"] is True, page
     for page in ("channels", "memory"):
         assert by[page]["success_feedback"] is False, page
+    # batch28: known result is not fresh data -- in the ready
+    # state only memory can re-fetch (its search button reloads
+    # the current query); apps onRetry lives only on the error
+    # page and skills/tools/channels load() runs only on mount
+    # and offline/error retry, so channel status, skill
+    # approvals, the tool catalogue and connection state freeze
+    # at open time with no refresh entry after the nod switch.
+    assert by["memory"]["ready_refresh"] is True
+    for page in ("apps", "skills", "tools", "channels"):
+        assert by[page]["ready_refresh"] is False, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -232,6 +242,9 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch25" in html
     assert "batch26" in html
     assert "batch27" in html
+    assert "batch28" in html
+    assert "就绪刷新齐" in html
+    assert "就绪刷新缺" in html
     assert "成功反馈齐" in html
     assert "成功反馈缺" in html
     assert "高风险确认齐" in html
@@ -280,4 +293,5 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch25" in doc
     assert "batch26" in doc
     assert "batch27" in doc
+    assert "batch28" in doc
     assert "five_pages_host_switch.py" in doc
