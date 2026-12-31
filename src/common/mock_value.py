@@ -43,13 +43,13 @@ def stored_is_mock(value: Any) -> bool:
 
 
 def messages_or_none(value: Any) -> Optional[List[dict]]:
-    if not isinstance(value, (list, tuple)) or not value:
+    if type(value) not in (list, tuple) or not value:
         return None
     if len(value) > MAX_MESSAGES:
         return None
     rows = []
     for row in value:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             return None
         if row.get("role") not in ROLES:
             return None

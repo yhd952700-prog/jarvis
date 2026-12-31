@@ -40,11 +40,11 @@ def judged_checks(value: Any) -> Optional[List[Dict[str, str]]]:
     None means "cannot judge" — callers must fail closed (no fake
     pass, no rollback on garbage), never read it as all-pass.
     """
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_CHECKS:
+    if type(value) not in (list, tuple) or len(value) > MAX_CHECKS:
         return None
     out: List[Dict[str, str]] = []
     for item in value:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             return None
         status = item.get("status")
         if status not in CHECK_STATUSES:
@@ -82,10 +82,10 @@ def judged_record(value: Any) -> Optional[Dict[str, Any]]:
         return None
     failed = value.get("failed_checks")
     failed_list = ([t for t in (_text(v, 128) for v in failed)
-                    if t] if isinstance(failed, (list, tuple)) else [])
+                    if t] if type(failed) in (list, tuple) else [])
     details = value.get("failed_details")
     detail_list = []
-    if isinstance(details, (list, tuple)):
+    if type(details) in (list, tuple):
         for d in details[:MAX_CHECKS]:
             if type(d) is dict:
                 detail_list.append({
@@ -105,7 +105,7 @@ def judged_record(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def judged_records(value: Any) -> List[Dict[str, Any]]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     rows = [r for r in (judged_record(v) for v in value) if r is not None]
     return rows[-MAX_RECORDS:]

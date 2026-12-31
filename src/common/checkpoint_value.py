@@ -60,7 +60,7 @@ def _fact(value: Any) -> dict:
         return {"kind": "none", "int": None, "float": None}
     if isinstance(value, bool):
         return {"kind": "bool", "int": None, "float": None}
-    if isinstance(value, int):
+    if type(value) is int:
         text = str(value)
         int_fact = text if len(text.lstrip("-")) <= 19 else (
             "overflow_neg" if value < 0 else "overflow_pos")
@@ -70,10 +70,10 @@ def _fact(value: Any) -> dict:
             float_fact = "overflow"
         return {"kind": "int", "int": int_fact,
                 "float": float_fact}
-    if isinstance(value, float):
+    if type(value) is float:
         return {"kind": "float", "int": None,
                 "float": repr(value)}
-    if isinstance(value, str):
+    if type(value) is str:
         return {"kind": "str", "int": None, "float": None}
     return {"kind": "invalid", "int": None, "float": None}
 

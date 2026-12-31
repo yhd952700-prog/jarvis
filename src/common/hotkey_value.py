@@ -15,7 +15,7 @@ read faces clean.  Flag/label judgement delegates to
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from .automation_value import clean_label, verdict_flag
 
@@ -34,15 +34,15 @@ MAX_HOTKEY_ID = 0xBFFF
 
 def env_flag(env: Any, name: str) -> bool:
     """Only an explicit true string in a mapping enables."""
-    if not isinstance(env, Mapping):
+    if type(env) is not dict:
         return False
     value = env.get(name, "")
-    return isinstance(value, str) and value.strip().lower() in _TRUE_VALUES
+    return type(value) is str and value.strip().lower() in _TRUE_VALUES
 
 
 def combo_tokens(value: Any) -> Optional[Tuple[str, ...]]:
     """Bounded text tokens or None; a bare string is not a combo."""
-    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+    if isinstance(value, (str, bytes)) or type(value) not in (list, tuple):
         return None
     if not 1 <= len(value) <= MAX_TOKENS:
         return None
@@ -79,7 +79,7 @@ def timeout_or_none(value: Any, low: float, high: float) -> Optional[float]:
 
 def message_hotkey_id(message: Any, wm_hotkey: int) -> Optional[int]:
     """Hotkey id of a well-formed WM_HOTKEY message, else None."""
-    if not isinstance(message, (list, tuple)) or len(message) < 3:
+    if type(message) not in (list, tuple) or len(message) < 3:
         return None
     if message[1] != wm_hotkey or isinstance(message[1], bool):
         return None
@@ -87,11 +87,11 @@ def message_hotkey_id(message: Any, wm_hotkey: int) -> Optional[int]:
 
 
 def clean_attempts(value: Any) -> Tuple[Dict[str, object], ...]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return ()
     attempts = []
     for row in value[:16]:
-        if not isinstance(row, Mapping):
+        if type(row) is not dict:
             continue
         attempt: Dict[str, object] = {
             "combo": clean_label(row.get("combo"), 64),

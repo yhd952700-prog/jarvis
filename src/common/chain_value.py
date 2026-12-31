@@ -92,7 +92,12 @@ def _reserved(text: str) -> bool:
     from src.common.principal_names import shadow_fold_text
     folded = shadow_fold_text(text)
     squashed = "".join(ch for ch in folded if ch.isalnum())
-    return squashed in _RESERVED or "".join(
+    # Leet/@ spellings delegate to the catalog authority;
+    # squashed-exact here let gl0ballegacy / un@ssigned pose
+    # beside the bare reserved word (nan stays local).
+    from src.common.catalog_value import _leet_reserved_refused
+    return squashed in _RESERVED or _leet_reserved_refused(text) \
+        or "".join(
         folded.split()).startswith(_RESERVED_PREFIXES)
 
 

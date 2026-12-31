@@ -148,7 +148,9 @@ def components_or_none(value: Any,
     """
     if type(value) is not dict or len(value) > MAX_COMPONENTS:
         return None
-    allowed = {s for s in allowed_statuses if type(s) is str}
+    allowed = {s for s in allowed_statuses if type(s) is str} \
+        if type(allowed_statuses) in (
+            tuple, list, set, frozenset, dict) else set()
     out: dict = {}
     folded: set = set()
     for key, item in value.items():
@@ -168,7 +170,9 @@ def components_clean(value: Any, allowed_statuses: Any) -> dict:
     """Read face: judged components only, shadow first-wins."""
     if type(value) is not dict:
         return {}
-    allowed = {s for s in allowed_statuses if type(s) is str}
+    allowed = {s for s in allowed_statuses if type(s) is str} \
+        if type(allowed_statuses) in (
+            tuple, list, set, frozenset, dict) else set()
     out: dict = {}
     folded: set = set()
     for key in list(value)[:MAX_COMPONENTS * 4]:

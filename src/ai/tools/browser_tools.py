@@ -506,13 +506,7 @@ class BrowserSession:
             if len(plain) > MAX_STORAGE_STATE_BYTES:
                 raise BrowserError("浏览器会话文件过大，已拒绝载入")
 
-            def _no_dupes(pairs):
-                obj = {}
-                for k, v in pairs:
-                    if k in obj:
-                        raise ValueError("duplicate key")
-                    obj[k] = v
-                return obj
+            from src.common.json_codec import strict_object_pairs as _no_dupes
             state = json.loads(plain.decode("utf-8"),
                                object_pairs_hook=_no_dupes,
                                parse_constant=lambda c: (_ for _ in ()).throw(

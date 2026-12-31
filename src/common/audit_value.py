@@ -195,7 +195,8 @@ def _shadow_fields(value: Any, known) -> Optional[dict]:
     keys check the raw key set themselves.
     """
     view = _exact_view(value)
-    if view is None:
+    if view is None or type(known) not in (
+            tuple, list, set, frozenset, dict):
         return None
     from src.common.principal_names import shadow_fold_text
     from src.common.retention_value import shadow_word
@@ -276,7 +277,8 @@ def judged_envelope_fields(value: Any, known) -> Optional[dict]:
     plain copies.
     """
     view = _exact_view(value)
-    if view is None:
+    if view is None or type(known) not in (
+            tuple, list, set, frozenset, dict):
         return None
     from src.common.principal_names import shadow_fold_text
     from src.common.protocol_value import _decoded_fold_key
@@ -1240,7 +1242,8 @@ def event_kwargs_or_none(kwargs: Any, allowed) -> Optional[dict]:
     session_id/extra and any unknown kwarg, reporting success
     while losing audit fields.
     """
-    if type(kwargs) is not dict \
+    if type(kwargs) is not dict or type(allowed) not in (
+            tuple, list, set, frozenset, dict) \
             or any(type(k) is not str for k in kwargs):
         return None
     fields = _shadow_fields(kwargs, tuple(allowed))

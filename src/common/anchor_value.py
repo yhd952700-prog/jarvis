@@ -53,7 +53,7 @@ def count_or_none(value: Any, cap: int = MAX_RECORDS) -> Optional[int]:
 
 def hex_digest_or_none(value: Any, hex_len: int = 64) -> Optional[str]:
     """One exact-length lowercase hex digest, else None."""
-    if not isinstance(value, str) or len(value) != hex_len:
+    if type(value) is not str or len(value) != hex_len:
         return None
     text = value.lower()
     if any(ch not in _HEX for ch in text):
@@ -69,7 +69,7 @@ def hex_bytes_or_none(value: Any, byte_len: int = 32) -> Optional[bytes]:
 def proof_hex_or_none(value: Any) -> Optional[list]:
     """Bounded list of 64-hex sibling digests; a bare string is one
     garbage shape, never a list of characters."""
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_PROOF:
+    if type(value) not in (list, tuple) or len(value) > MAX_PROOF:
         return None
     out = []
     for item in value:
@@ -82,11 +82,11 @@ def proof_hex_or_none(value: Any) -> Optional[list]:
 
 def siblings_or_none(value: Any) -> Optional[list]:
     """Bounded list of 32-byte sibling digests, else None."""
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_PROOF:
+    if type(value) not in (list, tuple) or len(value) > MAX_PROOF:
         return None
     out = []
     for item in value:
-        if not isinstance(item, (bytes, bytearray)) or len(item) != 32:
+        if type(item) not in (bytes, bytearray) or len(item) != 32:
             return None
         out.append(bytes(item))
     return out
@@ -94,13 +94,13 @@ def siblings_or_none(value: Any) -> Optional[list]:
 
 def leaves_or_none(value: Any) -> Optional[list]:
     """Bounded list of byte leaves (any nonempty leaf), else None."""
-    if not isinstance(value, (list, tuple)) or not value:
+    if type(value) not in (list, tuple) or not value:
         return None
     if len(value) > MAX_RECORDS:
         return None
     out = []
     for item in value:
-        if not isinstance(item, (bytes, bytearray)) or not item:
+        if type(item) not in (bytes, bytearray) or not item:
             return None
         if len(item) > MAX_TOKEN_BYTES:
             return None
@@ -109,7 +109,7 @@ def leaves_or_none(value: Any) -> Optional[list]:
 
 
 def bytes_or_none(value: Any, cap: int = MAX_TOKEN_BYTES) -> Optional[bytes]:
-    if not isinstance(value, (bytes, bytearray)) or not value:
+    if type(value) not in (bytes, bytearray) or not value:
         return None
     if len(value) > cap:
         return None
@@ -176,9 +176,12 @@ def read_jsonl_records(path: Any, record_type) -> list:
     """
     import os
 
-    if isinstance(path, os.PathLike):
-        path = os.fspath(path)
-    if not isinstance(path, str) or not path or "\x00" in path:
+    if type(path) is not str:
+        try:
+            path = os.fspath(path)
+        except Exception:
+            raise ValueError("anchor file path is invalid") from None
+    if type(path) is not str or not path or "\x00" in path:
         raise ValueError("anchor file path is invalid")
     records = []
     total = 0

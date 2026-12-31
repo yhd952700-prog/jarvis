@@ -57,7 +57,7 @@ def verdict_or_raise(value: Any, required: tuple) -> dict:
     never fabricate an observation from it and never crash
     with a bare KeyError/TypeError.
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         raise ValueError("perception verdict is not an object")
     for key in required:
         if key not in value:

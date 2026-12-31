@@ -24,12 +24,25 @@ from typing import Dict, Any, Optional, List
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
+from src.common.xml_parse import XmlParseError, parse_xml
+
 from ..plugin_base import (
     BasePlugin,
     PluginMetadata,
     PluginStatus,
     PluginExecutionError,
 )
+
+
+
+def _tostring_parsed(elem: Any, *, xml_declaration: bool = False) -> str:
+    """Serialize an element returned by parse_xml (lxml) to text."""
+    from lxml import etree
+
+    body = etree.tostring(elem, encoding="unicode")
+    if xml_declaration:
+        return "<?xml version='1.0' encoding='utf-8'?>\n" + body
+    return body
 
 
 @dataclass
@@ -65,7 +78,9 @@ class XmlPlugin(BasePlugin):
     """XML processing plugin.
 
     Provides XML parsing, generation, XPath query, and format conversion.
-    Uses Python's built-in xml.etree.ElementTree.
+    Untrusted XML is parsed only via src.common.xml_parse.parse_xml
+    (hardened lxml, DOCTYPE/entities rejected); ElementTree remains
+    for building new documents from dicts.
 
     Example:
         plugin = XmlPlugin()
@@ -175,7 +190,7 @@ class XmlPlugin(BasePlugin):
             for prefix, uri in self._namespace_map.items():
                 ET.register_namespace(prefix, uri)
 
-            root = ET.fromstring(xml_text)
+            root = parse_xml(xml_text)
             data = self._element_to_dict(root)
 
             return XmlParseResult(
@@ -183,7 +198,7 @@ class XmlPlugin(BasePlugin):
                 data=data,
                 root_tag=root.tag,
             )
-        except ET.ParseError as e:
+        except XmlParseError as e:
             return XmlParseResult(
                 success=False,
                 error=str(e),
@@ -348,7 +363,7 @@ class XmlPlugin(BasePlugin):
         self._increment_call_count()
 
         try:
-            root = ET.fromstring(xml_text)
+            root = parse_xml(xml_text)
             ns = namespaces or self._namespace_map
 
             elements = root.findall(expression, ns) if ns else root.findall(expression)
@@ -360,7 +375,7 @@ class XmlPlugin(BasePlugin):
                     "attributes": dict(elem.attrib),
                     "text": elem.text.strip() if elem.text and elem.text.strip() else "",
                     "children_count": len(list(elem)),
-                    "xml": ET.tostring(elem, encoding="unicode").strip(),
+                    "xml": _tostring_parsed(elem).strip(),
                 }
                 matches.append(match_data)
 
@@ -369,7 +384,7 @@ class XmlPlugin(BasePlugin):
                 count=len(matches),
                 expression=expression,
             )
-        except ET.ParseError as e:
+        except XmlParseError as e:
             raise PluginExecutionError(f"XML parse error: {e}")
         except SyntaxError as e:
             raise PluginExecutionError(f"XPath syntax error: {e}")
@@ -394,7 +409,7 @@ class XmlPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        root = ET.fromstring(xml_text)
+        root = parse_xml(xml_text)
 
         if recursive:
             elements = root.iter(tag_name)
@@ -425,7 +440,7 @@ class XmlPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        root = ET.fromstring(xml_text)
+        root = parse_xml(xml_text)
         elem = root.find(xpath)
 
         if elem is None:
@@ -501,8 +516,8 @@ class XmlPlugin(BasePlugin):
         warnings: List[str] = []
 
         try:
-            root = ET.fromstring(xml_text)
-        except ET.ParseError as e:
+            root = parse_xml(xml_text)
+        except XmlParseError as e:
             return XmlValidationResult(
                 is_valid=False,
                 errors=[f"Parse error: {e}"],
@@ -558,7 +573,7 @@ class XmlPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        root = ET.fromstring(xml_text)
+        root = parse_xml(xml_text)
         text_parts: List[str] = []
 
         for elem in root.iter():
@@ -583,7 +598,7 @@ class XmlPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        root = ET.fromstring(xml_text)
+        root = parse_xml(xml_text)
 
         element_count = 0
         attribute_count = 0
@@ -632,7 +647,7 @@ class XmlPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        root = ET.fromstring(xml_text)
+        root = parse_xml(xml_text)
         elements: List[Dict[str, Any]] = []
 
         def walk(elem: ET.Element, path: str) -> None:
@@ -675,9 +690,19 @@ class XmlPlugin(BasePlugin):
 
         try:
             from lxml import etree  # type: ignore
-            dom = etree.fromstring(xml_text.encode("utf-8"))
-            xslt = etree.fromstring(xslt_text.encode("utf-8"))
-            transform = etree.XSLT(xslt)
+
+            dom = parse_xml(xml_text)
+            xslt = parse_xml(xslt_text)
+            transform = etree.XSLT(
+                xslt,
+                access_control=etree.XSLTAccessControl(
+                    read_file=False,
+                    write_file=False,
+                    create_dir=False,
+                    read_network=False,
+                    write_network=False,
+                ),
+            )
             result = transform(dom)
             return str(result)
         except ImportError:
@@ -715,13 +740,14 @@ class XmlPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        root = ET.fromstring(xml_text)
+        root = parse_xml(xml_text)
         parent = root.find(parent_xpath)
 
         if parent is None:
             raise PluginExecutionError(f"Parent element not found: {parent_xpath}")
 
-        new_elem = ET.SubElement(parent, tag)
+        new_elem = parent.makeelement(tag, {})
+        parent.append(new_elem)
         if text is not None:
             new_elem.text = text
         if attributes:
@@ -729,7 +755,7 @@ class XmlPlugin(BasePlugin):
                 new_elem.set(name, value)
 
         self._indent_element(root, 0, self._default_indent)
-        return ET.tostring(root, encoding="unicode", xml_declaration=True)
+        return _tostring_parsed(root, xml_declaration=True)
 
     def remove_element(
         self,
@@ -748,7 +774,7 @@ class XmlPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        root = ET.fromstring(xml_text)
+        root = parse_xml(xml_text)
         elements = root.findall(xpath)
 
         for elem in elements:
@@ -761,7 +787,7 @@ class XmlPlugin(BasePlugin):
                     continue
 
         self._indent_element(root, 0, self._default_indent)
-        return ET.tostring(root, encoding="unicode", xml_declaration=True)
+        return _tostring_parsed(root, xml_declaration=True)
 
     def update_element(
         self,
@@ -785,7 +811,7 @@ class XmlPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        root = ET.fromstring(xml_text)
+        root = parse_xml(xml_text)
         elem = root.find(xpath)
 
         if elem is None:
@@ -799,7 +825,7 @@ class XmlPlugin(BasePlugin):
                 elem.set(name, value)
 
         self._indent_element(root, 0, self._default_indent)
-        return ET.tostring(root, encoding="unicode", xml_declaration=True)
+        return _tostring_parsed(root, xml_declaration=True)
 
     # ==================== Namespace Management ====================
 

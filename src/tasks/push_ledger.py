@@ -25,6 +25,7 @@ import math
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
+from src.common.money_amount import decimal_of_int as _decimal_of_int
 
 logger = logging.getLogger("jarvis.push_ledger")
 
@@ -80,20 +81,6 @@ def _fact(value: Any) -> dict[str, Any]:
         return {"kind": "other", "value": None,
                 "truthy": len(value) > 0}
     return {"kind": "other", "value": None, "truthy": True}
-
-
-def _decimal_of_int(value: int) -> str:
-    """int -> 十进制串（分块，避开 str(int) 的 4300 位限）。"""
-    if value == 0:
-        return "0"
-    sign = "-" if value < 0 else ""
-    rest = abs(value)
-    chunks = []
-    while rest:
-        rest, chunk = divmod(rest, 10 ** 9)
-        chunks.append(chunk)
-    head = str(chunks.pop())
-    return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
 
 
 def load_push_ledger(path: Path, *, client: Any = None) -> dict[str, Any]:

@@ -55,7 +55,7 @@ def ocr_confidence_or_zero(value) -> float:
 
 def ocr_box_points_or_none(box) -> Optional[Tuple[List[float], List[float]]]:
     """box 点判定：返回 (xs, ys)，坏形状读 None。"""
-    if box is None or isinstance(box, (str, bytes, dict)):
+    if type(box) not in (list, tuple):
         return None
     try:
         points = list(box)
@@ -66,7 +66,7 @@ def ocr_box_points_or_none(box) -> Optional[Tuple[List[float], List[float]]]:
     xs: List[float] = []
     ys: List[float] = []
     for point in points:
-        if isinstance(point, (str, bytes, dict)):
+        if type(point) not in (list, tuple):
             return None
         try:
             coords = list(point)
@@ -89,7 +89,7 @@ def ocr_box_points_or_none(box) -> Optional[Tuple[List[float], List[float]]]:
 
 def ocr_box_or_none(box) -> Optional[tuple]:
     """外接矩形判定（OcrLine 直构面）：四有限真数值或 None。"""
-    if box is None or isinstance(box, (str, bytes, dict)):
+    if type(box) not in (list, tuple):
         return None
     try:
         values = list(box)
@@ -230,11 +230,11 @@ def judged_offline_ocr_batch(*, engine_local, network_upload,
         return None
     if type(file_count) is not int:
         return None
-    if not isinstance(ignore_areas, (list, tuple)) \
+    if type(ignore_areas) not in (list, tuple) \
             or len(ignore_areas) > MAX_OCR_IGNORE_AREAS:
         return None
     for area in ignore_areas:
-        if not isinstance(area, (list, tuple)) \
+        if type(area) not in (list, tuple) \
                 or len(area) != 4 or any(
                     type(v) not in (int, float)
                     or not math.isfinite(v) for v in area):
@@ -388,11 +388,11 @@ def judged_layout_analysis(*, block_labels, reading_order,
         return None
     if type(pages) is not int:
         return None
-    if not isinstance(block_labels, (list, tuple)) \
+    if type(block_labels) not in (list, tuple) \
             or not 1 <= len(block_labels) <= MAX_LAYOUT_BLOCKS \
             or any(type(v) is not str for v in block_labels):
         return None
-    if not isinstance(reading_order, (list, tuple)) \
+    if type(reading_order) not in (list, tuple) \
             or any(type(v) is not int for v in reading_order):
         return None
     if len(table_html) > MAX_TABLE_HTML_CHARS:

@@ -54,7 +54,7 @@ def content_text(content: Any) -> str:
     plain = _plain_str(content)
     if plain is not None:
         return plain
-    if isinstance(content, (list, tuple)):
+    if type(content) in (list, tuple):
         return "".join(_part_text(part)
                        for part in list(content)[:MAX_PARTS])
     if isinstance(content, dict):
@@ -70,7 +70,7 @@ def message_text(message: Any) -> str:
 
 def payload_text(payload: Any) -> str:
     choices = _safe_get(payload, "choices")
-    if not isinstance(choices, (list, tuple)) or not choices:
+    if type(choices) not in (list, tuple) or not choices:
         return ""
     return message_text(_safe_get(choices[0], "message"))
 

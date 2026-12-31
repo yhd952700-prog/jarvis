@@ -34,13 +34,15 @@ from ..common import (
 )
 from ..common.feature_flags import FlagRegistry
 from ..common.resumable_upload import UploadLedger
-from ..company_space import ROLE_OWNER, SPACE_WRITE_ROLES
+from ..company_space import ROLE_OWNER
 from .account_context import (
     AccountContext,
     require_account_principal,
     require_write_account_principal,
 )
-from .space_guard import require_space_context
+from .space_guard import (require_space_context,
+                          space_read_gate as _read_gate,
+                          space_write_gate as _write_gate)
 from src.common.base64_codec import b64_decode
 
 router = APIRouter(prefix="/v1/tech-cluster", tags=["tech-cluster"])
@@ -81,16 +83,6 @@ def _call(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-def _read_gate(ctx: AccountContext, space_id: str) -> str:
-    require_space_context(ctx, space_id)
-    return space_id
-
-
-def _write_gate(ctx: AccountContext, space_id: str) -> str:
-    require_space_context(ctx, space_id, SPACE_WRITE_ROLES)
-    return space_id
 
 
 # ---------------------------------------------------------------- 总览

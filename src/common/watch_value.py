@@ -261,7 +261,7 @@ def watch_error_parts(error: Any, fallback: str) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = fallback
     # refusal params get the same boolean-fact preservation
-    if isinstance(error, dict):
+    if type(error) is dict:
         judged = judged_watch_params(error.get("params"))
         if judged is not None:
             parts["params"] = judged

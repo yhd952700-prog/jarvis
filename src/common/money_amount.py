@@ -124,3 +124,38 @@ def finite_nonnegative(value: Any) -> Optional[float]:
 def finite_positive(value: Any) -> Optional[float]:
     """Float amount if finite and > 0, else None."""
     return _judge("finite_positive", value)
+
+
+def decimal_of_int(value: int) -> str:
+    """Exact int -> decimal string, chunked past the 4300-digit
+    str(int) limit. Caller guarantees type(value) is int and a
+    bounded bit_length; subclass hooks never run here."""
+    if value == 0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    rest = -value if value < 0 else value
+    chunks = []
+    while rest:
+        rest, chunk = divmod(rest, 10 ** 9)
+        chunks.append(chunk)
+    head = str(chunks.pop())
+    return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
+
+
+def amount_fact(value: Any) -> dict[str, Any]:
+    """Numeric fact extraction (not judgement): kind + decimal
+    string, sole authority for the CLI amount faces.
+
+    Exact types only: an int/float subclass __str__/__repr__
+    hook crashed extraction, and a giant int hit the 4300-digit
+    str(int) limit (ci-other-cluster-a8). Oversized ints read
+    bad, never an unbounded IPC payload."""
+    if type(value) is bool:
+        return {"kind": "bool", "value": "1" if value else "0"}
+    if type(value) is int:
+        if value.bit_length() > 4096:
+            return {"kind": "bad", "value": ""}
+        return {"kind": "int", "value": decimal_of_int(value)}
+    if type(value) is float:
+        return {"kind": "float", "value": repr(value)}
+    return {"kind": "bad", "value": ""}

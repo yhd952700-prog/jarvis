@@ -58,4 +58,4 @@ def test_obj_keys_masked():
     assert out["file_name"] == "report.pdf"
 
 def test_version_bumped():
-    assert REDACTION_VERSION == "32"
+    assert REDACTION_VERSION == "38"

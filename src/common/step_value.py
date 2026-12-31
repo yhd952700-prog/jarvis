@@ -161,7 +161,7 @@ def _json_native(value: Any, depth: int = 0) -> bool:
         return math.isfinite(value)
     if depth >= 6:
         return False
-    if isinstance(value, list):
+    if type(value) is list:
         return len(value) <= 500 and all(
             _json_native(item, depth + 1) for item in value)
     if isinstance(value, dict):
@@ -190,7 +190,7 @@ def plan_steps_in(raw: Any, *, fresh: bool
     Content fields ride only as bounded JSON-native values;
     their vocabulary judgement stays with the TS core.
     """
-    if not isinstance(raw, list) \
+    if type(raw) is not list \
             or not 1 <= len(raw) <= PLAN_STEPS_MAX:
         return None
     steps: List[Dict[str, Any]] = []
@@ -236,15 +236,15 @@ def plan_steps_out(raw: Any) -> List[Dict[str, Any]]:
     fields plan consumers touch directly (title, targets,
     reversible, bot_id) read their safe shape.
     """
-    if not isinstance(raw, list):
+    if type(raw) is not list:
         return []
     steps: List[Dict[str, Any]] = []
     for index, item in enumerate(raw[:PLAN_STEPS_MAX]):
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             continue
         step = {
             key: value for key, value in item.items()
-            if isinstance(key, str) and _json_native(value)
+            if type(key) is str and _json_native(value)
         }
         number = step_int_or_none(step.get("n"), 1, PLAN_STEPS_MAX)
         step["n"] = number if number is not None else index + 1
@@ -259,8 +259,8 @@ def plan_steps_out(raw: Any) -> List[Dict[str, Any]]:
             step["title"] = ""
         targets = step.get("targets")
         step["targets"] = (
-            [t for t in targets if isinstance(t, str)]
-            if isinstance(targets, list) else [])
+            [t for t in targets if type(t) is str]
+            if type(targets) is list else [])
         step["reversible"] = step.get("reversible") is True
         if not isinstance(step.get("bot_id"), str):
             step["bot_id"] = ""
@@ -270,14 +270,14 @@ def plan_steps_out(raw: Any) -> List[Dict[str, Any]]:
 
 def workflow_step_out(row: Dict[str, Any]) -> Dict[str, Any]:
     """Clean one stored workflow_steps row; never rewrites."""
-    item = dict(row)
+    item = dict(row) if type(row) is dict else {}
     for key in ("inputs", "outputs"):
-        if not isinstance(item.get(key), dict):
+        if type(item.get(key)) is not dict:
             item[key] = {}
     retryable = item.get("retryable")
     item["retryable"] = (
-        retryable if retryable in (0, 1)
-        and not isinstance(retryable, bool) else None)
+        retryable if type(retryable) is int
+        and retryable in (0, 1) else None)
     attempt = step_int_or_none(item.get("attempt"), 1,
                                STEP_ATTEMPT_MAX)
     item["attempt"] = attempt if attempt is not None else 1
@@ -288,11 +288,11 @@ def workflow_step_out(row: Dict[str, Any]) -> Dict[str, Any]:
         if key in item:
             item[key] = step_epoch_or_none(item.get(key))
     for key in ("error", "error_code"):
-        if key in item and not isinstance(item.get(key), str):
+        if key in item and type(item.get(key)) is not str:
             item[key] = None
     for key in ("name", "node_type", "status", "node_id",
                 "run_id", "step_id"):
-        if key in item and not isinstance(item.get(key), str):
+        if key in item and type(item.get(key)) is not str:
             item[key] = ""
     return item
 

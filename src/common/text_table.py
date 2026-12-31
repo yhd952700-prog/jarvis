@@ -255,14 +255,28 @@ def render_record_table(
     max_column_width: int = DEFAULT_MAX_COLUMN_WIDTH,
 ) -> str:
     """ConsoleSink 版式：``" | "`` 分隔、整行分隔线、列宽上限 50。"""
-    records_truthy = bool(records)
+    # exact container (generator keeps legacy second-iteration
+    # semantics): evil list/dict bool/iter hooks never run
+    import types as _types
+
+    if type(records) in (list, tuple):
+        records_truthy = len(records) > 0
+    elif isinstance(records, _types.GeneratorType):
+        records_truthy = True
+    else:
+        raise TextTableError("记录须为列表")
+    _records_snapshot = list(records) if type(records) in (list, tuple) else None
     staged: list[dict[str, Any]] = []
     local_records: list[Any] = []
     local_keys: list[list[Any]] = []
     if records_truthy:
         seen: set[str] = set()
-        for record in records:
-            is_mapping = isinstance(record, Mapping)
+        for record in (_records_snapshot if _records_snapshot is not None else records):
+            if type(record) is dict and not all(
+                    type(k) in (str, int, float, bool, type(None))
+                    for k in record):
+                raise TextTableError("记录键类型非法")
+            is_mapping = type(record) is dict
             local_records.append(record)
             if not is_mapping:
                 staged.append(
@@ -307,7 +321,7 @@ def render_record_table(
     # generator therefore yields no rows); preserve that.
     rows = [
         [record[key] if key in record else "" for key in keys]
-        for record in records
+        for record in (_records_snapshot if _records_snapshot is not None else records)
     ]
     columns = [str(key) for key in keys]
     return render_text_table(

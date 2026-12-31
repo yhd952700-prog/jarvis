@@ -148,7 +148,7 @@ def _string_list(value: Any, what: str, pattern: re.Pattern,
         return None
     if isinstance(value, str):
         value = [value]  # 裸字符串是一个条目，绝不逐字拆
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError(f"invalid jira {what}")
     out = []
@@ -177,7 +177,7 @@ def jira_fields_or_none(value: Any) -> Optional[list]:
 def _json_bounded(value: Any, what: str) -> Any:
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError):
+    except Exception:
         raise ValueError(f"invalid jira {what}") from None
     if len(encoded) > 100000:
         raise ValueError(f"invalid jira {what}")
@@ -207,11 +207,11 @@ def jira_transition_fields_or_raise(value: Any) -> dict:
     可静默改写议题归属）。"""
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > _MAX_ITEMS:
+    if type(value) is not dict or len(value) > _MAX_ITEMS:
         raise ValueError("invalid jira transition fields")
     out = {}
     for key, item in value.items():
-        if not isinstance(key, str) or not _FIELD_NAME.match(key) \
+        if type(key) is not str or not _FIELD_NAME.match(key) \
                 or key in _TRANSITION_FORBIDDEN:
             raise ValueError("invalid jira transition fields")
         out[key] = _json_bounded(item, "transition fields")
@@ -259,7 +259,7 @@ def jira_sprint_name(fields: Any) -> str:
     if not type(fields) is dict:
         return ""
     raw = fields.get("customfield_10020")
-    if isinstance(raw, list):
+    if type(raw) is list:
         for row in raw[:50]:
             if type(row) is dict:
                 name = crm_text_value(row.get("name"), 255)
@@ -312,7 +312,7 @@ def jira_rows(data: Any, key: Optional[str] = None) -> list:
     """列表读面：坏行跳过，容器垃圾读空表不崩整表。"""
     rows = data.get(key) if key is not None and isinstance(data, dict) \
         else data
-    if not isinstance(rows, list):
+    if type(rows) is not list:
         return []
     return [r for r in rows if isinstance(r, dict)]
 
@@ -333,10 +333,10 @@ def jira_adf_text(value: Any) -> str:
             if isinstance(text, str) and text:
                 parts.append(text[:10000])
             content = node.get("content")
-            if isinstance(content, list):
+            if type(content) is list:
                 for child in content[:1000]:
                     walk(child, depth + 1)
-        elif isinstance(node, list):
+        elif type(node) is list:
             for child in node[:1000]:
                 walk(child, depth + 1)
 

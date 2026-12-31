@@ -144,7 +144,7 @@ def judged_queue_space_ids(value: Any) -> list:
     """
     if isinstance(value, str):
         items = [value]
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple):
         items = list(value)
     else:
         return []
@@ -223,11 +223,18 @@ def fifo_issue(queue_obj) -> object:
 
 def fifo_is_head(queue_obj, ticket: object) -> bool:
     """只有队头票据可入场：notify_all 醒来的非队头绝不偷槽。"""
-    return bool(queue_obj) and queue_obj[0] is ticket
+    from collections import deque
+
+    return type(queue_obj) is deque and bool(queue_obj) \
+        and queue_obj[0] is ticket
 
 
 def fifo_remove(queue_obj, ticket: object) -> bool:
     """只摘自己的票据：超时/入场绝不 popleft 摘队头别人的票。"""
+    from collections import deque
+
+    if type(queue_obj) is not deque:
+        return False
     for index, queued in enumerate(queue_obj):
         if queued is ticket:
             del queue_obj[index]

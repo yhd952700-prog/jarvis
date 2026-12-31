@@ -454,6 +454,8 @@ def judged_keywords(values: Any) -> list:
     """Keyword list, shadow duplicates one keyword (first wins):
     Good/good/fullwidth GOOD stored three times was three
     watch words for one match (opinion-check)."""
+    if type(values) not in (list, tuple, set, frozenset):
+        return []
     out = []
     seen = set()
     for value in values:

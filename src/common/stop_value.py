@@ -36,9 +36,9 @@ _MAX_PID = 2**31 - 1
 
 def root_or_none(value: Any) -> Optional[Path]:
     """Install root: real str/Path text only, else None."""
-    if isinstance(value, Path):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         text = str(value)
-    elif isinstance(value, str):
+    elif type(value) is str:
         text = value
     else:
         return None
@@ -75,7 +75,7 @@ def cmdline_text(value: Any) -> str:
     A bare string is one garbage value, never a cmdline; non-text
     items are dropped, never repr-joined.
     """
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return ""
     parts = [item for item in value[:256]
              if isinstance(item, str) and len(item) <= _MAX_TEXT]
@@ -102,7 +102,7 @@ def stop_task_id_or_none(value: Any) -> Optional[str]:
 
 def task_rows(value: Any) -> List[dict]:
     """Judged task rows from a list/tuple; anything else is empty."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [row for row in value[:1000] if isinstance(row, dict)]
 

@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import unquote_to_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
 BUDGET_PATH = ROOT / "frontend/gates/perf-budget.json"
@@ -47,11 +48,137 @@ INDEX_HTML = ROOT / "ui2-clean/index.html"
 ENTRY_TS = ROOT / "frontend/src/workbench/entry.ts"
 ISLANDS_START = "/*__JARVIS_ISLANDS_START__*/"
 ISLANDS_END = "/*__JARVIS_ISLANDS_END__*/"
+_SLASH = r"(?:/|\\|&#0*47;|&#x0*2f;|&sol;)"
+_EXT_URL = rf"(?:https?(?::|&#0*58;|&#x0*3a;))?{_SLASH}{_SLASH}"
 
+
+def _external_load_count(text: str) -> int:
+    """Count external resource loads in shipped HTML/CSS/JS text.
+
+    Only <script>/<link> src/href and @import were counted: an
+    external <img>/<iframe>/<video>/<source>/<embed>, <object data>,
+    video poster, srcset candidate, dynamic import("https://...") /
+    importScripts("//...") (cluster23: fix20 missed importScripts),
+    new Worker("//...") or CSS url(https://.../bg.png) all measured
+    0 against the 0 budget (fix20). Font url()s stay in the font
+    counter, not double-counted here. <a href> is navigation, not a
+    load, and stays uncounted.
+    """
+    # <base href="//cdn/"> repoints every relative load off-origin
+    # while each src still reads local; <frame>/<image>/<use>/
+    # <feImage> href, link imagesrcset, and the network APIs
+    # (fetch/XHR/WebSocket/EventSource/sendBeacon) likewise loaded
+    # external resources at a measured 0 against the 0 budget
+    # (cluster24). Same-origin API calls stay uncounted: only
+    # absolute/protocol-relative URLs match.
+    count = len(re.findall(
+        rf"<(?:script|link|img|iframe|video|audio|source|track|embed|input"
+        rf"|frame|image|use|feimage|base)"
+        rf"\b[^>]*(?:src|xlink:href|href|poster)\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|<object\b[^>]*data\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|@import\s+['\"]\s*{_EXT_URL}"
+        rf"|\b(?:import|importScripts|fetch|sendBeacon)"
+        rf"\s*\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.open\s*\(\s*['\"`][A-Za-z]+['\"`]\s*,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew\s+(?:Shared)?Worker\s*\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew\s+(?:WebSocket|EventSource)\s*\(\s*['\"`]\s*"
+        rf"(?:(?:https?|wss?):)?{_SLASH}{_SLASH}"
+        # Remaining connection/submission forms (fix21): <form
+        # action> submits off-origin, ping beacons fire on click,
+        # .src/.href assignment and setAttribute load like the
+        # attribute forms, new Request() feeds fetch -- all
+        # measured 0 against the 0 budget.
+        rf"|<form\b[^>]*action\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\bping\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\bnew\s+Request\s*\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.(?:src|href)\s*=\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bsetAttribute\s*\(\s*['\"](?:src|href)['\"]\s*,"
+        rf"\s*['\"`]\s*{_EXT_URL}"
+        # cluster25: formaction overrides the form's own action,
+        # background= loads like src, @import needs no space
+        # before its string, .poster/.action assignment and
+        # setAttribute('poster') load/submit like .src, and
+        # new Audio()/worklet addModule() fetch code/media --
+        # all measured 0 against the 0 budget. Browsers also
+        # accept backslash slashes and an entity-encoded colon
+        # in the scheme (see _SLASH/_EXT_URL above).
+        rf"|<(?:button|input)\b[^>]*formaction\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|<[^>]*\bbackground\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|@import\s*['\"]\s*{_EXT_URL}"
+        rf"|\.(?:poster|action|formAction)\s*=\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bsetAttribute\s*\(\s*['\"](?:poster|action|formaction)"
+        rf"['\"]\s*,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew\s+Audio\s*\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.addModule\s*\(\s*['\"`]\s*{_EXT_URL}",
+        text, re.I))
+    # Unquoted srcset (single candidate, no spaces) is valid HTML
+    # and measured 0 when only quoted values were scanned (fix21).
+    for quoted, bare in re.findall(
+            r"\b(?:image)?srcset\s*=\s*(?:['\"]([^'\"]*)|([^\s>]+))",
+            text, re.I):
+        value = quoted or bare
+        count += sum(
+            1 for cand in value.split(",")
+            if re.match(rf"\s*{_EXT_URL}", cand.strip(), re.I))
+    for url in re.findall(
+            rf"url\(\s*['\"]?\s*({_EXT_URL}[^)'\"\s]*)", text, re.I):
+        if not re.search(r"\.(?:woff2?|ttf|otf)(?:[?#]|$)", url, re.I):
+            count += 1
+    return count
 
 # ---------------------------------------------------------------- budget
 def _gz(data: bytes) -> int:
     return len(gzip.compress(data, 9))
+
+
+def _entry_static_imports(entry_src: str) -> int:
+    """Count static module pulls in entry.ts (budget gate).
+
+    fix19 counted `^import[\s{*'"]` plus same-line export-from, but
+    indented imports and multi-line re-exports
+    (`export {\n  x,\n} from "./x"`) still pulled a heavy island
+    into the first-screen bundle uncounted, and `import type`
+    (erased at build) counted against the budget (cluster22).
+    Dynamic import() is the lazy path the budget exists to force
+    and does not count.
+    """
+    count = 0
+    lines = entry_src.splitlines()
+    for i, line in enumerate(lines):
+        stmt = line.strip()
+        if not stmt.startswith("import"):
+            continue
+        rest = stmt[len("import"):]
+        if not rest:
+            # `import\n{x} from "./heavy"` is one static pull
+            # split across lines; it measured 0 (cluster25).
+            # `import\ntype ...` stays erased, like inline type.
+            nxt = next((ln.strip() for ln in lines[i + 1:]
+                        if ln.strip()), "")
+            if not nxt.startswith(("type ", "type{", "(", ".")):
+                count += 1
+            continue
+        if rest[:1] not in (" ", "\t", "{", "*", '"', "'"):
+            continue
+        rest = rest.strip()
+        if rest.startswith(("type ", "type{", "(", ".")):
+            continue
+        count += 1
+    # `export * as ns from "./heavy"` pulls the module exactly like
+    # `export * from` but the old pattern required `from` right
+    # after `*`, so the namespace re-export measured 0 (cluster23).
+    count += len(re.findall(
+        r"^\s*export\s+(?!type\b)"
+        r"(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s*from\s*['\"]",
+        entry_src, re.M))
+    # A CJS require() in entry bundles the module exactly like a
+    # static import but measured 0 (cluster24). `import x =
+    # require(...)` already counted as an import line above.
+    for line in entry_src.splitlines():
+        if line.strip().startswith("import"):
+            continue
+        count += len(re.findall(r"\brequire\s*\(\s*['\"`]", line))
+    return count
 
 
 def measure_budget(root: Path = ROOT) -> dict:
@@ -67,9 +194,22 @@ def measure_budget(root: Path = ROOT) -> dict:
     b = html.index(ISLANDS_END)
     bundle = html[a:b].encode()
     author = (html[:a] + html[b:]).encode()
+    # Every data:image URI counts, not only lowercase ;base64, ones:
+    # shipped index already carries 2 url("data:image/svg+xml,...")
+    # chevrons the old regex never counted, and params/uppercase
+    # forms (data:image/png;charset=utf-8;base64,, DATA:IMAGE/...)
+    # measured 0 too (fix19).
     inline_sizes = []
-    for m in re.finditer(r"data:image/[\w.+-]+;base64,([A-Za-z0-9+/=]+)", html):
-        inline_sizes.append(len(base64.b64decode(m.group(1), validate=False)))
+    for m in re.finditer(
+            r"data:image/[\w.+-]+(?:;[^,]*?)?;base64,([A-Za-z0-9+/=]+)"
+            r"|data:image/[\w.+-]+(?:;[^,]*)?,([^\"\`<\n]+)",
+            html, re.I):
+        if m.group(1) is not None:
+            inline_sizes.append(
+                len(base64.b64decode(m.group(1), validate=False)))
+        else:
+            payload = m.group(2).strip().rstrip(")")
+            inline_sizes.append(len(unquote_to_bytes(payload)))
     entry = root / "frontend/src/workbench/entry.ts"
     if not entry.exists():
         raise ValueError(f"entry 缺失: {entry}")
@@ -78,19 +218,64 @@ def measure_budget(root: Path = ROOT) -> dict:
     # 旧口径量构建中间目录 dist-islands（仓内不存在）恒为 0，
     # 预算从未真拦（frontend-gates-fix13）。缺失/空 fail-closed。
     assets = root / "ui2-clean/assets"
-    lazy_sizes = [p.stat().st_size for p in sorted(assets.glob("*.js"))] \
+    # Every shipped asset file is measured, recursively: JS lazy
+    # chunks and non-JS payloads (living3d .glb, monaco .css/.ttf,
+    # world.json) alike. Sizing only top-level *.js left 2.53MB of
+    # shipped non-JS assets outside the gate (cluster19).
+    shipped = [p for p in sorted(assets.rglob("*")) if p.is_file()] \
         if assets.is_dir() else []
+    lazy_sizes = [p.stat().st_size for p in shipped if p.suffix == ".js"]
+    non_js_sizes = [p.stat().st_size for p in shipped if p.suffix != ".js"]
     if not lazy_sizes:
         raise ValueError(f"出货懒 chunk 缺失: {assets}（fail-closed）")
     icons = {}
-    for name in ("icon-192.png", "icon-512.png"):
+    for name in ("icon-192.png", "icon-512.png", "icon-512-maskable.png"):
         p = root / "ui2-clean/icons" / name
         if not p.exists():
             raise ValueError(f"PWA 图标缺失: {p}")
         icons[name] = p.stat().st_size
-    img_tags = re.findall(r"<img\b[^>]*>", html)
-    non_lazy_img = sum(1 for t in img_tags
-                       if 'loading="lazy"' not in t and "loading='lazy'" not in t)
+    # ui2-workbench-only shipped payload: sw.js + rig/** (mascot rig
+    # assets) ship with the package (test_packaging_ui2_workbench)
+    # but were outside every budget key -- 3.61MB of rig assets could
+    # grow without limit while the gate stayed green (cluster20).
+    # Missing/empty fail-closed, same as icons/lazy chunks.
+    sw = root / "ui2-workbench/sw.js"
+    rig_dir = root / "ui2-workbench/rig"
+    if not sw.exists() or not rig_dir.is_dir():
+        raise ValueError(f"出货 sw.js/rig 缺失: {sw} {rig_dir}（fail-closed）")
+    rig_sizes = [p.stat().st_size
+                 for p in sorted(rig_dir.rglob("*")) if p.is_file()]
+    if not rig_sizes:
+        raise ValueError(f"出货 rig 资产为空: {rig_dir}（fail-closed）")
+    # External refs and @font-face were counted in index.html only:
+    # the shipped lazy assets (~15MB JS/CSS) were never scanned, so
+    # an island could load a CDN script/style/font -- or add local
+    # @font-face faces (7 already ship in monaco/calendar/rich-text
+    # chunks) -- while every external/font budget read 0 against a
+    # 0 budget (cluster21). Scan shipped text assets + sw.js too.
+    # data:font is excluded here: file-preview builds that URI at
+    # runtime from the user's own file, it is not a shipped font.
+    asset_font_faces = 0
+    asset_external_fonts = 0
+    asset_external_refs = 0
+    text_suffixes = {".js", ".css", ".html", ".json", ".txt",
+                     ".svg", ".xml"}
+    for p in [*shipped, sw]:
+        if p.suffix.lower() not in text_suffixes:
+            continue
+        text = p.read_bytes().decode("utf-8", "replace")
+        asset_font_faces += len(re.findall(r"@font-face", text, re.I))
+        asset_external_fonts += len(re.findall(
+            rf"url\(\s*['\"]?\s*{_EXT_URL}[^)]*\.(?:woff2?|ttf|otf)",
+            text, re.I))
+        asset_external_refs += _external_load_count(text)
+    # HTML tag/attribute names and the lazy keyword are
+    # case-insensitive and allow spaces around '=': <IMG> measured
+    # 0 non-lazy and loading = "lazy" measured non-lazy (fix19).
+    img_tags = re.findall(r"<img\b[^>]*>", html, re.I)
+    non_lazy_img = sum(
+        1 for t in img_tags
+        if not re.search(r"loading\s*=\s*['\"]?\s*lazy\b", t, re.I))
     return {
         "first_screen_html_raw_bytes": len(raw),
         "first_screen_html_gzip_bytes": _gz(raw),
@@ -100,20 +285,62 @@ def measure_budget(root: Path = ROOT) -> dict:
         "inline_images_total_decoded_bytes": sum(inline_sizes),
         "inline_image_max_decoded_bytes": max(inline_sizes, default=0),
         "inline_images_max_count": len(inline_sizes),
-        "font_face_max_count": len(re.findall(r"@font-face", html)),
+        "font_face_max_count": len(re.findall(r"@font-face", html, re.I)),
+        # External means https://, http:// AND protocol-relative //:
+        # counting only src="https://..." let //cdn, src = "...",
+        # unquoted src and CSS @import ship external deps at a
+        # measured 0 against a 0 budget (fix18).
+        # Browsers trim leading whitespace in attribute values and
+        # decode entities before loading, so src=" https://..." and
+        # src="&#47;&#47;cdn" are external too (fix19).
         "external_font_refs_max": len(re.findall(
-            r"data:(?:font|application/font)|url\(\s*['\"]?https?://[^)]*\.(?:woff2?|ttf|otf)",
-            html)),
-        "external_script_or_style_refs_max": len(re.findall(
-            r"<(?:script|link)\b[^>]*(?:src|href)=['\"]https?://", html)),
+            r"data:(?:font|application/font)"
+            rf"|url\(\s*['\"]?\s*{_EXT_URL}[^)]*\.(?:woff2?|ttf|otf)",
+            html, re.I)) + asset_external_fonts,
+        "external_script_or_style_refs_max":
+            _external_load_count(html) + asset_external_refs,
+        "shipped_asset_font_face_max_count": asset_font_faces,
         "icon_192_max_bytes": icons["icon-192.png"],
         "icon_512_max_bytes": icons["icon-512.png"],
-        "entry_static_imports_max": len(re.findall(r"^import ", entry_src, re.M)),
+        "icon_512_maskable_max_bytes": icons["icon-512-maskable.png"],
+        "shipped_non_js_asset_max_raw_bytes": max(non_js_sizes, default=0),
+        "shipped_non_js_assets_total_max_raw_bytes": sum(non_js_sizes),
+        "entry_static_imports_max": _entry_static_imports(entry_src),
         "lazy_chunk_max_raw_bytes": max(lazy_sizes, default=0),
         "lazy_chunks_total_max_raw_bytes": sum(lazy_sizes),
         "non_lazy_img_max": non_lazy_img,
+        "workbench_sw_max_bytes": sw.stat().st_size,
+        "workbench_rig_asset_max_raw_bytes": max(rig_sizes),
+        "workbench_rig_assets_total_max_raw_bytes": sum(rig_sizes),
         "_lazy_chunk_count": len(lazy_sizes),
+        "_non_js_asset_count": len(non_js_sizes),
+        "_rig_file_count": len(rig_sizes),
     }
+
+
+def validate_budget(budget) -> list[str]:
+    """预算值只能是登记过的非负整数上限（fail-closed）。
+
+    perf-budget.json 是仓内文件，Python json 还认 NaN/Infinity：
+    NaN 上限时 value > limit 恒 False，打印 FAIL 却不进 failures，
+    门照样 PASS；Infinity 恒过；字符串上限直接 TypeError 崩门。
+    调预算须登记原因的 $comment 此前也无人核，删掉照样绿。
+    """
+    if not isinstance(budget, dict):
+        return ["perf-budget 不是对象（fail-closed）"]
+    failures = []
+    comment = budget.get("$comment")
+    if not (isinstance(comment, str) and comment.strip()):
+        failures.append("$comment 缺失/为空（调预算须登记原因，fail-closed）")
+    for key, limit in budget.items():
+        if key.startswith("$"):
+            if key != "$comment":
+                failures.append(f"{key}: 未知 $ 登记键（fail-closed，禁止藏预算）")
+            continue
+        if type(limit) is not int or limit < 0:
+            failures.append(f"{key}: 预算上限 {limit!r} 须为非负整数"
+                            "（NaN/Infinity/浮点/字符串禁止放宽预算门）")
+    return failures
 
 
 def check_budget(root: Path = ROOT, budget: dict | None = None) -> list[str]:
@@ -121,9 +348,11 @@ def check_budget(root: Path = ROOT, budget: dict | None = None) -> list[str]:
         budget = json.loads((root / "frontend/gates/perf-budget.json")
                             .read_text(encoding="utf-8"))
     measured = measure_budget(root)
-    failures = []
+    failures = validate_budget(budget)
+    if not isinstance(budget, dict):
+        return failures
     for key, limit in budget.items():
-        if key.startswith("$"):
+        if key.startswith("$") or type(limit) is not int or limit < 0:
             continue
         if key not in measured:
             failures.append(f"{key}: 预算项无实测口径（fail-closed，禁止无口径预算）")
@@ -251,10 +480,71 @@ def capture_scenes(manifest: dict, out_dir: Path) -> list[str]:
     return failures
 
 
+REQUIRED_SCENES = {
+    "desktop1440-empty": (1440, 900, None),
+    "desktop1440-create": (1440, 900, "创建"),
+    "mobile390-empty": (390, 844, None),
+    "mobile390-create": (390, 844, "创建"),
+}
+
+
+def validate_manifest(manifest: dict) -> list[str]:
+    """视觉门参数/覆盖只能收紧不能放宽（fail-closed）。
+
+    manifest 是仓内文件：threshold 调大、delta 调大（255 时黑白差
+    占比恒 0）、删场景/删 click_text 都能让门静默变绿。口径承
+    docs/visual-baseline-20261219.md §7：threshold<=0.001、delta<=8、
+    双端空态+创建四场景必在；额外场景可加，必备场景不可删改。
+    """
+    if not isinstance(manifest, dict):
+        return ["manifest 不是对象（fail-closed）"]
+    failures = []
+    threshold = manifest.get("threshold", 0.001)
+    if type(threshold) not in (int, float) or not 0 < threshold <= 0.001:
+        failures.append(f"threshold {threshold!r} 超出 (0, 0.001]（禁止放宽视觉门）")
+    delta = manifest.get("delta", 8)
+    if type(delta) is not int or not 0 <= delta <= 8:
+        failures.append(f"delta {delta!r} 超出 [0, 8]（禁止放宽视觉门）")
+    scenes = manifest.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        return failures + ["scenes 缺失/为空（fail-closed）"]
+    by_name = {}
+    for scene in scenes:
+        if not isinstance(scene, dict) or not isinstance(scene.get("name"), str):
+            failures.append(f"场景条目无效: {scene!r}")
+            continue
+        name = scene["name"]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+            # Scene names become screenshot/baseline file paths;
+            # ../../evil would write outside the baseline dir.
+            failures.append(f"{name}: 场景名须为安全文件名（禁止路径穿越）")
+        if name in by_name:
+            failures.append(f"{name}: 场景重名（截图互相覆盖）")
+        by_name[name] = scene
+        if type(scene.get("width")) is not int or scene["width"] <= 0 \
+                or type(scene.get("height")) is not int or scene["height"] <= 0:
+            failures.append(f"{name}: width/height 须为正整数")
+        click = scene.get("click_text")
+        if click is not None and not (isinstance(click, str) and click):
+            failures.append(f"{name}: click_text 须为非空字符串")
+    for name, (width, height, click) in REQUIRED_SCENES.items():
+        scene = by_name.get(name)
+        if scene is None:
+            failures.append(f"{name}: 必备场景缺失（禁止删场景降覆盖）")
+        elif (scene.get("width"), scene.get("height"),
+              scene.get("click_text")) != (width, height, click):
+            failures.append(f"{name}: 必备场景尺寸/click_text 被改（禁止降覆盖）")
+    files = manifest.get("files")
+    if not isinstance(files, dict) or set(files) != {
+            f"{name}.png" for name in by_name}:
+        failures.append("files 登记与 scenes 不一致（fail-closed）")
+    return failures
+
+
 def compare_to_baseline(manifest: dict, shots_dir: Path) -> list[str]:
     threshold = manifest.get("threshold", 0.001)
     delta = manifest.get("delta", 8)
-    failures = []
+    failures = validate_manifest(manifest)
     expected = {f"{s['name']}.png" for s in manifest["scenes"]}
     actual = {p.name for p in shots_dir.glob("*.png")}
     for name in sorted(expected | actual):
@@ -279,6 +569,14 @@ def compare_to_baseline(manifest: dict, shots_dir: Path) -> list[str]:
 
 
 def update_baseline(manifest: dict, reason: str) -> int:
+    # REGISTER.md is the audit trail: a whitespace-only reason
+    # registers nothing, and a newline in --reason forges extra
+    # register entries. Reject before capturing (fix19).
+    if not isinstance(reason, str) or not reason.strip() \
+            or any(ord(c) < 32 or ord(c) == 127 for c in reason):
+        print("拒绝更新基线：--reason 须为非空单行登记原因（fail-closed）")
+        return 2
+    reason = reason.strip()
     failures = capture_scenes(manifest, BASELINE_DIR)
     if failures:
         print("基线更新 FAIL（截图失败，不登记）:")
@@ -316,6 +614,12 @@ def cmd_visual(args) -> int:
         manifest = load_manifest()
     except (ValueError, OSError, json.JSONDecodeError) as exc:
         print(f"视觉回归门 FAIL（fail-closed）: {exc}")
+        return 1
+    failures = validate_manifest(manifest)
+    if failures:
+        print("视觉回归门 FAIL（manifest 参数/覆盖核查）:")
+        for f in failures:
+            print(" -", f)
         return 1
     if args.update_baseline:
         if not args.reason:

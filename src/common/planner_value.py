@@ -135,7 +135,7 @@ def flag_or_none(value: Any) -> Optional[bool]:
 def targets_or_none(value: Any) -> Optional[List[str]]:
     """Bounded list of bounded target labels; bare str refused
     here (the TS core owns the bad_targets code for non-lists)."""
-    if not isinstance(value, list) or len(value) > MAX_TARGETS:
+    if type(value) is not list or len(value) > MAX_TARGETS:
         return None
     out = []
     for item in value:
@@ -173,7 +173,7 @@ def labels_or_none(value: Any) -> Optional[List[str]]:
     entry, never split into characters; garbage reads None."""
     if isinstance(value, str):
         items = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    elif type(value) in (list, tuple, set, frozenset):
         items = list(value)
     else:
         return None
@@ -228,7 +228,7 @@ def present_keys_or_none(inputs: Any) -> Optional[List[str]]:
     Non-dict inputs read None (refused, never crash)."""
     if inputs is None:
         return []
-    if not isinstance(inputs, dict):
+    if type(inputs) is not dict:
         return None
     from .retention_value import shadow_word
 
@@ -242,7 +242,9 @@ def present_keys_or_none(inputs: Any) -> Optional[List[str]]:
         if folded in seen:
             return None
         seen.add(folded)
-        if val is None or val == "" or val == [] or val == {}:
+        if val is None or (type(val) is str and val == "") \
+                or (type(val) is list and val == []) \
+                or (type(val) is dict and val == {}):
             continue
         out.append(name)
     return sorted(out)
@@ -369,7 +371,7 @@ def approval_view_or_none(
     remaining instead of crashing the plan view."""
     from .step_value import step_epoch_or_none
 
-    if not isinstance(approval, dict):
+    if type(approval) is not dict:
         return None
     expires = step_epoch_or_none(approval.get("expires_at"))
     return {
@@ -396,7 +398,7 @@ def emit_facts_or_none(
     """
     from .step_value import step_int_or_none
 
-    if not isinstance(plan, dict) or not isinstance(step, dict):
+    if type(plan) is not dict or type(step) is not dict:
         return None
     bot_id = bot_ref_or_none(step.get("bot_id"))
     plan_id = _judged_label(plan.get("plan_id"))
@@ -518,7 +520,7 @@ def capabilities_or_none(value: Any) -> Optional[List[str]]:
     entries dropped, wholly garbage reads None."""
     if isinstance(value, str):
         items: List[Any] = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    elif type(value) in (list, tuple, set, frozenset):
         items = list(value)
     else:
         return None
@@ -551,7 +553,7 @@ def roster_list_or_empty(value: Any) -> List[Dict[str, Any]]:
     garbage rows hid a true employee.  Scan is bounded,
     judged rows are capped at MAX_ROSTER.
     """
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     roster: List[Dict[str, Any]] = []
     for item in value[:10000]:

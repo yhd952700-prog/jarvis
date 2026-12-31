@@ -138,7 +138,11 @@ def code_alive(entry: Any, *, now: float,
 
 def revoked_flag(value: Any) -> bool:
     """Stored revoked_at: any truthy garbage stays revoked."""
-    return bool(value)
+    if value is None or value is False:
+        return False
+    if type(value) in (int, float, str, list, dict, tuple, set):
+        return bool(value)
+    return True
 
 
 def _display_text(value: Any, cap: int) -> Optional[str]:

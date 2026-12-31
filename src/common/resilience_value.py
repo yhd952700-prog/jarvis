@@ -90,7 +90,7 @@ def exception_tuple(value: Any, field: str) -> Tuple[Type[Exception], ...]:
     list 规范化为 tuple，空/垃圾拒绝（不静默读全部）。"""
     if isinstance(value, type):
         value = (value,)
-    if not isinstance(value, (list, tuple)) or not value \
+    if type(value) not in (list, tuple) or not value \
             or len(value) > MAX_CALLABLES or not all(
                 isinstance(e, type) and issubclass(e, Exception)
                 for e in value):
@@ -126,7 +126,7 @@ def callable_list(value: Any, field: str) -> List[Callable]:
         return []
     if callable(value):
         return [_sync(value, field)]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > MAX_CALLABLES:
         raise ValueError(f"{field} must be a list of callables")
     return [_sync(v, field) for v in value]

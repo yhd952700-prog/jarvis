@@ -837,13 +837,7 @@ def parse_drill_evidence(raw: Any) -> bool:
     if type(raw) is not bytes or len(raw) > 1024 * 1024:
         return False
 
-    def _no_dup(pairs):
-        out = {}
-        for key, value in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = value
-        return out
+    from src.common.json_codec import strict_object_pairs as _no_dup
 
     def _no_const(_value):
         raise ValueError("non-finite constant")

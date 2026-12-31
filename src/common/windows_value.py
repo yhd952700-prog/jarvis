@@ -47,7 +47,7 @@ def handle_list(value: Any) -> Optional[Tuple[List[int], int]]:
     A bare string is one garbage value, never a sequence of
     one-character fake handles.
     """
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     handles: List[int] = []
     bad = 0
@@ -79,7 +79,7 @@ def flag(value: Any) -> bool:
 
 def process_tuple(value: Any) -> Tuple[str, str, str]:
     """(name, exe, error) read surface; garbage cleans, never repr."""
-    if not isinstance(value, (list, tuple)) or len(value) != 3:
+    if type(value) not in (list, tuple) or len(value) != 3:
         return "", "", "process_unavailable:shape"
     name, exe, error = value
     return (clean_text(name, 512), clean_text(exe, 4096),
@@ -118,7 +118,7 @@ def offscreen_or_true(value: Any) -> bool:
 
 
 def children_list(value: Any) -> Optional[List[Any]]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     return list(value)
 
@@ -167,7 +167,7 @@ def keys_or_raise(value: Any, vk_names: Any) -> List[str]:
 
     A bare string is refused (it would split into per-char presses
     the caller never asked for as a combo)."""
-    if not isinstance(value, (list, tuple)) or not value:
+    if type(value) not in (list, tuple) or not value:
         raise ValueError("unsupported key combo")
     keys: List[str] = []
     for item in value:

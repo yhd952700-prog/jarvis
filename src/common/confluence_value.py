@@ -176,7 +176,7 @@ def confluence_labels_or_raise(value: Any) -> list:
     """标签列表：裸字符串是一个标签，绝不逐字拆。"""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)) or not value \
+    if type(value) not in (list, tuple) or not value \
             or len(value) > _MAX_ITEMS:
         raise ValueError("invalid confluence labels")
     out = []
@@ -239,7 +239,7 @@ def confluence_content_type_header_or_raise(value: Any) -> str:
 def confluence_rows(data: Any, key: str = "results") -> list:
     """列表读面：坏行跳过，容器垃圾读空表不崩整表。"""
     rows = data.get(key) if isinstance(data, dict) else None
-    if not isinstance(rows, list):
+    if type(rows) is not list:
         return []
     return [r for r in rows if isinstance(r, dict)]
 
@@ -271,7 +271,7 @@ def confluence_string_list_value(value: Any) -> list:
     if isinstance(value, str):
         text = value.strip()
         return [text[:255]] if text else []
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out = []
     for item in value[:_MAX_ITEMS]:

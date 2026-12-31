@@ -10,7 +10,6 @@ gate_value，不另立副本；TS 判定核心不动。
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
 from src.common.gate_value import (
@@ -58,9 +57,9 @@ def golden_finite_or_none(value: Any) -> Optional[float]:
 def golden_store_path(value: Any) -> Optional[str]:
     if value is None:
         return None
-    if isinstance(value, Path):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         text = str(value)
-    elif isinstance(value, str):
+    elif type(value) is str:
         text = value.strip()
     else:
         raise TypeError("golden store_path must be text or Path")
@@ -97,7 +96,7 @@ def golden_detail(data: Mapping[str, Any]) -> str:
     reasons = data.get("reasons")
     if isinstance(reasons, str):
         return gate_text(reasons, 1000)
-    if isinstance(reasons, (list, tuple)):
+    if type(reasons) in (list, tuple):
         parts = [gate_text(item, 300) for item in reasons]
         return "; ".join(p for p in parts if p)[:1000]
     return ""
@@ -107,7 +106,7 @@ def golden_reasons(value: Any) -> list:
     if isinstance(value, str):
         text = gate_text(value, 500)
         return [text] if text else []
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         return [text for item in value
                 if (text := gate_text(item, 500))]
     return []
@@ -128,12 +127,12 @@ def golden_params(value: Any) -> Dict[str, Any]:
 def golden_unwrap_error(response: Any, default_message: str):
     """回包错误形状判定：(name, message, reason) 全判定，
     垃圾不回吐；ok 真 True 时返回 None。"""
-    if not isinstance(response, Mapping):
+    if type(response) is not dict:
         return "Error", default_message, None
     if response.get("ok") is True:
         return None
     error = response.get("error")
-    if not isinstance(error, Mapping):
+    if type(error) is not dict:
         return "Error", default_message, None
     name = gate_identity_or_none(error.get("name")) or "Error"
     message = gate_text(error.get("message"), 1000) \

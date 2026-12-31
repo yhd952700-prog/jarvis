@@ -284,13 +284,7 @@ def judged_state(value: Any) -> dict[str, Any] | None:
     return out
 
 
-def _no_duplicates(pairs: list) -> dict:
-    out: dict = {}
-    for key, value in pairs:
-        if key in out:
-            raise ValueError("duplicate key")
-        out[key] = value
-    return out
+from src.common.json_codec import strict_object_pairs as _no_duplicates
 
 
 def parse_state_text(text: Any) -> dict[str, Any] | None:

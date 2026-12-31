@@ -47,7 +47,7 @@ def args_or_none(value: Any) -> Optional[List[str]]:
     characters; containers/oversize/NUL/surrogates refuse."""
     if isinstance(value, str):
         items: List[Any] = [value]
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple):
         items = list(value)
     else:
         return None
@@ -135,7 +135,7 @@ def command_fields_or_none(name: Any, description: Any,
         return None
     if isinstance(aliases, str):
         alias_items: List[Any] = [aliases]
-    elif isinstance(aliases, (list, tuple)):
+    elif type(aliases) in (list, tuple):
         alias_items = list(aliases)
     elif aliases is None:
         alias_items = []

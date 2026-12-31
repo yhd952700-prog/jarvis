@@ -15,6 +15,8 @@ def judged_busy_timeout_ms(value: Any, default: int = 5000) -> int:
 def judged_paths(value: Any) -> list[Path]:
     if isinstance(value, (str, bytes, os.PathLike)) or value is None:
         return [Path(value)] if isinstance(value, os.PathLike) else []
+    if type(value) not in (list, tuple, set, frozenset):
+        return []
     try:
         items = list(value)
     except TypeError:
@@ -23,14 +25,14 @@ def judged_paths(value: Any) -> list[Path]:
     for item in items[:10000]:
         if isinstance(item, os.PathLike):
             out.append(Path(item))
-        elif isinstance(item, str) and item and "\x00" not in item:
+        elif type(item) is str and item and "\x00" not in item:
             out.append(Path(item))
     return out
 
 
 def judged_table_names(value: Any) -> list[str] | None:
     """None = garbage shape (fail-closed); list = judged names only."""
-    if isinstance(value, (str, bytes)) or value is None:
+    if type(value) not in (list, tuple, set, frozenset):
         return None
     try:
         items = list(value)
@@ -38,7 +40,7 @@ def judged_table_names(value: Any) -> list[str] | None:
         return None
     out: list[str] = []
     for item in items[:10000]:
-        if isinstance(item, str) and item and len(item) <= 512 and "\x00" not in item:
+        if type(item) is str and item and len(item) <= 512 and "\x00" not in item:
             if item not in out:
                 out.append(item)
     return out
@@ -65,7 +67,7 @@ def judged_positive_id(value: Any) -> int:
 def judged_id_list(value: Any) -> list[int] | None:
     if value is None:
         return None
-    if isinstance(value, (str, bytes)):
+    if type(value) not in (list, tuple):
         raise ValueError("invalid inventory id list")
     try:
         items = list(value)

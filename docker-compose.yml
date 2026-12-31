@@ -59,7 +59,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-jarvis}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d
     # 不暴露到主机 —— 仅容器网络内可达，通过 app 服务中转
     expose:
       - "5432"

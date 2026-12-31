@@ -335,8 +335,8 @@ def judged_jsonable(
     seen = _seen if _seen is not None else set()
     if id(value) in seen:
         return None
-    if isinstance(value, (list, tuple)):
-        base = list if isinstance(value, list) else tuple
+    if type(value) in (list, tuple):
+        base = list if type(value) is list else tuple
         seen.add(id(value))
         try:
             out = []
@@ -571,8 +571,12 @@ def judged_formatter_text_or_none(value: Any, maximum: int = 1000):
 def log_tail_parts_or_none(parts) -> Optional[list]:
     """Relative log path tail; any ``..`` (either separator, so a
     Windows traversal cannot hide in a POSIX-parsed config) refuses."""
+    if type(parts) not in (list, tuple):
+        return None
     cleaned = []
     for part in parts:
+        if type(part) not in (str, int, float):
+            return None
         for piece in str(part).replace("\\", "/").split("/"):
             if piece in ("", "."):
                 continue

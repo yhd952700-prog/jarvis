@@ -446,6 +446,8 @@ def webhook_payload_text_or_none(value: Any) -> Optional[str]:
             if len(node) > 1000:
                 raise ValueError
             return [clean(item, depth + 1) for item in node]
+        if type(node) not in (str, int, float, bool, type(None)):
+            raise ValueError
         if type(node) is str and _bad_value_text(node):
             raise ValueError
         if type(node) is float and node == 0.0:
@@ -460,7 +462,7 @@ def webhook_payload_text_or_none(value: Any) -> Optional[str]:
         # allow_nan=False：NaN/Infinity 不是合法 JSON，接收方解析
         # 必失败，不许冒充可投递 payload 落盘。
         text = json.dumps(value, ensure_ascii=False, allow_nan=False)
-    except (TypeError, ValueError, RecursionError):
+    except Exception:
         return None
     if len(text.encode("utf-8")) > MAX_WEBHOOK_PAYLOAD_BYTES:
         return None

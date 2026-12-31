@@ -314,6 +314,12 @@ def decode_threat_bytes(raw: bytes) -> str:
 
     UTF-16/32 (BOM or NUL-pattern) previously decoded as UTF-8
     replacement soup and read clean; it is the same payload."""
+    # Exact bytes copy: an evil bytes subclass decode hook
+    # crashed the scan (guard-value cluster10).
+    if type(raw) is not bytes:
+        if not isinstance(raw, (bytes, bytearray)):
+            return ""
+        raw = bytes(raw)
     if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
         return raw.decode("utf-32", errors="replace")
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):

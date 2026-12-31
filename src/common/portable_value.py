@@ -63,9 +63,9 @@ def judged_epoch_iso(value: Any) -> str:
 
 def judged_rows_or_empty(value: Any) -> List[Dict[str, Any]]:
     """读面行表：list/tuple 的 dict 行才收，裸串/垃圾行跳过不崩。"""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
-    return [row for row in value if isinstance(row, dict)]
+    return [row for row in value if type(row) is dict]
 
 
 def judged_mapping_or_empty(value: Any) -> Dict[str, Any]:
@@ -115,12 +115,12 @@ def clean_bot_config(bot: Dict[str, Any]) -> Dict[str, Any]:
     def clean(value: Any, depth: int = 0) -> Any:
         if depth > 8:
             return None
-        if isinstance(value, dict):
+        if type(value) is dict:
             return {
                 k: clean(v, depth + 1)
                 for k, v in value.items() if not _bot_secret_key(k)
             }
-        if isinstance(value, (list, tuple)):
+        if type(value) in (list, tuple):
             return [clean(v, depth + 1) for v in value[:10000]]
         return clean_export_value(value)
 

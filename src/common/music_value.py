@@ -41,7 +41,7 @@ def midi_note_fields_or_raise(pitch: Any, velocity: Any,
 
 
 def midi_notes_or_raise(notes: Any, note_type: type) -> list:
-    if not isinstance(notes, (list, tuple)):
+    if type(notes) not in (list, tuple):
         raise ValueError("notes must be a list of MidiNote")
     out = list(notes)
     for note in out:
@@ -73,8 +73,7 @@ def midi_data_facts(data: Any) -> dict[str, Any]:
         raw = bytes(data)
         return {"data_kind": "bytes", "data_bytes": list(raw),
                 "data_type": type(data).__name__}
-    if data is None or (isinstance(
-            data, (str, list, tuple, dict, set, frozenset))
+    if data is None or (type(data) in (str, list, tuple, dict, set, frozenset)
             and len(data) == 0) or (
             type(data) in (int, float) and data == 0):
         return {"data_kind": "other", "data_nonempty": False}

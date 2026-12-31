@@ -23,7 +23,7 @@ _META_KEY_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
 def texts_or_raise(value: Any) -> list:
     """Provider input: a sequence of strings; a bare string is ONE
     text, never an iterable of characters to embed one by one."""
-    if isinstance(value, (str, bytes)) or value is None:
+    if type(value) not in (list, tuple):
         raise ValueError("texts must be a sequence of strings")
     try:
         items = list(value)
@@ -48,7 +48,7 @@ def validated_vectors(value: Any, expected: int) -> list:
     """Provider-returned batch: count matches inputs, every vector
     non-empty finite numbers (chunk_value authority), one shared
     dimension -- mixed dimensions would silently skip in search."""
-    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+    if isinstance(value, (str, bytes)) or type(value) not in (list, tuple):
         raise ValueError("vectors must be a list")
     if len(value) != expected:
         raise ValueError("vector count does not match input count")
@@ -99,6 +99,8 @@ def index_meta_items(values: Any) -> list:
     """Index-meta write shape: token keys; string/int/finite-float/
     bool values only (embedding_dim is an int by design). None and
     containers are rejected, never stored as repr/'None'."""
+    if type(values) is not dict:
+        raise ValueError("index meta must be a mapping")
     items = []
     for key, value in dict(values).items():
         if not isinstance(key, str) or not _META_KEY_RE.match(key):
@@ -151,9 +153,9 @@ _FILTER_CLAUSES = ("must", "should", "must_not")
 
 
 def judged_payload_filter(value: Any, space_id: Any) -> Optional[dict]:
-    if not isinstance(space_id, str) or not space_id:
+    if type(space_id) is not str or not space_id:
         return None
-    if not isinstance(value, dict) or not value:
+    if type(value) is not dict or not value:
         return None
     if any(key not in _FILTER_CLAUSES for key in value):
         return None
@@ -164,14 +166,14 @@ def judged_payload_filter(value: Any, space_id: Any) -> Optional[dict]:
         if clause not in value:
             continue
         conditions = value[clause]
-        if not isinstance(conditions, list) or not conditions:
+        if type(conditions) is not list or not conditions:
             return None
         total += len(conditions)
         if total > MAX_FILTER_CONDITIONS:
             return None
         judged = []
         for condition in conditions:
-            if not isinstance(condition, dict) \
+            if type(condition) is not dict \
                     or set(condition) != {"key", "match"}:
                 return None
             key, match = condition["key"], condition["match"]

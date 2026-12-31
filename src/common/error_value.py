@@ -57,7 +57,7 @@ def judged_error_message(value: Any) -> str:
 def _extra_value_ok(value: Any) -> bool:
     if isinstance(value, str):
         return len(value) <= _MAX_EXTRA_STRING
-    if isinstance(value, list):
+    if type(value) is list:
         return len(value) <= 64 and all(_extra_value_ok(v) for v in value)
     if isinstance(value, dict):
         return len(value) <= _MAX_EXTRA_KEYS and all(

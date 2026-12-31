@@ -405,9 +405,9 @@ def series_values_facts_or_none(
                 "values_type": _type_name_or_other(kind.__name__)}
     # series-check-b: evil list/tuple/set subclass __iter__
     # hooks yielded different samples; stored contents only.
-    if isinstance(values, list):
+    if type(values) is list:
         iterable = list.__iter__(values)
-    elif isinstance(values, tuple):
+    elif type(values) is tuple:
         iterable = tuple.__iter__(values)
     elif isinstance(values, (set, frozenset)):
         iterable = type(values).__iter__(values) \

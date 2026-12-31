@@ -288,7 +288,7 @@ def event_fields_or_none(event: Any) -> Optional[dict]:
 
 def _judged_rows(rows: Any, judge) -> list:
     """Judged poll rows: garbage does not eat the budget."""
-    if not isinstance(rows, (list, tuple)):
+    if type(rows) not in (list, tuple):
         return []
     out = []
     for raw in list(rows)[:MAX_POLL_EXAMINED]:

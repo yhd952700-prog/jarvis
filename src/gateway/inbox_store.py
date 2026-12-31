@@ -79,13 +79,7 @@ def _load_payload() -> Dict[str, Any]:
         if os.path.getsize(store_path()) > 64 * 1024 * 1024:
             return _default_store()
 
-        def _no_dupes(pairs):
-            out = {}
-            for k, v in pairs:
-                if k in out:
-                    raise ValueError("duplicate key")
-                out[k] = v
-            return out
+        from src.common.json_codec import strict_object_pairs as _no_dupes
         raw = json.loads(read_text_with_retry(store_path()),
                          object_pairs_hook=_no_dupes,
                          parse_constant=lambda c: (_ for _ in ()).throw(

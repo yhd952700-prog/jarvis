@@ -226,10 +226,10 @@ def _clean_params(value: Any, depth: int, max_depth: int,
         if poison is not None:
             poison.append(True)
         return None
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         if id(value) in seen:
             return None
-        base = list if isinstance(value, list) else tuple
+        base = list if type(value) is list else tuple
         seen.add(id(value))
         try:
             if base.__len__(value) > max_items \

@@ -51,7 +51,7 @@ def num_out(value: Any) -> Any:
 
 def run_ids(value: Any) -> list:
     """Real run-id list; a bare string never widens to characters."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         raise ValueError("run_ids must be a list of run identifiers")
     ids = []
     for item in value[:MAX_RUN_IDS]:

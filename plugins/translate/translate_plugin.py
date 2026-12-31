@@ -628,7 +628,7 @@ class TranslatePlugin(BasePlugin):
     def _make_cache_key(self, text: str, source: str, target: str) -> str:
         """Create a cache key for a translation request."""
         raw = f"{source}:{target}:{text.lower().strip()}"
-        return hashlib.md5(raw.encode("utf-8")).hexdigest()
+        return hashlib.md5(raw.encode("utf-8"), usedforsecurity=False).hexdigest()
 
     def _cache_result(self, key: str, result: TranslationResult) -> None:
         """Cache a translation result with LRU eviction."""

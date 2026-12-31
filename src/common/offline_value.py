@@ -46,11 +46,11 @@ def clean_probe(probe: Any) -> Dict[str, Any]:
 
 
 def clean_backends(rows: Any) -> List[Dict[str, Any]]:
-    if not isinstance(rows, list):
+    if type(rows) is not list:
         return []
     out = []
     for row in rows:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             continue
         name = _text(row.get("backend"), 64)
         if name is None:

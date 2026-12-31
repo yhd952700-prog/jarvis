@@ -127,13 +127,7 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
         raise SocialQueueError(
             "社交队列账本过大，已停止操作，原文件保留。")
     if text is not None:
-        def _no_dup(pairs):
-            obj = {}
-            for k, v in pairs:
-                if k in obj:
-                    raise ValueError("duplicate key")
-                obj[k] = v
-            return obj
+        from src.common.json_codec import strict_object_pairs as _no_dup
         try:
             # social-check-d: duplicate "drafts" keys silently
             # overwrote rows; extra top keys (api_key) rode

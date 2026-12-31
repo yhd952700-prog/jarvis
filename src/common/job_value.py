@@ -202,7 +202,7 @@ def job_status_or_none(value: Any, *,
     if allow_empty and (type(value) is str and value == ""):
         return ""
     text = _folded_job_word(value)
-    return text if text in _JOB_STATUSES and text else None
+    return text if type(text) is str and text in _JOB_STATUSES and text else None
 
 
 def job_stub_named(name: Any) -> bool:

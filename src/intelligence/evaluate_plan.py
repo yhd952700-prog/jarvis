@@ -47,9 +47,11 @@ from typing import Any
 
 from ._common import (
     IntelError,
+    IntelProbe,
     codepoints as _codepoints,
     probe_finite as _finite,
     probe_get as _get,
+    probe_space_gate,
     probe_same_space as _same_space,
     probe_text_ok as _text_ok,
 )
@@ -78,70 +80,16 @@ def _judge(method: str, envelope: str, params: dict[str, Any],
 
 
 def _space_gate(method: str, space_id: Any) -> str:
-    """Probe require_space in legacy order; the TS
-    core decides the refusal. An invalid claim
-    travels under global_legacy."""
-    from src.dual_engine.intel_evaluate_plan_judgement import (
-        GLOBAL_SPACE,
-    )
+    from src.dual_engine.intel_evaluate_plan_judgement import GLOBAL_SPACE
 
-    errors: dict[str, BaseException] = {}
-    if not isinstance(space_id, str):
-        envelope, kind = GLOBAL_SPACE, "not_str"
-    else:
-        try:
-            truthy = bool(space_id.strip())
-        except BaseException as exc:  # noqa: BLE001 - TS selects
-            envelope, kind = GLOBAL_SPACE, "ok"
-            errors["space_probe"] = exc
-        else:
-            if truthy:
-                envelope, kind = str.__str__(space_id), "ok"
-            else:
-                envelope, kind = GLOBAL_SPACE, "blank"
-    verdict = _judge(
-        method, envelope,
-        {"phase": "space", "space_kind": kind,
-         "stop": "error" if errors else None,
-         "error_source": "space_probe" if errors else None},
-        errors, {"refuse_space": "space_id required"})
-    if verdict.get("action") != "continue":
-        raise TypeError(
-            f"intel evaluate-plan space verdict unexpected: "
-            f"{verdict.get('action')!r}")
-    return envelope
+    return probe_space_gate(
+        _judge, GLOBAL_SPACE, method, space_id,
+        label="evaluate-plan")
 
 
-class _EvaluatePlanProbe:
-    """Legacy-order probe state: facts for the TS
-    core, captured errors and refusal messages
-    rendered locally. Probing stops at the first
-    potential refusal or probe error, exactly
-    where legacy would have raised."""
-
+class _EvaluatePlanProbe(IntelProbe):
     def __init__(self, method_kind: str) -> None:
-        self.facts: dict[str, Any] = {
-            "phase": "body", "method_kind": method_kind,
-            "stop": None, "error_source": None}
-        self.errors: dict[str, BaseException] = {}
-        self.refusals: dict[str, str] = {}
-
-    @property
-    def stopped(self) -> bool:
-        return self.facts["stop"] is not None
-
-    def refuse(self, action: str, message: str) -> None:
-        self.facts["stop"] = action
-        self.refusals[action] = message
-
-    def error(self, source: str, exc: BaseException) -> None:
-        self.facts["stop"] = "error"
-        self.facts["error_source"] = source
-        self.errors[source] = exc
-
-    def judge(self, method: str, envelope: str) -> dict[str, Any]:
-        return _judge(method, envelope, self.facts,
-                      self.errors, self.refusals)
+        super().__init__(method_kind, _judge)
 
 
 def eval_verdict(space_id: str, *, deterministic_checks: Any,

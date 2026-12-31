@@ -205,13 +205,7 @@ def _registry_path(registry_override: Optional[Path], data_dir: Path) -> Optiona
 
 def _load_registry(path: Path) -> Tuple[Optional[Union[Dict[str, Any], List[Any]]], List[Dict[str, Any]]]:
     """返回 (原始文档, 行列表)；不可读时返回 (None, [])。"""
-    def _no_dupes(pairs):
-        obj = {}
-        for k, v in pairs:
-            if k in obj:
-                raise ValueError("duplicate key")
-            obj[k] = v
-        return obj
+    from src.common.json_codec import strict_object_pairs as _no_dupes
 
     try:
         if path.stat().st_size > 16 * 1024 * 1024:

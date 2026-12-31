@@ -129,7 +129,7 @@ def wp_int_list_or_none(value: Any, what: str) -> Optional[list]:
         return None
     if isinstance(value, (int, str)) and not isinstance(value, bool):
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError(f"invalid wordpress {what}")
     out = []
@@ -146,7 +146,7 @@ def wp_roles_or_none(value: Any) -> Optional[list]:
         return None
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError("invalid wordpress roles")
     out = []
@@ -213,7 +213,7 @@ def wp_filename_or_raise(value: Any) -> str:
 
 
 def wp_file_content_or_raise(value: Any) -> bytes:
-    if not isinstance(value, (bytes, bytearray)) \
+    if type(value) not in (bytes, bytearray) \
             or not value or len(value) > 64 * 1024 * 1024:
         raise ValueError("invalid wordpress file_content")
     return bytes(value)
@@ -225,14 +225,14 @@ def wp_file_content_or_raise(value: Any) -> bytes:
 
 def wp_rows(data: Any) -> list:
     """列表读面：坏行跳过，容器垃圾读空表不崩整表。"""
-    if not isinstance(data, list):
+    if type(data) is not list:
         return []
     return [r for r in data if isinstance(r, dict)]
 
 
 def wp_total_value(headers: Any, key: str) -> int:
     """分页头：垃圾读 0（此前 int("x") 崩整表）。"""
-    if not isinstance(headers, dict):
+    if type(headers) is not dict:
         return 0
     total = crm_int_value(headers.get(key))
     return total if total >= 0 else 0
@@ -255,7 +255,7 @@ def wp_string_list_value(value: Any) -> list:
     if isinstance(value, str):
         text = value.strip()
         return [text[:255]] if text else []
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out = []
     for item in value[:_MAX_ITEMS]:
@@ -290,7 +290,7 @@ def clean_extra(value: Any) -> dict:
                     cur[key] = ""
                 else:
                     stack.append(item)
-        elif isinstance(cur, list):
+        elif type(cur) is list:
             for i, item in enumerate(cur):
                 if isinstance(item, str) and item.strip().lower(
                 ).startswith(("javascript:", "data:", "vbscript:")):

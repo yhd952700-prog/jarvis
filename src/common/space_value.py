@@ -1446,13 +1446,7 @@ def _strict_json_object(text: Any) -> Dict[str, Any]:
     if not isinstance(text, str) or len(text) > 65536:
         return {}
 
-    def no_dup(pairs):
-        out = {}
-        for k, v in pairs:
-            if k in out:
-                raise ValueError("duplicate key")
-            out[k] = v
-        return out
+    from src.common.json_codec import strict_object_pairs as no_dup
 
     def no_const(_v):
         raise ValueError("non-finite")

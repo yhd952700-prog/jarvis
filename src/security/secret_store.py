@@ -852,13 +852,7 @@ class LocalEncryptedSecretStore(SecretStore):
         if not isinstance(raw, (bytes, bytearray)) or len(raw) > 1_048_576:
             raise SecretBackendUnavailable("master key material is corrupt")
         try:
-            def _no_dup(pairs):
-                out = {}
-                for k, v in pairs:
-                    if k in out:
-                        raise ValueError("duplicate key")
-                    out[k] = v
-                return out
+            from src.common.json_codec import strict_object_pairs as _no_dup
             payload = json.loads(raw.decode("utf-8"),
                                  object_pairs_hook=_no_dup)
             if not isinstance(payload, dict) \

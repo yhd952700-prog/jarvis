@@ -90,14 +90,14 @@ def clean_poll_report(out: Any, keys: Iterable[str]) -> Optional[dict]:
     """Whitelist-clean a poll sub-report's counts; a non-dict
     report reads None so the caller counts an error instead of
     fabricating zeros-as-success."""
-    if not isinstance(out, dict):
+    if type(out) is not dict:
         return None
     return {key: poll_count(out.get(key)) for key in keys}
 
 
 def poll_job_id(value: Any) -> Optional[str]:
     """Poll job id: bounded label text, else None."""
-    if not isinstance(value, str) or not value or len(value) > 256:
+    if type(value) is not str or not value or len(value) > 256:
         return None
     if value != value.strip() or any(
             ch.isspace() or ord(ch) < 32 for ch in value):
@@ -109,13 +109,13 @@ def clean_poll_result(result: Any, job_id: Any) -> Optional[dict]:
     """Whitelist-clean a finetune poll result; non-dict reads None.
     Unknown/garbage status reads ``unknown`` (never success), a
     garbage output model reads None, extra fields never ride."""
-    if not isinstance(result, dict):
+    if type(result) is not dict:
         return None
     status = result.get("status")
-    if not isinstance(status, str) or status not in _POLL_STATUSES:
+    if type(status) is not str or status not in _POLL_STATUSES:
         status = "unknown"
     model = result.get("output_model")
-    if not isinstance(model, str) or not model or len(model) > 256 \
+    if type(model) is not str or not model or len(model) > 256 \
             or any(ord(ch) < 32 for ch in model):
         model = None
     return {"job_id": poll_job_id(job_id), "status": status,

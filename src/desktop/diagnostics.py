@@ -3153,13 +3153,7 @@ def verify_bundle(path: str | Path) -> list[str]:
                             f"{shown}: 内容仍含明文凭据（{format_hits(residual)}）"
                         )
                 if key == "diagnosis.json":
-                    def _no_dupes(pairs):
-                        obj = {}
-                        for k, v in pairs:
-                            if k in obj:
-                                raise ValueError("duplicate key")
-                            obj[k] = v
-                        return obj
+                    from src.common.json_codec import strict_object_pairs as _no_dupes
                     with contextlib.suppress(ValueError, TypeError):
                         parsed = json.loads(
                             content, object_pairs_hook=_no_dupes)

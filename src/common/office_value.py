@@ -34,7 +34,7 @@ LIST_LIMIT = 10_000
 
 def exact_text(value, max_len, *, multiline=False):
     """Exact bounded text or None; hooks never run."""
-    if type(value) is not str:
+    if type(value) is not str or type(max_len) is not int or max_len <= 0:
         return None
     text = value.strip()
     if not text or len(text) > max_len:

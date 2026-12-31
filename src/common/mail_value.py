@@ -95,7 +95,7 @@ def mail_recipients_or_raise(value: Any, what: str,
         if required:
             raise ValueError(f"invalid mail {what}")
         return []
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_RECIPIENTS:
         raise ValueError(f"invalid mail {what}")
     return [mail_recipient_or_raise(v) for v in value]
@@ -106,12 +106,15 @@ _SENSITIVE = {"approval_id", "api_key", "apikey", "access_token",
 
 
 def _reject_sensitive(value: Any, what: str) -> None:
-    if isinstance(value, dict):
+    if isinstance(value, (dict, list, str)) and type(value) not in (
+            dict, list, tuple, str):
+        raise ValueError(f"invalid mail {what} container subclass")
+    if type(value) is dict:
         for k, v in value.items():
-            if isinstance(k, str) and k.lower() in _SENSITIVE:
+            if type(k) is str and k.lower() in _SENSITIVE:
                 raise ValueError(f"invalid mail {what} sensitive key")
             _reject_sensitive(v, what)
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple):
         for v in value:
             _reject_sensitive(v, what)
 
@@ -120,14 +123,14 @@ def mail_extra_or_raise(value: Any) -> dict:
     """extra/kwargs：保留键（覆盖/审批单漏入）一律拒绝。"""
     if value is None or (type(value) is dict and not value):
         return {}
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         raise ValueError("invalid mail extra")
     if set(value) & _RESERVED:
         raise ValueError("invalid mail extra reserved key")
     _reject_sensitive(value, "extra")
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+    except Exception as exc:
         raise ValueError("mail extra not JSON serializable") from exc
     if len(encoded) > 100_000:
         raise ValueError("mail extra exceeds size limit")
@@ -156,7 +159,7 @@ def mail_id_or_raise(value: Any, what: str = "id") -> int:
 def mail_id_list_or_raise(value: Any, what: str = "list_ids") -> list:
     if value is None or (type(value) is list and not value):
         return []
-    if not isinstance(value, (list, tuple)) or len(value) > 500:
+    if type(value) not in (list, tuple) or len(value) > 500:
         raise ValueError(f"invalid mail {what}")
     return [mail_id_or_raise(v, what) for v in value]
 
@@ -165,7 +168,7 @@ def mail_str_list_or_raise(value: Any, what: str,
                            allowed: Optional[set] = None) -> list:
     if value is None or (type(value) is list and not value):
         return []
-    if not isinstance(value, (list, tuple)) or len(value) > 100:
+    if type(value) not in (list, tuple) or len(value) > 100:
         raise ValueError(f"invalid mail {what}")
     out = []
     for v in value:
@@ -238,7 +241,7 @@ def mail_flag_value(value: Any) -> bool:
 
 
 def mail_id_list_value(value: Any) -> list:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [v for v in value
             if type(v) is int
@@ -246,26 +249,26 @@ def mail_id_list_value(value: Any) -> list:
 
 
 def mail_str_list_value(value: Any) -> list:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [v for v in value if isinstance(v, str)][:100]
 
 
 def mail_rows(data: Any, key: str) -> list:
-    if not isinstance(data, dict):
+    if type(data) is not dict:
         return []
     rows = data.get(key)
-    if not isinstance(rows, (list, tuple)):
+    if type(rows) not in (list, tuple):
         return []
-    return [r for r in rows if isinstance(r, dict)][:1000]
+    return [r for r in rows if type(r) is dict][:1000]
 
 
 def mail_dict_value(value: Any) -> dict:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     try:
         return json.loads(json.dumps(value, allow_nan=False))
-    except (TypeError, ValueError):
+    except Exception:
         return {}
 
 
@@ -280,7 +283,7 @@ def mail_json_or_raise(value: Any, what: str) -> Any:
     _reject_sensitive(value, what)
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+    except Exception as exc:
         raise ValueError(
             f"mail {what} not JSON serializable") from exc
     if len(encoded) > 1_000_000:
@@ -424,7 +427,7 @@ def mail_domain_entries(value: Any) -> list:
     each bounded, list capped; garbage entries dropped."""
     if type(value) is str:
         items = [value]
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple):
         items = list(value[:200])
     else:
         return []
@@ -437,7 +440,7 @@ def mail_domain_entries(value: Any) -> list:
 
 
 def _domain_list_value(value: Any) -> Optional[list]:
-    if not isinstance(value, (list, tuple)) or len(value) > 200:
+    if type(value) not in (list, tuple) or len(value) > 200:
         return None
     out = []
     for item in value:
@@ -453,7 +456,7 @@ def judged_validate_domains_verdict(
     """TS validate verdict backfill: exact shape or None
     (caller reads honest unchecked). Extra/secret keys, false
     strings, bare-string lists and invented caps all refuse."""
-    if not isinstance(result, dict) or set(result) != {
+    if type(result) is not dict or set(result) != {
             "checked", "allowed_domains", "invalid_domains",
             "max_allowed_domains", "exceeds_max", "valid"}:
         return None
@@ -481,7 +484,7 @@ def judged_validate_domains_verdict(
 def judged_check_member_verdict(
         result: Any, address: str) -> Optional[dict]:
     """TS check-member verdict backfill: exact shape or None."""
-    if not isinstance(result, dict) or set(result) != {
+    if type(result) is not dict or set(result) != {
             "email", "suggestion", "email_typo_checked",
             "allowed_domains", "invalid_domains",
             "organization_domains_checked",

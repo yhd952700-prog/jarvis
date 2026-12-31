@@ -46,6 +46,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from typing import Any
+from src.common.money_amount import decimal_of_int as _decimal_of_int
 
 ENABLED_ENV = "JARVIS_RAKAZO_LAYOUT_ENABLED"
 
@@ -75,20 +76,6 @@ class _Omitted:
 _OMITTED = _Omitted()
 
 
-def _decimal_of_int(value: int) -> str:
-    """int -> decimal string (chunked, past the str(int) digit cap)."""
-    if value == 0:
-        return "0"
-    sign = "-" if value < 0 else ""
-    rest = abs(value)
-    chunks = []
-    while rest:
-        rest, chunk = divmod(rest, 10**9)
-        chunks.append(chunk)
-    head = str(chunks.pop())
-    return sign + head + "".join(f"{chunk:09d}" for chunk in reversed(chunks))
-
-
 def _int_from_decimal(text: str) -> int:
     """Decimal string -> int (chunked, past the int(str) digit cap)."""
     sign = -1 if text.startswith("-") else 1
@@ -106,9 +93,9 @@ def _width_fact(value: Any) -> dict[str, Any]:
         return {"kind": "omitted"}
     if value is None:
         return {"kind": "none"}
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int or abs(value) > 10 ** 40:
         return {"kind": "other"}
-    return {"kind": "int", "value": _decimal_of_int(int(value))}
+    return {"kind": "int", "value": _decimal_of_int(value)}
 
 
 def _env_fact() -> list:

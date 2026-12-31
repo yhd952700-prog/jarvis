@@ -498,6 +498,9 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
     for cut in range(1, len(tokens)):
         prefix = "_".join(tokens[:cut])
         rest = "".join(tokens[cut:])
+        from src.common.profile_value import _name_only_topic_prefix
+        if _name_only_topic_prefix(tokens[:cut]):
+            continue
         if not (_is_pii_key(prefix) and "_" in prefix):
             continue
         # ci-cluster-shard19: a digit anywhere later in prose
@@ -540,8 +543,12 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
         glued = re.fullmatch(r"(.+?)(\d+)", tokens[-1])
         if glued:
             prefix = "_".join(tokens[:-1] + [glued.group(1)])
-            if _is_pii_key(prefix) \
-                    or prefix.casefold() in labelled:
+            from src.common.profile_value import (
+                _name_only_topic_prefix)
+            if not _name_only_topic_prefix(
+                    tokens[:-1] + [glued.group(1)]) and (
+                    _is_pii_key(prefix)
+                    or prefix.casefold() in labelled):
                 return True
         squashed = "_".join(tokens).casefold()
         for label in labelled:

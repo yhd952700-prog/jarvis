@@ -258,7 +258,8 @@ def _squashed(text: str) -> str:
 
 def _vocab(value: Any, vocab) -> Optional[str]:
     """Vocabulary word by exact or shadow spelling, else None."""
-    if type(value) is not str or len(value) > 64:
+    if type(value) is not str or len(value) > 64 or type(vocab) not in (
+            tuple, list, set, frozenset, dict):
         return None
     folded = _squashed(value)
     # report-check-k: wrapped/leet spellings ([pending],
@@ -267,8 +268,8 @@ def _vocab(value: Any, vocab) -> Optional[str]:
     from src.common.retention_value import shadow_word
     shadow = shadow_word(value)
     for word in vocab:
-        if folded == _squashed(word) \
-                or (shadow and shadow == shadow_word(word)):
+        if type(word) is str and (folded == _squashed(word) \
+                or (shadow and shadow == shadow_word(word))):
             return word
     return None
 

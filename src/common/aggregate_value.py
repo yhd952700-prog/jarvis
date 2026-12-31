@@ -78,10 +78,9 @@ def _identity_shape_bad(text: str) -> bool:
 def judged_aggregate_method(value: Any, methods: Any) -> Optional[str]:
     """Vocabulary method by exact/shadow spelling, else None."""
     from src.common.report_value import judged_report_vocab
-    try:
-        vocab = tuple(methods)
-    except TypeError:
+    if type(methods) not in (tuple, list, set, frozenset, dict):
         return None
+    vocab = tuple(methods)
     return judged_report_vocab(value, vocab) or None
 
 

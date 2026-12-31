@@ -6,6 +6,9 @@
 """
 from __future__ import annotations
 
+from decimal import Decimal
+from fractions import Fraction
+
 import json
 import math
 import re
@@ -111,7 +114,7 @@ def sf_field_list_or_none(fields: Any) -> Optional[list]:
         return None
     if isinstance(fields, str):
         fields = [fields]
-    if not isinstance(fields, (list, tuple)):
+    if type(fields) not in (list, tuple):
         raise ValueError("salesforce fields must be a list")
     if len(fields) > _MAX_FIELD_LIST:
         raise ValueError("salesforce field list exceeds limit")
@@ -135,7 +138,7 @@ def sf_create_result(data: Any) -> tuple:
         return True, record_id, ""
     errors = data.get("errors")
     parts = []
-    if isinstance(errors, list):
+    if type(errors) is list:
         for err in errors[:5]:
             if type(err) is dict:
                 msg = _text(err.get("message"), 500)
@@ -217,7 +220,7 @@ def sf_query_result_fields(data: Any) -> dict:
     raw_records = data.get("records")
     records = [sf_sobject_fields(rec) for rec in raw_records
                if type(rec) is dict] \
-        if isinstance(raw_records, list) else []
+        if type(raw_records) is list else []
     total = data.get("totalSize")
     total_size = sf_count_value(total) if isinstance(total, int) \
         and not isinstance(total, bool) and 0 <= total <= 10 ** 12 \
@@ -272,7 +275,7 @@ def sf_feed_item_fields(data: Any) -> dict:
     body = data.get("body") if type(data.get("body")) is dict else {}
     segments = body.get("messageSegments")
     text = ""
-    if isinstance(segments, list):
+    if type(segments) is list:
         text = "".join(
             seg["text"] for seg in segments
             if type(seg) is dict and seg.get("type") == "Text"
@@ -297,14 +300,14 @@ def sf_feed_item_fields(data: Any) -> dict:
 
 def sf_feed_items(data: Any) -> list:
     elements = data.get("elements") if type(data) is dict else None
-    if not isinstance(elements, list):
+    if type(elements) is not list:
         return []
     return [sf_feed_item_fields(e) for e in elements if type(e) is dict]
 
 
 def sf_user_fields(record_id: Any, fields: Any) -> dict:
     """用户读面清洗：is_active 只认真 True/1，extra 副本。"""
-    if not isinstance(fields, dict):
+    if type(fields) is not dict:
         fields = {}
     active = fields.get("IsActive", True)
     return {
@@ -328,20 +331,20 @@ def sf_dict_or_empty(data: Any) -> dict:
 
 def sf_dict_list(data: Any, key: str) -> list:
     """元数据列表读面：只收 dict 行，副本不别名。"""
-    rows = data.get(key) if isinstance(data, dict) else None
-    if not isinstance(rows, list):
+    rows = data.get(key) if type(data) is dict else None
+    if type(rows) is not list:
         return []
-    return [dict(r) for r in rows if isinstance(r, dict)]
+    return [dict(r) for r in rows if type(r) is dict]
 
 
 def sf_picklist_values(fields: Any, field_name: Any) -> list:
     name = sf_field_name_or_raise(field_name)
-    if not isinstance(fields, list):
+    if type(fields) is not list:
         return []
     for row in fields:
         if isinstance(row, dict) and row.get("name") == name:
             values = row.get("picklistValues")
-            if not isinstance(values, list):
+            if type(values) is not list:
                 return []
             return [dict(v) for v in values if isinstance(v, dict)]
     return []
@@ -397,6 +400,8 @@ def sf_search_term_or_raise(value: Any) -> str:
 
 
 def sf_retry_after(value: Any, default: float = 10.0) -> float:
+    if type(value) not in (int, float, str, Decimal, Fraction):
+        return default
     try:
         seconds = float(value)
     except (TypeError, ValueError):
@@ -408,8 +413,8 @@ def sf_retry_after(value: Any, default: float = 10.0) -> float:
 
 def sf_error_message(data: Any, fallback: str) -> str:
     """Salesforce 错误载荷读面：list/dict 形，message 有界文字。"""
-    if isinstance(data, list) and data and isinstance(data[0], dict):
+    if type(data) is list and data and type(data[0]) is dict:
         return _text(data[0].get("message"), 500) or fallback
-    if isinstance(data, dict):
+    if type(data) is dict:
         return _text(data.get("message"), 500) or fallback
     return fallback

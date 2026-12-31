@@ -17,6 +17,14 @@ on:
   push:
     tags: ['v*']
 
+# Serialize publishing runs workflow-wide (not ref-scoped): a dispatch
+# and a tag push, or two tags, must not publish in parallel or the
+# older build finishing last overwrites the newer release. Queue,
+# never cancel (cluster4: a release build is never cancelled).
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
@@ -105,7 +113,9 @@ jobs:
       # 失败吞成绿——该步从未真扫过。改 ci.yml 同款 JSON + artifact。
       - name: Bandit security gate (HIGH only, blocking)
         run: |
-          uv tool run --from "bandit==1.9.4" bandit -r src/ --severity-level high -f json -o bandit-results.json
+          uv venv -q --clear --python 3.12 "$RUNNER_TEMP/ci-bandit"
+          uv pip install -q --python "$RUNNER_TEMP/ci-bandit/bin/python" --require-hashes -r packaging/ci-bandit-requirements.txt
+          "$RUNNER_TEMP/ci-bandit/bin/bandit" -r src/ plugins/ packaging/ scripts/ examples/ solutions/ Jarvis-O/ release-lock/ skills/ alembic/ sdk/ ui2-clean/ config/ ui2-workbench/ oss-ecosystem/ eap/ spikes/ fuzz/ main.py error_types.py --severity-level high -f json -o bandit-results.json
       - name: Upload Bandit Results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -121,7 +131,9 @@ jobs:
         run: |
           set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
           uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/audit-requirements.txt
-          uv tool run --from "pip-audit==2.10.1" pip-audit -r /tmp/audit-requirements.txt \
+          uv venv -q --clear --python 3.12 "$RUNNER_TEMP/ci-pip-audit"
+          uv pip install -q --python "$RUNNER_TEMP/ci-pip-audit/bin/python" --require-hashes -r packaging/ci-pip-audit-requirements.txt
+          "$RUNNER_TEMP/ci-pip-audit/bin/pip-audit" -r /tmp/audit-requirements.txt \
             --no-deps --disable-pip --progress-spinner off \
             --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
             --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 \

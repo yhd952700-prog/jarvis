@@ -298,6 +298,11 @@ def sqlite_ro_uri(path: str) -> str:
     """
     from urllib.parse import quote
 
+    # Exact bytes copy: an evil bytes subclass decode hook
+    # crashed quote() (guard-value cluster10).
+    if isinstance(path, (bytes, bytearray)):
+        # memoryview copy: bytes(subclass) would run its __iter__ hook.
+        path = memoryview(path).tobytes()
     return "file:" + quote(path) + "?mode=ro"
 
 

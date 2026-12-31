@@ -39,9 +39,9 @@ _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 def db_path_or_none(value: Any) -> Optional[str]:
     """Non-empty text/PathLike path; int fd/container reads None."""
-    if isinstance(value, os.PathLike):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         value = os.fspath(value)
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if "\x00" in value:
         return None

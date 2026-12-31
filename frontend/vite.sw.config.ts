@@ -13,6 +13,7 @@ const shellFiles: Array<[string, string]> = [
   ["/ui2/manifest.webmanifest", "../ui2-workbench/manifest.webmanifest"],
   ["/ui2/icons/icon-192.png", "../ui2-workbench/icons/icon-192.png"],
   ["/ui2/icons/icon-512.png", "../ui2-workbench/icons/icon-512.png"],
+  ["/ui2/icons/icon-512-maskable.png", "../ui2-workbench/icons/icon-512-maskable.png"],
 ];
 const manifest = shellFiles.map(([url, file]) => ({
   url,

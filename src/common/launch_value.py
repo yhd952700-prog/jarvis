@@ -41,11 +41,11 @@ def judged_wait_timeout(value: Any, default: float = 60.0) -> float:
 
 def judged_command(value: Any) -> Optional[list]:
     """Non-empty list/tuple of bounded clean text args, else None."""
-    if not isinstance(value, (list, tuple)) or not value:
+    if type(value) not in (list, tuple) or not value:
         return None
     out = []
     for item in value:
-        if not isinstance(item, str) or not item or len(item) > 4096:
+        if type(item) is not str or not item or len(item) > 4096:
             return None
         if any(ord(ch) < 32 or ord(ch) == 127 for ch in item):
             return None

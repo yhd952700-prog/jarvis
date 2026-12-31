@@ -494,13 +494,7 @@ def _prune_briefs_locked(root, cutoff_date, max_delete, client, space_id):
         for line in lines:
             date_value: Optional[str] = None
             try:
-                def _no_dup(pairs):
-                    obj = {}
-                    for key, val in pairs:
-                        if key in obj:
-                            raise ValueError("duplicate key")
-                        obj[key] = val
-                    return obj
+                from src.common.json_codec import strict_object_pairs as _no_dup
                 record = json.loads(line, object_pairs_hook=_no_dup)
                 if type(record) is dict:
                     raw = record.get("date")

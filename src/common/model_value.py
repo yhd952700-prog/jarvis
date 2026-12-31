@@ -168,7 +168,8 @@ def model_enum_or_none(value: Any, values: Any) -> Optional[str]:
     separator/camel/fullwidth one spelling); garbage None.
     """
     from src.common.catalog_value import squashed_key
-    if type(value) is not str or len(value) > 200:
+    if type(value) is not str or len(value) > 200 or type(values) not in (
+            tuple, list, set, frozenset, dict):
         return None
     folded = squashed_key(_decoded(value))
     if not folded:

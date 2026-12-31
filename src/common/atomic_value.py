@@ -179,13 +179,7 @@ def json_payload_text_or_none(
     return text
 
 
-def _no_duplicates(pairs: list) -> dict:
-    out: dict = {}
-    for key, value in pairs:
-        if key in out:
-            raise ValueError("duplicate key")
-        out[key] = value
-    return out
+from src.common.json_codec import strict_object_pairs as _no_duplicates
 
 
 def _no_constant(_name: str) -> Any:

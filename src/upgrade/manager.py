@@ -218,8 +218,10 @@ INSTALLED_FILES_FILENAME = "installed-files.json"
 INSTALLED_FILES_SCHEMA = "jarvis.installed-files/1"
 
 #: 首次升级（还没有上一版清单）的退路：只删我方明确产出、安装版永不使用的
-#: 陈旧项。必须与 ``packaging/stage_payload.CONFIG_EXCLUDES`` 的非凭据部分
-#: 保持一致；这些路径不可能由用户手写产出，所以按名单删除不会误伤。
+#: 陈旧项。与 ``packaging/stage_payload.CONFIG_EXCLUDES`` 的非凭据部分
+#: 保持一致，另含已从仓库删除的 config/prometheus.yml 等三份死副本名
+#: （旧安装目录里可能残留，仍须清扫）；这些路径不可能由用户手写产出，
+#: 所以按名单删除不会误伤。
 #: 目录型排除（``production/``、``external_anchor/``）不在此列：那属于用户
 #: 可能往里放东西的位置，宁可保留并报告，也不整棵子树删。
 _STALE_FALLBACK_FILES = (

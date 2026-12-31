@@ -29,7 +29,7 @@ _SENSITIVE = {"approval_id", "token", "access_token", "api_key",
 
 def excerpt_limit(value: Any) -> int:
     if type(value) is not int or value < 1:
-        raise ValueError(f"limit 须正整数：{value!r}")
+        raise ValueError(f"limit 须正整数：{value if type(value) is int and abs(value) < 10**18 else type(value).__name__}")
     return value
 
 
@@ -90,7 +90,7 @@ def int_or_zero(value: Any) -> int:
 
 
 def int_list(value: Any) -> list[int]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [v for v in value
             if type(v) is int]
@@ -98,18 +98,21 @@ def int_list(value: Any) -> list[int]:
 
 def clean_extra(value: Any) -> dict[str, Any]:
     """extra 深拷贝并剔敏感键，防 approval/token 骑行落记录。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
-    out = copy.deepcopy(value)
+    try:
+        out = copy.deepcopy(value)
+    except Exception:
+        return {}
     stack = [out]
     while stack:
         cur = stack.pop()
-        if isinstance(cur, dict):
+        if type(cur) is dict:
             for key in list(cur):
-                if isinstance(key, str) and key.lower() in _SENSITIVE:
+                if type(key) is str and key.lower() in _SENSITIVE:
                     del cur[key]
                 else:
                     stack.append(cur[key])
-        elif isinstance(cur, list):
+        elif type(cur) is list:
             stack.extend(cur)
     return out

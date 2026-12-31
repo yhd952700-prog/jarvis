@@ -143,7 +143,7 @@ def decision_kind_fact(value: Any) -> dict:
     if type(value) is str and len(value) <= _MAX_KIND_TEXT \
             and not _unsafe_or_secret(value):
         return {"kind": "text", "text": value}
-    if isinstance(value, (list, dict)):
+    if type(value) in (list, dict):
         return {"kind": "unhashable"}
     return {"kind": "other"}
 

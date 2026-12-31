@@ -129,7 +129,8 @@ def shadow_enum_value_or_none(value: Any,
     ``cr3ative``) read the true word beside the bare
     spelling, garbage reads None.  Shadow folding delegates
     to retention; exact values keep."""
-    if type(value) is not str or len(value) > 200:
+    if type(value) is not str or len(value) > 200 or type(values) not in (
+            tuple, list, set, frozenset, dict):
         return None
     from .retention_value import shadow_word
     folded = shadow_word(unicodedata.normalize(
@@ -232,11 +233,17 @@ def action_key(value: Any) -> str:
                 parts.append("<cycle>")
                 return
             parts.append("dict{")
+            def _key_text(key):
+                # Only exact scalars repr safely; a subclass/tuple
+                # key repr hook must not crash identity hashing.
+                if key is None or type(key) in (bool, int, float, str):
+                    return f"{type(key).__name__}:{key!r:.200}"
+                return f"{type(key).__name__}:"
             entries = sorted(
                 list(item.items())[:1000],
-                key=lambda kv: (type(kv[0]).__name__, repr(kv[0])[:200]))
+                key=lambda kv: _key_text(kv[0]))
             for key, child in entries:
-                parts.append(f"{type(key).__name__}:{key!r:.200}=")
+                parts.append(_key_text(key) + "=")
                 walk(child, depth + 1, seen | {id(item)})
             parts.append("}")
         else:

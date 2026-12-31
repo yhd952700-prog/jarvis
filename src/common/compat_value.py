@@ -107,7 +107,7 @@ def judged_config_key(value: Any) -> Optional[str]:
 
 def judged_dir_path(value: Any) -> Optional[Path]:
     """目录路径：真文本或 PathLike 文本，容器/控制字符读 None。"""
-    if type(value) is str or isinstance(value, os.PathLike):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         try:
             raw = os.fspath(value)
         except TypeError:
@@ -125,7 +125,7 @@ def judged_dir_path(value: Any) -> Optional[Path]:
 
 def judged_home_parts(parts: Any) -> Optional[tuple]:
     """旧主目录子段：每段单段名，``..``/分隔符/绝对段读 None。"""
-    if not isinstance(parts, (list, tuple)):
+    if type(parts) not in (list, tuple):
         return None
     from src.common.principal_names import (
         identity_edge_refused, identity_shape_refused)

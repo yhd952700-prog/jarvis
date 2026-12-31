@@ -52,7 +52,7 @@ def assess_verdict(raw: Any) -> dict[str, Any]:
     rows = []
     seen = set()
     backends = raw.get("backends")
-    if isinstance(backends, list):
+    if type(backends) is list:
         for row in backends:
             cleaned = _clean_row(row)
             if cleaned and cleaned["backend"] not in seen:
@@ -88,7 +88,7 @@ def route_verdict(raw: Any) -> dict[str, Any]:
 
 def probe_first_model(models: Any) -> Optional[str]:
     """First probed model name, only a bounded single-line string."""
-    if not isinstance(models, list) or not models:
+    if type(models) is not list or not models:
         return None
     first = models[0]
     if not isinstance(first, str):

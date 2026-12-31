@@ -17,7 +17,7 @@ _MAX_FILES = 100_000
 
 def clean_relpath(value: Any) -> str | None:
     """安装树内相对路径：拒绝对/盘符/上跳/./空段/首尾空白/冒号段。"""
-    if not isinstance(value, str) or not value or len(value) > _MAX_PATH:
+    if type(value) is not str or not value or len(value) > _MAX_PATH:
         return None
     if value != value.strip() or "\x00" in value:
         return None
@@ -52,7 +52,7 @@ def clean_size(value: Any) -> int | None:
 
 def clean_required_paths(value: Any) -> list[str] | None:
     """必备路径表：只认非空 list/tuple，裸串不逐字拆，重复拒绝。"""
-    if not isinstance(value, (list, tuple)) or not value or len(value) > _MAX_FILES:
+    if type(value) not in (list, tuple) or not value or len(value) > _MAX_FILES:
         return None
     paths: list[str] = []
     seen: set[str] = set()
@@ -67,11 +67,11 @@ def clean_required_paths(value: Any) -> list[str] | None:
 
 def clean_files(value: Any) -> dict[str, dict[str, Any]] | None:
     """files 数组 -> {path: entry}；空/垃圾/重复一律 None。"""
-    if not isinstance(value, list) or not value or len(value) > _MAX_FILES:
+    if type(value) is not list or not value or len(value) > _MAX_FILES:
         return None
     entries: dict[str, dict[str, Any]] = {}
     for raw in value:
-        if not isinstance(raw, dict):
+        if type(raw) is not dict:
             return None
         path = clean_relpath(raw.get("path"))
         sha = clean_sha256(raw.get("sha256"))
@@ -135,7 +135,7 @@ def clean_declared_rows(value: Any) -> list[str]:
     repr 永不骑行。"""
     if isinstance(value, str):
         rows = [value]
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple):
         rows = list(value)
     else:
         return []
@@ -147,7 +147,7 @@ def clean_requires(value: Any) -> tuple[list[str], bool]:
     """requires_approval 读面：裸串是一个；返回 (真文本表, 有垃圾)。"""
     if isinstance(value, str):
         return ([value.strip()] if value.strip() else []), False
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return [], value is not None
     rows = [row.strip() for row in value
             if isinstance(row, str) and row.strip()]

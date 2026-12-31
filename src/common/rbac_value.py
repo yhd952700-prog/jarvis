@@ -48,7 +48,7 @@ POLICY_OPERATORS = frozenset({
 
 def scope_or_none(value: Any) -> Optional[str]:
     """Exact L0-L7 tier text, else None (never stripped/coerced)."""
-    return value if isinstance(value, str) and value in _SCOPE_LEVEL \
+    return value if type(value) is str and value in _SCOPE_LEVEL \
         else None
 
 
@@ -78,9 +78,9 @@ def attr_value_or_none(value: Any, allow_list: bool = True) -> Optional[Any]:
         return value if math.isfinite(float(value)) else None
     if isinstance(value, str):
         return value if len(value) <= MAX_ATTR_CHARS else None
-    if allow_list and isinstance(value, (list, tuple)) and len(value) <= 256:
+    if allow_list and type(value) in (list, tuple) and len(value) <= 256:
         judged = [attr_value_or_none(item) for item in value]
-        if any(item is None or isinstance(item, list)
+        if any(item is None or type(item) is list
                for item in judged):
             return None
         return judged
@@ -128,7 +128,7 @@ def condition_holds(actual: Any, operator: Any, expected: Any) -> bool:
             return False
         return left > right if operator == "gt" else left < right
     if operator in ("in_set", "not_in_set"):
-        if isinstance(expected, list):
+        if type(expected) is list:
             found = any(_strict_equal(actual, item)
                         for item in expected)
         else:
@@ -141,7 +141,7 @@ def roles_or_none(value: Any) -> Optional[Tuple[str, ...]]:
     """Role vocabulary: bounded tuple/list of single-line names."""
     if isinstance(value, str):
         value = (value,)
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or not value or len(value) > 64:
         return None
     judged: List[str] = []
@@ -172,7 +172,7 @@ def required_roles_or_none(
         value = (value,)
     if isinstance(value, (set, frozenset)):
         value = tuple(value)
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > MAX_RBAC_ITEMS:
         return None
     if not value:
@@ -196,10 +196,10 @@ def precedence_or_none(value: Any) -> Optional[int]:
 
 def _strict_value_equal(actual: Any, expected: Any) -> bool:
     """Strict equality incl. bounded lists, element by element."""
-    if isinstance(actual, (list, tuple)) \
-            or isinstance(expected, (list, tuple)):
-        if not isinstance(actual, (list, tuple)) \
-                or not isinstance(expected, (list, tuple)) \
+    if type(actual) in (list, tuple) \
+            or type(expected) in (list, tuple):
+        if type(actual) not in (list, tuple) \
+                or type(expected) not in (list, tuple) \
                 or len(actual) > 256 or len(expected) > 256 \
                 or len(actual) != len(expected):
             return False
@@ -215,7 +215,7 @@ def _strict_value_equal(actual: Any, expected: Any) -> bool:
 
 
 def _collection_or_none(value: Any) -> Optional[list]:
-    if not isinstance(value, (list, tuple, set, frozenset)) \
+    if type(value) not in (list, tuple, set, frozenset) \
             or len(value) > 256:
         return None
     items = list(value)

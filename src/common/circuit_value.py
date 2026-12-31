@@ -51,7 +51,7 @@ def _fact(value: Any) -> dict:
         return {"kind": "none", "int": None, "float": None}
     if isinstance(value, bool):
         return {"kind": "bool", "int": None, "float": None}
-    if isinstance(value, int):
+    if type(value) is int:
         text = str(value)
         int_fact = text if len(text.lstrip("-")) <= 19 else (
             "overflow_neg" if value < 0 else "overflow_pos")
@@ -61,7 +61,7 @@ def _fact(value: Any) -> dict:
             float_fact = "overflow"
         return {"kind": "int", "int": int_fact,
                 "float": float_fact}
-    if isinstance(value, float):
+    if type(value) is float:
         return {"kind": "float", "int": None,
                 "float": repr(value)}
     return {"kind": "invalid", "int": None, "float": None}
@@ -101,7 +101,7 @@ def expected_exceptions(
         value: Any) -> Tuple[Type[Exception], ...]:
     # 只认 Exception 子类：KeyboardInterrupt/SystemExit 等 BaseException
     # 不得被计入熔断失败（进程控制信号不是下游故障）。
-    if not isinstance(value, tuple) or not value or len(value) > 64 or not all(
+    if type(value) is not tuple or not value or len(value) > 64 or not all(
             isinstance(e, type) and issubclass(e, Exception) for e in value):
         raise ValueError(
             "expected_exceptions must be a non-empty tuple of Exception types")

@@ -844,7 +844,9 @@ def etcd_reply_or_none(value: Any, shadow_exact=()):
         return None
     if any(key in _ETCD_ERROR_FIELDS for key in value):
         return None
-    if shadow_exact and _shadow_envelope_keys(value, shadow_exact):
+    if type(shadow_exact) in (tuple, list, set, frozenset, dict) \
+            and shadow_exact \
+            and _shadow_envelope_keys(value, shadow_exact):
         return None
     return value
 

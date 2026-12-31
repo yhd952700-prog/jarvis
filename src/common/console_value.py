@@ -118,13 +118,7 @@ def state_data_or_none(text: Any) -> Optional[Dict[str, Any]]:
         return None
     import json
 
-    def no_duplicates(pairs: list) -> dict:
-        out: dict = {}
-        for key, value in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = value
-        return out
+    from src.common.json_codec import strict_object_pairs as no_duplicates
 
     try:
         data = json.loads(

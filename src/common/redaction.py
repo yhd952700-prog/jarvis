@@ -149,7 +149,30 @@ from typing import Any, Dict, List, Tuple
 #: <v>）、单词标签（passphrase/pwd/otp/cookie/
 #: authorization/credential <v>）、中文令牌/凭证空格值
 #: 此前三面漏遮且自检假干净；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "32"
+#: v33（2026-12-30 vault-security cluster10）：recovery key/
+#: seed phrase/mnemonic 多词空格形、phrase/code/key/secret
+#: 标签族空格值、pin/auth/login/access/otp code 与中文
+#: 校验/登录/访问/激活码、助记词/种子短语中文标签此前
+#: 三面漏遮且自检假干净；升版触发旧日志重扫一轮。
+#: v34（2026-12-30 vault-security cluster11）：空格值标签余族
+#: （auth/secret/key/passcode/jwt/signature/psk/totp/gift card/
+#: connection string 等 kv 形早已是凭据、空格形漏遮）与中文
+#: 兑换码/确认码/礼品卡此前三面漏遮且自检假干净；升版重扫。
+#: v35（2026-12-30 vault-security cluster12）：session/csrf/
+#: oauth/pin/captcha/registration code/invitation code/seed/
+#: wallet/keystore/truststore 空格值与中文注册码/恢复码/
+#: 备用码/卡密/凭据/连接串/会话此前三面漏遮且自检假干净；
+#: 升版触发旧日志按新规则重扫一轮。
+#: v36（2026-12-30 vault-security cluster13）：code 标签族余部
+#: （activation/device/user/pairing/link/setup/enrollment/
+#: provisioning/claim/redeem/redemption/promo/discount/secret/
+#: entry/door/gate/lock/alarm/safe/vault/bank/card/temporary/
+#: temp/signin/sign-in/two-step/step-up/challenge/unlock/verify/
+#: email/sms/text/phone/mobile/whatsapp/telegram code）、cvv/cvc、
+#: recovery phrase 与中文通行码/门禁码/配对码/设备码/用户码/
+#: 礼品码/优惠码/临时码/一次性码/短信码/邮箱码/手机码/密令/
+#: 暗号/暗语/通行证/密保此前三面漏遮且自检假干净；升版重扫。
+REDACTION_VERSION = "38"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -677,7 +700,7 @@ _SPACE_LABEL_CRED = re.compile(
     r"signing(?:\s+|[_-])?key|encryption(?:\s+|[_-])?key|master(?:\s+|[_-])?key|"
     r"client(?:\s+|[_-])?secret|session(?:\s+|[_-])?id|magic(?:\s+|[_-])?link|"
     r"passphrase|pass\s+phrase|pwd|otp|recovery\s+code|"
-    r"backup\s+code|cookie|authorization|credentials?)(?:\s+(?:is\s+)?|\s*[:=]\s*|\s*[-|]\s+|[])'\"]\s+))"
+    r"backup\s+code|cookie|authorization|credentials?|recovery(?:\s+|[_-])?key|seed(?:\s+|[_-])?phrase|mnemonic(?:\s+phrase)?|wallet\s+seed|private\s+seed|backup\s+phrase|restore\s+phrase|secret\s+phrase|service\s+account\s+key|ssh\s+key|signing\s+secret|shared\s+secret|consumer\s+secret|client\s+key|consumer\s+key|license\s+key|activation\s+key|product\s+key|serial\s+key|decryption\s+key|passcode|pass\s+code|confirm(?:ation)?\s+code|referral\s+code|gift\s+card|voucher\s+code|coupon\s+code|jwt|signature|webhook\s+secret|app\s+secret|api\s+secret|network\s+key|pre-?shared\s+key|psk|two[-\s]factor\s+code|2fa\s+code|mfa\s+code|totp|hotp|authenticator\s+code|account\s+key|storage\s+key|connection\s+string|deploy\s+key|registration(?:\s+|[_-])?code|invitation(?:\s+|[_-])?code|session|csrf|oauth|pin|captcha|seed|wallet|keystore|truststore|activation\s+code|device\s+code|user\s+code|pairing\s+code|link\s+code|setup\s+code|enrollment\s+code|provisioning\s+code|claim\s+code|redeem\s+code|redemption\s+code|promo\s+code|discount\s+code|secret\s+code|entry\s+code|door\s+code|gate\s+code|lock\s+code|alarm\s+code|safe\s+code|vault\s+code|bank\s+code|card\s+code|temporary\s+code|temp\s+code|signin\s+code|sign-in\s+code|two-step\s+code|step-up\s+code|challenge\s+code|unlock\s+code|verify\s+code|email\s+code|sms\s+code|text\s+code|phone\s+code|mobile\s+code|whatsapp\s+code|telegram\s+code|cvv|cvc|recovery\s+phrase|(?:kerberos\s+|service\s+)?ticket|(?:saml\s+|client\s+)?assertion|code\s+verifier|verifier|(?:password\s+)?salt|(?:password\s+)?hash|macaroon|keytab|access\s+pass|pass|mnemonic\s+code|response\s+code|security\s+(?:question|answer)|biometric|fingerprint|face\s+id|voiceprint|certificate|digital\s+signature|nonce|attestation|keypair|key\s+pair|key\s+material|secret\s+material|backup\s+codes|recovery\s+codes|authenticator|cert(?:\s+chain)?|thumbprint|jwk|xprv|chain\s+code|entropy|auth|secret|key)(?:\s+(?:is\s+)?|\s*[:=]\s*|\s*[-|]\s+|[])'\"]\s+))"
     r"(?=[A-Za-z0-9._~-]*\d|(?=[A-Za-z0-9._~-]*(?-i:[A-Z]))"
     r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))[A-Za-z0-9._~-]{12,}"
     # Consul/Nomad gossip encrypt 键：标签普通，值是 32 字节 base64。
@@ -727,7 +750,7 @@ _KV_SECRET = re.compile(
     r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
     r"signing[_-]?key|private[_-]?key(?:[_-]?id)?|client[_-]?secret|refresh[_-]?token|"
     r"access[_-]?token|session[_-]?token|id[_-]?token|auth[_-]?token|"
-    r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|code[_-]?verifier|"
+    r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|backup[_-]?phrase|restore[_-]?phrase|secret[_-]?phrase|login[_-]?code|access[_-]?code|code[_-]?verifier|"
     r"client[_-]?assertion|verification[_-]?code|security[_-]?code|"
     r"one[_-]?time[_-]?(?:code|password)|(?:cvv|cvc)2?|"
     r"passphrase|pass[_-]?phrase|token|pass(?:word|[_ ]word)s?|passwd|pwd|cookie|authorization|"
@@ -783,9 +806,9 @@ _XML_CRED = re.compile(
 
 # 助记词/种子短语是多词值，通用 kv 只吃第一词会残留其余词；整行遮。
 _SEED_PHRASE = re.compile(
-    r"(?i)((?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|助记词|恢复短语"
+    r"(?i)((?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|助记词|恢复短语|种子短语|钱包种子|私钥短语|备份短语"
     r"|backup[ _-]?codes?|recovery[ _-]?codes?)"
-    r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*)"
+    r"\s*[\"']?\s*(?:(?:[=:：＝]|%3[da]|\\u003[da])\s*|\s+(?!(?:is|should|must|never|stored|explained)\b)(?=(?:\S+\s+){5,}\S+)))"
     r"(?!(?:none|configured|unconfigured|unset|missing|present|required|"
     r"optional|redacted|masked|hidden|disabled|enabled)\b)[^\r\n]+"
 )
@@ -807,13 +830,13 @@ _QUERY_CRED = re.compile(
 
 # 中文凭据标签与全角分隔符（密码：/口令=/密钥：）同样是凭据赋值。
 _CN_KV_SECRET = re.compile(
-    r"((?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:[=:：＝]|是)\s*)"
+    r"((?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码|校验码|登录码|访问码|激活码|兑换码|确认码|礼品卡|注册码|恢复码|备用码|卡密|凭据|连接字符串|连接串|会话|通行码|门禁码|配对码|设备码|用户码|礼品码|优惠码|临时码|一次性码|短信码|邮箱码|手机码|密令|暗号|暗语|通行证|数字证书|证书|数字签名|签名|生物特征|指纹|人脸|声纹|虹膜|密保问题|安全问题|密匙|秘钥|恢复短语|备份码|密钥对|密钥库|信任库|掌纹|生物识别|授权码|许可码|银行卡号|身份证号|护照号|证件号|密保)\s*(?:[=:：＝]|是)\s*)"
     r"(\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
 )
 # 中文空格分隔凭据（密码 hunter2secret）：无 =/是 时值须像凭据
 # （含数字或够长），"密码 管理员" 类散文不误伤。
 _CN_SPACE_CRED = re.compile(
-    r"((?:密码|口令|密钥|令牌|凭证|私钥)\s+)"
+    r"((?:密码|口令|密钥|令牌|凭证|私钥|助记词|种子短语|钱包种子|私钥短语|备份短语|凭据|连接字符串|连接串|会话|通行码|门禁码|配对码|设备码|用户码|礼品码|优惠码|临时码|一次性码|短信码|邮箱码|手机码|密令|暗号|暗语|通行证|数字证书|证书|数字签名|签名|生物特征|指纹|人脸|声纹|虹膜|密保问题|安全问题|密匙|秘钥|恢复短语|备份码|密钥对|密钥库|信任库|掌纹|生物识别|授权码|许可码|银行卡号|身份证号|护照号|证件号|密保)\s+)"
     r"(?=(?:[^\s]*\d|[^\s]{12,}\b))([^\s,;\"'）)]+)"
 )
 # 空格分隔的凭据头（x-api-key <value>，无冒号形态）。
@@ -900,11 +923,11 @@ _SQL_CRED = re.compile(
 # magic code: <alnum>）：值须含数字，required 等状态词不误伤。
 _SPACE_CODE = re.compile(
     r"(?i)\b((?:verification|security|reset|magic|invite|confirmation|"
-    r"one[- ]time)\s+code\s*(?:is\s+|[:=]\s*)?)"
+    r"one[- ]time|pin|auth|login|access|otp|activation|device|user|pairing|link|setup|enrollment|provisioning|claim|redeem|redemption|promo|discount|secret|entry|door|gate|lock|alarm|safe|vault|bank|card|temporary|temp|signin|sign-in|two-step|step-up|challenge|unlock|verify|email|sms|text|phone|mobile|whatsapp|telegram|mnemonic|response|check|control|safety|rescue|emergency|master|override|bypass|admin|root|superuser|maintenance|service|technician|installer|dealer|factory|engineering|debug|diagnostic)\s+code\s*(?:is\s+|[:=]\s*)?)"
     r"(?:\d{3}[ -]\d{3}\b|"
     r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
     r"[A-Za-z0-9]{4,})"
-    r"|((?:验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:是\s*)?)"
+    r"|((?:验证码|动态码|安全码|授权码|邀请码|重置码|校验码|登录码|访问码|激活码|兑换码|确认码|礼品卡|注册码|恢复码|备用码|卡密|通行码|门禁码|配对码|设备码|用户码|礼品码|优惠码|临时码|一次性码|短信码|邮箱码|手机码)\s*(?:是\s*)?)"
     r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}"
 )
 # 裸 session Cookie 段（session=<长令牌>）：短状态值 session=active 不动。
@@ -1340,9 +1363,9 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "密钥或令牌",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|助记词|恢复短语"
+            r"(?i)(?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|助记词|恢复短语|种子短语|钱包种子|私钥短语|备份短语"
             r"|backup[ _-]?codes?|recovery[ _-]?codes?)"
-            r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*" + _BENIGN_VALUE
+            r"\s*[\"']?\s*(?:(?:[=:：＝]|%3[da]|\\u003[da])\s*|\s+(?!(?:is|should|must|never|stored|explained)\b)(?=(?:\S+\s+){5,}\S+))" + _BENIGN_VALUE
             + r"(?!(?:none|configured|unconfigured|unset|missing|present|"
             r"required|optional|redacted|masked|hidden|disabled|enabled)\b)\S"
         ),
@@ -1393,7 +1416,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             r"otp(?:[_-]?code)?|totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
             r"verification[_-]?code|security[_-]?code|(?:cvv|cvc)2?|"
             r"social[_-]?security(?:[_-]?number)?|"
-            r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|"
+            r"recovery[_-]?codes?|backup[_-]?codes?|auth[_-]?code|backup[_-]?phrase|restore[_-]?phrase|secret[_-]?phrase|login[_-]?code|access[_-]?code|"
             r"code[_-]?verifier|client[_-]?assertion|"
             r"pgpassword|rediscli[_-]?auth|db[_-]?pass|passcode|activation[_-]?code|"
             r"password[_-]?salt|keytab|saml[_-]?response|seed[_-]?hex|"
@@ -1440,8 +1463,8 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "密钥或令牌",
-        re.compile(r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码)\s*(?:[=:：＝]|是)\s*" + _BENIGN_VALUE + r"\S{4,}"
-                   r"|(?:密码|口令|密钥|令牌|凭证|私钥)\s+" + _BENIGN_VALUE
+        re.compile(r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码|校验码|登录码|访问码|激活码|兑换码|确认码|礼品卡|注册码|恢复码|备用码|卡密|凭据|连接字符串|连接串|会话|通行码|门禁码|配对码|设备码|用户码|礼品码|优惠码|临时码|一次性码|短信码|邮箱码|手机码|密令|暗号|暗语|通行证|数字证书|证书|数字签名|签名|生物特征|指纹|人脸|声纹|虹膜|密保问题|安全问题|密匙|秘钥|恢复短语|备份码|密钥对|密钥库|信任库|掌纹|生物识别|授权码|许可码|银行卡号|身份证号|护照号|证件号|密保)\s*(?:[=:：＝]|是)\s*" + _BENIGN_VALUE + r"\S{4,}"
+                   r"|(?:密码|口令|密钥|令牌|凭证|私钥|助记词|种子短语|钱包种子|私钥短语|备份短语|凭据|连接字符串|连接串|会话|通行码|门禁码|配对码|设备码|用户码|礼品码|优惠码|临时码|一次性码|短信码|邮箱码|手机码|密令|暗号|暗语|通行证|数字证书|证书|数字签名|签名|生物特征|指纹|人脸|声纹|虹膜|密保问题|安全问题|密匙|秘钥|恢复短语|备份码|密钥对|密钥库|信任库|掌纹|生物识别|授权码|许可码|银行卡号|身份证号|护照号|证件号|密保)\s+" + _BENIGN_VALUE
                    + r"(?=(?:[^\s]*\d|[^\s]{12,}\b))\S{4,}"),
     ),
     (
@@ -1527,12 +1550,12 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         r"|\bacl\s+setuser\b[^\r\n]*?\s[><]" + _BENIGN_VALUE + r"\S{4,}")),
     ("密钥或令牌", re.compile(
         r"(?i)\b(?:verification|security|reset|magic|invite|confirmation|"
-        r"one[- ]time)\s+code\s*(?:is\s+|[:=]\s*)?"
+        r"one[- ]time|pin|auth|login|access|otp|activation|device|user|pairing|link|setup|enrollment|provisioning|claim|redeem|redemption|promo|discount|secret|entry|door|gate|lock|alarm|safe|vault|bank|card|temporary|temp|signin|sign-in|two-step|step-up|challenge|unlock|verify|email|sms|text|phone|mobile|whatsapp|telegram|mnemonic|response|check|control|safety|rescue|emergency|master|override|bypass|admin|root|superuser|maintenance|service|technician|installer|dealer|factory|engineering|debug|diagnostic)\s+code\s*(?:is\s+|[:=]\s*)?"
         + _BENIGN_VALUE
         + r"(?:\d{3}[ -]\d{3}\b|"
         r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
         r"[A-Za-z0-9]{4,})"
-        r"|(?:验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:是\s*)?"
+        r"|(?:验证码|动态码|安全码|授权码|邀请码|重置码|校验码|登录码|访问码|激活码|兑换码|确认码|礼品卡|注册码|恢复码|备用码|卡密|通行码|门禁码|配对码|设备码|用户码|礼品码|优惠码|临时码|一次性码|短信码|邮箱码|手机码)\s*(?:是\s*)?"
         + _BENIGN_VALUE + r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}")),
     ("密钥或令牌", re.compile(
         r"(?i)(?<![A-Za-z0-9])(?:invite|magic|reset|confirm(?:ation)?|"
@@ -1584,7 +1607,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         r"signing(?:\s+|[_-])?key|encryption(?:\s+|[_-])?key|master(?:\s+|[_-])?key|"
         r"client(?:\s+|[_-])?secret|session(?:\s+|[_-])?id|magic(?:\s+|[_-])?link|"
         r"passphrase|pass\s+phrase|pwd|otp|recovery\s+code|"
-        r"backup\s+code|cookie|authorization|credentials?)(?:\s+(?:is\s+)?|\s*[:=]\s*|\s*[-|]\s+|[])'\"]\s+)"
+        r"backup\s+code|cookie|authorization|credentials?|recovery(?:\s+|[_-])?key|seed(?:\s+|[_-])?phrase|mnemonic(?:\s+phrase)?|wallet\s+seed|private\s+seed|backup\s+phrase|restore\s+phrase|secret\s+phrase|service\s+account\s+key|ssh\s+key|signing\s+secret|shared\s+secret|consumer\s+secret|client\s+key|consumer\s+key|license\s+key|activation\s+key|product\s+key|serial\s+key|decryption\s+key|passcode|pass\s+code|confirm(?:ation)?\s+code|referral\s+code|gift\s+card|voucher\s+code|coupon\s+code|jwt|signature|webhook\s+secret|app\s+secret|api\s+secret|network\s+key|pre-?shared\s+key|psk|two[-\s]factor\s+code|2fa\s+code|mfa\s+code|totp|hotp|authenticator\s+code|account\s+key|storage\s+key|connection\s+string|deploy\s+key|registration(?:\s+|[_-])?code|invitation(?:\s+|[_-])?code|session|csrf|oauth|pin|captcha|seed|wallet|keystore|truststore|activation\s+code|device\s+code|user\s+code|pairing\s+code|link\s+code|setup\s+code|enrollment\s+code|provisioning\s+code|claim\s+code|redeem\s+code|redemption\s+code|promo\s+code|discount\s+code|secret\s+code|entry\s+code|door\s+code|gate\s+code|lock\s+code|alarm\s+code|safe\s+code|vault\s+code|bank\s+code|card\s+code|temporary\s+code|temp\s+code|signin\s+code|sign-in\s+code|two-step\s+code|step-up\s+code|challenge\s+code|unlock\s+code|verify\s+code|email\s+code|sms\s+code|text\s+code|phone\s+code|mobile\s+code|whatsapp\s+code|telegram\s+code|cvv|cvc|recovery\s+phrase|(?:kerberos\s+|service\s+)?ticket|(?:saml\s+|client\s+)?assertion|code\s+verifier|verifier|(?:password\s+)?salt|(?:password\s+)?hash|macaroon|keytab|access\s+pass|pass|mnemonic\s+code|response\s+code|security\s+(?:question|answer)|biometric|fingerprint|face\s+id|voiceprint|certificate|digital\s+signature|nonce|attestation|keypair|key\s+pair|key\s+material|secret\s+material|backup\s+codes|recovery\s+codes|authenticator|cert(?:\s+chain)?|thumbprint|jwk|xprv|chain\s+code|entropy|auth|secret|key)(?:\s+(?:is\s+)?|\s*[:=]\s*|\s*[-|]\s+|[])'\"]\s+)"
         + _BENIGN_VALUE
         + r"(?=[A-Za-z0-9._~-]*\d|(?=[A-Za-z0-9._~-]*(?-i:[A-Z]))"
         r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))[A-Za-z0-9._~-]{12,}"
@@ -1734,7 +1757,7 @@ def leak_violations(text: str) -> List[str]:
 def _leak_violations_scan(text: str) -> List[str]:
     body = _text_or_none(text)
     if body is None:
-        return ["不可扫描"] if text else []
+        return [] if text is None or (type(text) in (str, bytes, bytearray) and not text) else ["不可扫描"]
     text = _normalize_evasion(body)
     if not text:
         return []
@@ -2610,7 +2633,7 @@ def pii_violations(text: str) -> List[str]:
     """
     body = _text_or_none(text)
     if body is None:
-        return ["不可扫描"] if text else []
+        return [] if text is None or (type(text) in (str, bytes, bytearray) and not text) else ["不可扫描"]
     text = _normalize_evasion(body)
     if not text:
         return []

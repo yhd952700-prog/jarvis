@@ -46,7 +46,7 @@ def clean_text_list(value: Any, cap: int = 500,
     """裸串是一个条目（绝不逐字拆）；容器条目丢弃不骑行。"""
     if isinstance(value, str):
         items: list[Any] = [value]
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple):
         items = list(value)
     else:
         return []

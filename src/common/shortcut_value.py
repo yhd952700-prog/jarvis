@@ -24,13 +24,13 @@ _VERDICTS = {"saved", "foreign"}
 
 def shortcut_path_or_none(value: Any) -> Optional[Path]:
     """Bounded real str/PathLike only; garbage reads None."""
-    if isinstance(value, bool) or not isinstance(value, (str, os.PathLike)):
+    if type(value) is not str and not (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         return None
     try:
         text = os.fspath(value)
     except (TypeError, ValueError):
         return None
-    if not isinstance(text, str) or not text.strip() \
+    if type(text) is not str or not text.strip() \
             or len(text) > _MAX_PATH_CHARS or "\x00" in text:
         return None
     return Path(text)
@@ -44,7 +44,7 @@ def shortcut_runner_result(value: Any) -> Optional[Tuple[Optional[str], Optional
     stdout must be exactly a real verdict, anything else is
     malformed (None) rather than fake success.
     """
-    if not isinstance(value, (tuple, list)) or len(value) != 2:
+    if type(value) not in (tuple, list) or len(value) != 2:
         return None
     stdout, error = value
     if error is not None:

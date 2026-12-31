@@ -69,7 +69,7 @@ def clean_findings(raw: Any) -> Optional[List[Dict[str, Any]]]:
     返回 None 表示形状垃圾（调用方记该检查 error，不假报通过）；
     合法空列表返回 []。
     """
-    if not isinstance(raw, (list, tuple)) or len(raw) > _MAX_FINDINGS:
+    if type(raw) not in (list, tuple) or len(raw) > _MAX_FINDINGS:
         return None
     out: List[Dict[str, Any]] = []
     seen = set()
@@ -96,7 +96,7 @@ def _count(value: Any) -> int:
 
 
 def _names(value: Any) -> List[str]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
     for item in value[:_MAX_FINDINGS]:

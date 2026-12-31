@@ -94,7 +94,7 @@ def judged_disk_usage(usage: Any) -> tuple:
     property/descriptor hooks never run, garbage/negative/
     used>total never fabricate."""
     raw = None
-    if isinstance(usage, tuple) \
+    if type(usage) is tuple \
             and getattr(type(usage), "_fields", None) == \
             ("total", "used", "free"):
         raw = tuple.__getitem__(usage, slice(3))

@@ -70,6 +70,8 @@ def judged_older_than(value: Any, default: float = 3600.0) -> float:
 
 def is_regular_file_no_follow(path: Any) -> bool:
     """True only for a real regular file, never a symlink/dir/fifo."""
+    if type(path) not in (str, PosixPath, WindowsPath):
+        return False
     try:
         info = os.lstat(os.fspath(path))
     except (OSError, TypeError, ValueError):

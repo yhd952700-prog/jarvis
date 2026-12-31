@@ -108,13 +108,7 @@ def judged_record_json(text: Any) -> Optional[dict]:
     if type(text) is not str or len(text) > 1024 * 1024:
         return None
 
-    def _pairs(pairs: list) -> dict:
-        out: dict = {}
-        for key, item in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = item
-        return out
+    from src.common.json_codec import strict_object_pairs as _pairs
 
     try:
         raw = json.loads(text, object_pairs_hook=_pairs)

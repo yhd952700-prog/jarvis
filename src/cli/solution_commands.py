@@ -16,6 +16,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.money_amount import amount_fact
 from src.common.cli_value import (
     command_label,
     dict_or_raise,
@@ -91,14 +92,7 @@ def _probe(fn: Any) -> Any:
         return None, type(exc).__name__
 
 
-def _amount_fact(value: Any) -> dict[str, Any]:
-    if isinstance(value, bool):
-        return {"kind": "bool", "value": "1" if value else "0"}
-    if isinstance(value, int):
-        return {"kind": "int", "value": str(value)}
-    if isinstance(value, float):
-        return {"kind": "float", "value": repr(value)}
-    return {"kind": "bad", "value": ""}
+_amount_fact = amount_fact
 
 
 def _name_fact(lowered: Any, ranks: dict) -> dict[str, Any]:

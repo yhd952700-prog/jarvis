@@ -1349,9 +1349,10 @@ def intent_mentions(text: Any, keywords: Any) -> bool:
     keywords keep substring semantics; a negated occurrence
     does not count, a later positive one still does.
     """
-    if type(text) is not str or not text:
+    if type(text) is not str or not text or type(keywords) not in (
+            tuple, list, set, frozenset, dict):
         return False
-    for kw in keywords or ():
+    for kw in keywords:
         if type(kw) is not str or not kw:
             continue
         if any(ord(ch) > 0x7F for ch in kw):

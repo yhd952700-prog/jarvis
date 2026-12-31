@@ -806,7 +806,8 @@ def shadow_known_key(key: Any, known) -> bool:
     key (preset-check-f); decoding delegates to the protocol
     authority, QP is the one encoding it does not cover.
     """
-    if type(key) is not str or key in known:
+    if type(key) is not str or type(known) not in (
+            tuple, list, set, frozenset, dict) or key in known:
         return False
     known_squashed = {squashed_key(name) for name in known}
     candidates = [key]

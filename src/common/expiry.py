@@ -39,7 +39,12 @@ def _probe_epoch(value: Any) -> tuple[str, Optional[str]]:
     bool/畸形/NaN/inf 为 invalid；OverflowError（天文整数）
     与旧口径一致照旧抛，不吞。
     """
-    if isinstance(value, bool):
+    # exact type: evil int/float/str subclass float/eq hooks
+    # never run; Decimal/Fraction keep legacy float() acceptance
+    from decimal import Decimal
+    from fractions import Fraction
+
+    if type(value) not in (int, float, str, Decimal, Fraction):
         return "invalid", None
     try:
         parsed = float(value)
@@ -111,7 +116,7 @@ def epoch_expired(value: Any, *, now: Optional[float] = None) -> bool:
 def epoch_not_yet_valid(value: Any, *, now: Optional[float] = None,
                         leeway: float = 0.0) -> bool:
     """nbf 形判定；None/0 未设，畸形/NaN/inf 按尚未生效拒绝。"""
-    if value is None or value == 0:
+    if value is None or (type(value) in (int, float) and value == 0):
         state, epoch = "unset", None
     else:
         state, epoch = _probe_epoch(value)
@@ -139,9 +144,9 @@ def _micros(moment: datetime) -> str:
 
 def iso_expired(value: Any, *, now: Optional[datetime] = None) -> bool:
     """ISO8601 过期判定；None/空未设，畸形/naive 已过期。"""
-    if value is None or (isinstance(value, str) and not value.strip()):
+    if value is None or (type(value) is str and not value.strip()):
         facts: dict[str, Any] = {"state": "unset"}
-    elif not isinstance(value, str):
+    elif type(value) is not str:
         facts = {"state": "invalid"}
     else:
         from src.common.iso_time import parse_iso_or_none

@@ -122,7 +122,7 @@ def _string_list(value: Any, what: str,
         return None
     if isinstance(value, str):
         value = [value]  # 裸字符串是一个条目，绝不逐字拆
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError(f"invalid zendesk {what}")
     out = []
@@ -176,12 +176,12 @@ def zendesk_custom_fields_or_none(value: Any) -> Optional[list]:
     """custom_fields 只认 [{id, value}] 有界列表，垃圾不照发。"""
     if value is None:
         return None
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError("invalid zendesk custom_fields")
     out = []
     for item in value:
-        if not isinstance(item, dict) or set(item) - {"id", "value"}:
+        if type(item) is not dict or set(item) - {"id", "value"}:
             raise ValueError("invalid zendesk custom_fields")
         out.append({
             "id": zendesk_id_or_raise(item.get("id"), "custom_field id"),
@@ -274,10 +274,10 @@ def zendesk_base_url(value: Any) -> str:
 
 def zendesk_rows(data: Any, key: str) -> list:
     """列表读面：坏行跳过，容器垃圾读空表不崩整表。"""
-    rows = data.get(key) if isinstance(data, dict) else None
-    if not isinstance(rows, list):
+    rows = data.get(key) if type(data) is dict else None
+    if type(rows) is not list:
         return []
-    return [r for r in rows if isinstance(r, dict)]
+    return [r for r in rows if type(r) is dict]
 
 
 def zendesk_id_value(value: Any) -> int:
@@ -298,7 +298,7 @@ def zendesk_string_list_value(value: Any) -> list:
     if isinstance(value, str):
         text = value.strip()
         return [text[:255]] if text else []
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out = []
     for item in value[:_MAX_ITEMS]:
@@ -308,7 +308,7 @@ def zendesk_string_list_value(value: Any) -> list:
 
 
 def zendesk_int_list_value(value: Any) -> list:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out = []
     for item in value[:_MAX_ITEMS]:

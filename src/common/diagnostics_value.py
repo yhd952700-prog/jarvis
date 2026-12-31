@@ -411,7 +411,7 @@ def judged_path_input(value: Any, *, allow_none: bool = True) \
     garbage value the caller must refuse."""
     if value is None:
         return None
-    if isinstance(value, (str, os.PathLike)):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         try:
             text = os.fspath(value)
         except (TypeError, ValueError):

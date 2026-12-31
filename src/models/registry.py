@@ -72,13 +72,7 @@ def _state_json_file(path):
     if type(text) is not str or len(text) > _MAX_FILE_BYTES:
         return False, None
 
-    def no_dups(pairs):
-        out = {}
-        for key, value in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = value
-        return out
+    from src.common.json_codec import strict_object_pairs as no_dups
 
     try:
         return True, json.loads(text, object_pairs_hook=no_dups)

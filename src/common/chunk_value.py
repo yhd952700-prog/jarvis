@@ -32,11 +32,11 @@ def chunk_index_or_none(value: Any) -> Optional[int]:
 
 
 def sanitized_chunk_index(chunk_id: Any, metadata: Any) -> int:
-    meta = metadata if isinstance(metadata, dict) else {}
+    meta = metadata if type(metadata) is dict else {}
     index = chunk_index_or_none(meta.get("chunk_index"))
     if index is not None:
         return index
-    if isinstance(chunk_id, str):
+    if type(chunk_id) is str:
         suffix = chunk_id.rsplit("#", 1)[-1]
         if suffix.isdigit():
             parsed = chunk_index_or_none(int(suffix))
@@ -54,8 +54,10 @@ def owners_or_none(owners: Any) -> Optional[set]:
     """Bare string is ONE owner, never a substring/char set."""
     if owners is None:
         return None
-    if isinstance(owners, str):
+    if type(owners) is str:
         return {owners.strip()} if owners.strip() else set()
+    if type(owners) not in (list, tuple, set, frozenset):
+        return set()
     try:
         items = list(owners)
     except TypeError:
@@ -64,7 +66,7 @@ def owners_or_none(owners: Any) -> Optional[set]:
 
 
 def validated_embedding(value: Any) -> list:
-    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+    if isinstance(value, (str, bytes)) or type(value) not in (list, tuple):
         raise ValueError("embedding must be a list of finite numbers")
     if len(value) > MAX_EMBED_DIM:
         raise ValueError("embedding dimension too large")
@@ -80,6 +82,8 @@ def validated_embedding(value: Any) -> list:
 
 
 def validated_chunk_item(item: Any) -> tuple:
+    if type(item) not in (list, tuple):
+        raise ValueError("chunk item must be (id, embedding, metadata)")
     try:
         doc_id, embedding, metadata = item
     except (TypeError, ValueError):
@@ -89,13 +93,13 @@ def validated_chunk_item(item: Any) -> tuple:
         raise ValueError("chunk id must be a non-empty string")
     if metadata is None:
         metadata = {}
-    if not isinstance(metadata, dict):
+    if type(metadata) is not dict:
         raise ValueError("chunk metadata must be a dict")
     return clean_id, validated_embedding(embedding), dict(metadata)
 
 
 def validated_chunk_items(items: Any) -> list:
-    if isinstance(items, (str, bytes)) or items is None:
+    if type(items) not in (list, tuple):
         raise ValueError("chunk items must be a sequence")
     try:
         raw = list(items)
@@ -121,7 +125,7 @@ def text_or_empty(value: Any) -> str:
 
 
 def heading_path_or_empty(value: Any) -> list:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [item for item in value if isinstance(item, str)]
 
@@ -133,7 +137,7 @@ def page_or_none(value: Any) -> Optional[int]:
 
 
 def pages_or_empty(value: Any, page: Any) -> list:
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         pages = [p for p in (page_or_none(v) for v in value) if p is not None]
         if pages:
             return pages

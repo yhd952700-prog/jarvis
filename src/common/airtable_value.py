@@ -88,7 +88,7 @@ def airtable_cursor_or_none(value: Any, what: str = "offset"
 def _json_copy(value: Any, what: str) -> Any:
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+    except Exception as exc:
         raise ValueError(
             f"airtable {what} not JSON serializable") from exc
     if len(encoded) > 1_000_000:
@@ -99,7 +99,7 @@ def _json_copy(value: Any, what: str) -> Any:
 def airtable_fields_or_raise(value: Any) -> dict:
     """记录 fields：dict，键字段名/id 文字，值有限 JSON，
     深拷贝防调用方事后改写载荷。"""
-    if not isinstance(value, dict) or len(value) > 500:
+    if type(value) is not dict or len(value) > 500:
         raise ValueError("airtable fields must be a dict")
     out = {}
     for key, item in value.items():
@@ -111,7 +111,7 @@ def airtable_records_or_raise(value: Any,
                               require_id: bool = False) -> list:
     """批量记录：1..10 条（Airtable 批上限），每条只认
     id/fields，更新须带 id。"""
-    if not isinstance(value, (list, tuple)) or not value \
+    if type(value) not in (list, tuple) or not value \
             or len(value) > _MAX_BATCH:
         raise ValueError("invalid airtable records")
     out = []
@@ -134,12 +134,12 @@ def airtable_records_or_raise(value: Any,
 def airtable_table_fields_or_raise(value: Any) -> list:
     """建表/改表 fields：非空 dict 列表，每项须有 name，
     type 在场须文字，整表有限 JSON。"""
-    if not isinstance(value, (list, tuple)) or not value \
+    if type(value) not in (list, tuple) or not value \
             or len(value) > _MAX_ITEMS:
         raise ValueError("invalid airtable table fields")
     out = []
     for row in value:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             raise ValueError("invalid airtable table field")
         item = _json_copy(row, "table field")
         item["name"] = airtable_text_or_raise(
@@ -158,7 +158,7 @@ def airtable_string_list(value: Any, what: str) -> Optional[list]:
         return None
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError(f"invalid airtable {what}")
     out = []
@@ -174,12 +174,12 @@ def airtable_sort_or_none(value: Any) -> Optional[list]:
     asc/desc（此前字符串 direction .value 崩）。"""
     if value is None:
         return None
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError("invalid airtable sort")
     out = []
     for row in value:
-        if isinstance(row, dict):
+        if type(row) is dict:
             field_name, direction = row.get("field"), \
                 row.get("direction", "asc")
         else:
@@ -233,7 +233,7 @@ def airtable_url_value(value: Any) -> str:
 
 
 def airtable_spec_or_raise(value: Any) -> dict:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         raise ValueError("invalid airtable specification")
     return _json_copy(value, "specification")
 
@@ -269,7 +269,7 @@ def airtable_dict_value(value: Any) -> dict:
 
 def airtable_dict_rows(value: Any) -> list:
     """读面行表：坏行跳过不崩整表，行深拷贝防别名毒化。"""
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     return [crm_deep_copy(row) for row in value[:1000]
             if isinstance(row, dict)]

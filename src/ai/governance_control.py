@@ -577,13 +577,7 @@ class GovernanceControl:
             # NaN/Infinity garbage still reaches _clean_state, which
             # judges timestamps/flags fail-closed per field.
 
-            def _no_duplicates(pairs):
-                out = {}
-                for k, v in pairs:
-                    if k in out:
-                        raise ValueError("duplicate key")
-                    out[k] = v
-                return out
+            from src.common.json_codec import strict_object_pairs as _no_duplicates
 
             data = json.loads(raw_bytes.decode("utf-8"),
                               object_pairs_hook=_no_duplicates)

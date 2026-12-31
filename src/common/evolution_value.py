@@ -129,13 +129,7 @@ def store_rows(text: Any) -> list:
     if type(text) is not str:
         return []
 
-    def no_duplicates(pairs):
-        out = {}
-        for key, value in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = value
-        return out
+    from src.common.json_codec import strict_object_pairs as no_duplicates
 
     try:
         rows = json.loads(text, object_pairs_hook=no_duplicates)

@@ -100,7 +100,7 @@ def scopes_or_none(value: Any) -> Optional[list]:
     if isinstance(value, str):
         one = label_or_none(value, 200)
         return [one] if one else None
-    if not isinstance(value, list) or len(value) > 64:
+    if type(value) is not list or len(value) > 64:
         return None
     out = []
     for item in value:

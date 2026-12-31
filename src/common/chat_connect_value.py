@@ -48,7 +48,7 @@ def clean_rule(value):
 
 
 def clean_rules(value):
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out = []
     seen = set()

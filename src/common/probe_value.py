@@ -102,7 +102,7 @@ def probe_count_or_none(value: Any) -> int | None:
 
 def probe_ports(value: Any) -> list[int]:
     """Judged ports from a true list/tuple/range; text never iterates."""
-    if not isinstance(value, (list, tuple, range)):
+    if type(value) not in (list, tuple, range):
         return []
     out: list[int] = []
     for item in list(value)[:256]:

@@ -17,6 +17,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.money_amount import amount_fact
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 from src.common.org_value import org_capacity, org_cli_flag, org_id
 from src.common.cli_value import (
@@ -120,15 +121,7 @@ def _judge(method: str, params: dict[str, Any],
     return verdict
 
 
-def _amount_fact(value: Any) -> dict[str, Any]:
-    """Numeric fact extraction (not judgement): kind + decimal string."""
-    if isinstance(value, bool):
-        return {"kind": "bool", "value": "1" if value else "0"}
-    if isinstance(value, int):
-        return {"kind": "int", "value": str(value)}
-    if isinstance(value, float):
-        return {"kind": "float", "value": repr(value)}
-    return {"kind": "bad", "value": ""}
+_amount_fact = amount_fact
 
 
 def _decode_num(fact: dict[str, Any]) -> Any:

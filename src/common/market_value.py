@@ -109,13 +109,7 @@ def share_manifest(raw: Any) -> Optional[dict]:
     if type(raw) is not bytes or len(raw) > _MAX_MANIFEST:
         return None
 
-    def no_dupes(pairs):
-        obj = {}
-        for key, val in pairs:
-            if key in obj:
-                raise ValueError("duplicate key")
-            obj[key] = val
-        return obj
+    from src.common.json_codec import strict_object_pairs as no_dupes
 
     def no_const(_name):
         raise ValueError("constant")

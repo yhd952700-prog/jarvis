@@ -85,7 +85,7 @@ def open_result_ok(result: Any) -> bool:
 
 def phrases_tuple(value: Any) -> tuple:
     """True tuple/list of bounded phrases only; text never iterates."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return ()
     out = []
     for item in list(value)[:64]:

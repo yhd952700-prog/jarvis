@@ -531,9 +531,9 @@ def _exact_items(value: Any) -> Optional[list]:
         return list(value)
     if type(value) is tuple:
         return list(value)
-    if isinstance(value, list):
+    if type(value) is list:
         return list(list.__getitem__(value, slice(None)))
-    if isinstance(value, tuple):
+    if type(value) is tuple:
         return list(tuple.__getitem__(value, slice(None)))
     if isinstance(value, (set, frozenset)):
         return list(set.__iter__(value)) if isinstance(value, set) \

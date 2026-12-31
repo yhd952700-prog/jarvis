@@ -103,7 +103,7 @@ def manifest_judged(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def text_list_judged(value: Any, max_items: int = 100) -> List[str]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
     for item in value[:max_items]:

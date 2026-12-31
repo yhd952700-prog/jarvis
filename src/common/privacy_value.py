@@ -411,7 +411,7 @@ def has_plaintext_key_field(row: Any, _depth: int = 0,
     if type(row) in (list, tuple):
         return any(
             has_plaintext_key_field(v, _depth + 1, _budget) for v in row)
-    if isinstance(row, (dict, list, tuple)):
+    if type(row) in (dict, list, tuple):
         return True
     return False
 
@@ -444,7 +444,7 @@ def has_secret_text_field(row: Any, _depth: int = 0,
     if type(row) in (list, tuple):
         return any(has_secret_text_field(v, _depth + 1, _budget)
                    for v in row)
-    if isinstance(row, (dict, list, tuple, str)):
+    if type(row) in (dict, list, tuple, str):
         return True
     return False
 

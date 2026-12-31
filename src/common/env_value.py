@@ -63,6 +63,8 @@ def judged_env_raw(value: Any) -> Optional[str]:
 
 def env_text_unsafe(value: str) -> bool:
     """Bidi/format/line-separator dressing in an env value."""
+    if type(value) is not str:
+        return True
     return any(unicodedata.category(ch) in ("Cf", "Cs", "Zl", "Zp")
                or (unicodedata.category(ch) == "Cc"
                    and ch not in "\n\r\t")

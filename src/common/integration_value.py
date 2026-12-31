@@ -148,7 +148,7 @@ def metadata_copy(value: Any) -> dict:
         return {}
     from src.common.enterprise_value import ent_plain
     cleaned = ent_plain(value)
-    return cleaned if isinstance(cleaned, dict) else {}
+    return cleaned if type(cleaned) is dict else {}
 
 
 def _has_bad_chars(text: str, *, space: bool = False) -> bool:

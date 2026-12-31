@@ -93,9 +93,6 @@ FORBIDDEN_CONFIG_NAMES = {
     "crontab",
     "supervisor.conf",
     "nginx.conf",
-    "prometheus.yml",
-    "grafana-dashboard.json",
-    "alert-rules.yaml",
 }
 
 #: 第三方发行包里只服务于上游测试的路径（上一版交付被审计出 344 个）。

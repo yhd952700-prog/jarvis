@@ -173,7 +173,7 @@ def _bounded_file_bytes(path: Any, limit: int) -> bytes | None:
     try:
         if type(path) is str:
             target = Path(path)
-        elif isinstance(path, Path):
+        elif (type(path).__module__ == "pathlib" and type(path).__name__ in ("PosixPath", "WindowsPath")):
             target = Path(str(path))
         else:
             return None

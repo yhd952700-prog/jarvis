@@ -55,14 +55,14 @@ def ingest_shape_error(
             and not _is_text(file_path):
         return "雷达信号字段形状非法"
     if values is not None:
-        if not isinstance(values, (list, tuple)):
+        if type(values) not in (list, tuple):
             return "雷达序列形状非法"
         for item in values:
             if type(item) not in (int, float) \
                     or not math.isfinite(float(item)):
                 return "雷达序列样本非法"
     if intervals is not None:
-        if not isinstance(intervals, (list, tuple)):
+        if type(intervals) not in (list, tuple):
             return "雷达日程区间形状非法"
         for row in intervals:
             if not isinstance(row, dict):
@@ -76,7 +76,7 @@ def ingest_shape_error(
 
 def judged_store_path(raw: Any) -> Optional[Path]:
     """账本路径：真文本/PathLike 有界无控制字符，否则 None。"""
-    if isinstance(raw, os.PathLike):
+    if (type(raw).__module__ == "pathlib" and type(raw).__name__ in ("PosixPath", "WindowsPath")):
         raw = os.fspath(raw)
     text = bounded_text(raw, 1024)
     return Path(text) if text else None
@@ -87,10 +87,10 @@ def save_shape_error(state: Any) -> Optional[str]:
     if not type(state) is dict:
         return "雷达账本状态形状非法"
     findings = state.get("findings")
-    if findings is not None and not isinstance(findings, list):
+    if findings is not None and type(findings) is not list:
         return "雷达账本状态形状非法"
     signals = state.get("signals")
-    if signals is not None and not isinstance(signals, list):
+    if signals is not None and type(signals) is not list:
         return "雷达账本状态形状非法"
     return None
 
@@ -145,12 +145,12 @@ def judged_pairs(outcome: Any, rows_len: int,
                  cap: int = 200) -> list:
     """TS schedule pairs: judged index pairs, deduped, capped."""
     pairs = outcome.get("pairs") if isinstance(outcome, dict) else []
-    if not isinstance(pairs, (list, tuple)):
+    if type(pairs) not in (list, tuple):
         return []
     seen: set = set()
     out: list = []
     for pair in pairs:
-        if not (isinstance(pair, (list, tuple)) and len(pair) == 2
+        if not (type(pair) in (list, tuple) and len(pair) == 2
                 and all(type(i) is int
                         and 0 <= i < rows_len for i in pair)):
             continue

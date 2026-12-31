@@ -67,7 +67,7 @@ def causal_final_or_none(value: Any) -> Optional[dict]:
     trigger = value.get("library_trigger")
     if not isinstance(identifiable, bool):
         return None
-    if not isinstance(reasons, list) or len(reasons) > 16:
+    if type(reasons) is not list or len(reasons) > 16:
         return None
     cleaned = []
     for reason in reasons:
@@ -101,7 +101,7 @@ def state_bits_or_none(value: Any,
 
     A short list previously crashed rendering with IndexError
     after the verdict had been trusted."""
-    if not isinstance(value, list) or len(value) != expected:
+    if type(value) is not list or len(value) != expected:
         return None
     if finite_state_or_none(value) is None:
         return None

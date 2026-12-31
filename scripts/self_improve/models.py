@@ -175,7 +175,7 @@ class Gap:
 
 
 def _stable_id(primary_key: str, source: str) -> str:
-    digest = hashlib.sha1(primary_key.encode("utf-8")).hexdigest()[:8]
+    digest = hashlib.sha1(primary_key.encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
     return f"gap-{source}-{digest}"
 
 

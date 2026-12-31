@@ -19,7 +19,7 @@ OPEN_HEADING_RE = re.compile(r"(已知|未修|未验证|部分|待|需|风险|�
 
 
 def _slug(text: str) -> str:
-    digest = hashlib.sha1(_clean(text).encode("utf-8")).hexdigest()[:10]
+    digest = hashlib.sha1(_clean(text).encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
     return digest
 
 

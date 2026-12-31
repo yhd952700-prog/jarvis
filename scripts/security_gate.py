@@ -8,7 +8,7 @@
    定位 ``file:line``，报告只写规则名与位置、绝不回显命中明文。
    规则不在本脚本复制第二份。
 2. Python 静态 —— Bandit（Apache-2.0，钉版见 BANDIT_PIN，与 CI 既有
-   security job 同版），默认扫 ``src/``。
+   security job 同版），默认扫全部非 tests 出货 Python（BANDIT_TARGETS）。
 3. 依赖已知漏洞 —— pip-audit（Apache-2.0，钉版见 PIP_AUDIT_PIN），默认
    审 ``requirements.txt`` 锁版集合（``--no-deps`` 只审清单本身，与 CI
    既有口径一致：审的是发行那套，不是浮动现装一套）。
@@ -83,6 +83,11 @@ from src.common.leak_scan import BENIGN_VALUES, scan_text  # noqa: E402
 #: 钉版与 pyproject dev extra、CI security job 三处一致（测试机械守住）。
 #: 升级须三处同改并重跑本门 + tests/test_security_gate.py。
 BANDIT_PIN = "bandit==1.9.4"
+# Bandit HIGH 覆盖面单权威（cluster11）：全部非 tests 出货 Python，
+# CI 三行与本脚本两面共用此名单，新增顶层 .py 目录须同批登记。
+BANDIT_TARGETS = (
+    "src", "plugins", "packaging", "scripts", "examples", "solutions", "Jarvis-O", "release-lock", "skills", "alembic", "sdk", "ui2-clean", "config", "ui2-workbench", "oss-ecosystem", "eap", "spikes", "fuzz", "main.py", "error_types.py",
+)
 PIP_AUDIT_PIN = "pip-audit==2.10.1"
 GITLEAKS_PIN = "8.24.3"  # MIT, Go binary; CI installs this pinned release.
 # pip-audit baseline (2026-12-20): orjson 3.13.0 has 4 PYSEC advisories
@@ -466,7 +471,7 @@ def main(argv: list[str] | None = None, runner=None) -> int:
     parser.add_argument("--base", default=None, help="密钥面扫 base...HEAD + 工作区改动")
     parser.add_argument("--all", action="store_true", help="密钥面扫全部跟踪文件")
     parser.add_argument("--paths", nargs="*", default=None, help="密钥面只扫这些相对路径")
-    parser.add_argument("--bandit-targets", nargs="*", default=["src"])
+    parser.add_argument("--bandit-targets", nargs="*", default=list(BANDIT_TARGETS))
     parser.add_argument("--audit-file", default="requirements.txt")
     parser.add_argument("--exemptions", default="scripts/security-gate-exemptions.json")
     parser.add_argument("--skip", action="append", choices=SURFACES, default=[])
@@ -556,7 +561,7 @@ def scan_bandit(root: Path) -> dict:
         [uv, "tool", "run", "--from", BANDIT_PIN, "bandit"]
         if uv
         else ["bandit"]
-    ) + ["-r", "src/", "--severity-level", "high", "-f", "json", "-q"]
+    ) + ["-r", *BANDIT_TARGETS, "--severity-level", "high", "-f", "json", "-q"]
     proc = _run(cmd, root)
     try:
         data = json.loads(proc.stdout or "{}")

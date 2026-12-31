@@ -36,7 +36,7 @@ def model_ids(value: Any, field: str = "fallback_models") -> List[str]:
         return []
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_FALLBACKS:
+    if type(value) not in (list, tuple) or len(value) > MAX_FALLBACKS:
         raise ValueError(f"{field} must be a bounded list of model ids")
     out: List[str] = []
     for item in value:
@@ -51,7 +51,7 @@ def model_ids_or_empty(value: Any,
     """存量/消费面清洗：垃圾项跳过、去重、排除选中、封顶，不崩主路。"""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
     for item in value:
@@ -160,7 +160,10 @@ def max_tokens(value: Any) -> int:
 
 def detail(value: Any) -> str:
     """异常详情单行有界，不把无界/多行原文骑行进降级状态面。"""
-    text = str(value)
+    try:
+        text = str(value)
+    except Exception:  # evil __str__ must not crash the fallback face
+        text = type(value).__name__
     cleaned = "".join(
         ch if ord(ch) >= 32 and ord(ch) != 127 else " " for ch in text)
     return cleaned[:500]

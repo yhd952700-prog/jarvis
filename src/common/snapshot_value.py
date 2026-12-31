@@ -89,7 +89,7 @@ def meta_sort_key(meta: Any) -> str:
 def meta_filename_matches(meta: Any, filename_id: Any) -> bool:
     """清单文件须自称同一编号；不一致的 sidecar 不进清单，
     否则修剪会按 meta 编号删掉另一份真快照、留孤儿文件。"""
-    row = meta if isinstance(meta, dict) else {}
+    row = meta if type(meta) is dict else {}
     wanted = judged_snapshot_id(filename_id)
     return wanted is not None and judged_snapshot_id(
         row.get("snapshot_id")) == wanted
@@ -98,7 +98,7 @@ def meta_filename_matches(meta: Any, filename_id: Any) -> bool:
 def bundle_size_matches(meta: Any, size: Any) -> bool:
     """meta 记的 bundle_bytes 须与包体实长对账；对不上即篡改/
     截断证据，不进恢复。计数判定委托 backup_value。"""
-    row = meta if isinstance(meta, dict) else {}
+    row = meta if type(meta) is dict else {}
     claimed = judged_size(row.get("bundle_bytes"))
     actual = judged_size(size)
     return claimed is not None and actual is not None and claimed == actual
@@ -179,7 +179,7 @@ def clean_export_meta(meta: Any, fallback_id: Any) -> dict:
     不骑行，backup_id 只认单层名否则回目录名。"""
     from src.common.backup_value import judged_backup_id
 
-    row = meta if isinstance(meta, dict) else {}
+    row = meta if type(meta) is dict else {}
     return {
         "backup_id": judged_backup_id(row.get("backup_id"))
         or judged_backup_id(fallback_id) or "",
@@ -195,7 +195,7 @@ def clean_key_tables(value: Any) -> dict:
     out = {}
     for key, tables in value.items():
         name = judged_required_text(key)
-        if name is None or not isinstance(tables, (list, tuple)):
+        if name is None or type(tables) not in (list, tuple):
             continue
         cleaned = [t.strip()[:200] for t in tables
                    if judged_required_text(t)]
@@ -282,7 +282,7 @@ def judged_snapshot_params(value: Any) -> Optional[dict]:
     if cleaned is None:
         return None
     if node_tokens is not None:
-        if not isinstance(node_tokens, (list, tuple)) \
+        if type(node_tokens) not in (list, tuple) \
                 or len(node_tokens) > 100000 or any(
                     not isinstance(t, int) or isinstance(t, bool)
                     for t in node_tokens):

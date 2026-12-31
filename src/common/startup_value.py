@@ -382,8 +382,7 @@ def clean_status_payload(value: Any) -> dict[str, Any]:
 
 def status_callable_or_none(owner: Any, name: str):
     """垃圾 owner/非 callable 方法读 None，绝不假 started。"""
-    if owner is None or isinstance(
-            owner, (dict, list, tuple, set, str, bytes, int, float, bool)):
+    if owner is None or type(owner) in (dict, list, tuple, set, str, bytes, int, float, bool):
         return None
     try:
         method = getattr(owner, name, None)

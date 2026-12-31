@@ -24,6 +24,7 @@ from ..plugin_base import (
     PluginMetadata,
     PluginStatus,
     PluginExecutionError,
+    guarded_http_request,
 )
 
 
@@ -257,15 +258,12 @@ class WebScraperPlugin(BasePlugin):
         timeout = timeout or self._request_timeout
 
         try:
-            response = requests.request(
-                method=method,
-                url=url,
-                headers=req_headers,
-                params=params,
-                timeout=timeout,
-                allow_redirects=True,
-            )
+            response = guarded_http_request(
+                method, url, headers=req_headers, params=params,
+                timeout=timeout, context="网页抓取")
             return response.status_code, response.text, response.url
+        except PluginExecutionError as e:
+            return 0, f"Error: {e}", url
         except requests.RequestException as e:
             return 0, f"Error: {e}", url
 
@@ -368,16 +366,15 @@ class WebScraperPlugin(BasePlugin):
         import requests
 
         try:
-            response = requests.get(
-                sitemap_url,
+            response = guarded_http_request(
+                "GET", sitemap_url,
                 headers={"User-Agent": self._user_agent},
-                timeout=self._request_timeout,
-            )
+                timeout=self._request_timeout, context="站点地图")
             if response.status_code != 200:
                 return []
 
             return self._parse_sitemap_xml(response.text, sitemap_url)
-        except requests.RequestException:
+        except (requests.RequestException, PluginExecutionError):
             return []
 
     def scrape(

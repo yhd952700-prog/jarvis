@@ -70,7 +70,7 @@ def _origin(item: Any) -> Optional[Dict[str, Any]]:
     out: Dict[str, Any] = {"origin": origin}
     if "localStorage" in item:
         entries = item["localStorage"]
-        if not isinstance(entries, list) \
+        if type(entries) is not list \
                 or len(entries) > MAX_LOCAL_STORAGE:
             return None
         judged_entries: List[Dict[str, Any]] = []
@@ -92,9 +92,9 @@ def judged_storage_state(state: Any) -> Optional[Dict[str, Any]]:
         return None
     cookies = state.get("cookies", [])
     origins = state.get("origins", [])
-    if not isinstance(cookies, list) or len(cookies) > MAX_COOKIES:
+    if type(cookies) is not list or len(cookies) > MAX_COOKIES:
         return None
-    if not isinstance(origins, list) or len(origins) > MAX_ORIGINS:
+    if type(origins) is not list or len(origins) > MAX_ORIGINS:
         return None
     judged_cookies = []
     for item in cookies:

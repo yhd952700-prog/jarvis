@@ -1001,13 +1001,7 @@ def parse_response(
             status=status,
         )
 
-    def _no_duplicates(pairs):
-        out = {}
-        for key, value in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = value
-        return out
+    from src.common.json_codec import strict_object_pairs as _no_duplicates
 
     def _reject_constant(name):
         raise ValueError("non-JSON constant")

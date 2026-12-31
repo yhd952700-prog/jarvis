@@ -198,7 +198,7 @@ D:\Jarvis-AI-OS\
 |--------|------|------|----------|------|
 | **PostgreSQL 15** | Relational | 主数据存储 | `infra/postgres/init-extensions.sql` + docker-compose | ✅ 配置完整（primary + replica 流复制） |
 | **SQLite** | Embedded | 测试 fallback / 开发 fallback | `jarvis_ai_os.db` (454KB) + verify_metrics.db | ⚠️ README 主推 SQLite，但生产必须 PostgreSQL |
-| **Redis** | Cache / Queue | 会话/限流/锁/队列 | `infra/redis/redis.conf` + docker-compose | ✅ 配置存在 |
+| **Redis** | Cache / Queue | 会话/限流/锁/队列 | `infra/redis/docker-compose.yml`（CLI 参数） | ✅ 配置存在 |
 | **Qdrant** | Vector Store | 语义记忆/知识/文档 | `infra/qdrant/docker-compose.yml` | ✅ 配置存在 |
 | **Kafka** | Event Stream | 事件总线 | `infra/kafka/docker-compose.yml` | ✅ 配置存在 |
 | **ETCD** | Key-Value | 分布式协调 | `infra/etcd/` | ⚠️ UNKNOWN（待审计用途） |
@@ -755,7 +755,7 @@ Total                                   : 38-58 周（约 9-13 个月）
 - `docker-compose.observability.yml` — 观测性栈
 - `docker-compose.prod.yml` — 生产配置
 - `infra/postgres/init-extensions.sql` — PG 初始化
-- `infra/redis/redis.conf` — Redis 配置
+- `infra/redis/docker-compose.yml` — Redis 集群配置（CLI 参数）
 - `configs/grafana/dashboards/jarvis-ai-os-observability.json` — Grafana 仪表盘
 - `configs/alertmanager/` — AlertManager
 - `configs/observability/` — 观测性配置

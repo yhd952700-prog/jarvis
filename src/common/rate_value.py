@@ -30,6 +30,9 @@ deleted.
 """
 from __future__ import annotations
 
+from decimal import Decimal
+from fractions import Fraction
+
 from typing import Any, Optional
 
 from .size_value import bounded_size, clamped_size, size_or_default
@@ -77,6 +80,8 @@ def _fact(value: Any):
         return {"kind": "none", "value": None}
     if isinstance(value, bool):
         return {"kind": "bool", "value": None}
+    if type(value) not in (int, float, str, Decimal, Fraction):
+        return {"kind": "invalid", "value": None}
     try:
         return {"kind": "value", "value": repr(float(value))}
     except (TypeError, ValueError, OverflowError):

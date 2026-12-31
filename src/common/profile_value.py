@@ -268,6 +268,31 @@ def _bare_identifier_shape(text: str) -> bool:
             r"\.[A-Za-z0-9]{1,10}:\d+(?:[/-]\d+)*", stripped))
 
 
+def _name_only_topic_prefix(prefix_tokens) -> bool:
+    """Long compound topic whose only PII token is ``name``.
+
+    ``test_commit_default_name_write_1234`` (a topic compound
+    with a numeric tail) read as a labelled name value, so a
+    data directory under such a segment was refused
+    (ci-other-cluster-b7; the single-digit tmp suffix was
+    fixed separately by ci-backend-a7).  A short label form
+    (``full_name`` / ``workspace_name``) still judges, and a
+    prefix carrying any other PII/plaintext label (phone,
+    account, ...) never exempts: removing ``name`` must
+    remove the whole PII judgement.
+    """
+    tokens = [str(t) for t in prefix_tokens]
+    if len(tokens) < 3 or "name" not in [t.casefold() for t in tokens]:
+        return False
+    from .privacy_value import _is_plaintext_field
+    from .redaction import _is_pii_key
+    prefix = "_".join(tokens)
+    if _is_plaintext_field(prefix):
+        return False
+    without = "_".join(t for t in tokens if t.casefold() != "name")
+    return _is_pii_key(prefix) and not _is_pii_key(without)
+
+
 def _labelled_bad_plain_scan(text: str) -> bool:
     """Labelled PII / synonym-secret / leet-sensitive text (h).
 
@@ -350,6 +375,8 @@ def _labelled_bad_plain_scan(text: str) -> bool:
         # Single topic word + numeric id tail (key-001,
         # session-001) is an identity, not a labelled value;
         # compound labels (magic_link/credit_score) judge.
+        if _name_only_topic_prefix(tokens[:cut]):
+            continue
         if not (("_" in prefix or prefix.casefold() in labelled)
                 and (_is_pii_key(prefix)
                      or _is_plaintext_field(prefix)
@@ -380,11 +407,17 @@ def _labelled_bad_plain_scan(text: str) -> bool:
     # magic link explained) keep.
     if tokens:
         glued = re.fullmatch(r"(.+?)(\d+)", tokens[-1])
-        if glued:
+        # A single trailing digit on a word tail is a version/
+        # index (file_name_v2, pytest tmp ..._write0), not a
+        # labelled value; known labels still judge below via
+        # the squashed-label loop (credit_score7, bank_account1).
+        if glued and len(glued.group(2)) >= 2:
             prefix = "_".join(tokens[:-1] + [glued.group(1)])
             # Glued single topic word + digits (key1/session456)
             # is an identity; compound glued labels judge.
-            if ("_" in prefix or prefix.casefold() in labelled) and (
+            if not _name_only_topic_prefix(
+                    tokens[:-1] + [glued.group(1)]) and (
+                    "_" in prefix or prefix.casefold() in labelled) and (
                     _is_pii_key(prefix)
                     or _is_plaintext_field(prefix)
                     or prefix.casefold() in labelled):

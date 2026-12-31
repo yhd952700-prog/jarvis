@@ -56,7 +56,7 @@ def edit_shape_ok(path: Any, content: Any) -> bool:
 
 def edits_or_none(value: Any) -> Optional[List[Dict[str, Any]]]:
     """Evidence/ledger edit rows: list of dicts, str path, str|None content."""
-    if not isinstance(value, list) or len(value) > MAX_SELFMOD_EDITS:
+    if type(value) is not list or len(value) > MAX_SELFMOD_EDITS:
         return None
     rows = []
     for item in value:
@@ -70,11 +70,11 @@ def edits_or_none(value: Any) -> Optional[List[Dict[str, Any]]]:
 
 def command_tokens_or_none(value: Any) -> Optional[List[str]]:
     """Token list only; a bare string is not a token list."""
-    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+    if isinstance(value, (str, bytes)) or type(value) not in (list, tuple):
         return None
     if not value or len(value) > 100:
         return None
-    if any(not isinstance(t, str) or not t or len(t) > 1000 for t in value):
+    if any(type(t) is not str or not t or len(t) > 1000 for t in value):
         return None
     return list(value)
 
@@ -120,7 +120,7 @@ def backup_entries_or_none(manifest: Any) -> Optional[List[Dict[str, Any]]]:
     if not type(manifest) is dict:
         return None
     entries = manifest.get("entries")
-    if not isinstance(entries, list) or len(entries) > MAX_SELFMOD_EDITS:
+    if type(entries) is not list or len(entries) > MAX_SELFMOD_EDITS:
         return None
     rows = []
     for entry in entries:
@@ -147,13 +147,13 @@ def backup_entries_or_none(manifest: Any) -> Optional[List[Dict[str, Any]]]:
 
 def approver_present(approvals: Any, stage: str) -> bool:
     """Dual-approval record: only a real non-empty approver text counts."""
-    if not isinstance(approvals, dict):
+    if type(approvals) is not dict:
         return False
     record = approvals.get(stage)
-    if not isinstance(record, dict):
+    if type(record) is not dict:
         return False
     approver = record.get("approver")
-    return (isinstance(approver, str) and bool(approver.strip())
+    return (type(approver) is str and bool(approver.strip())
             and len(approver) <= 200 and "\n" not in approver)
 
 
@@ -199,7 +199,7 @@ def finding_paths(value: Any) -> tuple:
     """Bare string is one path, never split per character."""
     if isinstance(value, str):
         return (value,) if value.strip() else ()
-    if not isinstance(value, (list, tuple)) or len(value) > 1000:
+    if type(value) not in (list, tuple) or len(value) > 1000:
         return ()
     return tuple(p for p in value
                  if isinstance(p, str) and p.strip() and len(p) <= 1000)
@@ -242,11 +242,11 @@ def summary_or_empty(value: Any) -> Dict[str, Any]:
 
 def proposal_edits_or_empty(value: Any) -> List[Dict[str, Any]]:
     """Proposal edits read face: FileEdit/dict rows cleaned, else []."""
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_SELFMOD_EDITS:
+    if type(value) not in (list, tuple) or len(value) > MAX_SELFMOD_EDITS:
         return []
     rows = []
     for item in value:
-        if isinstance(item, dict):
+        if type(item) is dict:
             path, content = item.get("path"), item.get("content")
         else:
             path = getattr(item, "path", None)

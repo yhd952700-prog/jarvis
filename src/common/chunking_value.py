@@ -41,20 +41,18 @@ def text_or_raise(value: Any, name: str = "text") -> str:
 
 def page_or_raise(value: Any, name: str = "page") -> int:
     if type(value) is not int or value < 1:
-        raise ValueError(f"{name} 须正整数：{value!r}")
+        raise ValueError(f"{name} 须正整数：{value if type(value) is int and abs(value) < 10**18 else type(value).__name__}")
     return value
 
 
 def pages_or_raise(value: Any) -> tuple[int, ...]:
-    if isinstance(value, (str, bytes)) or not isinstance(
-            value, (tuple, list)):
+    if isinstance(value, (str, bytes)) or type(value) not in (tuple, list):
         raise TypeError(f"pages 须页码序列：{type(value).__name__}")
     return tuple(page_or_raise(page, "pages") for page in value)
 
 
 def heading_path_or_raise(value: Any) -> tuple[str, ...]:
-    if isinstance(value, (str, bytes)) or not isinstance(
-            value, (tuple, list)):
+    if isinstance(value, (str, bytes)) or type(value) not in (tuple, list):
         raise TypeError(
             f"heading_path 须字符串序列：{type(value).__name__}")
     for title in value:
@@ -66,26 +64,25 @@ def heading_path_or_raise(value: Any) -> tuple[str, ...]:
 
 def index_or_raise(value: Any) -> int:
     if type(value) is not int or value < 0:
-        raise ValueError(f"index 须非负整数：{value!r}")
+        raise ValueError(f"index 须非负整数：{value if type(value) is int and abs(value) < 10**18 else type(value).__name__}")
     return value
 
 
 def excerpt_limit_or_raise(value: Any) -> int:
     if type(value) is not int or value < 1:
-        raise ValueError(f"limit 须正整数：{value!r}")
+        raise ValueError(f"limit 须正整数：{value if type(value) is int and abs(value) < 10**18 else type(value).__name__}")
     return value
 
 
 def paged_input_or_raise(
         pages: Any) -> list[tuple[int, str]]:
     """分页输入形状：[(正整数页码, 字符串正文), ...]。"""
-    if isinstance(pages, (str, bytes)) or not isinstance(
-            pages, (tuple, list)):
+    if isinstance(pages, (str, bytes)) or type(pages) not in (tuple, list):
         raise TypeError(f"pages 须分页序列：{type(pages).__name__}")
     out: list[tuple[int, str]] = []
     for item in pages:
-        if not isinstance(item, (tuple, list)) or len(item) != 2:
-            raise ValueError(f"pages 每项须 (页码, 正文)：{item!r:.80}")
+        if type(item) not in (tuple, list) or len(item) != 2:
+            raise ValueError(f"pages 每项须 (页码, 正文)：{type(item).__name__}")
         page, text = item
         out.append((page_or_raise(page), text_or_raise(text, "page_text")))
     return out

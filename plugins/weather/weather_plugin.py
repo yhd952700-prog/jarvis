@@ -19,7 +19,12 @@ from typing import Dict, Any, Optional, List
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from ..plugin_base import BasePlugin, PluginMetadata, PluginStatus
+from ..plugin_base import (
+    BasePlugin,
+    PluginMetadata,
+    PluginStatus,
+    guarded_http_request,
+)
 
 
 @dataclass
@@ -460,7 +465,6 @@ class WeatherPlugin(BasePlugin):
 
     def _fetch_current_api(self, location: str, units: str) -> WeatherCondition:
         """Fetch current weather from OpenWeatherMap API."""
-        import requests
 
         base_url = "https://api.openweathermap.org/data/2.5/weather"
 
@@ -477,7 +481,9 @@ class WeatherPlugin(BasePlugin):
         })
 
         try:
-            response = requests.get(base_url, params=params, timeout=10)
+            response = guarded_http_request(
+                "GET", base_url, params=params, timeout=10,
+                context="天气服务")
             data = response.json()
 
             if response.status_code != 200:
@@ -541,9 +547,8 @@ class WeatherPlugin(BasePlugin):
 
     def _search_location_api(self, query: str, limit: int) -> List[Dict[str, Any]]:
         """Search locations using API."""
-        import requests
 
-        url = "http://api.openweathermap.org/geo/1.0/direct"
+        url = "https://api.openweathermap.org/geo/1.0/direct"
         params = {
             "q": query,
             "limit": limit,
@@ -551,7 +556,9 @@ class WeatherPlugin(BasePlugin):
         }
 
         try:
-            response = requests.get(url, params=params, timeout=10)
+            response = guarded_http_request(
+                "GET", url, params=params, timeout=10,
+                context="天气服务")
             if response.status_code == 200:
                 results = []
                 for item in response.json():

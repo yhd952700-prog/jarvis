@@ -899,7 +899,8 @@ def row_or_none(row: Any, categories: Any, labels: Any,
 def category_or_none(value: Any, categories: Any) -> Optional[str]:
     """Exact category, or its shadow spelling folded to the one
     canonical category (exam-check-c); garbage reads None."""
-    if type(value) is not str:
+    if type(value) is not str or type(categories) not in (
+            tuple, list, set, frozenset, dict):
         return None
     if value in categories:
         return value

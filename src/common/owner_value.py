@@ -154,9 +154,9 @@ def _exact_items(value, cap):
     Evil subclass __len__/__iter__ lied about size and yielded 5000
     approvers / secret warnings (owner-check-f).  Returns None for
     non-collections; at most ``cap`` items."""
-    if isinstance(value, list):
+    if type(value) is list:
         return list.__getitem__(value, slice(cap))
-    if isinstance(value, tuple):
+    if type(value) is tuple:
         return list(tuple.__getitem__(value, slice(cap)))
     if isinstance(value, (set, frozenset)):
         base = set if isinstance(value, set) else frozenset
@@ -165,9 +165,9 @@ def _exact_items(value, cap):
 
 
 def _exact_len(value):
-    if isinstance(value, list):
+    if type(value) is list:
         return list.__len__(value)
-    if isinstance(value, tuple):
+    if type(value) is tuple:
         return tuple.__len__(value)
     if isinstance(value, set):
         return set.__len__(value)
@@ -694,7 +694,7 @@ def owner_warnings(value: Any) -> List[str]:
     container entries rode repr (secret included) onto the owner
     face, unbounded (owner-check-c).
     """
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
     seen = set()

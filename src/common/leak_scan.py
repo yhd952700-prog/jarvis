@@ -184,7 +184,7 @@ RULES: tuple[Rule, ...] = (
             r"totp(?:[_-]?secret)?|pin(?:[_-]?code)?|ssn|"
             r"verification[_-]?code|security[_-]?code|(?:cvv|cvc)2?|"
             r"social[_-]?security(?:[_-]?number)?|"
-            r"recovery[ _-]?codes?|backup[ _-]?codes?|auth[_-]?code|"
+            r"recovery[ _-]?codes?|backup[ _-]?codes?|auth[_-]?code|backup[_-]?phrase|restore[_-]?phrase|secret[_-]?phrase|login[_-]?code|access[_-]?code|"
             r"code[_-]?verifier|client[_-]?assertion|"
             r"pgpassword|rediscli[_-]?auth|db[_-]?pass|passcode|activation[_-]?code|"
             r"priv[_-]?key|secret[_-]?id|application[_-]?key|"
@@ -195,7 +195,7 @@ RULES: tuple[Rule, ...] = (
             r"signature|snmp[_-]?community|community[_-]?string|"
             r"session[_-]?id|sessionid|phpsessid|jsessionid|connect\.sid|sid|"
             r"api[_-]?keys?|credentials?|"
-            r"seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|助记词|恢复短语)"
+            r"seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|助记词|恢复短语|种子短语|钱包种子|私钥短语|备份短语)"
             r"[\"']?\s*(?:=>|::|[=:]|%3[da]|\\u003[da])\s*(?:[\[{]\s*)?[\"']?([^\s,;\"'）)}]{3,})"
         ),
         value_group=1,
@@ -253,9 +253,9 @@ RULES: tuple[Rule, ...] = (
             # ci49: separator is required -- a prose list
             # (``密钥、令牌或密码``) mentions the fields, it
             # does not disclose a value.
-            r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码)"
+            r"(?:密码|口令|密钥|令牌|凭证|私钥|验证码|动态码|安全码|授权码|邀请码|重置码|校验码|登录码|访问码|激活码|兑换码|确认码|礼品卡|注册码|恢复码|备用码|卡密|凭据|连接字符串|连接串|会话|通行码|门禁码|配对码|设备码|用户码|礼品码|优惠码|临时码|一次性码|短信码|邮箱码|手机码|密令|暗号|暗语|通行证|数字证书|证书|数字签名|签名|生物特征|指纹|人脸|声纹|虹膜|密保问题|安全问题|密匙|秘钥|恢复短语|备份码|密钥对|密钥库|信任库|掌纹|生物识别|授权码|许可码|银行卡号|身份证号|护照号|证件号|密保)"
             r"\s*(?:[=:：＝]|是)\s*[\"']?([^\s,;、\"'）)}]{4,})"
-            r"|(?:密码|口令|密钥|令牌|凭证|私钥)\s+"
+            r"|(?:密码|口令|密钥|令牌|凭证|私钥|助记词|种子短语|钱包种子|私钥短语|备份短语|凭据|连接字符串|连接串|会话|通行码|门禁码|配对码|设备码|用户码|礼品码|优惠码|临时码|一次性码|短信码|邮箱码|手机码|密令|暗号|暗语|通行证|数字证书|证书|数字签名|签名|生物特征|指纹|人脸|声纹|虹膜|密保问题|安全问题|密匙|秘钥|恢复短语|备份码|密钥对|密钥库|信任库|掌纹|生物识别|授权码|许可码|银行卡号|身份证号|护照号|证件号|密保)\s+"
             r"(?=(?:[^\s]*\d|[^\s]{12,}\b))([^\s,;、\"'）)}]{4,})"
         ),
         value_group=1,
@@ -476,14 +476,14 @@ RULES: tuple[Rule, ...] = (
     # 空格/是分隔验证码与 invite/magic code/link 字段。
     Rule("凭据字段明文", re.compile(
         r"(?i)\b(?:verification|security|reset|magic|invite|confirmation|"
-        r"one[- ]time)\s+code\s*(?:is\s+|[:=]\s*)?"
+        r"one[- ]time|pin|auth|login|access|otp|activation|device|user|pairing|link|setup|enrollment|provisioning|claim|redeem|redemption|promo|discount|secret|entry|door|gate|lock|alarm|safe|vault|bank|card|temporary|temp|signin|sign-in|two-step|step-up|challenge|unlock|verify|email|sms|text|phone|mobile|whatsapp|telegram|mnemonic|response|check|control|safety|rescue|emergency|master|override|bypass|admin|root|superuser|maintenance|service|technician|installer|dealer|factory|engineering|debug|diagnostic)\s+code\s*(?:is\s+|[:=]\s*)?"
         r"(\d{3}[ -]\d{3}\b|"
         r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
         r"[A-Za-z0-9]{4,})"), value_group=1),
     # 中文空格/是分隔验证码（验证码 123456）：与 redaction
     # _SPACE_CODE 中文分支同判，值须含数字，状态词不误伤。
     Rule("凭据字段明文", re.compile(
-        r"(?:验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:是\s*)?"
+        r"(?:验证码|动态码|安全码|授权码|邀请码|重置码|校验码|登录码|访问码|激活码|兑换码|确认码|礼品卡|注册码|恢复码|备用码|卡密|通行码|门禁码|配对码|设备码|用户码|礼品码|优惠码|临时码|一次性码|短信码|邮箱码|手机码)\s*(?:是\s*)?"
         r"(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{4,})"), value_group=1),
     Rule("凭据字段明文", re.compile(
         r"(?i)(?<![A-Za-z0-9])(?:invite|magic|reset|confirm(?:ation)?|"
@@ -546,13 +546,20 @@ RULES: tuple[Rule, ...] = (
         r"signing(?:\s+|[_-])?key|encryption(?:\s+|[_-])?key|master(?:\s+|[_-])?key|"
         r"client(?:\s+|[_-])?secret|session(?:\s+|[_-])?id|magic(?:\s+|[_-])?link|"
         r"passphrase|pass\s+phrase|pwd|otp|recovery\s+code|"
-        r"backup\s+code|cookie|authorization|credentials?)(?:\s+(?:is\s+)?|\s*[:=]\s*|\s*[-|]\s+|[])'\"]\s+)"
+        r"backup\s+code|cookie|authorization|credentials?|recovery(?:\s+|[_-])?key|seed(?:\s+|[_-])?phrase|mnemonic(?:\s+phrase)?|wallet\s+seed|private\s+seed|backup\s+phrase|restore\s+phrase|secret\s+phrase|service\s+account\s+key|ssh\s+key|signing\s+secret|shared\s+secret|consumer\s+secret|client\s+key|consumer\s+key|license\s+key|activation\s+key|product\s+key|serial\s+key|decryption\s+key|passcode|pass\s+code|confirm(?:ation)?\s+code|referral\s+code|gift\s+card|voucher\s+code|coupon\s+code|jwt|signature|webhook\s+secret|app\s+secret|api\s+secret|network\s+key|pre-?shared\s+key|psk|two[-\s]factor\s+code|2fa\s+code|mfa\s+code|totp|hotp|authenticator\s+code|account\s+key|storage\s+key|connection\s+string|deploy\s+key|registration(?:\s+|[_-])?code|invitation(?:\s+|[_-])?code|session|csrf|oauth|pin|captcha|seed|wallet|keystore|truststore|activation\s+code|device\s+code|user\s+code|pairing\s+code|link\s+code|setup\s+code|enrollment\s+code|provisioning\s+code|claim\s+code|redeem\s+code|redemption\s+code|promo\s+code|discount\s+code|secret\s+code|entry\s+code|door\s+code|gate\s+code|lock\s+code|alarm\s+code|safe\s+code|vault\s+code|bank\s+code|card\s+code|temporary\s+code|temp\s+code|signin\s+code|sign-in\s+code|two-step\s+code|step-up\s+code|challenge\s+code|unlock\s+code|verify\s+code|email\s+code|sms\s+code|text\s+code|phone\s+code|mobile\s+code|whatsapp\s+code|telegram\s+code|cvv|cvc|recovery\s+phrase|(?:kerberos\s+|service\s+)?ticket|(?:saml\s+|client\s+)?assertion|code\s+verifier|verifier|(?:password\s+)?salt|(?:password\s+)?hash|macaroon|keytab|access\s+pass|pass|mnemonic\s+code|response\s+code|security\s+(?:question|answer)|biometric|fingerprint|face\s+id|voiceprint|certificate|digital\s+signature|nonce|attestation|keypair|key\s+pair|key\s+material|secret\s+material|backup\s+codes|recovery\s+codes|authenticator|cert(?:\s+chain)?|thumbprint|jwk|xprv|chain\s+code|entropy|auth|secret|key)(?:\s+(?:is\s+)?|\s*[:=]\s*|\s*[-|]\s+|[])'\"]\s+)"
         r"(?=[A-Za-z0-9._~-]*\d|(?=[A-Za-z0-9._~-]*(?-i:[A-Z]))"
         r"(?=[A-Za-z0-9._~-]*(?-i:[a-z])))"
         r"([A-Za-z0-9._~-]{12,})"), value_group=1),
     Rule("凭据字段明文", re.compile(
         r"(?i)\bencrypt\s*[:=]\s*([A-Za-z0-9+/]{40,}={0,2})"
         r"|\bsecret\s+'([^']{4,})'"), value_group=1),
+    # 助记词多词空格形（seed phrase w1 w2 ... w12）：无等号时
+    # 通用 kv 只吃第一词，其余词整段残留；6+ 词才算，散文不误伤。
+    Rule("凭据字段明文", re.compile(
+        r"(?i)(?<![A-Za-z0-9])(?:seed[ _-]?phrase|mnemonic(?:[ _-]?phrase)?|"
+        r"助记词|恢复短语|种子短语|钱包种子|私钥短语|备份短语)"
+        r"\s+(?!(?:is|should|must|never|stored|explained)\b)"
+        r"(?=(?:\S+\s+){5,}\S+)(\S+)"), value_group=1),
     Rule("凭据字段明文", re.compile(
         r"(?i)\brabbitmqctl\s+add_user\s+\S+\s+([^\s,;\"'）)}]{4,})"
         r"|\bmc\s+alias\s+set\s+\S+\s+\S+\s+[^\s,;\"'）)}]{4,}"

@@ -668,8 +668,27 @@ class ReflectionResult:
                             listed = re.findall(
                                 rf"^  \{mark} (.*)$",
                                 entry.content, re.MULTILINE)
+                            # Engine truncation (critique-check
+                            # long strengths): _build_reflection
+                            # caps the whole text at exactly
+                            # 3999 chars with a <truncated>
+                            # tail, cutting listed items
+                            # mid-item; the exact-prefix listed
+                            # sequence is that engine shape, not
+                            # a fabricated list.  A short forged
+                            # <truncated> tail never exempts.
+                            truncated = (
+                                len(entry.content) == 3999
+                                and entry.content.endswith(
+                                    "\n<truncated>")
+                                and 0 < len(listed) <= len(items)
+                                and listed[:-1] == list(
+                                    items[:len(listed) - 1])
+                                and items[len(listed) - 1].startswith(
+                                    listed[-1]))
                             if int(head.group(1)) != len(items) \
-                                    or listed != list(items):
+                                    or (listed != list(items)
+                                        and not truncated):
                                 return None
                     compared = re.search(
                         r"^Compared to previous iteration: "

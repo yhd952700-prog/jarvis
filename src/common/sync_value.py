@@ -410,13 +410,7 @@ def judged_client_id(value: Any) -> Optional[int]:
 
 
 def _strict_field_json(encoded: str) -> Any:
-    def no_dupes(pairs):
-        out = {}
-        for key, sub in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = sub
-        return out
+    from src.common.json_codec import strict_object_pairs as no_dupes
 
     def no_constant(_name):
         raise ValueError("non-finite constant")

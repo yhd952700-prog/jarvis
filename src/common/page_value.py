@@ -24,7 +24,8 @@ def page_error_parts(error, label):
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = f"{label} core refused"
+        if type(label) is str and label:
+            parts["message"] = f"{label} core refused"
     return parts
 
 
@@ -33,7 +34,7 @@ def page_error_parts(error, label):
 # bounded; errors neutral, never echo the value.
 
 def per_page_or_raise(value, maximum=100):
-    if type(value) is not int \
+    if type(value) is not int or type(maximum) is not int \
             or not 1 <= value <= maximum:
         raise ValueError("invalid per_page")
     return value

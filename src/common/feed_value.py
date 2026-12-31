@@ -172,7 +172,7 @@ def feed_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
                     return None
                 seen.add(id(item))
                 stack.extend(item.values())
-            elif isinstance(item, (list, tuple)):
+            elif type(item) in (list, tuple):
                 if id(item) in seen or len(item) > 100000:
                     return None
                 seen.add(id(item))

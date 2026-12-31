@@ -102,7 +102,8 @@ def _unicode_wrapped(value) -> bool:
 
 def _shadow_word(value, vocab):
     """Vocabulary word by exact or shadow spelling, else None."""
-    if type(value) is not str or len(value) > 128:
+    if type(value) is not str or len(value) > 128 or type(vocab) not in (
+            tuple, list, set, frozenset, dict):
         return None
     from src.common.principal_names import shadow_fold_text
     folded = shadow_fold_text(value).strip()

@@ -168,7 +168,7 @@ def main(argv: list[str]) -> int:
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(out, encoding="utf-8")
     print(f"standalone {dest} {len(out.encode())} bytes "
-          f"md5 {hashlib.md5(out.encode()).hexdigest()}")
+          f"md5 {hashlib.md5(out.encode(), usedforsecurity=False).hexdigest()}")
     return 0
 
 

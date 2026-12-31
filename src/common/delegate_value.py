@@ -154,7 +154,8 @@ def judged_chain(value: Any) -> Tuple[str, ...]:
 
 
 def _vocab(value: Any, known: Any, cap: int) -> Optional[str]:
-    if type(value) is not str or len(value) > cap + 4096:
+    if type(value) is not str or len(value) > cap + 4096 or type(known) not in (
+            tuple, list, set, frozenset, dict):
         return None
     # Encoded spelling reads the true word (activ&#101; /
     # compl%65ted / fail=65d), never unknown beside it;

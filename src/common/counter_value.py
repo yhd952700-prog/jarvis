@@ -91,7 +91,7 @@ def failure_descriptors(callers: Any,
     ``affected_writes`` empty descriptors -- garbage reads 1, the
     batch is capped, and this never raises.
     """
-    if isinstance(callers, (list, tuple)):
+    if type(callers) in (list, tuple):
         descriptors = [dict(c) for c in callers[:MAX_FAILURE_BATCH]
                        if isinstance(c, dict)]
         if descriptors:

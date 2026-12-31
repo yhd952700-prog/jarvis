@@ -34,7 +34,7 @@ MAX_KNOWLEDGE_IMPORT_TEXT = 200000
 
 def judged_import_rows(value: Any) -> Optional[List[Any]]:
     """导入行表只认 list；裸串/dict/数字/None 读 None（调用方拒绝）。"""
-    return value if isinstance(value, list) else None
+    return value if type(value) is list else None
 
 
 def judged_import_text(value: Any, cap: int) -> Optional[str]:

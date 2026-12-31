@@ -106,7 +106,7 @@ def connection_text_list(value: Any) -> List[str]:
     A bare string is garbage, never char-split; container or
     control-text rows drop, one bad row never poisons the rest.
     """
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
     for item in value[:1000]:

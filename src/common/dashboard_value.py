@@ -103,11 +103,12 @@ def _vocab(value: Any, vocab) -> Optional[str]:
     dashboard-check-c: a fullwidth/ZWSP/homoglyph ``real`` /
     ``subtree`` read unknown/self, hiding the true mode.
     """
-    if type(value) is not str or len(value) > 64:
+    if type(value) is not str or len(value) > 64 or type(vocab) not in (
+            tuple, list, set, frozenset, dict):
         return None
     folded = _squashed(value)
     for word in vocab:
-        if folded == _squashed(word):
+        if type(word) is str and folded == _squashed(word):
             return word
     return None
 

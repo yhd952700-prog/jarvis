@@ -82,11 +82,11 @@ def menu_id_or_none(value: Any) -> Optional[int]:
 
 def menu_items_clean(items: Any) -> tuple:
     """(id, action, label) rows judged; garbage rows skipped."""
-    if not isinstance(items, (list, tuple)):
+    if type(items) not in (list, tuple):
         return ()
     out = []
     for row in items:
-        if not isinstance(row, (list, tuple)) or len(row) != 3:
+        if type(row) not in (list, tuple) or len(row) != 3:
             continue
         menu_id = menu_id_or_none(row[0])
         action = row[1] if isinstance(row[1], str) and _TOKEN.match(row[1]) else None

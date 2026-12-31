@@ -126,10 +126,10 @@ def clean_account_trash_entry(key: Any, entry: Any) -> Optional[dict]:
     垃圾/冒充不骑行），status 只认 in_trash/purged（已恢复等
     状态不是回收站条目，读 None 跳过不真删）。"""
     principal = judged_principal(key)
-    if principal is None or not isinstance(entry, dict):
+    if principal is None or type(entry) is not dict:
         return None
     status = entry.get("status")
-    if not isinstance(status, str) or status not in _TRASH_STATUSES:
+    if type(status) is not str or status not in _TRASH_STATUSES:
         return None
     deleted_at = _parse_stamp(entry.get("deleted_at"))
     purge_after = _parse_stamp(entry.get("purge_after"))
@@ -171,7 +171,7 @@ def clean_account_trash(state: Any) -> dict:
 def judged_purge_due(entry: Any, moment: Any) -> bool:
     """到期真删判定：只有 in_trash 且 purge_after 真时间已到
     才真删；已恢复/垃圾状态/垃圾时间一律不删。"""
-    if not isinstance(entry, dict):
+    if type(entry) is not dict:
         return False
     if entry.get("status") != "in_trash":
         return False

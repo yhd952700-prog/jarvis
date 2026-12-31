@@ -84,7 +84,8 @@ def chunked_batches(items: Iterable[Any], size: Any) -> Iterator[List[Any]]:
          "error_source": "size_probe" if errors else None},
         errors)
     if verdict.get("action") == "raise_size":
-        raise ChunkingError(f"批大小须正整数：{size!r}")
+        raise ChunkingError(f"批大小须正整数："
+                            f"{size if type(size) is int and abs(size) < 10**18 else type(size).__name__}")
     if verdict.get("action") != "continue":
         raise TypeError(
             f"batch chunking size verdict unexpected: "

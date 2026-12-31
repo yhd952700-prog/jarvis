@@ -301,3 +301,93 @@ class BasePlugin(ABC):
                 f"Plugin '{self.metadata.name}' is not active "
                 f"(status: {self._status}, error: {self._error})"
             )
+
+
+def guarded_http_request(method, url, *, headers=None, params=None,
+                         timeout=30, context="插件请求"):
+    """SSRF-guarded ``requests`` call for caller-supplied URLs.
+
+    Plugins fetching an arbitrary URL (rss / web_scraper) must not
+    reach loopback/private/link-local targets: each hop (initial
+    URL and every redirect) is judged by the existing authorities
+    -- literal/localhost refusal here (the local-inference loopback
+    exemption is a model-service rule, never a plugin-fetch rule,
+    same stance as rss_monitor.validate_feed_url), DNS address
+    classification + pinning in ``src.ai.net_guard``, cross-origin
+    credential stripping / downgrade refusal in
+    ``src.common.redirect_guard``.  Redirects are followed manually
+    (max 5) so no hop escapes judgement; ``requests``' own
+    redirect following would jump straight to a private target.
+
+    Guard refusal raises PluginExecutionError; transport errors
+    propagate as ``requests`` exceptions, as before.
+    """
+    import requests
+    from urllib.parse import urljoin, urlparse
+
+    from src.ai.net_guard import (
+        RuntimeTargetRejected,
+        assert_safe_runtime_target,
+        classify_address,
+        literal_ip_address,
+        request_uses_proxy,
+    )
+    from src.common.redirect_guard import (
+        check_redirect,
+        is_credential_header,
+        is_origin_bound_header,
+    )
+
+    def guard(target):
+        parsed = urlparse(target if type(target) is str else "")
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if host == "localhost" or host.endswith(".localhost"):
+            raise PluginExecutionError(
+                f"{context}指向本机地址，已按安全策略拒绝。")
+        try:
+            address = literal_ip_address(host) if host else None
+        except ValueError:
+            raise PluginExecutionError(
+                f"{context}主机名不合法，已拒绝。") from None
+        if address is not None and classify_address(address)[0] != "C":
+            raise PluginExecutionError(
+                f"{context}指向私网/本机地址，已按安全策略拒绝。")
+        try:
+            assert_safe_runtime_target(
+                target, context=context,
+                proxied=request_uses_proxy(target))
+        except RuntimeTargetRejected as exc:
+            raise PluginExecutionError(str(exc)) from exc
+
+    current = url
+    current_method = method
+    current_params = params
+    current_headers = dict(headers or {})
+    for _hop in range(6):
+        guard(current)
+        response = requests.request(
+            current_method, current, headers=current_headers,
+            params=current_params, timeout=timeout,
+            allow_redirects=False)
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        location = response.headers.get("Location")
+        if not location:
+            return response
+        nxt = urljoin(current, location)
+        same_origin, refusal = check_redirect(
+            current, nxt,
+            has_credential=any(
+                is_credential_header(name) for name in current_headers))
+        if refusal is not None:
+            raise PluginExecutionError(refusal)
+        if not same_origin:
+            current_headers = {
+                name: value for name, value in current_headers.items()
+                if not (is_credential_header(name)
+                        or is_origin_bound_header(name))}
+        if response.status_code == 303 and \
+                str(current_method).upper() not in ("GET", "HEAD"):
+            current_method = "GET"
+        current, current_params = nxt, None
+    raise PluginExecutionError(f"{context}重定向次数过多，已拒绝。")

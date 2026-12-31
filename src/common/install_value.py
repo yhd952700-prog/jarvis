@@ -79,10 +79,10 @@ def install_entrypoints(value: Any) -> Optional[List[Dict[str, Any]]]:
     """
     if value is None:
         return []
-    if not isinstance(value, list):
+    if type(value) is not list:
         return None
     for entry in value:
-        if not isinstance(entry, dict):
+        if type(entry) is not dict:
             return None
         if install_text(entry.get("script")) is None:
             return None

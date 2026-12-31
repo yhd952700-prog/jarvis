@@ -63,7 +63,8 @@ def format_byte_size(
         decimals_facts = {"decimals_kind": "other"}
     verdict = _judge("decimals_gate", decimals_facts, {})
     if verdict.get("action") == "error":
-        raise ByteFormatError(f"decimals 非法：{decimals!r}")
+        raise ByteFormatError(f"decimals 非法："
+                              f"{decimals if type(decimals) is int and abs(decimals) < 10**18 else type(decimals).__name__}")
     places = verdict["decimals"]
 
     # value gate: isinstance kind, then the float()
@@ -86,8 +87,9 @@ def format_byte_size(
     verdict = _judge("value_gate", value_facts, errors)
     if verdict.get("action") == "error":
         if verdict.get("error_key") == "value_type":
-            raise ByteFormatError(f"字节数须为数值：{value!r}")
-        raise ByteFormatError(f"字节数须为有限非负数：{value!r}")
+            raise ByteFormatError(f"字节数须为数值：{type(value).__name__}")
+        raise ByteFormatError(f"字节数须为有限非负数："
+                              f"{value if type(value) is float or (type(value) is int and abs(value) < 10**18) else type(value).__name__}")
 
     # unit gate: binary truthiness probed before the
     # unit pick (old order); the integer truthiness

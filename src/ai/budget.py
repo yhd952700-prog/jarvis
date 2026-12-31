@@ -486,13 +486,7 @@ class _Store:
         if not os.path.exists(read_path):
             return _empty_document()
 
-        def _no_duplicates(pairs):
-            out = {}
-            for key, value in pairs:
-                if key in out:
-                    raise ValueError("duplicate key")
-                out[key] = value
-            return out
+        from src.common.json_codec import strict_object_pairs as _no_duplicates
 
         def _no_nonfinite(token):
             # Stored NaN/Infinity is poisoned evidence, not

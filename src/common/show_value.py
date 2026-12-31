@@ -116,7 +116,7 @@ def redacted_payload(value: Any, _depth: int = 0) -> Any:
             out[name] = ("已隐藏" if _SECRET_KEY_RE.search(name)
                          else redacted_payload(item, _depth + 1))
         return out
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         return [redacted_payload(item, _depth + 1)
                 for item in list(value)[:100]]
     if isinstance(value, str):

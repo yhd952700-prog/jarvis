@@ -110,7 +110,7 @@ def asana_gid_list_or_raise(value: Any, what: str) -> Optional[list]:
         return None
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
         raise ValueError(f"invalid asana {what}")
     out = []
@@ -250,7 +250,7 @@ def asana_dict_rows(value: Any) -> list:
     """读面行表：坏行跳过不崩整表，行深拷贝防别名毒化。"""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [crm_deep_copy(row) for row in value[:1000]
             if isinstance(row, dict)]
@@ -260,7 +260,7 @@ def asana_string_list_value(value: Any) -> list:
     """读面字符串列表：裸串是一个条目，垃圾项跳过去重。"""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value[:1000]:
@@ -283,7 +283,7 @@ def asana_data_rows(result: Any) -> list:
     if not type(result) is dict:
         return []
     rows = result.get("data")
-    if not isinstance(rows, list):
+    if type(rows) is not list:
         return []
     return [row for row in rows[:1000]
             if type(row) is dict and asana_gid_value(row.get("gid"))]

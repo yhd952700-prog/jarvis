@@ -86,7 +86,7 @@ def created_names(value: Any) -> List[str]:
     A bare string is garbage here (not one name, never its
     characters); containers/numbers are dropped.
     """
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
     for item in value[:256]:
@@ -98,7 +98,7 @@ def created_names(value: Any) -> List[str]:
 
 def employee_rows(value: Any) -> List[Any]:
     """Employee sequence: list/tuple only; a bare string is garbage."""
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         return list(value)
     return []
 

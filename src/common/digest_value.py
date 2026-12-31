@@ -95,7 +95,8 @@ def digest_rows(value: Any) -> list:
 
 def digest_word(value: Any, vocab) -> Optional[str]:
     """Vocabulary word by exact or shadow spelling, else None."""
-    if type(value) is not str or len(value) > 128:
+    if type(value) is not str or len(value) > 128 or type(vocab) not in (
+            tuple, list, set, frozenset, dict):
         return None
     from .principal_names import shadow_fold_text
     folded = shadow_fold_text(value).strip()

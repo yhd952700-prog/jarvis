@@ -138,11 +138,11 @@ def clean_extra_metadata(value: Any, *, allow_reserved: bool = False) -> dict:
     None, flat lists/dicts of those); containers with secret keys
     or unbounded text never ride into the store.
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     cleaned: dict = {}
     for key, item in list(value.items())[:50]:
-        if not isinstance(key, str) or not key or len(key) > 100:
+        if type(key) is not str or not key or len(key) > 100:
             continue
         if key in SKILL_DRAFT_RESERVED and not allow_reserved:
             continue
@@ -163,29 +163,27 @@ _DROP = _Drop()
 
 
 def _bounded_value(item: Any) -> Any:
-    if item is None or isinstance(item, bool):
+    if item is None or type(item) is bool:
         return item
-    if isinstance(item, (int, float)):
+    if type(item) in (int, float):
         return item if item == item and abs(item) != float("inf") else _DROP
-    if isinstance(item, str):
+    if type(item) is str:
         label = draft_label_or_none(item[:2000])
         return label[:500] if label else _DROP
-    if isinstance(item, list):
+    if type(item) is list:
         out = []
         for entry in item[:300]:
-            judged = _bounded_value(entry) if not isinstance(
-                entry, (list, dict)) else _DROP
+            judged = _bounded_value(entry) if type(entry) not in (list, dict) else _DROP
             if judged is not _DROP:
                 out.append(judged)
         return out
-    if isinstance(item, dict):
+    if type(item) is dict:
         out = {}
         for key, entry in list(item.items())[:20]:
-            if not isinstance(key, str) or any(
+            if type(key) is not str or any(
                     part in key.lower() for part in _SECRET_KEY_PARTS):
                 continue
-            judged = _bounded_value(entry) if not isinstance(
-                entry, (list, dict)) else _DROP
+            judged = _bounded_value(entry) if type(entry) not in (list, dict) else _DROP
             if judged is not _DROP:
                 out[key[:100]] = judged
         return out

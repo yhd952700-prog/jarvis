@@ -82,7 +82,7 @@ def _strip_sensitive(value: Any) -> Any:
         return {k: _strip_sensitive(v) for k, v in value.items()
                 if not (isinstance(k, str)
                         and k.lower() in _SENSITIVE)}
-    if isinstance(value, list):
+    if type(value) is list:
         return [_strip_sensitive(v) for v in value]
     return value
 
@@ -137,7 +137,7 @@ def sms_events_value(result: Any) -> dict:
         return {"events": [], "count": 0}
     rows = result.get("events")
     events = []
-    if isinstance(rows, (list, tuple)):
+    if type(rows) in (list, tuple):
         for row in rows[:1000]:
             if not type(row) is dict:
                 continue

@@ -42,7 +42,7 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
 
 def judged_edits(value: Any) -> Optional[List[Any]]:
     """Edit list only: list/tuple, bounded, each path/content shaped."""
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_SELFMOD_EDITS:
+    if type(value) not in (list, tuple) or len(value) > MAX_SELFMOD_EDITS:
         return None
     rows = list(value)
     for edit in rows:
@@ -87,14 +87,14 @@ def safe_finding_id_or_none(value: Any) -> Optional[str]:
 
 def path_or_none(value: Any) -> Optional[Path]:
     """Real path shape only: str/PathLike text, no NUL/surrogate/control."""
-    if isinstance(value, (str, os.PathLike)):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         try:
             text = os.fspath(value)
         except (TypeError, ValueError):
             return None
     else:
         return None
-    if not isinstance(text, str) or not text.strip():
+    if type(text) is not str or not text.strip():
         return None
     if any(ord(ch) < 32 or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
         return None
@@ -103,7 +103,7 @@ def path_or_none(value: Any) -> Optional[Path]:
 
 def sequence_or_none(value: Any, high: int = MAX_FINDINGS) -> Optional[List[Any]]:
     """Bounded list/tuple only; a bare string is never iterated per char."""
-    if not isinstance(value, (list, tuple)) or len(value) > high:
+    if type(value) not in (list, tuple) or len(value) > high:
         return None
     return list(value)
 
@@ -138,6 +138,6 @@ def json_safe(value: Any, _depth: int = 0) -> Any:
             if isinstance(key, str):
                 out[clean_surrogates(key)] = json_safe(item, _depth + 1)
         return out
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         return [json_safe(item, _depth + 1) for item in list(value)[:1000]]
     return None

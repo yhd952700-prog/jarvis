@@ -13,6 +13,8 @@ from __future__ import annotations
 
 def cursor_or_none(value, maximum=1024):
     """Judged cursor or None (blank/garbage reads None)."""
+    if type(maximum) is not int or maximum <= 0:
+        return None
     if value is None or (type(value) is str and not value.strip()):
         return None
     from src.common.usage_value import usage_label_or_none
@@ -25,5 +27,6 @@ def cursor_or_none(value, maximum=1024):
 def cursor_or_raise(value, maximum=1024, what="cursor"):
     text = cursor_or_none(value, maximum)
     if text is None:
-        raise ValueError(f"invalid {what}")
+        raise ValueError(
+            f"invalid {what if type(what) is str and what else 'cursor'}")
     return text

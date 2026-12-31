@@ -159,7 +159,7 @@ def id_list_clean(value) -> list:
     """
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: list = []
     seen: set = set()
@@ -185,11 +185,11 @@ def attempt_rows_clean(value) -> list:
     skipped, fields bounded true text or empty; never rewritten
     back to stock data by this judgement alone.
     """
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     out: list = []
     for row in value[-ATTEMPT_ROWS_CAP:]:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             continue
         out.append({
             "bot_id": notice_text_or_none(row.get("bot_id"), ID_CAP) or "",

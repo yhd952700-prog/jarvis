@@ -269,13 +269,7 @@ def _strict_json_loads(text: str):
     non-standard constants; downstream then sees a different body
     than the guard/preflight judged.
     """
-    def _pairs(pairs):
-        out = {}
-        for key, value in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = value
-        return out
+    from src.common.json_codec import strict_object_pairs as _pairs
 
     def _constant(_name):
         raise ValueError("non-standard constant")

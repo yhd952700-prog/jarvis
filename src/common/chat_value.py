@@ -455,13 +455,7 @@ def chat_attachments_or_none(
     return judged
 
 
-def _strict_object(pairs):
-    obj = {}
-    for key, val in pairs:
-        if key in obj:
-            raise ValueError("duplicate key")
-        obj[key] = val
-    return obj
+from src.common.json_codec import strict_object_pairs as _strict_object
 
 
 def stored_attachments(raw: Any) -> List[Dict[str, Any]]:

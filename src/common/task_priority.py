@@ -115,7 +115,9 @@ def normalize_priority(value: Any, *, strict: bool = False) -> str | None:
             suffix = "（别名 urgent/normal）" \
                 if verdict.get("alias_suffix") else ""
             raise ValueError(
-                f"未知优先级：{value!r}；可选 {', '.join(PRIORITIES)}"
+                f"未知优先级："
+                f"{value[:64] if type(value) is str else type(value).__name__}"
+                f"；可选 {', '.join(PRIORITIES)}"
                 f"{suffix}")
     return verdict["value"]
 

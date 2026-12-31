@@ -676,8 +676,7 @@ def pool_employee_key(name: Any) -> Optional[str]:
 def pool_employee_name(value: Any) -> Optional[str]:
     """Judged name of a pool employee object; containers and an
     evil ``name`` property read None, never crash or echo."""
-    if value is None or isinstance(
-            value, (dict, list, tuple, set, str, bytes)):
+    if value is None or type(value) in (dict, list, tuple, set, str, bytes):
         return None
     try:
         name = getattr(value, "name", None)
@@ -849,7 +848,7 @@ def response_clean(value: Any) -> Any:
             judged_jsonable, prune_judged_none)
 
         cleaned = judged_jsonable(value)
-        if not isinstance(cleaned, list) \
+        if type(cleaned) is not list \
                 or _row_split_secret(cleaned) \
                 or _surviving_split_secret(value, cleaned):
             return None

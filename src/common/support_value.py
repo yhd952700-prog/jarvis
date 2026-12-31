@@ -54,7 +54,7 @@ def support_index_or_none(value: Any, count: int) -> Optional[int]:
 
 
 def support_indices_or_none(value: Any, count: int) -> Optional[List[int]]:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return None
     indices = [support_index_or_none(item, count) for item in value]
     if any(item is None for item in indices):

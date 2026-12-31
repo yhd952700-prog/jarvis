@@ -15,7 +15,7 @@ _TAG_FIELDS = ("title", "artist", "album", "albumartist",
 
 
 def audio_tag_summary(data):
-    if not isinstance(data, (bytes, bytearray)):
+    if type(data) not in (bytes, bytearray):  # exact: evil bytes bool/len hooks never run
         return None
     if not data or len(data) > _MAX_BYTES:
         return None

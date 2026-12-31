@@ -45,7 +45,7 @@ def _fact(value: Any):
         return {"kind": "bool", "value": None}
     if type(value).__name__ in ("bool_", "bool8"):
         return {"kind": "bool", "value": None}
-    if isinstance(value, int):
+    if type(value) is int:
         return {"kind": "value", "value": str(value)}
     return {"kind": "invalid", "value": None}
 

@@ -795,7 +795,9 @@ _RAG_EDGES = frozenset({
 
 
 def judged_rag_connection(source: Any, target: Any) -> Optional[str]:
-    if source not in RAG_COMPONENTS or target not in RAG_COMPONENTS:
+    if type(source) is not str or type(target) is not str \
+            or source not in RAG_COMPONENTS \
+            or target not in RAG_COMPONENTS:
         return None
     if (source, target) in _RAG_EDGES:
         return "connect"

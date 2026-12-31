@@ -84,7 +84,7 @@ def judged_delay(value: Any) -> Optional[float]:
 
 def judged_path_tuple(value: Any) -> Optional[tuple]:
     """裸串不是路径表（逐字拆是缺陷）；须 tuple/list 且全为非空文本。"""
-    if not isinstance(value, (tuple, list)):
+    if type(value) not in (tuple, list):
         return None
     out = []
     for item in value:
@@ -99,7 +99,7 @@ def clean_notify_row(row: Any) -> dict:
     """通知结果清洗：ok 只有真 True，channel/detail 只认文本。"""
     if type(row) is dict:
         ok, channel, detail = row.get("ok"), row.get("channel"), row.get("detail")
-    elif row is None or isinstance(row, (str, bytes, list, tuple, int, float, bool)):
+    elif row is None or type(row) in (str, bytes, list, tuple, int, float, bool):
         return {"channel": "unknown", "ok": False, "detail": ""}
     else:
         ok = getattr(row, "ok", False)
@@ -168,27 +168,27 @@ def judged_path_text(value: Any) -> Optional[str]:
 
 
 def clean_mapping(value: Any, _depth: int = 0) -> dict:
-    if not isinstance(value, dict) or _depth > 4:
+    if type(value) is not dict or _depth > 4:
         return {}
     out = {}
     for key, item in value.items():
-        if not isinstance(key, str) or any(s in key.lower() for s in _SENSITIVE):
+        if type(key) is not str or any(s in key.lower() for s in _SENSITIVE):
             continue
-        if isinstance(item, dict):
+        if type(item) is dict:
             out[key] = clean_mapping(item, _depth + 1)
-        elif isinstance(item, (list, tuple)):
-            out[key] = [clean_mapping(i, _depth + 1) if isinstance(i, dict)
+        elif type(item) in (list, tuple):
+            out[key] = [clean_mapping(i, _depth + 1) if type(i) is dict
                         else i for i in item
-                        if isinstance(i, (str, int, float, bool, dict))][:200]
-        elif isinstance(item, (str, int, float, bool)) or item is None:
-            if isinstance(item, float) and not math.isfinite(item):
+                        if type(i) in (str, int, float, bool, dict)][:200]
+        elif type(item) in (str, int, float, bool) or item is None:
+            if type(item) is float and not math.isfinite(item):
                 continue
             out[key] = item
     return out
 
 
 def clean_journal_data(data: Any, schema: str) -> dict:
-    src = data if isinstance(data, dict) else {}
+    src = data if type(data) is dict else {}
     out: dict = {"schema": schema}
     phase = judged_text(src.get("phase"))
     out["phase"] = phase.strip() if phase and phase.strip() else "idle"
@@ -200,7 +200,7 @@ def clean_journal_data(data: Any, schema: str) -> dict:
     out["gateway_port"] = judged_port(src.get("gateway_port"), allow_zero=True) or 0
     events = []
     raw = src.get("events")
-    if isinstance(raw, list):
+    if type(raw) is list:
         for row in raw[-200:]:
             if not isinstance(row, dict):
                 continue
@@ -218,19 +218,19 @@ def clean_journal_data(data: Any, schema: str) -> dict:
 
 
 def clean_commit_marker(data: Any, schema: str) -> Optional[dict]:
-    if not isinstance(data, dict) or data.get("schema") != schema:
+    if not type(data) is dict or data.get("schema") != schema:
         return None
     out = {"schema": schema}
     for key in ("committed_at", "from_version", "to_version", "backup_id"):
         text = judged_text(data.get(key))
         out[key] = text if text is not None else ""
-    if isinstance(data.get("health"), dict):
+    if type(data.get("health")) is dict:
         out["health"] = clean_mapping(data["health"])
     return out
 
 
 def clean_request(data: Any, schema: str) -> Optional[dict]:
-    if not isinstance(data, dict) or data.get("schema") != schema:
+    if not type(data) is dict or data.get("schema") != schema:
         return None
     out = {"schema": schema}
     for key in ("request_id", "version", "app_root", "python", "created_at"):
@@ -277,7 +277,7 @@ def judged_data_paths(value: Any) -> Optional[list]:
     if isinstance(value, (str, os.PathLike)):
         text = judged_path_text(value)
         return [text] if text is not None else None
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     out = []
     for item in value:
@@ -301,7 +301,7 @@ def judged_expected_tables(value: Any) -> Optional[dict]:
             return None
         if isinstance(tables, str):
             tables = [tables]
-        if not isinstance(tables, (list, tuple)):
+        if type(tables) not in (list, tuple):
             return None
         names = []
         for table in tables:
@@ -329,7 +329,7 @@ def judged_path_sequence(value: Any) -> Optional[tuple]:
     if isinstance(value, (str, os.PathLike)):
         text = judged_path_text(value)
         return (text,) if text is not None else None
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     out = []
     for item in value:
@@ -383,7 +383,7 @@ def clean_check_state(data: Any, schema: str) -> Optional[dict]:
     旧版程序目录迁移来的记录没有 schema 字段：只有 status 是
     已知检查状态时才按旧格式收敛（补 schema、白名单字段清洗
     同现行格式）；schema 写错、status 垃圾一律 None，不骑行。"""
-    if not isinstance(data, dict):
+    if not type(data) is dict:
         return None
     if data.get("schema") != schema:
         if "schema" in data or \
@@ -406,14 +406,14 @@ def clean_notify_results(value: Any) -> list:
     """通知结果表清洗：裸串逐字拆是缺陷，垃圾读空表。"""
     if type(value) is dict:
         return [clean_notify_row(value)]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [clean_notify_row(row) for row in value[:200]]
 
 
 def clean_backup_migration(data: Any, schema: str) -> Optional[dict]:
     """旧备份迁移记录读面清洗：schema 精确、计数判定、敏感键不骑行。"""
-    if not isinstance(data, dict) or data.get("schema") != schema:
+    if not type(data) is dict or data.get("schema") != schema:
         return None
     return {
         "schema": schema,
@@ -545,13 +545,7 @@ def parse_marker_json(raw: Any) -> Optional[dict]:
     if type(raw) is not str or len(raw) > _MARKER_CAP:
         return None
 
-    def _pairs(pairs):
-        out = {}
-        for key, item in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = item
-        return out
+    from src.common.json_codec import strict_object_pairs as _pairs
 
     def _constant(_value):
         raise ValueError("non-finite constant")
@@ -759,13 +753,7 @@ def parse_bounded_json(raw: Any, cap: int) -> Optional[dict]:
     if type(raw) is not str or len(raw) > cap:
         return None
 
-    def _pairs(pairs):
-        out = {}
-        for key, item in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = item
-        return out
+    from src.common.json_codec import strict_object_pairs as _pairs
 
     def _constant(_value):
         raise ValueError("non-finite constant")

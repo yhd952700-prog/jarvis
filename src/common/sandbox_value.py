@@ -141,10 +141,10 @@ def metadata_or_empty(value: Any) -> dict:
 def str_list(value: Any, *, max_items: int = 256,
              max_len: int = 128) -> list:
     """String entries only; a bare string is one entry, never chars."""
-    if isinstance(value, str):
+    if type(value) is str:
         items = [value]
-    elif isinstance(value, (list, tuple)):
-        items = [item for item in value if isinstance(item, str)]
+    elif type(value) in (list, tuple):
+        items = [item for item in value if type(item) is str]
     else:
         return []
     return [item for item in items if item and len(item) <= max_len][
@@ -157,9 +157,9 @@ def command_list(value: Any) -> Optional[list]:
     A bare string is never an argv (it would exec a file named by the
     whole string or iterate characters into a container command).
     """
-    if not isinstance(value, (list, tuple)) or not value:
+    if type(value) not in (list, tuple) or not value:
         return None
-    if not all(isinstance(item, str) for item in value):
+    if not all(type(item) is str for item in value):
         return None
     if not value[0]:
         return None
@@ -237,7 +237,7 @@ def _bounded_path(value: Any) -> Optional[str]:
 
 def sandbox_parsed_bind_or_none(value: Any) -> Optional[tuple]:
     """TS split_bind_spec verdict: exactly [host, container, options]."""
-    if not isinstance(value, (list, tuple)) or len(value) != 3:
+    if type(value) not in (list, tuple) or len(value) != 3:
         return None
     host, container, options = value
     if _bounded_path(host) is None or _bounded_path(container) is None:
@@ -274,11 +274,11 @@ def sandbox_mount_rows_or_none(value: Any) -> Optional[list]:
     Garbage rows are skipped (less access, fail-closed); only a
     real False makes a mount writable.
     """
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     rows = []
     for row in value[:1000]:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             continue
         host = _bounded_path(row.get("host_path"))
         container = _bounded_path(row.get("container_path"))
@@ -468,5 +468,5 @@ def judged_sandbox_lifecycle(spec: Any) -> Optional[dict]:
 
 
 def sandbox_may_resume(spec: Any, state: Any) -> bool:
-    return state == "paused" \
+    return type(state) is str and state == "paused" \
         and judged_sandbox_lifecycle(spec) is not None

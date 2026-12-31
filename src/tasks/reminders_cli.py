@@ -22,6 +22,7 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
+from src.common.money_amount import amount_fact
 from src.common.cli_value import argv_or_raise
 from src.tasks.local_scheduler import LocalScheduler, default_scheduler_db
 from src.tasks.reminder_time import WEEKDAY_NAMES, local_timezone
@@ -104,14 +105,7 @@ def _int_fact(fn: Any) -> dict[str, Any]:
     return {"value": str(value), "error": None}
 
 
-def _amount_fact(value: Any) -> dict[str, Any]:
-    if isinstance(value, bool):
-        return {"kind": "bool", "value": "1" if value else "0"}
-    if isinstance(value, int):
-        return {"kind": "int", "value": str(value)}
-    if isinstance(value, float):
-        return {"kind": "float", "value": repr(value)}
-    return {"kind": "bad", "value": ""}
+_amount_fact = amount_fact
 
 
 def _key_fact(value: Any, error: str | None,

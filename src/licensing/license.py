@@ -48,13 +48,7 @@ _MAX_REVOCATIONS_BYTES = 1_048_576
 def _strict_json(raw: bytes) -> Any:
     """Strict JSON: duplicate keys / NaN never last-wins through."""
 
-    def no_dupes(pairs):
-        obj = {}
-        for key, value in pairs:
-            if key in obj:
-                raise ValueError("duplicate key")
-            obj[key] = value
-        return obj
+    from src.common.json_codec import strict_object_pairs as no_dupes
 
     def no_constant(_value):
         raise ValueError("non-finite constant")

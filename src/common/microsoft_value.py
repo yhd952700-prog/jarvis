@@ -72,7 +72,7 @@ def ms_text_or_raise(value: Any, what: str, limit: int = _MAX_ITEM,
 
 
 def ms_str_list_or_raise(value: Any, what: str) -> List[str]:
-    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+    if isinstance(value, (str, bytes)) or type(value) not in (list, tuple):
         raise ValueError(f"invalid microsoft {what}")
     if len(value) > _MAX_LIST:
         raise ValueError(f"invalid microsoft {what}")
@@ -80,22 +80,21 @@ def ms_str_list_or_raise(value: Any, what: str) -> List[str]:
 
 
 def _followup_clean(item: Any) -> Optional[Dict[str, str]]:
-    if not isinstance(item, dict):
+    if type(item) is not dict:
         return None
     title = item.get("title")
-    if not isinstance(title, str) or not title.strip() or _bad_chars(title):
+    if type(title) is not str or not title.strip() or _bad_chars(title):
         return None
     out = {"title": title.strip()[:_MAX_ITEM]}
     for key in ("assignee", "task_id"):
         val = item.get(key)
-        if isinstance(val, str) and val.strip() and not _bad_chars(val):
+        if type(val) is str and val.strip() and not _bad_chars(val):
             out[key] = val.strip()[:500]
     return out
 
 
 def ms_followups_or_raise(value: Any) -> List[Dict[str, str]]:
-    if isinstance(value, (str, bytes, dict)) or not isinstance(
-            value, (list, tuple)) or len(value) > _MAX_LIST:
+    if isinstance(value, (str, bytes, dict)) or type(value) not in (list, tuple) or len(value) > _MAX_LIST:
         raise ValueError("invalid microsoft follow_ups")
     out = []
     for item in value:
@@ -107,15 +106,15 @@ def ms_followups_or_raise(value: Any) -> List[Dict[str, str]]:
 
 
 def ms_path_or_raise(value: Any) -> str:
-    if isinstance(value, os.PathLike):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         value = os.fspath(value)
-    if not isinstance(value, str) or not value.strip() or _bad_chars(value):
+    if type(value) is not str or not value.strip() or _bad_chars(value):
         raise ValueError("invalid microsoft store path")
     return value
 
 
 def _str_list_clean(value: Any) -> List[str]:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     return [item.strip()[:_MAX_ITEM] for item in value
             if isinstance(item, str) and item.strip()
@@ -131,7 +130,7 @@ def ms_wrapup_row_clean(data: Dict[str, Any]) -> Dict[str, Any]:
     follow = data.get("follow_ups")
     out["follow_ups"] = [
         clean for clean in (_followup_clean(item) for item in follow)
-        if clean is not None][:_MAX_LIST] if isinstance(follow, list) else []
+        if clean is not None][:_MAX_LIST] if type(follow) is list else []
     out["task_ids"] = _str_list_clean(data.get("task_ids"))
     for key in ("title", "notes", "account_id"):
         val = data.get(key)

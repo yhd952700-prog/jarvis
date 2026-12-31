@@ -375,7 +375,8 @@ def invite_row_field_or_none(key: Any, fields: Any) -> Optional[str]:
     identity in the same row) and lone spellings read invalid
     instead of the same field.  One identity per field.
     """
-    if type(key) is not str or len(key) > 64:
+    if type(key) is not str or len(key) > 64 or type(fields) not in (
+            tuple, list, set, frozenset, dict):
         return None
     from src.common.principal_names import shadow_fold_text
     text = _decoded(key).strip()

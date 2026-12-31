@@ -166,7 +166,7 @@ def judged_indices(value: Any, count: int) -> list[int]:
 
 def clean_row(row: dict[str, Any]) -> dict[str, Any]:
     """读面清洗：旗标列只认真 1，其余原样（存量不回写不删）。"""
-    out = dict(row)
+    out = dict(row) if type(row) is dict else {}
     for key in ("allowed", "requires_note", "adoptable"):
         if key in out:
             out[key] = stock_flag(out[key])

@@ -177,11 +177,12 @@ def spend_rows_or_raise(value: Any, name: str) -> Any:
     """Row sequence judgement: a bare string/dict/None/non-iterable
     is a neutral ValueError (never char/keys iteration); list,
     tuple and real iterators keep their legacy semantics."""
-    if value is None or isinstance(value, (str, bytes, dict)):
+    if value is None or type(value) in (str, bytes, dict) \
+            or isinstance(value, (str, bytes, dict)):
         raise ValueError(f"{name} must be a sequence of row dicts")
     try:
         iter(value)
-    except TypeError:
+    except (TypeError, RuntimeError):
         raise ValueError(
             f"{name} must be a sequence of row dicts") from None
     return value

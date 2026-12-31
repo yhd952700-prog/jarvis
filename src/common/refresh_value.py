@@ -85,7 +85,7 @@ def clean_dependency_check(value: Any) -> Optional[Dict[str, Any]]:
     missing = value.get("missing")
     copied["missing"] = (
         [dict(item) for item in missing if type(item) is dict]
-        if isinstance(missing, (list, tuple)) else [])
+        if type(missing) in (list, tuple) else [])
     return copied
 
 
@@ -103,10 +103,9 @@ def allowlist_cache_or_none(
     """Cleaned allowlist cache, or None when the shape is garbage
     (caller reloads from file, fail-closed). A bare-string hosts
     is garbage -- never split into characters."""
-    if isinstance(hosts, (str, bytes)) or not isinstance(
-            hosts, (set, frozenset, list, tuple)):
+    if isinstance(hosts, (str, bytes)) or type(hosts) not in (set, frozenset, list, tuple):
         return None
-    if not isinstance(entries, (list, tuple)):
+    if type(entries) not in (list, tuple):
         return None
     clean_hosts = {
         host for host in hosts
@@ -122,7 +121,7 @@ def allowlist_cache_or_none(
 
 def decimal_or_none(value: Any) -> Optional[Decimal]:
     """Judged finite decimal from text/number; garbage -> None."""
-    if isinstance(value, bool) or isinstance(value, (list, dict, set)):
+    if isinstance(value, bool) or type(value) in (list, dict, set):
         return None
     if isinstance(value, Decimal):
         out = value

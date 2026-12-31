@@ -168,7 +168,7 @@ def rss_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
                 if len(item) > 100000:
                     return None
                 stack.extend(item.values())
-            elif isinstance(item, (list, tuple)):
+            elif type(item) in (list, tuple):
                 if id(item) in seen:
                     return None
                 seen.add(id(item))

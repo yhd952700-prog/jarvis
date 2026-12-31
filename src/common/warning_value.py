@@ -11,6 +11,9 @@ delivery_value，本模块不重判。
 """
 from __future__ import annotations
 
+from decimal import Decimal
+from fractions import Fraction
+
 import math
 import unicodedata
 from typing import Any, Optional
@@ -100,6 +103,8 @@ def _fact(value: Any):
                 "value": None}
     if isinstance(value, str):
         return {"kind": "str", "value": None}
+    if type(value) not in (int, float, Decimal, Fraction):
+        return {"kind": "invalid", "value": None}
     try:
         return {"kind": "value", "value": repr(float(value))}
     except (TypeError, ValueError, OverflowError):

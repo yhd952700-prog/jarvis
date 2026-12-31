@@ -43,7 +43,7 @@ class InstallManifestError(ValueError):
 
 def short_sha(sha256: object) -> str:
     """12 位哈希前缀（人类可读报错用；诊断 JSON 里另留全值）。"""
-    return sha256[:SHORT_HASH_LEN] if isinstance(sha256, str) else ""
+    return sha256[:SHORT_HASH_LEN] if type(sha256) is str else ""
 
 
 def sha256_file(path: Path) -> str:
@@ -57,7 +57,7 @@ def manifest_digest(files: Sequence[dict[str, Any]]) -> str:
     """对文件级清单做稳定摘要（顺序无关；构造与 filemanifest 同口径）。"""
     from .manifest_value import clean_files
 
-    entries = clean_files(list(files) if isinstance(files, (list, tuple)) else None)
+    entries = clean_files(list(files) if type(files) in (list, tuple) else None)
     if entries is None:
         raise InstallManifestError("清单 files 形状无效，无法计算摘要")
     digest = hashlib.sha256()
@@ -77,7 +77,7 @@ def _check_relpath(path: object, *, context: str) -> str:
 
     cleaned = clean_relpath(path)
     if cleaned is None:
-        raise InstallManifestError(f"{context} 中的路径不安全：{path!r}")
+        raise InstallManifestError(f"{context} 中的路径不安全：{path if type(path) is str else type(path).__name__}")
     return cleaned
 
 

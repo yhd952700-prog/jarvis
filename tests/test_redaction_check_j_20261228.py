@@ -56,4 +56,4 @@ def test_benign_preserved():
 
 
 def test_version_bumped():
-    assert REDACTION_VERSION == "32"
+    assert REDACTION_VERSION == "33"

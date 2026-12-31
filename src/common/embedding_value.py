@@ -87,11 +87,11 @@ def pooled_vectors_or_raise(rows: Any, batch: Any) -> list:
     finite (NaN rows poison search silently)."""
     if type(batch) is not int or batch < 0:
         raise ValueError("batch must be a non-negative integer")
-    if not isinstance(rows, (list, tuple)) or len(rows) != batch:
+    if type(rows) not in (list, tuple) or len(rows) != batch:
         raise ValueError("pooled vector count does not match batch")
     out = []
     for row in rows:
-        if not isinstance(row, (list, tuple)) or not row:
+        if type(row) not in (list, tuple) or not row:
             raise ValueError("pooled vector must be a non-empty sequence")
         values = []
         for item in row:

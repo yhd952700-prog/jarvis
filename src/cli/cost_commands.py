@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
+from src.common.money_amount import amount_fact
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 from src.common.cli_value import command_label, namespace_or_raise
 from src.common.cost_value import (
@@ -92,15 +93,7 @@ class CliBudget:
         self.created_at = view["created_at"]
 
 
-def _amount_fact(value: Any) -> dict[str, Any]:
-    """Numeric fact extraction (not judgement): kind + decimal string."""
-    if isinstance(value, bool):
-        return {"kind": "bool", "value": "1" if value else "0"}
-    if isinstance(value, int):
-        return {"kind": "int", "value": str(value)}
-    if isinstance(value, float):
-        return {"kind": "float", "value": repr(value)}
-    return {"kind": "bad", "value": ""}
+_amount_fact = amount_fact
 
 
 def _decode_num(fact: dict[str, Any]) -> Any:

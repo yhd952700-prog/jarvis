@@ -42,7 +42,7 @@ def _load_validate():
 
 
 def _md5(data: bytes) -> str:
-    return hashlib.md5(data).hexdigest()
+    return hashlib.md5(data, usedforsecurity=False).hexdigest()
 
 
 def _tree_map(root: pathlib.Path) -> dict[str, str]:

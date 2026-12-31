@@ -132,7 +132,7 @@ def judged_row(row: Any) -> Optional[dict]:
 
 def judged_rows(value: Any) -> list[dict]:
     """Cleaned rows from a stored collection; garbage reads []."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for row in value[:_MAX_ROWS]:

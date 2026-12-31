@@ -21,6 +21,14 @@ on:
 permissions:
   contents: read
 
+# Serialize publishing runs workflow-wide (not ref-scoped): a dispatch
+# and a tag push, or two tags, must not publish in parallel or the
+# older build finishing last overwrites the newer release. Queue,
+# never cancel (cluster4: a release build is never cancelled).
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   build-installer:
     runs-on: windows-2022
@@ -32,7 +40,9 @@ jobs:
       # 合规材料按字节核对：关 autocrlf，避免许可证文本 CRLF 膨胀
       - name: Disable git autocrlf
         shell: pwsh
-        run: git config --global core.autocrlf false
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          git config --global core.autocrlf false
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -42,6 +52,7 @@ jobs:
       - name: Record runner environment (fixed label, OS build, arch, commit, start)
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           $os = Get-CimInstance Win32_OperatingSystem
           $rec = [ordered]@{
             runner_label = "windows-2022"
@@ -65,7 +76,8 @@ jobs:
       - name: Install pinned uv (toolchain.py requires ==0.13.13)
         shell: pwsh
         run: |
-          python -m pip install uv==0.13.13
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          python -m pip install --require-hashes -r packaging/ci-windows-uv-requirements.txt
           uv --version
 
       # 双引擎随包 Node 钉版 24.24.0（Rakazo ^24.24，与
@@ -80,6 +92,7 @@ jobs:
       - name: Stage pinned Node runtime for dual-engine sidecar
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           # Fail early, before the venv/payload build: the staged
           # runtime must be exactly the pin and byte-identical to the
           # official win-x64/node.exe registered in the manifest
@@ -117,7 +130,9 @@ jobs:
       # Windows before it is bundled (zero-dependency node:test).
       - name: Sidecar tests on pinned Node
         shell: pwsh
-        run: node --test "sidecar/src/**/*.test.ts"
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
+          node --test "sidecar/src/**/*.test.ts"
 
       # Go 引擎随包二进制（第十九批 C）：file.sha256 唯一权威、
       # fail-closed 无回落，此前 CI 不编译、payload 不带二进制，
@@ -132,6 +147,7 @@ jobs:
       - name: Build and smoke Go engine (win-amd64)
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           New-Item -ItemType Directory -Force go-engine\bin | Out-Null
           Push-Location go-engine
           go vet ./...
@@ -152,6 +168,7 @@ jobs:
           # Exact pin (latest stable on Chocolatey at pin time): the
           # installer compiler must not float under CI with no diff.
           choco install innosetup --version=6.7.1 --no-progress -y
+          if ($LASTEXITCODE -notin @(0, 1641, 3010)) { throw "choco install failed: $LASTEXITCODE" }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "ISCC.exe not found after install" }
           Write-Host "ISCC: $iscc"
@@ -162,6 +179,7 @@ jobs:
       - name: Fetch pinned restic archive (sha256 verified)
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           python packaging\fetch_restic.py --platform windows_amd64
           Get-ChildItem packaging\restic-runtime
 
@@ -172,6 +190,7 @@ jobs:
       - name: Fetch pinned Activepieces piece runtime (lock verified)
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           python packaging\fetch_activepieces_runtime.py
           Get-ChildItem src\integrations\activepieces\runtime\node_modules\@activepieces\piece-http
 
@@ -182,12 +201,14 @@ jobs:
       - name: Fetch pinned agent-desktop archive (sha256 verified)
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           python packaging\fetch_agent_desktop.py --platform windows_amd64
           Get-ChildItem packaging\agent-desktop-runtime
 
       - name: Prepare release venv (locked requirements.txt)
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           powershell -ExecutionPolicy Bypass -File packaging\prepare_release_venv.ps1 -EnvDir "$env:RUNNER_TEMP\jarvis-release-venv"
 
       - name: Build installer (payload + smoke + Inno Setup)
@@ -195,6 +216,7 @@ jobs:
         env:
           VERSION_INPUT: ${{ inputs.version }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           $args = @("-PythonExe", "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe", "-SkipSigning")
           if ("$env:VERSION_INPUT") { $args += @("-Version", "$env:VERSION_INPUT") }
           powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1 @args
@@ -202,6 +224,7 @@ jobs:
       - name: Verify installer artifact exists
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           $exe = Get-ChildItem dist\installer\Jarvis-Setup-*.exe -ErrorAction Stop
           if (-not $exe) { throw "No Jarvis-Setup-*.exe produced" }
           $exe | ForEach-Object { Write-Host "$($_.Name)  $($_.Length) bytes" }
@@ -337,6 +360,7 @@ jobs:
         env:
           OLD_REF_INPUT: ${{ inputs.old_ref }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           git worktree add -b integration/jarvis-2.0 "$env:RUNNER_TEMP\old-tree" "$env:OLD_REF_INPUT"
           # Old tree installer script predates Inno compile fixes; use
           # current iss with old payload/version for upgrade testing.
@@ -349,7 +373,7 @@ jobs:
           $env:JARVIS_BUILD_ALLOW_DIRTY = "1"
           $env:JARVIS_BUILD_EXPECT_BRANCH = "integration/jarvis-2.0"
           # Old payload import graph needs taskiq (removed from current deps)
-          & "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe" -m pip install -q taskiq==0.13.0 taskiq-dependencies==1.5.7
+          & "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe" -m pip install -q --require-hashes -r packaging/ci-windows-taskiq-requirements.txt
           powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1 `
             -PythonExe "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe" -SkipSigning -SkipSmoke
           Pop-Location

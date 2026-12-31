@@ -182,7 +182,8 @@ def upload_error_parts(error, core_label):
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = f"{core_label} core refused"
+        if type(core_label) is str and core_label:
+            parts["message"] = f"{core_label} core refused"
     return parts
 
 

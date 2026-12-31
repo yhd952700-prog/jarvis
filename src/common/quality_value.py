@@ -113,7 +113,7 @@ def employee_ids(stable_id: Any, agent_ids: Any) -> list:
     raw = [stable_id]
     if isinstance(agent_ids, str):
         raw.append(agent_ids)
-    elif isinstance(agent_ids, (list, tuple, set, frozenset)):
+    elif type(agent_ids) in (list, tuple, set, frozenset):
         raw.extend(agent_ids)
     ids = []
     for item in raw:

@@ -39,7 +39,7 @@ def is_forbidden_module(name: Any, forbidden: Iterable[str]) -> bool:
     prefix/substring matching both leaked the exact package and
     stubbed unrelated modules.
     """
-    if not isinstance(name, str) or not name:
+    if type(name) is not str or not name:
         return False
     for pkg in forbidden:
         if name == pkg or name.startswith(pkg + "."):
@@ -106,7 +106,11 @@ def telemetry_module_enabled(module_names: Iterable[str]) -> bool:
     proof of off (callers still pin the env before first import);
     presence is proof the env pin arrived too late.
     """
+    if type(module_names) not in (list, tuple, set, frozenset):
+        return False
     for name in module_names:
+        if type(name) is not str:
+            continue
         module = sys.modules.get(name)
         if module is None:
             continue

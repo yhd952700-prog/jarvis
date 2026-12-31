@@ -55,7 +55,7 @@ def csv_cell(value: Any) -> Any:
         return value
     if isinstance(value, float):
         return value if math.isfinite(value) else ""
-    if isinstance(value, (dict, list, tuple)):
+    if type(value) in (dict, list, tuple):
         cleaned = clean_export_value(value)
         return csv_safe_cell(json.dumps(
             cleaned, ensure_ascii=False, separators=(", ", ": ")))
@@ -65,9 +65,13 @@ def csv_cell(value: Any) -> Any:
 def csv_fieldnames_or_none(
         records: Sequence[Any]) -> Optional[List[str]]:
     """首批列名并集（保序）；非 dict 行/非文本键读 None。"""
+    # Exact containers only: an evil list/dict subclass iter
+    # hook crashed the judgement (guard-value cluster10).
+    if type(records) not in (list, tuple):
+        return None
     names: List[str] = []
     for record in records:
-        if not isinstance(record, dict):
+        if type(record) is not dict:
             return None
         for key in record:
             if not isinstance(key, str):
@@ -80,10 +84,12 @@ def csv_fieldnames_or_none(
 
 def csv_header_names(raw: Sequence[Any]) -> List[str]:
     """读面表头：空名补 col_N、重复名后缀 _2/_3 不覆盖。"""
+    if type(raw) not in (list, tuple):
+        return []
     names: List[str] = []
     used = set()
     for index, value in enumerate(raw, start=1):
-        base = value.strip() if isinstance(value, str) else ""
+        base = value.strip() if type(value) is str else ""
         if not base:
             base = f"col_{index}"
         name, suffix = base, 2

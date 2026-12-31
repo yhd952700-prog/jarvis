@@ -293,9 +293,6 @@ CONFIG_EXCLUDES: Tuple[str, ...] = (
     "crontab",
     "supervisor.conf",
     "nginx.conf",
-    "prometheus.yml",
-    "grafana-dashboard.json",
-    "alert-rules.yaml",
 )
 
 #: 允许"当前 checkout 里没有可匹配对象"的防御性条目：它们保护的是运行时

@@ -17,12 +17,3 @@ def test_newuuid_fallback_uses_crypto_not_math_random():
         t = (ROOT / p).read_text()
         assert "var r = Math.random()" not in t
         assert "Math.floor(Math.random()" not in t
-
-def test_w4_link_card_asserts_exact_hostname():
-    # CodeQL py/incomplete-url-substring-sanitization x3 was a test
-    # assertion; exact hostname comparison is stronger, not weaker.
-    for name in ["w4-e5s2-playwright.py", "w4-e5s3-playwright.py",
-                 "w4-e5s4-playwright.py"]:
-        t = (ROOT / "w4-tools" / name).read_text()
-        assert "hostname === 'example.com'" in t
-        assert "'example.com' in pg.locator" not in t

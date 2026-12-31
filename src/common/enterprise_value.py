@@ -185,30 +185,30 @@ def ent_plain(value: Any, _depth: int = 0,
     set/bytes/非有限数/未知类型不骑行进网关 JSON。"""
     if _depth > _MAX_DEPTH:
         return None
-    if value is None or isinstance(value, bool):
+    if value is None or type(value) is bool:
         return value
     if isinstance(value, Enum):
         return ent_plain(enum_raw_or_none(value), _depth + 1, _seen)
-    if isinstance(value, int):
+    if type(value) is int:
         # 巨 int 此前原样进网关 JSON，json.dumps 触 4300 位上限崩面。
         return value if abs(value) <= 10 ** 15 else None
-    if isinstance(value, float):
+    if type(value) is float:
         return value if math.isfinite(value) else None
-    if isinstance(value, str):
+    if type(value) is str:
         return value[:_MAX_TEXT]
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) in (bytes, bytearray):
         return bytes(value)[:_MAX_TEXT].decode("utf-8", "replace")
-    if isinstance(value, (datetime.datetime, datetime.date,
-                          datetime.time)):
+    if type(value) in (datetime.datetime, datetime.date,
+                       datetime.time):
         return value.isoformat()
-    if isinstance(value, decimal.Decimal):
+    if type(value) is decimal.Decimal:
         return str(value) if value.is_finite() else None
-    if isinstance(value, uuid.UUID):
+    if type(value) is uuid.UUID:
         return str(value)
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         value = {f.name: getattr(value, f.name)
                  for f in dataclasses.fields(value)}
-    if isinstance(value, dict):
+    if type(value) is dict:
         seen = _seen if _seen is not None else set()
         if id(value) in seen:
             return None
@@ -216,25 +216,30 @@ def ent_plain(value: Any, _depth: int = 0,
         out = {}
         for key, item in list(value.items())[:_MAX_ITEMS]:
             # 只认字符串键：nan/inf/巨 int 键此前 str() 化骑行。
-            if not isinstance(key, str):
+            if type(key) is not str:
                 continue
             name = key[:256]
             if name.strip().lower() in _CREDENTIAL_KEYS:
                 out[name] = "[REDACTED]"
             elif name.strip().lower() in ("base_url", "url") \
-                    and isinstance(item, str):
+                    and type(item) is str:
                 out[name] = ent_error_message(item) \
                     if "@" in item else item[:_MAX_TEXT]
             else:
                 out[name] = ent_plain(item, _depth + 1, seen)
         return out
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) in (list, tuple, set, frozenset):
         seen = _seen if _seen is not None else set()
         if id(value) in seen:
             return None
         seen = seen | {id(value)}
         items = list(value)[:_MAX_ITEMS]
-        if isinstance(value, (set, frozenset)):
-            items.sort(key=repr)
+        if type(value) in (set, frozenset):
+            def _sort_key(item):
+                try:
+                    return (type(item).__name__, repr(item))
+                except Exception:
+                    return (type(item).__name__, "")
+            items.sort(key=_sort_key)
         return [ent_plain(item, _depth + 1, seen) for item in items]
     return None

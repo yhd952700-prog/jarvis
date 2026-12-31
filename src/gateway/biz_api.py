@@ -34,14 +34,14 @@ from pydantic import BaseModel, Field, field_validator
 from .space_in import SpaceIn
 from ..ai import (contract_expiry, image_batch, seo_check, social_queue,
                   supplier_compare)
-from ..company_space import SPACE_WRITE_ROLES
 from ..music.metadata import parse_audio_metadata
 from ..music.midi import MidiError, parse_midi, transpose_midi
 from ..music.playlists import PlaylistStore
 from .account_context import (AccountContext, require_account_principal,
                               require_write_account_principal)
 from .idempotency import idempotent_response
-from .space_guard import require_space_context
+from .space_guard import (space_read_gate as _read_gate,
+                          space_write_gate as _write_gate)
 from src.common.base64_codec import b64_decode
 
 router = APIRouter(prefix="/v1/biz", tags=["biz"])
@@ -63,16 +63,6 @@ def _call(fn, *args, **kwargs):
         if "不存在" in str(exc):
             raise HTTPException(404, detail=str(exc)) from exc
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-def _read_gate(ctx: AccountContext, space_id: str) -> str:
-    require_space_context(ctx, space_id)
-    return space_id
-
-
-def _write_gate(ctx: AccountContext, space_id: str) -> str:
-    require_space_context(ctx, space_id, SPACE_WRITE_ROLES)
-    return space_id
 
 
 def _decode_b64(text: str) -> bytes:

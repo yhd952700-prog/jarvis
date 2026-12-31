@@ -39,7 +39,7 @@ def job_id_or_none(value: Any) -> Optional[int]:
 def job_ids(value: Any) -> List[int]:
     """Judged unique job ids from a list/tuple; anything else is empty
     (a bare string is one garbage value, never per-character ids)."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[int] = []
     seen = set()
@@ -52,7 +52,7 @@ def job_ids(value: Any) -> List[int]:
 
 
 def _label(value: Any, max_len: int) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     if not value or len(value) > max_len or value != value.strip():
         return None
@@ -84,7 +84,7 @@ def stop_event_or_none(value: Any):
 
 def op_ids(value: Any) -> List[str]:
     """Judged unique op ids from a list/tuple; bare string is empty."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
     seen = set()

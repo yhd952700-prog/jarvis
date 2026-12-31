@@ -58,7 +58,7 @@ def judged_scopes(value: Any) -> list:
     """Scope names: bare string is one scope, garbage rows dropped."""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [item for item in value
             if isinstance(item, str) and 0 < len(item) <= 64]
@@ -68,7 +68,7 @@ def judged_paths(value: Any) -> Tuple[str, ...]:
     """Protected path prefixes; bare string is one path."""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return ()
     return tuple(
         item for item in value
@@ -134,7 +134,7 @@ def judged_failure_stamps(values: Any, *, now: float,
     table into the memory fallback (throttle bypass), and a
     far-future stamp must not lock a principal out forever.
     """
-    if not isinstance(values, (list, tuple)):
+    if type(values) not in (list, tuple):
         return []
     cutoff = now - window
     out = []
@@ -158,11 +158,11 @@ def judged_throttle_limit(value: Any, default: int = 5) -> int:
 
 def judged_throttle_keys(value: Any) -> list:
     """[(key, limit)] judged; bare/garbage rows dropped, deduped."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out, seen = [], set()
     for row in value:
-        if not isinstance(row, (list, tuple)) or len(row) != 2:
+        if type(row) not in (list, tuple) or len(row) != 2:
             continue
         key = judged_throttle_key(row[0])
         if not key or key in seen:

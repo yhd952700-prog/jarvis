@@ -705,13 +705,7 @@ def _identity_rows(document: Any):
 
 
 def _run_identity_json(path: str, apply: bool, backup: bool):
-    def _no_dupes(pairs):
-        out = {}
-        for key, value in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = value
-        return out
+    from src.common.json_codec import strict_object_pairs as _no_dupes
 
     def _no_constant(_value):
         raise ValueError("non-finite constant")

@@ -201,7 +201,7 @@ def headers_from_mapping_or_pairs(headers: Any) -> HttpHeaders:
     """
     if headers is None:
         return HttpHeaders(())
-    if isinstance(headers, dict):
+    if type(headers) is dict:  # exact: evil dict len/items hooks never run
         if len(headers) > MAX_HEADER_COUNT:
             raise HttpHeadersError("头数超限")
         return HttpHeaders(list(dict.items(headers)))

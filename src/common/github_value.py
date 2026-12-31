@@ -11,7 +11,8 @@ from src.common.redaction import redact_secrets
 
 
 def text(value, maximum=2000, *, allow_newline=False):
-    if type(value) is not str or len(value) > maximum:
+    if type(value) is not str or type(maximum) is not int \
+            or maximum < 0 or len(value) > maximum:
         return ""
     if any(ord(c) < 32 and not (allow_newline and c in "\n\t\r") for c in value):
         return ""
@@ -21,7 +22,8 @@ def text(value, maximum=2000, *, allow_newline=False):
 def req_text(value, what, maximum=2000, *, allow_newline=False):
     out = text(value, maximum, allow_newline=allow_newline)
     if not out:
-        raise ValueError(f"invalid {what}")
+        raise ValueError(
+            f"invalid {what if type(what) is str and what else 'value'}")
     return out
 
 
@@ -30,13 +32,15 @@ def opt_text(value, what, maximum=2000, *, allow_newline=False):
         return None
     if type(value) is not str or len(value) > maximum or any(
             ord(c) < 32 and not (allow_newline and c in "\n\t\r") for c in value):
-        raise ValueError(f"invalid {what}")
+        raise ValueError(
+            f"invalid {what if type(what) is str and what else 'value'}")
     return value
 
 
 def flag(value, what):
     if type(value) is not bool:
-        raise ValueError(f"invalid {what}")
+        raise ValueError(
+            f"invalid {what if type(what) is str and what else 'value'}")
     return value
 
 
@@ -54,7 +58,8 @@ def count(value):
 
 def req_int(value, what, minimum=1):
     if type(value) is not int or not minimum <= value <= 10**12:
-        raise ValueError(f"invalid {what}")
+        raise ValueError(
+            f"invalid {what if type(what) is str and what else 'value'}")
     return value
 
 
@@ -62,20 +67,23 @@ def str_list(value, what, maximum=100):
     if value is None:
         return None
     if type(value) is not list or len(value) > maximum:
-        raise ValueError(f"invalid {what}")
+        raise ValueError(
+            f"invalid {what if type(what) is str and what else 'value'}")
     return [req_text(v, what, 200) for v in value]
 
 
 def enum_value(value, allowed, what):
     raw = canonical_enum_or_none(value, allowed)
     if raw is None:
-        raise ValueError(f"invalid {what}")
+        raise ValueError(
+            f"invalid {what if type(what) is str and what else 'value'}")
     return raw
 
 
 def choice(value, allowed, what):
     if type(value) is not str or value not in allowed:
-        raise ValueError(f"invalid {what}")
+        raise ValueError(
+            f"invalid {what if type(what) is str and what else 'value'}")
     return value
 
 

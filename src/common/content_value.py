@@ -131,14 +131,14 @@ def content_rows(value: Any) -> Optional[List[Mapping]]:
     Non-mapping rows inside a real list are dropped by the caller;
     a bare string/dict/container is a shape error, not zero rows.
     """
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     return [row for row in value if isinstance(row, Mapping)]
 
 
 def content_notes(value: Any) -> List[str]:
     """Bounded note texts from a real list; bare string reads []."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     notes = []
     for item in value[:100]:
@@ -150,7 +150,7 @@ def content_notes(value: Any) -> List[str]:
 
 def content_path_or_none(value: Any) -> Optional[Path]:
     """Real bounded path text / PathLike only; garbage reads None."""
-    if isinstance(value, os.PathLike):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         value = os.fspath(value)
     text = failure_text_or_empty(value, 2000)
     if not text:

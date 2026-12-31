@@ -16,9 +16,9 @@ MAX_TEXT = 500
 
 
 def path_text(value: Any) -> Optional[str]:
-    if isinstance(value, (str, os.PathLike)):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         text = os.fspath(value)
-        if isinstance(text, str) and text and len(text) <= 4096 \
+        if type(text) is str and text and len(text) <= 4096 \
                 and "\x00" not in text:
             return text
     return None
@@ -75,7 +75,7 @@ def env_text(env: Mapping[str, Any], key: str) -> str:
 
 
 def probe_rows(value: Any) -> list:
-    if isinstance(value, (str, bytes)) or value is None:
+    if type(value) not in (list, tuple):
         return []
     try:
         rows = list(value)
@@ -83,7 +83,7 @@ def probe_rows(value: Any) -> list:
         return []
     out = []
     for row in rows[:128]:
-        if isinstance(row, (tuple, list)) and len(row) == 3 and all(
+        if type(row) in (tuple, list) and len(row) == 3 and all(
                 isinstance(x, str) and x.strip() and len(x) <= 200
                 for x in row):
             out.append(tuple(x.strip() for x in row))
@@ -97,7 +97,7 @@ def report_mapping(value: Any) -> dict:
 
 
 def text_list(value: Any) -> list:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     return [_label(x, "", MAX_TEXT) for x in value[:200]
-            if isinstance(x, str) and x]
+            if type(x) is str and x]

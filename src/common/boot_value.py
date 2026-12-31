@@ -50,7 +50,7 @@ def judged_command(value: Any) -> Optional[str]:
 
 def judged_root(value: Any) -> Optional[Path]:
     """Install root: real str/PathLike bounded clean text, else None."""
-    if isinstance(value, (str, os.PathLike)):
+    if type(value) is str or (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         try:
             text = os.fspath(value)
         except (TypeError, ValueError):

@@ -146,9 +146,12 @@ def ntn_url_value(value: Any) -> str:
 
 
 def ntn_json_or_raise(value: Any, what: str) -> Any:
+    if isinstance(value, (dict, list, str)) and type(value) not in (
+            dict, list, tuple, str):
+        raise ValueError(f"notion {what} container subclass")
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RuntimeError) as exc:
         raise ValueError(
             f"notion {what} not JSON serializable") from exc
     if len(encoded) > 1_000_000:
@@ -176,7 +179,7 @@ def ntn_children_or_raise(value: Any,
                           what: str = "children") -> list:
     """children/sorts 列表：裸 dict/字符串此前照发或
     逐字拆，条目须 dict。"""
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or not value or len(value) > 100:
         raise ValueError(f"invalid notion {what}")
     out = []
@@ -190,7 +193,7 @@ def ntn_items_or_raise(value: Any, what: str = "items") -> list:
     append_bulleted_list("abc") 逐字拆成三条）。"""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or not value or len(value) > 100:
         raise ValueError(f"invalid notion {what}")
     return [ntn_text_or_raise(item, what) for item in value]
@@ -222,13 +225,13 @@ def ntn_dict_value(value: Any) -> dict:
 def ntn_plain_text(value: Any) -> str:
     """rich_text/title 数组读面：坏行跳过、plain_text
     容器不 repr（此前 123/容器 join 崩整表）。"""
-    if not isinstance(value, list):
+    if type(value) is not list:
         return ""
     parts = []
     for item in value[:1000]:
-        if isinstance(item, dict):
+        if type(item) is dict:
             text = item.get("plain_text")
-            if isinstance(text, str):
+            if type(text) is str:
                 parts.append(text)
     return ntn_text_value("".join(parts))
 
@@ -240,7 +243,7 @@ def ntn_page(data: Any) -> tuple:
         return [], None, False
     rows = data.get("results")
     out = []
-    if isinstance(rows, list):
+    if type(rows) is list:
         for row in rows[:1000]:
             if type(row) is dict \
                     and ntn_id_value(row.get("id")):

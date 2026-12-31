@@ -682,7 +682,10 @@ def judged_listener_rows(
     import ipaddress
 
     if type(rows) is not list or judged_port(port) is None:
-        return [], bool(rows)
+        dropped = bool(rows) if type(rows) in (
+            str, bytes, list, tuple, dict, set, frozenset,
+            int, float, bool) else rows is not None
+        return [], dropped
     kept: list = []
     dropped = False
     for row in rows[:1000]:
@@ -812,7 +815,8 @@ def judged_renderer_hardening(prefs: Any, content_kind: Any) -> Optional[str]:
     Missing flag -> refuse_unstated_hardening; weakened flag ->
     its named refusal; any other shape -> None (never loads).
     """
-    if type(prefs) is not dict or content_kind not in _CONTENT_KINDS:
+    if type(prefs) is not dict or type(content_kind) is not str \
+            or content_kind not in _CONTENT_KINDS:
         return None
     if set(prefs) - set(_RENDERER_FLAGS):
         return None
@@ -964,7 +968,8 @@ def judged_build_mode(mode: Any, features: Any) -> Optional[str]:
     only. Missing feature -> refuse_unstated_build_features;
     mode violations -> their named refusals; garbage -> None.
     """
-    if mode not in _BUILD_MODES or type(features) is not dict:
+    if type(mode) is not str or mode not in _BUILD_MODES \
+            or type(features) is not dict:
         return None
     if set(features) - set(_BUILD_FEATURES):
         return None

@@ -25,6 +25,7 @@ from ..common.member_value import (
     member_space_id_or_none, required_roles_or_none)
 from ..common.principal_names import principal_or_none, principals_or_empty
 from .account_context import AccountContext
+from ..company_space.roles import SPACE_WRITE_ROLES
 
 
 def _attr(obj, name, default=None):
@@ -110,6 +111,23 @@ def require_space_context(context: AccountContext, space_id: str,
             "message": "该操作需要更高的 Space 角色。"})
     raise _404()
 
+
+
+def space_read_gate(ctx: AccountContext, space_id: str) -> str:
+    """Space 读门单权威：成员校验后原样返回 space_id。
+
+    此前六个 *_api 各抄一份 _read_gate/_write_gate，写门漏带
+    SPACE_WRITE_ROLES 的副本会让 viewer 写端点静默放行；收归
+    本处，六面 alias 导入，调用点零改。
+    """
+    require_space_context(ctx, space_id)
+    return space_id
+
+
+def space_write_gate(ctx: AccountContext, space_id: str) -> str:
+    """Space 写门单权威：成员校验 + 写角色（viewer 只读）。"""
+    require_space_context(ctx, space_id, SPACE_WRITE_ROLES)
+    return space_id
 
 def space_principals(context: AccountContext):
     """Space 可见性判定用的 principal 集合（space-tighten）。

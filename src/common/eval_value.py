@@ -50,7 +50,7 @@ def scope_ids(value: Any) -> Optional[list]:
         return None
     if isinstance(value, str):
         raw = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    elif type(value) in (list, tuple, set, frozenset):
         raw = list(value)
     else:
         return []
@@ -70,6 +70,8 @@ def summary_row(row: Any) -> Optional[dict]:
     Tampered groups (blank/container metric, non-finite or
     non-numeric aggregates) never crash or ride into the summary.
     """
+    if type(row) is not dict:
+        return None
     try:
         metric = identity_text(row["metric"])
         count = row["n"]

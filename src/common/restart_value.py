@@ -28,7 +28,7 @@ def judged_flag(value: Any) -> bool:
 
 def judged_restart_times(value: Any, *, cap: int = 1000) -> list:
     """Restart timestamps: list/tuple of finite non-negative numbers."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value:
@@ -145,7 +145,7 @@ def clean_restart_status(status: Any) -> Optional[dict]:
         return None
     if not isinstance(stopped, bool):
         return None
-    if not isinstance(orphans, (list, tuple)) or any(
+    if type(orphans) not in (list, tuple) or any(
             type(p) is not int or p <= 0
             for p in orphans):
         return None

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import weakref
 from typing import Any, List, Optional
 
 __all__ = [
@@ -38,7 +39,7 @@ def halted_flag(value: Any) -> bool:
 
 def thread_rows(value: Any) -> List[threading.Thread]:
     """True threads only from a set/list/tuple registry."""
-    if not isinstance(value, (set, list, tuple)):
+    if type(value) not in (set, list, tuple):
         return []
     return [item for item in value
             if isinstance(item, threading.Thread)][:1024]
@@ -50,8 +51,7 @@ def queue_or_none(value: Any) -> Optional[queue.Queue]:
 
 def callable_attr_or_none(obj: Any, name: str):
     """Bound callable attribute only; garbage handle reads None."""
-    if obj is None or isinstance(obj, (dict, list, tuple, set, str,
-                                       bytes, int, float, bool)):
+    if obj is None or type(obj) in (dict, list, tuple, set, str, bytes, int, float, bool):
         return None
     attr = getattr(obj, name, None)
     return attr if callable(attr) else None
@@ -74,7 +74,8 @@ def registry_dict_or_empty(value: Any) -> dict:
 
 def registry_items(value: Any) -> list:
     """Items of a set/list/tuple/WeakSet registry; garbage empty."""
-    if isinstance(value, (str, bytes, dict)) or value is None:
+    if type(value) not in (list, tuple, set, frozenset) \
+            and type(value) is not weakref.WeakSet:
         return []
     try:
         items = list(value)

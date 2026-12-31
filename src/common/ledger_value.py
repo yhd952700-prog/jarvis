@@ -497,7 +497,7 @@ def ledger_account_ids_or_none(value: Any) -> Optional[list]:
         # (expense check G): bounded wide scan, collect
         # judged ids to the cap; garbage does not eat it.
         for item in itertools.islice(value, 100001):
-            if item == "":
+            if type(item) is str and item == "":
                 judged = ""
             else:
                 judged = ledger_id_or_none(item)

@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import Any
 
 from src.common import dashboard_value as _dv
+from src.common.money_amount import decimal_of_int as _decimal_of_int
 
 from .computer import (
     ComputerContractError,
@@ -278,18 +279,6 @@ def oneshot_client() -> DashboardAnalyticsClient:
 # Adapter: typed facts only. No aggregation formula lives here;
 # buckets/order/errors are the TS core's verdict.
 # ---------------------------------------------------------------------------
-
-def _decimal_of_int(value: int) -> str:
-    if value == 0:
-        return "0"
-    sign = "-" if value < 0 else ""
-    rest = abs(value)
-    chunks = []
-    while rest:
-        rest, chunk = divmod(rest, 10 ** 9)
-        chunks.append(chunk)
-    head = str(chunks.pop())
-    return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
 
 
 def _fact(value: Any) -> dict[str, Any]:

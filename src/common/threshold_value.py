@@ -121,7 +121,7 @@ def threshold_number_or_none(value: Any) -> Optional[float]:
 def threshold_indices_or_none(
         value: Any, upper: int) -> Optional[List[int]]:
     """Real index list within ``range(upper)``; else None."""
-    if not isinstance(value, (list, tuple)) or len(value) > upper:
+    if type(value) not in (list, tuple) or len(value) > upper:
         return None
     indices: List[int] = []
     for item in value:
@@ -136,11 +136,11 @@ def threshold_rows_or_none(value: Any) -> Optional[List[Dict[str, Any]]]:
     """Real list/tuple of mapping rows; a bare string or a
     non-mapping row is garbage and reads None (never
     char-split, one bad row never silently passes)."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     rows: List[Dict[str, Any]] = []
     for row in value:
-        if not isinstance(row, Mapping):
+        if type(row) is not dict:
             return None
         rows.append(dict(row))
     return rows

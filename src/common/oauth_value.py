@@ -439,9 +439,10 @@ def known_fields_or_none(value: Any, known: Any) -> Optional[dict]:
     Shadow spellings of known fields refuse the whole dict;
     unknown exact fields pass through for the caller.
     """
-    if type(value) is not dict or len(value) > 512:
+    if type(value) is not dict or len(value) > 512 or type(known) not in (
+            tuple, list, set, frozenset, dict):
         return None
-    known_set = frozenset(known)
+    known_set = frozenset(k for k in known if type(k) is str)
     # oauth-check-i: entity/QP shadow keys (access&#95;token /
     # access=5ftoken) and encoded duplicates (foo / f=6fo)
     # rode beside the exact fields; judgement delegates to

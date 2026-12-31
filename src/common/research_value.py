@@ -44,7 +44,7 @@ def sub_questions_or_empty(value: Any) -> List[str]:
     if isinstance(value, str):
         text = _ev.text_or_empty(value, MAX_SUB_QUESTION)
         return [text] if text else []
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value[:MAX_SUB_QUESTIONS_IN]:
@@ -93,7 +93,7 @@ def provider_names_or_empty(value: Any) -> List[str]:
     string names, deduped, capped."""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out: List[str] = []
     for item in value[:MAX_PROVIDERS * 4]:
@@ -167,7 +167,7 @@ def source_dicts_or_empty(value: Any, kind: str = "web") -> List[Dict[str, Any]]
         value = getattr(value, "sources")
     elif isinstance(value, dict):
         value = value.get("sources")
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value[:MAX_SOURCES_IN]:

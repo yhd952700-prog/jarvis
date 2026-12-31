@@ -47,7 +47,7 @@ def team_dict(value: Any) -> dict[str, Any]:
 
 
 def team_artifacts(value: Any) -> list[str]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value[:MAX_ARTIFACTS]:

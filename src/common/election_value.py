@@ -64,7 +64,7 @@ def acquire_verdict_or_none(
     real ``False`` with no token is a clean loss. ``ok="false"``,
     ``(True, "banana")`` and ``(False, token)`` are all garbage.
     """
-    if not isinstance(value, (tuple, list)) or len(value) != 2:
+    if type(value) not in (tuple, list) or len(value) != 2:
         return None
     ok, token = value
     if ok is True:

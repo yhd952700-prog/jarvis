@@ -21,14 +21,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .space_in import SpaceIn
-from ..company_space import SPACE_WRITE_ROLES
 from ..data_ops import anomaly_rules, competitor_watch, market_intel, report_render, survey_analysis
 from .account_context import (
     AccountContext,
     require_account_principal,
     require_write_account_principal,
 )
-from .space_guard import require_space_context
+from .space_guard import (space_read_gate as _read_gate,
+                          space_write_gate as _write_gate)
 
 router = APIRouter(prefix="/v1/data", tags=["data"])
 
@@ -42,16 +42,6 @@ def _call(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except _DATA_ERRORS as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-def _read_gate(ctx: AccountContext, space_id: str) -> str:
-    require_space_context(ctx, space_id)
-    return space_id
-
-
-def _write_gate(ctx: AccountContext, space_id: str) -> str:
-    require_space_context(ctx, space_id, SPACE_WRITE_ROLES)
-    return space_id
 
 
 # ---------------------------------------------------------------- 报表

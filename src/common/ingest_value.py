@@ -63,14 +63,14 @@ def clean_ingest_outcome(value: Any) -> Dict[str, Any]:
 def judged_ingest_source(
         value: Any) -> Optional[Union[bytes, str]]:
     """文件源只认 bytes 或有界路径文本；容器读 None。"""
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) in (bytes, bytearray):
         return bytes(value)
-    if isinstance(value, os.PathLike):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         try:
             value = os.fspath(value)
         except (TypeError, ValueError):
             return None
-    if isinstance(value, str) and value.strip():
+    if type(value) is str and value.strip():
         return value.strip()[:4096]
     return None
 
@@ -78,11 +78,11 @@ def judged_ingest_source(
 def judged_ingest_pages(
         value: Any) -> Optional[List[Tuple[int, str]]]:
     """页表只认 [(正整数页码, 文本)]；垃圾行丢弃，全垃圾读 None。"""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return None
     pages: List[Tuple[int, str]] = []
     for row in value[:100000]:
-        if not isinstance(row, (list, tuple)) or len(row) != 2:
+        if type(row) not in (list, tuple) or len(row) != 2:
             continue
         page = judged_page(row[0])
         if page is None or not isinstance(row[1], str):
@@ -93,12 +93,12 @@ def judged_ingest_pages(
 
 def judged_ingest_vectors(value: Any, expected: int) -> List[List[float]]:
     """向量表判定：条数须与分块一致、同维、有限数；坏表显性拒绝。"""
-    if not isinstance(value, (list, tuple)) or len(value) != expected:
+    if type(value) not in (list, tuple) or len(value) != expected:
         raise ValueError("invalid ingest vectors")
     vectors: List[List[float]] = []
     dimension: Optional[int] = None
     for row in value:
-        if not isinstance(row, (list, tuple)) or not row:
+        if type(row) not in (list, tuple) or not row:
             raise ValueError("invalid ingest vectors")
         if dimension is None:
             dimension = len(row)

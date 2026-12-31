@@ -194,10 +194,13 @@ def pub_epoch_ms(value: Any) -> Optional[int]:
 def pub_extra(data: Any, fields: Any) -> Dict[str, Any]:
     """extra 白名单：只留已知字段的清洗标量，
     secret 名/容器/嵌套绝不骑行。"""
-    if type(data) is not dict:
+    if type(data) is not dict or type(fields) not in (
+            tuple, list, set, frozenset, dict):
         return {}
     out: Dict[str, Any] = {}
     for field in fields:
+        if type(field) is not str:
+            continue
         if any(h in field.lower() for h in _SECRET_HINTS):
             continue
         value = data.get(field)
@@ -378,6 +381,8 @@ def pub_strict_json(body: bytes) -> Any:
             raise ValueError("invalid json number")
         return number
 
+    if type(body) is not bytes:
+        raise ValueError("json body must be bytes")
     try:
         return json.loads(body.decode("utf-8"),
                           object_pairs_hook=_no_dupes,

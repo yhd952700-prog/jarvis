@@ -506,8 +506,7 @@ def judged_typo_expansion(term: Any, *,
             and numeric_terms_allowed is not False:
         return None
     if isinstance(disabled_terms, (str, bytes)) \
-            or not isinstance(disabled_terms, (list, tuple, set,
-                                               frozenset)) \
+            or type(disabled_terms) not in (list, tuple, set, frozenset) \
             or any(not isinstance(item, str)
                    for item in disabled_terms):
         return None

@@ -38,7 +38,7 @@ HOUSES = [
 
 def _embed(path: Path, fence: str) -> str:
     raw = path.read_bytes()
-    digest = hashlib.md5(raw).hexdigest()
+    digest = hashlib.md5(raw, usedforsecurity=False).hexdigest()
     rel = path.relative_to(ROOT).as_posix()
     text = raw.decode("utf-8")
     if not text.endswith("\n"):

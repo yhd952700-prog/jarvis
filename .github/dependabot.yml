@@ -25,6 +25,13 @@
 #   gomod           /sdk/go/jarvis         go.mod (stdlib only today)
 #   cargo           /sdk/rust/jarvis-sdk   Cargo.toml (no Cargo.lock in repo;
 #                                          Dependabot resolves from manifest)
+#   maven           /sdk/java/jarvis-sdk   pom.xml (okhttp/gson/slf4j/junit)
+#   composer        /sdk/php/jarvis-sdk    composer.json (guzzle/phpunit)
+#   nuget           /sdk/csharp/jarvis-sdk JarvisSdk.csproj (zero external
+#                                          deps today; kept so a future
+#                                          PackageReference is covered)
+#     (maven/composer/nuget added ci-workflow-cluster27: the three SDK
+#     manifests had no entry, so their pins never got an update PR.)
 #   docker          / + /.clusterfuzzlite + /infra/{etcd,kafka,
 #                   observability,postgres,qdrant,redis,staging}
 #                   Dockerfile / docker-compose*.yml image pins
@@ -356,5 +363,53 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
       docker-infra-staging-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: maven
+    directory: /sdk/java/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-java-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-java-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: composer
+    directory: /sdk/php/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-php-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-php-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: nuget
+    directory: /sdk/csharp/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-csharp-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      sdk-csharp-major:
         patterns: ["*"]
         update-types: [major]

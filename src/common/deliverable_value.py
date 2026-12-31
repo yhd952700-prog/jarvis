@@ -41,20 +41,20 @@ def key_or_none(value: Any) -> Optional[str]:
 def _json_native(value: Any, depth: int = 0) -> bool:
     if depth > 8:
         return False
-    if value is None or isinstance(value, bool):
+    if value is None or type(value) is bool:
         return True
-    if isinstance(value, int):
+    if type(value) is int:
         return abs(value) <= 2**63 - 1
-    if isinstance(value, float):
+    if type(value) is float:
         return math.isfinite(value)
-    if isinstance(value, str):
+    if type(value) is str:
         return len(value) <= MAX_KEY and not _has_control(value)
-    if isinstance(value, (list, tuple)):
+    if type(value) in (list, tuple):
         return len(value) <= 100 and all(
             _json_native(v, depth + 1) for v in value)
-    if isinstance(value, dict):
+    if type(value) is dict:
         return len(value) <= 100 and all(
-            isinstance(k, str) and len(k) <= 256 and not _has_control(k)
+            type(k) is str and len(k) <= 256 and not _has_control(k)
             and _json_native(v, depth + 1)
             for k, v in value.items())
     return False
@@ -62,7 +62,7 @@ def _json_native(value: Any, depth: int = 0) -> bool:
 
 def artifact_key(item: Any) -> Optional[str]:
     """Normalised deliverable identity; garbage is not evidence."""
-    if isinstance(item, str):
+    if type(item) is str:
         return key_or_none(item)
     if type(item) is dict:
         for field in ("path", "url", "name", "id", "title"):
@@ -71,7 +71,7 @@ def artifact_key(item: Any) -> Optional[str]:
                 return judged
         if not item or not _json_native(item):
             return None
-        if all(v is None or (isinstance(v, str) and not v.strip())
+        if all(v is None or (type(v) is str and not v.strip())
                for v in item.values()):
             return None
         try:
@@ -91,7 +91,7 @@ def artifact_key(item: Any) -> Optional[str]:
 def artifact_keys(value: Any) -> List[str]:
     if isinstance(value, (str, dict)):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     keys: List[str] = []
     seen = set()
@@ -155,7 +155,7 @@ def is_review_step(step: Any) -> bool:
 
 
 def dict_rows(value: Any) -> List[Dict[str, Any]]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return [row for row in value[:MAX_SCAN] if isinstance(row, dict)]
 
@@ -190,7 +190,7 @@ def journal_event_fact(event: Any) -> Optional[Dict[str, Any]]:
 
 
 def failed_task_names_or_empty(value: Any) -> List[str]:
-    if not isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) not in (list, tuple, set, frozenset):
         return []
     names = {key_or_none(v) for v in list(value)[:MAX_SCAN]}
     names.discard(None)

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Collection, Dict, List, Optional
 
 from src.common.data_paths import resolve_store_path
+from src.common.money_amount import decimal_of_int
 from src.common.ledger_value import (
     MAX_EXPENSE_CENTS,
     expense_account_or_none, expense_amount_or_none,
@@ -543,11 +544,11 @@ def _row_to_expense(row) -> Optional[Expense]:
 
 def _amount_fact(value, *, left_float: bool = False) -> dict:
     """汇总金额数值事实（分类名/原文不进 IPC）。"""
-    if isinstance(value, bool):
-        return {"kind": "int", "value": str(int(value))}
-    if isinstance(value, int):
-        return {"kind": "int", "value": str(value)}
-    if not isinstance(value, float):
+    if type(value) is bool:
+        return {"kind": "int", "value": "1" if value else "0"}
+    if type(value) is int and value.bit_length() <= 4096:
+        return {"kind": "int", "value": decimal_of_int(value)}
+    if type(value) is not float:
         # 与旧聚合 0 + amount 同形报错，不静默转换异类金额。
         raise TypeError(
             "unsupported operand type(s) for +: "

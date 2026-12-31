@@ -279,10 +279,10 @@ def preflight(
             "构建一致性闸未通过，停止构建：\n- " + "\n- ".join(problems)
         )
     fresh = single_file_bytes(repo, version, state["commit"], state["branch"])
-    fresh_md5 = hashlib.md5(fresh).hexdigest()
+    fresh_md5 = hashlib.md5(fresh, usedforsecurity=False).hexdigest()
     existing = single_file or (repo / "ui2-workbench" / "single-file.html")
     existing_md5 = (
-        hashlib.md5(existing.read_bytes()).hexdigest()
+        hashlib.md5(existing.read_bytes(), usedforsecurity=False).hexdigest()
         if existing.is_file()
         else None
     )

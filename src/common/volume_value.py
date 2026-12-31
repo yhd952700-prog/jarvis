@@ -30,6 +30,9 @@ loudness. Former Python judgement deleted.
 """
 from __future__ import annotations
 
+from decimal import Decimal
+from fractions import Fraction
+
 from typing import Any, Iterable, Optional
 
 
@@ -41,6 +44,8 @@ def _fact(value: Any):
         return {"kind": "bool", "value": None}
     if type(value).__name__ in ("bool_", "bool8"):
         return {"kind": "bool", "value": None}
+    if type(value) not in (int, float, str, Decimal, Fraction):
+        return {"kind": "invalid", "value": None}
     try:
         return {"kind": "value", "value": repr(float(value))}
     except (TypeError, ValueError, OverflowError):
@@ -112,6 +117,8 @@ def rms_volume(samples: Iterable[Any]) -> float:
     so huge/tiny amplitudes neither overflow to Inf nor underflow
     to 0. Empty chunk is silence.
     """
+    if type(samples) not in (list, tuple):
+        return 0.0
     facts = [_fact(sample) for sample in samples]
     volume = _judge("rms", {"samples": facts})
     return 0.0 if volume is None else volume

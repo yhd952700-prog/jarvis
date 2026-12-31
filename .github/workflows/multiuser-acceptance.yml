@@ -55,6 +55,7 @@ jobs:
       - name: Install Dependencies (locked)
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           uv sync --frozen --no-dev --extra tests
           "$env:GITHUB_WORKSPACE\.venv\Scripts" >> $env:GITHUB_PATH
 
@@ -64,6 +65,7 @@ jobs:
         env:
           PORT_BASE_INPUT: ${{ github.event.inputs.port_base }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           $portBase = "$env:PORT_BASE_INPUT"
           if (-not $portBase) { $portBase = "21680" }
           python scripts/acceptance/run_multiuser_acceptance.py `
@@ -76,6 +78,7 @@ jobs:
         # 记忆回导幂等。自带临时数据目录，跑完即删。
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true  # native failure must fail the step
           python scripts/acceptance/readable_export_e2e.py --port-base 27180
 
       - name: Archive acceptance report

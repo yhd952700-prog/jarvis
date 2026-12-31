@@ -33,7 +33,7 @@ def prompt_ids_or_raise(value: Any) -> List[str]:
     """登记面：裸串是一个 id；条目垃圾整单拒绝不落账。"""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         raise TypeError("prompt_ids must be text or a list of text")
     ids: List[str] = []
     for item in value:
@@ -51,7 +51,7 @@ def clean_prompt_ids(value: Any) -> List[str]:
     """读面（存量篡改）：垃圾条目丢弃，裸串是一个 id。"""
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     ids: List[str] = []
     for item in value[:_MAX_PROMPT_IDS]:

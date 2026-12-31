@@ -269,6 +269,22 @@ def loads_or(text: Any, fallback: Any) -> Any:
     except Exception:
         return fallback
 
+def strict_object_pairs(pairs: Any) -> Dict[str, Any]:
+    """JSON object_pairs_hook 唯一权威：重复键拒，绝不后写覆盖先写。
+
+    ci-other-cluster-a11: this exact hook was copied 33 times across
+    src (``_no_dup``/``_no_dupes``/``_pairs``/``no_duplicates``...),
+    each raising ``ValueError("duplicate key")``; a copy that dropped
+    the check would silently let a later key overwrite an earlier
+    judged one.  Callers keep their local name via alias import.
+    """
+    out: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("duplicate key")
+        out[key] = value
+    return out
+
 
 def dumps_bytes(value: Any) -> bytes:
     """对象 -> JSON UTF-8 字节（热面直写）；未知类型抛 TypeError。
@@ -322,6 +338,7 @@ __all__ = [
     "loads_or",
     "deep_merge",
     "merge_known_fields",
+    "strict_object_pairs",
 ]
 
 

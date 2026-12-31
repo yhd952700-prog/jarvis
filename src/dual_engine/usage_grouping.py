@@ -51,6 +51,7 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from src.common.money_amount import decimal_of_int as _decimal_of_int
 
 from .computer import (
     ComputerContractError,
@@ -225,29 +226,25 @@ def oneshot_client() -> UsageGroupingClient:
 # decision between candidates is the TS core's.
 # ---------------------------------------------------------------------------
 
-def _decimal_of_int(value: int) -> str:
-    if value == 0:
-        return "0"
-    sign = "-" if value < 0 else ""
-    rest = abs(value)
-    chunks = []
-    while rest:
-        rest, chunk = divmod(rest, 10 ** 9)
-        chunks.append(chunk)
-    head = str(chunks.pop())
-    return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
-
 
 def _fact(value: Any) -> dict[str, Any]:
-    """Shape conversion: Python value -> typed fact, no judgement."""
+    """Shape conversion: Python value -> typed fact, no judgement.
+
+    Exact types only, bounded payloads (dashboard/push
+    precedent): evil subclass hooks never run, giant
+    int/string payloads read "other" for the TS core to
+    refuse fail-closed instead of echoing across IPC.
+    """
     if value is None:
         return {"kind": "null", "value": None, "truthy": False}
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool", "value": value, "truthy": value}
-    if isinstance(value, int):
+    if type(value) is int:
+        if abs(value) > 10 ** 40:
+            return {"kind": "other", "value": None, "truthy": True}
         return {"kind": "int", "value": _decimal_of_int(value),
                 "truthy": value != 0}
-    if isinstance(value, float):
+    if type(value) is float:
         if math.isfinite(value):
             payload: Any = value
         else:
@@ -255,13 +252,21 @@ def _fact(value: Any) -> dict[str, Any]:
                 "inf" if value > 0 else "-inf")
         return {"kind": "float", "value": payload,
                 "truthy": value != 0.0}
-    if isinstance(value, str):
+    if type(value) is str:
+        if len(value) > 256:
+            return {"kind": "other", "value": None,
+                    "truthy": bool(value)}
         return {"kind": "string", "value": value, "truthy": bool(value)}
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) in (bytes, bytearray):
+        if len(value) > 256:
+            return {"kind": "other", "value": None, "truthy": True}
         return {"kind": "bytes",
                 "value": bytes(value).decode("latin-1"),
                 "truthy": bool(value)}
-    return {"kind": "other", "value": None, "truthy": bool(value)}
+    if type(value) in (list, tuple, dict, set, frozenset):
+        return {"kind": "other", "value": None,
+                "truthy": len(value) > 0}
+    return {"kind": "other", "value": None, "truthy": True}
 
 
 _ERROR_CLASSES = {

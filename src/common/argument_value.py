@@ -173,13 +173,7 @@ def strict_tool_call_object_or_none(text: Any) -> Optional[dict]:
     if type(text) is not str or len(text) > MAX_TOOL_CALL_TEXT_CHARS:
         return None
 
-    def _pairs(pairs):
-        out = {}
-        for key, item in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = item
-        return out
+    from src.common.json_codec import strict_object_pairs as _pairs
 
     def _constant(_name):
         raise ValueError("non-finite constant")

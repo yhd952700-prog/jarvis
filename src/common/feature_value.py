@@ -27,7 +27,6 @@ from src.common.redaction import contains_secret
 MAX_IDENTITY = 500
 MAX_RAW_IDENTITY = 100000
 MAX_ITEMS = 10000
-_RESERVED = frozenset({"global_legacy", "__unassigned__"})
 
 
 def identity(value: Any) -> str:
@@ -75,7 +74,12 @@ def identity(value: Any) -> str:
                for ch in cleaned):
         return ""
     squashed = cleaned.replace(" ", "").lower()
-    if squashed in _RESERVED or squashed.startswith(
+    # Reserved judgement delegates to the catalog leet
+    # authority: exact-only here let glob@l_legacy /
+    # gl0bal-legacy / __un@ssigned__ pose beside the bare
+    # reserved envelope while member/chain faces refused.
+    from src.common.catalog_value import _leet_reserved_refused
+    if _leet_reserved_refused(cleaned) or squashed.startswith(
             ("role:", "principal:")):
         return ""
     try:

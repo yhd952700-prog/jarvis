@@ -380,6 +380,9 @@ def judged_score(value: Any, default: float = 0.5) -> float:
 
 
 def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
+    from enum import Enum, EnumType
+    if not (type(enum_cls) is EnumType and issubclass(enum_cls, Enum)):
+        return None
     if type(value) is enum_cls:
         return value
     if type(value) is str and len(value) <= 256:
@@ -741,6 +744,9 @@ def judged_recall_enum(value: Any, enum_cls: Any) -> Optional[Any]:
     recall-check-b: ``ｌ7``/``ｌｏｎｇ＿ｔｅｒｍ``/``ｓｕｃｃｅｓｓ``
     recalled nothing).  Evil subclasses and garbage read None,
     never widen."""
+    from enum import Enum, EnumType
+    if not (type(enum_cls) is EnumType and issubclass(enum_cls, Enum)):
+        return None
     if type(value) is enum_cls:
         return value
     if type(value) is not str or len(value) > 256:

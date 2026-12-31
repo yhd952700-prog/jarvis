@@ -45,7 +45,7 @@ def uninstall_skill_id(value: Any) -> Optional[str]:
 
 def uninstall_path_text(value: Any) -> Optional[str]:
     """True str/Path path text; container/number/None never str()-ed."""
-    if isinstance(value, Path):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         value = str(value)
     return install_text(value)
 

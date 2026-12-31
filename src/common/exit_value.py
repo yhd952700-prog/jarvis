@@ -14,7 +14,6 @@ delegates to ``broker_value`` (the existing authority).
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from typing import Any, Optional
 
 from .broker_value import exit_code_or_none
@@ -47,9 +46,9 @@ def summary_text(value: Any, fallback: str, *, limit: int = 2000) -> str:
 
 def exit_path_or_none(value: Any) -> Optional[str]:
     """True str/Path path text only; garbage reads None, no repr."""
-    if isinstance(value, Path):
+    if (type(value).__module__ == "pathlib" and type(value).__name__ in ("PosixPath", "WindowsPath")):
         return str(value)[:4096]
-    if isinstance(value, str) and value.strip():
+    if type(value) is str and value.strip():
         return value[:4096]
     return None
 

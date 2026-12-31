@@ -7,6 +7,9 @@ path_quote 既有权威。
 """
 from __future__ import annotations
 
+from decimal import Decimal
+from fractions import Fraction
+
 import json
 import math
 import re
@@ -123,7 +126,7 @@ def crm_property_list_or_none(value: Any) -> Optional[list]:
         return None
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)) \
+    if type(value) not in (list, tuple) \
             or len(value) > _MAX_PROPERTY_LIST:
         raise ValueError("invalid crm properties list")
     out = []
@@ -139,7 +142,7 @@ def crm_property_list_or_none(value: Any) -> Optional[list]:
 def _json_bounded(value: Any, what: str) -> Any:
     try:
         encoded = json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError) as exc:
+    except Exception as exc:
         raise ValueError(f"crm {what} not JSON serializable") from exc
     if len(encoded) > 1_000_000:
         raise ValueError(f"crm {what} exceeds size limit")
@@ -148,7 +151,7 @@ def _json_bounded(value: Any, what: str) -> Any:
 
 def crm_properties_or_raise(properties: Any) -> dict:
     """写面 properties：非空有界 dict，键标识，值有限 JSON。"""
-    if not isinstance(properties, dict) or not properties:
+    if type(properties) is not dict or not properties:
         raise ValueError("crm properties must be a non-empty dict")
     if len(properties) > _MAX_PROPERTIES:
         raise ValueError("crm properties exceed limit")
@@ -221,20 +224,20 @@ def crm_query_or_raise(value: Any) -> str:
 
 def crm_filter_groups_or_raise(value: Any) -> list:
     """搜索 filterGroups：有界组/过滤器，属性标识、算子 token。"""
-    if not isinstance(value, (list, tuple)) or not value \
+    if type(value) not in (list, tuple) or not value \
             or len(value) > 10:
         raise ValueError("invalid crm filterGroups")
     out = []
     for group in value:
-        if not isinstance(group, dict):
+        if type(group) is not dict:
             raise ValueError("invalid crm filter group")
         filters = group.get("filters")
-        if not isinstance(filters, (list, tuple)) or not filters \
+        if type(filters) not in (list, tuple) or not filters \
                 or len(filters) > 20:
             raise ValueError("invalid crm filters")
         clean_filters = []
         for item in filters:
-            if not isinstance(item, dict):
+            if type(item) is not dict:
                 raise ValueError("invalid crm filter")
             clean = dict(item)
             name = _clean_text(item.get("propertyName"), 128)
@@ -253,11 +256,11 @@ def crm_filter_groups_or_raise(value: Any) -> list:
 def crm_sorts_or_none(value: Any) -> Optional[list]:
     if value is None:
         return None
-    if not isinstance(value, (list, tuple)) or len(value) > 10:
+    if type(value) not in (list, tuple) or len(value) > 10:
         raise ValueError("invalid crm sorts")
     out = []
     for item in value:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             raise ValueError("invalid crm sort")
         name = _clean_text(item.get("propertyName"), 128)
         if name is None or not _IDENT.match(name):
@@ -279,7 +282,7 @@ def crm_analytics_or_raise(report_type: Any, start_date: Any,
         raise ValueError("invalid crm analytics date range")
     clean_filters = None
     if filters is not None:
-        if not isinstance(filters, (list, tuple)) or len(filters) > 50 \
+        if type(filters) not in (list, tuple) or len(filters) > 50 \
                 or any(not isinstance(f, dict) for f in filters):
             raise ValueError("invalid crm analytics filters")
         clean_filters = _json_bounded(
@@ -295,7 +298,7 @@ def crm_form_or_raise(name: Any, fields: Any, action: Any,
                       kwargs: dict) -> dict:
     """表单写面：fields 须 dict 列表（裸串不逐字），kwargs 不覆盖。"""
     form_name = crm_text_or_raise(name, "form name")
-    if not isinstance(fields, (list, tuple)) or not fields \
+    if type(fields) not in (list, tuple) or not fields \
             or len(fields) > 100 \
             or any(not isinstance(f, dict) for f in fields):
         raise ValueError("invalid crm form fields")
@@ -340,6 +343,8 @@ def crm_webhook_timestamp_ok(value: Any, now: float) -> bool:
 
 
 def crm_retry_after(value: Any, default: float = 10.0) -> float:
+    if type(value) not in (int, float, str, Decimal, Fraction):
+        return default
     try:
         seconds = float(value)
     except (TypeError, ValueError):
@@ -350,13 +355,13 @@ def crm_retry_after(value: Any, default: float = 10.0) -> float:
 
 
 def crm_error_message(data: Any, fallback: str) -> str:
-    if isinstance(data, dict):
+    if type(data) is dict:
         msg = _clean_text(data.get("message"), 500)
         if msg:
             return msg
         errors = data.get("errors")
-        if isinstance(errors, list) and errors \
-                and isinstance(errors[0], dict):
+        if type(errors) is list and errors \
+                and type(errors[0]) is dict:
             return _clean_text(errors[0].get("message"), 500) or fallback
     return fallback
 
@@ -427,7 +432,7 @@ def crm_page(data: Any, key: str = "results") -> tuple:
         return [], None, False
     rows = data.get(key)
     rows = [r for r in rows if isinstance(r, dict)] \
-        if isinstance(rows, list) else []
+        if type(rows) is list else []
     cursor = None
     paging = data.get("paging")
     if isinstance(paging, dict):
@@ -446,10 +451,10 @@ def crm_total_value(data: Any, key: str = "total") -> int:
 
 
 def crm_dict_rows(data: Any, key: str) -> list:
-    rows = data.get(key) if isinstance(data, dict) else None
-    if not isinstance(rows, list):
+    rows = data.get(key) if type(data) is dict else None
+    if type(rows) is not list:
         return []
-    return [crm_deep_copy(r) for r in rows if isinstance(r, dict)]
+    return [crm_deep_copy(r) for r in rows if type(r) is dict]
 
 
 def crm_deep_copy(value: Any, _depth: int = 0) -> Any:

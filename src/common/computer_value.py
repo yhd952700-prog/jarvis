@@ -41,7 +41,7 @@ def normalized_labels(value: Any) -> Tuple[str, ...]:
     """
     if isinstance(value, str):
         items = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    elif type(value) in (list, tuple, set, frozenset):
         items = list(value)
     else:
         return ()
@@ -57,7 +57,7 @@ def markers_or_default(value: Any,
                        default: Tuple[str, ...]) -> Tuple[str, ...]:
     """Forbidden markers: explicit empty stays empty (configured),
     garbage/None falls back to the shipped default (fail-closed)."""
-    if isinstance(value, (list, tuple, set, frozenset)) and not value:
+    if type(value) in (list, tuple, set, frozenset) and not value:
         return ()
     markers = normalized_labels(value)
     return markers if markers else tuple(default)
@@ -120,7 +120,7 @@ def collect_marker_text(params: Any) -> Optional[str]:
     """
     if params is None:
         return ""
-    if not isinstance(params, dict):
+    if type(params) is not dict:
         return None
     parts = []
     seen = set()
@@ -129,20 +129,20 @@ def collect_marker_text(params: Any) -> Optional[str]:
     while stack and budget > 0:
         budget -= 1
         node = stack.pop()
-        if isinstance(node, dict):
+        if type(node) is dict:
             if id(node) in seen:
                 continue
             seen.add(id(node))
             for key, value in node.items():
-                if isinstance(key, str):
+                if type(key) is str:
                     parts.append(key)
                 stack.append(value)
-        elif isinstance(node, (list, tuple, set, frozenset)):
+        elif type(node) in (list, tuple, set, frozenset):
             if id(node) in seen:
                 continue
             seen.add(id(node))
             stack.extend(node)
-        elif isinstance(node, str):
+        elif type(node) is str:
             parts.append(node)
     return " ".join(parts).lower()
 
@@ -156,22 +156,22 @@ def forbidden_keys(params: Any, forbidden: frozenset) -> set:
     while stack and budget > 0:
         budget -= 1
         node = stack.pop()
-        if isinstance(node, dict):
+        if type(node) is dict:
             if id(node) in seen:
                 continue
             seen.add(id(node))
             for key, value in node.items():
-                if isinstance(key, str):
+                if type(key) is str:
                     normalized = key.strip().lower().lstrip("-")
                     if normalized in forbidden:
                         found.add(normalized)
                 stack.append(value)
-        elif isinstance(node, (list, tuple, set, frozenset)):
+        elif type(node) in (list, tuple, set, frozenset):
             if id(node) in seen:
                 continue
             seen.add(id(node))
             stack.extend(node)
-        elif isinstance(node, str):
+        elif type(node) is str:
             normalized = node.strip().lower().lstrip("-")
             if normalized in forbidden:
                 found.add(normalized)

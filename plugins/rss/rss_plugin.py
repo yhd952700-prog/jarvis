@@ -15,6 +15,8 @@ Capabilities:
 
 import re
 import xml.etree.ElementTree as ET
+
+from src.common.xml_parse import XmlParseError, parse_xml
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
@@ -24,6 +26,7 @@ from ..plugin_base import (
     PluginMetadata,
     PluginStatus,
     PluginExecutionError,
+    guarded_http_request,
 )
 
 
@@ -197,10 +200,10 @@ class RSSPlugin(BasePlugin):
         if not self._has_requests:
             raise PluginExecutionError("requests library is required")
 
-        import requests
 
         try:
-            response = requests.get(url, timeout=15)
+            response = guarded_http_request(
+                "GET", url, timeout=15, context="RSS发现")
             if response.status_code != 200:
                 return []
 
@@ -238,7 +241,9 @@ class RSSPlugin(BasePlugin):
                 candidate = base + path
                 if candidate not in feeds:
                     try:
-                        head = requests.head(candidate, timeout=5, allow_redirects=True)
+                        head = guarded_http_request(
+                            "HEAD", candidate, timeout=5,
+                            context="RSS发现")
                         content_type = head.headers.get("content-type", "")
                         if "xml" in content_type or "rss" in content_type or "atom" in content_type:
                             feeds.append(candidate)
@@ -328,7 +333,7 @@ class RSSPlugin(BasePlugin):
         feeds: List[Dict[str, str]] = []
 
         try:
-            root = ET.fromstring(opml_content)
+            root = parse_xml(opml_content)
 
             # Find all outline elements with type="rss"
             for outline in root.iter("outline"):
@@ -343,7 +348,7 @@ class RSSPlugin(BasePlugin):
                     if feed_info["xml_url"]:
                         feeds.append(feed_info)
 
-        except ET.ParseError:
+        except XmlParseError:
             pass
 
         return feeds
@@ -386,7 +391,11 @@ class RSSPlugin(BasePlugin):
         """Parse feed using feedparser library."""
         import feedparser
 
-        d = feedparser.parse(feed_url)
+        # Fetch through the SSRF guard; feedparser.parse(url) would
+        # fetch it itself with no target judgement.
+        response = guarded_http_request(
+            "GET", feed_url, timeout=30, context="RSS订阅源")
+        d = feedparser.parse(response.content)
 
         feed_type = "rss"
         if d.bozo and not d.entries:
@@ -431,15 +440,14 @@ class RSSPlugin(BasePlugin):
         return info
 
     def _parse_basic(self, feed_url: str, max_items: Optional[int]) -> FeedInfo:
-        """Parse feed using requests + xml.etree (basic implementation)."""
-        import requests
-
-        response = requests.get(feed_url, timeout=30)
+        """Parse feed using requests + hardened parse_xml (basic implementation)."""
+        response = guarded_http_request(
+            "GET", feed_url, timeout=30, context="RSS订阅源")
         content = response.text
 
         try:
-            root = ET.fromstring(content)
-        except ET.ParseError:
+            root = parse_xml(content)
+        except XmlParseError:
             return FeedInfo(
                 title="", link="", description="", items=[]
             )

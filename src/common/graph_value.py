@@ -187,13 +187,7 @@ def judged_graph_json(text: Any) -> Optional[Dict[str, Any]]:
         return None
     import json
 
-    def no_dupes(pairs):
-        out = {}
-        for key, item in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = item
-        return out
+    from src.common.json_codec import strict_object_pairs as no_dupes
 
     def bounded_int(raw):
         if len(raw.lstrip("-")) > 19:

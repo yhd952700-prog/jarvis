@@ -45,13 +45,7 @@ def _strict_json_loads(text):
     """Strict JSON: duplicate keys / NaN / Infinity reject whole
     (mascot-check-b: duplicate-key snapshot last-wins hid the
     journal behind a tampered max_seq)."""
-    def _pairs(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("duplicate key")
-            result[key] = value
-        return result
+    from src.common.json_codec import strict_object_pairs as _pairs
 
     def _constant(value):
         raise ValueError("non-finite constant")

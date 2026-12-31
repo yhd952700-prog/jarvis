@@ -65,7 +65,7 @@ def _bound(value, budget):
             text = text[:max(budget[0], 0)]
         budget[0] -= len(text)
         return text
-    if isinstance(value, list):
+    if type(value) is list:
         return [_bound(v, budget)
                 for v in value[:MAX_METADATA_ITEMS]]
     if isinstance(value, dict):
@@ -109,8 +109,8 @@ def _within_budget(value: Any) -> bool:
                 stack.append(dict.__getitem__(item, key))
             if chars > MAX_METADATA_TOTAL_CHARS:
                 return False
-        elif isinstance(item, (list, tuple)):
-            base = list if isinstance(item, list) else tuple
+        elif type(item) in (list, tuple):
+            base = list if type(item) is list else tuple
             stack.extend(
                 base.__getitem__(item, i)
                 for i in range(min(base.__len__(item),
@@ -179,7 +179,7 @@ def metadata_appended_or_none(
     metadata = metadata_or_empty(stock)
     stored = metadata.get(judged_key)
     rows = [r for r in stored if type(r) is dict] \
-        if isinstance(stored, list) else []
+        if type(stored) is list else []
     rows.append(metadata_or_empty(item))
     rows = rows[-judged_keep:]
     while rows:

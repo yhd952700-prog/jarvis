@@ -77,7 +77,7 @@ def guard_keys_or_none(value: Any) -> Optional[List[str]]:
         return []
     if isinstance(value, str):
         entries: Any = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    elif type(value) in (list, tuple, set, frozenset):
         entries = value
     else:
         return None
@@ -119,7 +119,7 @@ def relation_or_none(value: Any) -> Optional[dict]:
 
 def relations_or_empty(value: Any) -> List[dict]:
     """Judged relation rows only, capped like vision_value."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     out = []
     for item in value[:1000]:
@@ -136,8 +136,12 @@ def finite_state_or_none(bits: List[str]) -> Optional[List[float]]:
     into the result (invalid JSON, guard meaningless)."""
     import struct
 
+    if type(bits) not in (list, tuple):
+        return None
     values = []
     for item in bits:
+        if type(item) not in (int, str):
+            return None
         try:
             number = struct.unpack(
                 ">d", struct.pack(">Q", int(item)))[0]

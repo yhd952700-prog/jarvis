@@ -90,7 +90,7 @@ def judged_budget(value: Any, default: int = MAX_BUDGET) -> int:
 
 def render_rows(value: Any) -> list:
     """Real sequence of mapping rows only; bare text is no rows."""
-    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+    if isinstance(value, (str, bytes)) or type(value) not in (list, tuple):
         return []
     return [row for row in value if isinstance(row, Mapping)]
 

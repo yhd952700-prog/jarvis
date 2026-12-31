@@ -11,6 +11,9 @@ UNKNOWN 严重级别、回执未确认、渠道不去重（重复投递胜于不
 """
 from __future__ import annotations
 
+from decimal import Decimal
+from fractions import Fraction
+
 import hashlib
 import re
 from typing import Any, List
@@ -29,6 +32,8 @@ def _fact(value: Any):
         return {"kind": "none", "value": None}
     if isinstance(value, bool):
         return {"kind": "bool", "value": None}
+    if type(value) not in (int, float, str, Decimal, Fraction):
+        return {"kind": "invalid", "value": None}
     try:
         return {"kind": "value", "value": repr(float(value))}
     except (TypeError, ValueError, OverflowError):
@@ -105,18 +110,20 @@ def dedupe_channels(urls: List[str]) -> List[str]:
     探针只送 sha256，URL 原文不跨 IPC；核心不可用不去重
     （重复投递胜于不投递）。
     """
+    if type(urls) is not list:
+        return []
     hashes = [
         hashlib.sha256(
             url.encode("utf-8", "surrogatepass")
-            if isinstance(url, str)
-            else repr(url).encode("utf-8", "surrogatepass")
+            if type(url) is str
+            else type(url).__name__.encode("utf-8", "surrogatepass")
         ).hexdigest()
         for url in urls
     ]
     verdict = _judge("dedupe", {"hashes": hashes})
     keep = verdict.get("keep") if verdict else None
-    if isinstance(keep, list) and all(
-            isinstance(i, int) and 0 <= i < len(urls) for i in keep):
+    if type(keep) is list and all(
+            type(i) is int and 0 <= i < len(urls) for i in keep):
         return [urls[i] for i in keep]
     return list(urls)
 
@@ -127,9 +134,11 @@ def channel_secret_parts(urls: List[str]) -> List[str]:
     Apprise 自身日志可能只带主机或令牌片段、或 legacy 迁移前的
     原始 https URL，只抹整串不够。短部件（<4）不抹防误伤常用词。
     """
+    if type(urls) not in (list, tuple):
+        return []
     parts: List[str] = []
     for url in urls:
-        if not isinstance(url, str) or not url:
+        if type(url) is not str or not url:
             continue
         parts.append(url)
         try:

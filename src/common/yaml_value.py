@@ -115,10 +115,10 @@ def _check_node(node: Any, seen: set, depth: int, counter: list) -> None:
             raise ValueError("yaml number too large")
         if value.strip().lower() in _NONFINITE:
             raise ValueError("yaml number is not finite")
-    if isinstance(value, list):
+    if type(value) is list:
         keys = set()
         for item in value:
-            if isinstance(item, tuple):
+            if type(item) is tuple:
                 key_node, val_node = item
                 key = _check_key(key_node)
                 if key in keys:

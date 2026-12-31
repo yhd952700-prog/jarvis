@@ -91,6 +91,8 @@ _WORD_RUN = re.compile(r"[^\W_]+", re.UNICODE)
 
 def filler_or_noncharacter(text: str) -> bool:
     """Invisible filler/noncharacter splits one visual identity."""
+    if type(text) is not str:
+        return True
     from .principal_names import _INVISIBLE_FILLERS
 
     return any(

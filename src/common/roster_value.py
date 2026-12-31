@@ -39,12 +39,12 @@ def judged_count(value: Any) -> int:
 
 
 def clean_agent_rows(value: Any) -> List[Dict[str, Any]]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     rows = []
     seen = set()
     for agent in value:
-        if not isinstance(agent, dict):
+        if type(agent) is not dict:
             continue
         agent_id = judged_text(agent.get("id"))
         if agent_id is None or agent_id in seen:
@@ -61,12 +61,12 @@ def clean_agent_rows(value: Any) -> List[Dict[str, Any]]:
 
 
 def clean_employee_rows(value: Any) -> List[Dict[str, Any]]:
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     rows = []
     seen_names = set()
     for row in value:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             continue
         name = judged_text(row.get("name")) or judged_text(row.get("id"))
         if not name or name in seen_names:
@@ -96,6 +96,7 @@ def clean_employee_rows(value: Any) -> List[Dict[str, Any]]:
 
 
 def clean_registry_row(row: Any, keys) -> Optional[Dict[str, Any]]:
-    if not isinstance(row, dict):
+    if type(row) is not dict or type(keys) not in (
+            tuple, list, set, frozenset, dict):
         return None
     return {k: judged_text(row.get(k)) if k != "test_count" else judged_count(row.get(k)) for k in keys}

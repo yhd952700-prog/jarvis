@@ -89,7 +89,10 @@ def judged_cell_value(value: Any) -> Tuple[Any, bool]:
         if len(value) > MAX_SHEET_CELL_TEXT:
             return value[:MAX_SHEET_CELL_TEXT], True
         return value, False
-    text = str(value)
+    try:
+        text = str(value)
+    except Exception:  # evil __str__ reads as its type name
+        text = type(value).__name__
     return text[:200], len(text) > 200
 
 
@@ -132,8 +135,12 @@ def judged_workbook_sheet_target(target: Any):
 
 def check_xlsx_no_duplicate_entries(names) -> None:
     """相关 zip 条目重复即拒绝：后者胜会静默换表内容。"""
+    if type(names) not in (list, tuple):
+        raise ValueError("表格文件条目形状无效。")
     seen = set()
     for name in names:
+        if type(name) is not str:
+            continue
         if name in ("xl/sharedStrings.xml", "xl/workbook.xml",
                     "xl/_rels/workbook.xml.rels") \
                 or (name.startswith("xl/worksheets/")

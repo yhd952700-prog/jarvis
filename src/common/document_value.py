@@ -487,7 +487,7 @@ def judged_document_refusal_reason(value):
 def judged_document_status_text(value, limit=200):
     """Status label text: exact bounded str only, else None;
     containers never repr-ride into the status payload."""
-    if type(value) is not str:
+    if type(value) is not str or type(limit) is not int or limit <= 0:
         return None
     text = value.strip()
     if not text or len(text) > limit or _ILLEGAL_XML.search(text):

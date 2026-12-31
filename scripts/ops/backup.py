@@ -33,25 +33,6 @@ from config.production.config import get_config, ProductionConfig
 logger = logging.getLogger(__name__)
 
 
-def _reject_traversal(names: List[str], target_dir: Path) -> None:
-    """Refuse member names that reach outside ``target_dir`` (pre-3.12 builds).
-
-    ``extractall(filter="data")`` does this in the stdlib from 3.12 on; on an
-    older interpreter the check has to be ours, because "this archive wants to
-    write /etc/passwd" should never become a filesystem decision made by tar.
-    """
-    root = Path(target_dir).resolve()
-    for name in names:
-        candidate = Path(name.replace("\\", "/"))
-        resolved = (
-            candidate.resolve()
-            if candidate.is_absolute()
-            else (root / candidate).resolve()
-        )
-        if resolved != root and root not in resolved.parents:
-            raise ValueError(f"refusing member path outside target: {name}")
-
-
 class BackupManager:
     """Manages backup operations for Jarvis AI OS."""
     
@@ -299,21 +280,7 @@ class BackupManager:
                 # ../../../../tmp/x (or an absolute path) writes OUTSIDE
                 # target_dir, turning "restore this backup" into "let whoever
                 # built the archive choose where we write".
-                try:
-                    tar.extractall(target_dir, filter="data")
-                except TypeError:  # Python < 3.12 has no extraction filters
-                    members = tar.getmembers()
-                    _reject_traversal([m.name for m in members], target_dir)
-                    # 名字合法不代表目标合法：符号链接/硬链接可以指向
-                    # target_dir 之外的任意路径，extractall 会把它写出来。
-                    # 3.11 的回退路径没有 data_filter 的链接检查，直接拒绝。
-                    for member in members:
-                        if member.issym() or member.islnk():
-                            raise ValueError(
-                                "archive contains a link member (refusing to "
-                                f"extract): {member.name}"
-                            )
-                    tar.extractall(target_dir)
+                tar.extractall(target_dir, filter="data")
 
             logger.info(f"Backup restored to: {target_dir}")
             return True

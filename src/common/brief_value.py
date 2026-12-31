@@ -65,7 +65,7 @@ def judged_brief_units(value: Any, length: int) -> Optional[list]:
     or wrapping negatives are garbage; the whole verdict
     reads None so the caller fails closed, never IndexError.
     """
-    if not isinstance(value, list) or len(value) > 1000000:
+    if type(value) is not list or len(value) > 1000000:
         return None
     for unit in value:
         if type(unit) is not int:

@@ -136,7 +136,7 @@ def collect_todos(top_n: int = 30) -> Tuple[List[Gap], Dict[str, Any]]:
         occurrence[base] = occurrence.get(base, 0) + 1
         import hashlib
 
-        digest = hashlib.sha1(base[1].encode("utf-8")).hexdigest()[:10]
+        digest = hashlib.sha1(base[1].encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
         key = f"todo:{item['path']}:{digest}:{occurrence[base]}"
         title = f"{item['marker']} {item['path']}:{item['line']} {item['text'][:120]}"
         auto, reason = auto_eligibility("todo", [item["path"]], title)

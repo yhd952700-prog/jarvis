@@ -65,16 +65,16 @@ def backfill_purge_rows(value: Any) -> List[Dict[str, str]]:
     Bare strings are not row lists (never char-split), container
     name/reason never ride into the audit detail as reprs.
     """
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     rows: List[Dict[str, str]] = []
     for row in value[:10000]:
-        if not isinstance(row, dict):
+        if type(row) is not dict:
             continue
         name = row.get("name")
         reason = row.get("reason")
         rows.append({
-            "name": name.strip()[:255] if isinstance(name, str) else "",
-            "reason": reason.strip()[:64] if isinstance(reason, str) else "",
+            "name": name.strip()[:255] if type(name) is str else "",
+            "reason": reason.strip()[:64] if type(reason) is str else "",
         })
     return rows

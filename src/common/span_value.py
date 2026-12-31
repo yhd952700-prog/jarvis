@@ -39,7 +39,7 @@ def attributes(value: Any) -> dict:
 
 
 def attribute_pair(key: Any, value: Any) -> dict:
-    return _tv.attributes({key: value}) if isinstance(key, str) else {}
+    return _tv.attributes({key: value}) if type(key) is str else {}
 
 
 def event_name(value: Any) -> Optional[str]:

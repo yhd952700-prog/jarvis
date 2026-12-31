@@ -35,7 +35,7 @@ def closed_flag(value: Any) -> bool:
 
 def items_list(value: Any) -> List[Any]:
     """True list/tuple items only; text/containers never iterate."""
-    if not isinstance(value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return []
     return list(value)[:4096]
 

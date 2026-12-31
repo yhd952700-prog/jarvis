@@ -180,6 +180,8 @@ def older_than_or_none(value: Any) -> Optional[float]:
 
 def checkpoint_row_valid(row: Any) -> bool:
     """Stored checkpoint row shape (id/eid/watermark/count/sha/total/ts)."""
+    if type(row) not in (list, tuple):
+        return False
     try:
         cid, eid, watermark, count, sha, total, created = row
     except (TypeError, ValueError):
@@ -191,7 +193,7 @@ def checkpoint_row_valid(row: Any) -> bool:
         and watermark >= 0
         and type(count) is int
         and 0 <= count <= MAX_TOTAL_EXPECTED
-        and isinstance(sha, str) and _SHA256_RE.fullmatch(sha) is not None
+        and type(sha) is str and _SHA256_RE.fullmatch(sha) is not None
         and total_expected_valid(total)
         and _single_line(created, 128) is not None
     )
@@ -274,7 +276,7 @@ def completed_names_or_none(value: Any) -> Optional[list]:
     newline name must not hash-collide with two names
     (``{"a\\nb"}`` vs ``{"a", "b"}`` under the legacy join).
     """
-    if value is None or type(value) in (str, bytes, dict):
+    if type(value) not in (list, tuple, set, frozenset):
         return None
     try:
         names = list(value)

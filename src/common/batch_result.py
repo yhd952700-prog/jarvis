@@ -20,11 +20,10 @@ MAX_BATCH_CALLS = 1000
 
 
 def _item_id(value):
-    if isinstance(value, bool):
-        raise ValueError("batch item id required")
-    if isinstance(value, int):
+    # exact type: evil int/str subclass eq/strip hooks never run
+    if type(value) is int:
         return value
-    if isinstance(value, str):
+    if type(value) is str:
         text = value.strip()
         if text and len(text) <= 256 and "\n" not in text and "\r" not in text:
             return text
@@ -32,14 +31,14 @@ def _item_id(value):
 
 
 def make_item(item_id, status, error=None, retryable=False):
-    if status not in ITEM_STATUSES:
-        raise ValueError(f"unknown batch item status: {status!r}")
+    if type(status) is not str or status not in ITEM_STATUSES:
+        raise ValueError("unknown batch item status")
     item_id = _item_id(item_id)
-    if not isinstance(retryable, bool):
+    if type(retryable) is not bool:
         raise ValueError("batch item retryable must be bool")
-    if error is not None and not isinstance(error, str):
+    if error is not None and type(error) is not str:
         raise ValueError("batch item error must be text")
-    err = error.strip() if isinstance(error, str) else None
+    err = error.strip() if type(error) is str else None
     if err and len(err) > 2000:
         raise ValueError("batch item error too long")
     if status == "error" and not err:
@@ -63,12 +62,12 @@ def _status_for(counts, total):
 
 
 def summarize(items):
-    if not isinstance(items, (list, tuple)) or len(items) > MAX_BATCH_ITEMS:
+    if type(items) not in (list, tuple) or len(items) > MAX_BATCH_ITEMS:
         raise ValueError("batch items must be a bounded list")
     cleaned = []
     seen = set()
     for item in items:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             raise ValueError("batch item must be an object")
         entry = make_item(
             item.get("id"), item.get("status"), item.get("error"), item.get("retryable", False)
@@ -92,18 +91,18 @@ def summarize(items):
 
 def summary_text(result):
     """汇总文案与计数一致，部分成功绝不写成全成功。"""
-    if not isinstance(result, dict):
+    if type(result) is not dict:
         raise ValueError("batch result must be an object")
     counts = {}
     for key, status in (("succeeded", "ok"), ("failed", "error"), ("skipped", "skipped")):
         value = result.get(key)
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        if type(value) is not int or value < 0:
             raise ValueError("batch result counts invalid")
         counts[status] = value
     total = result.get("total")
-    if isinstance(total, bool) or not isinstance(total, int) or total != sum(counts.values()):
+    if type(total) is not int or total != sum(counts.values()):
         raise ValueError("batch result total inconsistent")
-    if result.get("status") != _status_for(counts, total):
+    if type(result.get("status")) is not str or result.get("status") != _status_for(counts, total):
         raise ValueError("batch result status inconsistent")
     if total == 0:
         return "没有可操作的项目"
@@ -117,32 +116,31 @@ def summary_text(result):
 
 def batch_calls_or_raise(calls, stop_on_error=False, timeout=None):
     """批量工具调用先全判后执行：坏条目不得在副作用中途才崩。"""
-    if not isinstance(stop_on_error, bool):
+    if type(stop_on_error) is not bool:
         raise ValueError("stop_on_error must be bool")
     if timeout is not None:
         if (
-            isinstance(timeout, bool)
-            or not isinstance(timeout, (int, float))
+            type(timeout) not in (int, float)
             or not math.isfinite(timeout)
             or not 0 < timeout <= 3600
         ):
             raise ValueError("batch timeout invalid")
-    if not isinstance(calls, (list, tuple)) or len(calls) > MAX_BATCH_CALLS:
+    if type(calls) not in (list, tuple) or len(calls) > MAX_BATCH_CALLS:
         raise ValueError("batch calls must be a bounded list")
     cleaned = []
     for call in calls:
-        if not isinstance(call, (list, tuple)) or len(call) != 2:
+        if type(call) not in (list, tuple) or len(call) != 2:
             raise ValueError("batch call must be (tool_name, params)")
         name, params = call
         if (
-            not isinstance(name, str)
+            type(name) is not str
             or not name.strip()
             or len(name.strip()) > 128
             or "\n" in name
             or "\r" in name
         ):
             raise ValueError("batch call tool name invalid")
-        if not isinstance(params, dict) or any(not isinstance(k, str) or not k for k in params):
+        if type(params) is not dict or any(type(k) is not str or not k for k in params):
             raise ValueError("batch call params must be an object")
         cleaned.append((name.strip(), dict(params)))
     return cleaned
@@ -150,7 +148,7 @@ def batch_calls_or_raise(calls, stop_on_error=False, timeout=None):
 
 def batch_ids_or_raise(ids, *, limit=200):
     """批量 id 列表判定（网关批量面）：裸串不逐字拆、坏 id 先拒。"""
-    if not isinstance(ids, (list, tuple)) or not 1 <= len(ids) <= limit:
+    if type(ids) not in (list, tuple) or type(limit) is not int or not 1 <= len(ids) <= limit:
         raise ValueError("batch ids must be a bounded list")
     return [_item_id(value) for value in ids]
 

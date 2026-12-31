@@ -541,6 +541,8 @@ def pagerduty_strict_json(body: bytes) -> Any:
     def _no_const(name: str) -> Any:
         raise ValueError(f"invalid json constant {name}")
 
+    if type(body) is not bytes:
+        raise ValueError("json body must be bytes")
     try:
         return json.loads(body.decode("utf-8"),
                           object_pairs_hook=_no_dupes,

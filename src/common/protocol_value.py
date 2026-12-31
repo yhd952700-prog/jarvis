@@ -48,6 +48,12 @@ def decoded_identity_text(key: str) -> str:
     encoded spellings are one identity everywhere, never a
     second decoder). Bare ``&``/``%`` that decode to nothing
     keep their spelling."""
+    # Exact str only: an evil container/str subclass contains
+    # hook crashed the judgement (guard-value cluster10).
+    if type(key) is not str:
+        if not isinstance(key, str):
+            return ""
+        key = str.__str__(key)
     if not any(ch in key for ch in "&%\\"):
         return key
     import html

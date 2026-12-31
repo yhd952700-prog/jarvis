@@ -19,6 +19,8 @@ import re
 import csv
 import zipfile
 import xml.etree.ElementTree as ET
+
+from src.common.xml_parse import XmlParseError, parse_xml
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List, Tuple, Union
 from dataclasses import dataclass, field
@@ -319,7 +321,7 @@ class ExcelPlugin(BasePlugin):
             try:
                 with zipfile.ZipFile(path) as zf:
                     return list(self._xlsx_sheet_map(zf).keys())
-            except (zipfile.BadZipFile, OSError, ET.ParseError) as exc:
+            except (zipfile.BadZipFile, OSError, ET.ParseError, XmlParseError) as exc:
                 raise PluginExecutionError(
                     f"无法列出工作表：文件损坏或不是有效的 .xlsx 文件（{exc}）。"
                 ) from exc
@@ -679,12 +681,12 @@ class ExcelPlugin(BasePlugin):
     def _xlsx_sheet_map(self, zf: zipfile.ZipFile) -> Dict[str, str]:
         """工作表名 -> 包内 sheet XML 路径（按 workbook.xml + rels 解析）。"""
         try:
-            wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
+            wb_root = parse_xml(zf.read("xl/workbook.xml"))
         except KeyError as exc:
-            raise ET.ParseError("workbook.xml 缺失") from exc
+            raise XmlParseError("workbook.xml 缺失") from exc
         rels: Dict[str, str] = {}
         try:
-            rels_root = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+            rels_root = parse_xml(zf.read("xl/_rels/workbook.xml.rels"))
             for rel in rels_root:
                 rid = rel.get("Id")
                 target = rel.get("Target") or ""
@@ -719,7 +721,7 @@ class ExcelPlugin(BasePlugin):
             raw = zf.read("xl/sharedStrings.xml")
         except KeyError:
             return []
-        root = ET.fromstring(raw)
+        root = parse_xml(raw)
         out: List[str] = []
         for si in root:
             if self._xml_local(si.tag) != "si":
@@ -737,8 +739,8 @@ class ExcelPlugin(BasePlugin):
     def _xlsx_date_styles(self, zf: zipfile.ZipFile) -> Dict[int, bool]:
         """cellXfs 下标 -> 该样式是否为日期/时间格式。"""
         try:
-            root = ET.fromstring(zf.read("xl/styles.xml"))
-        except (KeyError, ET.ParseError):
+            root = parse_xml(zf.read("xl/styles.xml"))
+        except (KeyError, XmlParseError):
             return {}
         custom: Dict[int, str] = {}
         xfs: List[int] = []
@@ -798,7 +800,7 @@ class ExcelPlugin(BasePlugin):
         date_styles: Dict[int, bool],
     ) -> List[List[Any]]:
         """解析一个 sheet 的 XML，返回稠密行表（空单元格补 None）。"""
-        root = ET.fromstring(zf.read(sheet_file))
+        root = parse_xml(zf.read(sheet_file))
         cells: Dict[Tuple[int, int], Any] = {}
         row_seq = 0
         for node in root.iter():
@@ -896,7 +898,7 @@ class ExcelPlugin(BasePlugin):
         with zf:
             try:
                 sheet_map = self._xlsx_sheet_map(zf)
-            except ET.ParseError as exc:
+            except XmlParseError as exc:
                 return _degraded(f"文件损坏：工作簿结构无法解析（{exc}），已降级返回空结果。")
             if not sheet_map:
                 return _degraded("文件损坏：工作簿中没有任何工作表，已降级返回空结果。")
@@ -917,7 +919,7 @@ class ExcelPlugin(BasePlugin):
                 shared = self._xlsx_shared_strings(zf)
                 date_styles = self._xlsx_date_styles(zf)
                 grid = self._xlsx_parse_sheet(zf, target_file, shared, date_styles)
-            except (zipfile.BadZipFile, ET.ParseError, KeyError) as exc:
+            except (zipfile.BadZipFile, XmlParseError, KeyError) as exc:
                 return _degraded(f"文件损坏：工作表内容无法解析（{exc}），已降级返回空结果。")
         start = max(1, start_row)
         end = min(len(grid), end_row or len(grid))

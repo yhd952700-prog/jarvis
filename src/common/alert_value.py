@@ -98,7 +98,7 @@ def alert_hash_alg_or_none(value: Any) -> Optional[str]:
 
 def alert_chain_or_none(value: Any) -> Optional[list]:
     """hash_chain 只认有界十六进制串列表，坏环整链读 None。"""
-    if not isinstance(value, list) or len(value) > 100000:
+    if type(value) is not list or len(value) > 100000:
         return None
     for item in value:
         if (not isinstance(item, str) or not 16 <= len(item) <= 256

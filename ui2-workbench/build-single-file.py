@@ -95,5 +95,5 @@ if __name__ == "__main__":
     print(
         f"wrote {out} ({len(data)} bytes) "
         f"sha256={hashlib.sha256(data).hexdigest()} "
-        f"md5={hashlib.md5(data).hexdigest()}"
+        f"md5={hashlib.md5(data, usedforsecurity=False).hexdigest()}"
     )

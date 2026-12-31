@@ -215,6 +215,9 @@ def true_only(value: Any) -> bool:
 
 
 def status_or_raise(value: Any, enum_cls: Any) -> Any:
+    from enum import Enum, EnumType
+    if not (type(enum_cls) is EnumType and issubclass(enum_cls, Enum)):
+        raise ValueError('status must be a valid enum')
     if type(value) is enum_cls:
         return value
     if type(value) is str:

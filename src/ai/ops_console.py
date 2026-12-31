@@ -39,6 +39,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from src.common.ratio_value import ratio_or_default, unit_ratio
+from src.common.money_amount import decimal_of_int as _overview_decimal_of_int
 from src.common.singleton import LazySingleton
 from src.common.bool_value import parse_bool
 from src.common.owner_value import owner_actor_or_empty, owner_flag, stored_flag
@@ -657,18 +658,6 @@ def _default_audit_events(limit: int = 500) -> List[Dict[str, Any]]:
 # no Python fallback judgement runs.
 # ---------------------------------------------------------------------------
 
-def _overview_decimal_of_int(value: int) -> str:
-    if value == 0:
-        return "0"
-    sign = "-" if value < 0 else ""
-    rest = abs(value)
-    chunks = []
-    while rest:
-        rest, chunk = divmod(rest, 10 ** 9)
-        chunks.append(chunk)
-    head = str(chunks.pop())
-    return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
-
 
 def _overview_int_from_decimal(text: str) -> int:
     sign = -1 if text.startswith("-") else 1
@@ -681,29 +670,45 @@ def _overview_int_from_decimal(text: str) -> int:
 
 
 def _overview_fact(value: Any) -> Dict[str, Any]:
-    """Shape conversion: Python value -> typed fact, no judgement."""
+    """Shape conversion: Python value -> typed fact, no judgement.
+
+    Exact types only, bounded payloads (dashboard/push
+    precedent): evil subclass hooks never run, giant
+    int/string payloads read "other" for the TS core to
+    refuse fail-closed instead of echoing across IPC.
+    """
     import math
 
     if value is None:
         return {"kind": "null", "value": None, "truthy": False}
-    if isinstance(value, bool):
+    if type(value) is bool:
         return {"kind": "bool", "value": value, "truthy": value}
-    if isinstance(value, int):
+    if type(value) is int:
+        if abs(value) > 10 ** 40:
+            return {"kind": "other", "value": None, "truthy": True}
         return {"kind": "int", "value": _overview_decimal_of_int(value),
                 "truthy": value != 0}
-    if isinstance(value, float):
+    if type(value) is float:
         if math.isfinite(value):
             payload: Any = value
         else:
             payload = "nan" if math.isnan(value) else (
                 "inf" if value > 0 else "-inf")
         return {"kind": "float", "value": payload, "truthy": value != 0.0}
-    if isinstance(value, str):
+    if type(value) is str:
+        if len(value) > 256:
+            return {"kind": "other", "value": None,
+                    "truthy": bool(value)}
         return {"kind": "string", "value": value, "truthy": bool(value)}
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) in (bytes, bytearray):
+        if len(value) > 256:
+            return {"kind": "other", "value": None, "truthy": True}
         return {"kind": "bytes", "value": bytes(value).decode("latin-1"),
                 "truthy": bool(value)}
-    return {"kind": "other", "value": None, "truthy": bool(value)}
+    if type(value) in (list, tuple, dict, set, frozenset):
+        return {"kind": "other", "value": None,
+                "truthy": len(value) > 0}
+    return {"kind": "other", "value": None, "truthy": True}
 
 
 def _overview_call(method: str, params: Dict[str, Any]) -> Any:

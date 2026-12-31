@@ -396,7 +396,7 @@ def redact_for_repr(value: Any, depth: int = 0) -> Any:
         return "<...>"
     if isinstance(value, dict) and type(value) is not dict:
         return {}
-    if isinstance(value, (list, tuple)) \
+    if type(value) in (list, tuple) \
             and type(value) not in (list, tuple):
         return []
     if type(value) is dict:

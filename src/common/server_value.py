@@ -64,11 +64,7 @@ def metric_payload_or_none(body: Any) -> Optional[Dict[str, Any]]:
     if type(body) is not bytes or not body or len(body) > MAX_METRIC_BODY:
         return None
 
-    def no_duplicates(pairs):
-        keys = [key for key, _ in pairs]
-        if len(keys) != len(set(keys)):
-            raise ValueError("duplicate key")
-        return dict(pairs)
+    from src.common.json_codec import strict_object_pairs as no_duplicates
 
     try:
         payload = json.loads(body, object_pairs_hook=no_duplicates)

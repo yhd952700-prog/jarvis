@@ -108,7 +108,7 @@ def ticket_row_or_none(value: Any) -> Optional[Dict[str, Any]]:
         return None
     history = []
     raw_history = value.get("history")
-    if isinstance(raw_history, list):
+    if type(raw_history) is list:
         for entry in raw_history[:1000]:
             if not type(entry) is dict:
                 continue
@@ -139,7 +139,7 @@ def ticket_row_or_none(value: Any) -> Optional[Dict[str, Any]]:
 
 def ticket_rows(value: Any) -> List[Dict[str, Any]]:
     """Cleaned rows only; one bad stock row never poisons reads."""
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     rows = []
     for item in value[:100000]:

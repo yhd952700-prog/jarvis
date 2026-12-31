@@ -1712,7 +1712,7 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
             seen.add((id(node), True))
             stack.extend((v, True) for v in node)
             continue
-        if isinstance(node, (list, tuple, set, frozenset)):
+        if type(node) in (list, tuple, set, frozenset):
             # Container subclass: hooks never run, hold local.
             return True
         if not isinstance(node, dict):
@@ -1770,7 +1770,7 @@ def _sensitivity_scan(value: Any, mapping: bool) -> bool:
                 return True
             if _is_sensitivity_key(k):
                 stack.append((v, False))
-            if isinstance(v, (dict, list, tuple, set, frozenset)):
+            if type(v) in (dict, list, tuple, set, frozenset):
                 stack.append((v, True))
     return False
 

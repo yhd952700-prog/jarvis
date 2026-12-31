@@ -377,7 +377,7 @@ def _check_depth(value: Any, what: str) -> None:
             raise ValueError(f"invalid figma {what}")
         if isinstance(item, dict):
             stack.extend((v, depth + 1) for v in item.values())
-        elif isinstance(item, (list, tuple)):
+        elif type(item) in (list, tuple):
             stack.extend((v, depth + 1) for v in item)
 
 

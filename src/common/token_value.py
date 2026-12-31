@@ -1445,13 +1445,7 @@ def audience_clean(value: Any) -> Optional[Any]:
 
 
 def _strict_json_object(raw: bytes) -> Optional[Dict[str, Any]]:
-    def no_duplicates(pairs):
-        out: Dict[str, Any] = {}
-        for key, item in pairs:
-            if key in out:
-                raise ValueError("duplicate key")
-            out[key] = item
-        return out
+    from src.common.json_codec import strict_object_pairs as no_duplicates
 
     def no_constant(name):
         raise ValueError("non-finite constant")
