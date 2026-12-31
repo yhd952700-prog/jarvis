@@ -221,13 +221,22 @@ def _pii_text(text: str) -> bool:
         return False
     from .redaction import pii_violations
 
-    # ci-cluster-shard20: labelled judgement reads the
-    # original text -- stripping emails first washed
-    # ``email: alice@example.com`` clean while the bare
-    # identity and recipient prose (``contact alice@...``)
-    # keep via _labelled_value itself.
-    return bool(pii_violations(_strip_emails(text))) \
-        or _labelled_value(text)
+    # ci-cluster-shard20: labelled email refuses; recipient
+    # prose keeps.  ci-other-cluster-a: judging the original
+    # text made any later colon (``要点：500 pcs``) turn the
+    # recipient email into labelled PII, 500ing inbox triage
+    # request-send -- judge the email-stripped copy, and
+    # refuse an explicitly email-labelled value on the
+    # original text.
+    if re.search(
+            r"(?i)(?:e-?mail|\u90ae\u7bb1|\u90ae\u4ef6\u5730\u5740)"
+            r"\s*[:\uff1a=]\s*"
+            r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            text):
+        return True
+    stripped = _strip_emails(text)
+    return bool(pii_violations(stripped)) \
+        or _labelled_value(stripped)
 
 
 def _entity_or_injection_identity(text: str) -> bool:
