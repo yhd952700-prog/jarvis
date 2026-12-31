@@ -564,6 +564,9 @@ _CATALOG = [
     ("tex-check", "LaTeX 文档检查（粘贴 .tex 内容，"
      "查章节/图表/公式/引用个数，只回计数，标题正文不回显）",
      "pylatexenc", "MIT"),
+    ("svg-check", "SVG 图形检查（粘贴 .svg 内容，查形状/文字/"
+     "图片/链接个数，只回计数，标题文字链接不回显）",
+     "svgelements", "MIT"),
 ]
 
 
@@ -1084,6 +1087,10 @@ _EXAMPLES: Dict[str, Any] = {
     "tex-check": ("粘贴 .tex 内容，如 \\documentclass{article}",
                   "\\documentclass{article}\n\\begin{document}\n"
                   "\\section{Example}\nText.\n\\end{document}", {}),
+    "svg-check": ("粘贴 .svg 内容，如 <svg> 里带形状",
+                  '<svg xmlns="http://www.w3.org/2000/svg" '
+                  'viewBox="0 0 10 10">'
+                  '<rect width="5" height="5"/></svg>', {}),
 }
 
 
@@ -4823,6 +4830,24 @@ def _run_tex_check(text: str,
     return result
 
 
+def _run_svg_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """SVG shape/text/image/link counts only (wiring91, svgelements).
+
+    svgelements is the declared SVG parsing authority with no
+    daily entry; single exit src.common.svg_summary counts
+    shapes/texts/images/links, titles, text and hrefs never echo.
+    """
+    from src.common.svg_summary import summarize_svg
+
+    if options:
+        raise _bad("svg-check takes no options")
+    import svgelements  # noqa: F401  (absent -> honest 503)
+    result = summarize_svg(text)
+    if result is None:
+        raise _bad("not valid SVG with shapes")
+    return result
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -5017,6 +5042,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "musicxml-check": _run_musicxml_check,
     "creole-check": _run_creole_check,
     "tex-check": _run_tex_check,
+    "svg-check": _run_svg_check,
 }
 
 
