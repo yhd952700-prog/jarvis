@@ -1,0 +1,193 @@
+# JARVIS 全球开源真实交付看板
+
+口径（Hughes 2026-12-31）：五条件真装/真跑/前端入口/配套同批/推公开CI过，缺一不销；QG独立验收；完成一家报一家；真装排关键路径（CI绿/Docker/真后端）后。
+总数核定：155家审计 = 真交付3 + 受限学设计19 + 待给133；24对手另账待核；合计179。此前160差额系漏计受限19，已对清。
+
+状态十一态：待核实/待交付/开发中/已安装/运行验证通过/前端入口完成/配套检查通过/已推送待CI/CI失败待修复/已验收交付/被阻塞。
+
+## 已验收交付（3）
+- playwright-mcp | 已验收交付 | 真依赖pyproject真跑，证据docs/AUDIT-COUNTDOWN-20261230.md
+- qdrant | 已验收交付 | 真依赖pyproject真跑，证据docs/AUDIT-COUNTDOWN-20261230.md
+- duckdb | 已验收交付 | 真依赖pyproject真跑，证据docs/AUDIT-COUNTDOWN-20261230.md
+
+## 受限学设计（19，不拿代码找替代）
+- firecrawl | 被阻塞 | 许可证受限学设计
+- mineru | 被阻塞 | 许可证受限学设计
+- typesense | 被阻塞 | 许可证受限学设计
+- elasticsearch | 被阻塞 | 许可证受限学设计
+- meilisearch | 被阻塞 | 许可证受限学设计
+- cherry-studio | 被阻塞 | 许可证受限学设计
+- context-mode | 被阻塞 | 许可证受限学设计
+- gitnexus | 被阻塞 | 许可证受限学设计
+- phoenix | 被阻塞 | 许可证受限学设计
+- rtk | 被阻塞 | 许可证受限学设计
+- skyvern | 被阻塞 | 许可证受限学设计
+- lightpanda | 被阻塞 | 许可证受限学设计
+- openviking | 被阻塞 | 许可证受限学设计
+- dsh-go | 被阻塞 | 许可证受限学设计
+- world-monitor | 被阻塞 | 许可证受限学设计
+- syncthing | 被阻塞 | 许可证受限学设计
+- companyos | 被阻塞 | 许可证受限学设计
+- cua | 被阻塞 | 许可证受限学设计
+- karpathy-skills | 被阻塞 | 许可证受限学设计
+
+## 待交付（133）
+- a2ui | 待交付 |
+- ag-ui | 待交付 |
+- agent-browser | 待交付 |
+- agent-reach | 待交付 |
+- agent-s | 待交付 |
+- agentscope | 待交付 |
+- agno | 待交付 |
+- airflow | 待交付 |
+- anarlog | 待交付 |
+- assistant-ui | 待交付 |
+- astryx | 待交付 |
+- authentik | 待交付 |
+- babylon | 待交付 |
+- browser-use | 待交付 |
+- caddy | 待交付 |
+- caveman | 待交付 |
+- chainlit | 待交付 |
+- chartjs | 待交付 |
+- chroma | 待交付 |
+- chrome-devtools-mcp | 待交付 |
+- claude-mem | 待交付 |
+- codebase-memory | 待交付 |
+- codegraph | 待交付 |
+- cognee | 待交付 |
+- conductor | 待交付 |
+- context7 | 待交付 |
+- copilotkit | 待交付 |
+- crawl4ai | 待交付 |
+- crewai | 待交付 |
+- d3 | 待交付 |
+- deepagents | 待交付 |
+- deepeval | 待交付 |
+- deepseek-harness | 待交付 |
+- docling | 待交付 |
+- e2b | 待交付 |
+- easyocr | 待交付 |
+- ecc | 待交付 |
+- echarts | 待交付 |
+- ego-lite | 待交付 |
+- electron | 待交付 |
+- excalidraw | 待交付 |
+- faiss | 待交付 |
+- flutter | 待交付 |
+- freefall | 待交付 |
+- funasr | 待交付 |
+- github-mcp | 待交付 |
+- gitleaks | 待交付 |
+- godot | 待交付 |
+- graphify | 待交付 |
+- graphiti | 待交付 |
+- gstack | 待交付 |
+- haystack | 待交付 |
+- hindsight | 待交付 |
+- home-assistant | 待交付 |
+- huginn | 待交付 |
+- hyperframes | 待交付 |
+- infisical | 待交付 |
+- jan | 待交付 |
+- kestra | 待交付 |
+- keycloak | 待交付 |
+- lancedb | 待交付 |
+- langbot | 待交付 |
+- langfuse | 待交付 |
+- langgraph | 待交付 |
+- last30days | 待交付 |
+- leaflet | 待交付 |
+- litellm | 待交付 |
+- livekit-agents | 待交付 |
+- llamaindex | 待交付 |
+- lucene | 待交付 |
+- markitdown | 待交付 |
+- mastra | 待交付 |
+- mattpocock-skills | 待交付 |
+- mem0 | 待交付 |
+- mempalace | 待交付 |
+- mermaid | 待交付 |
+- milvus | 待交付 |
+- miniskydive | 待交付 |
+- netbird | 待交付 |
+- node-red | 待交付 |
+- obscura | 待交付 |
+- obsidian-skills | 待交付 |
+- ollama | 待交付 |
+- omniroute | 待交付 |
+- open-code-review | 待交付 |
+- openai-agents | 待交付 |
+- opencli | 待交付 |
+- openhands | 待交付 |
+- opensearch | 待交付 |
+- opik | 待交付 |
+- orca | 待交付 |
+- paddleocr | 待交付 |
+- pansalegrand | 待交付 |
+- pgvector | 待交付 |
+- pipecat | 待交付 |
+- playcanvas | 待交付 |
+- ponytail | 待交付 |
+- posthog | 待交付 |
+- prometheus | 待交付 |
+- promptfoo | 待交付 |
+- r3f | 待交付 |
+- rclone | 待交付 |
+- react-native | 待交付 |
+- restic | 待交付 |
+- rocketchat | 待交付 |
+- ruflo | 待交付 |
+- scrapling | 待交付 |
+- sherpa-onnx | 待交付 |
+- solr | 待交付 |
+- stagehand | 待交付 |
+- stitch-skills | 待交付 |
+- superset | 待交付 |
+- surya | 待交付 |
+- t3code | 待交付 |
+- tauri | 待交付 |
+- temporal | 待交付 |
+- tesseract | 待交付 |
+- thinkflowlab | 待交付 |
+- threejs | 待交付 |
+- trivy | 待交付 |
+- umami | 待交付 |
+- umi-ocr | 待交付 |
+- understand-anything | 待交付 |
+- unstructured | 待交付 |
+- uptime-kuma | 待交付 |
+- vercel-ai-sdk | 待交付 |
+- vespa | 待交付 |
+- wails | 待交付 |
+- weaviate | 待交付 |
+- whisper-cpp | 待交付 |
+- xerj | 待交付 |
+- xiaozhi-esp32 | 待交付 |
+- zulip | 待交付 |
+
+## 对手24待核实
+- Rakazo | 待核实 |
+- Paperclip | 待核实 |
+- Hermes | 待核实 |
+- OpenClaw | 待核实 |
+- OpenMausBot | 待核实 |
+- Muse | 待核实 |
+- GrokBot | 待核实 |
+- Suparagent | 待核实 |
+- Nuphos | 待核实 |
+- BotArk | 待核实 |
+- LibreChat | 待核实 |
+- AnythingLLM | 待核实 |
+- AgentZero | 待核实 |
+- OpenBot | 待核实 |
+- DSBot | 待核实 |
+- Codync | 待核实 |
+- OpenWorker | 待核实 |
+- Dify | 待核实 |
+- OpenWebUI | 待核实 |
+- LobeHub | 待核实 |
+- RAGFlow | 待核实 |
+- Codex | 待核实 |
+- ClaudeCode | 待核实 |
+- Antigravity | 待核实 |
