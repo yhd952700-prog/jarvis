@@ -6,6 +6,7 @@ salesforce_value/bulk_value 既有权威，不重判；路径段转义归
 path_quote 既有权威。
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_raise
 
 from decimal import Decimal
 from fractions import Fraction
@@ -83,10 +84,7 @@ def crm_limit_or_raise(value: Any, maximum: int) -> int:
 
 
 def crm_offset_or_raise(value: Any) -> int:
-    if type(value) is not int \
-            or not 0 <= value <= 1_000_000:
-        raise ValueError("invalid crm offset")
-    return value
+    return int_in_range_or_raise(value, 0, 1_000_000, "invalid crm offset")
 
 
 def crm_id_or_raise(value: Any, what: str = "id") -> str:

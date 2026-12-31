@@ -135,9 +135,13 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
                 raise ImageBatchError("图片数据须为字节")
             data = bytes(raw_data)
             with Image.open(io.BytesIO(data)) as im:
-                im.load()
+                # 像素上限必须在解码前判：load() 先把整图展开，
+                # 小文件声明巨尺寸时上限检查排在分配之后等于没上限
+                # （screen_privacy/providers 同口径）。
                 width, height = im.width, im.height
                 pixel_over = width * height > _MAX_PIXELS
+                if not pixel_over:
+                    im.load()
                 img = None if pixel_over else im.copy()
             if pixel_over:
                 facts = {"phase": "item",

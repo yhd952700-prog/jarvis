@@ -39,7 +39,7 @@ from typing import Any, Dict, List, Optional
 from ..common.filter_value import enum_filter
 from ..common.query_text import fold_query, fold_text
 from .skill_import import SOURCE_TIERS, parse_strict_version, resolve_source_tier
-from .skill_runtime import audit_dir, data_root
+from .skill_runtime import audit_dir, data_root, iter_audit_lines
 from .skill_store import SkillStore
 
 
@@ -456,14 +456,18 @@ def usage_stats() -> dict[str, Any]:
         path = os.path.join(root, name)
         try:
             with open(path, "r", encoding="utf-8") as handle:
-                lines = handle.readlines()
+                # 流式逐行（超长行读作坏 JSON 行）：整份 readlines()
+                # 与 outcomes 双份驻留，历史越久内存翻倍越狠。
+                for line in iter_audit_lines(handle):
+                    if line is None:
+                        outcomes.append(_JSON_ERROR)
+                        continue
+                    try:
+                        outcomes.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        outcomes.append(_JSON_ERROR)
         except OSError:
             continue
-        for line in lines:
-            try:
-                outcomes.append(json.loads(line))
-            except json.JSONDecodeError:
-                outcomes.append(_JSON_ERROR)
     return _aggregate_usage_rows(outcomes)
 
 

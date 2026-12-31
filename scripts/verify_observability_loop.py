@@ -462,7 +462,7 @@ def wait_ready(url: str, path: str, timeout: float = 90.0) -> bool:
 
 def run_compose() -> bool:
     probe = subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL)
+                           stderr=subprocess.DEVNULL, timeout=120)
     if probe.returncode != 0:
         raise SystemExit(
             "BLOCKER: no Docker daemon reachable (`docker info` failed). The "
@@ -483,7 +483,7 @@ def run_compose() -> bool:
         fh.write(token + "\n")
     os.chmod(token_path, 0o644)
     up = subprocess.run(["docker", "compose", "-f", COMPOSE_FILE, "up", "-d"],
-                        cwd=REPO_ROOT)
+                        cwd=REPO_ROOT, timeout=600)
     return up.returncode == 0
 
 

@@ -451,6 +451,7 @@ jobs:
             ${{ runner.temp }}/runner-env.json
           if-no-files-found: warn
           retention-days: 30
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -469,3 +470,4 @@ jobs:
             dist/smoke-report.json
           if-no-files-found: error
           retention-days: 30
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s

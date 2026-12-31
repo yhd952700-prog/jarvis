@@ -154,7 +154,16 @@ def encode_generalized_time(value: datetime) -> bytes:
             f"GeneralizedTime 必须是 datetime，收到 {type(value).__name__}")
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
-    text = value.astimezone(timezone.utc).strftime("%Y%m%d%H%M%SZ")
+    try:
+        text = value.astimezone(timezone.utc).strftime(
+            "%Y%m%d%H%M%SZ")
+    except Exception:
+        # Year 9999/0001 with an offset pushing UTC out of the
+        # representable range, or a broken tzinfo whose hooks
+        # raise/return garbage, is a refusal, not a crash
+        # (ci-check-cluster-a26/a27).
+        raise DerError(
+            "GeneralizedTime out of representable UTC range")
     _, _, _, useful, _, _ = _pyasn1()
     return _encode(useful.GeneralizedTime(text))
 

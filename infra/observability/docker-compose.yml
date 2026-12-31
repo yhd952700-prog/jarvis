@@ -46,7 +46,17 @@ services:
   prometheus:
     logging: *default-logging
     pids_limit: 1024
+    memswap_limit: 2G
+    read_only: true
     init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
     tmpfs:
@@ -86,7 +96,17 @@ services:
   alertmanager:
     logging: *default-logging
     pids_limit: 1024
+    memswap_limit: 512M
+    read_only: true
     init: true
+    stop_grace_period: 60s
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 8192
+      core: 0
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
     tmpfs:

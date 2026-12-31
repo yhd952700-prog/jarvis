@@ -1074,9 +1074,8 @@ def compliance_stored_identity_key(value: Any) -> Optional[str]:
 
 def compliance_exact_count(value: Any) -> int:
     """Exact int count clamped [0, 10_000_000]; garbage reads 0."""
-    if type(value) is not int:
-        return 0
-    return min(10_000_000, max(0, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, 10000000)
 
 
 def compliance_exact_epoch(value: Any) -> Optional[float]:

@@ -8,6 +8,7 @@ search threshold, timeout, index-meta and document summary fields.
 Garbage is never str()-ified into a valid identity or vector.
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_raise
 
 import math
 import re
@@ -78,10 +79,7 @@ def threshold_or_raise(value: Any) -> Optional[float]:
 
 
 def rrf_k_or_raise(value: Any) -> int:
-    if type(value) is not int \
-            or not 1 <= value <= 10000:
-        raise ValueError("rrf_k must be a positive integer")
-    return value
+    return int_in_range_or_raise(value, 1, 10000, "rrf_k must be a positive integer")
 
 
 def timeout_or_default(raw: Any, default: float,
@@ -133,10 +131,7 @@ def page_count_or_none(value: Any) -> Optional[int]:
 
 
 def token_limit_or_raise(value: Any) -> int:
-    if type(value) is not int \
-            or not 0 <= value <= 1000:
-        raise ValueError("limit must be a non-negative integer")
-    return value
+    return int_in_range_or_raise(value, 0, 1000, "limit must be a non-negative integer")
 
 
 # Qdrant audit (20261229, Apache-2.0 design): payload filtering is

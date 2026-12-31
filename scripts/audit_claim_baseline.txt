@@ -1,0 +1,119 @@
+# audit-claim baseline (cluster40, 2026-12-31): ratchet, mirrors
+# scripts/control_claim_baseline.txt. Measured 2026-12-31: lint --all
+# found 109 un-caveated claims, ALL in skills/ (vendored third-party
+# skill catalogue text, e.g. 'authoritative source' in fiscal-data
+# skills), 0 in docs/ or root project docs. Editing upstream text to
+# add Jarvis caveats would corrupt provenance, so the existing set is
+# frozen here; ANY new un-caveated claim (own docs or new import)
+# fails. Key: relpath<TAB>group<TAB>token<TAB>sha256(snippet)[:16].
+# Shrink this file when upstream text is fixed; never grow it to
+# silence a new Jarvis-authored claim -- add the caveat instead.
+skills/NOTICE.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	5bc585d56255389a
+skills/agency-agentic-identity-trust/SKILL.md	HC-01-AUDIT	tamper-evident	e6bf9d24f69dd099
+skills/agency-agentic-identity-trust/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	e79ffd6ba1c8e7df
+skills/agency-agentic-identity-trust/references/overflow.md	HC-01-AUDIT	tamper-evident	dcb53ad28a70f7e5
+skills/agency-ai-data-remediation-engineer/SKILL.md	HC-01-AUDIT	tamper-evident	9db0df3be2c7b9b0
+skills/agency-autonomous-optimization-architect/SKILL.md	CAPABILITY-LEARNING-CLAIMS	self-improving	b4ed2a904a19f8ee
+skills/agency-autonomous-optimization-architect/SKILL.md	CAPABILITY-LEARNING-CLAIMS	self-improving	bd19955987941de0
+skills/agency-corporate-training-designer/references/overflow.md	CAPABILITY-LEARNING-CLAIMS	employee learning	16d8c1cd8ef5457c
+skills/agency-data-privacy-officer/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	194d18991c96b5df
+skills/agency-email-intelligence-engineer/references/overflow.md	HC-01-AUDIT	tamper-evident	2881c88a1250ea4f
+skills/agency-game-audio-engineer/references/overflow.md	HC-01-AUDIT	authoritative source	9853ec66bb9b078f
+skills/agency-grant-writer/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	legally binding	86b72c1a564c1432
+skills/agency-healthcare-marketing-compliance/references/overflow.md	HC-01-AUDIT	authoritative source	a10567bc5fc81134
+skills/agency-hr-onboarding/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	e76ffa9b320b1548
+skills/agency-identity-access-engineer/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	effbec1f21ad4076
+skills/agency-it-service-manager/SKILL.md	CAPABILITY-LEARNING-CLAIMS	continuously improve	e0a49f4f49812262
+skills/agency-marketing-ai-citation-strategist/references/overflow.md	HC-01-AUDIT	Authoritative source	9d9e00cc7bc93582
+skills/agency-marketing-carousel-growth-engine/SKILL.md	CAPABILITY-LEARNING-CLAIMS	Self-Improving	5ed73629c7222320
+skills/agency-marketing-seo-specialist/references/overflow.md	HC-01-AUDIT	authoritative source	b468da896ef3523e
+skills/agency-personal-growth-mentor/SKILL.md	CAPABILITY-LEARNING-CLAIMS	continuously learn	ab14c6c08d1b7ebf
+skills/agency-sales-engineer/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	0c16e2e5ca2b9d58
+skills/agency-security-appsec-engineer/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	e37adffb3b3b053f
+skills/agency-security-appsec-engineer/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	53982679e925020e
+skills/agency-security-architect/references/overflow.md	HC-01-AUDIT	tamper-evident	7237a203baad5194
+skills/agency-security-cloud-security-architect/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	6b9990383a099374
+skills/agency-security-compliance-auditor/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	1e2c66d6f6893362
+skills/agency-security-compliance-auditor/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	4548be216d431c04
+skills/agency-security-compliance-auditor/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	122b95dd5c24f9da
+skills/agency-security-compliance-auditor/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	ff29d99a0987ec0f
+skills/agency-specialized-fedramp-rmf-compliance/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	aaaf3e7bb420c742
+skills/agency-specialized-fedramp-rmf-compliance/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	842b2ec349bd979d
+skills/agency-specialized-master-plan-architect/SKILL.md	HC-01-AUDIT	audit-grade	5be80570611c6008
+skills/agency-support-infrastructure-maintainer/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	SOC2	9701284cd2c1e16d
+skills/agency-support-infrastructure-maintainer/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC2	fcec22b93c4a3476
+skills/agency-support-legal-compliance-checker/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC2	a08cd65d1fac7f1f
+skills/agency-voice-ai-integration-engineer/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	a735506cf28fec74
+skills/agent-architecture/references/capability-design.md	HC-01-AUDIT	authoritative source	2b0f4f86760ff36b
+skills/agent-owasp-compliance/SKILL.md	HC-01-AUDIT	Tamper-evident	c70ed7d1fbe730f6
+skills/agent-platform-inference/references/overflow.md	HC-01-AUDIT	authoritative source	7465b3a0adecb4af
+skills/agent-platform-migrate-from-ai-studio/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	SOC2	a675e3a084b26092
+skills/agentic-eval/SKILL.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	564705a26c730ed7
+skills/assuredworkloads-environment-assessor/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	1cda0dec2afdb5c7
+skills/bids/SKILL.md	HC-01-AUDIT	authoritative source	b7d0a7ce655f5c32
+skills/claude-api/references/deep-researcher.md	HC-01-AUDIT	authoritative source	a6f89c2d131e9e57
+skills/claude-api/references/deep-researcher.md	HC-01-AUDIT	authoritative source	382716522be58cb1
+skills/clinical-decision-support/references/README.md	HC-01-AUDIT	Authoritative source	4f0e6e7fac516119
+skills/clinical-decision-support/references/overflow.md	HC-01-AUDIT	authoritative source	e763d5a5b0850342
+skills/clinical-decision-support/references/sources.md	HC-01-AUDIT	Authoritative Source	118994875530365f
+skills/content-strategy/SKILL.md	HC-01-AUDIT	authoritative source	2170317ab6952f65
+skills/copywriting/SKILL.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	91c409cffde41e41
+skills/data-scraper-agent/SKILL.md	CAPABILITY-LEARNING-CLAIMS	improves over time	50c64ffe1dc07c67
+skills/database-lookup/references/retrieval-contract.md	HC-01-AUDIT	Authoritative Source	71d895ed30be9100
+skills/flowio/references/sources.md	HC-01-AUDIT	Authoritative Source	1693d5d64b13c9cf
+skills/geniml/references/utilities.md	HC-01-AUDIT	authoritative source	e1ef2cad569a49f4
+skills/geopandas/references/crs-management.md	HC-01-AUDIT	authoritative source	6430e20e8883736e
+skills/google-cloud-recipe-auth/SKILL.md	HC-01-AUDIT	authoritative source	0697b20b34f00ce2
+skills/google-cloud-solution-architecture/references/architecture-guides.md	HC-01-AUDIT	authoritative source	2a584df2be211aa3
+skills/google-cloud-solution-n-tier-serverless-web-app/references/related-guidance.md	COMPLIANCE-LIABILITY-CLAIMS	SOC2	707ca88e847c4ea4
+skills/google-cloud-storage-basics/references/iac-usage.md	HC-01-AUDIT	tamper-proof	89e230ef5c706d4f
+skills/google-cloud-waf-operational-excellence/SKILL.md	CAPABILITY-LEARNING-CLAIMS	Continuously improve	a348eec40054dee8
+skills/google-cloud-waf-operational-excellence/SKILL.md	CAPABILITY-LEARNING-CLAIMS	continuously improve	8a84e557bfb90c05
+skills/healthcare-phi-compliance/SKILL.md	HC-01-AUDIT	tamper-proof	50e8150f1f60faf4
+skills/healthcare-phi-compliance/SKILL.md	HC-01-AUDIT	tamper-proof	f70230b2d2378ff3
+skills/hindsight-architect/references/overflow.md	CAPABILITY-LEARNING-CLAIMS	agent learn	cc47c48d0e4b515e
+skills/hindsight-architect/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	20d16491cd9e2663
+skills/hindsight-architect/references/overflow.md	COMPLIANCE-LIABILITY-CLAIMS	SOC 2	5efff29a662f3c85
+skills/hypothesis-generation/references/literature_search_strategies.md	HC-01-AUDIT	evidence-grade	1988f13bb09e8d92
+skills/hypothesis-generation/references/overflow.md	HC-01-AUDIT	authoritative source	39e62c62653ed2fc
+skills/imaging-data-commons/references/overflow.md	HC-01-AUDIT	authoritative source	372b9cd28b7ccb6c
+skills/imaging-data-commons/references/overflow.md	HC-01-AUDIT	authoritative source	d7055e7050f742d0
+skills/internal-comms/references/faq-answers.md	HC-01-AUDIT	authoritative source	492c2f6b76edaffd
+skills/iso-standards-readiness/references/overflow.md	HC-01-AUDIT	authoritative source	00133a6d53f34881
+skills/latchbio-integration/SKILL.md	HC-01-AUDIT	Authoritative Source	3aacb768bbab7111
+skills/long-horizon-prompting/references/mass-handoff-contracts.md	CAPABILITY-LEARNING-CLAIMS	Self-Improvement	0ad4cdd1cfd8e2cb
+skills/market-research-reports/references/overflow.md	HC-01-AUDIT	authoritative source	9242a403922969b6
+skills/markitdown/references/overflow.md	HC-01-AUDIT	Authoritative Source	3aacb768bbab7111
+skills/onekgpd/SKILL.md	HC-01-AUDIT	authoritative source	e6b80714781108a0
+skills/onekgpd/SKILL.md	HC-01-AUDIT	authoritative source	f0207d4958d9e141
+skills/onekgpd/SKILL.md	HC-01-AUDIT	authoritative source	a0accf355d5cdd9e
+skills/onekgpd/references/onekgpd_commands.md	HC-01-AUDIT	authoritative source	e249361af3633b3b
+skills/onekgpd/references/overflow.md	HC-01-AUDIT	authoritative source	ee36befab61f67d9
+skills/open-design-replit-deck/SKILL.md	HC-01-AUDIT	Authoritative source	aaab894157255ddd
+skills/pi-agent/references/providers.md	HC-01-AUDIT	Authoritative source	b87435d337c9a266
+skills/production-scheduling/references/overflow.md	CAPABILITY-LEARNING-CLAIMS	improve over time	465d592798516b67
+skills/pysam/references/sources.md	HC-01-AUDIT	Authoritative Source	1693d5d64b13c9cf
+skills/pytdc/references/overflow.md	HC-01-AUDIT	authoritative source	b318a840e971cdf3
+skills/runtime-continuity/references/restart-drills.md	HC-01-AUDIT	authoritative evidence	dcd2d7b948207ba3
+skills/scholar-evaluation/references/overflow.md	HC-01-AUDIT	authoritative source	8ff61cffc6af9991
+skills/scientific-brainstorming/references/responsible_ai.md	HC-01-AUDIT	authoritative source	a84382d2e7ab06eb
+skills/scientific-writing/references/evidence_workflow.md	HC-01-AUDIT	authoritative source	0a6178ef93f6a93b
+skills/self-improvement-loops/SKILL.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	63dfc0d19ca6fc59
+skills/self-improvement-loops/SKILL.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	7755d0f28566c345
+skills/self-improvement-loops/references/loop-design-evidence.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	d81068ccd3c5c626
+skills/self-improvement-loops/references/loop-design-evidence.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	e32cc788fb6fafc3
+skills/self-improvement-loops/references/loop-design-evidence.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	d5b3fff7a0e27e58
+skills/self-improvement-loops/references/loop-design-evidence.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	e20d2db1b02ec906
+skills/self-improvement-loops/references/loop-design-evidence.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	664f4714acef0d65
+skills/self-improvement-loops/references/loop-design-evidence.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	f70b81501b676e22
+skills/self-improvement-loops/references/loop-design-evidence.md	CAPABILITY-LEARNING-CLAIMS	self-improvement	a8eb7e324fb140e3
+skills/source-driven-development/SKILL.md	HC-01-AUDIT	authoritative source	e3629b79f7e765e3
+skills/treatment-plans/references/README.md	HC-01-AUDIT	authoritative source	bb5d2d21ac7b5f0a
+skills/treatment-plans/references/overflow.md	HC-01-AUDIT	authoritative source	754a7016e7aa037b
+skills/treatment-plans/references/overflow.md	HC-01-AUDIT	authoritative source	64bc57b1ac715eea
+skills/treatment-plans/references/source_ledger.md	HC-01-AUDIT	Authoritative Source	118994875530365f
+skills/unified-memory/SKILL.md	HC-01-AUDIT	authoritative source	26604fb21b9b021a
+skills/unified-memory/SKILL.md	HC-01-AUDIT	authoritative source	6b6c9ab94ee6a619
+skills/usfiscaldata/references/api-basics.md	HC-01-AUDIT	Authoritative source	32527b6f8251c92a
+skills/usfiscaldata/references/api-basics.md	HC-01-AUDIT	authoritative source	fff1afbed4dd37f5
+skills/venue-templates/references/conferences_formatting.md	HC-01-AUDIT	authoritative source	1a87729a23574bce

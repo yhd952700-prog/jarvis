@@ -32,6 +32,6 @@ def test_prose_kept_and_rescan_clean():
               'public key fingerprint', '储蓄余额 查询入口', '血糖值 测量指南',
               '心率值 训练区间', '工作经历 表格栏目']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"savings balance {V} 储蓄余额 {V} blood sugar {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

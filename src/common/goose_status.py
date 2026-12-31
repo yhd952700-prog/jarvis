@@ -14,27 +14,12 @@ approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import opponent_status
 
 __all__ = ["goose_status"]
 
 
 def goose_status() -> Dict[str, Any]:
-    # Presence probe only; the agent is never executed.
-    present = shutil.which("goose") is not None
-    return {
-        "provider": "goose",
-        "licence": "Apache-2.0",
-        "installed": present,
-        "installed_version": None,
-        "bundled": False,
-        "runs_agent": False,
-        "second_authority": False,
-        "approval_required": True,
-        "note": "status only; whole-machine opponent preset, "
-                "not bundled or installed (own agent loop "
-                "would be a second authority), learn design "
-                "and extract parts only, any run needs "
-                "Hughes approval",
-    }
+    return opponent_status('goose', 'Apache-2.0', 'goose', 'status only; whole-machine opponent preset, not bundled or installed (own agent loop would be a second authority), learn design and extract parts only, any run needs Hughes approval')

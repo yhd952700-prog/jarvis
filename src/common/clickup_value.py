@@ -14,6 +14,7 @@ kwargs 绝不覆盖具名字段、approval_id 绝不进载荷、空应答
 影子 kwargs 拒绝、垃圾前缀不藏真行、err 信封不假成功。
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_raise
 
 from .crm_value import nested_dict_value as _nested_dict_value
 from .enum_value import enum_raw_or_none
@@ -350,9 +351,7 @@ def clickup_order_by_or_raise(value: Any) -> str:
 
 
 def clickup_page_or_raise(value: Any) -> int:
-    if type(value) is not int or not 0 <= value <= 100_000:
-        raise ValueError("invalid clickup page")
-    return value
+    return int_in_range_or_raise(value, 0, 100_000, "invalid clickup page")
 
 
 def clickup_rows(result: Any, key: str) -> list:

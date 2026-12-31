@@ -13,17 +13,15 @@ running a solver on Hughes data needs Hughes approval first.
 """
 from __future__ import annotations
 
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none
 
 __all__ = ["ortools_status"]
 
 
 def _installed_version() -> Optional[str]:
-    try:
-        return metadata.version("ortools")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("ortools")
 
 
 def ortools_status() -> Dict[str, Any]:

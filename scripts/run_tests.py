@@ -83,7 +83,7 @@ def run_tests(
     cmd.extend(["--tb=short"])
     
     print(f"Running command: {' '.join(cmd)}")
-    return subprocess.run(cmd).returncode
+    return subprocess.run(cmd, timeout=900).returncode
 
 
 def main():

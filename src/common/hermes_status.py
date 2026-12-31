@@ -17,29 +17,12 @@ first and its own OAuth client.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import opponent_status
 
 __all__ = ["hermes_status"]
 
 
 def hermes_status() -> Dict[str, Any]:
-    # Presence probe only; the gateway is never executed.
-    present = shutil.which("hermes") is not None
-    return {
-        "provider": "hermes-agent",
-        "licence": "MIT",
-        "installed": present,
-        "installed_version": None,
-        "bundled": False,
-        "runs_gateway": False,
-        "second_authority": False,
-        "approval_required": True,
-        "note": "status only; whole-machine opponent preset, "
-                "not bundled or installed (own gateway would "
-                "be a second authority, installer pulls uv/"
-                "Python/Node/ripgrep/ffmpeg/MinGit), learn "
-                "design and extract parts only, forks must "
-                "use their own Google OAuth client, any run "
-                "needs Hughes approval",
-    }
+    return opponent_status('hermes-agent', 'MIT', 'hermes', 'status only; whole-machine opponent preset, not bundled or installed (own gateway would be a second authority, installer pulls uv/Python/Node/ripgrep/ffmpeg/MinGit), learn design and extract parts only, forks must use their own Google OAuth client, any run needs Hughes approval', runs_key='runs_gateway')

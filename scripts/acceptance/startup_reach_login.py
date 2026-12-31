@@ -47,6 +47,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -212,7 +213,7 @@ def _kill_tree(pid: int) -> None:
         except Exception:  # noqa: BLE001
             pass
         return
-    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=60)
 
 
 def _run_once(
@@ -261,13 +262,24 @@ def _run_once(
     )
 
     marks: dict[str, float] = {}
-    lines: list[tuple[float, str]] = []
+    # 只留最近 1000 行：网关刷屏时无界 list 会把验收进程内存吃光，
+    # 尾部诊断本来也只看最后 25 行。
+    lines: deque[tuple[float, str]] = deque(maxlen=1000)
     banner = threading.Event()
     ready = threading.Event()
 
     def _reader() -> None:
         assert proc.stdout is not None
-        for raw in proc.stdout:
+        while True:
+            # 行长封顶：无换行巨串不得整行进内存；超限段丢弃到换行。
+            raw = proc.stdout.readline(8193)
+            if not raw:
+                return
+            if len(raw) > 8192 and not raw.endswith("\n"):
+                chunk = raw
+                while chunk and not chunk.endswith("\n"):
+                    chunk = proc.stdout.readline(8193)
+                raw = raw[:8192] + "\n"
             elapsed = (time.perf_counter() - t0) * 1000.0
             line = raw.rstrip("\r\n")
             lines.append((elapsed, line))
@@ -289,7 +301,7 @@ def _run_once(
 
     try:
         if not banner.wait(timeout=timeout_s):
-            tail = "\n".join(line for _, line in lines[-25:])
+            tail = "\n".join(line for _, line in list(lines)[-25:])
             raise RuntimeError(f"启动器在 {timeout_s:.0f}s 内没有打印「贾维斯已就绪」。最后输出：\n{tail}")
         if "gateway_ready" not in marks and "gateway_ready_warn" not in marks:
             raise RuntimeError("就绪里程碑缺失（启动器没有报告网关就绪）")

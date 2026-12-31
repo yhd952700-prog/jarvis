@@ -390,6 +390,28 @@ class QRCodePlugin(BasePlugin):
             try:
                 import cv2
 
+                # 解码前像素封顶（40MP 同口径）：cv2.imread 整图
+                # 展开，先用 PIL 只读文件头尺寸判；PIL 打不开的
+                # 格式放行给 cv2（探针失败不误杀）。
+                try:
+                    from PIL import Image as _PILImage
+
+                    with _PILImage.open(image_path) as _probe:
+                        if _probe.width * _probe.height > 40_000_000:
+                            raise ValueError(
+                                "Image pixels exceed limit "
+                                f"({_probe.width}x{_probe.height})")
+                except ImportError:
+                    pass
+                except ValueError:
+                    raise
+                except Exception as _probe_exc:
+                    # PIL 解压炸弹错误本身就是超限证据，不能当
+                    # 探针失败放行给 cv2 整图展开。
+                    if type(_probe_exc).__name__ == \
+                            "DecompressionBombError":
+                        raise ValueError(
+                            "Image pixels exceed limit") from None
                 img = cv2.imread(image_path)
                 detector = cv2.QRCodeDetector()
                 data, bbox, _ = detector.detectAndDecode(img)
@@ -409,8 +431,14 @@ class QRCodePlugin(BasePlugin):
             from pyzbar.pyzbar import decode
             from PIL import Image
 
-            img = Image.open(image_path)
-            decoded_objects = decode(img)
+            with Image.open(image_path) as img:
+                # 解码前像素封顶（40MP 同口径）：小文件声明巨
+                # 尺寸时 decode 先把整图展开。
+                if img.width * img.height > 40_000_000:
+                    raise ValueError(
+                        f"Image pixels exceed limit "
+                        f"({img.width}x{img.height})")
+                decoded_objects = decode(img)
 
             if decoded_objects:
                 result["data"] = decoded_objects[0].data.decode("utf-8")

@@ -320,7 +320,10 @@ def bounded_read_text(path: Path, max_bytes: int) -> str:
 def judged_stamp(value: Any) -> str:
     """Exact datetime stamp; garbage reads the current stamp."""
     if type(value) is datetime:
-        stamp = value.strftime("%Y%m%d-%H%M%S")
+        try:
+            stamp = value.strftime("%Y%m%d-%H%M%S")
+        except Exception:
+            stamp = ""  # broken tzinfo hooks read garbage (a27)
         if _STAMP_RE.fullmatch(stamp):
             return stamp
     return datetime.now().strftime("%Y%m%d-%H%M%S")

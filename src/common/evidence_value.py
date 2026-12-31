@@ -35,6 +35,8 @@ verdict indices/counts are exact ints (bool never rides).
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
+
 import math
 import re
 import unicodedata
@@ -44,6 +46,7 @@ from src.common.policy_value import is_exact_int
 from src.common.policy_value import finite_number_or_none
 from src.common.policy_value import has_substance
 from src.common.policy_value import has_control
+from src.common.policy_value import SPACE_FAILURE_REASONS as REFUSAL_REASONS
 
 MAX_ID = 128
 MAX_SPACE = 256
@@ -142,7 +145,7 @@ def _reserved_identity(text: str) -> bool:
     from src.common.principal_names import shadow_fold_text
 
     squashed = "".join(shadow_fold_text(text).split())
-    return squashed.startswith(("role:", "principal:", "human:")) \
+    return squashed.startswith(RESERVED_IDENTITY_PREFIXES) \
         or squashed in ("global_legacy", "__unassigned__")
 
 
@@ -701,8 +704,6 @@ from src.common.failure_value import (  # noqa: E402
 TIERS = ("authoritative", "primary", "secondary", "community",
          "unknown")
 GUARD_KINDS = ("", "no_valid_evidence", "value_not_in_excerpt")
-REFUSAL_REASONS = ("space_missing", "space_mismatch",
-                   "unknown_method")
 _RUN_REASONS = {
     "conflict": "多源数值冲突，已并排标记，未擅自裁决",
     "supported": "",

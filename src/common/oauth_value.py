@@ -279,11 +279,9 @@ def _canonical_identity(text: str) -> Optional[str]:
     return canonical
 
 
-_RESERVED_IDENTITIES = frozenset({
-    "null", "none", "undefined", "n/a", "global_legacy",
-    "__unassigned__",
-})
-_RESERVED_IDENTITY_PREFIXES = ("role:", "principal:", "human:")
+from src.common.principal_names import RESERVED_PRINCIPAL_IDENTITIES \
+    as _RESERVED_IDENTITIES  # sole authority (ci-guard-value-cluster31)
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_IDENTITY_PREFIXES
 
 
 def _identity_or_none(text: str) -> Optional[str]:

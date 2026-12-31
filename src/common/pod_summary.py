@@ -23,7 +23,10 @@ def summarize_pod(value: object) -> Optional[dict[str, Any]]:
         return None
     if len(value) > MAX_CHARS:
         return None
-    raw = value.encode("utf-8")
+    try:
+        raw = value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
     import tree_sitter_pod
     from tree_sitter import Language, Parser
 

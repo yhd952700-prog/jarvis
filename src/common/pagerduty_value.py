@@ -10,6 +10,7 @@ PagerDuty 是 SaaS，只认官方 https 主机，凭据绝不发任意主机。
 裸字符串列表绝不逐字拆、空应答绝不假连接。
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_raise
 
 from src.common.crm_value import nested_dict_value as _nested_dict_value
 
@@ -220,9 +221,7 @@ def pagerduty_timezone_or_raise(value: Any) -> str:
 
 
 def pagerduty_num_loops_or_raise(value: Any) -> int:
-    if type(value) is not int or not 0 <= value <= 100:
-        raise ValueError("invalid pagerduty num_loops")
-    return value
+    return int_in_range_or_raise(value, 0, 100, "invalid pagerduty num_loops")
 
 
 def pagerduty_string_list_or_raise(value: Any, what: str,

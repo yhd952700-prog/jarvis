@@ -13,27 +13,12 @@ approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import opponent_status
 
 __all__ = ["paperclip_status"]
 
 
 def paperclip_status() -> Dict[str, Any]:
-    # Presence probe only; the app is never executed.
-    present = shutil.which("paperclip") is not None
-    return {
-        "provider": "paperclip",
-        "licence": "MIT",
-        "installed": present,
-        "installed_version": None,
-        "bundled": False,
-        "runs_agent": False,
-        "second_authority": False,
-        "approval_required": True,
-        "note": "status only; whole-machine opponent preset, "
-                "not bundled or installed (its agent "
-                "management would be a second authority), "
-                "learn design and extract parts only, any "
-                "run needs Hughes approval",
-    }
+    return opponent_status('paperclip', 'MIT', 'paperclip', 'status only; whole-machine opponent preset, not bundled or installed (its agent management would be a second authority), learn design and extract parts only, any run needs Hughes approval')

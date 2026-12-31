@@ -398,7 +398,7 @@ def check_page(
         "--size",
         str(exe_size),
     ]
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     output = (result.stdout or "").strip()
     if result.stderr.strip():
         output = (output + "\n" + result.stderr.strip()).strip()

@@ -812,6 +812,8 @@ def judged_backup_params(value: Any) -> Optional[dict]:
     special = {}
     rest = {}
     for key, item in value.items():
+        if type(key) is not str:
+            return None
         if shadow_known_key(
                 key, ("tree", "is_str", "probe_hits", "max_age", "now", "timestamp")):
             return None

@@ -13,6 +13,7 @@ cursor 收 ``+5``/Unicode 数字、pin 容器 key repr 且无界、retry
 审批、绝不把容器 repr 写进事件/前端。
 """
 from __future__ import annotations
+from src.common.policy_value import clamped_int, int_in_range_or_default
 
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -261,21 +262,23 @@ def timestamp_or_none(raw: Any) -> Optional[datetime]:
     if type(raw) is not datetime or raw.year > 2100:
         return None
     if raw.tzinfo is not None:
-        return raw.astimezone(timezone.utc).replace(tzinfo=None)
+        try:
+            return raw.astimezone(timezone.utc).replace(
+                tzinfo=None)
+        except Exception:  # broken tzinfo hooks too (a27)
+            return None  # year 0001 +offset, UTC out of range (a26)
     return raw
 
 
 def history_limit(raw: Any) -> int:
     """history limit：真 int 钳 [0, MAX_HISTORY]，垃圾读 0 不全量。"""
-    if type(raw) is not int:
-        return 0
-    return max(0, min(raw, MAX_HISTORY))
+    from src.common.policy_value import clamped_int
+    return clamped_int(raw, 0, 0, MAX_HISTORY)
 
 
 def max_history_or_default(raw: Any) -> int:
-    if type(raw) is not int:
-        return DEFAULT_HISTORY
-    return max(1, min(raw, MAX_HISTORY))
+    from src.common.policy_value import clamped_int
+    return clamped_int(raw, DEFAULT_HISTORY, 1, MAX_HISTORY)
 
 
 def cursor_seq(stream_id: Any, raw: Any) -> Optional[int]:
@@ -316,15 +319,12 @@ def pin_key(raw: Any) -> Optional[str]:
 
 def counter_or_zero(raw: Any) -> int:
     """计数器（seq/evicted）：真 int 非负有界，垃圾读 0 不骑行。"""
-    if type(raw) is not int or raw < 0:
-        return 0
-    return min(raw, MAX_CURSOR_SEQ)
+    return clamped_int(raw, 0, 0, MAX_CURSOR_SEQ)
 
 
 def max_dead_letters_or_default(raw: Any) -> int:
-    if type(raw) is not int:
-        return DEFAULT_DEAD_LETTERS
-    return max(1, min(raw, MAX_DEAD_LETTERS))
+    from src.common.policy_value import clamped_int
+    return clamped_int(raw, DEFAULT_DEAD_LETTERS, 1, MAX_DEAD_LETTERS)
 
 
 MAX_DEAD_LETTER_ATTEMPT = 1000000
@@ -332,9 +332,7 @@ MAX_DEAD_LETTER_ATTEMPT = 1000000
 
 def dead_letter_attempt(raw: Any) -> int:
     """死信 attempt：真 int 有界，垃圾/假值串读 1 不骑行。"""
-    if type(raw) is not int or not 1 <= raw <= MAX_DEAD_LETTER_ATTEMPT:
-        return 1
-    return raw
+    return int_in_range_or_default(raw, 1, MAX_DEAD_LETTER_ATTEMPT, 1)
 
 
 from src.common.policy_value import index_or_none as dead_letter_index  # noqa: F401

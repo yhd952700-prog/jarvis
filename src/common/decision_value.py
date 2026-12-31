@@ -42,7 +42,7 @@ _REFUSAL_REASONS = frozenset({
     "space_missing", "unknown_method"})
 _MAX_ROWS = 1000
 _MAX_KIND_TEXT = 64
-_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
 
 
 def _unsafe_or_secret(text: str) -> bool:

@@ -93,7 +93,7 @@ class _SingleColumnTable(Exception):
 def _git(*args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, check=True
-    ).stdout
+    , timeout=120).stdout
 
 
 def _registered_kernels():

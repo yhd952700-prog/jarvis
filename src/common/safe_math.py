@@ -93,6 +93,8 @@ def evaluate_math_expression(
     expr = expression.strip()
     if not expr:
         raise ValueError("Empty expression")
+    if len(expr) > 8192:
+        raise ValueError("expression too long")
     evaluator = _MathEval(
         operators=dict(_ARITHMETIC_OPERATORS),
         functions=dict(functions or {}),
@@ -109,6 +111,12 @@ def evaluate_math_expression(
         raise ValueError(f"disallowed expression: {exc}") from exc
     except (ValueError, OverflowError, TypeError) as exc:
         raise ValueError(str(exc)) from exc
+    except (RecursionError, MemoryError) as exc:
+        # Deeply nested unary/binary chains (``-`` * 499 + ``1`` is
+        # inside the gateway's 500-char cap) recurse in the parser
+        # and evaluator; the contract is ValueError, never a crash
+        # out of the judgement face (dead_code_scan precedent).
+        raise ValueError("expression too deeply nested") from exc
     if isinstance(result, bool) or not isinstance(
         result, (int, float, complex)
     ):

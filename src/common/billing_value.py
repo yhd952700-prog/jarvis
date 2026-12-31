@@ -19,6 +19,8 @@ surfaces are not redone.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 # billing-check-c 2026-12-27: evil-eq gate/pricing shapes
 # rode raw, evil str strip forged identity, secret-shaped
 # space/identity/params/error text rode, an evil method
@@ -62,7 +64,7 @@ def _unsafe_text(value) -> bool:
         or 0xFDD0 <= ord(ch) <= 0xFDEF
         or (ord(ch) & 0xFFFE) == 0xFFFE
         or (unicodedata.category(ch)
-            in ("Cc", "Cf", "Cs", "Zl", "Zp")
+            in UNSAFE_TEXT_CATEGORIES
             and ch not in "\n\r\t") for ch in value)
 
 

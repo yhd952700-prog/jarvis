@@ -4,6 +4,9 @@ Delegates to failure_value; no second copy of the rules.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import int_in_range_or_raise
+
 
 from src.common.failure_value import failure_space_or_none as judged_page_space  # noqa: F401
 
@@ -35,10 +38,7 @@ def per_page_or_raise(value, maximum=100):
 
 
 def page_number_or_raise(value):
-    if type(value) is not int \
-            or not 1 <= value <= 1_000_000:
-        raise ValueError("invalid page")
-    return value
+    return int_in_range_or_raise(value, 1, 1_000_000, "invalid page")
 
 
 def page_cursor_or_raise(value, maximum=512):
@@ -52,7 +52,7 @@ def _envelope_url(value):
     if type(value) is not str or not value or len(value) > 2048:
         return ""
     import unicodedata
-    if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(c) in UNSAFE_TEXT_CATEGORIES
            or ord(c) <= 32 or ord(c) == 127 for c in value):
         return ""
     if value.startswith("/") and not value.startswith("//"):

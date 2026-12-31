@@ -60,6 +60,7 @@ accounting errors (never a silent green).
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -82,7 +83,7 @@ def collect_nodeids(target: str) -> list[str]:
         [sys.executable, "-m", "pytest", target, "--collect-only", "-q",
          "-p", "no:cacheprovider"],
         cwd=str(REPO_ROOT), capture_output=True, text=True,
-    )
+     timeout=900,)
     out = proc.stdout + proc.stderr
     if proc.returncode != 0:
         print(out[-8000:])
@@ -149,6 +150,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="total number of shards")
     parser.add_argument("--collect-only", action="store_true",
                         help="print shard accounting + nodeids, do not run")
+    parser.add_argument("--coverage-data", metavar="PATH", default=None,
+                        help="also measure coverage of src/ and write the "
+                             "coverage.py data file to PATH (per-shard data "
+                             "for a later `coverage combine` gate)")
     parser.add_argument("target", nargs="?", default="tests/",
                         help="pytest target to collect (default: tests/)")
     args = parser.parse_args(argv)
@@ -170,11 +175,23 @@ def main(argv: list[str] | None = None) -> int:
     if not mine:
         print("ci_pytest_shard: empty shard, nothing to run")
         return 0
-    proc = subprocess.run(
-        [sys.executable, "-m", "pytest", *mine, "-v", "--tb=short",
-         "-p", "no:cacheprovider", "--durations=50"],
-        cwd=str(REPO_ROOT),
-    )
+    cmd = [sys.executable, "-m", "pytest", *mine, "-v", "--tb=short",
+           "-p", "no:cacheprovider", "--durations=50"]
+    env = None
+    if args.coverage_data:
+        # Per-shard coverage data; the combine gate owns the threshold.
+        # COVERAGE_FILE is coverage.py's own data-file override.
+        cmd += ["--cov=src"]
+        env = {**os.environ, "COVERAGE_FILE": args.coverage_data}
+    try:
+        proc = subprocess.run(cmd, cwd=str(REPO_ROOT), timeout=3000,
+                              env=env)
+    except subprocess.TimeoutExpired:
+        # A hung shard must produce a verdict, not burn the whole job
+        # budget and die with no result (Release Readiness #13 shape).
+        print("::error::ci_pytest_shard: shard timed out after 3000s",
+              file=sys.stderr)
+        return 124
     return proc.returncode
 
 

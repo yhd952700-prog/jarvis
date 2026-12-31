@@ -108,7 +108,8 @@ def dir_key(value: str) -> str:
         return value
     cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "-", value).strip("-.") or "bot"
     cleaned = cleaned[:80].rstrip("-.") or "bot"
-    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:10]
+    digest = hashlib.sha256(
+        value.encode("utf-8", "surrogatepass")).hexdigest()[:10]
     return f"{cleaned}-{digest}"
 
 

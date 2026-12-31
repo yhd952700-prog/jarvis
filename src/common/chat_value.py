@@ -20,6 +20,7 @@ without crashing and without promoting them: unknown roles
 never feed the model, blob/garbage fields read empty/zero.
 """
 from __future__ import annotations
+from src.common.policy_value import clamped_int_or_none
 
 import json
 import math
@@ -326,10 +327,8 @@ def chat_limit_or_none(value: Any) -> Optional[int]:
     Callers treat None as "no rows" for an explicit limit --
     sqlite ``LIMIT -1`` silently meant "all rows" before.
     """
-    if type(value) is not int or value < 0:
-        return None
     # Astronomical explicit limit staged an unbounded page.
-    return min(value, 100_000)
+    return clamped_int_or_none(value, 0, 100_000)
 
 
 # -- attachments (chat check 2026-12-27 residual b) --
@@ -489,9 +488,8 @@ def stored_label(value: Any, max_chars: int) -> str:
 
 
 def chat_snippet_width(value: Any) -> int:
-    if type(value) is not int:
-        return 60
-    return max(0, min(value, 500))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 60, 0, 500)
 
 
 # -- chat navigation dual adapter (chat check c 2026-12-27) --

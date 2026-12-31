@@ -153,9 +153,8 @@ def db_path_or_raise(value: Any) -> str:
 
 
 def queue_maxsize_or_default(value: Any) -> int:
-    if type(value) is not int:
-        return DEFAULT_QUEUE_MAXSIZE
-    return max(1, min(value, MAX_QUEUE_MAXSIZE))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, DEFAULT_QUEUE_MAXSIZE, 1, MAX_QUEUE_MAXSIZE)
 
 
 def timeout_or_zero(value: Any) -> float:

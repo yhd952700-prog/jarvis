@@ -349,7 +349,7 @@ def decode_threat_bytes(raw: bytes) -> str:
 
 
 _SEPARATOR_RUN_RE = re.compile(r"[,._/\\|:;\-]+")
-_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
 
 
 def threat_separator_fold(text: str) -> str:

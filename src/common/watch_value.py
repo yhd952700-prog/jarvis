@@ -63,9 +63,8 @@ def judged_confirm(value: Any, default: int) -> int:
 
 
 def judged_count(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return min(1000000, max(0, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, 1000000)
 
 
 def judged_min_free(value: Any) -> int:

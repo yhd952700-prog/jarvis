@@ -20,9 +20,9 @@ credentials.
 """
 from __future__ import annotations
 
-import importlib.util
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none, preset_status
 
 __all__ = ["PINNED_VERSION", "PRESET_ARGS", "lightrag_status"]
 
@@ -36,27 +36,10 @@ PRESET_ARGS = (
 
 
 def _installed_version() -> Optional[str]:
-    if importlib.util.find_spec("lightrag") is None:
-        return None
-    try:
-        return metadata.version("lightrag-hku")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("lightrag-hku", "lightrag")
 
 
 def lightrag_status() -> Dict[str, Any]:
-    version = _installed_version()
-    return {
-        "provider": "lightrag",
-        "pinned_version": PINNED_VERSION,
-        "licence": "MIT",
-        "installed": version is not None,
-        "installed_version": version,
-        "preset_args": list(PRESET_ARGS),
-        "bundled": False,
-        "runs_rag": False,
-        "note": "status only; dev-time graph-RAG preset pinned, "
-                "not bundled, src/knowledge stays sole shipped "
-                "RAG authority, running retrieval needs Hughes "
-                "approval and own/authorised documents only",
-    }
+    return preset_status('lightrag', PINNED_VERSION, 'MIT',
+                         _installed_version(), PRESET_ARGS,
+                         'runs_rag', 'status only; dev-time graph-RAG preset pinned, not bundled, src/knowledge stays sole shipped RAG authority, running retrieval needs Hughes approval and own/authorised documents only')

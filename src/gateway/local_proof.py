@@ -644,6 +644,10 @@ class _Broker:
             except OSError:
                 break
             with conn:
+                # 单线程 accept 循环：连接不发数据/不读回复时 recv/sendall
+                # 无超时会永久堵死证明通道（stop 也唤不醒）。客户端默认
+                # 截止 5s，服务端同界。
+                conn.settimeout(5.0)
                 try:
                     data = conn.recv(_MAX_MESSAGE)
                     if data.strip() == _STOP_REQUEST.strip():

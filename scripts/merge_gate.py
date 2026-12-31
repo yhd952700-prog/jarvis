@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Merge gate: four companion checks, missing one refuses merge.
+"""Merge gate: five companion checks, missing one refuses merge.
 
 Hughes 2026-12-30 16:44: all lines clear backlog / fix red;
 companion hard gate in the machine merge mouth:
@@ -11,7 +11,13 @@ companion hard gate in the machine merge mouth:
      the same diff and leaves no stale reference in tests/,
      src/ or .github/workflows/;
   4. docs: a docs/README change passes
-     scripts/check_docs_commands.py (real CLI parameters).
+     scripts/check_docs_commands.py (real CLI parameters);
+  5. claim: any markdown / claim-lint change passes
+     scripts/lint_audit_claims.py --all (doc-audit HC-01 claim
+     lint, ratchet baseline) BEFORE merge/push -- doc-audit
+     #200-#210 went red in public CI because this lint only ran
+     after push; CAS plumbing bypasses pre-commit, so the gate
+     itself must run it.
 Usage: python scripts/merge_gate.py --base REF --head REF
        [--repo PATH] [--json]
        python scripts/merge_gate.py --staged [--repo PATH]
@@ -35,9 +41,29 @@ COMPANIONS = ["uv.lock", "requirements.txt", "NOTICE.md",
               "docs/compliance/sbom-cyclonedx.json"]
 
 
+def _run(argv, cwd, timeout):
+    """Bounded child: timeout/spawn failure reads rc124/127, never raises.
+
+    A hung git/pytest/lint child must refuse the merge with a reason,
+    not crash the gate with a traceback (no verdict) or hang the job.
+    """
+    try:
+        return subprocess.run(argv, cwd=cwd, capture_output=True,
+                              text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout or ""
+        if isinstance(out, bytes):
+            out = out.decode("utf-8", "replace")
+        return subprocess.CompletedProcess(
+            argv, 124, stdout=out,
+            stderr=f"timed out after {timeout}s: {argv[0]}")
+    except OSError as exc:
+        return subprocess.CompletedProcess(
+            argv, 127, stdout="", stderr=f"spawn failed: {exc}")
+
+
 def _git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args],
-                          capture_output=True, text=True)
+    return _run(["git", "-C", str(repo), *args], None, 120)
 
 
 def _parse_name_status(out):
@@ -54,8 +80,12 @@ def _parse_name_status(out):
 
 
 def _diff(repo, base, head):
-    out = _git(repo, "diff", "--name-status", f"{base}..{head}").stdout
-    return _parse_name_status(out)
+    r = _git(repo, "diff", "--name-status", f"{base}..{head}")
+    if r.returncode != 0:
+        # Fail closed: an unreadable diff is not an empty diff.
+        return None, [f"git: diff {base}..{head} failed "
+                      f"rc={r.returncode}: {(r.stderr or '').strip()}"]
+    return _parse_name_status(r.stdout), None
 
 
 def _module_names(deleted):
@@ -71,15 +101,21 @@ def _module_names(deleted):
 
 def check_diff(repo, base, head):
     repo = Path(repo)
-    changed, deleted = _diff(repo, base, head)
+    parsed, error = _diff(repo, base, head)
+    if error:
+        return error
+    changed, deleted = parsed
     return _check(repo, changed, deleted, head)
 
 
 def check_staged(repo):
-    """Same four checks on the staged (index) diff, pre-commit."""
+    """Same five checks on the staged (index) diff, pre-commit."""
     repo = Path(repo)
-    out = _git(repo, "diff", "--cached", "--name-status").stdout
-    changed, deleted = _parse_name_status(out)
+    r = _git(repo, "diff", "--cached", "--name-status")
+    if r.returncode != 0:
+        return [f"git: diff --cached failed rc={r.returncode}: "
+                f"{(r.stderr or '').strip()}"]
+    changed, deleted = _parse_name_status(r.stdout)
     return _check(repo, changed, deleted, None)
 
 
@@ -100,6 +136,14 @@ def _check(repo, changed, deleted, head):
                 rev = [head] if head else []
                 hit = _git(repo, "grep", "-l", "-F", needle, *rev,
                            "--", "tests", "src", ".github")
+                if hit.returncode not in (0, 1):
+                    # rc1 = no matches; anything else (incl. timeout
+                    # rc124) must not read as "no stale references".
+                    fails.append(
+                        f"delete: git grep for {needle} failed "
+                        f"rc={hit.returncode}: "
+                        f"{(hit.stderr or '').strip()}")
+                    continue
                 for line in hit.stdout.splitlines():
                     ref = line.split(":", 1)[-1]
                     if ref not in deleted:
@@ -114,10 +158,8 @@ def _check(repo, changed, deleted, head):
                       if p.startswith("tests/") and p.endswith(".py")
                       and p not in deleted} | stale_tests)
     if targets:
-        r = subprocess.run(
-            [sys.executable, "-m", "pytest", "--collect-only",
-             "-q", *targets],
-            cwd=repo, capture_output=True, text=True)
+        r = _run([sys.executable, "-m", "pytest", "--collect-only",
+                  "-q", *targets], repo, 900)
         if r.returncode != 0:
             tail = (r.stdout + r.stderr).strip().splitlines()[-5:]
             fails.append("collect: pytest --collect-only failed "
@@ -136,12 +178,22 @@ def _check(repo, changed, deleted, head):
            and p.endswith(".md")) for p in changed):
         script = repo / "scripts" / "check_docs_commands.py"
         if script.exists():
-            r = subprocess.run([sys.executable, str(script)],
-                               cwd=repo, capture_output=True,
-                               text=True)
+            r = _run([sys.executable, str(script)], repo, 600)
             if r.returncode != 0:
                 tail = (r.stdout + r.stderr).strip().splitlines()[-5:]
                 fails.append("docs: check_docs_commands failed: "
+                             + " | ".join(tail))
+
+    # 5. claim lint hard gate (pre-push; doc-audit #200-#210 lesson)
+    if any(p.lower().endswith(".md") for p in changed) or changed_set & {
+            "scripts/lint_audit_claims.py",
+            "scripts/audit_claim_baseline.txt"}:
+        script = repo / "scripts" / "lint_audit_claims.py"
+        if script.exists():
+            r = _run([sys.executable, str(script), "--all"], repo, 600)
+            if r.returncode != 0:
+                tail = (r.stdout + r.stderr).strip().splitlines()[-8:]
+                fails.append("claim: lint_audit_claims --all failed: "
                              + " | ".join(tail))
     return fails
 
@@ -169,7 +221,7 @@ def main(argv=None):
         for f in fails:
             print(" -", f)
     else:
-        print("merge gate: all four checks passed")
+        print("merge gate: all five checks passed")
     return 1 if fails else 0
 
 

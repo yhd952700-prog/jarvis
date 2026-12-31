@@ -34,6 +34,8 @@ id/文本/记录键值，影子空白填充算法照收，垃圾前缀吃光链
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import json
 import math
 import re
@@ -62,7 +64,7 @@ _FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
 _RESERVED = frozenset({
     "globallegacy", "unassigned", "null", "none", "undefined",
     "nan"})
-_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES
 
 
 
@@ -74,7 +76,7 @@ def _unsafe(char: str) -> bool:
             or 0xE0000 <= code <= 0xE007F \
             or 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF:
         return True
-    return unicodedata.category(char) in ("Cc", "Cs", "Cf", "Zl", "Zp")
+    return unicodedata.category(char) in UNSAFE_TEXT_CATEGORIES
 
 
 def _secret(text: str) -> bool:

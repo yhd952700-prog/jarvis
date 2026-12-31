@@ -22,6 +22,7 @@ key/error parts, and goal-exception property hooks crashed with
 the secret in the error.
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_default
 
 import re as _re
 import unicodedata
@@ -521,9 +522,7 @@ def task_contract_error_parts(error: Any, fallback: str) -> dict:
 
 def task_count(value: Any) -> int:
     """Tampered verdict count: exact int only, clamped, else 0."""
-    if type(value) is not int or not 0 <= value <= 1000000000:
-        return 0
-    return value
+    return int_in_range_or_default(value, 0, 1000000000, 0)
 
 
 from src.common.policy_value import index_or_none as task_index_or_none  # noqa: F401

@@ -132,10 +132,14 @@ def test_workflow_job_timeout_covers_suite_cap_plus_overhead() -> None:
     m = re.search(r"timeout-minutes:\s*(\d+)", _readiness_job_block(text))
     assert m, "readiness job must declare timeout-minutes"
     job_s = int(m.group(1)) * 60
-    assert job_s >= MODULE._FULL_SUITE_TIMEOUT_S + 15 * 60, (
-        f"job timeout {job_s}s must exceed suite cap "
-        f"{MODULE._FULL_SUITE_TIMEOUT_S}s plus >=15min overhead"
+    # Sharded legs (cluster40): job must exceed the per-shard cap.
+    assert job_s >= MODULE._SHARD_SUITE_TIMEOUT_S + 10 * 60, (
+        f"job timeout {job_s}s must exceed shard cap "
+        f"{MODULE._SHARD_SUITE_TIMEOUT_S}s plus >=10min overhead"
     )
+    assert "matrix:" in _readiness_job_block(text)
+    assert "JARVIS_READINESS_SHARD" in text
+    assert "fail-fast: false" in _readiness_job_block(text)
 
 
 # --------------------------------------------------------------------------- #

@@ -319,12 +319,12 @@ def lib_migration(root):
     at_head = make_db("mig-head", head)
     out_head = ensure_data_migrated(at_head)
     old = make_db("mig-old", "006")
-    before = hashlib.sha256(
-        (old / "jarvis_ai_os.db").read_bytes()).hexdigest()
+    with open(old / "jarvis_ai_os.db", "rb") as handle:
+        before = hashlib.file_digest(handle, "sha256").hexdigest()
     exc_old = raises(lambda: ensure_data_migrated(old),
                      StartupMigrationBlocked)
-    after = hashlib.sha256(
-        (old / "jarvis_ai_os.db").read_bytes()).hexdigest()
+    with open(old / "jarvis_ai_os.db", "rb") as handle:
+        after = hashlib.file_digest(handle, "sha256").hexdigest()
     unknown = make_db("mig-unknown", "999")
     exc_unknown = raises(lambda: ensure_data_migrated(unknown),
                          StartupMigrationBlocked)

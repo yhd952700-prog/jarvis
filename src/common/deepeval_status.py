@@ -17,9 +17,9 @@ and never echoes credentials.
 """
 from __future__ import annotations
 
-import importlib.util
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none
 
 __all__ = ["PINNED_VERSION", "PRESET_ARGS", "TELEMETRY_ENV",
            "deepeval_status"]
@@ -36,12 +36,7 @@ TELEMETRY_ENV = {"DEEPEVAL_TELEMETRY_OPT_OUT": "1"}
 
 
 def _installed_version() -> Optional[str]:
-    if importlib.util.find_spec("deepeval") is None:
-        return None
-    try:
-        return metadata.version("deepeval")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("deepeval", "deepeval")
 
 
 def deepeval_status() -> Dict[str, Any]:

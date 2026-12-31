@@ -73,6 +73,6 @@ def test_cn_labels_masked_and_scanned():
 def test_prose_kept_and_rescan_clean():
     for s in ['order number tracking page', 'invoice number format guide', 'tracking number lookup', 'phone number validation rules', 'email address verification page', 'home address form layout', 'date of birth field label', 'salary band review meeting', 'credit score education article', 'case number assignment policy', 'flight number display board', 'room number signage design', 'batch number printing guide', 'green card application process', 'bank statement download page', 'tax return filing deadline', 'medical history form template', 'blood type chart poster', 'location history settings toggle', 'chat history export feature', 'public key fingerprint', 'member number lookup guide', '订单号 查询页面', '发票号 填写说明', '运单号 查询入口', '出生日期 选择器', '工资 发放通知', '信用分 提升指南', '车牌 识别功能', '结婚证 办理指南', '房产证 办理流程', '银行流水 导出页面', '聊天记录 导出功能', '收货人 信息填写', '个人信息 保护政策', '账号 注册说明']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"order number {V} 订单号 {V} pnr {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

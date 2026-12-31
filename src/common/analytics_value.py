@@ -80,8 +80,8 @@ _CREATED_CHARS = 64
 _VERSION_CHARS = 64
 
 
-_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
-_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES  # noqa: F401
 _ROW_FIELDS = ("created_at", "model", "actor", "space_id",
                "tokens_in", "tokens_out", "cost")
 

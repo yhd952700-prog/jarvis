@@ -5,6 +5,9 @@ leak_scan 规则本体、upload_scan TS 判定、intel 编排判定不重做；
 命中/剔除清单清洗防注入、上传字节/成员名事实、intel 输入与载荷形状。
 """
 from __future__ import annotations
+
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import clamped_int_or_none
 import html
 import itertools
 import re
@@ -235,7 +238,7 @@ def repo_urls_clean(repo_urls, cap=1000):
                     r"(?i)(?:https?://[^\s/]+(?:/\S*)?"
                     r"|[\w.-]+/[\w.-]+)$", scheme_view) \
                     and not secret_shaped_text(key) and not any(
-                    unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                    unicodedata.category(c) in UNSAFE_TEXT_CATEGORIES
                     for c in key):
                 if key in seen:
                     continue
@@ -256,9 +259,7 @@ def payload_text(value, limit=2000):
 
 
 def payload_stars(value):
-    if type(value) is not int or value < 0:
-        return None
-    return min(value, 10**9)
+    return clamped_int_or_none(value, 0, 10**9)
 
 
 def payload_topics(value):
@@ -279,7 +280,7 @@ def path_or_none(value):
         return None
     if type(value) is str and value.strip() and len(value) <= 4096 \
             and not secret_shaped_text(value) and not any(
-                unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                unicodedata.category(c) in UNSAFE_TEXT_CATEGORIES
                 for c in value):
         return Path(value)
     if type(value) in (Path, PosixPath, WindowsPath):

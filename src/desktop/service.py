@@ -416,11 +416,28 @@ class _GatewayLogCapture:
         self._thread.start()
 
     def _pump(self, stream: Any) -> None:
+        # 行长封顶：子进程吐一行无换行的巨串（第三方库刷屏/二进制
+        # 误写 stdout）时裸 readline() 会把整行攒进内存再脱敏落盘。
+        # 超限行只写截断头并丢弃其余段；截断点前留 64KiB 尾巴不写，
+        # 免得跨界密钥被切成两半绕过逐行脱敏（密钥远短于 64KiB）。
+        cap = 1024 * 1024
         try:
             while True:
-                line = stream.readline()
+                line = stream.readline(cap + 1)
                 if not line:
                     break
+                newline = b"\n" if isinstance(line, bytes) else "\n"
+                if len(line) > cap and not line.endswith(newline):
+                    head = line[: cap - 65536]
+                    if isinstance(head, bytes):
+                        head += b" [line truncated]\n"
+                    else:
+                        head += " [line truncated]\n"
+                    self.write(head)
+                    chunk = line
+                    while chunk and not chunk.endswith(newline):
+                        chunk = stream.readline(cap + 1)
+                    continue
                 self.write(line)
         finally:
             with contextlib.suppress(OSError, ValueError):

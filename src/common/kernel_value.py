@@ -15,6 +15,7 @@ import types
 import unicodedata as _unicodedata
 from typing import Any, Optional
 from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
+from src.common.policy_value import RISK_LEVEL_NAMES as RISK_TIER_VALUES
 exact_bool_or_none = _exact_bool_or_none  # sole authority: policy_value.exact_bool_or_none (ci-other-cluster-a21)
 
 #: Lifecycle state values (mirrors KernelLifecycle values; kept as
@@ -325,7 +326,6 @@ def safe_text(value: Any, cap: int = 200) -> str:
 
 #: Risk tier values (mirrors RiskTier values; plain strings so this
 #: module never imports the kernel layer).
-RISK_TIER_VALUES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 
 def action_name_or_none(value: Any) -> Optional[str]:

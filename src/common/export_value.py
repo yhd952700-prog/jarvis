@@ -224,7 +224,10 @@ def judged_content(value: Any) -> bytes:
     if value is None:
         return b""
     if type(value) is str:
-        return value.encode("utf-8")
+        try:
+            return value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("导出文件内容形状无效") from None
     if type(value) in (bytes, bytearray, memoryview):
         return bytes(value)
     raise ValueError("导出文件内容形状无效")
@@ -381,9 +384,8 @@ def judged_example_row(row: Any) -> Optional[Dict[str, Any]]:
 def judged_heldout_every(value: Any) -> int:
     """留出切分步长：只认真 int，钳 [2, 100000]；垃圾
     （"false"/NaN/bool/容器）读默认 5 绝不崩切分。"""
-    if type(value) is not int:
-        return 5
-    return min(100000, max(2, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 5, 2, 100000)
 
 
 def judged_export_path_or_none(value: Any) -> Optional[str]:

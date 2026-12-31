@@ -53,9 +53,8 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
 
 
 def sha256(p: Path) -> str:
-    h = hashlib.sha256()
-    h.update(p.read_bytes())
-    return h.hexdigest()
+    with open(p, "rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def manifest(root: Path) -> dict:

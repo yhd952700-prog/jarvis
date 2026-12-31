@@ -32,6 +32,7 @@ estimate read 0, clean-zero reads False, fail closed.
 Former Python numeric verdicts deleted.
 """
 from __future__ import annotations
+from src.common.policy_value import clamped_int
 
 import re
 from typing import Any, Optional
@@ -290,9 +291,7 @@ def rolling_failure_label(failures: Any) -> str:
 
 
 def clean_tick_counter(value: Any) -> int:
-    if type(value) is not int or value < 0:
-        return 0
-    return min(MAX_COUNT, value)
+    return clamped_int(value, 0, 0, MAX_COUNT)
 
 
 def clean_last_error(value: Any) -> Optional[str]:

@@ -118,3 +118,4 @@ jobs:
           path: scancode-out/
           if-no-files-found: warn
           retention-days: 30
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s

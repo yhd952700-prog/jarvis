@@ -10,6 +10,7 @@ a bare string split per character must never read as research.
 """
 from __future__ import annotations
 from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import TRUTHY_WORDS
 from src.common.policy_value import int_in_range_or_default
 
 import urllib.parse
@@ -80,7 +81,7 @@ def enabled_value_or_none(value: Any) -> Optional[bool]:
         return bool(value) if value in (0, 1) else None
     if isinstance(value, str):
         text = value.strip().lower()
-        if text in ("true", "1", "yes", "on"):
+        if text in TRUTHY_WORDS:
             return True
         if text in ("false", "0", "no", "off"):
             return False

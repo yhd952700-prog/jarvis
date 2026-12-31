@@ -38,7 +38,12 @@ def test_no_decorative_external_coverage_upload():
 
 def test_coverage_xml_kept_as_run_artifact():
     text = (WF_DIR / "ci-cd.yml").read_text()
-    assert "--cov-fail-under=80" in text, "coverage gate must stay"
+    # cluster41: the threshold lives in the coverage combine job
+    # (coverage report --fail-under=80 over 32 shard data files); the
+    # old serial --cov-fail-under=80 rerun never produced a verdict.
+    assert "coverage report --fail-under=80" in text, (
+        "coverage gate must stay"
+    )
     blocks = [s for s in _steps(text) if "name: coverage-xml" in s]
     assert len(blocks) == 1, "coverage.xml must upload as one artifact"
     block = blocks[0]

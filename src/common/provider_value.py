@@ -12,6 +12,8 @@ capability, a healthy circuit, or an enabled anything.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import re
 import unicodedata
@@ -43,7 +45,7 @@ def _unsafe_text(text: str) -> bool:
     # identities too (h); variation selectors stay legal in body
     # text (emoji) but not identity fields (_unsafe_identity).
     return any(
-        (unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        (unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
          and ch not in ("\u200c", "\u200d"))
         or ch == "\u034f"
         or 0xFDD0 <= ord(ch) <= 0xFDEF
@@ -73,10 +75,8 @@ def _secret_shaped(text: str) -> bool:
     return _split_secret(text)
 
 
-_RESERVED_IDENTITIES = frozenset({
-    "null", "none", "undefined", "n/a", "__unassigned__",
-    "global_legacy",
-})
+from src.common.principal_names import RESERVED_PRINCIPAL_IDENTITIES \
+    as _RESERVED_IDENTITIES  # sole authority (ci-guard-value-cluster31)
 
 
 def _mixed_lookalike_script(text: str) -> bool:

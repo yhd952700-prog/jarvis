@@ -91,7 +91,7 @@ def run_cli(env: Dict[str, str], *args: str) -> Tuple[int, Dict[str, Any], str]:
         text=True,
         encoding="utf-8",
         errors="replace",
-    )
+    timeout=300)
     raw = (proc.stdout or "") + (proc.stderr or "")
     try:
         payload = json.loads(proc.stdout)

@@ -19,6 +19,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from .automation_value import clean_label, verdict_flag
 from .policy_value import int_in_range_or_default
+from src.common.policy_value import TRUTHY_WORDS as _TRUE_VALUES
 
 __all__ = [
     "clean_attempts", "combo_label", "combo_tokens", "env_flag",
@@ -26,7 +27,6 @@ __all__ = [
     "verdict_flag",
 ]
 
-_TRUE_VALUES = {"1", "true", "yes", "on"}
 MAX_TOKENS = 6
 MAX_TOKEN = 32
 # Win32 RegisterHotKey application ids: 0x0000-0xBFFF.

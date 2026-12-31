@@ -93,3 +93,4 @@ jobs:
           path: verify_metrics.db
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s

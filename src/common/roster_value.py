@@ -33,9 +33,8 @@ def text_or_empty(value: Any, limit: int = MAX_TEXT) -> str:
 
 
 def judged_count(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return min(max(value, 0), MAX_COUNT)
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, MAX_COUNT)
 
 
 def clean_agent_rows(value: Any) -> List[Dict[str, Any]]:

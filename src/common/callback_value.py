@@ -30,6 +30,8 @@ Telegram Secret/webhook URL 不跨 IPC，文本与密钥塑形留本地）。
 """
 
 from __future__ import annotations
+
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import finite_number_or_none
 
 import ipaddress
@@ -214,7 +216,7 @@ def callback_text_or_none(value: Any) -> Optional[str]:
     text = "".join(
         ch for ch in value
         if ch in "\n\t\u200c\u200d"
-        or unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        or unicodedata.category(ch) not in UNSAFE_TEXT_CATEGORIES
     ).strip()
     if not text or len(text) > MAX_CALLBACK_TEXT:
         return None
@@ -510,7 +512,7 @@ def delivery_secret_or_none(value: Any) -> Optional[str]:
         return ""
     if not value.strip() or len(value) > _MAX_DELIVERY_SECRET:
         return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            for ch in value):
         return None
     return value
@@ -674,7 +676,7 @@ def form_params_or_none(pairs: Any) -> Optional[Dict[str, str]]:
             ch for ch in value
             if ch in "\n\t\u200c\u200d"
             or unicodedata.category(ch) not in
-            ("Cc", "Cf", "Cs", "Zl", "Zp"))
+            UNSAFE_TEXT_CATEGORIES)
     return out
 
 

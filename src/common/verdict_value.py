@@ -37,7 +37,7 @@ __all__ = [
 ]
 
 _RESERVED = ("__unassigned__", "null", "none", "undefined", "n/a")
-_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES
 
 
 def judged_verdict_space(value: Any) -> Optional[str]:

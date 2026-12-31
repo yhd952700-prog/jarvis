@@ -11,24 +11,12 @@ Installing it and any run needs Hughes approval.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import cli_tool_status
 
 __all__ = ["uv_status"]
 
 
 def uv_status() -> Dict[str, Any]:
-    # PATH probe only; uv is never executed.
-    return {
-        "provider": "uv",
-        "licence": "Apache-2.0",
-        "pinned_version": "0.14.0",
-        "cli_present": shutil.which("uv") is not None,
-        "bundled": False,
-        "runs_code": False,
-        "approval_required": True,
-        "note": "status only; hot Python package/project "
-                "manager part preset, not bundled or "
-                "installed, package operations stay off, "
-                "install and any run need Hughes approval",
-    }
+    return cli_tool_status('uv', 'Apache-2.0', '0.14.0', 'uv', 'status only; hot Python package/project manager part preset, not bundled or installed, package operations stay off, install and any run need Hughes approval')

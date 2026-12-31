@@ -29,6 +29,7 @@ from .redaction import contains_secret
 from .session_value import secret_names_or_none, session_id_or_none
 from .terminal_value import command_text_or_none, true_flag
 from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import TRUTHY_WORDS as _ENABLE_TRUE
 detection_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 MAX_COMMAND_CHARS = 100_000
@@ -588,7 +589,6 @@ def cwd_under_roots(value: Any, roots: Any) -> bool:
     return False
 
 
-_ENABLE_TRUE = frozenset({"true", "1", "yes", "on"})
 _ENABLE_KNOWN = _ENABLE_TRUE | {"false", "0", "no", "off", "disabled",
                                 "enabled"}
 

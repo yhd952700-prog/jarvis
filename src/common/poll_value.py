@@ -70,9 +70,8 @@ def poll_now_or_raise(value: Any) -> float:
 
 def poll_count(value: Any) -> int:
     """Report count: true int only, bounded [0, cap]; garbage 0."""
-    if type(value) is not int:
-        return 0
-    return min(max(value, 0), MAX_POLL_COUNT)
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, MAX_POLL_COUNT)
 
 
 
@@ -83,7 +82,21 @@ def clean_poll_report(out: Any, keys: Iterable[str]) -> Optional[dict]:
     fabricating zeros-as-success."""
     if type(out) is not dict:
         return None
-    return {key: poll_count(out.get(key)) for key in keys}
+    # Bounded scan (ci-check-cluster-a28): an unbounded/infinite
+    # keys iterable hung, an evil __iter__ or unhashable key
+    # crashed out of the garbage-None contract, and a bare
+    # string cleaned per character. Scan at most 1000 exact
+    # string keys; a bare string is one key.
+    from itertools import islice
+
+    if type(keys) is str:
+        keys = [keys]
+    try:
+        return {key: poll_count(out.get(key))
+                for key in islice(keys, 1000)
+                if type(key) is str}
+    except Exception:
+        return None
 
 
 def poll_job_id(value: Any) -> Optional[str]:

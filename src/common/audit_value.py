@@ -29,7 +29,7 @@ import unicodedata
 from enum import Enum
 from typing import Any, Optional
 
-from src.common.policy_value import bounded_value_ok, strict_int
+from src.common.policy_value import bounded_value_ok, int_in_range_or_none, strict_int
 from src.common.redaction import contains_secret, redact_text
 from src.common.retention_value import epoch_or_none
 
@@ -602,18 +602,12 @@ def epoch_filter_or_none(value: Any):
 
 def count_cap_or_none(value: Any, cap: int = MAX_EVENTS_CAP) -> Optional[int]:
     """Strict int capacity in [1, cap], else None."""
-    num = _exact_int(value)
-    if num is None or not 1 <= num <= cap:
-        return None
-    return num
+    return int_in_range_or_none(value, 1, cap)
 
 
 def limit_or_none(value: Any, cap: int = MAX_EVENTS_CAP) -> Optional[int]:
     """Strict int limit in [0, cap] (0 means none), else None."""
-    num = _exact_int(value)
-    if num is None or not 0 <= num <= cap:
-        return None
-    return num
+    return int_in_range_or_none(value, 0, cap)
 
 
 def duration_ms_or_none(value: Any):

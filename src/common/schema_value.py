@@ -33,7 +33,7 @@ MAX_LENGTH_BOUND = 10_000_000
 MAX_ENUM_TEXT = 10_000
 MAX_JSON_SCHEMA_STRING = 65_536
 MAX_JSON_SCHEMA_CHARS = 1_000_000
-_UNSAFE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
+from .policy_value import UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
 
 
 def _unsafe_text(text: str) -> bool:
@@ -125,6 +125,431 @@ def range_pair_or_none(value: Any) -> Optional[Tuple[Optional[float],
     return (lo, hi)
 
 
+def _strip_group_prefix(body: str):
+    """(body, case_insensitive) with group prefix removed.
+
+    ``(?:...)`` was the only prefix the alternation scan stripped, so
+    named ``(?P<n>a|aa)+`` and flag ``(?i:a|aa)+`` groups hid their
+    branches behind the prefix and passed.  ``ci`` is True/False when
+    the prefix sets/clears ``i``, else None (inherit).
+    """
+    if body.startswith("?:"):
+        return body[2:], None
+    m = re.match(r"\?P<[^>]+>", body)
+    if m:
+        return body[m.end():], None
+    m = re.match(r"\?([aiLmsux]*)(?:-([aiLmsux]*))?:", body)
+    if m:
+        on, off = m.group(1), m.group(2) or ""
+        ci = True if "i" in on else False if "i" in off else None
+        return body[m.end():], ci
+    if body.startswith(("?=", "?!", "?<=", "?<!")):
+        return body[3:] if body[2] in "=!" else body[2:], None
+    m = re.match(r"\?\([^)]*\)", body)
+    if m:  # conditional (?(id)yes|no)
+        return body[m.end():], None
+    if body.startswith("?#"):
+        return "", None
+    return body, None
+
+
+def _branch_first_atom(branch: str):
+    """First-atom descriptor + can-match-empty for one alternation branch."""
+    atoms = []
+    i = 0
+    while i < len(branch):
+        ch = branch[i]
+        if ch in "^$":
+            i += 1
+            continue
+        if ch == "(":
+            # Group atom: descriptor unknown (conservative dot), unless the
+            # group is a plain literal/alternation we can see through.
+            depth = 1
+            j = i + 1
+            while j < len(branch) and depth:
+                if branch[j] == "\\":
+                    j += 1
+                elif branch[j] == "(":
+                    depth += 1
+                elif branch[j] == ")":
+                    depth -= 1
+                j += 1
+            inner = _strip_group_prefix(branch[i + 1:j - 1])[0]
+            sub = [_branch_first_atom(b) for b in _split_branches(inner)] \
+                if "|" in inner else [_branch_first_atom(inner)]
+            desc = ("group", tuple(d for d, _, _ in sub))
+            empty = any(e for _, e, _ in sub)
+            i = j
+        elif ch == "[":
+            j = i + 1
+            if j < len(branch) and branch[j] == "^":
+                j += 1
+            if j < len(branch) and branch[j] == "]":
+                j += 1
+            while j < len(branch) and branch[j] != "]":
+                j += 2 if branch[j] == "\\" else 1
+            desc = ("class", branch[i:j + 1])
+            empty = False
+            i = j + 1
+        elif ch == "\\" and i + 1 < len(branch):
+            esc = branch[i + 1]
+            desc = ("esc", esc) if esc in "wdsWDS" else ("lit", esc)
+            empty = False
+            i += 2
+        elif ch == ".":
+            desc = ("dot", "")
+            empty = False
+            i += 1
+        else:
+            desc = ("lit", ch)
+            empty = False
+            i += 1
+        # Optional quantifier on this atom?
+        optional = empty
+        if i < len(branch) and branch[i] in "?*":
+            optional = True
+            i += 1
+            if i < len(branch) and branch[i] == "?":
+                i += 1
+        elif i < len(branch) and branch[i] == "{":
+            m = re.match(r"\{(\d+)(?:,(\d*))?\}", branch[i:])
+            if m:
+                if int(m.group(1)) == 0:
+                    optional = True
+                i += len(m.group(0))
+                if i < len(branch) and branch[i] == "?":
+                    i += 1
+        elif i < len(branch) and branch[i] == "+":
+            i += 1
+            if i < len(branch) and branch[i] == "?":
+                i += 1
+        atoms.append((desc, optional))
+    if not atoms:
+        return ("empty", ""), True, ""
+    literal = "".join(d[1] for d, _ in atoms) \
+        if all(d[0] == "lit" and not opt for d, opt in atoms) else None
+    return atoms[0][0], all(opt for _, opt in atoms), literal
+
+
+def _split_branches(body: str):
+    """Split a group body on top-level alternation bars."""
+    parts, depth, start, i = [], 0, 0, 0
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "[":
+            i += 1
+            if i < len(body) and body[i] == "^":
+                i += 1
+            if i < len(body) and body[i] == "]":
+                i += 1
+            while i < len(body) and body[i] != "]":
+                i += 2 if body[i] == "\\" else 1
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "|" and depth == 0:
+            parts.append(body[start:i])
+            start = i + 1
+        i += 1
+    parts.append(body[start:])
+    return parts
+
+
+def _class_chars(cls: str):
+    """(chars, negated) for a [...] descriptor; ranges capped."""
+    inner = cls[1:-1]
+    negated = inner.startswith("^")
+    if negated:
+        inner = inner[1:]
+    chars = set()
+    i = 0
+    while i < len(inner):
+        if inner[i] == "\\" and i + 1 < len(inner):
+            esc = inner[i + 1]
+            if esc in "wdsWDS":
+                return None, negated
+            chars.add(esc)
+            i += 2
+            continue
+        if i + 2 < len(inner) and inner[i + 1] == "-":
+            lo, hi = ord(inner[i]), ord(inner[i + 2])
+            if hi - lo > 512:
+                return None, negated
+            chars.update(chr(c) for c in range(lo, hi + 1))
+            i += 3
+            continue
+        chars.add(inner[i])
+        i += 1
+    return chars, negated
+
+
+def _esc_has(esc: str, ch: str) -> bool:
+    if esc == "w":
+        return ch.isalnum() or ch == "_"
+    if esc == "d":
+        return ch.isdigit()
+    if esc == "s":
+        return ch.isspace()
+    if esc == "W":
+        return not (ch.isalnum() or ch == "_")
+    if esc == "D":
+        return not ch.isdigit()
+    return not ch.isspace()
+
+
+def _atoms_overlap(a, b) -> bool:
+    if a[0] == "empty" or b[0] == "empty":
+        return True
+    if a[0] == "group":
+        return any(_atoms_overlap(x, b) for x in a[1])
+    if b[0] == "group":
+        return any(_atoms_overlap(a, x) for x in b[1])
+    if a[0] == "dot" or b[0] == "dot":
+        return True
+    if a[0] == "lit" and b[0] == "lit":
+        return a[1] == b[1]
+    if a[0] == "lit" and b[0] == "esc":
+        return _esc_has(b[1], a[1])
+    if a[0] == "esc" and b[0] == "lit":
+        return _esc_has(a[1], b[1])
+    if a[0] == "esc" and b[0] == "esc":
+        disjoint = {frozenset(p) for p in
+                    (("w", "s"), ("d", "s"), ("W", "w"), ("D", "d"),
+                     ("S", "s"))}
+        return frozenset((a[1], b[1])) not in disjoint
+    # class involved
+    if a[0] == "class" and b[0] == "class":
+        ca, na = _class_chars(a[1])
+        cb, nb = _class_chars(b[1])
+        if ca is None or cb is None or na or nb:
+            return True
+        return bool(ca & cb)
+    cls, other = (a, b) if a[0] == "class" else (b, a)
+    chars, negated = _class_chars(cls[1])
+    if chars is None or negated:
+        return True
+    if other[0] == "lit":
+        return other[1] in chars
+    return any(_esc_has(other[1], c) for c in chars)
+
+
+def _branches_overlap(a, b) -> bool:
+    """Plain-literal branches only hazard when one is a prefix of the
+    other (``(bar|baz)+`` partitions deterministically and keeps);
+    anything else falls back to first-atom overlap."""
+    if a[2] is not None and b[2] is not None:
+        return a[2].startswith(b[2]) or b[2].startswith(a[2])
+    return _atoms_overlap(a[0], b[0])
+
+def _fold_desc(desc):
+    if desc[0] == "lit":
+        return ("lit", desc[1].casefold())
+    if desc[0] == "group":
+        return ("group", tuple(_fold_desc(d) for d in desc[1]))
+    if desc[0] == "class" and "\\" not in desc[1]:
+        return ("class", desc[1].lower())
+    return desc
+
+
+def _alternation_hazard(text: str) -> bool:
+    """Quantified group whose alternation branches can match the same
+    prefix (``(a|aa)+``, ``([a-c]|b)+``) or match empty beside a real
+    branch (``(a|a?)+``) backtracks exponentially even though no inner
+    unbounded quantifier exists.  Disjoint branches (``(cat|dog)+``)
+    keep.  Hazard propagates out through wrapping groups, so
+    ``((a|aa))+$`` is caught too."""
+    # stack frames: [body_start, child_hazard, case_insensitive]
+    stack = []
+    global_ci = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "[":
+            i += 1
+            if i < len(text) and text[i] == "^":
+                i += 1
+            if i < len(text) and text[i] == "]":
+                i += 1
+            while i < len(text) and text[i] != "]":
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+            continue
+        if ch == "(":
+            flag_only = re.match(
+                r"\(\?([aiLmsux]+)(?:-([aiLmsux]*))?\)", text[i:])
+            if flag_only:  # (?i) applies to the rest of the pattern
+                if "i" in flag_only.group(1):
+                    global_ci = True
+                elif "i" in (flag_only.group(2) or ""):
+                    global_ci = False
+                i += flag_only.end()
+                continue
+            prefix = re.match(
+                r"\(\?([aiLmsux]*)(?:-([aiLmsux]*))?:", text[i:])
+            if prefix and ("i" in prefix.group(1)
+                           or "i" in (prefix.group(2) or "")):
+                ci = "i" in prefix.group(1)
+            else:
+                ci = global_ci
+            stack.append([i + 1, False, ci])
+            i += 1
+            continue
+        if ch == ")" and stack:
+            start, child_hazard, ci = stack.pop()
+            body = _strip_group_prefix(text[start:i])[0]
+            branches = _split_branches(body)
+            own = False
+            if len(branches) > 1:
+                judged = [_branch_first_atom(b) for b in branches]
+                if ci:  # (?i)(a|A)+ branches overlap after folding
+                    judged = [(_fold_desc(d), e,
+                               lit.casefold() if lit else lit)
+                              for d, e, lit in judged]
+                own = any(empty for _, empty, _ in judged) or any(
+                    _branches_overlap(judged[x], judged[y])
+                    for x in range(len(judged))
+                    for y in range(x + 1, len(judged)))
+            hazard = own or child_hazard
+            rest = text[i + 1:]
+            brace = re.match(r"\{([0-9]+)(?:,([0-9]*))?\}", rest)
+            quantified = rest.startswith(("+", "*")) or (
+                brace is not None and (
+                    brace.group(2) == "" and "," in brace.group(0)
+                    or int(brace.group(2) or brace.group(1)) > 1))
+            if hazard and quantified:
+                return True
+            if stack and hazard:
+                stack[-1][1] = True
+            i += 1
+            continue
+        i += 1
+    return False
+
+
+def _adjacent_unbounded_hazard(text: str) -> bool:
+    """Six adjacent overlapping variable-quantified atoms hang too:
+    ``a*a*a*a*a*a*b`` partitions a 45-char near-miss for >1s and
+    ``a*`` x8 never finishes on 40 chars, though no group exists for
+    the nested-quantifier scan to see.  Runs break on any other atom.
+    """
+    run_desc, run = None, 0
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "(":
+            depth, j = 1, i + 1
+            while j < len(text) and depth:
+                if text[j] == "\\":
+                    j += 1
+                elif text[j] == "(":
+                    depth += 1
+                elif text[j] == ")":
+                    depth -= 1
+                j += 1
+            inner = _strip_group_prefix(text[i + 1:j - 1])[0]
+            desc, i = _single_variable_atom(inner), j
+            if desc is None:
+                run_desc, run = None, 0
+                continue
+            # (a+)(a+)... the group itself is the variable atom
+            _, i = _variable_quantifier(text, i)
+            if run_desc is not None and _atoms_overlap(run_desc, desc):
+                run += 1
+            else:
+                run_desc, run = desc, 1
+            if run >= 5:
+                return True
+            continue
+        elif ch == "[":
+            j = i + 1
+            if j < len(text) and text[j] == "^":
+                j += 1
+            if j < len(text) and text[j] == "]":
+                j += 1
+            while j < len(text) and text[j] != "]":
+                j += 2 if text[j] == "\\" else 1
+            desc, i = ("class", text[i:j + 1]), j + 1
+        elif ch == "\\" and i + 1 < len(text):
+            esc = text[i + 1]
+            desc = ("esc", esc) if esc in "wdsWDS" else ("lit", esc)
+            i += 2
+        elif ch == ".":
+            desc, i = ("dot", ""), i + 1
+        elif ch in "^$|":
+            run_desc, run = None, 0
+            i += 1
+            continue
+        else:
+            desc, i = ("lit", ch), i + 1
+        variable, i = _variable_quantifier(text, i)
+        if not variable:
+            run_desc, run = None, 0
+            continue
+        if run_desc is not None and _atoms_overlap(run_desc, desc):
+            run += 1
+        else:
+            run_desc, run = desc, 1
+        if run >= 5:
+            return True
+    return False
+
+
+def _single_variable_atom(body: str):
+    """Descriptor when a group body is one variable-quantified atom
+    (``(a+)``, ``(?:\\w*)``), else None."""
+    if not body:
+        return None
+    if body[0] == "[":
+        j = body.find("]")
+        if j < 0:
+            return None
+        desc, rest = ("class", body[:j + 1]), body[j + 1:]
+    elif body[0] == "\\" and len(body) > 1:
+        esc = body[1]
+        desc = ("esc", esc) if esc in "wdsWDS" else ("lit", esc)
+        rest = body[2:]
+    elif body[0] == ".":
+        desc, rest = ("dot", ""), body[1:]
+    elif body[0] in "()+*?{}|^$":
+        return None
+    else:
+        desc, rest = ("lit", body[0]), body[1:]
+    variable, end = _variable_quantifier(rest, 0)
+    return desc if variable and end == len(rest) else None
+
+
+def _variable_quantifier(text: str, i: int):
+    """(is_variable, next_index) for a quantifier at ``i``: ``+``,
+    ``*``, ``{n,}`` and bounded ranges with width (``{1,3}``);
+    ``?``/exact ``{3}`` partition deterministically and keep."""
+    if i >= len(text):
+        return False, i
+    if text[i] in "+*":
+        j = i + 1
+        if j < len(text) and text[j] in "?+":
+            j += 1
+        return True, j
+    if text[i] == "{":
+        m = re.match(r"\{(\d*)(?:,(\d*))?\}", text[i:])
+        if m and (m.group(1) or m.group(2) is not None):
+            lo = int(m.group(1)) if m.group(1) else 0
+            hi = None if m.group(2) == "" else \
+                int(m.group(2)) if m.group(2) else lo
+            j = i + m.end()
+            if j < len(text) and text[j] in "?+":
+                j += 1
+            return hi is None or (hi > lo and hi >= 2), j
+    return False, i
+
+
 def _catastrophic_pattern(text: str) -> bool:
     """Nested unbounded quantifier (``(a+)+``) hangs the validator.
 
@@ -165,9 +590,18 @@ def _catastrophic_pattern(text: str) -> bool:
             continue
         unbounded = ch in "+*"
         if ch == "{":
-            match = re.match(r"\{[0-9]+,\}", text[index:])
-            unbounded = match is not None
-            if match:
+            match = re.match(r"\{(\d*)(?:,(\d*))?\}", text[index:])
+            if match and (match.group(1)
+                          or match.group(2) is not None):
+                lo = int(match.group(1)) if match.group(1) else 0
+                hi = None if match.group(2) == "" else \
+                    int(match.group(2)) if match.group(2) else lo
+                # (a{1,3})+ partitions exponentially though every
+                # quantifier is bounded; (a+){10} likewise.  Exact
+                # {3} inner / {2} outer keep (deterministic/quadratic).
+                unbounded = hi is None or (hi > lo and hi >= 2)
+                if closed and (unbounded or (hi or 0) >= 3):
+                    return True
                 index += len(match.group(0)) - 1
         if unbounded:
             if closed:
@@ -177,7 +611,8 @@ def _catastrophic_pattern(text: str) -> bool:
         if ch not in "+*?":
             closed = None
         index += 1
-    return False
+    return _alternation_hazard(text) \
+        or _adjacent_unbounded_hazard(text)
 
 
 def pattern_or_none(value: Any):

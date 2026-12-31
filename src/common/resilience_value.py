@@ -6,6 +6,7 @@ fallback/rate/retry 残留面的配置/身份/旗标/计数形状，防假值
 字符串开闸、repr 身份、无界配置与垃圾形状骑行。
 """
 from __future__ import annotations
+from src.common.policy_value import clamped_int, int_in_range_or_raise
 from src.common.policy_value import finite_number_or_none
 
 import inspect
@@ -185,18 +186,12 @@ def error_message(value: Any, default: str) -> str:
 
 
 def cache_entries(value: Any) -> int:
-    if type(value) is not int \
-            or not 1 <= value <= MAX_CACHE_ENTRIES:
-        raise ValueError(
-            f"cache_max_entries must be an int in 1..{MAX_CACHE_ENTRIES}")
-    return value
+    return int_in_range_or_raise(value, 1, MAX_CACHE_ENTRIES, f"cache_max_entries must be an int in 1..{MAX_CACHE_ENTRIES}")
 
 
 def count(value: Any) -> int:
     """指标计数读面清洗：垃圾/负数/bool 读 0，封顶。"""
-    if type(value) is not int or value < 0:
-        return 0
-    return min(value, MAX_COUNT)
+    return clamped_int(value, 0, 0, MAX_COUNT)
 
 
 def duration(value: Any) -> float:
@@ -213,6 +208,5 @@ def source(value: Any) -> str:
 
 
 def fallback_index(value: Any) -> int:
-    if type(value) is not int:
-        return -1
-    return min(max(value, -1), 10000)
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, -1, -1, 10000)

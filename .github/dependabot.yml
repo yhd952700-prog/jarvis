@@ -40,12 +40,16 @@
 #     (gradle/bundler/swift added ci-workflow-cluster37: cluster27
 #     covered maven/composer/nuget and left these three SDK manifests
 #     with no entry, so their pins never got an update PR.)
-#   docker          / + /.clusterfuzzlite + /infra/{etcd,kafka,
-#                   observability,postgres,qdrant,redis,staging}
-#                   Dockerfile / docker-compose*.yml image pins
-#                   (added ci-workflow-cluster15: no docker entry
-#                   existed, so base/service images never got an
-#                   update PR)
+#   docker          / + /.clusterfuzzlite   Dockerfile FROM pins
+#   docker-compose  / + /infra/{etcd,kafka,observability,postgres,
+#                   qdrant,redis,staging}   compose image: pins
+#                   (cluster15 added docker entries for all nine
+#                   dirs, but docker only reads Dockerfiles: the
+#                   seven infra entries were dead and compose pins
+#                   never got an update PR. cluster40 splits the
+#                   ecosystems; root docker-compose*.yml variants
+#                   ride the / entry -- variant-name coverage is
+#                   unverified until Dependabot opens a real PR.)
 # Grouping + open-PR limits keep this from flooding the heavy 12-shard CI:
 # minor/patch arrive as one grouped PR per ecosystem directory, and major
 # updates get their OWN grouped PR per directory (2026-12-25: ungrouped
@@ -246,6 +250,22 @@ updates:
         patterns: ["*"]
         update-types: [major]
 
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      compose-root-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      compose-root-major:
+        patterns: ["*"]
+        update-types: [major]
+
   - package-ecosystem: docker
     directory: /.clusterfuzzlite
     schedule:
@@ -262,7 +282,7 @@ updates:
         patterns: ["*"]
         update-types: [major]
 
-  - package-ecosystem: docker
+  - package-ecosystem: docker-compose
     directory: /infra/etcd
     schedule:
       interval: weekly
@@ -271,14 +291,14 @@ updates:
     commit-message:
       prefix: chore(deps)
     groups:
-      docker-infra-etcd-minor-patch:
+      compose-infra-etcd-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
-      docker-infra-etcd-major:
+      compose-infra-etcd-major:
         patterns: ["*"]
         update-types: [major]
 
-  - package-ecosystem: docker
+  - package-ecosystem: docker-compose
     directory: /infra/kafka
     schedule:
       interval: weekly
@@ -287,14 +307,14 @@ updates:
     commit-message:
       prefix: chore(deps)
     groups:
-      docker-infra-kafka-minor-patch:
+      compose-infra-kafka-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
-      docker-infra-kafka-major:
+      compose-infra-kafka-major:
         patterns: ["*"]
         update-types: [major]
 
-  - package-ecosystem: docker
+  - package-ecosystem: docker-compose
     directory: /infra/observability
     schedule:
       interval: weekly
@@ -303,14 +323,14 @@ updates:
     commit-message:
       prefix: chore(deps)
     groups:
-      docker-infra-observability-minor-patch:
+      compose-infra-observability-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
-      docker-infra-observability-major:
+      compose-infra-observability-major:
         patterns: ["*"]
         update-types: [major]
 
-  - package-ecosystem: docker
+  - package-ecosystem: docker-compose
     directory: /infra/postgres
     schedule:
       interval: weekly
@@ -319,14 +339,14 @@ updates:
     commit-message:
       prefix: chore(deps)
     groups:
-      docker-infra-postgres-minor-patch:
+      compose-infra-postgres-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
-      docker-infra-postgres-major:
+      compose-infra-postgres-major:
         patterns: ["*"]
         update-types: [major]
 
-  - package-ecosystem: docker
+  - package-ecosystem: docker-compose
     directory: /infra/qdrant
     schedule:
       interval: weekly
@@ -335,14 +355,14 @@ updates:
     commit-message:
       prefix: chore(deps)
     groups:
-      docker-infra-qdrant-minor-patch:
+      compose-infra-qdrant-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
-      docker-infra-qdrant-major:
+      compose-infra-qdrant-major:
         patterns: ["*"]
         update-types: [major]
 
-  - package-ecosystem: docker
+  - package-ecosystem: docker-compose
     directory: /infra/redis
     schedule:
       interval: weekly
@@ -351,14 +371,14 @@ updates:
     commit-message:
       prefix: chore(deps)
     groups:
-      docker-infra-redis-minor-patch:
+      compose-infra-redis-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
-      docker-infra-redis-major:
+      compose-infra-redis-major:
         patterns: ["*"]
         update-types: [major]
 
-  - package-ecosystem: docker
+  - package-ecosystem: docker-compose
     directory: /infra/staging
     schedule:
       interval: weekly
@@ -367,10 +387,10 @@ updates:
     commit-message:
       prefix: chore(deps)
     groups:
-      docker-infra-staging-minor-patch:
+      compose-infra-staging-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
-      docker-infra-staging-major:
+      compose-infra-staging-major:
         patterns: ["*"]
         update-types: [major]
 

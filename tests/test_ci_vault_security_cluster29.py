@@ -29,6 +29,6 @@ def test_prose_kept_and_rescan_clean():
     for s in ['disciplinary warning guidance', 'patreon account settings page',
               'public key fingerprint', '纪律警告 处理说明']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"disciplinary warning {V} 纪律警告 {V} patreon account {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

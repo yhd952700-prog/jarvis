@@ -13,25 +13,13 @@ needs Hughes approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import path_tool_status
 
 __all__ = ["ty_status"]
 
 
 def ty_status() -> Dict[str, Any]:
-    # PATH probe only; ty itself is never executed.
-    found = shutil.which("ty")
-    return {
-        "provider": "ty",
-        "licence": "MIT",
-        "pinned_version": "1.5.0",
-        "installed": found is not None,
-        "bundled": False,
-        "runs_ty": False,
-        "approval_required": True,
-        "note": "status only; mature Python type checker part "
-                "preset, not bundled or installed (wheel "
-                "about 18MB), install and type-check runs "
-                "need Hughes approval",
-    }
+    # PATH probe only; the tool itself is never executed.
+    return path_tool_status('ty', 'MIT', ('ty',), 'runs_ty', 'status only; mature Python type checker part preset, not bundled or installed (wheel about 18MB), install and type-check runs need Hughes approval', pinned_version='1.5.0')

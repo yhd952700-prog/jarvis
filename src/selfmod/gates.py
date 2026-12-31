@@ -440,7 +440,9 @@ def validate_snapshot(snapshot_dir: Path, edits: Sequence[FileEdit]) -> List[str
             if files_root not in payload.parents or not payload.is_file():
                 problems.append(f"回滚点缺少原文件 {rel}")
                 continue
-            if hashlib.sha256(payload.read_bytes()).hexdigest() != entry["sha256"]:
+            with open(payload, "rb") as handle:
+                digest = hashlib.file_digest(handle, "sha256").hexdigest()
+            if digest != entry["sha256"]:
                 problems.append(f"回滚点哈希不符 {rel}")
     return problems
 

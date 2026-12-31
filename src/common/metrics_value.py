@@ -10,6 +10,9 @@ snapshot. Judgement only: counting/aggregation stays with callers.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import TREND_WORDS
+
 from src.common.policy_value import http_status_or_none as _http_status_or_none
 
 import math
@@ -42,8 +45,7 @@ def _invisible(ch: str, *, variation: bool = True) -> bool:
     if variation and (0xFE00 <= code <= 0xFE0F
                       or 0xE0100 <= code <= 0xE01EF):
         return True
-    return unicodedata.category(ch) in (
-        "Cc", "Cf", "Cs", "Zl", "Zp")
+    return unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
 
 
 _canonical = canonical_text
@@ -716,8 +718,7 @@ def presentation_verdict_or_none(value: Any) -> Optional[dict]:
         # metrics-check-f: the core emits exactly three trend
         # labels (injected forecaster reads null); a fabricated
         # or shadow-spelled trend is a fake presentation.
-        if type(trend) is not str or trend not in (
-                "increasing", "decreasing", "stable"):
+        if type(trend) is not str or trend not in TREND_WORDS:
             return None
     confidence_raw = value.get("confidence")
     confidence = (None if confidence_raw is None

@@ -41,6 +41,8 @@ recall-check-c 20261228 残留：包裹/编码拼写召回不到裸名、
 包裹与尾变体点、owners/tags/str_list 宽扫收集判定行。
 """
 from __future__ import annotations
+
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 import math
 import re
 import time
@@ -186,7 +188,7 @@ def _unsafe(text: str, *, multiline: bool = True,
                 return True
             prev = ch
             continue
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return True
         prev = ch
     return False
@@ -723,7 +725,10 @@ def judged_recall_moment(value: Any) -> Optional[Any]:
         return None
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+    try:
+        return value.astimezone(timezone.utc)
+    except Exception:  # broken tzinfo hooks too (a27)
+        return None  # extreme stamp, UTC out of range (a26)
 
 
 def judged_recall_enum(value: Any, enum_cls: Any) -> Optional[Any]:

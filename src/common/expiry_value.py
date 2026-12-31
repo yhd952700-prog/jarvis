@@ -234,7 +234,11 @@ def expiry_moment_or_none(value: Any) -> Optional[datetime]:
     if type(value) is not datetime:
         return None
     if value.tzinfo is not None:
-        return value.astimezone(timezone.utc).replace(tzinfo=None)
+        try:
+            return value.astimezone(timezone.utc).replace(
+                tzinfo=None)
+        except Exception:  # broken tzinfo hooks too (a27)
+            return None  # extreme stamp, UTC out of range (a26)
     return value
 
 
@@ -295,7 +299,11 @@ def iso_expiry_or_none(
         if require_tz:
             return None
         parsed = parsed.replace(tzinfo=timezone.utc)
-    parsed = parsed.astimezone(timezone.utc)
+    try:
+        parsed = parsed.astimezone(timezone.utc)
+        current = current.astimezone(timezone.utc)
+    except OverflowError:
+        return None  # extreme stamp/clock, UTC out of range (a26)
     if (parsed - current).total_seconds() > ahead:
         return None
     return parsed

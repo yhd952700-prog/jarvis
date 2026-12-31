@@ -18,6 +18,8 @@ spellings canonicalise to one identity or read hit (fail closed).
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import fnmatch
 import re
 import unicodedata
@@ -73,7 +75,7 @@ def _shadow(text: str) -> bool:
     from .path_value import filler_or_noncharacter, mixed_homoglyph
 
     return (filler_or_noncharacter(text) or mixed_homoglyph(text)
-            or any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+            or any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
                    for ch in text))
 
 

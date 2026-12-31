@@ -16,29 +16,12 @@ Any run needs Hughes approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import opponent_status
 
 __all__ = ["openmausbot_status"]
 
 
 def openmausbot_status() -> Dict[str, Any]:
-    # Presence probe only; the agent is never executed.
-    present = shutil.which("openmausbot") is not None
-    return {
-        "provider": "openmausbot",
-        "licence": "Apache-2.0",
-        "installed": present,
-        "installed_version": None,
-        "bundled": False,
-        "runs_agent": False,
-        "second_authority": False,
-        "approval_required": True,
-        "note": "status only; whole-machine opponent preset, "
-                "not bundled or installed (own bots/model/"
-                "virtual machine would be a second "
-                "authority, repository about 1.28GB, "
-                "enterprise/ under separate licence never "
-                "taken), learn design and extract parts "
-                "only, any run needs Hughes approval",
-    }
+    return opponent_status('openmausbot', 'Apache-2.0', 'openmausbot', 'status only; whole-machine opponent preset, not bundled or installed (own bots/model/virtual machine would be a second authority, repository about 1.28GB, enterprise/ under separate licence never taken), learn design and extract parts only, any run needs Hughes approval')

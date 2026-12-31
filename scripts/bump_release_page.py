@@ -253,7 +253,7 @@ def run_verify(expected: dict, out: Path, verify_script: Path) -> int:
         ]
     print("复核命令：" + " ".join(command))
     sys.stdout.flush()
-    return subprocess.call(command)
+    return subprocess.call(command, timeout=300)
 
 
 def main(argv: list[str] | None = None) -> int:

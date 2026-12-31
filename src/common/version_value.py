@@ -12,6 +12,8 @@ packaging.version（成熟核心），本模块只收紧接受面。旗标/必�
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import re
 import unicodedata
 from typing import Any, Optional
@@ -65,7 +67,7 @@ def judged_version_text(value: Any) -> Optional[str]:
     # accepted; digit runs are capped like every other segment.
     if secret_shaped_text(text):
         return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            for ch in text):
         return None
     if any(len(run) > _SEGMENT_CAP

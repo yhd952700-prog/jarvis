@@ -15,18 +15,16 @@ approval first.
 from __future__ import annotations
 
 import shutil
-from importlib import metadata
 from typing import Any, Dict
+
+from src.common.policy_value import installed_version_or_none
 
 __all__ = ["vllm_status"]
 
 
 def vllm_status() -> Dict[str, Any]:
     # Metadata + PATH probe only; vLLM itself never runs.
-    try:
-        installed_version = metadata.version("vllm")
-    except metadata.PackageNotFoundError:
-        installed_version = None
+    installed_version = installed_version_or_none("vllm")
     return {
         "provider": "vllm",
         "licence": "Apache-2.0",

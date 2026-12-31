@@ -23,7 +23,7 @@ MAX_EXPRESSION = 4096
 MAX_SCAN_ERRORS = 10_000
 MAX_FEATURES = 64
 MAX_REVOCATIONS = 10_000
-_UNSAFE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
+from .policy_value import UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
 _NO_LICENSE = {"noassertion", "none", "false", "unknown",
                "unlicensed", "unregistered"}
 

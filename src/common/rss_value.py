@@ -24,6 +24,8 @@ are not redone.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
+
 import json as _json
 import math as _math
 import time as _time
@@ -41,6 +43,7 @@ from src.common.failure_value import (
 )
 from src.common.policy_value import strict_int
 from src.common.failure_value import failure_envelope_space
+from src.common.policy_value import SPACE_FAILURE_REASONS
 
 __all__ = [
     "rss_display_text",
@@ -66,8 +69,7 @@ _MAX_INTERVAL = 7 * 24 * 3600
 _SUB_REASONS = frozenset({
     "bad_facts", "unknown_method", "unknown_phase",
     "space_mismatch", "space_missing"})
-_STATUS_REASONS = frozenset({
-    "space_mismatch", "space_missing", "unknown_method"})
+_STATUS_REASONS = frozenset(SPACE_FAILURE_REASONS)
 _VIEW_ERRORS = frozenset({
     "KeyError", "ValueError", "TypeError", "OverflowError",
     "AttributeError"})
@@ -113,7 +115,7 @@ def _canonical_label(value: Any, cap: int) -> Optional[str]:
     if squashed != GLOBAL_SPACE and (
             squashed in ("__unassigned__",)
             or squashed.startswith(
-                ("role:", "principal:", "human:"))):
+                RESERVED_IDENTITY_PREFIXES)):
         return None
     if _mixed_homoglyph(text) or _split_secret(text):
         return None

@@ -91,9 +91,8 @@ def org_flag(value: Any) -> bool:
 
 
 def org_sort_order(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return max(-1_000_000, min(1_000_000, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, -1000000, 1000000)
 
 
 from src.common.policy_value import nonnegative_count_or_zero as _nonnegative_count_or_zero

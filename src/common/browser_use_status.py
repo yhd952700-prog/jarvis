@@ -18,9 +18,9 @@ credentials.
 """
 from __future__ import annotations
 
-import importlib.util
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none
 
 __all__ = ["PINNED_VERSION", "TELEMETRY_OFF_ENV",
            "browser_use_status"]
@@ -33,12 +33,7 @@ TELEMETRY_OFF_ENV = {"ANONYMIZED_TELEMETRY": "false"}
 
 
 def _installed_version() -> Optional[str]:
-    if importlib.util.find_spec("browser_use") is None:
-        return None
-    try:
-        return metadata.version("browser-use")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("browser-use", "browser_use")
 
 
 def browser_use_status() -> Dict[str, Any]:

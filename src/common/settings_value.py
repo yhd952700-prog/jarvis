@@ -16,6 +16,8 @@ the TS core -- this module only judges verdict shape.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import unicodedata
 from typing import Any, Iterable, Optional
@@ -60,7 +62,7 @@ _VOICE_SOURCES = frozenset({"stored", "default", "env"})
 def _unsafe_text(text: str) -> bool:
     return any(
         ch not in ("\u200c", "\u200d")
-        and unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
         for ch in text)
 
 

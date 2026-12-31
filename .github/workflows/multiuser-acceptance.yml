@@ -92,3 +92,4 @@ jobs:
             .acceptance/readable_export/report.json
           if-no-files-found: error
           retention-days: 14
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s

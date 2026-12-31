@@ -26,6 +26,7 @@ authority and labels to the catalog label authority; the
 local weak text copy is deleted.
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_none
 
 import math
 import re
@@ -115,11 +116,7 @@ def user_id_or_none(value: Any) -> Optional[str]:
 
 def backup_count_or_none(value: Any) -> Optional[int]:
     """Backup codes to mint: int 1..32, bool refused, or None."""
-    if type(value) is not int:
-        return None
-    if value < 1 or value > _MAX_BACKUP_COUNT:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, _MAX_BACKUP_COUNT)
 
 
 def _decoded(text: str) -> str:

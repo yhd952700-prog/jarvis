@@ -19,6 +19,8 @@ principal authority); label text delegates to ``draft_value``.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import re
 import threading
@@ -780,9 +782,8 @@ def _judged_max_chars(max_chars: Any) -> Optional[int]:
     return int_in_range_or_none(max_chars, 1, 4096)
 
 
-_RESERVED_IDS = frozenset({
-    "null", "none", "undefined", "n/a", "global_legacy",
-    "__unassigned__"})
+from .principal_names import RESERVED_PRINCIPAL_IDENTITIES \
+    as _RESERVED_IDS  # sole authority (ci-guard-value-cluster31)
 
 
 def _reserved_or_homoglyph(token: str) -> bool:
@@ -976,7 +977,7 @@ def _judged_json_copy(value: Any, depth: int, budget: list,
         # can drop it and desktop can forbid it by name.
         if _filler(value) or _pure_invisible(value) \
                 or any(unicodedata.category(ch)
-                       in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                       in UNSAFE_TEXT_CATEGORIES
                        and ch not in ("\n", "\t", "\u200c", "\u200d")
                        for ch in value) \
                 or any(_noncharacter(ch) for ch in value):
@@ -1374,7 +1375,7 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
                 or _filler(item) or _pure_invisible(item) \
                 or len(item) > COMMAND_ITEM_MAX_CHARS \
                 or any(unicodedata.category(ch)
-                       in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                       in UNSAFE_TEXT_CATEGORIES
                        and ch not in ("\u200c", "\u200d")
                        for ch in item) \
                 or any(_noncharacter(ch) for ch in item):
@@ -1405,7 +1406,7 @@ def session_text_clean(value: Any, max_chars: int) -> str:
         return ""
     text = value.strip()[:cap]
     if _filler(text) or _pure_invisible(text) or any(
-            unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+            unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
             and ch not in ("\u200c", "\u200d") for ch in text) \
             or any(_noncharacter(ch) for ch in text):
         return ""

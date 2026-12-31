@@ -16,6 +16,8 @@ always persist them.
 
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import re
 import unicodedata
@@ -126,7 +128,7 @@ def _has_control(text: str) -> bool:
         ch not in ("\u200d", "\u200c")
         and (_is_invisible(ch)
              or unicodedata.category(ch)
-             in ("Cc", "Cf", "Cs", "Zl", "Zp"))
+             in UNSAFE_TEXT_CATEGORIES)
         for ch in text)
 
 
@@ -783,7 +785,7 @@ def _mascot_text_or_none(
     # Single-line contract (e): newline/tab/control inside an
     # id folded to a space ("a\nb" -> "a b"), a shadow of the
     # spaced spelling; edge ASCII spaces still strip.
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            and ch not in ("\u200c", "\u200d") for ch in value):
         return None
     # NFKC identity (e): fullwidth/NFD spellings are the same
@@ -896,22 +898,14 @@ def seq_or_none(value: Any) -> int | None:
     headroom value: _MAX_SEQ itself is the exhausted sentinel
     for next_seq, never an assignable event seq (assigning it
     overflowed next_seq past SQLite range and crashed emit)."""
-    if type(value) is not int:
-        return None
-    if value < 0 or value > _MAX_SEQ - 1:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, _MAX_SEQ - 1)
 
 
 def next_seq_or_none(value: Any) -> int | None:
     """Next assignable seq: 1.._MAX_SEQ, where _MAX_SEQ reads
     exhausted (no seq left to assign) and must round-trip
     export/import/meta instead of reading back as 1 (reuse)."""
-    if type(value) is not int:
-        return None
-    if value < 1 or value > _MAX_SEQ:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, _MAX_SEQ)
 
 
 def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
@@ -934,7 +928,7 @@ def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
         if ch in ("\n", "\t")
         or (not _is_invisible(ch)
             and unicodedata.category(ch)
-            not in ("Cc", "Cf", "Cs", "Zl", "Zp"))))
+            not in UNSAFE_TEXT_CATEGORIES)))
     if text.strip() and (not _has_substance(text)
                          or any(ch in _FILLERS for ch in text)):
         return ""

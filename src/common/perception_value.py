@@ -46,7 +46,10 @@ def timestamp_or_now(value: Any) -> datetime:
         return now
     stamp = value if value.tzinfo is not None else value.replace(
         tzinfo=timezone.utc)
-    stamp = stamp.astimezone(timezone.utc)
+    try:
+        stamp = stamp.astimezone(timezone.utc)
+    except Exception:  # broken tzinfo hooks too (a27)
+        return now  # extreme stamp reads garbage/now (a26)
     return now if stamp > now + _FUTURE_SKEW else stamp
 
 

@@ -230,9 +230,8 @@ def dispatch_error_parts(error: Any) -> Dict[str, Any]:
 
 def judged_dispatch_count(value: Any) -> int:
     """Tampered-row count: real int only, clamped, else 0."""
-    if type(value) is not int:
-        return 0
-    return min(1000000000, max(0, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, 1000000000)
 
 
 def judged_dispatch_status_code(value: Any) -> int:

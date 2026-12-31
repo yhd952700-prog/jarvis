@@ -1150,7 +1150,10 @@ def judged_report_cell(value: Any) -> str:
     import datetime
     if type(value) in (datetime.datetime, datetime.date,
                        datetime.time):
-        return value.isoformat()
+        try:
+            return value.isoformat()
+        except Exception:
+            return ""  # broken tzinfo hooks read garbage (a27)
     return ""
 
 

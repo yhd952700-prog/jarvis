@@ -145,7 +145,7 @@ def sweep_command(root: Path, skill: str, output: Path) -> list[str]:
 
 def _run_scanner(cmd: list[str], output: Path) -> dict:
     proc = subprocess.run(cmd, env=child_env(), check=False,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, timeout=900)
     # Scanner exits 1 when findings exist; the JSON report is the
     # authority, not the exit code. Missing/unparseable report is
     # an error, never a pass.
@@ -269,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         build_command(target, scanner_args),
         env=child_env(),
         check=False,
-    )
+     timeout=900,)
     return proc.returncode
 
 

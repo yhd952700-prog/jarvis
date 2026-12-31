@@ -171,7 +171,8 @@ def restic_restore_verify(repo: Path, seed: bytes, snapshot_id: str,
                 or not candidate.resolve().is_relative_to(target_root):
             missing.append(rel)
             continue
-        digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+        with open(candidate, "rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
         if digest != expected:
             mismatched.append(rel)
     ok = proc.returncode == 0 and not missing and not mismatched

@@ -6,6 +6,8 @@ SecretManager / VaultClient 配置 / vault_posture 同走本模块：
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import base64
 import binascii
 import math
@@ -15,6 +17,7 @@ from itertools import islice
 from typing import Any
 from urllib.parse import urlparse
 from src.common.policy_value import true_bool as _true_bool
+from src.common.policy_value import LOOPBACK_HOSTS as _LOOPBACK
 vault_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 
 __all__ = [
@@ -31,7 +34,6 @@ __all__ = [
 ]
 
 _SEG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
-_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
 def _invisible(text: str) -> bool:
@@ -51,7 +53,7 @@ def _invisible(text: str) -> bool:
         if o == 0x034F or 0xFE00 <= o <= 0xFE0F \
                 or 0xE0100 <= o <= 0xE01EF or 0xE0000 <= o <= 0xE007F:
             return True
-        if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        if unicodedata.category(c) in UNSAFE_TEXT_CATEGORIES:
             return True
     return False
 

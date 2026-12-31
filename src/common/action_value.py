@@ -20,10 +20,10 @@ import copy
 from enum import Enum
 from typing import Any, Dict, Optional, Tuple, Type, TypeVar
 
-from .policy_value import finite_number_or_none, strict_bool, true_bool
+from .policy_value import finite_in_range_or_none, strict_bool, true_bool
 from .redaction import redact_text
 from .session_value import session_label_or_none, session_params_or_none
-from src.common.policy_value import strict_int
+from src.common.policy_value import int_in_range_or_none, strict_int
 
 MAX_ACTION = 128
 MAX_REF = 512
@@ -68,10 +68,7 @@ def enum_member_or_none(value: Any, enum: Type[E]) -> Optional[E]:
 
 
 def step_or_none(value: Any) -> Optional[int]:
-    number = _exact_int(value)
-    if number is None or not 1 <= number <= MAX_STEP:
-        return None
-    return number
+    return int_in_range_or_none(value, 1, MAX_STEP)
 
 
 def params_or_none(value: Any) -> Optional[Dict[str, Any]]:
@@ -130,10 +127,7 @@ def optional_text_or_none(value: Any,
 
 
 def finite_time_or_none(value: Any) -> Optional[float]:
-    number = finite_number_or_none(value)
-    if number is None or not -MAX_TIME <= number <= MAX_TIME:
-        return None
-    return number
+    return finite_in_range_or_none(value, -MAX_TIME, MAX_TIME)
 
 
 def clean_text(value: Any, high: int = MAX_TEXT) -> str:

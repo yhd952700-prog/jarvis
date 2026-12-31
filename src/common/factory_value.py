@@ -51,8 +51,23 @@ def correlation_id_or_none(value: Any) -> Optional[str]:
 
 def factory_token_or_none(value: Any,
                           allowed: Iterable[str]) -> Optional[str]:
-    if type(value) is str and value in frozenset(allowed):
-        return value
+    if type(value) is not str:
+        return None
+    # Bounded scan (ci-check-cluster-a28): frozenset(allowed)
+    # materialised an unbounded/infinite iterable whole and an
+    # evil __iter__ crashed out of the garbage-None contract; a
+    # bare string matched per character. Scan at most 10000
+    # exact-string candidates; a bare string is one candidate.
+    from itertools import islice
+
+    if type(allowed) is str:
+        allowed = [allowed]
+    try:
+        for candidate in islice(allowed, 10000):
+            if type(candidate) is str and candidate == value:
+                return value
+    except Exception:
+        return None
     return None
 
 

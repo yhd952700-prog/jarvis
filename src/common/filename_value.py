@@ -19,7 +19,11 @@ _PREFIX_RE = re.compile(r"[^A-Za-z0-9_-]+")
 
 
 def _bad_char(ch: str) -> bool:
-    return ch in _ILLEGAL or ord(ch) < 32 or ord(ch) == 127
+    # Lone surrogates (JSON "\ud800") are not encodable UTF-8:
+    # reject/strip like control chars instead of crashing encode()
+    # (ci-other-cluster-b19).
+    return (ch in _ILLEGAL or ord(ch) < 32 or ord(ch) == 127
+            or 0xD800 <= ord(ch) <= 0xDFFF)
 
 
 def single_component_name(value: Any) -> Optional[str]:
@@ -45,7 +49,7 @@ def cap_filename(name: str, max_bytes: int = 255) -> str:
     """按字节上限截断，短扩展名保留。"""
     if not isinstance(name, str):
         return ""
-    name = str.__str__(name)
+    name = str.__str__(name).encode("utf-8", "ignore").decode("utf-8")
     if type(max_bytes) is not int:
         max_bytes = 255
     if len(name.encode("utf-8")) <= max_bytes:
@@ -81,7 +85,23 @@ def generated_filename(original: Any, prefix: Any,
     ext = f".{ext.lower()}" if dot and ext else ""
     if ext and not _EXT_RE.match(ext):
         ext = ""
-    if ext in {str(item).lower() for item in dangerous_extensions}:
+    # Bounded scan (ci-check-cluster-a28): an unbounded/infinite
+    # dangerous iterable hung, an evil __str__ item crashed, and
+    # a bare ".exe" string split per character so the dangerous
+    # extension never matched and rode through. Scan at most
+    # 1000 exact strings; a bare string is one extension; a
+    # scan that raises drops the extension (fail-closed).
+    from itertools import islice
+
+    if type(dangerous_extensions) is str:
+        dangerous_extensions = [dangerous_extensions]
+    try:
+        dangerous = {str.__getitem__(item, slice(None)).lower()
+                     for item in islice(dangerous_extensions, 1000)
+                     if isinstance(item, str)}
+    except Exception:
+        dangerous = None
+    if ext and (dangerous is None or ext in dangerous):
         ext = ".txt"
     clean_prefix = _PREFIX_RE.sub(
         "-", judged_text(prefix) or "").strip("-_")[:32] or "upload"
@@ -94,6 +114,6 @@ def disposition_attachment(filename: Any) -> str:
     text = judged_text(filename) or "download"
     encoded = "".join(
         ch if 32 <= ord(ch) < 127 and ch not in '"%' else
-        "".join(f"%{byte:02X}" for byte in ch.encode("utf-8"))
+        "".join(f"%{byte:02X}" for byte in ch.encode("utf-8", "replace"))
         for ch in text)
     return f'attachment; filename="{encoded or "download"}"'

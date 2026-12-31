@@ -133,38 +133,50 @@ def read_anchors(path: str) -> List[Dict[str, Any]]:
     """
     if not isinstance(path, str) or not path or "\x00" in path:
         raise AnchorCorruptError("anchor path invalid")
+    # Stream line by line with a per-line cap: readlines() held the
+    # whole (<=64MiB) file plus a line list beside the records, and
+    # one giant line was read whole before any cap could judge it.
+    records: List[Dict[str, Any]] = []
     try:
         if os.path.getsize(path) > _MAX_ANCHOR_BYTES:
             raise AnchorCorruptError("anchor file too large")
-        with open(path, encoding="utf-8") as fh:
-            lines = fh.readlines()
+        fh = open(path, encoding="utf-8")
     except AnchorCorruptError:
         raise
     except FileNotFoundError:
         return []
     except OSError as exc:
         raise AnchorCorruptError(f"anchor file unreadable: {exc}") from exc
-    if len(lines) > _MAX_ANCHOR_RECORDS:
-        raise AnchorCorruptError("anchor file has too many records")
-    records: List[Dict[str, Any]] = []
-    for lineno, line in enumerate(lines, 1):
-        if not line.strip():
-            raise AnchorCorruptError(f"anchor line {lineno}: blank line")
-        try:
-            obj = json.loads(line)
-        except ValueError as exc:
-            raise AnchorCorruptError(
-                f"anchor line {lineno}: invalid JSON: {exc}") from exc
-        record = _validate_record(obj, lineno)
-        if records:
-            prev = records[-1]
-            if (record["pruned_through_seq"] < prev["pruned_through_seq"]
-                    or record["tail_seq"] < prev["tail_seq"]):
+    with fh:
+        lineno = 0
+        while True:
+            line = fh.readline(1024 * 1024 + 1)
+            if not line:
+                break
+            lineno += 1
+            if lineno > _MAX_ANCHOR_RECORDS:
                 raise AnchorCorruptError(
-                    f"anchor line {lineno}: floor/tail regressed "
-                    f"({prev['pruned_through_seq']}/{prev['tail_seq']} -> "
-                    f"{record['pruned_through_seq']}/{record['tail_seq']})")
-        records.append(record)
+                    "anchor file has too many records")
+            if len(line) > 1024 * 1024 and not line.endswith("\n"):
+                raise AnchorCorruptError(
+                    f"anchor line {lineno}: line too long")
+            if not line.strip():
+                raise AnchorCorruptError(f"anchor line {lineno}: blank line")
+            try:
+                obj = json.loads(line)
+            except ValueError as exc:
+                raise AnchorCorruptError(
+                    f"anchor line {lineno}: invalid JSON: {exc}") from exc
+            record = _validate_record(obj, lineno)
+            if records:
+                prev = records[-1]
+                if (record["pruned_through_seq"] < prev["pruned_through_seq"]
+                        or record["tail_seq"] < prev["tail_seq"]):
+                    raise AnchorCorruptError(
+                        f"anchor line {lineno}: floor/tail regressed "
+                        f"({prev['pruned_through_seq']}/{prev['tail_seq']} -> "
+                        f"{record['pruned_through_seq']}/{record['tail_seq']})")
+            records.append(record)
     return records
 
 

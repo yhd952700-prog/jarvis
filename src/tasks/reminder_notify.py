@@ -36,6 +36,10 @@ from src.common.atomic_write import atomic_write_text, exclusive_file_lock
 
 _TRUTHY = {"1", "true", "yes", "on", "enabled"}
 
+#: Outbox line cap (chars), same bound as the skill-audit line
+#: cap: a longer line is corruption, never a real record.
+_OUTBOX_LINE_CAP = 4 * 1024 * 1024
+
 
 @dataclass
 class NotifyResult(AsDictMixin):
@@ -105,14 +109,27 @@ def _outbox_has_key(path: str, idempotency_key: str) -> bool:
     """出站队列里是否已有同一幂等键（O(行数)，提醒量级下可忽略）。"""
     try:
         with open(path, "r", encoding="utf-8") as handle:
-            for line in handle:
-                if idempotency_key not in line:
+            while True:
+                # Segmented read (audit-line cap precedent):
+                # iteration materialises a giant line whole before
+                # the key check; oversize lines cannot be a real
+                # outbox record and are skipped.
+                chunk = handle.readline(_OUTBOX_LINE_CAP + 1)
+                if not chunk:
+                    break
+                if len(chunk) > _OUTBOX_LINE_CAP \
+                        and not chunk.endswith("\n"):
+                    while chunk and not chunk.endswith("\n"):
+                        chunk = handle.readline(_OUTBOX_LINE_CAP + 1)
+                    continue
+                if idempotency_key not in chunk:
                     continue
                 try:
-                    payload = json.loads(line)
-                except ValueError:
+                    payload = json.loads(chunk)
+                except (ValueError, RecursionError):
                     continue
-                if payload.get("idempotency_key") == idempotency_key:
+                if isinstance(payload, dict) and \
+                        payload.get("idempotency_key") == idempotency_key:
                     return True
     except OSError:
         return False

@@ -262,7 +262,7 @@ class Instance:
                 subprocess.run(
                     ["taskkill", "/F", "/T", "/PID", str(self.proc.pid)],
                     capture_output=True,
-                )
+                timeout=60)
             else:
                 self.proc.terminate()
         try:
@@ -2270,7 +2270,7 @@ def legacy_recovery_migration(report: Report) -> None:
             document = {}
         report.check(item, "迁移后文件是 DPAPI 密文",
                      document.get("protection"), "dpapi-current-user", str(document)[:120])
-        acl = subprocess.run(["icacls", path], capture_output=True, text=True).stdout
+        acl = subprocess.run(["icacls", path], capture_output=True, text=True, timeout=60).stdout
         bad_acl = [marker for marker in ("(I)", "Everyone", "BUILTIN\\Users") if marker in acl]
         report.check(item, "迁移文件 ACL 仅当前用户", bad_acl, [], acl.strip()[:120])
 

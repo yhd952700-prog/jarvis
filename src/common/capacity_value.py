@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 from src.common.policy_value import (
-    finite_number_or_none as _finite_number_or_none,
+    finite_in_range_or_none,
     finite_positive_number_or_none,
 )
 
@@ -28,7 +28,4 @@ decay_or_none = finite_positive_number_or_none
 
 
 def activation_or_none(value: Any) -> float | None:
-    number = _finite_number_or_none(value)
-    if number is None or not 0 <= number <= 1:
-        return None
-    return number
+    return finite_in_range_or_none(value, 0, 1)

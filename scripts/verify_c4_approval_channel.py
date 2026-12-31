@@ -342,7 +342,7 @@ def _tracked_files() -> List[pathlib.Path]:
         out = subprocess.run(
             ["git", "ls-files", "-z"],
             cwd=str(REPO_ROOT), capture_output=True, text=True, check=True,
-        )
+         timeout=120,)
     except (OSError, subprocess.CalledProcessError):
         # git 不可用时退化为文件树遍历：检查**仍然完整执行**，只是取证来源不同。
         # 这是降级取证，不是"拿不到证据却 exit 0"。

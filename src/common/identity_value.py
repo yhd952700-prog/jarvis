@@ -19,6 +19,8 @@ legacy read faces keep valid entries only -- never str()-ified,
 never character-split.
 """
 from __future__ import annotations
+
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 from .enum_value import canonical_enum_folded_or_none
 
 import ipaddress
@@ -66,10 +68,8 @@ def _fold_shadow(text: str) -> Optional[str]:
     return folded
 
 
-_RESERVED_IDENTITIES = frozenset({
-    "null", "none", "undefined", "n/a", "global_legacy",
-    "__unassigned__",
-})
+from src.common.principal_names import RESERVED_PRINCIPAL_IDENTITIES \
+    as _RESERVED_IDENTITIES  # sole authority (ci-guard-value-cluster31)
 
 
 def _enclosing_mark(text: str) -> bool:
@@ -202,7 +202,7 @@ def _reserved_identity(text: str) -> bool:
     squashed = "".join(text.casefold().split())
     if text.casefold() in _RESERVED_IDENTITIES \
             or squashed.startswith(
-                ("role:", "principal:", "human:")):
+                RESERVED_IDENTITY_PREFIXES):
         return True
     # Leet reserved placeholders (nu11/gl0bal_legacy) rode
     # display/identity/account-row faces beside the bare

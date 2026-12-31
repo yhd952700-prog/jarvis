@@ -13,28 +13,12 @@ credentials. Any run needs Hughes approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import opponent_status
 
 __all__ = ["opencode_status"]
 
 
 def opencode_status() -> Dict[str, Any]:
-    # Presence probe only; the agent is never executed.
-    present = shutil.which("opencode") is not None
-    return {
-        "provider": "opencode",
-        "licence": "MIT",
-        "installed": present,
-        "installed_version": None,
-        "bundled": False,
-        "runs_agent": False,
-        "second_authority": False,
-        "approval_required": True,
-        "note": "status only; whole-machine opponent preset, "
-                "not bundled or installed (own TUI/desktop/"
-                "server would be a second authority, npm "
-                "package about 216MB), learn design and "
-                "extract parts only, any run needs Hughes "
-                "approval",
-    }
+    return opponent_status('opencode', 'MIT', 'opencode', 'status only; whole-machine opponent preset, not bundled or installed (own TUI/desktop/server would be a second authority, npm package about 216MB), learn design and extract parts only, any run needs Hughes approval')

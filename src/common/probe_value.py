@@ -103,7 +103,10 @@ def probe_ports(value: Any) -> list[int]:
     if type(value) not in (list, tuple, range):
         return []
     out: list[int] = []
-    for item in list(value)[:256]:
+    # Slice before materialising (ci-check-cluster-a28):
+    # list(range(10**15))[:256] allocated the whole range
+    # first (MemoryError); list/tuple/range all slice bounded.
+    for item in value[:256]:
         port = probe_port_or_none(item)
         if port is not None and port not in out:
             out.append(port)

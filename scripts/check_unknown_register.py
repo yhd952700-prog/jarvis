@@ -154,7 +154,7 @@ class _Git:
                 ["git", *args], cwd=str(self.repo),
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 check=False,
-            ).returncode == 0
+             timeout=120,).returncode == 0
         except (OSError, subprocess.SubprocessError):
             return False
 

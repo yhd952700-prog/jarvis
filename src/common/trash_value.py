@@ -106,7 +106,10 @@ def _parse_stamp(value: Any) -> Optional[datetime]:
     if parsed.tzinfo is None:
         # 存量 naive 时间按 UTC 读，绝不与 aware 时钟比较崩整批。
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+    try:
+        return parsed.astimezone(timezone.utc)
+    except Exception:  # broken tzinfo hooks too (a27)
+        return None  # extreme stamp, UTC out of range (a26)
 
 
 def judged_moment(value: Any) -> Optional[datetime]:
@@ -118,7 +121,10 @@ def judged_moment(value: Any) -> Optional[datetime]:
         return None
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+    try:
+        return value.astimezone(timezone.utc)
+    except Exception:  # broken tzinfo hooks too (a27)
+        return None  # extreme stamp, UTC out of range (a26)
 
 
 def clean_account_trash_entry(key: Any, entry: Any) -> Optional[dict]:

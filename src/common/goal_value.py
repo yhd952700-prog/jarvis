@@ -15,6 +15,7 @@ descriptions (``None`` -> caller raises), read faces fail closed --
 never str()-ified, never character-split.
 """
 from __future__ import annotations
+from src.common.policy_value import clamped_int
 import itertools
 import math
 import re
@@ -349,9 +350,8 @@ def depends_on_list(value: Any) -> List[str]:
 
 def task_priority(value: Any) -> int:
     """True int priority clamped to the documented 0..10."""
-    if type(value) is not int:
-        return 0
-    return max(0, min(10, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, 10)
 
 
 def _clean_goal_json(value: Any) -> Any:
@@ -474,9 +474,7 @@ def goal_error_text(error: Any) -> str:
 
 def goal_count(value: Any) -> int:
     """True non-negative count, else 0 (never bool/str/NaN)."""
-    if type(value) is not int or value < 0:
-        return 0
-    return min(value, 10 ** 9)
+    return clamped_int(value, 0, 0, 10 ** 9)
 
 
 # ── goal-check-b 20261227: goal-notify contract + adapter ──

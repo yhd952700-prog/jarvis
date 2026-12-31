@@ -11,6 +11,8 @@ capability_value，不另立副本。坏形状读 None/False 由调用方按
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import json
 import re
 import unicodedata
@@ -401,7 +403,8 @@ def has_plaintext_key_field(row: Any, _depth: int = 0,
     if type(row) is dict:
         return any(
             _is_plaintext_field(k)
-            or not (k in ("key_id", "space_id") and type(v) is str)
+            or not (type(k) is str and k in ("key_id", "space_id")
+                    and type(v) is str)
             and has_plaintext_key_field(v, _depth + 1, _budget)
             for k, v in row.items())
     if type(row) in (list, tuple):
@@ -433,7 +436,8 @@ def has_secret_text_field(row: Any, _depth: int = 0,
         # judged identity face never echoes a secret-shaped id);
         # a container under key_id/space_id still recurses.
         return any(has_secret_text_field(k, _depth + 1, _budget)
-                   or not (k in ("key_id", "space_id")
+                   or not (type(k) is str
+                           and k in ("key_id", "space_id")
                            and type(v) is str)
                    and has_secret_text_field(v, _depth + 1, _budget)
                    for k, v in row.items())
@@ -495,7 +499,7 @@ def judged_hmac_key(value: Any) -> Optional[bytes]:
 
 
 def _unsafe_text(value: str) -> bool:
-    return any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    return any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
                or ch == "\u034f" or _noncharacter(ch) for ch in value)
 
 

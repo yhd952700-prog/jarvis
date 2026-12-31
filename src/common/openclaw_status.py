@@ -14,27 +14,12 @@ Hughes approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import opponent_status
 
 __all__ = ["openclaw_status"]
 
 
 def openclaw_status() -> Dict[str, Any]:
-    # Presence probe only; the gateway is never executed.
-    present = shutil.which("openclaw") is not None
-    return {
-        "provider": "openclaw",
-        "licence": "MIT",
-        "installed": present,
-        "installed_version": None,
-        "bundled": False,
-        "runs_gateway": False,
-        "second_authority": False,
-        "approval_required": True,
-        "note": "status only; whole-machine opponent preset, "
-                "not bundled or installed (own gateway would "
-                "be a second authority, about 200MB binary "
-                "and over 1GB RAM), learn design and extract "
-                "parts only, any run needs Hughes approval",
-    }
+    return opponent_status('openclaw', 'MIT', 'openclaw', 'status only; whole-machine opponent preset, not bundled or installed (own gateway would be a second authority, about 200MB binary and over 1GB RAM), learn design and extract parts only, any run needs Hughes approval', runs_key='runs_gateway')

@@ -1,4 +1,5 @@
-"""Guard: merge gate four checks (Hughes 2026-12-30 backlog)."""
+"""Guard: merge gate five checks (Hughes 2026-12-30 backlog;
+cluster40 claim-lint hard gate, doc-audit #200-#210)."""
 import subprocess
 import sys
 from pathlib import Path
@@ -36,6 +37,7 @@ BASE = {"src/mod.py": "X=1\n", "tests/test_mod.py": "def test_x():\n    assert T
         "requirements.txt": "", "NOTICE.md": "n\n",
         "docs/compliance/sbom-cyclonedx.json": "{}\n",
         "scripts/check_docs_commands.py": "import sys; sys.exit(0)\n",
+        "scripts/lint_audit_claims.py": "import sys; sys.exit(0)\n",
         "README.md": "hi\n"}
 
 
@@ -94,3 +96,20 @@ def test_docs_command_failure_blocked(tmp_path):
     _commit(repo, {"README.md": "run --nope\n"})
     fails = check_diff(repo, "HEAD~1", "HEAD")
     assert any(f.startswith("docs:") for f in fails), fails
+
+
+def test_claim_lint_failure_blocked(tmp_path):
+    """Blocked-error record: a new un-caveated claim must be refused
+    by the merge gate before push, not discovered by doc-audit CI."""
+    repo = _repo(tmp_path, dict(BASE, **{
+        "scripts/lint_audit_claims.py":
+        "import sys; print('FAIL: 1 NEW un-caveated claim'); sys.exit(1)\n"}))
+    _commit(repo, {"docs/guide.md": "HC-01 is tamper-proof.\n"})
+    fails = check_diff(repo, "HEAD~1", "HEAD")
+    assert any(f.startswith("claim:") for f in fails), fails
+
+
+def test_claim_lint_pass_allows_markdown(tmp_path):
+    repo = _repo(tmp_path, dict(BASE))
+    _commit(repo, {"docs/guide.md": "honest docs\n"})
+    assert check_diff(repo, "HEAD~1", "HEAD") == []

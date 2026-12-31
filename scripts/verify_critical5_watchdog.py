@@ -217,7 +217,7 @@ def _git(*args):
     try:
         proc = subprocess.run(
             ["git", *args], cwd=str(REPO), capture_output=True, text=True
-        )
+        , timeout=120)
     except Exception:  # noqa: BLE001  (no git on host -> resolved as UNRESOLVED)
         return None
     if proc.returncode != 0:
@@ -516,7 +516,7 @@ else:
     for cand in ("/usr/bin/bash", "/usr/bin/sh", "bash", "sh", "/bin/bash", "/bin/sh"):
         if cand.startswith("/") and not os.path.exists(cand):
             continue
-        probe = subprocess.run([cand, "-c", "true"], capture_output=True, text=True)
+        probe = subprocess.run([cand, "-c", "true"], capture_output=True, text=True, timeout=120)
         if probe.returncode != 0:
             continue
         check = subprocess.run(
@@ -524,7 +524,7 @@ else:
             env={**os.environ, "CRIT5_PROBE": "ok"},
             capture_output=True,
             text=True,
-        )
+         timeout=120,)
         if check.returncode == 0:
             bash = cand
             break
@@ -548,7 +548,7 @@ else:
             env=env,
             capture_output=True,
             text=True,
-        )
+         timeout=600,)
         status = "OK " if proc.returncode == expected_code else "BAD"
         print(
             f"  [{status}] result={result!r:12} -> exit {proc.returncode} "

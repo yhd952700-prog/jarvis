@@ -189,7 +189,7 @@ class ProductionLanInstance:
     def stop(self) -> None:
         if self.proc is not None and self.proc.poll() is None:
             if os.name == "nt":
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.proc.pid)], capture_output=True)
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.proc.pid)], capture_output=True, timeout=60)
             else:
                 self.proc.terminate()
         try:

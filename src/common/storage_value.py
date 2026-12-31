@@ -23,6 +23,7 @@ second copies here. Composite keys (``user:alice:api``), model
 colons (``llama3:8b``), endpoint paths and cafe/CJK text keep.
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_default
 
 import math
 import time
@@ -122,11 +123,7 @@ def storage_tags(value: Any) -> Dict[str, str]:
 
 def storage_count(value: Any) -> int:
     """True non-negative bounded count; garbage reads zero."""
-    if type(value) is not int:
-        return 0
-    if value < 0 or value > MAX_STORAGE_COUNT:
-        return 0
-    return value
+    return int_in_range_or_default(value, 0, MAX_STORAGE_COUNT, 0)
 
 
 def storage_timestamp(value: Any) -> float:

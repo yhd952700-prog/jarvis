@@ -22,12 +22,12 @@ from typing import Any, Dict, List, Optional
 from .catalog_value import registry_label_or_none, timeout_or_none
 from .policy_value import single_line_text, str_entries, true_bool
 from .policy_value import int_in_range_or_default
+from src.common.policy_value import RISK_LEVEL_NAMES as RISKS
 
 MAX_LABEL = 200
 MAX_DESCRIPTION = 4000
 MAX_DEPENDENCIES = 64
 MAX_SCHEMA_KEYS = 256
-RISKS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 MAX_SCHEMA_NODES = 20000
 MAX_SCHEMA_CHARS = 1_000_000
 

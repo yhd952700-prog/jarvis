@@ -228,10 +228,10 @@ def manifest(root: Path) -> Dict[str, Dict[str, object]]:
         if p.is_symlink():
             continue
         if p.is_file():
-            h = hashlib.sha256()
-            h.update(p.read_bytes())
+            with open(p, "rb") as handle:
+                digest = hashlib.file_digest(handle, "sha256").hexdigest()
             out[str(p.relative_to(root))] = {
-                "size": p.stat().st_size, "sha256": h.hexdigest()}
+                "size": p.stat().st_size, "sha256": digest}
     return out
 
 

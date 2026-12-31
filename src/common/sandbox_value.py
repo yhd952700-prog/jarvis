@@ -19,6 +19,7 @@ from typing import Any, Optional
 from .policy_value import strict_int
 from src.common.policy_value import exact_dict_copy
 from src.common.policy_value import finite_nonnegative_or_none as _finite_nonnegative_or_none
+from src.common.policy_value import RISK_LEVEL_NAMES as _RISK_TIERS
 finite_nonneg_number_or_none = _finite_nonnegative_or_none  # sole authority: policy_value.finite_nonnegative_or_none (ci-other-cluster-a20)
 
 # A sandbox run longer than a day is a hung run, not a limit; config
@@ -27,7 +28,6 @@ finite_nonneg_number_or_none = _finite_nonnegative_or_none  # sole authority: po
 MAX_TIMEOUT_SECONDS = 86_400
 MAX_CONFIG_TIMEOUT_SECONDS = 3_600
 
-_RISK_TIERS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 
 

@@ -60,10 +60,18 @@ def parse_xml(data: Union[bytes, str]) -> Any:
     except ImportError as exc:
         raise XmlParseError("lxml 未安装，XML 解析不可用") from exc
     if isinstance(data, str):
+        # Exact text copy: a str subclass encode()/strip() hook
+        # parsed different XML than the declared text, or crashed
+        # out of the XmlParseError contract (ci-other-cluster-a25).
+        data = str.__str__(data)
         if not data.strip():
             raise XmlParseError("XML 输入为空")
         # 已解码文本：强制 UTF-8，声明里的 encoding 不得二次解码乱码。
-        raw = data.encode("utf-8")
+        try:
+            raw = data.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            # Lone surrogates (JSON "\\ud800") are not UTF-8 text.
+            raise XmlParseError("XML 输入含孤代理字符") from exc
         parser = _parser(etree, encoding="utf-8")
     elif isinstance(data, (bytes, bytearray)):
         if not bytes(data).strip():
@@ -94,4 +102,5 @@ def local_name(tag: Any) -> str:
     Sole authority for the ``{ns}name`` -> ``name`` strip that summary
     and document-job modules each copied as a private ``_local``.
     """
-    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+    return (str.__str__(tag).rsplit("}", 1)[-1]
+            if isinstance(tag, str) else "")

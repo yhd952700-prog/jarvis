@@ -9,6 +9,8 @@ text/mapping/bool primitives; no second copy.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
@@ -42,7 +44,7 @@ _judged_bound = bounded_int_or_none
 
 
 def _unsafe(text: str) -> bool:
-    return any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    return any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
                for ch in text)
 
 

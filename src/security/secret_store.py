@@ -291,7 +291,9 @@ def _copy_store_dir_and_verify(source: Path, target: Path) -> None:
                 handle.flush()
                 os.fsync(handle.fileno())
             _secure_chmod(str(dst))
-            if hashlib.sha256(dst.read_bytes()).hexdigest() != digest:
+            with open(dst, "rb") as handle:
+                copied = hashlib.file_digest(handle, "sha256").hexdigest()
+            if copied != digest:
                 raise OSError(f"密钥库迁移副本内容不一致：{rel}")
         # 锁内再校验一次源目录：等锁期间旧版本进程可能增删过文件。
         if _tree_digest(source) != expected:

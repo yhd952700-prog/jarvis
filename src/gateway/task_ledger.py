@@ -115,6 +115,10 @@ from src.common.task_priority import (
 
 logger = logging.getLogger(__name__)
 
+#: Archive shard line cap (chars), same bound as the skill-audit
+#: line cap: a longer line is corruption, never a real entry.
+_ARCHIVE_LINE_CAP = 4 * 1024 * 1024
+
 LEDGER_FILENAME = "jarvis_tasks.db"
 LEDGER_ENV_VAR = "JARVIS_TASK_LEDGER_DB"
 SCHEMA_VERSION = 3
@@ -2523,13 +2527,25 @@ class TaskLedger(SqliteTxMixin):
         opener = gzip.open if path.endswith(".gz") else open
         try:
             with opener(path, "rt", encoding="utf-8") as handle:
-                for line in handle:
-                    text = line.strip()
+                while True:
+                    # Segmented read (audit-line cap precedent):
+                    # iteration materialises a giant/gzip-bomb line
+                    # whole; oversize lines are skipped, not parsed.
+                    chunk = handle.readline(_ARCHIVE_LINE_CAP + 1)
+                    if not chunk:
+                        break
+                    if len(chunk) > _ARCHIVE_LINE_CAP \
+                            and not chunk.endswith("\n"):
+                        while chunk and not chunk.endswith("\n"):
+                            chunk = handle.readline(
+                                _ARCHIVE_LINE_CAP + 1)
+                        continue
+                    text = chunk.strip()
                     if not text:
                         continue
                     try:
                         payload = json.loads(text)
-                    except ValueError:
+                    except (ValueError, RecursionError):
                         logger.warning("task_ledger: unreadable archive line in %s", path)
                         continue
                     if isinstance(payload, dict):

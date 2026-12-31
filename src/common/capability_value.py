@@ -19,6 +19,8 @@ caller raises); read faces clean garbage to empty/inactive and
 never match a real grant.
 """
 from __future__ import annotations
+
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
 from .enum_value import canonical_enum_or_none
 
 from typing import Any, FrozenSet, List, Optional, Tuple
@@ -282,7 +284,7 @@ def token_or_none(value: Any,
     from .principal_names import shadow_fold_text
 
     squashed = "".join(shadow_fold_text(judged).split()).casefold()
-    if squashed.startswith(("role:", "principal:", "human:")) \
+    if squashed.startswith(RESERVED_IDENTITY_PREFIXES) \
             or squashed in ("global_legacy", "__unassigned__"):
         return None
     return judged

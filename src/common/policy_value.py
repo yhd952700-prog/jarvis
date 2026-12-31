@@ -77,8 +77,28 @@ def probe_gate(judge: Any, method: Any, envelope: Any, phase: Any,
     return judge(method, envelope, {"phase": phase, **facts}, errors)
 
 
+#: Unicode general categories that make text unsafe to carry
+#: verbatim (control/format/surrogate/line+paragraph separators).
+#: Single authority: slices alias this instead of copying the set
+#: (guard-value cluster32; seven copies stood beside it).
+UNSAFE_TEXT_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+# Shared literal vocabularies (ci-guard-value-cluster33): each set
+# below was copied as a named literal in 3-5 judgement modules
+# beside this leaf; one drifted copy would judge the same word
+# differently per slice, so the words live here once and every
+# surface aliases or derives from them.
+RISK_LEVEL_NAMES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+SPACE_FAILURE_REASONS = ("space_missing", "space_mismatch",
+                         "unknown_method")
+TRUTHY_WORDS = frozenset({"1", "true", "yes", "on"})
+OFF_WORDS = ("0", "false", "no", "off", "disabled")
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+TREND_WORDS = frozenset({"increasing", "decreasing", "stable"})
+
+
 def _unsafe_text(text: str) -> bool:
-    return any(_unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    return any(_unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
                for ch in text)
 
 
@@ -207,6 +227,16 @@ def finite_number_or_none(value: Any) -> Optional[float]:
     except OverflowError:
         return None
     return number if _math.isfinite(number) else None
+
+
+def finite_in_range_or_none(value: Any, lo: float,
+                            hi: float) -> Optional[float]:
+    """Finite exact number inside lo..hi only (sole authority,
+    ci-guard-value-cluster30)."""
+    number = finite_number_or_none(value)
+    if number is None or not lo <= number <= hi:
+        return None
+    return number
 
 
 def exact_text_within_cap(value: Any, cap: int) -> Optional[str]:
@@ -889,6 +919,34 @@ def int_in_range_or_default(value: Any, lo: int, hi: int,
 
 
 
+def int_in_range_or_raise(value: Any, lo: int, hi: int,
+                          message: Any) -> int:
+    """Exact int inside lo..hi only, else ValueError(message).
+
+    Sole authority (ci-other-cluster-a24): per-family page/offset/
+    limit faces each copied the same band check with only bounds and
+    message differing.  A non-exact message reads a generic label so
+    judgement never str()-ifies a caller object into the error.
+    """
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(message if type(message) is str
+                         else "invalid integer")
+    return value
+
+
+def clamped_int_or_none(value: Any, lo: int,
+                        hi: int) -> Optional[int]:
+    """Exact int at/above lo clamped to hi; below lo/garbage None.
+
+    Sole authority (ci-other-cluster-a24): explicit-limit faces
+    clamp an astronomical limit instead of refusing it, but a
+    negative/garbage limit must never read as "all rows".
+    """
+    if type(value) is not int or value < lo:
+        return None
+    return min(value, hi)
+
+
 def nonneg_int_or_none(value: Any) -> Optional[int]:
     """Exact non-negative int only (sole authority,
     ci-guard-value-cluster22)."""
@@ -939,10 +997,36 @@ def epoch_us(value: Any) -> int:
     """Aware datetime to epoch microseconds (sole authority,
     ci-guard-value-cluster22)."""
     from datetime import datetime, timezone
-    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    delta = value.astimezone(timezone.utc) - epoch
-    return (delta.days * 86400 + delta.seconds) * 1000000 \
-        + delta.microseconds
+    # Ordinal arithmetic, not astimezone/datetime-minus-
+    # timedelta: an extreme aware stamp (9999-12-31-23:59)
+    # overflowed both and crashed instead of yielding its
+    # exact epoch value (ci-check-cluster-a26).  Naive
+    # values keep the old local-zone reading via astimezone.
+    # A broken tzinfo (utcoffset raises, returns a non-timedelta,
+    # or an offset beyond +/-24h) crashed the authority instead
+    # of reading garbage; fields then read as UTC, fail-closed
+    # for expiry comparisons (ci-check-cluster-a27).
+    broken_tz = False
+    try:
+        offset = value.utcoffset() if value.tzinfo else None
+    except Exception:
+        offset = None
+        broken_tz = True
+    if offset is None and not broken_tz:
+        try:
+            value = value.astimezone(timezone.utc)
+            offset = value.utcoffset()
+        except Exception:
+            offset = None
+    days = value.toordinal() \
+        - datetime(1970, 1, 1).toordinal()
+    seconds = value.hour * 3600 + value.minute * 60 \
+        + value.second
+    micros = value.microsecond
+    if offset is not None:
+        seconds -= offset.days * 86400 + offset.seconds
+        micros -= offset.microseconds
+    return (days * 86400 + seconds) * 1000000 + micros
 
 
 def exact_int_between(value: Any, lo: int, hi: int) -> bool:
@@ -972,3 +1056,112 @@ def shadow_spelling(text: str) -> bool:
         if not _unicodedata.category(ch).startswith("M")
         and ch not in ("\u200c", "\u200d")).casefold()
     return shadow_fold_text(text) != demarked
+
+def installed_version_or_none(distribution: Any,
+                              module: Any = None) -> Optional[str]:
+    """Installed distribution version or None (sole authority,
+    ci-guard-value-cluster27): per-preset status faces each
+    copied the find_spec + importlib.metadata probe with only
+    names differing.  With ``module`` given, an absent import
+    spec reads None before metadata is consulted (the guarded
+    form); without it, metadata alone decides.  The probed
+    package is never imported."""
+    import importlib.util
+    from importlib import metadata
+
+    if module is not None and \
+            importlib.util.find_spec(module) is None:
+        return None
+    try:
+        return metadata.version(distribution)
+    except metadata.PackageNotFoundError:
+        return None
+
+def opponent_status(provider: Any, licence: Any, binary: Any,
+                    note: Any, runs_key: Any = "runs_agent") -> dict:
+    """Whole-machine opponent status dict (sole authority,
+    ci-guard-value-cluster28): ten opponent preset faces each
+    copied the PATH presence probe plus the same nine-key dict
+    with only provider/licence/binary/note differing.  Presence
+    probe only; the opponent is never executed, bundled or
+    installed, and any run needs Hughes approval."""
+    import shutil
+
+    return {
+        "provider": provider,
+        "licence": licence,
+        "installed": shutil.which(binary) is not None,
+        "installed_version": None,
+        "bundled": False,
+        runs_key: False,
+        "second_authority": False,
+        "approval_required": True,
+        "note": note,
+    }
+
+
+def cli_tool_status(provider: Any, licence: Any,
+                    pinned_version: Any, binary: Any,
+                    note: Any) -> dict:
+    """Pinned CLI part status dict (sole authority,
+    ci-guard-value-cluster28): six hot CLI preset faces each
+    copied the PATH probe plus the same eight-key dict with
+    only provider/licence/pin/binary/note differing.  PATH
+    probe only; the tool is never executed."""
+    import shutil
+
+    return {
+        "provider": provider,
+        "licence": licence,
+        "pinned_version": pinned_version,
+        "cli_present": shutil.which(binary) is not None,
+        "bundled": False,
+        "runs_code": False,
+        "approval_required": True,
+        "note": note,
+    }
+
+
+def path_tool_status(provider: Any, licence: Any, binaries: Any,
+                     runs_key: Any, note: Any,
+                     pinned_version: Any = None) -> dict:
+    """PATH-probe tool status dict (sole authority,
+    ci-guard-value-cluster29): five preset faces each copied
+    the shutil.which presence probe plus the same status dict
+    (pinned faces carry pinned_version, unpinned omit it) with
+    only provider/licence/binaries/runs-key/note differing.
+    Presence probe only; the tool is never executed, bundled
+    or installed, and any run needs Hughes approval."""
+    import shutil
+
+    status = {"provider": provider, "licence": licence}
+    if pinned_version is not None:
+        status["pinned_version"] = pinned_version
+    status["installed"] = any(
+        shutil.which(binary) is not None for binary in binaries)
+    status["bundled"] = False
+    status[runs_key] = False
+    status["approval_required"] = True
+    status["note"] = note
+    return status
+
+
+def preset_status(provider: Any, pinned_version: Any, licence: Any,
+                  installed_version: Any, preset_args: Any,
+                  runs_key: Any, note: Any) -> dict:
+    """Pinned dev preset status dict (sole authority,
+    ci-guard-value-cluster28): five preset faces each copied
+    the same nine-key dict around their installed-version
+    probe with only provider/pin/licence/runs-key/note
+    differing.  Status only; nothing is installed or run."""
+    return {
+        "provider": provider,
+        "pinned_version": pinned_version,
+        "licence": licence,
+        "installed": installed_version is not None,
+        "installed_version": installed_version,
+        "preset_args": list(preset_args),
+        "bundled": False,
+        runs_key: False,
+        "note": note,
+    }

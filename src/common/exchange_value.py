@@ -46,7 +46,7 @@ _FACT_KEYS = frozenset({
     "space_id", "money_time_space_id",
 })
 
-_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
 
 
 def _unsafe_text(value: str) -> bool:

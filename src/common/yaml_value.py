@@ -11,6 +11,8 @@ never traverse out of the config directory.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import os
 import re
 import unicodedata
@@ -81,7 +83,7 @@ def _check_key(key_node: Any) -> str:
     key = getattr(key_node, "value", None)
     if type(key) is not str or len(key) > _MAX_KEY_CHARS:
         raise ValueError("yaml mapping key too large")
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            for ch in key):
         raise ValueError("yaml mapping key is not plain text")
     # ci49: a mapping key is a field name (``api_key:`` in a

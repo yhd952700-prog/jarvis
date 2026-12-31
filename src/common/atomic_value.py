@@ -14,6 +14,8 @@ delegates to path_value; lock path/timeout stay with lock_value.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import json
 import math
 import re
@@ -65,7 +67,7 @@ def _invisible(text: str) -> bool:
                 or 0xE0100 <= code <= 0xE01EF \
                 or 0xE0000 <= code <= 0xE007F:
             return True
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return True
     return False
 

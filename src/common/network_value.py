@@ -545,9 +545,12 @@ def judged_timestamp(value, *, allow_future=False):
     """
     if type(value) is not datetime or not 1970 <= value.year <= 2100:
         return None
-    if not allow_future and _aware(value) > datetime.now(
-            timezone.utc) + timedelta(seconds=300):
-        return None
+    try:
+        if not allow_future and _aware(value) > datetime.now(
+                timezone.utc) + timedelta(seconds=300):
+            return None
+    except Exception:
+        return None  # broken tzinfo hooks read garbage (a27)
     return value
 
 

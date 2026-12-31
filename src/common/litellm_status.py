@@ -18,9 +18,9 @@ never reads keys, and never echoes credentials.
 """
 from __future__ import annotations
 
-import importlib.util
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none, preset_status
 
 __all__ = ["PINNED_VERSION", "PRESET_ARGS", "litellm_status"]
 
@@ -34,28 +34,10 @@ PRESET_ARGS = (
 
 
 def _installed_version() -> Optional[str]:
-    if importlib.util.find_spec("litellm") is None:
-        return None
-    try:
-        return metadata.version("litellm")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("litellm", "litellm")
 
 
 def litellm_status() -> Dict[str, Any]:
-    version = _installed_version()
-    return {
-        "provider": "litellm",
-        "pinned_version": PINNED_VERSION,
-        "licence": "MIT",
-        "installed": version is not None,
-        "installed_version": version,
-        "preset_args": list(PRESET_ARGS),
-        "bundled": False,
-        "routes_models": False,
-        "note": "status only; dev-time model gateway preset "
-                "pinned, not bundled, enterprise/ never taken, "
-                "src/ai/model_router stays sole shipped routing "
-                "authority, running routing needs Hughes "
-                "approval and his own keys only",
-    }
+    return preset_status('litellm', PINNED_VERSION, 'MIT',
+                         _installed_version(), PRESET_ARGS,
+                         'routes_models', 'status only; dev-time model gateway preset pinned, not bundled, enterprise/ never taken, src/ai/model_router stays sole shipped routing authority, running routing needs Hughes approval and his own keys only')

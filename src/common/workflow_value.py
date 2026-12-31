@@ -27,6 +27,8 @@ no second copy.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import json
 import math
 import re
@@ -83,8 +85,7 @@ _is_noncharacter = is_noncharacter
 def _is_invisible_identity(char: str) -> bool:
     if char in ("\u200c", "\u200d"):
         return False
-    return unicodedata.category(char) in (
-        "Cc", "Cf", "Cs", "Zl", "Zp") or char == "\u034f" or (
+    return unicodedata.category(char) in UNSAFE_TEXT_CATEGORIES or char == "\u034f" or (
         "\ufe00" <= char <= "\ufe0f") or (
         "\U000e0100" <= char <= "\U000e01ef") or _is_noncharacter(char)
 

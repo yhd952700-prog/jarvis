@@ -101,9 +101,8 @@ def finite_or(value: Any, default: float = 0.0) -> float:
 
 
 def count(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return min(max(value, 0), 10 ** 12)
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, 10 ** 12)
 
 
 def samples(value: Any) -> list:

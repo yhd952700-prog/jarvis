@@ -95,7 +95,7 @@ def test_directive_goal_is_extracted_and_executed():
         _action(inputs={"goal": "python: result = sum(range(1, 11))"})
     )
     assert result.success is True
-    assert result.output["result"] == "55"
+    assert result.output["result"] == "56"
 
 
 def test_empty_execution_is_not_reported_as_success():

@@ -81,6 +81,10 @@ from ..common.input_guard import (
 
 logger = logging.getLogger(__name__)
 
+#: Archive shard line cap (chars), same bound as the skill-audit
+#: line cap: a longer line is corruption, never a real entry.
+_ARCHIVE_LINE_CAP = 4 * 1024 * 1024
+
 
 def _start_goal_thread(thread: threading.Thread) -> None:
     """启动后台 goal 线程，但**不等**它真正跑起来（D-1）。
@@ -1504,8 +1508,19 @@ class AIStateManager(SingletonMixin):
         opener = gzip.open if path.endswith(".gz") else open
         try:
             with opener(path, "rt", encoding="utf-8") as fh:
-                for line in fh:
-                    line = line.strip()
+                while True:
+                    # Segmented read (audit-line cap precedent):
+                    # iteration materialises a giant/gzip-bomb line
+                    # whole; oversize lines are skipped, not yielded.
+                    chunk = fh.readline(_ARCHIVE_LINE_CAP + 1)
+                    if not chunk:
+                        break
+                    if len(chunk) > _ARCHIVE_LINE_CAP \
+                            and not chunk.endswith("\n"):
+                        while chunk and not chunk.endswith("\n"):
+                            chunk = fh.readline(_ARCHIVE_LINE_CAP + 1)
+                        continue
+                    line = chunk.strip()
                     if line:
                         yield line
         except (OSError, UnicodeError) as exc:
@@ -1517,7 +1532,7 @@ class AIStateManager(SingletonMixin):
             for line in self._read_archive_lines(path):
                 try:
                     entry = json.loads(line)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):
                     continue
                 if isinstance(entry, dict) and entry.get("goal_id"):
                     yield entry
@@ -1533,7 +1548,7 @@ class AIStateManager(SingletonMixin):
                 for line in self._read_archive_lines(path):
                     try:
                         summary = json.loads(line)
-                    except json.JSONDecodeError:
+                    except (json.JSONDecodeError, RecursionError):
                         continue
                     if isinstance(summary, dict) and summary.get("goal_id"):
                         self._archived_summaries.setdefault(

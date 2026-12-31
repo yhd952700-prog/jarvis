@@ -122,7 +122,7 @@ def fields_or_none(value: Any, known) -> Optional[dict]:
     return _fields(value, known)
 
 
-_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES
 
 
 def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
@@ -273,9 +273,8 @@ def scope_presentation(is_root: Any, principals: Any,
 
 
 def activity_limit(value: Any) -> int:
-    if type(value) is int:
-        return min(max(value, 1), MAX_ACTIVITY_LIMIT)
-    return 8
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 8, 1, MAX_ACTIVITY_LIMIT)
 
 
 def activity_rows(events: Any, limit: int) -> list:

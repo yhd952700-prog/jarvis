@@ -12,6 +12,8 @@ plugin may activate stays with the kernel/gateway gates.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import itertools
 import keyword
 import math
@@ -70,8 +72,7 @@ def _invisible(ch: str, *, body: bool = False) -> bool:
                      or "\U000e0100" <= ch <= "\U000e01ef"):
         return True
     if body:
-        return unicodedata.category(ch) in (
-            "Cc", "Cf", "Cs", "Zl", "Zp")
+        return unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
     return unicodedata.category(ch) in (
         "Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
 

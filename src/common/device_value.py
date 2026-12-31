@@ -433,7 +433,10 @@ def dt_text_or_none(value: Any):
     or garbage object reads None, never str() repr."""
     if type(value) not in (datetime.datetime, datetime.date):
         return None
-    text = value.isoformat()
+    try:
+        text = value.isoformat()
+    except Exception:
+        return None  # broken tzinfo hooks read garbage (a27)
     return _clean_text(text, limit=64) or None
 
 

@@ -389,4 +389,5 @@ def _sqlite_signature(path: Path) -> tuple[str, Dict[str, int]]:
 
 def file_digest(path: Path) -> str:
     """测试/排查用的内容指纹。"""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with open(path, "rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()

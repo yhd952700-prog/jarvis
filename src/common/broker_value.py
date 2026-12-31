@@ -28,6 +28,7 @@ allow, no fabricated exit code, no unbounded wait, no credential
 or secret text in audit.
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_none
 
 import math
 import unicodedata
@@ -161,11 +162,7 @@ def policy_decision_or_none(decision: Any, req: Any) -> Optional[Any]:
 
 def exit_code_or_none(value: Any) -> Optional[int]:
     """A real process exit code; bool/container/text reads None."""
-    if type(value) is not int:
-        return None
-    if value < -255 or value > 65535:
-        return None
-    return value
+    return int_in_range_or_none(value, -255, 65535)
 
 
 def _sensitive_key(key: str) -> bool:

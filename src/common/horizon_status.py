@@ -15,17 +15,15 @@ approval.
 from __future__ import annotations
 
 import shutil
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none
 
 __all__ = ["horizon_status"]
 
 
 def _installed_version() -> Optional[str]:
-    try:
-        return metadata.version("horizon")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("horizon")
 
 
 def horizon_status() -> Dict[str, Any]:

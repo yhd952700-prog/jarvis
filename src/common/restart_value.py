@@ -167,9 +167,8 @@ def judged_state_label(value: Any) -> str:
 
 
 def judged_restart_count(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return max(0, min(value, 1000000))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, 1000000)
 
 
 def restart_outcome_ok(value: Any) -> bool:

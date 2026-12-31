@@ -44,6 +44,8 @@ judgement to the principal shadow fold; no local copies.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import unicodedata
 from typing import Any, Optional
@@ -128,7 +130,7 @@ def _unsafe(text: str, *, multiline: bool = False) -> bool:
                 "\ufe00" <= ch <= "\ufe0f"
                 or "\U000e0100" <= ch <= "\U000e01ef"):
             return True
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return True
     return False
 

@@ -135,7 +135,7 @@ def _python_processes() -> List[Dict[str, Any]]:
         text=True,
         encoding="utf-8",
         errors="replace",
-    ).stdout
+    timeout=60).stdout
     found = []
     for line in out.splitlines():
         parts = [p.strip('"') for p in line.split('","')]
@@ -412,7 +412,7 @@ def import_graph(args: argparse.Namespace, out_dir: Path, data_dir: Path) -> Dic
             env=env,
             stdout=handle,
             stderr=handle,
-        )
+        timeout=300)
     elapsed_ms = round((time.perf_counter() - started) * 1000, 0)
     rows: List[Dict[str, Any]] = []
     for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -594,7 +594,7 @@ def main() -> int:
         "interpreter_version": subprocess.run(
             [str(args.interpreter), "-c", "import sys; print(sys.version)"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-        ).stdout.strip(),
+        timeout=60).stdout.strip(),
         "repo": str(REPO_ROOT),
         "window": window,
         "clean": bool(window["clean"]),

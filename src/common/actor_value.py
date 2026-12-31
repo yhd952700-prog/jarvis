@@ -45,6 +45,8 @@ approval bare-email authorities; no second copy here.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import re
 import unicodedata
 from typing import Any, Optional
@@ -262,7 +264,7 @@ def identity_text_or_empty(value: Any, max_chars: int = 256) -> str:
     if type(value) is not str or len(value) > max_chars * 8 + 4096:
         return ""
     raw = str.__str__(value)
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            and ch not in ("\u200c", "\u200d") for ch in raw):
         return ""
     from .identity_value import _judged_folded

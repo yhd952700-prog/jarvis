@@ -43,9 +43,23 @@ def is_forbidden_module(name: Any, forbidden: Iterable[str]) -> bool:
     """
     if type(name) is not str or not name:
         return False
-    for pkg in forbidden:
-        if name == pkg or name.startswith(pkg + "."):
-            return True
+    # Bounded scan (ci-check-cluster-a28): an unbounded/infinite
+    # forbidden iterable hung, a non-string entry crashed on
+    # pkg + ".", and a bare string scanned per character so the
+    # exact package never matched. Scan at most 10000 exact
+    # strings; a bare string is one package; a scan that raises
+    # reads forbidden (fail-closed gate).
+    from itertools import islice
+
+    if type(forbidden) is str:
+        forbidden = [forbidden]
+    try:
+        for pkg in islice(forbidden, 10000):
+            if type(pkg) is str and pkg and (
+                    name == pkg or name.startswith(pkg + ".")):
+                return True
+    except Exception:
+        return True
     for segment in name.split("."):
         if segment == "copilot" or segment.startswith("copilot_") \
                 or segment.endswith("_copilot"):
@@ -107,18 +121,23 @@ def telemetry_module_enabled(module_names: Iterable[str]) -> bool:
     """
     if type(module_names) not in (list, tuple, set, frozenset):
         return False
-    for name in module_names:
+    # Bounded scan (ci-check-cluster-a28): a huge stored name
+    # list and list(vars(module).items()) were walked/copied
+    # whole. Scan at most 10000 names / module attributes.
+    from itertools import islice
+
+    for name in islice(module_names, 10000):
         if type(name) is not str:
             continue
         module = sys.modules.get(name)
         if module is None:
             continue
-        for attr, value in list(vars(module).items()):
+        for attr, value in islice(vars(module).items(), 10000):
             if "TELEMETRY" not in attr.upper():
                 continue
             if value is True:
                 return True
-            if isinstance(value, str) and value.strip().lower() in (
+            if type(value) is str and value.strip().lower() in (
                     "true", "1", "on", "yes", "enabled"):
                 return True
     return False

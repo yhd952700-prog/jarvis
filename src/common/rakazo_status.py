@@ -13,28 +13,12 @@ credentials. Any run needs Hughes approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import opponent_status
 
 __all__ = ["rakazo_status"]
 
 
 def rakazo_status() -> Dict[str, Any]:
-    # Presence probe only; the agent is never executed.
-    present = shutil.which("rakazo") is not None
-    return {
-        "provider": "rakazo",
-        "licence": "Apache-2.0",
-        "installed": present,
-        "installed_version": None,
-        "bundled": False,
-        "runs_agent": False,
-        "second_authority": False,
-        "approval_required": True,
-        "note": "status only; whole-machine opponent preset, "
-                "not bundled or installed (own bots/model/"
-                "sandbox workspace would be a second "
-                "authority, repository about 452MB), learn "
-                "design and extract parts only, any run "
-                "needs Hughes approval",
-    }
+    return opponent_status('rakazo', 'Apache-2.0', 'rakazo', 'status only; whole-machine opponent preset, not bundled or installed (own bots/model/sandbox workspace would be a second authority, repository about 452MB), learn design and extract parts only, any run needs Hughes approval')

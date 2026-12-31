@@ -24,7 +24,7 @@ PIN = "headroom-ai==0.46.0"
 
 def _run(cmd: list[str]) -> None:
     print("+", " ".join(cmd))
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, timeout=600)
 
 
 def main() -> int:

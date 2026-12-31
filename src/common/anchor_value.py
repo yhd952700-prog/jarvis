@@ -24,7 +24,7 @@ import json
 from typing import Any, Optional
 
 from src.common.audit_value import details_copy_or_none, token_or_none
-from src.common.policy_value import strict_int
+from src.common.policy_value import int_in_range_or_none
 from src.common.retention_value import seq_or_none
 
 MAX_PROOF = 64
@@ -37,18 +37,12 @@ _HEX = frozenset("0123456789abcdef")
 
 def index_or_none(value: Any, cap: int = MAX_RECORDS) -> Optional[int]:
     """Strict int index/seq in [0, cap]; bool/float/str are garbage."""
-    num = strict_int(value)
-    if num is None or not 0 <= num <= cap:
-        return None
-    return num
+    return int_in_range_or_none(value, 0, cap)
 
 
 def count_or_none(value: Any, cap: int = MAX_RECORDS) -> Optional[int]:
     """Strict int count in [1, cap]."""
-    num = strict_int(value)
-    if num is None or not 1 <= num <= cap:
-        return None
-    return num
+    return int_in_range_or_none(value, 1, cap)
 
 
 def hex_digest_or_none(value: Any, hex_len: int = 64) -> Optional[str]:
@@ -186,7 +180,12 @@ def read_jsonl_records(path: Any, record_type) -> list:
     records = []
     total = 0
     with open(path, "rb") as fh:
-        for raw in fh:
+        while True:
+            # Segmented read: iteration would materialise a giant
+            # single line whole before the cap check below can refuse.
+            raw = fh.readline(MAX_LINE_BYTES + 1)
+            if not raw:
+                break
             total += len(raw)
             if total > MAX_FILE_BYTES or len(raw) > MAX_LINE_BYTES:
                 raise ValueError("anchor file exceeds size bounds")

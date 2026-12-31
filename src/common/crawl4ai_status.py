@@ -17,9 +17,9 @@ never crawls, never fetches a URL, and never echoes credentials.
 """
 from __future__ import annotations
 
-import importlib.util
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none, preset_status
 
 __all__ = ["PINNED_VERSION", "PRESET_ARGS", "crawl4ai_status"]
 
@@ -33,26 +33,10 @@ PRESET_ARGS = (
 
 
 def _installed_version() -> Optional[str]:
-    if importlib.util.find_spec("crawl4ai") is None:
-        return None
-    try:
-        return metadata.version("crawl4ai")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("crawl4ai", "crawl4ai")
 
 
 def crawl4ai_status() -> Dict[str, Any]:
-    version = _installed_version()
-    return {
-        "provider": "crawl4ai",
-        "pinned_version": PINNED_VERSION,
-        "licence": "Apache-2.0",
-        "installed": version is not None,
-        "installed_version": version,
-        "preset_args": list(PRESET_ARGS),
-        "bundled": False,
-        "runs_crawl": False,
-        "note": "status only; dev-time crawl preset pinned, "
-                "not bundled, running a crawl needs Hughes "
-                "approval and own/authorised targets only",
-    }
+    return preset_status('crawl4ai', PINNED_VERSION, 'Apache-2.0',
+                         _installed_version(), PRESET_ARGS,
+                         'runs_crawl', 'status only; dev-time crawl preset pinned, not bundled, running a crawl needs Hughes approval and own/authorised targets only')

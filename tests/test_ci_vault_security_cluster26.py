@@ -30,6 +30,6 @@ def test_prose_kept_and_rescan_clean():
               'universal credit claim guide', 'public key fingerprint',
               'GitHub账户 设置页面', '国家养老金预测 说明', '通用抵免 申请指南']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"github account {V} GitHub账户 {V} state pension {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

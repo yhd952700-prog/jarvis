@@ -48,9 +48,8 @@ _SENSITIVE_SEGMENTS = frozenset({
 # Reserved placeholder / namespace-prefix identities (auth-check-f):
 # "null"/"global_legacy"/"role:admin" rode as scope/issuer/aud/jti/
 # hash beside the real identities principal judgement refuses.
-_RESERVED_IDENTITIES = frozenset({
-    "null", "none", "undefined", "n/a", "global_legacy",
-    "__unassigned__"})
+from src.common.principal_names import RESERVED_PRINCIPAL_IDENTITIES \
+    as _RESERVED_IDENTITIES  # sole authority (ci-guard-value-cluster31)
 # Cyrillic/Greek lookalikes folded for judgement only (auth-check-e):
 # a mixed-script "аdmin"/"pаssword" was a second identity / rode as
 # an innocent metadata key.  Pure non-Latin names stay legitimate.

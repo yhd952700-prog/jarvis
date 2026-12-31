@@ -270,7 +270,7 @@ def _run_measure(repo: Path, python: str, code: str) -> Dict[str, Any]:
         encoding="utf-8",
         errors="replace",
         env=env,
-    )
+    timeout=120)
     if proc.returncode != 0:
         raise SystemExit(
             "[gate-deps] FAIL: 依赖测量子进程失败（exit %s）\n--- stdout ---\n%s\n--- stderr ---\n%s"
@@ -780,7 +780,7 @@ def check_log_leak(
             text=True,
             encoding="utf-8",
             errors="replace",
-        )
+        timeout=900)
     except OSError as exc:
         return _fail("日志明文凭据", f"扫描器无法启动：{exc}")
 

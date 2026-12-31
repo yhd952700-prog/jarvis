@@ -327,7 +327,7 @@ def run_full_spec_subset(spec: str, failures: List[str]) -> Dict[str, int]:
         text=True,
         encoding="utf-8",
         errors="replace",
-    )
+     timeout=900,)
     counts = _count_pytest_outcomes(proc.stdout + proc.stderr)
     if counts["failed"] or counts["errors"]:
         failures.append(
@@ -433,7 +433,7 @@ def main(argv: List[str]) -> int:
             text=True,
             encoding="utf-8",
             errors="replace",
-        )
+         timeout=600,)
         payload: Dict[str, object] = {}
         for line in proc.stdout.splitlines():
             if line.startswith(PROBE_PREFIX):

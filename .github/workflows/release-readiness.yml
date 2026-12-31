@@ -31,14 +31,26 @@ concurrency:
 
 jobs:
   readiness:
-    name: Release Readiness Contract (C1..C12)
+    # Sharded (cluster40, Release Readiness #13): the suite grew to
+    # ~36753 tests (~900+ min serial); one serial job under a 90-min
+    # subprocess cap could only die with no verdict. 32 matrix legs
+    # each run one ci_pytest_shard slice via JARVIS_READINESS_SHARD
+    # (disjoint, union == full collection, JUnit verdict per leg);
+    # shard 0 also runs the full C1..C12 battery, other legs run
+    # C3/C12 only. A full-suite PASS requires ALL legs green.
+    name: Release Readiness Contract shard ${{ matrix.shard }}/32
     runs-on: ubuntu-24.04
-    # 120 min = full-suite subprocess cap (90 min; _FULL_SUITE_TIMEOUT_S in
-    # scripts/verify_readiness.py, ~2x the measured 44m38s suite runtime) plus
-    # install/collection/other-check overhead. The job timeout must stay ABOVE
-    # the subprocess cap so the runner never preempts the gate's own honest
-    # rc=124 -> ERROR classification (pinned by test_readiness_full_timeout.py).
-    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+                30, 31]
+    # 60 min > shard subprocess cap 3000s (_SHARD_SUITE_TIMEOUT_S)
+    # plus install/collection overhead, so the runner never preempts
+    # the gate's own rc=124 -> ERROR classification (pinned by
+    # test_readiness_full_timeout.py).
+    timeout-minutes: 60
 
     services:
       redis:
@@ -92,6 +104,14 @@ jobs:
         with:
           node-version: '24.24.0'
           package-manager-cache: false
+      - name: Assert Node version (env error must surface in minutes, not after 1h39m)
+        run: |
+          v="$(node --version)"
+          echo "node $v"
+          if [ "$v" != "v24.24.0" ]; then
+            echo "::error::Node $v != pinned v24.24.0 (sidecar engines >=24.24.0 <25); refusing to run the battery on a wrong runtime"
+            exit 1
+          fi
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -121,9 +141,15 @@ jobs:
         # on a real FAIL/ERROR; NOT VERIFIED / BLOCKED exit 3 and are surfaced as
         # an explicit ::warning:: -- a pending condition is never rendered as a
         # pass (this includes C7, which stays NOT_VERIFIED on Linux by design).
+        env:
+          JARVIS_READINESS_SHARD: ${{ matrix.shard }}/32
         run: |
           set +e
-          python scripts/verify_readiness.py --full
+          if [ "${{ matrix.shard }}" = "0" ]; then
+            python scripts/verify_readiness.py --full
+          else
+            python scripts/verify_readiness.py --full --only C3,C12
+          fi
           code=$?
           set -e
           if [ "$code" -eq 3 ]; then
@@ -200,6 +226,14 @@ jobs:
         with:
           node-version: '24.24.0'
           package-manager-cache: false
+      - name: Assert Node version (env error must surface in minutes, not after 1h39m)
+        run: |
+          v="$(node --version)"
+          echo "node $v"
+          if [ "$v" != "v24.24.0" ]; then
+            echo "::error::Node $v != pinned v24.24.0 (sidecar engines >=24.24.0 <25); refusing to run the battery on a wrong runtime"
+            exit 1
+          fi
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -230,3 +264,4 @@ jobs:
           path: verification_record.json
           if-no-files-found: error
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s

@@ -122,7 +122,7 @@ def run(port: int) -> int:
          "--principal", "ceo", "--display-name", "老板", "--password-stdin"],
         cwd=str(REPO), env=env, input=PASSWORD + "\n",
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
+    timeout=300)
     check("注册脚本退出码 0", registered.returncode == 0, registered.stderr.strip()[:200])
     check("凭据文件已生成", secrets.is_file(), str(secrets))
 
@@ -130,7 +130,7 @@ def run(port: int) -> int:
         [str(PY), "scripts/register_human_identity.py", "--list"],
         cwd=str(REPO), env=env, capture_output=True, text=True,
         encoding="utf-8", errors="replace",
-    )
+    timeout=300)
     check("--list 报出该主体且标记为可登录",
           "[OK ] ceo" in listing.stdout and "login credential set" in listing.stdout
           and "Can sign in: 1/1" in listing.stdout,

@@ -29,6 +29,6 @@ def test_prose_kept_and_rescan_clean():
     for s in ['electric account setup guide', 'exam results day information',
               'public key fingerprint', '电费账户 开通说明']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"electric account {V} 电费账户 {V} rent arrears {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

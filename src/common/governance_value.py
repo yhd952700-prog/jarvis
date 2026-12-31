@@ -11,6 +11,8 @@ into status JSON.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import re
 import unicodedata
@@ -56,7 +58,7 @@ def _unsafe_text(text: str) -> bool:
     """Control/format/surrogate/line-separator characters: zero-width
     and bidi spellings previously minted lookalike identities and
     hid fence markers (governance-check-c)."""
-    return any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    return any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
                for ch in text)
 
 

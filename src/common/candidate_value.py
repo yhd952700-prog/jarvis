@@ -10,6 +10,8 @@ only, fail-closed; which candidate wins stays with the TS model-pick
 core. Labels delegate catalog_value.
 """
 from __future__ import annotations
+
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 import math
 import unicodedata
 from pathlib import Path, PosixPath, WindowsPath
@@ -39,7 +41,7 @@ def _invisible(text: str) -> bool:
     # is Mn, VS are Mn); they must not ride into pick reasons,
     # responses or settings paths.
     for ch in text:
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+        if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES \
                 or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0f" \
                 or "\U000e0100" <= ch <= "\U000e01ef":
             return True

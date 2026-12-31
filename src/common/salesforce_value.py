@@ -5,6 +5,7 @@
 不重判；SOQL 字面量转义归 query_text 既有权威。
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_raise
 
 
 import json
@@ -184,10 +185,7 @@ def sf_next_records_url_or_raise(value: Any) -> str:
 
 
 def sf_max_pages_or_raise(value: Any) -> int:
-    if type(value) is not int \
-            or not 1 <= value <= 1000:
-        raise ValueError("invalid max_pages")
-    return value
+    return int_in_range_or_raise(value, 1, 1000, "invalid max_pages")
 
 
 sf_count_value = bounded_count_or_zero

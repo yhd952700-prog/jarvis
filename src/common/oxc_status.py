@@ -12,25 +12,12 @@ and any run needs Hughes approval.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import cli_tool_status
 
 __all__ = ["oxc_status"]
 
 
 def oxc_status() -> Dict[str, Any]:
-    # PATH probe only; oxc is never executed.
-    return {
-        "provider": "oxc",
-        "licence": "MIT",
-        "pinned_version": "1.100.0",
-        "cli_present": shutil.which("oxlint") is not None,
-        "bundled": False,
-        "runs_code": False,
-        "approval_required": True,
-        "note": "status only; hot JavaScript/TypeScript "
-                "linter/parser/formatter part preset, not "
-                "bundled or installed, lint/parse/format "
-                "stay off, install and any run need Hughes "
-                "approval",
-    }
+    return cli_tool_status('oxc', 'MIT', '1.100.0', 'oxlint', 'status only; hot JavaScript/TypeScript linter/parser/formatter part preset, not bundled or installed, lint/parse/format stay off, install and any run need Hughes approval')

@@ -158,8 +158,14 @@ def format_in_zone(dt_utc: datetime, zone_name: str) -> str:
         except (ZoneInfoNotFoundError, ValueError, TypeError):
             zone = None
         if zone is not None:
-            local_text = dt_utc.astimezone(zone).strftime(
-                "%Y-%m-%d %H:%M:%S")
+            try:
+                local_text = dt_utc.astimezone(zone).strftime(
+                    "%Y-%m-%d %H:%M:%S")
+            except OverflowError:
+                # Extreme stamp shifted out of the
+                # representable range by the zone (a26).
+                raise ValueError(
+                    "timestamp out of range in zone") from None
     try:
         verdict = _judge("format_zone", {
             "has_tz": has_tz,

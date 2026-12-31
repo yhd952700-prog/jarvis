@@ -28,7 +28,10 @@ def similarity(a: str, b: str) -> Optional[float]:
     if lib is None:
         return None
     fuzz, _ = lib
-    return float(fuzz.ratio(a, b))
+    # Exact copies (ci-check-cluster-a28): str-subclass hooks
+    # never run inside the library.
+    return float(fuzz.ratio(str.__getitem__(a, slice(None)),
+                            str.__getitem__(b, slice(None))))
 
 
 def best_match(
@@ -39,13 +42,28 @@ def best_match(
     """Closest choice as (choice, score), or None below cutoff/garbage."""
     if not isinstance(query, str) or not query:
         return None
-    if isinstance(score_cutoff, bool) or not isinstance(
-        score_cutoff, (int, float)
-    ):
+    if type(score_cutoff) not in (int, float):
         return None
     try:
-        pool = [c for c in choices if isinstance(c, str)]
-    except TypeError:
+        cutoff = float(score_cutoff)
+    except (OverflowError, ValueError):
+        return None
+    if cutoff != cutoff or cutoff in (float("inf"), float("-inf")):
+        return None
+    # Bounded scan (ci-check-cluster-a28): an unbounded/infinite
+    # choices iterable was materialised whole before the cap
+    # (hang/MemoryError), an evil __iter__ crashed out of the
+    # garbage-None contract, and a bare string pooled per
+    # character. Scan at most 10000, exact copies only.
+    from itertools import islice
+
+    if type(choices) is str:
+        choices = [choices]
+    try:
+        pool = [str.__getitem__(c, slice(None))
+                for c in islice(choices, 10000)
+                if isinstance(c, str)]
+    except Exception:
         return None
     if not pool:
         return None
@@ -53,7 +71,8 @@ def best_match(
     if lib is None:
         return None
     _, process = lib
-    hit = process.extractOne(query, pool, score_cutoff=float(score_cutoff))
+    hit = process.extractOne(str.__getitem__(query, slice(None)),
+                             pool, score_cutoff=cutoff)
     if hit is None:
         return None
     return hit[0], float(hit[1])

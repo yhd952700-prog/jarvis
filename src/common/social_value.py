@@ -12,6 +12,8 @@ core），本模块只判形状不重判业务。
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import re
 import unicodedata
 from typing import Any, Dict, Optional
@@ -39,7 +41,7 @@ def _clean(value: Any, limit: int,
     if not text.strip() or len(text) > limit:
         return None
     allowed = "\n\t\r" if multiline else ""
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            and ch not in allowed for ch in text):
         return None
     return text

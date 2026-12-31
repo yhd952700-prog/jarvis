@@ -23,6 +23,7 @@ import json
 import math
 import unicodedata
 from typing import Any, Dict, Optional
+from src.common.policy_value import LOOPBACK_HOSTS as _LOOPBACK_HOSTS
 
 MAX_METRIC_BODY = 65536
 MAX_EXPRESSION = 512
@@ -31,7 +32,6 @@ MAX_PATH = 4096
 #: The legacy metrics server is unauthenticated, so it is
 #: loopback-only -- the same loopback set the gateway trusts
 #: (``testserver`` is not a real access target and is refused).
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _METRIC_KEYS = frozenset(
     {"provider", "model", "latency_ms", "success_rate"})

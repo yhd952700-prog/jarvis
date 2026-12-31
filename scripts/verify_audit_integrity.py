@@ -71,7 +71,7 @@ def _run_gate(script_rel: str) -> dict:
             cwd=str(REPO),
             capture_output=True,
             text=True,
-        )
+         timeout=600,)
     except OSError as exc:
         result["evidence"] = "could not launch gate: %s" % exc
         return result

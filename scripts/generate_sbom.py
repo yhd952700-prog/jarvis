@@ -1007,7 +1007,7 @@ def generate(output: Path) -> None:
         str(REQUIREMENTS),
     ]
     print(f"generating SBOM: {' '.join(cmd)}", flush=True)
-    completed = subprocess.run(cmd, capture_output=True, text=True)
+    completed = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
     if completed.returncode != 0:
         print(completed.stdout, file=sys.stderr)
         print(completed.stderr, file=sys.stderr)

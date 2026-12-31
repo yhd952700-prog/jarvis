@@ -37,9 +37,9 @@ from src.common.env_value import (
     parse_env_float_text as _parse_float_text,
     parse_env_int_text as _parse_int_text,
 )
+from src.common.policy_value import OFF_WORDS as OFF_VALUES
 
 #: 显式关闭值（开关判断唯一口径）。
-OFF_VALUES = ("0", "false", "no", "off", "disabled")
 
 # bool-check-b: exact name/default/bounds shapes.  Garbage
 # defaults were returned verbatim (nan/container/"false" read

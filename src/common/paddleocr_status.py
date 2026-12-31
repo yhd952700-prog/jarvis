@@ -18,9 +18,9 @@ credentials.
 """
 from __future__ import annotations
 
-import importlib.util
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none, preset_status
 
 __all__ = ["PINNED_VERSION", "PRESET_ARGS", "paddleocr_status"]
 
@@ -34,27 +34,10 @@ PRESET_ARGS = (
 
 
 def _installed_version() -> Optional[str]:
-    if importlib.util.find_spec("paddleocr") is None:
-        return None
-    try:
-        return metadata.version("paddleocr")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("paddleocr", "paddleocr")
 
 
 def paddleocr_status() -> Dict[str, Any]:
-    version = _installed_version()
-    return {
-        "provider": "paddleocr",
-        "pinned_version": PINNED_VERSION,
-        "licence": "Apache-2.0",
-        "installed": version is not None,
-        "installed_version": version,
-        "preset_args": list(PRESET_ARGS),
-        "bundled": False,
-        "runs_ocr": False,
-        "note": "status only; dev-time OCR preset pinned, "
-                "not bundled, RapidOCR stays sole shipped OCR "
-                "authority, running OCR needs Hughes approval "
-                "and own/authorised documents only",
-    }
+    return preset_status('paddleocr', PINNED_VERSION, 'Apache-2.0',
+                         _installed_version(), PRESET_ARGS,
+                         'runs_ocr', 'status only; dev-time OCR preset pinned, not bundled, RapidOCR stays sole shipped OCR authority, running OCR needs Hughes approval and own/authorised documents only')

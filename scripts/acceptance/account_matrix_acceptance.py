@@ -420,7 +420,7 @@ class Instance:
             subprocess.run(
                 ["taskkill", "/F", "/T", "/PID", str(self.proc.pid)],
                 capture_output=True,
-            )
+            timeout=60)
         try:
             if self.proc is not None:
                 self.proc.wait(timeout=10)

@@ -27,7 +27,7 @@ if [ -z "$REPO_ROOT" ]; then
 fi
 cd "$REPO_ROOT"
 
-# Merge gate (Hughes 2026-12-30 backlog): four companion checks on the
+# Merge gate (Hughes 2026-12-30 backlog): five companion checks on the
 # staged diff, missing one refuses the commit. Same gate CI runs as
 # the merge-gate job on push/PR; CAS plumbing lines run it manually
 # (--staged or --base/--head) before update-ref.

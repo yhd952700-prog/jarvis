@@ -17,9 +17,9 @@ never reads audio, and never echoes credentials.
 """
 from __future__ import annotations
 
-import importlib.util
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none, preset_status
 
 __all__ = ["PINNED_VERSION", "PRESET_ARGS", "funasr_status"]
 
@@ -33,27 +33,10 @@ PRESET_ARGS = (
 
 
 def _installed_version() -> Optional[str]:
-    if importlib.util.find_spec("funasr") is None:
-        return None
-    try:
-        return metadata.version("funasr")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("funasr", "funasr")
 
 
 def funasr_status() -> Dict[str, Any]:
-    version = _installed_version()
-    return {
-        "provider": "funasr",
-        "pinned_version": PINNED_VERSION,
-        "licence": "MIT",
-        "installed": version is not None,
-        "installed_version": version,
-        "preset_args": list(PRESET_ARGS),
-        "bundled": False,
-        "runs_asr": False,
-        "note": "status only; dev-time ASR preset pinned, "
-                "not bundled, faster-whisper stays sole shipped "
-                "STT authority, running ASR needs Hughes "
-                "approval and own/authorised audio only",
-    }
+    return preset_status('funasr', PINNED_VERSION, 'MIT',
+                         _installed_version(), PRESET_ARGS,
+                         'runs_asr', 'status only; dev-time ASR preset pinned, not bundled, faster-whisper stays sole shipped STT authority, running ASR needs Hughes approval and own/authorised audio only')

@@ -20,7 +20,7 @@ import math
 import re
 from typing import Any, Dict, Optional
 from src.common.policy_value import bounded_plain_text_or_none as _bounded_plain_text_or_none
-from src.common.policy_value import finite_number_or_none as _finite_number_or_none
+from src.common.policy_value import finite_in_range_or_none
 _text = _bounded_plain_text_or_none  # sole authority: policy_value.bounded_plain_text_or_none (ci-other-cluster-a20)
 
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -49,10 +49,7 @@ def judged_upload_id(value: Any) -> Optional[str]:
 
 
 def _epoch(value: Any) -> Optional[float]:
-    parsed = _finite_number_or_none(value)
-    if parsed is None or not 0 <= parsed <= _MAX_EPOCH:
-        return None
-    return parsed
+    return finite_in_range_or_none(value, 0, _MAX_EPOCH)
 
 
 def judged_metadata_key(value: Any) -> Optional[str]:

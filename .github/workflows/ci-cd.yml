@@ -31,11 +31,48 @@ env:
 
 jobs:
   test:
+    name: Run Tests (shard ${{ matrix.shard }} of 32)
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # Sharded like ci.yml (workflow cluster41): this job used to run the
+    # FULL suite serially three times in one 120-minute job (unit marker
+    # split, integration marker split, then a full --cov rerun) with no
+    # redis/etcd services and no Go engine build. At ~36753 tests the
+    # first serial pass alone needs ~900+ minutes (ci_pytest_shard.py
+    # header; release-readiness #13 died the same way), so the job could
+    # only ever time out with no verdict -- and build needs test, so the
+    # release image could never publish through this path. Now: 32 legs
+    # partition the full collected set exactly once (ci_pytest_shard
+    # authority), same services + Go engine as ci.yml's test job, and
+    # per-shard coverage data feeds the coverage combine gate below
+    # (the old serial --cov-fail-under=80 rerun never produced a verdict).
+    timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.12"]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    services:
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      etcd:
+        image: bitnamilegacy/etcd:3.5.9@sha256:7c0b9a7ed174bfcfbc6fc1281424ff69cf6b4ee1eb33009cc64471a32d724a63
+        ports:
+          - 2379:2379
+        env:
+          ALLOW_NONE_AUTHENTICATION: "yes"
+          ETCDCTL_API: "3"
+        options: >-
+          --health-cmd "/opt/bitnami/etcd/bin/etcdctl --endpoints=http://127.0.0.1:2379 endpoint health"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -59,29 +96,98 @@ jobs:
         run: |
           uv sync --frozen --no-dev --extra tests --extra migrations --extra google
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-          # requirements.txt 是 `uv pip compile pyproject.toml` 的**默认依赖**产物，
-          # **不含** `[tests]` extra（fakeredis / lupa）。只装它，
-          # tests/distribution/ 下的协调 / 围栏用例会静默 skip ——
-          # 而"跳过的绿"比红更危险。所以这里显式追加 tests extra。
-          # （与 ci.yml 的 `uv sync --extra tests --extra migrations` 保持同一安装面，
-          #   避免两个 workflow 对"测试环境是什么"各说一套。）
-          # [migrations] 必须装：本 job 跑全量 tests/，含
-          # test_migrations_runtime_baseline.py / test_startup_migration.py
-          # 真跑 alembic 的用例；requirements.txt 是默认依赖产物、不含
-          # alembic，只装 [tests] 时这些用例只会诚实 skip 而非真跑
-          # （q 批实测：装 extra 后 21 passed 0 skipped）。
-          # 锁版口径：uv.lock 与 requirements.txt 已对齐（google extra 即
-          # requirements 的编译面）；pytest-cov 已在 [tests] extra 内。
-      - name: Run unit tests
-        run: python -m pytest tests/ -v --tb=short -m "not integration and not e2e"
-      - name: Run integration tests
-        run: python -m pytest tests/integration/ -v --tb=long -m integration
-      - name: Check coverage
-        run: python -m pytest tests/ --cov=src --cov-report=xml --cov-fail-under=80
-      # Coverage evidence stays in-run: the old codecov-action step had
-      # no token/OIDC and fail_ci_if_error unset (default false), so it
-      # reported green while publishing nothing (cluster33). Upload the
-      # report as an artifact instead; missing file fails the step.
+          # Same install surface as ci.yml's test job (tests extra for
+          # fakeredis/lupa, migrations for alembic, google extra is the
+          # requirements.txt compile surface) so the two workflows never
+          # disagree on what "the test environment" is.
+
+      # Go engine, same as ci.yml: file.sha256 is fail-closed without the
+      # binary (hash-path tests die GoEngineUnavailable). cache: false --
+      # this is a publishing workflow (cluster39 cache-poisoning口径).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-engine/go.mod
+          cache: false
+      - name: Build Go engine (native, for hash-path tests)
+        run: |
+          mkdir -p go-engine/bin
+          cd go-engine
+          go build -trimpath -o bin/jarvis-go-engine .
+          cd ..
+          echo '{"id":1,"method":"engine.hello","space_id":"system","params":{}}' \
+            | ./go-engine/bin/jarvis-go-engine > /tmp/go-engine-hello.json
+          python - <<'PY'
+          import json
+          hello = json.load(open("/tmp/go-engine-hello.json"))
+          result = hello["result"]
+          assert result["protocol"] == 1, result
+          assert "file.sha256" in result["methods"], result
+          print("go-engine hello verified:", result["go_version"])
+          PY
+
+      - name: Run Tests (shard ${{ matrix.shard }} of 32)
+        run: |
+          python scripts/ci_pytest_shard.py --shard ${{ matrix.shard }} --shards 32 \
+            --coverage-data coverage-data-${{ matrix.shard }} tests/
+
+      # Coverage evidence stays in-run (cluster33): per-shard data files
+      # feed the coverage combine gate; a missing file fails the leg.
+      - name: Upload shard coverage data
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-data-${{ matrix.shard }}
+          path: coverage-data-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
+
+  coverage:
+    # Combine gate (workflow cluster41): the 80% threshold the old serial
+    # --cov rerun claimed, now over the 32 shard data files. Exactly 32
+    # data files or the gate fails -- a missing shard is missing evidence,
+    # never a partial-coverage green.
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    if: ${{ always() && !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.13"
+          enable-cache: false
+      - name: Install dependencies (locked, for coverage CLI)
+        run: |
+          uv sync --frozen --no-dev --extra tests
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Combine shard coverage and gate at 80%
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ github.run_id }}" --pattern 'coverage-data-*' --dir coverage-data
+          count="$(find coverage-data -type f -name 'coverage-data-*' | wc -l)"
+          echo "shard coverage data files: $count"
+          test "$count" -eq 32
+          coverage combine $(find coverage-data -type f -name 'coverage-data-*' | sort)
+          coverage xml -o coverage.xml
+          coverage report --fail-under=80
       - name: Upload coverage report
         if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -90,6 +196,7 @@ jobs:
           path: coverage.xml
           if-no-files-found: error
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
   security:
     runs-on: ubuntu-24.04
@@ -144,6 +251,7 @@ jobs:
           path: bandit-results.json
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
       # ignore 登记与 ci.yml / scripts/security_gate.py
       # PIP_AUDIT_IGNORE 同一批五条（无修复版存量），四处一致性由
       # tests/test_security_gate.py 守住；上游出修复版升级时同批删除。
@@ -167,6 +275,7 @@ jobs:
           path: pip-audit-results.txt
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
       - name: Install Gitleaks (pinned)
         run: |
           set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
@@ -188,11 +297,12 @@ jobs:
           path: gitleaks-results.json
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
   build:
     # signing-pipeline is a publish gate, not a parallel bystander:
     # the image must not push while sign+verify fault gates are red.
-    needs: [test, security, signing-pipeline]
+    needs: [test, security, signing-pipeline, coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -244,6 +354,12 @@ jobs:
         with:
           upstream-name: signing-pipeline
           upstream-result: ${{ needs.signing-pipeline.result }}
+      - name: CRITICAL-5 gate watchdog (coverage)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: coverage
+          upstream-result: ${{ needs.coverage.result }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Log in to Container Registry

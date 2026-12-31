@@ -49,7 +49,6 @@ BENIGN_VALUES = frozenset(
         "true",
         "false",
         "null",
-        "none",
         "mock",
         "test",
         "demo",
@@ -605,17 +604,65 @@ _CONFUSABLES = {
     "\u0421": "C", "\u0422": "T", "\u0425": "X",
     "\u03bf": "o", "\u03c1": "p", "\u03bd": "v", "\u03ba": "k",
     "\u03b9": "i", "\u03c7": "x", "\u03b1": "a",
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0397": "H",
+    "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N",
+    "\u039f": "O", "\u03a1": "P", "\u03a4": "T", "\u03a7": "X",
+    "\u0396": "Z",
 }
 _ENCODED = re.compile(
     r"(?<=[A-Za-z])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});"
     r"|&#[xX]([0-9A-Fa-f]{1,2});|\\u00([0-9A-Fa-f]{2})"
     r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z0-9])"
-    r"|(?<=[A-Za-z])(?:&#(\d{1,3});|&#[xX]([0-9A-Fa-f]{1,2});)"
-    r"|(?<![A-Za-z0-9])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});"
-    r"|&#[xX]([0-9A-Fa-f]{1,2});|\\u00([0-9A-Fa-f]{2})"
+    r"|(?<=[A-Za-z])(?:&#(\d{1,3});?|&#[xX]([0-9A-Fa-f]{1,2});?)"
+    r"|(?<![A-Za-z0-9])(?:%([0-9A-Fa-f]{2})|&#(\d{1,3});?"
+    r"|&#[xX]([0-9A-Fa-f]{1,2});?|\\u00([0-9A-Fa-f]{2})"
     r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z]{2,}[\"']?\s*[=:]|[A-Za-z][-_])"
     r"|(?<=[A-Za-z])(?:%([0-9A-Fa-f]{2})|\\u00([0-9A-Fa-f]{2})"
-    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z0-9])")
+    r"|\\x([0-9A-Fa-f]{2}))(?=[A-Za-z0-9])"
+    # backslash escapes beyond \u00XX/\xXX adjacent-letter: JS brace
+    # (\u{70}assword, password\u{3a} v), \x/\u00 separator before a
+    # space (password\x3a v), C octal (\160assword, password\72 v;
+    # separator octal pinned to 72/75 so CSS \77 w is not stolen),
+    # CSS hex escapes (space-terminated \70 assword / pass\77 ord /
+    # password\3a v, or non-hex-terminated pass\77ord). All leaked
+    # through redact/leak_violations/scan_text before (cluster35).
+    r"|(?<=[A-Za-z])\\u\{([0-9A-Fa-f]{1,6})\}(?=[A-Za-z0-9])"
+    r"|(?<=[A-Za-z])\\u\{([0-9A-Fa-f]{1,6})\}(?=\s)"
+    r"|(?<![A-Za-z0-9])\\u\{([0-9A-Fa-f]{1,6})\}"
+    r"(?=[A-Za-z]{2,}\s*[=:])"
+    r"|(?<=[A-Za-z])\\x([0-9A-Fa-f]{2})(?=\s|[\"']|$)"
+    r"|(?<=[A-Za-z])\\u00([0-9A-Fa-f]{2})(?=\s|[\"']|$)"
+    r"|(?<![0-9])\\([0-7]{3})(?=[A-Za-z])"
+    r"|(?<=[A-Za-z])\\(0?7[25])(?=\s)"
+    r"|\\([0-9A-Fa-f]{1,6})[ \t](?=[A-Za-z])"
+    r"|(?<=[A-Za-z])\\([0-9A-Fa-f]{2})(?=[g-zG-Z])"
+    # quoted-printable =XX (=70assword, pass=77ord, password=3A v)
+    # and double-percent %25XX (password%253A v, %2570assword):
+    # decoded form is the literal label/separator, all three faces
+    # leaked before (cluster36). %/& codes are allowed below so a
+    # second bounded pass finishes %26colon;/&#38;colon;/&amp;colon;.
+    r"|(?<=[A-Za-z])=([0-9A-Fa-f]{2})(?=[A-Za-z0-9])"
+    r"|(?<![A-Za-z0-9])=([0-9A-Fa-f]{2})(?=[A-Za-z]{2,}\s*[=:])"
+    r"|(?<=[A-Za-z])=([0-9A-Fa-f]{2})(?=\s|[\"']|$)"
+    r"|(?<=[A-Za-z])%(25)(?=[0-9A-Fa-f]{2})"
+    r"|(?<![A-Za-z0-9])%(25)(?=[0-9A-Fa-f]{2}[A-Za-z])")
+#: 命名实体分隔符/leet/引号解码（password&colon;、p&commat;ssword、
+#: password: &quot;...&quot;）：HTML 渲染后就是字面分隔符，此前三面
+#: 全漏（脱敏残留明文、自检假干净、导出闸读 0）。只解 ASCII 标点
+#: 命名实体（大小写按 HTML 定义），散文 &amp; 等无命中时原文返回。
+_NAMED_ENTITIES = {
+    "colon": ":", "equals": "=", "semi": ";", "amp": "&",
+    "commat": "@", "dollar": "$", "Tab": "\t", "NewLine": "\n",
+    "quot": '"', "apos": "'", "lt": "<", "gt": ">",
+    "sol": "/", "bsol": "\\", "period": ".", "lowbar": "_",
+    "hyphen": "-", "num": "#", "percnt": "%", "ast": "*",
+    "plus": "+", "comma": ",", "quest": "?", "excl": "!",
+    "lpar": "(", "rpar": ")", "lsqb": "[", "rsqb": "]",
+    "lcub": "{", "rcub": "}", "vert": "|", "Hat": "^",
+    "grave": "`", "tilde": "~",
+}
+_NAMED_ENTITY = re.compile(
+    r"&(" + "|".join(_NAMED_ENTITIES) + r");")
 _SPACED_LABEL = re.compile(
     r"(?i)(?<![A-Za-z])(?:"
     + "|".join(r"[\s.\-_/]".join(label) for label in
@@ -690,6 +737,59 @@ def _fold_cred_label_variants(text: str) -> str:
     return _CRED_LABEL_VARIANT.sub(repl, text)
 
 
+# Encoded-token evasion (cluster37): _B64_LABEL only enumerated a few
+# lowercase labels at offset 0, so base64 of "Password: v" / "passwd: v"
+# / JSON / offset-prefixed forms, hex and base32 of "password: v" all
+# leaked through redact/leak_violations/scan_text. Decode candidate
+# tokens in the evasion view instead: a token is replaced by its
+# decoded text only when the decoded text carries a credential label,
+# so benign tokens (hashes, image data, long words) stay verbatim and
+# the decoded form inherits exactly the plaintext judgement.
+_ENCODED_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/=_-]{16,}(?![A-Za-z0-9+/=_-])")
+_DECODED_LABEL = re.compile(
+    r"(?i)(?:password|passwd|pwd|api[_-]?key|secret|token|authorization"
+    r"|cookie|session|credentials|private[_-]?key|client[_-]?secret)"
+    r"(?:[_-][a-z]+)?\"?\s*[:=]")
+
+
+def _decode_encoded_tokens(text: str) -> str:
+    import base64 as _b64
+
+    attempts = [0]
+
+    def repl(m):
+        token = m.group(0)
+        if len(token) > 8192 or attempts[0] >= 256:
+            return token
+        attempts[0] += 1
+        raw = None
+        try:
+            if len(token) >= 32 and len(token) % 2 == 0 and all(
+                    c in "0123456789abcdefABCDEF" for c in token):
+                raw = bytes.fromhex(token)
+            elif len(token) % 8 == 0 and all(
+                    c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567="
+                    for c in token):
+                raw = _b64.b32decode(token)
+            else:
+                body = token.translate(str.maketrans("-_", "+/"))
+                body += "=" * (-len(body) % 4)
+                raw = _b64.b64decode(body, validate=True)
+        except Exception:
+            return token
+        try:
+            decoded = raw.decode("utf-8")
+        except Exception:
+            return token
+        if not decoded or not all(
+                c.isprintable() or c in "\t\n\r" for c in decoded):
+            return token
+        return decoded if _DECODED_LABEL.search(decoded) else token
+
+    return _ENCODED_TOKEN.sub(repl, text)
+
+
 def _evasion_view(body: str) -> str:
     """规避视图（独立实现，不复用 redaction）：NFKC 折全角、剥零宽/
     组合标记/bidi 插入、同形字折叠、编码标签解码、空格拆分标签折回。
@@ -719,24 +819,49 @@ def _evasion_view(body: str) -> str:
                     c = folded
             out.append(c)
         body = "".join(out)
+    # 变体折叠先于 NFKC（与 redaction 同口径）：连字展开后 squashed
+    # 不再命中规范表，先折回规范形再 NFKC。
+    body = _fold_cred_label_variants(body)
     body = unicodedata.normalize("NFKC", body)
-    if any(t in body for t in ("%", "&#", "\\u", "\\x")):
-        def repl(m):
-            part = next(g for g in m.groups() if g is not None)
-            code = int(part) if (m.group(2) or m.group(6)
-                                 or m.group(9)) else int(part, 16)
-            if 0x30 <= code <= 0x39 or 0x41 <= code <= 0x5A \
-                    or 0x61 <= code <= 0x7A or code in (0x3D, 0x3A, 0x2D, 0x5F, 0x2E):
-                return chr(code)
-            return m.group(0)
-        body = _ENCODED.sub(repl, body)
+    # 异形十进制数字折 ASCII（与 redaction 同口径，NFKC 不折 Nd 类）。
+    if any(c.isdigit() and not c.isascii() for c in body):
+        body = "".join(
+            str(unicodedata.decimal(c))
+            if unicodedata.decimal(c, None) is not None else c
+            for c in body)
+    def repl(m):
+        part = next(g for g in m.groups() if g is not None)
+        if m.group(2) or m.group(6) or m.group(9):
+            code = int(part)
+        elif m.group(21) or m.group(22):
+            code = int(part, 8)
+        else:
+            code = int(part, 16)
+        if 0x30 <= code <= 0x39 or 0x41 <= code <= 0x5A \
+                or 0x61 <= code <= 0x7A or code in (0x3D, 0x3A, 0x2D, 0x5F, 0x2E, 0x25, 0x26):
+            return chr(code)
+        return m.group(0)
+    # Bounded multi-pass, mirroring redaction: second-layer encodings
+    # (%253A, &amp;colon;, %26colon;) decode on the next pass; QP soft
+    # line breaks (pass=\nword) join before each pass.
+    for _ in range(3):
+        before = body
+        if "&" in body:
+            body = _NAMED_ENTITY.sub(
+                lambda m: _NAMED_ENTITIES[m.group(1)], body)
+        if "=\n" in body or "=\r" in body:
+            body = re.sub(r"(?<=[A-Za-z])=\r?\n(?=[A-Za-z])", "", body)
+        if any(t in body for t in ("%", "&#", "\\", "=")):
+            body = _ENCODED.sub(repl, body)
+        if body == before:
+            break
     if any(c in body for c in " .-_/"):
         body = _SPACED_LABEL.sub(
             lambda m: re.sub(r"[\s.\-_/]", "", m.group(0)).lower(), body)
         body = _SPACED_CN_LABEL.sub(
             lambda m: re.sub(r"\s", "", m.group(0)), body)
     body = _fold_cred_label_variants(body)
-    return body
+    return _decode_encoded_tokens(body)
 
 
 def _is_benign(value: str) -> bool:

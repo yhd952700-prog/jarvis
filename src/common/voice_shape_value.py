@@ -13,6 +13,8 @@ audio_value 唯一权威。
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import os
 import pathlib
@@ -542,7 +544,7 @@ def speech_text_or_raise(value: Any) -> str:
     road kept."""
     if type(value) is str and len(value) <= 200_000 \
             and not _bad_text(value) and not any(
-                unicodedata.category(c) in ("Cf", "Cs", "Cc", "Zl", "Zp")
+                unicodedata.category(c) in UNSAFE_TEXT_CATEGORIES
                 and c not in "\n\t\r" for c in value):
         return value
     raise ValueError("要读的文字不对，请给我一段文字再试。")

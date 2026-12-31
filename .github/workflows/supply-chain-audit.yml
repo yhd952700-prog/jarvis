@@ -233,7 +233,12 @@ jobs:
           php -v
           composer --version
           composer validate --no-check-publish
-          find src -name '*.php' -print0 | xargs -0 -n1 php -l
+          # cluster44: find|xargs masked a missing src/ (no pipefail
+          # in the default shell) and xargs ran php once on zero
+          # files. Materialise the list, assert non-empty, then lint.
+          find src -name '*.php' -print0 > /tmp/php-sdk-files0
+          test -s /tmp/php-sdk-files0
+          xargs -0 -n1 php -l < /tmp/php-sdk-files0
 
   csharp-sdk-check:
     name: dotnet build (sdk/csharp)
@@ -277,7 +282,11 @@ jobs:
         working-directory: sdk/ruby/jarvis-sdk
         run: |
           ruby -v
-          find lib -name '*.rb' -print0 | xargs -0 -n1 ruby -c
+          # cluster44: same find|xargs false green as php-sdk-check
+          # (ruby -c on zero files lints empty stdin: Syntax OK).
+          find lib -name '*.rb' -print0 > /tmp/ruby-sdk-files0
+          test -s /tmp/ruby-sdk-files0
+          xargs -0 -n1 ruby -c < /tmp/ruby-sdk-files0
           gem build jarvis-sdk.gemspec --output=/tmp/jarvis-sdk.gem
 
 # Still uncovered, recorded not hidden (workflow cluster35):

@@ -200,7 +200,18 @@ class SubprocessBackend(SandboxBackendBase):
 
             except subprocess.TimeoutExpired:
                 proc.kill()
-                stdout, stderr = proc.communicate()
+                try:
+                    stdout, stderr = proc.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    # 孙进程逃出进程组占住管道时 communicate 无限等
+                    # （jcode_tool 同形先例）：再杀一次、限时回收直系
+                    # 子进程，输出诚实报空，不挂死执行面。
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    stdout, stderr = "", ""
                 elapsed = time.time() - start_time
                 return ExecutionResult(
                     execution_id=execution_id,

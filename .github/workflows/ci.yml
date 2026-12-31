@@ -278,6 +278,7 @@ jobs:
           path: gate-contract.junit.xml
           if-no-files-found: error
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
   # Lockfile freshness gate (Phase 3: `uv lock --check` on every push/PR).
   # 2026-12-05 依赖卫生把 python-dateutil 从 >=4.0.0 钉回 >=2.9.0,<3.0.0 后
@@ -422,6 +423,7 @@ jobs:
           path: bandit-results.json
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
       # 依赖 CVE 扫描（2026-09-13 新增）。Trivy 扫文件系统/容器层，Bandit 扫自研
       # 代码 —— 两者都看不到「第三方依赖自身的已知漏洞」，这是此前唯一的空白面。
@@ -473,6 +475,7 @@ jobs:
           path: pip-audit-results.txt
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
       # Gitleaks 密钥扫描（2026-12-20 安全门转硬门）：钉版二进制，硬门阻断；
       # 既有误报（测试夹具/占位符，src 零处）登记 .gitleaks-baseline.json
@@ -502,6 +505,7 @@ jobs:
           path: gitleaks-results.json
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
       # 统一安全门报告进合并记录（硬门：三扫描任一命中/缺工具/自检未抓假钥即失败）。
       - name: Security gate summary (blocking)
@@ -516,6 +520,7 @@ jobs:
           path: security-gate-report/
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
       # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
       # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
@@ -1587,6 +1592,7 @@ jobs:
           path: bandit-results.json
           if-no-files-found: error
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
       # Keep the ops audit scripts lint-clean so the readability gate itself
       # cannot silently break on a syntax/style regression.
@@ -1831,6 +1837,7 @@ jobs:
           path: semgrep-results.sarif
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
   # Console readability / contrast audit — WCAG 2.1 AA regression gate.
   # Builds the Vite SPA, then starts the REAL gateway (uvicorn
@@ -1987,6 +1994,7 @@ jobs:
           path: /tmp/audit-out
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
   # 前端常驻门（fe-suggest-d 分片A，2026-12-19）：性能预算 + 视觉回归。
   # 唯一权威 scripts/frontend_gates.py + frontend/gates/perf-budget.json +
@@ -2002,6 +2010,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # Twin-tree mirror must be in sync before building: af912 rebuilt
+      # ui2-clean assets without sync-workbench, shipping a stale
+      # ui2-workbench mirror (old monaco chunks) while drift stayed red.
+      - name: Twin-tree mirror in sync (ui2-clean -> ui2-workbench)
+        run: python3 ui2-clean/sync-workbench.py --check
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -2050,6 +2063,7 @@ jobs:
           path: /tmp/frontend-gate-shots
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
 
 # Go/No-go gate: Only deploy when P0 gates pass.
 # Actual image build + deploy is owned by ci-cd.yml (the CD pipeline),

@@ -13,24 +13,12 @@ it and any run needs Hughes approval.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import cli_tool_status
 
 __all__ = ["rolldown_status"]
 
 
 def rolldown_status() -> Dict[str, Any]:
-    # PATH probe only; rolldown is never executed.
-    return {
-        "provider": "rolldown",
-        "licence": "MIT",
-        "pinned_version": "1.6.0",
-        "cli_present": shutil.which("rolldown") is not None,
-        "bundled": False,
-        "runs_code": False,
-        "approval_required": True,
-        "note": "status only; hot JavaScript/TypeScript "
-                "bundler part preset, not bundled or "
-                "installed, bundling stays off, install "
-                "and any run need Hughes approval",
-    }
+    return cli_tool_status('rolldown', 'MIT', '1.6.0', 'rolldown', 'status only; hot JavaScript/TypeScript bundler part preset, not bundled or installed, bundling stays off, install and any run need Hughes approval')

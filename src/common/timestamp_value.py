@@ -14,6 +14,8 @@
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import unicodedata
 from datetime import datetime, timezone
@@ -67,7 +69,7 @@ def _numeric_text(value: str) -> Optional[float]:
     text = unicodedata.normalize("NFKC", value).strip()
     if not text or "_" in text:
         return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            for ch in text):
         return None
     try:

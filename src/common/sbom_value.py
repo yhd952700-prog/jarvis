@@ -43,7 +43,12 @@ _HASH = re.compile(r"--hash=sha256:([0-9a-fA-F]{64})(?![0-9A-Za-z])")
 _COMPONENT_VERSION = re.compile(
     r"^(?:[0-9a-f]{7,40}"
     r"|v?\d+(?:\.\d+)*"
-    r"(?:[-+][0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)*"
+    # Suffix groups start at every -/+ and only dots continue a
+    # group: the old inner [.-] let a hyphen be read as group
+    # start or inner separator, so "1-a-a-...-a!" partitioned
+    # exponentially and hung the gate (other-b20). Same
+    # language, one parse.
+    r"(?:[-+][0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)*"
     r"|\d+:\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?)$")
 _ECOSYSTEM = re.compile(
     r"^[A-Za-z][A-Za-z0-9]*(?:[ .:_/-][A-Za-z0-9]+)*$")
@@ -100,7 +105,7 @@ def _version_ok(version: str) -> bool:
                 or _COMPONENT_VERSION.fullmatch(version))
 
 
-_UNSAFE_CATEGORIES = {"Cc", "Cf", "Cs", "Zl", "Zp"}
+from .policy_value import UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
 _MARKER_VARS = {"python_version", "python_full_version",
                 "sys_platform", "platform_system", "platform_machine",
                 "platform_python_implementation",

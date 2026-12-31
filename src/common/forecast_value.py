@@ -23,6 +23,7 @@ from types import MappingProxyType
 from typing import Any, Dict, Optional
 from .policy_value import exact_str_keys
 from src.common.policy_value import finite_number
+from src.common.policy_value import TREND_WORDS as _TRENDS
 
 __all__ = [
     "forecast_envelope_or_none",
@@ -43,7 +44,6 @@ _MAX_PROJECTED = 1_000_000
 _MAX_STEPS = _MAX_PROJECTED
 _MAX_SAMPLES = 1_000_000
 _MAX_BASIS = _MAX_SAMPLES  # capped sample walk (check-c)
-_TRENDS = frozenset({"increasing", "decreasing", "stable"})
 _VERDICT_KEYS = frozenset({
     "projected", "historical_avg", "trend", "confidence",
     "basis_points", "slope"})

@@ -138,7 +138,8 @@ def _fingerprint_tree(root: Path) -> Tuple[int, str]:
         rel = path.relative_to(root).as_posix().encode("utf-8")
         digest.update(len(rel).to_bytes(4, "little"))
         digest.update(rel)
-        digest.update(hashlib.sha256(path.read_bytes()).digest())
+        with open(path, "rb") as handle:
+            digest.update(hashlib.file_digest(handle, "sha256").digest())
         count += 1
     return count, digest.hexdigest()
 

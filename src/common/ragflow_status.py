@@ -18,9 +18,9 @@ reads documents, and never echoes credentials.
 """
 from __future__ import annotations
 
-import importlib.util
-from importlib import metadata
 from typing import Any, Dict, Optional
+
+from src.common.policy_value import installed_version_or_none
 
 __all__ = ["PINNED_VERSION", "PINNED_IMAGE", "PRESET_ARGS",
            "ragflow_status"]
@@ -36,12 +36,7 @@ PRESET_ARGS = (
 
 
 def _installed_version() -> Optional[str]:
-    if importlib.util.find_spec("ragflow") is None:
-        return None
-    try:
-        return metadata.version("ragflow")
-    except metadata.PackageNotFoundError:
-        return None
+    return installed_version_or_none("ragflow", "ragflow")
 
 
 def ragflow_status() -> Dict[str, Any]:

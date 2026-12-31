@@ -15,6 +15,8 @@ lines, nothing echoes.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import re
 import unicodedata
 from typing import Any
@@ -52,7 +54,7 @@ def prompt_text(value: Any, limit: int = MAX_PROMPT_CHARS) -> str:
     clean = "".join(
         ch for ch in _CONTROL_RE.sub("", value)
         if ch in "\n\t\u200c\u200d"
-        or unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        or unicodedata.category(ch) not in UNSAFE_TEXT_CATEGORIES
     )
     return clean[: min(limit, MAX_PROMPT_CHARS)] if clean.strip() else ""
 

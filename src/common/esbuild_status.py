@@ -12,25 +12,12 @@ run needs Hughes approval.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import cli_tool_status
 
 __all__ = ["esbuild_status"]
 
 
 def esbuild_status() -> Dict[str, Any]:
-    # PATH probe only; esbuild is never executed.
-    return {
-        "provider": "esbuild",
-        "licence": "MIT",
-        "pinned_version": "0.28.2",
-        "cli_present": shutil.which("esbuild") is not None,
-        "bundled": False,
-        "runs_code": False,
-        "approval_required": True,
-        "note": "status only; hot JavaScript/TypeScript "
-                "bundler/minifier part preset, not bundled "
-                "or installed, bundle/transpile/minify stay "
-                "off, install and any run need Hughes "
-                "approval",
-    }
+    return cli_tool_status('esbuild', 'MIT', '0.28.2', 'esbuild', 'status only; hot JavaScript/TypeScript bundler/minifier part preset, not bundled or installed, bundle/transpile/minify stay off, install and any run need Hughes approval')

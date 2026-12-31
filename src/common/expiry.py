@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import math
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -136,10 +136,13 @@ def epoch_not_yet_valid(value: Any, *, now: Optional[float] = None,
 
 
 def _micros(moment: datetime) -> str:
-    delta: timedelta = moment.astimezone(timezone.utc) - _EPOCH
-    micros = (delta.days * 86400 + delta.seconds) * 1_000_000 \
-        + delta.microseconds
-    return str(micros)
+    # Delegate the epoch_us sole authority: astimezone
+    # overflowed on extreme aware stamps (9999-12-31-23:59)
+    # and crashed iso_expired instead of reading expired
+    # (ci-check-cluster-a26).
+    from src.common.policy_value import epoch_us
+
+    return str(epoch_us(moment))
 
 
 def iso_expired(value: Any, *, now: Optional[datetime] = None) -> bool:

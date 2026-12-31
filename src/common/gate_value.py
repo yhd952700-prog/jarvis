@@ -19,6 +19,7 @@ from typing import Any, Dict, Optional, Set, Tuple
 from src.common.automation_value import identity_or_none, verdict_flag
 from src.common.dispatch_value import judged_dispatch_text
 from src.common.timeout_value import timeout_seconds_or_none
+from src.common.policy_value import TRUTHY_WORDS as _TRUTHY
 
 __all__ = [
     "automation_verdict_or_none", "canary_verdict_or_none",
@@ -495,7 +496,6 @@ def ops_verdict_or_none(method: Any, verdict: Any,
     return _verdict_or_none(verdict, expected)
 
 
-_TRUTHY = frozenset({"1", "true", "yes", "on"})
 _BACKEND_KINDS = frozenset({"fake", "native", "browser", "android"})
 
 

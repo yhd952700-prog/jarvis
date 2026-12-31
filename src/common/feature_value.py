@@ -19,6 +19,8 @@ scope never widens to every Space.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import unicodedata
 from typing import Any, Optional
 
@@ -57,8 +59,7 @@ def identity(value: Any) -> str:
     for ch in cleaned:
         if ch in ("\u200c", "\u200d"):
             continue
-        if unicodedata.category(ch) in (
-                "Cc", "Cf", "Cs", "Zl", "Zp") \
+        if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES \
                 or ch == "\u034f" \
                 or "\ufe00" <= ch <= "\ufe0f" \
                 or "\U000e0100" <= ch <= "\U000e01ef" \

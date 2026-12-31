@@ -19,6 +19,7 @@ from typing import Any, Optional
 from .policy_value import strict_int
 from src.common.policy_value import exact_dict_or_none as _exact_dict_or_none
 from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import SPACE_FAILURE_REASONS
 verdict_or_none = _exact_dict_or_none  # sole authority: policy_value.exact_dict_or_none (ci-other-cluster-a21)
 
 MAX_TWIN_ROWS = 1000
@@ -174,8 +175,7 @@ _VALIDATION_INVALID_CODES = frozenset({
 _VALIDATION_REASONS = frozenset({
     "steps_missing", "unknown_code", "space_mismatch",
     "space_missing", "unknown_method"})
-_DEFAULTS_REASONS = frozenset({
-    "space_mismatch", "space_missing", "unknown_method"})
+_DEFAULTS_REASONS = frozenset(SPACE_FAILURE_REASONS)
 _DEFAULTS_NOTE = (
     "默认值取真实账本聚合，只供方案对比，不自动执行；"
     "None 字段须手填，假设逐条显式如上")

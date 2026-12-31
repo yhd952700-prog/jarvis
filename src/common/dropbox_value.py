@@ -223,6 +223,8 @@ def dbx_settings_or_raise(value: Any) -> dict:
         raise ValueError("invalid dropbox settings")
     out = {}
     for key, item in dict.items(value):
+        if type(key) is not str:
+            raise ValueError("unknown dropbox setting")
         if key == "requested_visibility":
             text = _clean(item, 64)
             if text is None or text not in _VISIBILITY:

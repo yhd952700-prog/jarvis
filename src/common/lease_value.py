@@ -11,6 +11,8 @@ judgement delegates to ``expiry_value``; single-line/text judgement
 delegates to ``capability_value`` -- no second numeric/text authority.
 """
 from __future__ import annotations
+
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import finite_number_or_none
 
 import math
@@ -39,7 +41,7 @@ def _unsafe_text(text: str) -> bool:
     # PUA/leading-mark shadow glyphs and separator-split secrets
     # are the same second identity (lease-check-e); judgement
     # delegates to the org authority, no second scan copy.
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            for ch in text):
         return True
     from src.common.distill_value import secret_shaped

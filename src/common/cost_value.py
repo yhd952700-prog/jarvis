@@ -35,6 +35,7 @@ import unicodedata
 from typing import Any, Optional
 
 from .usage_value import usage_label_or_none
+from src.common.policy_value import TREND_WORDS as COST_TRENDS
 
 MAX_COST_MODEL_CHARS = 200
 MAX_COST_NAME_CHARS = 128
@@ -639,7 +640,6 @@ COST_TRACKER_CATEGORIES = (
     "api_calls", "compute", "storage", "network",
     "third_party")
 COST_PRIORITIES = ("low", "medium", "high")
-COST_TRENDS = ("increasing", "decreasing", "stable")
 MAX_COST_DESCRIPTION_CHARS = 2000
 MAX_COST_ACTION_ITEMS = 50
 
@@ -876,8 +876,11 @@ def _cost_cli_stamp_or_none(value: Any) -> Optional[str]:
     except ValueError:
         return None
     if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(timezone.utc).replace(
-            tzinfo=None)
+        try:
+            parsed = parsed.astimezone(timezone.utc).replace(
+                tzinfo=None)
+        except OverflowError:
+            return None  # extreme stamp, UTC out of range (a26)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if parsed < datetime(2000, 1, 1) \
             or parsed > now + timedelta(days=7):

@@ -36,6 +36,7 @@ import math as _math
 import unicodedata
 from typing import Any, Optional
 from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import TREND_WORDS as _REPORT_TRENDS
 
 
 MAX_USAGE_MODEL_CHARS = 200
@@ -236,7 +237,7 @@ def _labelled_bad(label: str) -> bool:
         and _labelled_bad_text(label))
 
 
-_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES
 
 
 def usage_label_or_none(value: Any, cap: int) -> Optional[str]:
@@ -570,7 +571,6 @@ def usage_aggregates_or_none(value: Any) -> Optional[list]:
 # counts/tokens/money delegate to spend_value, no copy.
 _REPORT_ERRORS = ("ValueError", "TypeError", "OverflowError",
                   "ZeroDivisionError", "ForecastError")
-_REPORT_TRENDS = ("stable", "increasing", "decreasing")
 
 
 def usage_report_rows_or_none(value: Any) -> Optional[list]:

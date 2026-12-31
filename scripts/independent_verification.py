@@ -245,7 +245,7 @@ def main(argv):
             cwd=str(REPO),
             capture_output=True,
             text=True,
-        ).stdout.strip()
+         timeout=120,).stdout.strip()
     except Exception:  # noqa: BLE001
         commit = "unknown"
 

@@ -14,6 +14,9 @@ and never a substring-matchable string).
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import int_in_range_or_raise
+
 import binascii
 import json
 import math
@@ -121,7 +124,7 @@ def _invisible(ch: str, *, display: bool = False) -> bool:
         return True
     if _is_variation_selector(ch):
         return not display
-    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    return unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
 
 
 def _canonical_text(value: str) -> str:
@@ -140,9 +143,8 @@ def _shadow_key(text: str) -> str:
     return shadow_fold_text(text).strip()
 
 
-_RESERVED_IDENTITIES = frozenset({
-    "null", "none", "undefined", "n/a", "global_legacy",
-    "__unassigned__"})
+from src.common.principal_names import RESERVED_PRINCIPAL_IDENTITIES \
+    as _RESERVED_IDENTITIES  # sole authority (ci-guard-value-cluster31)
 
 
 def _reserved_identity(text: str) -> bool:
@@ -1119,10 +1121,7 @@ def mint_bytes_or_raise(value: Any) -> int:
     ``token_hex(0)`` minted the empty token and ``token_hex(True)``
     a 1-byte token; huge sizes are a memory lever.
     """
-    if type(value) is not int \
-            or not MIN_MINT_BYTES <= value <= MAX_MINT_BYTES:
-        raise ValueError("token size out of range")
-    return value
+    return int_in_range_or_raise(value, MIN_MINT_BYTES, MAX_MINT_BYTES, "token size out of range")
 
 
 # --- token-check-e: ops token report contract shapes ---

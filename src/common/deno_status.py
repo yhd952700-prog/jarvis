@@ -13,24 +13,12 @@ approval.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import cli_tool_status
 
 __all__ = ["deno_status"]
 
 
 def deno_status() -> Dict[str, Any]:
-    # PATH probe only; deno is never executed.
-    return {
-        "provider": "deno",
-        "licence": "MIT",
-        "pinned_version": "2.9.10",
-        "cli_present": shutil.which("deno") is not None,
-        "bundled": False,
-        "runs_code": False,
-        "approval_required": True,
-        "note": "status only; hot JS/TS runtime part preset, "
-                "not bundled or installed, code execution "
-                "stays off, install and any run need "
-                "Hughes approval",
-    }
+    return cli_tool_status('deno', 'MIT', '2.9.10', 'deno', 'status only; hot JS/TS runtime part preset, not bundled or installed, code execution stays off, install and any run need Hughes approval')

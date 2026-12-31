@@ -31,6 +31,7 @@ from src.common.vault_value import (
     vault_kek_entry,
     vault_priority,
 )
+from src.common.policy_value import OFF_WORDS
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ __all__ = [
 ]
 
 _SERVICE = "jarvis-secret-store"
-_OPT_OUT_VALUES = frozenset({"0", "off", "false", "no", "disabled"})
+_OPT_OUT_VALUES = frozenset(OFF_WORDS)
 
 
 def _opted_out() -> bool:

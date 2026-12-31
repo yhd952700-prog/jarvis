@@ -92,9 +92,8 @@ def config_int_or_default(value: Any, default: int,
 
 def status_count(value: Any) -> int:
     """status 计数清洗：真整数非负封顶，垃圾读 0。"""
-    if type(value) is not int:
-        return 0
-    return max(0, min(value, 10 ** 12))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, 10 ** 12)
 
 
 def status_seconds(value: Any) -> float:

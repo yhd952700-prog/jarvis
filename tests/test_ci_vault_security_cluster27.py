@@ -29,6 +29,6 @@ def test_prose_kept_and_rescan_clean():
     for s in ['frequent flyer number lookup help', 'github account settings page',
               'public key fingerprint', '常旅客号 查询说明']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"frequent flyer number {V} 常旅客号 {V} tuition balance {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

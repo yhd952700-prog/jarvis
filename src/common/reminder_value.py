@@ -11,6 +11,8 @@ lead/run_at 垃圾）绝不拖垮整表 list/describe。通用
 存量坏行只清洗读面，不回写不删。
 """
 from __future__ import annotations
+
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
 from src.common.policy_value import finite_number_or_none
 
 import re
@@ -26,6 +28,7 @@ from src.common.queue_value import (
 from src.common.policy_value import strict_int
 from src.common.policy_value import is_noncharacter
 from src.common.session_value import secret_shaped_text
+from src.common.policy_value import OFF_WORDS as _FALSY_WORDS
 
 __all__ = [
     "clean_reminder_delivery", "clean_reminder_record",
@@ -74,8 +77,7 @@ def _invisible(text: str, *, body: bool = False) -> bool:
         if body and "\ufe00" <= ch <= "\ufe0f":
             continue
         if ch == "\u034f" or _noncharacter(ch) \
-                or unicodedata.category(ch) in (
-                    "Cc", "Cf", "Cs", "Zl", "Zp"):
+                or unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return True
         if "\U000e0100" <= ch <= "\U000e01ef" or (
                 not body and "\ufe00" <= ch <= "\ufe0f"):
@@ -110,7 +112,7 @@ def _shadow_word(value: Any, allowed: Any) -> Optional[str]:
         " " if unicodedata.category(ch) == "Zs" else ch
         for ch in unicodedata.normalize("NFC", value)
         if ch != "\u034f" and not _noncharacter(ch)
-        and unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and unicodedata.category(ch) not in UNSAFE_TEXT_CATEGORIES
         and not ("\ufe00" <= ch <= "\ufe0f"
                  or "\U000e0100" <= ch <= "\U000e01ef"))
     word = kept.strip().lower()
@@ -304,7 +306,11 @@ def _judged_run_at(value: Any, *, past: bool = False) -> str:
     except ValueError:
         return ""
     if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        try:
+            parsed = parsed.astimezone(timezone.utc).replace(
+                tzinfo=None)
+        except OverflowError:
+            return ""  # extreme stamp, UTC out of range (a26)
     if not 2000 <= parsed.year <= 2100:
         return ""
     if past and parsed > datetime.now(timezone.utc).replace(
@@ -359,7 +365,7 @@ def judged_reminder_error(value: Any) -> Optional[str]:
         ch for ch in text
         if not ch.isspace() and unicodedata.category(ch) != "Zs"
         and ch != "\u034f" and not _noncharacter(ch)
-        and unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        and unicodedata.category(ch) not in UNSAFE_TEXT_CATEGORIES
         and not ("\ufe00" <= ch <= "\ufe0f"
                  or "\U000e0100" <= ch <= "\U000e01ef"))
     return text if not _secret(text) and not _secret(compact) else None
@@ -435,7 +441,11 @@ def judged_reminder_spec(spec: Any) -> Optional[Dict[str, Any]]:
     if not title or repeat is None or type(run_at) is not datetime:
         return None
     if run_at.tzinfo is not None:
-        run_at = run_at.astimezone(timezone.utc).replace(tzinfo=None)
+        try:
+            run_at = run_at.astimezone(timezone.utc).replace(
+                tzinfo=None)
+        except OverflowError:
+            return None  # extreme stamp, UTC out of range (a26)
     if not 2000 <= run_at.year <= 2100:
         return None
     weekday = getattr(spec, "weekday", None)
@@ -636,7 +646,6 @@ _SETTINGS_PLANS = {
                     "outcome"],
 }
 _TRUTHY_WORDS = ("1", "true", "yes", "on", "enabled")
-_FALSY_WORDS = ("0", "false", "no", "off", "disabled")
 _ALLOWED_SORTED = [6, 5, 0, 2, 4, 1, 3, 7]
 
 

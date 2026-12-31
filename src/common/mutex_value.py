@@ -240,7 +240,8 @@ def mutex_instance_digest(value: Any) -> Optional[str]:
     text = text.strip(" \t").replace("\\", "/") \
         .replace("\uff3c", "/").replace("\uff0f", "/") \
         .replace("\uff1a", ":")
-    if not text or len(text) > 4096 or "\x00" in text:
+    if (not text or len(text) > 4096 or "\x00" in text
+            or any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)):
         return None
     text = text.replace("/\u3002/", "/./").replace("/\uff61/", "/./")
     if text.endswith(("/\u3002", "/\uff61")):

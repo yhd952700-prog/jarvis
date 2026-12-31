@@ -18,6 +18,8 @@ def safe_filename(name: object) -> Optional[str]:
     """Return a universally valid filename, or None for garbage."""
     if type(name) is not str or not name.strip():
         return None
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in name):
+        return None  # unencodable lone surrogate: garbage (b19)
     try:
         from pathvalidate import sanitize_filename
     except Exception:

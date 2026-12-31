@@ -13,24 +13,13 @@ approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import path_tool_status
 
 __all__ = ["ollama_status"]
 
 
 def ollama_status() -> Dict[str, Any]:
-    # PATH probe only; Ollama itself never runs.
-    return {
-        "provider": "ollama",
-        "licence": "MIT",
-        "pinned_version": "0.40.26",
-        "installed": shutil.which("ollama") is not None,
-        "bundled": False,
-        "runs_ollama": False,
-        "approval_required": True,
-        "note": "status only; mature local LLM runner part "
-                "preset, not bundled or installed (linux "
-                "asset about 1.76GB), install and model "
-                "runs need Hughes approval",
-    }
+    # PATH probe only; the tool itself is never executed.
+    return path_tool_status('ollama', 'MIT', ('ollama',), 'runs_ollama', 'status only; mature local LLM runner part preset, not bundled or installed (linux asset about 1.76GB), install and model runs need Hughes approval', pinned_version='0.40.26')

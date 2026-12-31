@@ -295,6 +295,8 @@ def sqlite_ro_uri(path: str) -> str:
         path = memoryview(path).tobytes()
     elif isinstance(path, str):
         path = str.__str__(path)
+        if any(0xD800 <= ord(ch) <= 0xDFFF for ch in path):
+            return "file:?mode=ro"
     else:
         return "file:?mode=ro"
     return "file:" + quote(path) + "?mode=ro"
@@ -312,7 +314,7 @@ def sqlite_url_for_path(value: Any) -> Optional[str]:
     from urllib.parse import quote
 
     path = path_or_none(value)
-    if path is None:
+    if path is None or any(0xD800 <= ord(ch) <= 0xDFFF for ch in path):
         return None
     return "sqlite:///" + quote(path, safe="/:")
 

@@ -548,8 +548,11 @@ def datetime_or_none(value: Any) -> Optional[_datetime]:
         return None
     stamp = value if value.tzinfo is not None else value.replace(
         tzinfo=_timezone.utc)
-    if stamp > _datetime.now(_timezone.utc) + _timedelta(days=7):
-        return None
+    try:
+        if stamp > _datetime.now(_timezone.utc) + _timedelta(days=7):
+            return None
+    except Exception:
+        return None  # broken tzinfo hooks read garbage (a27)
     return value
 
 

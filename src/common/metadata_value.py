@@ -17,6 +17,8 @@ key/keep、总量字符/节点预算、合并拒超键、追加按预算淘汰
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import json
 import unicodedata
 from typing import Any, Optional
@@ -42,7 +44,7 @@ MAX_METADATA_NODES = 16384
 
 def _unsafe(text: str) -> bool:
     return any(
-        unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
         and ch not in "\n\t"
         for ch in text)
 

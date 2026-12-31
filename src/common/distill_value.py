@@ -840,7 +840,8 @@ def exam_item_keys_refused(item: Any) -> bool:
     missing category/source keep."""
     if type(item) is not dict or len(item) > len(EXAM_ITEM_KEYS):
         return True
-    return any(key not in EXAM_ITEM_KEYS for key in item)
+    return any(type(key) is not str or key not in EXAM_ITEM_KEYS
+               for key in item)
 
 
 _ROW_KEYS = (

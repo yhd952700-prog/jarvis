@@ -14,6 +14,7 @@ Garbage is never str()-ified into a query or an identity, and a
 garbage identity never widens scope.
 """
 from __future__ import annotations
+from src.common.policy_value import clamped_int
 
 import math
 import time
@@ -220,9 +221,7 @@ def search_count(value: Any) -> int:
     Garbage totals (list/str/bool/negative) crashed the gateway
     merge int() or inflated totals (search-check-e probe).
     """
-    if type(value) is not int or value < 0:
-        return 0
-    return min(value, MAX_SEARCH_COUNT)
+    return clamped_int(value, 0, 0, MAX_SEARCH_COUNT)
 
 
 def search_text_or_empty(value: Any, max_len: int = 512) -> str:

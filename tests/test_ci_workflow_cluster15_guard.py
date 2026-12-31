@@ -6,6 +6,14 @@ Dockerfiles and eleven docker-compose files: base/service images never
 got an update PR, so a pinned digest could rot forever unnoticed
 (cluster13 fixed the same hole for npm manifests).
 
+cluster40 correction: the docker ecosystem only reads Dockerfile FROM
+lines; compose image: pins need the separate docker-compose ecosystem.
+Seven infra entries pointed docker at compose-only directories (dead
+entries) and every compose pin still never got an update PR, while
+this guard conflated both manifest kinds under docker and stayed
+green. Dockerfile dirs must match docker entries and compose dirs
+must match docker-compose entries, both directions.
+
 ci-cd.yml's security job also carried `security-events: write` with no
 upload-sarif step in the job (ci.yml/scorecard/codeql upload SARIF and
 keep theirs): a write token nobody spends. Every job-level write
@@ -23,18 +31,20 @@ PRUNE = {".git", "node_modules", ".venv", "venv", "vendor",
 COMPOSE = re.compile(r"^(docker-)?compose(\..+)?\.ya?ml$")
 
 
-def _docker_dirs():
-    found = set()
+def _manifest_dirs():
+    dockerfile, compose = set(), set()
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = [d for d in dirnames if d not in PRUNE]
-        if "Dockerfile" in filenames or any(
-                COMPOSE.match(f) for f in filenames):
-            rel = pathlib.Path(dirpath).relative_to(ROOT).as_posix()
-            found.add("/" if rel == "." else "/" + rel)
-    return found
+        rel = pathlib.Path(dirpath).relative_to(ROOT).as_posix()
+        here = "/" if rel == "." else "/" + rel
+        if "Dockerfile" in filenames:
+            dockerfile.add(here)
+        if any(COMPOSE.match(f) for f in filenames):
+            compose.add(here)
+    return dockerfile, compose
 
 
-def _dependabot_docker_dirs():
+def _dependabot_dirs(ecosystem_wanted):
     dirs = set()
     ecosystem = None
     for line in DEPENDABOT.read_text().splitlines():
@@ -43,21 +53,22 @@ def _dependabot_docker_dirs():
             ecosystem = m.group(1)
             continue
         m = re.match(r"\s*directory:\s*(\S+)", line)
-        if m and ecosystem == "docker":
+        if m and ecosystem == ecosystem_wanted:
             dirs.add(m.group(1).strip("'\""))
     return dirs
 
 
 def test_dependabot_covers_every_docker_manifest_dir():
-    on_disk = _docker_dirs()
-    assert on_disk, "no Docker manifests found; scan is broken"
-    covered = _dependabot_docker_dirs()
-    assert on_disk - covered == set(), (
-        f"Docker manifest dirs without dependabot docker entry: "
-        f"{sorted(on_disk - covered)}")
-    assert covered - on_disk == set(), (
-        f"dependabot docker entries with no manifest: "
-        f"{sorted(covered - on_disk)}")
+    dockerfile, compose = _manifest_dirs()
+    assert dockerfile and compose, "no Docker manifests found; scan broken"
+    # docker reads Dockerfile FROM only; docker-compose reads compose
+    # image: pins. Cross-wiring either ecosystem leaves pins unupdated.
+    assert _dependabot_dirs("docker") == dockerfile, (
+        f"docker entries {_dependabot_dirs('docker')} != "
+        f"Dockerfile dirs {dockerfile}")
+    assert _dependabot_dirs("docker-compose") == compose, (
+        f"docker-compose entries {_dependabot_dirs('docker-compose')} "
+        f"!= compose dirs {compose}")
 
 
 def _job_blocks(text):

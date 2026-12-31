@@ -30,6 +30,6 @@ def test_prose_kept_and_rescan_clean():
               'travel itinerary template', 'public key fingerprint',
               '银行余额 查询入口', '健康数据 设置页面', '旅行行程 模板']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"bank balance {V} 银行余额 {V} health data {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

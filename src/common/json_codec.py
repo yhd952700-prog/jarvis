@@ -46,6 +46,7 @@ still owed).
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import decimal
 import enum
@@ -291,19 +292,95 @@ def strict_object_pairs(pairs: Any) -> Dict[str, Any]:
     return out
 
 
+def _has_custom_tz(value: Any) -> bool:
+    """Any datetime/time carrying a non-stdlib tzinfo.
+
+    orjson reads utcoffset in C without propagating hook
+    exceptions: a tzinfo whose utcoffset raises segfaults the
+    process, one returning a non-timedelta writes garbage
+    offsets, and an out-of-range offset silently reads +00:00
+    (ci-check-cluster-a27).  Such values route to the
+    pydantic-core fallback, which refuses them cleanly.
+    Exact container access only, so evil hooks never run;
+    cycles and huge shapes stop at the node budget and also
+    route to the fallback (it refuses cycles itself).
+    """
+    from zoneinfo import ZoneInfo
+    stack = [value]
+    seen = set()
+    nodes = 0
+    while stack:
+        item = stack.pop()
+        nodes += 1
+        if nodes > _MAX_NODES:
+            return True
+        if isinstance(item, (datetime.datetime, datetime.time)):
+            tz = item.tzinfo
+            if tz is not None and type(tz) not in (
+                    datetime.timezone, ZoneInfo):
+                # Validate the offset ourselves: the fallback
+                # wraps a huge offset into a garbage +43:14
+                # instead of refusing, so broken offsets are
+                # TypeError here, the dumps contract.
+                try:
+                    offset = item.utcoffset()
+                except Exception as exc:
+                    raise TypeError(
+                        "datetime with broken tzinfo is not "
+                        "JSON serializable") from exc
+                if offset is not None and (
+                        type(offset) is not datetime.timedelta
+                        or not -datetime.timedelta(hours=24)
+                        < offset < datetime.timedelta(hours=24)):
+                    raise TypeError(
+                        "datetime with broken tzinfo is not "
+                        "JSON serializable")
+                return True
+        elif isinstance(item, dict):
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            for key, sub in dict.items(item):
+                stack.append(key)
+                stack.append(sub)
+        elif isinstance(item, (list, tuple)):
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            stack.extend(list.__iter__(item) if type(item) is list
+                         else tuple.__iter__(item))
+        elif dataclasses.is_dataclass(item) \
+                and not isinstance(item, type):
+            # orjson serializes dataclasses natively, fields
+            # included; a boom-tz field segfaults the same way.
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            try:
+                stack.extend(
+                    getattr(item, field.name)
+                    for field in dataclasses.fields(item))
+            except Exception:
+                return True
+    return False
+
+
 def dumps_bytes(value: Any) -> bytes:
     """对象 -> JSON UTF-8 字节（热面直写）；未知类型抛 TypeError。
 
     orjson 主底座；其契约外扩展类型（Decimal/Path/set/int 键/
     大整数/嵌套 bytes）抛 TypeError 后回落 pydantic-core。
     未知类型与循环引用在回落面同样被拒，统一 TypeError。
+    带自定义 tzinfo 的 datetime/time 不进 orjson（其 C 面
+    utcoffset 钩子异常会段错误，a27），直走回落面裁定。
     """
     if isinstance(value, (bytes, bytearray)):
         raise TypeError("bytes is not JSON serializable")
-    try:
-        return orjson.dumps(value)
-    except (TypeError, RecursionError):
-        pass  # orjson 契约外类型域，交 pydantic-core 扩展面裁定
+    if not _has_custom_tz(value):
+        try:
+            return orjson.dumps(value)
+        except (TypeError, RecursionError):
+            pass  # orjson 契约外类型域，交 pydantic-core 扩展面裁定
     try:
         return _to_json(value, fallback=_raise_unserializable)
     except TypeError:

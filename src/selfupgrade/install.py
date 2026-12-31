@@ -127,6 +127,16 @@ def start_installed(
             return proc
         time.sleep(0.5)
     proc.terminate()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        # terminate 不回收 = 僵尸 + 端口仍被占，下一轮检查误判；
+        # 升级到 kill 并限时回收（orchestrator 同形先例）。
+        proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
     return None
 
 

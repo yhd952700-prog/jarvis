@@ -69,7 +69,28 @@ _LATEST_TTL_HOURS = 24
 
 _ID_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 
+#: 审计行长上限（字符）：append_audit 写的是小事件行，超长行只可能是
+#: 损坏/塞入的垃圾——整行读入会让一行把网关内存吃光（readlines 同病）。
+_AUDIT_LINE_CAP = 4 * 1024 * 1024
 _AUDIT_LOCK = threading.Lock()
+
+
+def iter_audit_lines(handle):
+    """逐行产出审计文本行，超长行产出 None 并丢弃其余段。
+
+    ``readline(cap)`` 分段读：一段满 cap 又没换行即整行超限，继续
+    分段吞掉到换行/EOF 为止，全程内存只占一段。正常行原样产出。
+    """
+    while True:
+        chunk = handle.readline(_AUDIT_LINE_CAP + 1)
+        if not chunk:
+            return
+        if len(chunk) > _AUDIT_LINE_CAP and not chunk.endswith("\n"):
+            while chunk and not chunk.endswith("\n"):
+                chunk = handle.readline(_AUDIT_LINE_CAP + 1)
+            yield None
+            continue
+        yield chunk
 _REGISTRY_LOCK = threading.RLock()
 _APPROVAL_LOCK = threading.RLock()
 _LATEST_LOCK = threading.RLock()
@@ -492,6 +513,12 @@ def append_audit_fail_open(event: Dict[str, Any], *, source: str, log) -> None:
 
 
 def read_audit(skill_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+    # 流式读 + 只留最近 cap 条命中：旧版每份日审计 readlines() 整份
+    # 进内存再倒序过滤，limit=100 也要先吞全部历史。结果序不变
+    # （新文件在前、文件内新行在前）；非 dict 坏行与坏 JSON 同样跳过。
+    from collections import deque
+
+    cap = max(1, min(limit, 500))
     rows: List[Dict[str, Any]] = []
     if not os.path.isdir(audit_dir()):
         return rows
@@ -501,21 +528,26 @@ def read_audit(skill_id: str, limit: int = 100) -> List[Dict[str, Any]]:
     )
     for name in reversed(files):
         path = os.path.join(audit_dir(), name)
+        matched: deque = deque(maxlen=cap - len(rows))
         try:
             with open(path, "r", encoding="utf-8") as handle:
-                lines = handle.readlines()
+                for line in iter_audit_lines(handle):
+                    if line is None:
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(row, dict):
+                        continue
+                    if str(row.get("skill_id") or "") != skill_id:
+                        continue
+                    matched.append(row)
         except OSError:
             continue
-        for line in reversed(lines):
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if str(row.get("skill_id") or "") != skill_id:
-                continue
-            rows.append(row)
-            if len(rows) >= max(1, min(limit, 500)):
-                return rows
+        rows.extend(reversed(matched))
+        if len(rows) >= cap:
+            return rows[:cap]
     return rows
 
 

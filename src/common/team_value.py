@@ -20,9 +20,8 @@ MAX_ARTIFACTS = 200
 
 
 def team_sample_limit(value: Any) -> int:
-    if type(value) is not int:
-        return 20
-    return max(0, min(1000, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 20, 0, 1000)
 
 
 def team_text(value: Any, limit: int = MAX_TEXT) -> str:

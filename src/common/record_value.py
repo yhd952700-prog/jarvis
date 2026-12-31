@@ -65,9 +65,8 @@ RECORD_PAYLOAD_READ_MAX_CHARS = 1_000_000
 
 _FORMAT_KEEP = frozenset("\u200c\u200d")
 _RAW_TOKEN_MAX = 4096
-_RESERVED_IDS = frozenset({
-    "global_legacy", "__unassigned__", "null", "none",
-    "undefined", "n/a"})
+from .principal_names import RESERVED_PRINCIPAL_IDENTITIES \
+    as _RESERVED_IDS  # sole authority (ci-guard-value-cluster31)
 _RECORD_ROW_MAX_KEYS = 128
 _RECORD_KEY_MAX_CHARS = 128
 _RESERVED_PREFIXES = ("role:", "principal:")

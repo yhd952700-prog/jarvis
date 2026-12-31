@@ -68,6 +68,26 @@ class EXIFData:
     raw_tags: Dict[str, Any] = field(default_factory=dict)
 
 
+# 像素上限（与 image_batch/screen_privacy/barcode 同口径 40MP）：
+# 文件再小也能声明巨尺寸，解码/变换前先判像素，防解压炸弹
+# 把整图展开进内存。
+_MAX_PIXELS = 40_000_000
+
+
+def _open_bounded(source):
+    """Image.open + 解码前像素封顶；超限抛 PluginExecutionError。"""
+    from PIL import Image
+
+    img = Image.open(source)
+    if img.width * img.height > _MAX_PIXELS:
+        size = (img.width, img.height)
+        img.close()
+        raise PluginExecutionError(
+            f"Image pixels exceed limit ({size[0]}x{size[1]}), "
+            "refusing to process")
+    return img
+
+
 class ImagePlugin(BasePlugin):
     """Image processing plugin with manipulation and analysis capabilities.
 
@@ -186,8 +206,7 @@ class ImagePlugin(BasePlugin):
         file_size = path.stat().st_size
 
         if self._has_pillow:
-            from PIL import Image
-            with Image.open(path) as img:
+            with _open_bounded(path) as img:
                 width, height = img.size
                 return ImageInfo(
                     file_path=str(path),
@@ -243,7 +262,7 @@ class ImagePlugin(BasePlugin):
 
         from PIL import Image
 
-        with Image.open(input_path) as img:
+        with _open_bounded(input_path) as img:
             orig_w, orig_h = img.size
 
             if maintain_aspect:
@@ -306,9 +325,8 @@ class ImagePlugin(BasePlugin):
         if not self._has_pillow:
             raise PluginExecutionError("PIL/Pillow library is required")
 
-        from PIL import Image
 
-        with Image.open(input_path) as img:
+        with _open_bounded(input_path) as img:
             cropped = img.crop((left, top, right, bottom))
             cropped.save(output_path)
             return True
@@ -339,9 +357,8 @@ class ImagePlugin(BasePlugin):
         if not self._has_pillow:
             raise PluginExecutionError("PIL/Pillow library is required")
 
-        from PIL import Image
 
-        with Image.open(input_path) as img:
+        with _open_bounded(input_path) as img:
             rotated = img.rotate(angle, expand=expand, fillcolor=fill_color)
             rotated.save(output_path)
             return True
@@ -368,9 +385,9 @@ class ImagePlugin(BasePlugin):
         if not self._has_pillow:
             raise PluginExecutionError("PIL/Pillow library is required")
 
-        from PIL import Image, ImageOps
+        from PIL import ImageOps
 
-        with Image.open(input_path) as img:
+        with _open_bounded(input_path) as img:
             if direction.lower() == "horizontal":
                 flipped = ImageOps.mirror(img)
             elif direction.lower() == "vertical":
@@ -405,9 +422,8 @@ class ImagePlugin(BasePlugin):
         if not self._has_pillow:
             raise PluginExecutionError("PIL/Pillow library is required")
 
-        from PIL import Image
 
-        with Image.open(input_path) as img:
+        with _open_bounded(input_path) as img:
             save_kwargs = {}
             if target_format and target_format.upper() in ("JPEG", "JPG"):
                 save_kwargs["quality"] = quality
@@ -446,9 +462,8 @@ class ImagePlugin(BasePlugin):
         if not self._has_pillow:
             raise PluginExecutionError("PIL/Pillow library is required")
 
-        from PIL import Image
 
-        with Image.open(input_path) as img:
+        with _open_bounded(input_path) as img:
             if max_size_kb:
                 # Iterative compression to hit target size
                 current_quality = quality
@@ -483,10 +498,9 @@ class ImagePlugin(BasePlugin):
 
         if self._has_pillow:
             try:
-                from PIL import Image
                 from PIL.ExifTags import TAGS, GPSTAGS
 
-                with Image.open(path) as img:
+                with _open_bounded(path) as img:
                     exif_data = img._getexif() if hasattr(img, "_getexif") else None
 
                     if exif_data:
@@ -582,7 +596,7 @@ class ImagePlugin(BasePlugin):
 
         from PIL import Image
 
-        with Image.open(input_path) as img:
+        with _open_bounded(input_path) as img:
             if square:
                 # Center crop to square, then resize
                 w, h = img.size
@@ -621,11 +635,11 @@ class ImagePlugin(BasePlugin):
         if not self._has_pillow:
             raise PluginExecutionError("PIL/Pillow library is required")
 
-        from PIL import Image, ImageOps, ImageFilter, ImageEnhance
+        from PIL import ImageOps, ImageFilter, ImageEnhance
 
         filter_name = filter_name.lower()
 
-        with Image.open(input_path) as img:
+        with _open_bounded(input_path) as img:
             result = img
 
             if filter_name == "grayscale":

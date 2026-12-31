@@ -86,9 +86,8 @@ def _label(v: Any, cap: int, *, allow_reserved: bool = False) -> Optional[str]:
     return x
 
 
-_RESERVED_IDENTITIES = frozenset({
-    "null", "none", "undefined", "n/a", "__unassigned__",
-    "global_legacy"})
+from src.common.principal_names import RESERVED_PRINCIPAL_IDENTITIES \
+    as _RESERVED_IDENTITIES  # sole authority (ci-guard-value-cluster31)
 
 
 def _identity(v: Any) -> Optional[str]:
@@ -260,7 +259,10 @@ def model_datetime_or_none(v: Any) -> Optional[datetime]:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     else:
-        parsed = parsed.astimezone(timezone.utc)
+        try:
+            parsed = parsed.astimezone(timezone.utc)
+        except OverflowError:
+            return None  # 9999 stamp, UTC out of range (a26)
     if parsed > datetime.now(timezone.utc) + timedelta(seconds=300):
         return None
     return parsed

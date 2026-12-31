@@ -30,6 +30,6 @@ def test_prose_kept_and_rescan_clean():
               'travel history of the roman empire', 'public key fingerprint',
               '护照照片 拍摄要求', '工资条 模板下载', '出行历史 专题报道']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"passport photo {V} 护照照片 {V} pay slip {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

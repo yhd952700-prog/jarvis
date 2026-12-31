@@ -303,6 +303,36 @@ _LAST_FULL_RUN: dict | None = None
 #: (pinned by tests/scripts/test_readiness_full_timeout.py).
 _FULL_SUITE_TIMEOUT_S = 5400
 
+#: Sharded CI leg cap: release-readiness.yml runs 32 matrix legs, each
+#: executing one ci_pytest_shard slice (~1/32 of ~36753 tests; ci.yml
+#: measured a shard at ~28-44 min incl. collection). 3000s mirrors
+#: ci_pytest_shard's own subprocess timeout; the 60-min job timeout
+#: stays above it so rc=124 -> ERROR classification is the gate's,
+#: never the runner's. Serial unsharded runs keep 5400s above.
+_SHARD_SUITE_TIMEOUT_S = 3000
+
+
+def _shard_spec() -> tuple[int, int] | None:
+    """JARVIS_READINESS_SHARD='i/N' -> (i, N); None if unset.
+
+    Invalid values raise ValueError: a misconfigured shard must be an
+    ERROR verdict, never a silent serial full run (Release Readiness
+    #13 burned 1h39m serially and produced no verdict at all -- the
+    suite had grown to ~36753 tests, ~900+ min serial, far beyond
+    the 90-min cap; sharding is the fix, not a bigger timeout).
+    """
+    raw = os.environ.get("JARVIS_READINESS_SHARD", "").strip()
+    if not raw:
+        return None
+    i_s, sep, n_s = raw.partition("/")
+    try:
+        i, n = int(i_s), int(n_s)
+    except ValueError:
+        raise ValueError(f"invalid JARVIS_READINESS_SHARD {raw!r}") from None
+    if not sep or n < 1 or not 0 <= i < n:
+        raise ValueError(f"invalid JARVIS_READINESS_SHARD {raw!r}")
+    return i, n
+
 
 def _full_suite_timeout() -> int:
     """Seconds the full pytest suite may run before the gate kills it.
@@ -319,6 +349,11 @@ def _full_suite_timeout() -> int:
             value = 0
         if value > 0:
             return value
+    try:
+        if _shard_spec() is not None:
+            return _SHARD_SUITE_TIMEOUT_S
+    except ValueError:
+        pass
     return _FULL_SUITE_TIMEOUT_S
 
 
@@ -335,8 +370,27 @@ def _execute_full_suite() -> dict:
     """
     fd, xml_path = tempfile.mkstemp(prefix="ready_junit_", suffix=".xml")
     os.close(fd)  # pytest --junitxml opens and overwrites this path itself
+    shard = _shard_spec()
+    targets = ["tests/"]
+    shard_info = None
+    if shard is not None:
+        # Reuse ci.yml's sharding authority: whole-file greedy slices,
+        # disjoint, union == full collection, counts reconciled.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "ci_pytest_shard", SCRIPTS / "ci_pytest_shard.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        nodeids = mod.collect_nodeids("tests/")
+        targets = mod.shard_slice(nodeids, shard[0], shard[1])
+        shard_info = {"shard": shard[0], "shards": shard[1],
+                      "shard_tests": len(targets),
+                      "collected_total": len(nodeids)}
+        print(f"readiness shard {shard[0]}/{shard[1]}: runs "
+              f"{len(targets)} of {len(nodeids)} collected tests "
+              "(slices disjoint; counts sum to collected)", flush=True)
     cmd = [
-        sys.executable, "-m", "pytest", "tests/", "-p", "no:phoenix", "-q",
+        sys.executable, "-m", "pytest", *targets, "-p", "no:phoenix", "-q",
         # --timeout=300, NOT 60: pytest-timeout has no SIGALRM on Windows, so a
         # breach dumps stacks and then os._exit(1)s the WHOLE pytest process
         # (see timeout_timer() in pytest_timeout.py) -- no sessionfinish, no
@@ -368,7 +422,8 @@ def _execute_full_suite() -> dict:
         "failures": verdict[1] if verdict else None,
         "errors": verdict[2] if verdict else None,
         "skipped": verdict[3] if verdict else None,
-        "command": " ".join(cmd),
+        "command": " ".join(cmd[:6]) + f" ... ({len(targets)} target(s))",
+        "shard": shard_info,
     }
 
 
@@ -458,10 +513,17 @@ def check_tests(full=False):
         global _LAST_FULL_RUN
         run = _execute_full_suite()
         _LAST_FULL_RUN = run
+        si = run.get("shard")
+        subject = (f"shard {si['shard']}/{si['shards']} "
+                   f"({si['shard_tests']} of {si['collected_total']} "
+                   "collected)") if si else "full suite"
         status, evidence = _verdict_from_run(
             run["rc"], run["out"], run["xml"],
-            subject="full suite",
-            pass_detail=f"full run: {collected} collected, 0 failed",
+            subject=subject,
+            pass_detail=(f"{subject}: 0 failed; full-suite verdict "
+                         "requires all shard legs green"
+                         if si else
+                         f"full run: {collected} collected, 0 failed"),
         )
         if status != PASS and run.get("log"):
             evidence += f" Full pytest output persisted at: {run['log']}"
@@ -938,9 +1000,14 @@ def check_no_major_failures(full=False):
     run = _LAST_FULL_RUN if _LAST_FULL_RUN is not None else _execute_full_suite()
     tests, failures, errors = run["tests"], run["failures"], run["errors"]
     if tests and failures == 0 and errors == 0:
+        si = run.get("shard")
+        scope = (f"shard {si['shard']}/{si['shards']} cross-reference"
+                 if si else "full run cross-reference")
         return PASS, (
-            f"full run cross-reference: {tests} tests, 0 failed, 0 errors "
+            f"{scope}: {tests} tests, 0 failed, 0 errors "
             f"(no unexplained major failure)"
+            + ("; all shard legs must be green for a full verdict"
+               if si else "")
         )
     if tests is None:
         log = run.get("log")

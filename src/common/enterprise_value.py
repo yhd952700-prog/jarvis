@@ -78,9 +78,8 @@ def ent_approval_id(value: Any) -> Optional[str]:
 
 def ent_count(value: Any) -> int:
     """列表 total/pages 清洗：真整数非负封顶，垃圾读 0 不骑行。"""
-    if type(value) is not int:
-        return 0
-    return max(0, min(value, 10 ** 12))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, 10 ** 12)
 
 
 def ent_cursor(value: Any) -> Optional[str]:
@@ -199,7 +198,10 @@ def ent_plain(value: Any, _depth: int = 0,
         return bytes(value)[:_MAX_TEXT].decode("utf-8", "replace")
     if type(value) in (datetime.datetime, datetime.date,
                        datetime.time):
-        return value.isoformat()
+        try:
+            return value.isoformat()
+        except Exception:
+            return None  # broken tzinfo hooks read garbage (a27)
     if type(value) is decimal.Decimal:
         return str(value) if value.is_finite() else None
     if type(value) is uuid.UUID:

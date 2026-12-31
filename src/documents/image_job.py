@@ -18,6 +18,17 @@ from src.documents.convert_job import _atomic_write, _sha256
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
+# 像素上限（与 image_batch/screen_privacy/barcode 同口径）：
+# 文件字节封顶挡不住小文件声明巨尺寸，解码前先判像素。
+MAX_PIXELS = 40_000_000
+
+
+def _load_bounded(im: Any) -> None:
+    """解码前像素封顶：超限抛 ValueError 由各作业记 failed。"""
+    if im.width * im.height > MAX_PIXELS:
+        raise ValueError(
+            f"图片像素超上限（{im.width}x{im.height}），拒绝处理")
+    im.load()
 SUPPORTED_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tiff", ".tif"}
 
 
@@ -56,7 +67,7 @@ def convert_images_webp(src_dir: Any, out_dir: Any, quality: int = 85) -> Dict[s
         }
         try:
             with Image.open(io.BytesIO(source_bytes)) as im:
-                im.load()
+                _load_bounded(im)
                 width, height = im.size
                 if im.mode not in ("RGB", "RGBA"):
                     im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
@@ -130,7 +141,7 @@ def resize_images(src_dir: Any, out_dir: Any, max_width: int = 1600) -> Dict[str
         }
         try:
             with Image.open(io.BytesIO(source_bytes)) as im:
-                im.load()
+                _load_bounded(im)
                 width, height = im.size
                 if width > max_width:
                     out_height = max(1, round(height * max_width / width))
@@ -224,7 +235,7 @@ def contact_sheet_images(src_dir: Any, out_file: Any, cols: int = 4,
         }
         try:
             with Image.open(io.BytesIO(source_bytes)) as im:
-                im.load()
+                _load_bounded(im)
                 width, height = im.size
                 tile = ImageOps.fit(im.convert("RGB"), (thumb, thumb),
                                     Image.LANCZOS)
@@ -310,7 +321,7 @@ def images_to_pdf(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         }
         try:
             with Image.open(io.BytesIO(source_bytes)) as im:
-                im.load()
+                _load_bounded(im)
                 width, height = im.size
                 if im.mode in ("RGBA", "LA", "P"):
                     rgba = im.convert("RGBA")
@@ -393,7 +404,7 @@ def strip_images_metadata(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
         }
         try:
             with Image.open(io.BytesIO(source_bytes)) as im:
-                im.load()
+                _load_bounded(im)
                 had_exif = len(im.getexif()) > 0
                 im = ImageOps.exif_transpose(im)
                 im.info.clear()

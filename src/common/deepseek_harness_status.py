@@ -15,29 +15,12 @@ needs Hughes approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import opponent_status
 
 __all__ = ["deepseek_harness_status"]
 
 
 def deepseek_harness_status() -> Dict[str, Any]:
-    # Presence probe only; the harness is never executed.
-    present = shutil.which("dsh") is not None
-    return {
-        "provider": "deepseek-harness",
-        "licence": "MIT",
-        "installed": present,
-        "installed_version": None,
-        "bundled": False,
-        "runs_agent": False,
-        "second_authority": False,
-        "approval_required": True,
-        "note": "status only; whole-machine opponent preset, "
-                "not bundled or installed (own plugin runtime/"
-                "local Web UI/MCP import/computer use would "
-                "be a second authority, repository about "
-                "550MB, developer preview with breaking "
-                "changes), learn design and extract parts "
-                "only, any run needs Hughes approval",
-    }
+    return opponent_status('deepseek-harness', 'MIT', 'dsh', 'status only; whole-machine opponent preset, not bundled or installed (own plugin runtime/local Web UI/MCP import/computer use would be a second authority, repository about 550MB, developer preview with breaking changes), learn design and extract parts only, any run needs Hughes approval')

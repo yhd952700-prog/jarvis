@@ -159,6 +159,10 @@ def invoice_single_value_or_none(values: Any) -> Any:
     """
     distinct = []
     for value in values if type(values) in (list, tuple) else []:
-        if value is not None and value not in distinct:
+        try:
+            seen = value in distinct
+        except Exception:
+            return None
+        if value is not None and not seen:
             distinct.append(value)
     return distinct[0] if len(distinct) == 1 else None

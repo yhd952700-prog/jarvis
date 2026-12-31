@@ -12,25 +12,13 @@ with it needs Hughes approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import path_tool_status
 
 __all__ = ["comfyui_status"]
 
 
 def comfyui_status() -> Dict[str, Any]:
-    # PATH probe only; ComfyUI itself never runs.
-    found = shutil.which("comfyui") or shutil.which("comfy")
-    return {
-        "provider": "ComfyUI",
-        "licence": "GPL-3.0",
-        "installed": found is not None,
-        "bundled": False,
-        "runs_comfyui": False,
-        "approval_required": True,
-        "note": "status only; GPL-3.0 restricted, no code "
-                "taken, node graph image/video part preset "
-                "not bundled or installed (repo about "
-                "113MB), install and generation runs need "
-                "Hughes approval",
-    }
+    # PATH probe only; the tool itself is never executed.
+    return path_tool_status('ComfyUI', 'GPL-3.0', ('comfyui', 'comfy'), 'runs_comfyui', 'status only; GPL-3.0 restricted, no code taken, node graph image/video part preset not bundled or installed (repo about 113MB), install and generation runs need Hughes approval')

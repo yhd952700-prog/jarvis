@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import ast as _ast
 import ipaddress as _ipaddress
 import re as _re
@@ -42,8 +44,7 @@ def _invisible(ch: str) -> bool:
     # (credential-check-d).
     if ch in ("\u200c", "\u200d"):
         return False
-    return _unicodedata.category(ch) in (
-        "Cc", "Cf", "Cs", "Zl", "Zp") or ch == "\u034f" or (
+    return _unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES or ch == "\u034f" or (
         "\ufe00" <= ch <= "\ufe0f") or (
         "\U000e0100" <= ch <= "\U000e01ef") or (
         "\ufdd0" <= ch <= "\ufdef") or ord(ch) & 0xFFFE == 0xFFFE

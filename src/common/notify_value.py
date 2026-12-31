@@ -31,6 +31,8 @@ notification caps and canonical-shape reads:
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import re
 import unicodedata
 from typing import Any, Optional
@@ -104,7 +106,7 @@ def _text_unsafe(text: str, *, body: bool = False) -> bool:
 
 
 _RESERVED_IDENTITIES = frozenset({"global_legacy", "__unassigned__"})
-_RESERVED_PREFIXES = ("role:", "principal:", "human:")
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_PREFIXES
 
 
 def _identity_or_none(value: Any, cap: int, *,
@@ -229,8 +231,7 @@ def notice_text_or_empty(value: Any) -> str:
 
 def _invisible_char(char: str) -> bool:
     code = ord(char)
-    return unicodedata.category(char) in (
-        "Cc", "Cf", "Cs", "Zl", "Zp") \
+    return unicodedata.category(char) in UNSAFE_TEXT_CATEGORIES \
         or char in ("\u2800", "\u3164", "\uffa0", "\ufffc",
                     "\u034f", "\u17b4", "\u17b5") \
         or 0xFE00 <= code <= 0xFE0F \

@@ -41,6 +41,8 @@ none redone here.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
+
 import ipaddress
 import unicodedata
 from typing import Any, Optional
@@ -224,7 +226,7 @@ def model_id_or_none(value: Any) -> Optional[str]:
 
     squashed = "".join(shadow_fold_text(text).split())
     if squashed in ("global_legacy", "__unassigned__") \
-            or squashed.startswith(("role:", "principal:", "human:")):
+            or squashed.startswith(RESERVED_IDENTITY_PREFIXES):
         return None
     return text
 

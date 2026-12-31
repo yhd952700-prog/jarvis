@@ -30,6 +30,14 @@ on:
       - "sdk/**"
       - "skills/**"
       - ".github/workflows/whitehat-trigger73.yml"
+  # PR leg (workflow cluster42) mirrors the push paths exactly, so
+  # sdk/skills PRs are scanned before merge, not only after landing.
+  pull_request:
+    branches: [main]
+    paths:
+      - "sdk/**"
+      - "skills/**"
+      - ".github/workflows/whitehat-trigger73.yml"
 
 permissions:
   contents: read

@@ -16,6 +16,7 @@ Write faces refuse (``None`` -> caller raises), read faces fail
 closed -- never str()-ified, never character-split.
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_none
 from src.common.policy_value import finite_number_or_none
 
 import math as _math
@@ -34,6 +35,7 @@ from src.common.profile_value import judge_single_line
 from src.common.distill_value import secret_shaped
 from src.common.grant_value import _named_entity_shadow
 from src.common.path_value import filler_or_noncharacter
+from src.common.policy_value import RISK_LEVEL_NAMES as RISK_NAMES
 
 
 _secret_shaped = secret_shaped  # sole authority (ci-other-cluster-a18)
@@ -158,7 +160,6 @@ MAX_ENTRIES = 256
 #: the cost side is omitted (unknown), never fabricated.
 MAX_TOKEN_COUNT = 100_000_000
 
-RISK_NAMES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 MEMORY_TIER_NAMES = ("short_term", "mid_term", "long_term", "persistent")
 MEMORY_SCOPE_NAMES = tuple(f"L{i}" for i in range(8))
 
@@ -331,11 +332,7 @@ def token_count_or_none(value: Any) -> Optional[int]:
     ``int()`` coercion turned ``"5"``/``True`` into counts and
     crashed on NaN, omitting the cost side of the quota guard.
     """
-    if type(value) is not int:
-        return None
-    if value < 0 or value > MAX_TOKEN_COUNT:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, MAX_TOKEN_COUNT)
 
 
 # --- employee residual shapes (agent-check 20261227) ---
@@ -372,15 +369,13 @@ def bounded_text(value: Any, limit: int = MAX_TEXT_CHARS) -> str:
 
 
 def agent_count_judged(value: Any) -> int:
-    if type(value) is not int:
-        return 3
-    return max(1, min(MAX_AGENT_COUNT, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 3, 1, MAX_AGENT_COUNT)
 
 
 def priority_judged(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return max(-1000, min(1000, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, -1000, 1000)
 
 
 def epoch_judged(value: Any) -> float:

@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .loopback import is_loopback_host
+from src.common.policy_value import LOOPBACK_HOSTS as _LOOPBACK_BACKEND_HOSTS
 
 REMOTE_MODES = ("off", "tailscale")
 _WILDCARD_HOSTS = ("0.0.0.0", "::", "[::]", "*")
@@ -250,7 +251,7 @@ def lan_host_or_none(value: Any, *,
         host = value.strip()
         if allow_wildcard and host in ("", "0.0.0.0", "::"):
             return host
-        if allow_loopback and host in ("127.0.0.1", "::1", "localhost"):
+        if allow_loopback and host in _LOOPBACK_BACKEND_HOSTS:
             return host
     return None
 
@@ -292,7 +293,6 @@ def string_items(value: Any, scan: int = 1000,
     return []
 
 
-_LOOPBACK_BACKEND_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
 def loopback_backend_or_none(host: Any, port: Any):

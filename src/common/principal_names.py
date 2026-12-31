@@ -12,6 +12,8 @@ Casbin policy 里角色主体写作 ``role:<role>``。若账号名本身可以�
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import itertools
 import re
 import unicodedata
@@ -39,6 +41,12 @@ MAX_PRINCIPAL_RAW_CHARS = 4096
 #: Casbin principal-subject prefix and the unassigned sentinel are
 #: reserved spellings, never account principals (principal-check-g).
 RESERVED_PRINCIPAL_PREFIX = "principal:"
+
+#: Identity-namespace prefixes no slice may mint as its own id.
+#: Single authority: slices alias this tuple instead of copying
+#: the three literals (guard-value cluster32; seven copies).
+RESERVED_IDENTITY_PREFIXES = (
+    RESERVED_ROLE_PREFIX, RESERVED_PRINCIPAL_PREFIX, HUMAN_ID_PREFIX)
 UNASSIGNED_PRINCIPAL = "__unassigned__"
 
 #: Total entries scanned for a visibility set: garbage/duplicate
@@ -438,7 +446,7 @@ def principal_or_none(value: Any) -> Optional[str]:
     # a newline/tab/Zl principal must not launder into a space
     # spelling (owner-check-h).  Noncharacters likewise.
     raw = str.__str__(value)
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            and ch not in ("\u200c", "\u200d") for ch in raw):
         return None
     if any(0xFDD0 <= ord(ch) <= 0xFDEF
@@ -454,7 +462,7 @@ def principal_or_none(value: Any) -> Optional[str]:
                or unicodedata.category(ch) == "So"
                for ch in canonical):
         return None
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+    if any(unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
            and ch not in ("\u200c", "\u200d") for ch in canonical):
         return None
     # Invisible Mn suffixes (CGJ, variation selectors) split one

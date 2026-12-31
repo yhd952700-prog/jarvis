@@ -43,7 +43,7 @@ def _run(script: Path) -> int:
         text=True,
         encoding="utf-8",
         errors="replace",
-    )
+    timeout=900)
     return completed.returncode
 
 

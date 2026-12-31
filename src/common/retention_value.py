@@ -25,6 +25,7 @@ from typing import Any, Optional
 from src.common.policy_value import (
     bounded_value_ok,
     finite_number,
+    int_in_range_or_none,
     single_line_text,
     strict_int,
 )
@@ -256,10 +257,7 @@ def max_delete_or_none(value: Any) -> Optional[int]:
     ``-1``/``0``/``True``/``"x"`` are garbage: SQLite reads
     ``LIMIT -1`` as unlimited.
     """
-    num = strict_int(value)
-    if num is None or not 1 <= num <= MAX_DELETE_CAP:
-        return None
-    return num
+    return int_in_range_or_none(value, 1, MAX_DELETE_CAP)
 
 
 def cutoff_epoch_or_none(value: Any) -> Optional[float]:
@@ -383,10 +381,7 @@ def extra_copy_or_none(value: Any) -> Optional[dict]:
 
 
 def count_or_none(value: Any, cap: int = 10 ** 15) -> Optional[int]:
-    num = strict_int(value)
-    if num is None or not 0 <= num <= cap:
-        return None
-    return num
+    return int_in_range_or_none(value, 0, cap)
 
 
 def ratio_or_none(value: Any) -> Optional[float]:
@@ -427,10 +422,7 @@ def retention_days_or_none(value: Any) -> Optional[int]:
     future ones -- due for deletion; bool/float/str/huge values
     crashed or silently shortened the horizon.
     """
-    num = strict_int(value)
-    if num is None or not 0 <= num <= MAX_RETENTION_DAYS:
-        return None
-    return num
+    return int_in_range_or_none(value, 0, MAX_RETENTION_DAYS)
 
 
 def hold_scope_or_none(value: Any) -> Optional[str]:
@@ -470,10 +462,7 @@ _ANCHOR_KEYS = frozenset({
 
 def seq_or_none(value: Any) -> Optional[int]:
     """Chain seq: strict int in [0, MAX_SEQ], else None."""
-    num = strict_int(value)
-    if num is None or not 0 <= num <= MAX_SEQ:
-        return None
-    return num
+    return int_in_range_or_none(value, 0, MAX_SEQ)
 
 
 def hash_text_or_none(value: Any) -> Optional[str]:

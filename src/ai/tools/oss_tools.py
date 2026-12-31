@@ -502,6 +502,13 @@ def image_pillow_process(image_path: str = "", out_format: str = "jpg",
         return _fail("unavailable", "本机未装 Pillow，装好后可用。")
     try:
         with Image.open(src) as img:
+            # 解码前像素封顶（40MP，与 image_batch/screen_privacy
+            # 同口径）：小文件声明巨尺寸时 load() 先展开整图。
+            if img.width * img.height > 40_000_000:
+                return _fail(
+                    "failed",
+                    f"图片像素超上限（{img.width}x{img.height}），"
+                    "请缩小后再处理。")
             img.load()
             if max_width and img.width > max_width:
                 height = max(1, round(img.height * max_width / img.width))

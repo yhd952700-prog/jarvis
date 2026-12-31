@@ -525,9 +525,8 @@ def judged_check_member_verdict(
 
 
 def mail_max_results(value: Any) -> int:
-    if type(value) is int:
-        return max(1, min(50, value))
-    return 10
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 10, 1, 50)
 
 
 def mail_gmail_fields(message: Any, space_id: Any = None,

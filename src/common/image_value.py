@@ -11,6 +11,8 @@ the TS cores; this module only judges shapes.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import re
 import unicodedata
@@ -64,7 +66,7 @@ def image_prompt(value: Any) -> Optional[str]:
     text = "".join(
         ch for ch in value
         if ch in ("\n", "\t", "\u200c", "\u200d")
-        or unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        or unicodedata.category(ch) not in UNSAFE_TEXT_CATEGORIES
     ).strip()
     if len(text) > MAX_PROMPT_CHARS:
         return None

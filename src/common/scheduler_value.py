@@ -9,6 +9,9 @@
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import clamped_int
+
 from pathlib import Path
 from typing import Any, Optional
 
@@ -96,7 +99,7 @@ def _is_invisible(ch: str) -> bool:
 
     if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ legitimate in names
         return False
-    return unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") \
+    return unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES \
         or ch == "\u034f" or "\ufe00" <= ch <= "\ufe0d" \
         or "\U000e0100" <= ch <= "\U000e01ef" \
         or "\U000e0000" <= ch <= "\U000e007f"
@@ -910,9 +913,7 @@ MAX_CLAIMED_JOBS = 1000
 
 def tick_counter(value: Any) -> int:
     """Exact bounded counter; bool/text/container/negative read 0."""
-    if type(value) is not int or value < 0:
-        return 0
-    return min(MAX_TICK_COUNTER, value)
+    return clamped_int(value, 0, 0, MAX_TICK_COUNTER)
 
 
 def tick_slots(cap: Any, active: Any) -> int:

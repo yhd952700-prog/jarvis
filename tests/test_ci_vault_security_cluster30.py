@@ -29,6 +29,6 @@ def test_prose_kept_and_rescan_clean():
     for s in ['p45 form guidance', 'steam account settings page',
               'public key fingerprint', 'P45表格 处理说明']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"p45 form {V} P45表格 {V} steam account {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

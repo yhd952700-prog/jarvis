@@ -111,6 +111,7 @@ class BlockingProxy(threading.Thread):
                 continue
             except OSError:
                 break
+            conn.settimeout(5.0)  # 不发数据的连接不得堵死单线程代理循环
             try:
                 data = conn.recv(4096)
                 line = data.split(b"\r\n", 1)[0].decode("latin-1", "replace")
@@ -363,7 +364,7 @@ class IsolatedGateway:
                 subprocess.run(
                     ["taskkill", "/F", "/T", "/PID", str(self.proc.pid)],
                     capture_output=True,
-                )
+                timeout=60)
             else:
                 self.proc.terminate()
         try:

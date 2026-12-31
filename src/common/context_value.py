@@ -68,6 +68,8 @@ real entries, and case-duplicate profile keys coexisted.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import ipaddress
 import json
 import math
@@ -119,7 +121,7 @@ def _invisible_identity(text: str) -> bool:
         or "\U000e0100" <= ch <= "\U000e01ef"
         or 0xFDD0 <= ord(ch) <= 0xFDEF
         or (ord(ch) & 0xFFFE) == 0xFFFE
-        or unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        or unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES
         and ch not in ("\u200c", "\u200d")
         for ch in text)
 

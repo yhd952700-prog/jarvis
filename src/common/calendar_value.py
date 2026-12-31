@@ -266,9 +266,8 @@ def datetime_or_none(value: Any) -> Optional[datetime]:
 
 def due_minutes(value: Any) -> int:
     """提醒窗分钟：真 int 钳 [1,1440]，垃圾读默认 60。"""
-    if type(value) is not int:
-        return DUE_MINUTES_DEFAULT
-    return max(1, min(DUE_MINUTES_MAX, value))
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, DUE_MINUTES_DEFAULT, 1, DUE_MINUTES_MAX)
 
 
 def path_or_none(value: Any) -> Optional[Path]:

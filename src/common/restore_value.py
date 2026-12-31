@@ -10,6 +10,10 @@ None/False 由调用方按各自口径拒绝。
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
+
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import hashlib
 import json
 import re
@@ -308,7 +312,7 @@ def _invisible(text: str, *, allow_vs: bool = False) -> bool:
             return True
         if ch in _FILLERS:
             return True
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return True
     return False
 
@@ -357,7 +361,7 @@ def _label(value: Any, cap: int = 256) -> Optional[str]:
         return None
     from src.common.principal_names import shadow_fold_text
     squashed = "".join(shadow_fold_text(text).split())
-    if squashed.startswith(("role:", "principal:", "human:")) \
+    if squashed.startswith(RESERVED_IDENTITY_PREFIXES) \
             or squashed in ("global_legacy", "__unassigned__"):
         return None
     demarked = "".join(
@@ -500,7 +504,11 @@ def _parse_stamp(value: Any) -> Optional[datetime]:
             return None
         parsed = datetime(day.year, day.month, day.day)
     if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        try:
+            parsed = parsed.astimezone(timezone.utc).replace(
+                tzinfo=None)
+        except OverflowError:
+            return None  # extreme stamp, UTC out of range (a26)
     return parsed
 
 

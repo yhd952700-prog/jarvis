@@ -184,7 +184,7 @@ class ProductionInstance:
                 subprocess.run(
                     ["taskkill", "/F", "/T", "/PID", str(self.proc.pid)],
                     capture_output=True,
-                )
+                timeout=60)
             else:
                 self.proc.terminate()
         try:

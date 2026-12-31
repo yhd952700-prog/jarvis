@@ -15,25 +15,13 @@ approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import path_tool_status
 
 __all__ = ["biome_status"]
 
 
 def biome_status() -> Dict[str, Any]:
-    # PATH probe only; biome itself is never executed.
-    found = shutil.which("biome")
-    return {
-        "provider": "biome",
-        "licence": "MIT OR Apache-2.0",
-        "pinned_version": "2.6.12",
-        "installed": found is not None,
-        "bundled": False,
-        "runs_biome": False,
-        "approval_required": True,
-        "note": "status only; mature frontend formatter/linter "
-                "part preset, not bundled or installed "
-                "(platform binary about 86MB), install and "
-                "format/lint runs need Hughes approval",
-    }
+    # PATH probe only; the tool itself is never executed.
+    return path_tool_status('biome', 'MIT OR Apache-2.0', ('biome',), 'runs_biome', 'status only; mature frontend formatter/linter part preset, not bundled or installed (platform binary about 86MB), install and format/lint runs need Hughes approval', pinned_version='2.6.12')

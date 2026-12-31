@@ -17,6 +17,7 @@ is True or a positive count, a redis key list is a real sequence of
 text/bytes keys. Garbage never rides into errors or stats.
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_none
 
 import math
 import os
@@ -113,11 +114,7 @@ def cache_max_size(value: Any) -> int:
 
 def cache_count_or_none(value: Any) -> Optional[int]:
     """Non-negative true-int counter or None."""
-    if type(value) is not int:
-        return None
-    if value < 0 or value > MAX_CACHE_COUNT:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, MAX_CACHE_COUNT)
 
 
 def cache_count_or_raise(value: Any, name: str) -> int:

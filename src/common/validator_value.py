@@ -24,7 +24,7 @@ from typing import Any, List, Optional
 from .catalog_value import label_or_none, squashed_key
 from .crm_value import crm_deep_copy
 from .parse_value import parse_exact_text_or_none, parse_result_ok
-from .policy_value import bounded_value_ok, strict_int
+from .policy_value import bounded_value_ok, int_in_range_or_none, strict_int
 from .principal_names import identity_edge_refused, identity_shape_refused
 
 MAX_NAME = 200
@@ -294,10 +294,7 @@ def _inputs_shape_ok(node: Any, _depth: int = 0) -> bool:
 
 def max_tasks_or_none(value: Any) -> Optional[int]:
     """Plan size cap: a true int in range, never bool/float/str."""
-    cap = strict_int(value)
-    if cap is None or not 1 <= cap <= MAX_TASKS:
-        return None
-    return cap
+    return int_in_range_or_none(value, 1, MAX_TASKS)
 
 
 def expected_space_or_none(value: Any) -> Optional[str]:

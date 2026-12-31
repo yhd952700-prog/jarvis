@@ -1501,7 +1501,7 @@ class _UninstallFixture:
         )
         line = ""
         if self.proc.stdout is not None:
-            line = self.proc.stdout.readline().decode("utf-8", "replace").strip()
+            line = self.proc.stdout.readline(64).decode("utf-8", "replace").strip()
         self.port = int(line) if line.isdigit() else None
 
     def stop(self) -> None:

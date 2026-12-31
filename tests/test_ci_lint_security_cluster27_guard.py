@@ -22,6 +22,15 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TMPFS = "/tmp:rw,noexec,nosuid,nodev,size=128m"
+# Extra bounded tmpfs mounts entrypoints need under read_only root
+# filesystems (cluster35); registered exactly, any other extra mount
+# or an unhardened form is red.
+EXTRA_TMPFS = {
+    "/var/run/postgresql:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+    "/var/cache/nginx:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+    "/run:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+    "/var/log/grafana:rw,noexec,nosuid,nodev,size=16m,mode=1777",
+}
 
 
 def _compose_files():
@@ -91,7 +100,9 @@ def test_every_compose_service_has_hardened_tmpfs():
         for name, block in _services(lines):
             services += 1
             found = _list_items(block, "tmpfs")
-            if found != [TMPFS]:
+            if not found or found[0] != TMPFS \
+                    or not set(found[1:]) <= EXTRA_TMPFS \
+                    or len(found) != len(set(found)):
                 bad.append(
                     f"{compose.relative_to(ROOT)}: {name} "
                     f"tmpfs is {found or 'missing'}, must be [{TMPFS}]"

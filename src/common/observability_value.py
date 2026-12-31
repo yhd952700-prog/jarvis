@@ -75,9 +75,8 @@ def timestamp_ns_or_none(value: Any) -> Optional[int]:
 
 
 def dropped_count(value: Any) -> int:
-    if type(value) is not int:
-        return 0
-    return min(max(value, 0), MAX_DROPPED)
+    from src.common.policy_value import clamped_int
+    return clamped_int(value, 0, 0, MAX_DROPPED)
 
 
 def attributes(value: Any) -> dict:

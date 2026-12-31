@@ -13,25 +13,13 @@ with it needs Hughes approval first.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Any, Dict
+
+from src.common.policy_value import path_tool_status
 
 __all__ = ["llama_cpp_status"]
 
 
 def llama_cpp_status() -> Dict[str, Any]:
-    # PATH probe only; llama.cpp itself never runs.
-    found = shutil.which("llama-cli") or shutil.which(
-        "llama-server")
-    return {
-        "provider": "llama.cpp",
-        "licence": "MIT",
-        "installed": found is not None,
-        "bundled": False,
-        "runs_llama_cpp": False,
-        "approval_required": True,
-        "note": "status only; mature local LLM inference "
-                "engine part preset, not bundled or "
-                "installed (repo about 571MB), install "
-                "and model runs need Hughes approval",
-    }
+    # PATH probe only; the tool itself is never executed.
+    return path_tool_status('llama.cpp', 'MIT', ('llama-cli', 'llama-server'), 'runs_llama_cpp', 'status only; mature local LLM inference engine part preset, not bundled or installed (repo about 571MB), install and model runs need Hughes approval')

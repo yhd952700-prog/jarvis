@@ -30,6 +30,6 @@ def test_prose_kept_and_rescan_clean():
               'salary band structure explained', 'public key fingerprint',
               '证券账户对账单 下载指南', '出院小结 模板', '薪资等级 结构说明']:
         assert redact_text(s) == s, s
-    assert REDACTION_VERSION == "53"
+    assert REDACTION_VERSION == "58"
     out = redact_text(f"brokerage statement {V} 证券账户对账单 {V} salary band {V}")
     assert not leak_violations(out) and not total_hits(scan_text(out))

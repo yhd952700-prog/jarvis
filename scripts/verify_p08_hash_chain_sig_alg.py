@@ -134,54 +134,68 @@ CHAIN_CONFIGS = [
 
 def main() -> int:
     print("P0-8b / P0-8c — hash-chain explicit algorithm + fail-closed verification")
-    test_shared_registry()
+    try:
+        test_shared_registry()
+    except Exception as exc:  # noqa: BLE001 - verdict, not traceback
+        check("shared registry raised", False, f"{type(exc).__name__}: {exc}")
 
     for cfg in CHAIN_CONFIGS:
-        hc = cfg["hc"]
-        cls = cfg["cls"]
-        records_key = cfg["records_key"]
-        tamper_field = cfg["tamper_field"]
-        print(f"\n== {hc} — {cls.__module__}.{cls.__name__} ==")
+        try:
+            hc = cfg["hc"]
+            cls = cfg["cls"]
+            records_key = cfg["records_key"]
+            tamper_field = cfg["tamper_field"]
+            print(f"\n== {hc} — {cls.__module__}.{cls.__name__} ==")
 
-        tmp = tempfile.mkdtemp(prefix=f"p08_{hc}_")
-        path = os.path.join(tmp, "store.json")
+            tmp = tempfile.mkdtemp(prefix=f"p08_{hc}_")
+            path = os.path.join(tmp, "store.json")
 
-        # 1) Build a real store, write one record to disk.
-        store = cls(storage_path=path)
-        cfg["factory"](store)
+            # 1) Build a real store, write one record to disk.
+            store = cls(storage_path=path)
+            cfg["factory"](store)
 
-        # 2) hash_alg must be persisted explicitly.
-        raw = _load_raw(path)
-        check(
-            f"{hc}: hash_alg persisted and == '{DEFAULT_HASH_ALG}'",
-            raw.get("hash_alg") == DEFAULT_HASH_ALG,
-            f"got {raw.get('hash_alg')!r}",
-        )
+            # 2) hash_alg must be persisted explicitly.
+            raw = _load_raw(path)
+            check(
+                f"{hc}: hash_alg persisted and == '{DEFAULT_HASH_ALG}'",
+                raw.get("hash_alg") == DEFAULT_HASH_ALG,
+                f"got {raw.get('hash_alg')!r}",
+            )
 
-        # 3) Independent reload from disk → integrity must hold.
-        reloaded = cls(storage_path=path)
-        check(f"{hc}: verify_integrity() == True on reload", reloaded.verify_integrity() is True)
+            # 3) Independent reload from disk → integrity must hold.
+            reloaded = cls(storage_path=path)
+            check(f"{hc}: verify_integrity() == True on reload", reloaded.verify_integrity() is True)
 
-        # 4) Tamper a record on disk → integrity must detect it.
-        recs = raw[records_key]
-        first_key = next(iter(recs))
-        recs[first_key][tamper_field] = "TAMPERED"
-        _dump_raw(path, raw)
-        tampered = cls(storage_path=path)
-        check(
-            f"{hc}: verify_integrity() == False after tamper",
-            tampered.verify_integrity() is False,
-        )
+            # 4) Tamper a record on disk → integrity must detect it.
+            recs = raw[records_key]
+            first_key = next(iter(recs))
+            recs[first_key][tamper_field] = "TAMPERED"
+            _dump_raw(path, raw)
+            tampered = cls(storage_path=path)
+            check(
+                f"{hc}: verify_integrity() == False after tamper",
+                tampered.verify_integrity() is False,
+            )
 
-        # 5) Flip declared algorithm to an unknown value → fail-closed False.
-        raw2 = _load_raw(path)
-        raw2["hash_alg"] = "sha512-unknown"
-        _dump_raw(path, raw2)
-        unknown = cls(storage_path=path)
-        check(
-            f"{hc}: verify_integrity() == False on unknown hash_alg (fail-closed)",
-            unknown.verify_integrity() is False,
-        )
+            # 5) Flip declared algorithm to an unknown value → fail-closed False.
+            raw2 = _load_raw(path)
+            raw2["hash_alg"] = "sha512-unknown"
+            _dump_raw(path, raw2)
+            unknown = cls(storage_path=path)
+            check(
+                f"{hc}: verify_integrity() == False on unknown hash_alg (fail-closed)",
+                unknown.verify_integrity() is False,
+            )
+
+        except Exception as exc:  # noqa: BLE001
+            # One chain crashing (e.g. HC-04 Alert.validate ValueError when
+            # the TS warning-value core is unavailable under a wrong Node)
+            # must record a FAIL for that chain and still emit the summary
+            # verdict -- Release Readiness #13 died with a bare traceback
+            # and no verdict. Root env cause is gated separately by the
+            # workflow Node-version assert.
+            check(f"{cfg['hc']}: chain raised before verdict", False,
+                  f"{type(exc).__name__}: {exc}")
 
     total = len(_RESULTS)
     passed = sum(1 for ok, _, _ in _RESULTS if ok)

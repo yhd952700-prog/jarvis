@@ -25,6 +25,7 @@ Alert-rule adapter (rule-check), monitor thresholds
 (verdict authority) are not redone.
 """
 from __future__ import annotations
+from src.common.policy_value import int_in_range_or_none
 
 import re
 from typing import Any, Dict, List, Optional
@@ -69,11 +70,7 @@ threshold_verdict_or_none = mapping_verdict_or_none  # sole authority (ci-other-
 
 def threshold_count_or_none(value: Any) -> Optional[int]:
     """Real non-bool bounded count only; garbage reads None."""
-    if type(value) is not int:
-        return None
-    if value < 0 or value > _MAX_COUNT:
-        return None
-    return value
+    return int_in_range_or_none(value, 0, _MAX_COUNT)
 
 
 def threshold_number_or_none(value: Any) -> Optional[float]:

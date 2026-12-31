@@ -10,6 +10,7 @@ import unicodedata
 from typing import Optional
 
 from .session_value import secret_shaped_text
+from src.common.policy_value import TRUTHY_WORDS as _TRUE_FLAGS
 
 _OWNERSHIP_SUFFIX = ".__ownership__"
 _MAX_NAME = 512
@@ -537,7 +538,6 @@ def secret_kdf(value) -> Optional[str]:
     return judged if judged in ("argon2", "pbkdf2") else None
 
 
-_TRUE_FLAGS = frozenset({"1", "true", "yes", "on"})
 
 
 def secret_env_flag(value) -> bool:

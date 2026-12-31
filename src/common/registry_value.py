@@ -11,6 +11,10 @@ MigrationGateError），读面垃圾行跳过 fail-closed。
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
+
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 from src.common.policy_value import http_status_or_none as _http_status_or_none
 
 import math
@@ -72,7 +76,7 @@ def _invisible(ch: str, *, body: bool = False) -> bool:
     if body and ("\ufe00" <= ch <= "\ufe0f"):
         return False
     category = _unicodedata.category(ch)
-    if category in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+    if category in UNSAFE_TEXT_CATEGORIES:
         return True
     return ch == "\u034f" or ("\ufe00" <= ch <= "\ufe0f") or \
         ("\U000e0100" <= ch <= "\U000e01ef") or \
@@ -105,7 +109,7 @@ def _shadow_identity_refused(text: str) -> bool:
     """
     from src.common.principal_names import shadow_fold_text
     squashed = "".join(shadow_fold_text(text).split())
-    if squashed.startswith(("role:", "principal:", "human:")) \
+    if squashed.startswith(RESERVED_IDENTITY_PREFIXES) \
             or squashed in ("global_legacy", "__unassigned__"):
         return True
     # Leet reserved spelling (gl0bal_legacy) poses beside the

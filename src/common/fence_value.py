@@ -31,6 +31,8 @@ text.  Shape judgement delegates to ``principal_names`` and
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import json
 import re
 import time
@@ -102,7 +104,7 @@ def _shadow_or_secret(text: str) -> bool:
                for token in text.split())
         or any(
             unicodedata.category(ch)
-            in ("Cc", "Cf", "Cs", "Zl", "Zp")
+            in UNSAFE_TEXT_CATEGORIES
             for ch in text)
     )
 

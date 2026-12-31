@@ -858,6 +858,7 @@ def _terminate_started(proc: Optional[subprocess.Popen]) -> None:
     except Exception:
         try:
             proc.kill()
+            proc.wait(timeout=5)
         except Exception:
             pass
 

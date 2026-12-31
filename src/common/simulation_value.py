@@ -11,9 +11,13 @@ payloads.  This module only judges shapes, fail-closed.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+from src.common.policy_value import int_in_range_or_none
+
 import math
 from types import MappingProxyType as _MappingProxyType
 from typing import Any, List, Optional
+from src.common.policy_value import SPACE_FAILURE_REASONS
 
 MAX_MESSAGES = 256
 MAX_TEXTS = 256
@@ -164,11 +168,7 @@ def texts_or_none(value: Any) -> Optional[List[str]]:
 
 
 def dimension_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    if value < 1 or value > MAX_DIMENSION:
-        return None
-    return value
+    return int_in_range_or_none(value, 1, MAX_DIMENSION)
 
 
 def temperature_ok(value: Any) -> bool:
@@ -211,8 +211,7 @@ def capability_ok(value: Any) -> bool:
 # the shape the TS core emits and that agrees with the facts sent.
 # Garbage fails closed.
 
-_CHAOS_REASONS = frozenset({
-    "space_mismatch", "space_missing", "unknown_method"})
+_CHAOS_REASONS = frozenset(SPACE_FAILURE_REASONS)
 _CHAOS_FAILURES = {
     "spawn_ready": frozenset({"not_ready"}),
     "process_count": frozenset({"count"}),
@@ -719,7 +718,7 @@ def _chaos_text(value: Any, limit: int,
         if identity and (0xFE00 <= code <= 0xFE0F
                          or 0xE0100 <= code <= 0xE01EF):
             return None
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return None
     if not any(unicodedata.category(ch) not in ("Mn", "Me")
                and ch not in ("‌", "‍") for ch in text):
@@ -931,7 +930,7 @@ def chaos_error_text(value: Any) -> str:
     # whole report; strip them, no visible substance redacts.
     from .principal_names import _INVISIBLE_FILLERS
     text = "".join(
-        ch if unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+        ch if unicodedata.category(ch) not in UNSAFE_TEXT_CATEGORIES
         and ord(ch) != 0x034F
         and ch not in _INVISIBLE_FILLERS
         and not (0xFDD0 <= ord(ch) <= 0xFDEF

@@ -380,7 +380,11 @@ def judged_quota_expiry(value: Any, now: Any) -> Optional[Any]:
             return moment
         if type(moment.tzinfo) not in (timezone, ZoneInfo):
             return None
-        return moment.astimezone(timezone.utc).replace(tzinfo=None)
+        try:
+            return moment.astimezone(timezone.utc).replace(
+                tzinfo=None)
+        except OverflowError:
+            return None  # extreme stamp, UTC out of range (a26)
 
     expiry = _naive_utc(value)
     moment = _naive_utc(now)

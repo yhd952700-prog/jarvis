@@ -9,6 +9,8 @@ allow_unowned 假值开无主 Key、repr 身份骑行。通用文本/旗标/
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import unicodedata
 from typing import Any, List, Optional
 
@@ -240,7 +242,7 @@ def message_text(value: Any, field: str = "text") -> str:
         raise ValueError(f"{field} must be text")
     text = "".join(ch for ch in value.strip()
                    if unicodedata.category(ch)
-                   not in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                   not in UNSAFE_TEXT_CATEGORIES
                    or ch in "\n\t")
     if any(0xD800 <= ord(ch) <= 0xDFFF for ch in text):
         raise ValueError(f"{field} must not contain surrogate characters")

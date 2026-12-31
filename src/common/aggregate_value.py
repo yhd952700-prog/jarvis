@@ -10,6 +10,8 @@ copy of the rules.
 """
 from __future__ import annotations
 
+from src.common.principal_names import RESERVED_IDENTITY_PREFIXES
+
 import math
 import re
 import unicodedata
@@ -58,7 +60,7 @@ def judged_aggregate_space(value: Any) -> Optional[str]:
 def _reserved(text: str) -> bool:
     from src.common.report_value import _squashed
     squashed = _squashed(text)
-    return squashed.startswith(("role:", "principal:", "human:")) \
+    return squashed.startswith(RESERVED_IDENTITY_PREFIXES) \
         or squashed in ("global_legacy", "__unassigned__")
 
 

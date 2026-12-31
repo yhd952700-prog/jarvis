@@ -219,9 +219,10 @@ def _external_load_count(text: str) -> int:
     count = len(re.findall(
         rf"<(?:script|link|img|iframe|video|audio|source|track|embed|input"
         rf"|frame|image|use|feimage|base|mpath|color-profile|cursor|bgsound|mglyph"
-        rf"|definition-src|portal|fencedframe|webview"
+        rf"|definition-src|portal|fencedframe|webview|layer|ilayer|xml"
+        rf"|square\w*logo|wide\w*logo"
         rf"|font-face-uri|tref|altglyph|glyphref)"
-        rf"\b{_TAG_GAP}(?:src|xlink:href|href|poster)\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"\b{_TAG_GAP}(?<!attribution)(?:src|xlink:href|href|poster)\s*=\s*['\"]?\s*{_EXT_URL}"
         rf"|<object\b{_TAG_GAP}data\s*=\s*['\"]?\s*{_EXT_URL}"
         rf"|@import\s+['\"]\s*{_EXT_URL}"
         rf"|\b(?:import|importScripts|fetch|sendBeacon)"
@@ -244,13 +245,13 @@ def _external_load_count(text: str) -> int:
         # with a comment gap load exactly like .src = /
         # setAttribute('src', ...) and read 0.
         rf"|\.(?:src|href|poster|action|formAction|data|background"
-        rf"|manifest|codebase|archive|serviceURI)(?:\s|/\*[^*]*\*/)*"
+        rf"|manifest|codebase|archive|serviceURI|object)(?:\s|/\*[^*]*\*/)*"
         rf"(?:\|\||&&|\?\?|\+)?=\s*['\"`]\s*{_EXT_URL}"
-        rf"|\[\s*['\"](?:src|srcset|imagesrcset|href|poster|action|formAction|data"
+        rf"|\[\s*['\"](?:attributionsrc|src|srcset|imagesrcset|href|poster|action|formAction|data"
         rf"|background|manifest|codebase|archive|ping)['\"]\s*\]"
         rf"\s*(?:\|\||&&|\?\?|\+)?=\s*['\"`]\s*{_EXT_URL}"
         rf"|\bsetAttribute{_CALL_GAP}\(\s*['\"]"
-        rf"(?:src|srcset|imagesrcset|href|xlink:href|poster|action|formaction|data"
+        rf"(?:attributionsrc|src|srcset|imagesrcset|href|xlink:href|poster|action|formaction|data"
         rf"|background|manifest|codebase|archive|ping)['\"]\s*,"
         rf"\s*['\"`]\s*{_EXT_URL}"
         # cluster25: formaction overrides the form's own action,
@@ -348,7 +349,7 @@ def _external_load_count(text: str) -> int:
         rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
         rf"|\[\s*['\"]setAttribute(?:NS)?['\"]\s*\]{_CALL_GAP}"
         rf"\(\s*(?:(?:null|['\"][^'\"]*['\"])\s*,\s*)?['\"]"
-        rf"(?:src|srcset|imagesrcset|href|xlink:href|poster|action|formaction|data"
+        rf"(?:attributionsrc|src|srcset|imagesrcset|href|xlink:href|poster|action|formaction|data"
         rf"|background|manifest|codebase|archive|ping)['\"]\s*,"
         rf"\s*['\"`]\s*{_EXT_URL}"
         rf"|\blocation\s*\[\s*['\"](?:assign|replace)['\"]\s*\]"
@@ -415,11 +416,11 @@ def _external_load_count(text: str) -> int:
         # legacy <menuitem>/<command> icon= loads its icon --
         # all measured 0 against the 0 budget.
         rf"|\bReflect\.set{_CALL_GAP}\(\s*[^,()]+,\s*['\"]"
-        rf"(?:src|srcset|imagesrcset|href|poster|action|formAction|data"
+        rf"(?:attributionsrc|src|srcset|imagesrcset|href|poster|action|formAction|data"
         rf"|background|manifest|codebase|archive|ping)['\"]\s*,"
         rf"\s*['\"`]\s*{_EXT_URL}"
         rf"|\b(?:Object|Reflect)\.defineProperty{_CALL_GAP}\(\s*[^,()]+,\s*['\"]"
-        rf"(?:src|srcset|imagesrcset|href|poster|action|formAction|data"
+        rf"(?:attributionsrc|src|srcset|imagesrcset|href|poster|action|formAction|data"
         rf"|background|manifest|codebase|archive|ping)['\"]\s*,"
         rf"\s*\{{[^{{}}]*?\bvalue\s*:\s*['\"`]\s*{_EXT_URL}"
         rf"|\bObject\.defineProperties{_CALL_GAP}\(\s*[^,()]+,"
@@ -465,10 +466,12 @@ def _external_load_count(text: str) -> int:
         rf"|\blocation\.(?:host|hostname)(?:\s|/\*[^*]*\*/)*"
         rf"(?:\|\||&&|\?\?)?=\s*['\"`][A-Za-z0-9][A-Za-z0-9.-]*['\"`]"
         rf"|<param\b{_TAG_GAP}name\s*=\s*['\"]?"
-        rf"(?:movie|src|code|archive|data)['\"]?"
+        rf"(?:movie|src|code|archive|data|source|image|url|filename"
+        rf"|qtsrc|target|mrl)['\"]?"
         rf"{_TAG_GAP}value\s*=\s*['\"]?\s*{_EXT_URL}"
         rf"|<param\b{_TAG_GAP}value\s*=\s*['\"]?\s*{_EXT_URL}"
-        rf"{_TAG_GAP}name\s*=\s*['\"]?(?:movie|src|code|archive|data)['\"]?"
+        rf"{_TAG_GAP}name\s*=\s*['\"]?(?:movie|src|code|archive|data"
+        rf"|source|image|url|filename|qtsrc|target|mrl)['\"]?"
         rf"|\brequire{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
         # cluster33: a bound URL loads when the bound function is
         # later called (fetch.bind(null, url) measured 0; only the
@@ -527,7 +530,7 @@ def _external_load_count(text: str) -> int:
         # cluster33); a destructuring [img.src] = ['https://...']
         # assigns the loading property with no '=' next to it --
         # all measured 0 against the 0 budget.
-        rf"|\b(?:ofetch|wretch|redaxios)(?:\s*\.\s*\w+)?"
+        rf"|\b(?:ofetch|wretch|redaxios|unfetch)(?:\s*\.\s*\w+)?"
         rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
         rf"|\[\s*[^,\]]*?\.(?:src|href|poster|action|formAction|data"
         rf"|background|manifest|codebase|archive|serviceURI)\s*\]"
@@ -604,8 +607,376 @@ def _external_load_count(text: str) -> int:
         rf"(?:fetch|sendBeacon|importScripts|fetchLater|open)"
         rf"['\"]\s*\){_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
         rf"|\bvegaEmbed{_CALL_GAP}\(\s*[^,()]+,\s*['\"`]\s*{_EXT_URL}"
-        rf"|\bjwplayer{_CALL_GAP}\([^()]*\)\s*\.\s*setup"
-        rf"{_CALL_GAP}\(\s*\{{[^{{}}]*?\bfile\s*:\s*['\"`]\s*{_EXT_URL}",
+        rf"|\bjwplayer{_CALL_GAP}\([^()]*\)\s*\.\s*(?:setup|load)"
+        rf"{_CALL_GAP}\(\s*\{{[^{{}}]*?\bfile\s*:\s*['\"`]\s*{_EXT_URL}"
+        # cluster36: an attributionsrc attribute/assignment fires
+        # an Attribution Reporting registration request to its
+        # URL on any tag (<a attributionsrc> measured 0; on
+        # <img> it only counted by accident via the src
+        # substring, now fenced by the lookbehind above so it
+        # counts exactly once); Protected Audience
+        # bidding/decision/trusted-signals/daily-update logic
+        # URLs and sharedStorage.selectURL candidates (below)
+        # are fetched by the browser; $LAB.script / Modernizr
+        # .load / head.load / yepnope / Basket.require are
+        # script loaders by name like loadjs/getScript and a
+        # requirejs.config paths map (below) resolves module
+        # names off-origin; THREE-style *Loader().load,
+        # SceneLoader.ImportMesh, Tone.Player/Buffer, dash.js
+        # initialize(el, url), Clappr source:, Vimeo.Player
+        # url:, jwplayer load({file:}) and a .src(url) call
+        # (video.js) fetch media/models by name; gapi
+        # discoveryDocs (below) / gapi.client.load,
+        # google.visualization.Query, Papa.parse with
+        # download:true, a Highcharts csvURL, any receiver's
+        # .getJSON/.getScript (only $/jQuery counted),
+        # leaflet-omnivore loaders and a deck.gl *Layer data:
+        # URL fetch data by name; PouchDB remote, Phoenix
+        # .Socket, ActionCable.createConsumer, Primus,
+        # Faye.Client, ReconnectingWebSocket/EventSource,
+        # MozWebSocket and Gun peers (below) connect by name
+        # like WebSocket/io(); legacy <layer>/<ilayer>/<xml
+        # src> load like <iframe>; a Sentry dsn: is the
+        # endpoint events are sent to, a mapbox/maplibre
+        # style: URL is fetched as the map style, a
+        # FederatedCredential provider: names the IdP, and
+        # workbox addToCacheList entries (below) are fetched
+        # into the precache like precacheAndRoute -- all
+        # measured 0 against the 0 budget. System.import and
+        # signalR withUrl already counted via the import() /
+        # CSS url() spellings; bare loader.load / player.load
+        # and $.ajax/$.get stay uncounted (generic verbs);
+        # a receiver named *loader loading a URL counts.
+        rf"|\battributionsrc\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\b(?:biddingLogicURL|decisionLogicURL"
+        rf"|trustedBiddingSignalsURL|trustedScoringSignalsURL"
+        rf"|dailyUpdateURL)\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|(?:\$LAB\s*\.\s*script|Modernizr\s*\.\s*load"
+        rf"|head\s*\.\s*(?:load|js)|yepnope){_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\byepnope{_CALL_GAP}\(\s*\{{[^{{}}]*?\bload\s*:"
+        rf"\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bBasket\s*\.\s*require{_CALL_GAP}\(\s*\{{[^{{}}]*?"
+        rf"\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b\w*Loader\w*{_CALL_GAP}\([^()]*\)\s*\.\s*load"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bSceneLoader\s*\.\s*(?:ImportMesh|Append|Load"
+        rf"|ImportAnimations)(?:Async)?{_CALL_GAP}\([^()]*?['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+Tone\s*\.\s*"
+        rf"(?:Player|Buffer|GrainPlayer){_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bdashjs\b[^;]{{0,80}}?\.\s*initialize{_CALL_GAP}"
+        rf"\(\s*[^,()]+,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bClappr\s*\.\s*Player{_CALL_GAP}\(\s*\{{[^{{}}]*?"
+        rf"\bsource\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bVimeo\s*\.\s*Player{_CALL_GAP}\(\s*[^,()]+,"
+        rf"\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.src{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bgapi\s*\.\s*client\s*\.\s*load{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bvisualization\s*\.\s*Query{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bPapa\s*\.\s*parse{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"[^;]{{0,120}}?\bdownload\s*:\s*true"
+        rf"|\bcsvURL\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|(?<!\$)(?<!jQuery)\.\s*(?:getJSON|getScript)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bomnivore\s*\.\s*\w+{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+\w+Layer{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\bdata\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+PouchDB{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bPhoenix\s*\.\s*Socket{_CALL_GAP}\(\s*['\"`]\s*(?:{_EXT_URL}|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bcreateConsumer{_CALL_GAP}\(\s*['\"`]\s*(?:{_EXT_URL}|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+Primus{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bFaye\s*\.\s*Client{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+Reconnecting"
+        rf"(?:WebSocket|EventSource){_CALL_GAP}\(\s*['\"`]\s*(?:{_EXT_URL}|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+MozWebSocket{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*(?:{_EXT_URL}|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bdsn\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:mapboxgl|maplibregl)\s*\.\s*Map{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\bstyle\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bFederatedCredential{_CALL_GAP}\(\s*\{{[^{{}}]*?"
+        rf"\bprovider\s*:\s*['\"`]\s*{_EXT_URL}"
+        # cluster37: a hyphenated custom element loads its
+        # src/poster/icon/url/config/model/file/source/endpoint
+        # attribute like <img src> (model-viewer, lottie-player,
+        # amp-img/amp-list/amp-analytics, turbo-frame,
+        # spline-viewer all measured 0; only listed native tags
+        # counted); an AMP action-xhr submits off-origin; HTMX
+        # hx-get/post/put/patch/delete (and data-hx- spellings)
+        # fetch and hx-ws/hx-sse connect off-origin; JSX brace,
+        # Vue/Alpine :src, Angular [attr.src] and Lit .src=${}
+        # literal bindings load like the plain attribute;
+        # jQuery/Zepto .attr/.prop setters and an SVG
+        # href.baseVal assignment set the loading property with
+        # no assignment/setAttribute spelling; a FontFace source
+        # with local() first still fetches its url() face (the
+        # CSS url() scan drops woff2); a parenthesised qualified
+        # constructor (new (window.Worker)(...)) constructs like
+        # the dotted form; *Loader().loadAsync, map
+        # setStyle/addSource tiles/loadImage, Leaflet
+        # iconUrl/imageOverlay/videoOverlay, OpenLayers source
+        # url props, Cesium DataSource.load /
+        # UrlTemplateImageryProvider / Model.fromGltf,
+        # tf.loadLayersModel/loadGraphModel,
+        # ort.InferenceSession.create, faceapi loadFromUri, a
+        # Howl src array (below), Unity dataUrl/frameworkUrl/
+        # codeUrl/streamingAssetsUrl + UnityLoader.instantiate,
+        # swfobject.embedSWF, PDFObject.embed, shaka Player
+        # load, Babylon Tools.LoadFile, registerProtocolHandler,
+        # ky/got prefixUrl, an axios defaults.baseURL
+        # assignment, Ext.Ajax.request / dojo.xhrGet / Ajax
+        # .Request/.Updater config and call forms fetch/connect
+        # by name like axios/getScript; lazy-load data-bg/
+        # data-bgset (below)/data-original/data-zoom-image, a
+        # Stimulus data-*-url-value and data-endpoint/data-*-url
+        # config attributes name the deferred load; manifest
+        # edge_side_panel default_path / note_taking
+        # new_note_url launch off-origin; a markdown image
+        # loads when rendered -- all measured 0 against the 0
+        # budget. loadFromUrl already counted via the CSS url()
+        # spelling; bare $.ajax/$.get and <a href> navigation
+        # stay uncounted.
+        rf"|<[a-z][\w]*-[\w-]*\b{_TAG_GAP}"
+        rf"(?:src|poster|icon|(?<!data-)url|config|model|file|source"
+        rf"|endpoint|environment-image|skybox-image)"
+        rf"\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\baction-xhr\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\b(?:data-)?hx-(?:get|post|put|patch|delete)"
+        rf"\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\b(?:data-)?hx-(?:ws|sse)\s*=\s*['\"]?\s*connect\s*:\s*"
+        rf"(?:{_EXT_URL}|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\b(?:src|href|poster|action|formAction|data|background"
+        rf"|manifest|codebase|archive|ping|attributionsrc)"
+        rf"\s*=\s*\{{\s*['\"`]\s*{_EXT_URL}"
+        rf"|[:\[]\s*(?:attr\.)?(?:src|href|poster|action|formaction"
+        rf"|data|background|manifest|codebase|archive|ping)\]?\s*="
+        rf"\s*['\"]\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.(?:src|href|poster|action|formAction|data|background"
+        rf"|manifest|codebase|archive)\s*=\s*\$\{{\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.(?:attr|prop){_CALL_GAP}\(\s*['\"](?:src|href|poster"
+        rf"|action|formaction|data|background|manifest|codebase|archive"
+        rf"|ping|attributionsrc)['\"]\s*,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.baseVal(?:\s|/\*[^*]*\*/)*"
+        rf"(?:\|\||&&|\?\?|\+)?=\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+FontFace{_CALL_GAP}"
+        rf"\(\s*['\"`][^'\"`]*['\"`]\s*,\s*['\"`][^'\"`]*?"
+        rf"url\(\s*['\"]?\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+\(\s*"
+        rf"(?:window|self|globalThis)\s*\.\s*"
+        rf"(?:Worker|SharedWorker|WebSocketStream|WebSocket|EventSource"
+        rf"|WebTransport|Audio|Request|PresentationRequest|SockJS|Primus"
+        rf"|PouchDB|ReconnectingWebSocket|ReconnectingEventSource"
+        rf"|MozWebSocket)\s*\){_CALL_GAP}\(\s*['\"`]\s*"
+        rf"(?:{_EXT_URL}|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\b\w*Loader\w*{_CALL_GAP}\([^()]*\)\s*\.\s*loadAsync"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.\s*(?:setStyle|loadImage){_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\biconUrl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bL\s*\.\s*(?:imageOverlay|videoOverlay|svgOverlay)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+(?:XYZ|OSM|ImageStatic|VectorSource"
+        rf"|TileWMS|ImageWMS|WMTS|TileArcGISRest|ImageArcGISRest"
+        rf"|TileJSON|OGCMapTile|OGCVectorTile|IIIF|Zoomify|GeoTIFF"
+        rf"|VectorTile|UTFGrid)"
+        rf"{_CALL_GAP}\(\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bCesium\s*\.\s*\w*DataSource\s*\.\s*load"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bCesium\s*\.\s*(?:UrlTemplateImageryProvider|Model)"
+        rf"(?:\s*\.\s*fromGltf)?{_CALL_GAP}\(\s*\{{[^{{}}]*?"
+        rf"\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\btf\s*\.\s*(?:loadLayersModel|loadGraphModel)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bort\s*\.\s*InferenceSession\s*\.\s*create"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.\s*loadFromUri{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:dataUrl|frameworkUrl|codeUrl|streamingAssetsUrl)"
+        rf"\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bUnityLoader\s*\.\s*instantiate{_CALL_GAP}"
+        rf"\(\s*[^,()]+,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bswfobject\s*\.\s*embedSWF{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bPDFObject\s*\.\s*embed{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bshaka\s*\.\s*Player{_CALL_GAP}\([^()]*\)\s*\.\s*load"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bTools\s*\.\s*(?:LoadFile|LoadFileAsync)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bregisterProtocolHandler{_CALL_GAP}"
+        rf"\(\s*['\"`][^'\"`]*['\"`]\s*,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bprefixUrl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.\s*baseURL(?:\s|/\*[^*]*\*/)*"
+        rf"(?:\|\||&&|\?\?|\+)?=\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bExt\s*\.\s*Ajax\s*\.\s*request{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bdojo\s*\.\s*(?:xhrGet|xhrPost|xhrPut|xhrDelete)"
+        rf"{_CALL_GAP}\(\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+Ajax\s*\.\s*(?:Request|Updater)"
+        rf"{_CALL_GAP}\(\s*(?:[^,()]+,\s*)?['\"`]\s*{_EXT_URL}"
+        rf"|\bdata-(?:bg|original|zoom-image|large|full|hires|retina)"
+        rf"\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\bdata-[\w-]*-url-value\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\bdata-(?:endpoint|api-url|fetch-url|remote-url|load-url"
+        rf"|action-url|submit-url|upload-url|stream-url|socket-url"
+        rf"|ws-url|sse-url|graphql-endpoint|webhook-url|embed-url)"
+        rf"\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\"(?:default_path|new_note_url)\"\s*:\s*\"\s*{_EXT_URL}"
+        rf"|!\[[^\]]*\]\(\s*{_EXT_URL}"
+        # cluster38: a meta og:/twitter: share image/video/player
+        # is fetched by crawlers/previewers like the msapplication
+        # tile; analytics/flag/ML endpoint props (api_host,
+        # serverUrl, transport_url, apiHost, streamUrl, proxyUrl,
+        # endpointUrl, indexURL, modelAssetPath, jsonUrl/atlasUrl,
+        # tileUrl, databaseURL, graphqlEndpoint, backendUrl,
+        # ffmpeg coreURL/wasmURL/workerURL) and
+        # wasmPaths/remoteHost/serverURL assignments name the
+        # off-origin endpoint with no load spelling; a
+        # PaymentRequest supportedMethods URL, a Protected
+        # Audience seller/owner origin and a sharedStorage
+        # createWorklet module are fetched by the browser;
+        # Apollo/HttpLink/WebSocketLink uri, GraphQLClient /
+        # SubscriptionClient, supabase-style createClient (string
+        # and urql/graphql-ws config-url forms), PocketBase,
+        # createDirectus, Appwrite setEndpoint, getDatabase,
+        # Matomo setTrackerUrl and RudderStack load connect by
+        # name like axios; Phaser this.load.* , PIXI
+        # Assets.load/Texture.from/Sprite.from/Loader.add, a
+        # named *Loader receiver's load/loadAsync (bare loader.load
+        # stays uncounted), paper importSVG, createjs
+        # loadFile/loadManifest/Sound.registerSound, lottie
+        # loadAnimation path, Live2DModel.from, Babylon
+        # Texture/CubeTexture/VideoTexture/Sound and AssetsManager
+        # add*Task, three-style setDecoderPath/setTranscoderPath/
+        # setLibraryPath/setResourcePath/setPath, a map addSource
+        # geojson data string / setGlyphs / setSprite, an ArcGIS
+        # *Layer url prop, a Cesium imagery/terrain provider url
+        # (UrlTemplate already counted), dash.js attachSource,
+        # wavesurfer load / WaveSurfer.create url, SC.Widget load,
+        # a jwplayer playlist file, a Tone.Sampler urls map,
+        # pyodide loadPackage, micropip.install,
+        # tf.io.browserHTTPRequest / tf.data.csv, MediaPipe
+        # FilesetResolver.for*Tasks, Teachable Machine tm*.load,
+        # ml5.* and KerasJS filepath fetch by name like
+        # getScript; model-viewer environment-image/skybox-image
+        # load like its src (ar-src already counted via the src
+        # substring); a plain data-url/data-href config attribute
+        # names the deferred load; Turbo.visit, htmx.ajax,
+        # InAppBrowser.open, shell.openExternal and
+        # showModalDialog navigate/load off-origin;
+        # request.get/post/... is an HTTP client by name,
+        # fetchEventSource/fetchFile/eio.Socket/createCable/
+        # Centrifuge/EventSourcePolyfill connect by name, and
+        # Ollama/MeiliSearch host, QdrantClient url, ChromaClient
+        # path and an Emscripten/sql.js locateFile returning a
+        # CDN prefix fetch by name -- all measured 0 against the
+        # 0 budget. head profile, blockquote cite and img
+        # longdesc are not fetched and stay uncounted; bare
+        # $.ajax/$.get and <a href> navigation stay uncounted.
+        rf"|<meta\b(?={_TAG_GAP}(?:property|name)\s*=\s*['\"]?"
+        rf"(?:og:(?:image|video|audio)(?::(?:url|secure_url))?"
+        rf"|twitter:(?:image|player(?::stream)?))\b)"
+        rf"{_TAG_GAP}content\s*=\s*['\"]\s*{_EXT_URL}"
+        rf"|\b(?:api_host|serverUrl|transport_url|apiHost|streamUrl"
+        rf"|eventsUrl|proxyUrl|endpointUrl|indexURL|modelAssetPath"
+        rf"|jsonUrl|atlasUrl|tileUrl|databaseURL|graphqlEndpoint"
+        rf"|backendUrl|coreURL|wasmURL|workerURL"
+        rf"|mainScriptUrlOrBlob)\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bsupportedMethods\s*:\s*\[?\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:wasmPaths|remoteHost|serverURL)\s*[:=]\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:servers|brokerURL)\s*:\s*\[?\s*['\"`](?:{_EXT_URL}"
+        rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\.createWorklet{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:runAdAuction|joinAdInterestGroup){_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\b(?:seller|owner)\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:ApolloClient|HttpLink|WebSocketLink|createHttpLink)"
+        rf"{_CALL_GAP}\(\s*\{{[^{{}}]*?\buri\s*:\s*['\"`]\s*"
+        rf"(?:{_EXT_URL}|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+(?:GraphQLClient|PocketBase"
+        rf"|ConvexReactClient|ConvexClient|Centrifuge"
+        rf"|EventSourcePolyfill|SubscriptionClient)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*(?:{_EXT_URL}"
+        rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\b(?:createClient|createDirectus|createCable){_CALL_GAP}"
+        rf"\(\s*['\"`]\s*(?:{_EXT_URL}"
+        rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bcreateClient{_CALL_GAP}\(\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*"
+        rf"(?:{_EXT_URL}|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\.setEndpoint{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bgetDatabase{_CALL_GAP}\(\s*[^,()]+,\s*['\"`]\s*{_EXT_URL}"
+        rf"|['\"]setTrackerUrl['\"]\s*,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\brudderanalytics\s*\.\s*load{_CALL_GAP}"
+        rf"\(\s*[^,()]+,\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.load\.(?!setBaseURL\b|setPath\b)\w+{_CALL_GAP}\([^()]*?['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:PIXI\s*\.\s*)?(?:Assets\s*\.\s*load|Texture\s*\.\s*from"
+        rf"|Sprite\s*\.\s*from|BaseTexture\s*\.\s*from)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b[A-Za-z]\w*[Ll]oader\w*\s*\.\s*(?:load|loadAsync)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b\w*Loader\w*{_CALL_GAP}\([^()]*\)\s*\.\s*add"
+        rf"{_CALL_GAP}\([^()]*?['\"`]\s*{_EXT_URL}"
+        rf"|\bLoader\s*\.\s*shared\s*\.\s*add{_CALL_GAP}"
+        rf"\([^()]*?['\"`]\s*{_EXT_URL}"
+        rf"|\.(?:importSVG|loadFile|loadManifest|attachSource)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bSound\s*\.\s*registerSounds?{_CALL_GAP}"
+        rf"\([^()]*?['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:lottie|bodymovin)\s*\.\s*loadAnimation{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\bpath\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bLive2DModel\s*\.\s*from{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bBABYLON\s*\.\s*(?:Texture|CubeTexture|VideoTexture|Sound)"
+        rf"{_CALL_GAP}\([^()]*?['\"`]\s*{_EXT_URL}"
+        rf"|\.add\w+Task{_CALL_GAP}\([^()]*?['\"`]\s*{_EXT_URL}"
+        rf"|\.(?:setDecoderPath|setTranscoderPath|setLibraryPath"
+        rf"|setResourcePath|setPath){_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.addSource{_CALL_GAP}\(\s*[^,()]+,\s*\{{[^{{}}]*?"
+        rf"\bdata\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.(?:setGlyphs|setSprite|loadSprite){_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+\w*Layer{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bCesium\s*\.\s*(?!UrlTemplateImageryProvider)\w*"
+        rf"(?:Imagery|Terrain)Provider{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bwavesurfer\s*\.\s*load{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bWaveSurfer\s*\.\s*create{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bSC\s*\.\s*Widget{_CALL_GAP}\([^()]*\)\s*\.\s*load"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bjwplayer\b[^;]{{0,120}}?\bplaylist\b[^;]{{0,120}}?"
+        rf"\bfile\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bTone\s*\.\s*Sampler\b[^;]{{0,200}}?['\"`]\s*{_EXT_URL}"
+        rf"|\.loadPackage{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bmicropip\s*\.\s*install{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\b(?:browserHTTPRequest|fetchEventSource|fetchFile)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\btf\s*\.\s*data\s*\.\s*csv{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bFilesetResolver\s*\.\s*for\w+Tasks{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\btm(?:Image|Pose|Audio)\s*\.\s*load{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bml5\s*\.\s*\w+{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bKerasJS\s*\.\s*Model{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\bfilepath\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bdata-(?:url|href)\s*=\s*['\"]?\s*{_EXT_URL}"
+        rf"|\bTurbo\s*\.\s*visit{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bhtmx\s*\.\s*ajax{_CALL_GAP}\(\s*['\"`][A-Za-z]+['\"`]\s*,"
+        rf"\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bInAppBrowser\s*\.\s*open{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\.openExternal{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bshow(?:Modal|Modeless)Dialog{_CALL_GAP}"
+        rf"\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\brequest\s*\.\s*(?:get|post|put|patch|delete|head)"
+        rf"{_CALL_GAP}\(\s*['\"`]\s*{_EXT_URL}"
+        rf"|\beio\s*\.\s*Socket{_CALL_GAP}\(\s*['\"`]\s*(?:{_EXT_URL}"
+        rf"|wss?(?::(?:{_SLASH}(?:{_SLASH})?)?(?=[A-Za-z0-9\[])))"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+(?:Ollama|MeiliSearch){_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\bhost\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+QdrantClient{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\burl\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\bnew(?:\s|/\*[^*]*\*/)+ChromaClient{_CALL_GAP}"
+        rf"\(\s*\{{[^{{}}]*?\bpath\s*:\s*['\"`]\s*{_EXT_URL}"
+        rf"|\blocateFile\b[^;]{{0,80}}?['\"`]\s*{_EXT_URL}",
         text, re.I))
     # cluster26: importmap/speculationrules script bodies map
     # module names / prerender targets to URLs in JSON -- an
@@ -639,9 +1010,78 @@ def _external_load_count(text: str) -> int:
     # measured 0 (bare url: props stay uncounted elsewhere,
     # shipped index uses url: for a download link).
     for block in re.findall(
-            rf"\bprecacheAndRoute{_CALL_GAP}\(\s*\[([^\]]*)\]",
+            rf"\b(?:precacheAndRoute|addToCacheList){_CALL_GAP}\(\s*\[([^\]]*)\]",
             text):
         count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    # cluster36: sharedStorage.selectURL candidates, a
+    # requirejs.config paths map, gapi discoveryDocs and Gun
+    # peers carry their URLs in a list/map with no load
+    # spelling on the URL itself; an external entry is
+    # fetched/connected to off-origin and measured 0.
+    for block in re.findall(
+            rf"\bselectURL{_CALL_GAP}\([^()]*?\[([^\]]*)\]",
+            text, re.I):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    for block in re.findall(
+            rf"\b(?:requirejs|require)\s*\.\s*config{_CALL_GAP}"
+            rf"\(\s*\{{[^{{}}]*?\bpaths\s*:\s*\{{([^{{}}]*)\}}",
+            text, re.I):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    for block in re.findall(
+            r"\bdiscoveryDocs\s*:\s*\[([^\]]*)\]", text, re.I):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    for block in re.findall(
+            r"\bpeers\s*:\s*\[([^\]]*)\]", text, re.I):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    # cluster37: a map addSource tiles array, a Howl src array
+    # and data-bgset candidates carry their URLs in a list with
+    # no load spelling on the URL itself; an external entry is
+    # fetched off-origin and measured 0.
+    for block in re.findall(
+            r"\btiles\s*:\s*\[([^\]]*)\]", text, re.I):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    for block in re.findall(
+            rf"\bHowl{_CALL_GAP}\(\s*\{{[^{{}}]*?\bsrc\s*:\s*\[([^\]]*)\]",
+            text, re.I):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    for quoted, bare in re.findall(
+            r"\bdata-bgset\s*=\s*(?:['\"]([^'\"]*)|([^\s>]+))",
+            text, re.I):
+        value = quoted or bare
+        count += sum(
+            1 for cand in value.split(",")
+            if re.match(rf"\s*{_EXT_URL}", cand.strip(), re.I))
+
+    # cluster38: a *Loader().load([...]) / named-loader
+    # load([...]) array (CubeTextureLoader faces) fetches every
+    # entry; a manifest widgets template/data pair is fetched
+    # for the widget; an archive="a.jar,https://..." list loads
+    # every jar (the main pattern only reads an external first
+    # entry, so later entries are counted here without
+    # double-counting an external first entry).
+    for block in re.findall(
+            rf"\b\w*Loader\w*{_CALL_GAP}\([^()]*\)\s*\.\s*"
+            rf"(?:load|loadAsync){_CALL_GAP}\(\s*\[([^\]]*)\]",
+            text):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    for block in re.findall(
+            rf"\b[A-Za-z]\w*[Ll]oader\w*\s*\.\s*"
+            rf"(?:load|loadAsync){_CALL_GAP}\(\s*\[([^\]]*)\]",
+            text):
+        count += len(re.findall(rf"['\"`]\s*{_EXT_URL}", block, re.I))
+    for block in re.findall(r'"widgets"\s*:\s*\[([^\]]*)\]',
+                            text, re.I):
+        count += len(re.findall(
+            rf'"(?:template|data)"\s*:\s*"\s*{_EXT_URL}', block, re.I))
+    for quoted, bare in re.findall(
+            r"\barchive\s*=\s*(?:['\"]([^'\"]*)|([^\s>]+))",
+            text, re.I):
+        cands = [c.strip() for c in (quoted or bare).split(",")]
+        ext = [c for c in cands if re.match(rf"{_EXT_URL}", c, re.I)]
+        if ext and not re.match(rf"{_EXT_URL}", cands[0], re.I):
+            count += len(ext)
+        elif len(ext) > 1:
+            count += len(ext) - 1
     # cluster32: an <iframe srcdoc> value is entity-decoded by
     # the HTML parser before the inner document loads, and the
     # standard spelling encodes the markup itself
@@ -1016,7 +1456,8 @@ def verify_baseline_registered(manifest: dict) -> list[str]:
         if not path.exists():
             failures.append(f"{name}: 已登记基线文件缺失")
             continue
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        with open(path, "rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
         if digest != registered[name]:
             failures.append(f"{name}: 基线哈希与登记不一致（未登记改动，阻断）")
     return failures
@@ -1171,7 +1612,8 @@ def update_baseline(manifest: dict, reason: str) -> int:
     files = {}
     for scene in manifest["scenes"]:
         name = f"{scene['name']}.png"
-        files[name] = hashlib.sha256((BASELINE_DIR / name).read_bytes()).hexdigest()
+        with open(BASELINE_DIR / name, "rb") as handle:
+            files[name] = hashlib.file_digest(handle, "sha256").hexdigest()
     manifest["files"] = files
     MANIFEST_PATH.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                              encoding="utf-8")

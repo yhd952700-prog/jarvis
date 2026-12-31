@@ -15,6 +15,8 @@ read available.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import math
 import time
 import unicodedata
@@ -63,7 +65,7 @@ def _unsafe_text(text: str, *, identity: bool = True) -> bool:
     for ch in text:
         if ch in ("\u200c", "\u200d"):
             continue
-        if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+        if unicodedata.category(ch) in UNSAFE_TEXT_CATEGORIES:
             return True
         if _invisible_identity_char(ch) and (
                 identity or not (0xFE00 <= ord(ch) <= 0xFE0F

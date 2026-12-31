@@ -14,6 +14,8 @@ only judges shapes.  Labels delegate to
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import re
 import unicodedata
 from itertools import islice
@@ -103,7 +105,7 @@ def text_or_empty(value: Any) -> str:
     return "".join(
         ch for ch in text
         if ch in ("\n", "\t", "\u200c", "\u200d")
-        or unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Zl", "Zp"))
+        or unicodedata.category(ch) not in UNSAFE_TEXT_CATEGORIES)
 
 
 def bytes_or_none(value: Any) -> Optional[bytes]:

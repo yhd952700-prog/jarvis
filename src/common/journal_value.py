@@ -23,7 +23,7 @@ crashed the emit; retention saves coerced bool/float/str and
 stored 10**30 limits.
 """
 from __future__ import annotations
-from src.common.policy_value import finite_number_or_none
+from src.common.policy_value import finite_in_range_or_none
 
 import json
 import math
@@ -164,10 +164,7 @@ def total_expected_valid(value: Any) -> bool:
 
 
 def older_than_or_none(value: Any) -> Optional[float]:
-    number = finite_number_or_none(value)
-    if number is None or not 0 <= number <= MAX_OLDER_THAN_SECONDS:
-        return None
-    return number
+    return finite_in_range_or_none(value, 0, MAX_OLDER_THAN_SECONDS)
 
 
 def checkpoint_row_valid(row: Any) -> bool:

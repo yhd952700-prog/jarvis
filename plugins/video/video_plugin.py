@@ -43,6 +43,17 @@ from src.common.media_value import (
 _MAX_SUBTITLE_BYTES = 16 * 1024 * 1024
 
 
+def _capture_dims_ok(cap, cv2) -> bool:
+    """帧尺寸解码前封顶：cap 报告的宽高超像素上限（media_value
+    MAX_PIXELS 16MP）就不 read，巨帧不整帧展开进内存；尺寸
+    未知（0）放行，read 后形状检查兜底。"""
+    width = int(media_number(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 0)
+    height = int(media_number(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 0)
+    if width <= 0 or height <= 0:
+        return True
+    return video_frame_ok(width, height)
+
+
 @dataclass
 class VideoInfo:
     """Information about a video file."""
@@ -240,6 +251,10 @@ class VideoPlugin(BasePlugin):
         cap = cv2.VideoCapture(str(src))
         if not cap.isOpened():
             raise PluginExecutionError("Could not open video")
+        if not _capture_dims_ok(cap, cv2):
+            cap.release()
+            raise PluginExecutionError(
+                "Video frame pixels exceed limit, refusing to decode")
         try:
             fps = media_number(cap.get(cv2.CAP_PROP_FPS))
             if fps is not None and fps > 0:
@@ -314,6 +329,10 @@ class VideoPlugin(BasePlugin):
         cap = cv2.VideoCapture(str(src))
         if not cap.isOpened():
             raise PluginExecutionError("Could not open video")
+        if not _capture_dims_ok(cap, cv2):
+            cap.release()
+            raise PluginExecutionError(
+                "Video frame pixels exceed limit, refusing to decode")
         try:
             fps = media_number(cap.get(cv2.CAP_PROP_FPS))
             total = media_number(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -388,6 +407,10 @@ class VideoPlugin(BasePlugin):
         cap = cv2.VideoCapture(str(src))
         if not cap.isOpened():
             raise PluginExecutionError("Could not open video")
+        if not _capture_dims_ok(cap, cv2):
+            cap.release()
+            raise PluginExecutionError(
+                "Video frame pixels exceed limit, refusing to decode")
         try:
             fps = media_number(cap.get(cv2.CAP_PROP_FPS))
             total = media_number(cap.get(cv2.CAP_PROP_FRAME_COUNT))

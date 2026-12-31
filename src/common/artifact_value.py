@@ -12,6 +12,8 @@ delegate to report_value (report-check-b), not a second copy.
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 from typing import Any, Optional
 
 __all__ = [
@@ -58,7 +60,7 @@ def artifact_text_ok(value: Any, *, max_len: int = 10000) -> bool:
     import unicodedata
 
     if any(unicodedata.category(ch) in
-           ("Cc", "Cf", "Cs", "Zl", "Zp") for ch in value):
+           UNSAFE_TEXT_CATEGORIES for ch in value):
         return False
     from src.common.session_value import secret_shaped_text
 

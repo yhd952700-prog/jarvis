@@ -23,6 +23,8 @@ facts 逐项对账，error parts secret 中性化。
 """
 from __future__ import annotations
 
+from src.common.policy_value import UNSAFE_TEXT_CATEGORIES
+
 import re
 import unicodedata
 from typing import Any, Dict, Optional
@@ -53,7 +55,7 @@ def _safe_text(value: Any, limit: int = 256) -> Optional[str]:
             or len(value) > limit:
         return None
     if any(unicodedata.category(c) in
-           ("Cc", "Cf", "Cs", "Zl", "Zp") for c in value):
+           UNSAFE_TEXT_CATEGORIES for c in value):
         return None
     from src.common.session_value import secret_shaped_text
 

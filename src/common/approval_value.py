@@ -34,6 +34,7 @@ from .draft_value import (
 from src.common.policy_value import has_substance
 from src.common.policy_value import int_in_range_or_default
 from src.common.policy_value import int_in_range_or_none
+from src.common.policy_value import RISK_LEVEL_NAMES
 
 #: Subject becomes the approval title / push headline: one line.
 MAX_SUBJECT_CHARS = 500
@@ -43,7 +44,7 @@ MAX_ACTION_CHARS = 5000
 MAX_SPACE_ID_CHARS = 200
 MAX_APPROVAL_ID_CHARS = 128
 
-RISK_LEVELS = frozenset({"LOW", "MEDIUM", "HIGH", "CRITICAL"})
+RISK_LEVELS = frozenset(RISK_LEVEL_NAMES)
 STATUSES = frozenset({"pending", "approved", "rejected"})
 
 #: Stored epochs outside this band are corruption, not dates
