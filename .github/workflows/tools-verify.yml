@@ -1,0 +1,76 @@
+# tools-verify: prove the F/G missing-tools set really installs and
+# runs on a GitHub-hosted runner (run 53008967316 went red because
+# gitleaks has no scripts/install.sh -- that raw URL 404s, so the
+# binary never landed and the version step exited 127).
+# Every tool is pinned: pip tools via the hashed
+# packaging/ci-tools-verify-requirements.txt, release binaries via
+# versioned tarball + sha256sum -c before extraction (cluster18).
+# gitleaks v8.24.3 + checksum are the same pin ci.yml/ci-cd.yml
+# already run; syft/grype/actionlint checksums are the release
+# asset digests (gh api, verified by local download 2026-12-31).
+name: tools-verify
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/tools-verify.yml"
+      - "packaging/ci-tools-verify-requirements.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    name: tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Runner info
+        run: echo "runner=$RUNNER_OS $RUNNER_ARCH sha=$GITHUB_SHA"; uname -a
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: fd + pip tools (hash-pinned)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fd-find
+          fdfind --version; fdfind -t f -e md . | head -3
+          python -m pip install --require-hashes -r packaging/ci-tools-verify-requirements.txt
+          uv --version; echo 'a: 1' | yq .a -
+          zizmor --version; zizmor --help | head -3
+          mypy --version; echo 'x: int = 1' > /tmp/t.py; mypy /tmp/t.py
+          playwright --version; python -m playwright install --dry-run chromium | head -5
+
+      - name: actionlint (pinned tarball)
+        run: |
+          curl -sSfL -o /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          /tmp/actionlint -version
+
+      - name: gitleaks syft grype (pinned tarballs)
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz
+          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks version
+          curl -sSfL -o /tmp/syft.tar.gz https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz
+          echo "8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8  /tmp/syft.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/syft.tar.gz -C /tmp syft
+          /tmp/syft version; /tmp/syft dir:. -o syft-json=/tmp/sbom.json && head -c 300 /tmp/sbom.json; echo
+          curl -sSfL -o /tmp/grype.tar.gz https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz
+          echo "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe  /tmp/grype.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/grype.tar.gz -C /tmp grype
+          /tmp/grype version; /tmp/grype sbom:/tmp/sbom.json --fail-on critical || true
