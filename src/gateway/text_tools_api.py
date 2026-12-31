@@ -872,12 +872,12 @@ _EXAMPLES: Dict[str, Any] = {
                     '<div class="price">US$7.50</div>',
                     {"selector": ".price::text"}),
     "audio-tag-check": ("粘贴音频文件的 base64；只查不播放",
-                 "UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAA"
-                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-                 "AAAAAAAAAAAAAAAA",
-                 {}),
+                        "UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAA"
+                        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                        "AAAAAAAAAAAAAAAA",
+                        {}),
     "email-check": ("粘贴买家邮箱，如 info@liuhaoglobal.com",
                     "info@liuhaoglobal.com", {}),
     "five-pages-check": ("不用填，点运行看五页热门逐家装没装",
@@ -889,7 +889,7 @@ _EXAMPLES: Dict[str, Any] = {
     "cosine-similarity": ("两行各贴一个向量，如第一行 1, 0 第二行 1, 1",
                           "1, 0\n1, 1", {}),
     "disk-cache-check": ("粘贴 JSON 对象；临时缓存往返校验，不留数据",
-                    '{"supplier": "ABC", "price": 7.5, "qty": 500}', {}),
+                         '{"supplier": "ABC", "price": 7.5, "qty": 500}', {}),
     "path-glob-check": (
         '粘贴 JSON，如 {"path": "data/state.db", '
         '"patterns": ["data/**", "*.pem"]}',
@@ -943,14 +943,14 @@ _EXAMPLES: Dict[str, Any] = {
                    '[{"month": "Jan", "sales": 10},'
                    ' {"month": "Feb", "sales": 25}]',
                    {"x": "month", "y": "sales", "mark": "bar"}),
-        "amqp-url-check": ("粘贴 AMQP 连接串",
+    "amqp-url-check": ("粘贴 AMQP 连接串",
                        "amqp://mq.example.com:5672/prod", {}),
     "freefall-check": ("输入 status 查 freefall 桌面智能体预置状态",
                        "status", {}),
     "openclaw-check": ("输入 status 查 OpenClaw 整机助手预置状态",
                        "status", {}),
     "hermes-check": ("输入 status 查 Hermes 整机助手预置状态",
-                       "status", {}),
+                     "status", {}),
     "opencode-check": ("输入 status 查 OpenCode 整机助手预置状态",
                        "status", {}),
     "orca-check": ("输入 status 查 Orca 整机助手预置状态",
@@ -958,45 +958,45 @@ _EXAMPLES: Dict[str, Any] = {
     "deepseek-harness-check": ("输入 status 查 DeepSeek Harness 预置状态",
                                "status", {}),
     "goose-check": ("输入 status 查 goose 整机智能体预置状态",
-                       "status", {}),
+                    "status", {}),
     "t3code-check": ("输入 status 查 T3 Code 整机控制面预置状态",
-                       "status", {}),
+                     "status", {}),
     "paperclip-check": ("输入 status 查 Paperclip 整机管理面预置状态",
-                          "status", {}),
-    "rakazo-check": ("输入 status 查 Rakazo 整机智能体预置状态",
-                       "status", {}),
-    "ortools-check": ("输入 status 查 OR-Tools 优化求解器预置状态",
                         "status", {}),
+    "rakazo-check": ("输入 status 查 Rakazo 整机智能体预置状态",
+                     "status", {}),
+    "ortools-check": ("输入 status 查 OR-Tools 优化求解器预置状态",
+                      "status", {}),
     "biome-check": ("输入 status 查 Biome 前端格式化检查预置状态",
-                      "status", {}),
+                    "status", {}),
     "ty-check": ("输入 status 查 ty Python 类型检查预置状态",
-                      "status", {}),
+                 "status", {}),
     "vllm-check": ("输入 status 查 vLLM 本地模型服务预置状态",
-                      "status", {}),
+                   "status", {}),
     "ollama-check": ("输入 status 查 Ollama 本地模型运行预置状态",
-                      "status", {}),
+                     "status", {}),
     "llama-cpp-check": ("输入 status 查 llama.cpp 本地模型推理预置状态",
                         "status", {}),
     "comfyui-check": ("输入 status 查 ComfyUI 生图生视频节点图预置状态",
                       "status", {}),
     "agent-reach-check": ("输入 status 查 Agent-Reach 互联网之眼"
-                            "预置状态", "status", {}),
+                          "预置状态", "status", {}),
     "horizon-check": ("输入 status 查 Horizon 新闻雷达"
-                        "预置状态", "status", {}),
+                      "预置状态", "status", {}),
     "deno-check": ("输入 status 查 Deno JS/TS 运行时"
-                     "预置状态", "status", {}),
+                   "预置状态", "status", {}),
     "ruff-check": ("输入 status 查 Ruff Python 检查"
-                     "预置状态", "status", {}),
+                   "预置状态", "status", {}),
     "uv-check": ("输入 status 查 uv Python 包管理"
-                   "预置状态", "status", {}),
+                 "预置状态", "status", {}),
     "oxc-check": ("输入 status 查 oxc JS/TS 检查"
-                   "预置状态", "status", {}),
+                  "预置状态", "status", {}),
     "esbuild-check": ("输入 status 查 esbuild JS/TS 打包"
-                       "预置状态", "status", {}),
+                      "预置状态", "status", {}),
     "rolldown-check": ("输入 status 查 rolldown JS/TS 打包"
-                        "预置状态", "status", {}),
+                       "预置状态", "status", {}),
     "openmausbot-check": ("输入 status 查 OpenMausBot 整机"
-                            "智能体预置状态", "status", {}),
+                          "智能体预置状态", "status", {}),
     "kafka-bootstrap-check": ("粘贴 Kafka 代理列表",
                               "broker1.example.com:9092,"
                               "broker2.example.com:9092", {}),
@@ -1008,7 +1008,7 @@ _EXAMPLES: Dict[str, Any] = {
     "minio-endpoint-check": ("粘贴 S3 端点列表",
                              "https://s3.example.com:9000/my-bucket",
                              {}),
-"psutil-check": ("填 status 查主机指标采样状态", "status", {}),
+    "psutil-check": ("填 status 查主机指标采样状态", "status", {}),
     "latex-mathml": ("粘贴 LaTeX 公式，如 x^2 + \\frac{1}{2}",
                      r"x^2 + \frac{1}{2}", {}),
     "qr-generate": ("粘贴文字或链接，如 WhatsApp 链接；"
@@ -3509,7 +3509,6 @@ def _run_doc_to_markdown(text: str,
             "chars": len(markdown)}
 
 
-
 def _run_cosine_similarity(text: str,
                            options: Dict[str, Any]) -> Dict[str, Any]:
     import math
@@ -3539,6 +3538,7 @@ def _run_cosine_similarity(text: str,
     import numpy  # noqa: F401  (absent -> honest 503 upstream)
     return {"similarity": cosine_similarity(vectors[0], vectors[1]),
             "dimensions": len(vectors[0])}
+
 
 def _run_disk_cache_check(text: str,
                           options: Dict[str, Any]) -> Dict[str, Any]:
@@ -3700,7 +3700,6 @@ def _run_platform_dirs_check(text: str,
     }
 
 
-
 def _run_instance_lock_check(text: str,
                              options: Dict[str, Any]) -> Dict[str, Any]:
     import tempfile
@@ -3736,6 +3735,7 @@ def _run_instance_lock_check(text: str,
     return {"name": name, "acquired": True,
             "second_blocked": blocked, "released": released}
 
+
 def _run_json_codec_check(text: str,
                           options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.json_codec import dumps_json, engine_info, loads_json
@@ -3761,6 +3761,7 @@ def _run_json_codec_check(text: str,
             "roundtrip_ok": loads_json(compact) == value,
             "serialize_engine": info["serialize_engine"],
             "parse_engine": info["parse_engine"]}
+
 
 def _run_rate_limit_check(text: str,
                           options: Dict[str, Any]) -> Dict[str, Any]:
@@ -4343,7 +4344,7 @@ def _run_biome_check(text: str,
 
 
 def _run_ty_check(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+                  options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.ty_status import ty_status
 
     if options:
@@ -4354,7 +4355,7 @@ def _run_ty_check(text: str,
 
 
 def _run_vllm_check(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+                    options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.vllm_status import vllm_status
 
     if options:
@@ -4545,6 +4546,7 @@ def _run_hosts_check(text: str,
         raise _bad("not valid hosts text")
     return result
 
+
 def _run_bib_check(text: str,
                    options: Dict[str, Any]) -> Dict[str, Any]:
     """BibTeX entries only (wiring81, bibtexparser).
@@ -4583,8 +4585,6 @@ def _run_ris_check(text: str,
     return result
 
 
-
-
 def _run_enw_check(text: str,
                    options: Dict[str, Any]) -> Dict[str, Any]:
     """EndNote tagged records only (wiring83, bibliography-io).
@@ -4604,7 +4604,6 @@ def _run_enw_check(text: str,
     return result
 
 
-
 def _run_ged_check(text: str,
                    options: Dict[str, Any]) -> Dict[str, Any]:
     """GEDCOM record counts only (wiring84, gedcom7).
@@ -4622,6 +4621,7 @@ def _run_ged_check(text: str,
     if result is None:
         raise _bad("not valid GEDCOM records")
     return result
+
 
 def _run_json_schema(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
@@ -4896,7 +4896,6 @@ def _run_osm_check(text: str,
     return result
 
 
-
 def _run_textile_check(text: str,
                        options: Dict[str, Any]) -> Dict[str, Any]:
     """Textile structure counts only (wiring25, textile).
@@ -4956,6 +4955,7 @@ def _run_creole_check(text: str,
         raise _bad("not valid WikiCreole markup with headings")
     return result
 
+
 def _run_tex_check(text: str,
                    options: Dict[str, Any]) -> Dict[str, Any]:
     """LaTeX structure counts only (wiring27, pylatexenc).
@@ -4993,6 +4993,7 @@ def _run_svg_check(text: str,
     if result is None:
         raise _bad("not valid SVG with shapes")
     return result
+
 
 def _run_adoc_check(text: str,
                     options: Dict[str, Any]) -> Dict[str, Any]:
@@ -5034,7 +5035,6 @@ def _run_rst_check(text: str,
     return result
 
 
-
 def _run_pod_check(text: str,
                    options: Dict[str, Any]) -> Dict[str, Any]:
     """Perl POD structure counts only (wiring29, tree-sitter-pod).
@@ -5074,6 +5074,7 @@ def _run_markdown_check(text: str,
     if result is None:
         raise _bad("not valid Markdown with structure")
     return result
+
 
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
