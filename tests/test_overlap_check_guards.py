@@ -33,7 +33,7 @@ def test_duplicate_registries_unique():
     assert defs("APIKeyManager") == ["src/security/api_keys.py"]
     assert defs("ApiKeyManager") == []
     assert defs("PluginRegistry") == ["src/kernels/plugin/__init__.py"]
-    assert defs("CostManager") == ["src/cost/cost_manager.py"]
+    assert defs("CostManager") == []  # repay4-next28: cost_manager deleted
     assert defs("ToolRegistry") == ["src/ai/tool_registry.py"]
     assert defs("BaseToolRegistry") == []
     assert defs("ToolExecutor") == []
