@@ -333,3 +333,47 @@ def test_backup_target_restores_live_wal_db(tmp_path):
         assert holder.execute("SELECT x FROM t").fetchone()[0] == 7
     finally:
         holder.close()
+
+
+def _create_columns(text):
+    out = {}
+    for m in re.finditer(
+            r"CREATE TABLE IF NOT EXISTS (\w+)\s*\((.*?)\)\s*(?:;|\"\"\"|'''|\")",
+            text, re.S | re.I):
+        cols = []
+        for line in m.group(2).splitlines():
+            line = line.strip().rstrip(",")
+            if not line or line.startswith("--"):
+                continue
+            word = line.split()[0].strip('"`[]')
+            if word.upper() in ("PRIMARY", "UNIQUE", "CHECK",
+                                "FOREIGN", "CONSTRAINT"):
+                continue
+            cols.append(word)
+        out[m.group(1)] = cols
+    return out
+
+
+def test_db_only_owner_columns_covered_by_alembic_chain():
+    # 26表登记后续: owner CREATE 列必须全在 006+009 链内, 否则
+    # alembic head 新库与 owner schema 漂移且漂移门看不见。
+    # 唯一链内多余列 api_key_enc: 凭证迁 vault 后 owner 门控真删。
+    from src.integrations.db_only_tables import DB_ONLY_TABLE_OWNERS
+    chain = _create_columns(
+        (ROOT / "alembic/versions/006_runtime_state_baseline.py")
+        .read_text())
+    nine = (ROOT / "alembic/versions/009_db_only_owner_columns.py"
+            ).read_text()
+    for table, block in re.findall(
+            r'"(\w+)": \[(.*?)\n    \]', nine, re.S):
+        chain.setdefault(table, []).extend(
+            re.findall(r'\("(\w+)",', block))
+    for table, owner in DB_ONLY_TABLE_OWNERS.items():
+        if table == "alembic_baseline_tables":
+            continue  # 006 marker 本身, 无 owner CREATE
+        owner_cols = _create_columns(
+            (ROOT / owner).read_text(errors="ignore"))[table]
+        missing = [c for c in owner_cols if c not in chain[table]]
+        assert not missing, (table, missing)
+        extra = [c for c in chain[table] if c not in owner_cols]
+        assert extra in ([], ["api_key_enc"]), (table, extra)
