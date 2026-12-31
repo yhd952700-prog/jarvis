@@ -544,6 +544,9 @@ _CATALOG = [
     ("musicxml-check", "MusicXML 乐谱检查（粘贴 .musicxml 内容，"
      "查声部/小节/音符个数，只回计数，标题歌词不回显）",
      "lxml", "BSD-3-Clause"),
+    ("creole-check", "WikiCreole 标记检查（粘贴 .creole 内容，"
+     "查标题/列表/表格/链接个数，只回计数，标题正文不回显）",
+     "creoleparser", "MIT"),
 ]
 
 
@@ -1049,6 +1052,9 @@ _EXAMPLES: Dict[str, Any] = {
                        '<part id="P1"><measure number="1">'
                        '<note><pitch><step>C</step></pitch></note>'
                        '</measure></part></score-partwise>', {}),
+    "creole-check": ("粘贴 .creole 内容，如 = 标题",
+                     "= Example\n\nPara with **bold** and "
+                     "[[https://example.com|link]]\n\n* item", {}),
 }
 
 
@@ -4700,6 +4706,26 @@ def _run_musicxml_check(text: str,
         raise _bad("not valid MusicXML with parts")
     return result
 
+
+def _run_creole_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    """WikiCreole structure counts only (wiring26, creoleparser).
+
+    creoleparser is the declared WikiCreole parsing authority
+    (creole_job) with no daily entry; single exit
+    src.common.creole_summary counts headings/lists/tables/links/
+    images, heading and body text never echo.
+    """
+    from src.common.creole_summary import summarize_creole
+
+    if options:
+        raise _bad("creole-check takes no options")
+    import creoleparser  # noqa: F401  (absent -> honest 503)
+    result = summarize_creole(text)
+    if result is None:
+        raise _bad("not valid WikiCreole markup with headings")
+    return result
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -4888,6 +4914,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "osm-check": _run_osm_check,
     "textile-check": _run_textile_check,
     "musicxml-check": _run_musicxml_check,
+    "creole-check": _run_creole_check,
 }
 
 
