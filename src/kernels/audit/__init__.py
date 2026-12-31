@@ -774,7 +774,10 @@ _SCHEMA_STATEMENTS = (
     # get_stats() GROUP BY (event_type, outcome) runs on every /v1/ready
     # probe; without this covering index it full-scans audit_events
     # including the details payload (~3.6s degraded probe on a large
-    # chain). Covering index keeps it index-only.
+    # chain). Covering index keeps it index-only. On a large legacy DB
+    # the first build is deferred to a background thread (see
+    # _apply_schema): measured inline build 1.5s @200k rows, 11.5s
+    # @500k rows of pure startup stall (J v8).
     "CREATE INDEX IF NOT EXISTS idx_event_type_outcome "
     "ON audit_events(event_type, outcome)",
     """CREATE TABLE IF NOT EXISTS chain_state (
@@ -1197,6 +1200,11 @@ class AuditStore(Kernel):
         # is pinned to its path forever -- callers that chose a database must
         # never have it swapped because AUDIT_DB_PATH moved.
         self._follow_env = False
+        # Deferred stats-index build state (large legacy DB): ready |
+        # building | failed. Surfaced in get_stats, never fake-ready.
+        self._stats_index_state = "ready"
+        self._stats_index_error: Optional[str] = None
+        self._stats_index_thread: Optional[threading.Thread] = None
         self._rebind_lock = threading.Lock()
         self._rebind_cond = threading.Condition()
         self._write_inflight = 0
@@ -1432,6 +1440,49 @@ class AuditStore(Kernel):
         self._unavailable_reason = None
         self._reopen_backoff_sec = _REOPEN_BACKOFF_BASE_SEC
         self._detect_auto_vacuum()
+        if self._stats_index_state == "building":
+            self._start_stats_index_build()
+
+    def _start_stats_index_build(self) -> None:
+        """Build the deferred stats index off the startup path.
+
+        SQLite CREATE INDEX still holds the write lock for the build
+        duration, so concurrent appends wait on busy_timeout (30s;
+        measured build 11.5s @500k rows) -- but startup/ready no longer
+        stall, and the state is visible in get_stats until ready.
+        """
+        if self._stats_index_thread is not None and \
+                self._stats_index_thread.is_alive():
+            return
+
+        def _build():
+            try:
+                conn = connect_sqlite(
+                    str(self._db_path), timeout=_SQLITE_BUSY_TIMEOUT_SEC)
+                try:
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_event_type_outcome "
+                        "ON audit_events(event_type, outcome)")
+                    conn.commit()
+                finally:
+                    conn.close()
+                self._stats_index_state = "ready"
+                self._stats_index_error = None
+            except Exception as exc:  # surfaced, never silent
+                self._stats_index_state = "failed"
+                self._stats_index_error = str(exc)
+                logger.error("deferred stats index build failed: %s", exc)
+
+        self._stats_index_thread = threading.Thread(
+            target=_build, name="audit-stats-index", daemon=True)
+        self._stats_index_thread.start()
+
+    def _wait_stats_index(self, timeout: float = 60.0) -> str:
+        """Join the deferred build (tests/operators); returns state."""
+        thread = self._stats_index_thread
+        if thread is not None:
+            thread.join(timeout)
+        return self._stats_index_state
 
     def _detect_auto_vacuum(self) -> None:
         """Record whether this database can actually reclaim freed pages.
@@ -1464,9 +1515,35 @@ class AuditStore(Kernel):
     def _apply_schema(self) -> None:
         """Create/migrate the schema inside the transaction opened by _init_db."""
         try:
+            # Deferred stats index: building idx_event_type_outcome inline
+            # on a large legacy chain stalls startup for seconds-to-tens
+            # of seconds (J v8 measured). When the index is missing and
+            # the DB file is large, skip it here and build it on a
+            # background thread after open; get_stats stays correct
+            # meanwhile (full scan, slower probe) and reports
+            # stats_index="building". Small/fresh DBs build inline.
+            # JARVIS_AUDIT_LAZY_INDEX=0 restores always-inline.
+            defer_stats_index = False
+            if env_flag("JARVIS_AUDIT_LAZY_INDEX"):
+                exists = self._conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='index' "
+                    "AND name='idx_event_type_outcome'").fetchone()
+                if exists is None:
+                    min_bytes = _env_int(
+                        "JARVIS_AUDIT_LAZY_INDEX_MIN_BYTES",
+                        32 * 1024 * 1024, minimum=0)
+                    try:
+                        defer_stats_index = (
+                            os.path.getsize(self._db_path) >= min_bytes)
+                    except OSError:
+                        defer_stats_index = False
+            self._stats_index_state = (
+                "building" if defer_stats_index else "ready")
             # executescript() implicitly commits, so the schema is applied as
             # individual statements inside the transaction instead.
             for statement in _SCHEMA_STATEMENTS:
+                if defer_stats_index and "idx_event_type_outcome" in statement:
+                    continue
                 self._conn.execute(statement)
 
             # Migration for legacy databases created before the seq column
@@ -5616,6 +5693,9 @@ class AuditStore(Kernel):
             # next_attempt_at. A stale or failed backup must be visible
             # here, never hidden behind evidence_status="available".
             "backup": self.backup_status(),
+            # Deferred large-DB stats index: ready | building | failed.
+            "stats_index": self._stats_index_state,
+            "stats_index_error": self._stats_index_error,
         }
 
 

@@ -81,6 +81,9 @@ def test_upgrade_init_builds_index_within_budget(tmp_path):
     # Measured 1.5s locally; budget leaves CI headroom but catches a
     # per-open rebuild or a much wider index (500k rows measured 11.5s).
     assert build_elapsed < 10.0, f"upgrade init took {build_elapsed:.2f}s"
+    # J v9: large-DB build is deferred to a background thread; startup
+    # returns first, index lands after the join.
+    assert st._wait_stats_index(60.0) == "ready"
     conn = sqlite3.connect(path)
     names = {r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='index'")}
