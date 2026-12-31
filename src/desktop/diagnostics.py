@@ -39,6 +39,7 @@ from ..brand import BRAND_LOCKUP
 from ..common.atomic_write import read_prefix_bytes
 from ..common.byte_format import ByteFormatError, format_byte_size
 from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
+from ..common.sqlite_connection import connect_sqlite_readonly
 from ..common.hash_chain import sha256_text as _sha256
 from ..common.install_manifest import verify_install_hashes
 from ..common.diagnostics_value import (
@@ -927,9 +928,8 @@ def _read_providers() -> dict[str, Any]:
         db_path = Path(default_db_path())
     if not _safe_is_file(db_path):
         return {"source": db_path.name, "available": False, "models": []}
-    uri = f"file:{db_path.as_posix()}?mode=ro"
     try:
-        conn = sqlite3.connect(uri, uri=True)
+        conn = connect_sqlite_readonly(db_path)
         try:
             columns = {
                 row[1] for row in conn.execute("PRAGMA table_info(ai_model_configs)")
@@ -1242,7 +1242,7 @@ def _quick_check_database(path: Path, relative: str) -> dict[str, Any]:
         result["messages"] = ["数据库超过单次检查上限，未做 quick_check"]
         return result
     try:
-        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        conn = connect_sqlite_readonly(path)
     except sqlite3.Error as exc:
         result["result"] = _database_failure_state(exc)
         result["messages"] = [f"{type(exc).__name__}"]

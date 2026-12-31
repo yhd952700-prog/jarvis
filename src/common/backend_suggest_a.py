@@ -15,6 +15,7 @@ order by per-Space running count; global max_queue backpressure).
 """
 from __future__ import annotations
 from .atomic_write import read_bounded_text
+from .sqlite_connection import connect_sqlite_readonly
 
 import json
 import re
@@ -224,10 +225,9 @@ def _backup_drill_status_uncached(data_dir: Path) -> Dict[str, Any]:
             continue
         dbs += 1
         try:
-            # as_uri escapes ?/# in filenames; a raw f-string URI
-            # misread such a db (integrity false negative).
-            conn = sqlite3.connect(
-                db.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+            # readonly entry escapes ?/# in filenames; a raw f-string
+            # URI misread such a db (integrity false negative).
+            conn = connect_sqlite_readonly(db.resolve(), timeout=5)
             try:
                 row = conn.execute("PRAGMA integrity_check").fetchone()
                 ok += 1 if row and row[0] == "ok" else 0

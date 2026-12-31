@@ -12,11 +12,13 @@ busy_timeout/synchronous 判定不重造），在此之上统一
 from __future__ import annotations
 
 import sqlite3
-from typing import Any
+from pathlib import Path
+from typing import Any, Union
+from urllib.request import pathname2url
 
 from src.common.sqlite_no_mmap import connect_no_mmap
 
-__all__ = ["connect_sqlite"]
+__all__ = ["connect_sqlite", "connect_sqlite_readonly"]
 
 
 def connect_sqlite(path: str, *, row_factory: bool = False,
@@ -24,6 +26,45 @@ def connect_sqlite(path: str, *, row_factory: bool = False,
     """Open a disciplined SQLite connection (no-mmap + FK on)."""
     conn = connect_no_mmap(path, **kwargs)
     try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        row = conn.execute("PRAGMA foreign_keys").fetchone()
+        if not row or int(row[0]) != 1:
+            raise RuntimeError("foreign_keys pragma did not take effect")
+    except BaseException:
+        conn.close()
+        raise
+    if row_factory:
+        conn.row_factory = sqlite3.Row
+    return conn
+
+
+def connect_sqlite_readonly(
+        path: Union[str, Path], *, timeout: float = 5.0,
+        immutable: bool = False, row_factory: bool = False,
+        query_only: bool = True,
+        check_same_thread: bool = True) -> sqlite3.Connection:
+    """Open an existing SQLite DB read-only (mode=ro probe entry).
+
+    Design: docs/H-READONLY-PROBE-DESIGN-20261231.md. Never creates a
+    missing DB, never touches journal_mode/mmap/synchronous (file-level
+    write semantics); only connection-level pragmas. ``immutable`` is
+    for caller-guaranteed-static files (backup snapshot checks) only.
+    ``query_only=False`` exists solely for VACUUM INTO snapshot sources:
+    the source stays mode=ro, but query_only would block writing the
+    destination file (verified: OperationalError).
+    """
+    uri = "file:" + pathname2url(str(Path(path).expanduser())) + "?mode=ro"
+    if immutable:
+        uri += "&immutable=1"
+    conn = sqlite3.connect(uri, uri=True, timeout=timeout,
+                           check_same_thread=check_same_thread)
+    try:
+        if query_only:
+            conn.execute("PRAGMA query_only=ON")
+            row = conn.execute("PRAGMA query_only").fetchone()
+            if not row or int(row[0]) != 1:
+                raise RuntimeError("query_only pragma did not take effect")
+        conn.execute("PRAGMA busy_timeout=10000")
         conn.execute("PRAGMA foreign_keys=ON")
         row = conn.execute("PRAGMA foreign_keys").fetchone()
         if not row or int(row[0]) != 1:

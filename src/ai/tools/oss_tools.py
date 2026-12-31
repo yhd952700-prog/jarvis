@@ -27,6 +27,7 @@ import urllib.request as _urlrequest
 
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
 from src.common.download_value import judged_media_url, redacted_url_for_log
+from src.common.sqlite_connection import connect_sqlite_readonly
 from src.common.locale_value import ocr_language_or_none
 from src.common.zip_value import (
     backup_label_or_none, exact_text_or_none, open_fresh_file)
@@ -657,11 +658,8 @@ def data_sqlite_readonly(db_path: str = "", query: str = "",
     src = Path(db_path)
     if not src.is_file():
         return _fail("failed", "找不到数据库文件。")
-    import sqlite3
     try:
-        conn = sqlite3.connect(
-            f"file:{_urlparse.quote(str(src.resolve()))}?mode=ro",
-            uri=True, timeout=10)
+        conn = connect_sqlite_readonly(src.resolve(), timeout=10)
         try:
             cur = conn.execute(sql)
             cols = [d[0] for d in cur.description or []]

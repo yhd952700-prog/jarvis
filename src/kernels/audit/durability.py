@@ -19,10 +19,10 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from urllib.request import pathname2url
 from typing import Tuple
 
 from src.common import audit_value as _av
+from src.common.sqlite_connection import connect_sqlite_readonly
 
 _VALID_LEVELS = ("OFF", "NORMAL", "FULL", "EXTRA")
 # PRAGMA synchronous returns an integer code (0=OFF,1=NORMAL,2=FULL,3=EXTRA);
@@ -55,7 +55,7 @@ def _count_audit_events(path: str) -> int:
     judged = _av.db_path_or_none(path)
     if judged is None or not os.path.isfile(judged):
         raise ValueError("invalid audit db path shape")
-    conn = sqlite3.connect(f"file:{pathname2url(judged)}?mode=ro", uri=True)
+    conn = connect_sqlite_readonly(judged)
     try:
         row = conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()
         return row[0] if row else 0
@@ -94,7 +94,9 @@ def vacuum_into(
             f"snapshot destination already exists: {dst_path} "
             f"(VACUUM INTO requires a non-existent target)"
         )
-    src = sqlite3.connect(f"file:{pathname2url(src_path)}?mode=ro", uri=True)
+    # query_only would block VACUUM INTO writing the destination;
+    # source itself stays mode=ro.
+    src = connect_sqlite_readonly(src_path, query_only=False)
     try:
         src.execute(f"PRAGMA busy_timeout={timeout}")
         # NOTE: VACUUM INTO cannot run inside an explicit transaction

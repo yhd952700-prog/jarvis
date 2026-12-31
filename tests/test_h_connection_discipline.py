@@ -1,6 +1,6 @@
 """路线H守卫：连接纪律单权威普查棘轮 + db_only 26表登记。
 
-存量裸连接文件清单锁定于2026-12-31实测81文件，首批8+第二批37自有store已迁单入口，余33（单入口本体1+只读探针/备份/升级/演练类28+读写混合4的只读站点），只读探针设计见 docs/H-READONLY-PROBE-DESIGN-20261231.md 不盲迁：新增裸连接
+存量裸连接文件清单锁定于2026-12-31实测81文件，首批8+第二批37自有store+第三批15只读探针已迁单入口（connect_sqlite_readonly），余19（单入口本体2+备份/升级/演练类13+读写混合4的只读站点），逐类迁移见 docs/H-READONLY-PROBE-DESIGN-20261231.md 不盲迁：新增裸连接
 文件即红，迁入 src.common.sqlite_connection 后从清单删行。
 登记表与 alembic 006 CREATE TABLE 集合逐字对账。
 """
@@ -13,37 +13,23 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 LEGACY_BARE_CONNECT = frozenset({
     "src/ai/key_limits.py",
     "src/ai/team_store.py",
-    "src/ai/tools/oss_tools.py",
     "src/backup/path_rewrite.py",
     "src/benchmarks/sizing.py",
-    "src/cli/__init__.py",
-    "src/common/backend_suggest_a.py",
+    "src/common/sqlite_connection.py",
     "src/common/sqlite_no_mmap.py",
     "src/company_space/store.py",
-    "src/desktop/diagnostics.py",
     "src/desktop/repair.py",
-    "src/documents/sqlite_job.py",
-    "src/gateway/a2a.py",
     "src/gateway/account_backup.py",
     "src/gateway/account_memory.py",
     "src/gateway/account_usage.py",
-    "src/gateway/employees_ext.py",
-    "src/gateway/task_unify_residual.py",
     "src/kernels/audit/__init__.py",
-    "src/kernels/audit/durability.py",
     "src/kernels/identity/shadow_migrate.py",
-    "src/observability/boot_report.py",
     "src/reliability/chaos_drill.py",
-    "src/spaces/adapter.py",
     "src/tasks/_queue_paths.py",
     "src/team/store.py",
-    "src/tech_ops/db_guard.py",
     "src/upgrade/backups.py",
-    "src/upgrade/compat.py",
     "src/upgrade/dataguard.py",
     "src/upgrade/selfcheck.py",
-    "src/upgrade/startup_migration.py",
-    "src/workbench/agent_registry.py",
 })
 
 
@@ -179,3 +165,112 @@ def test_wal_stores_de_wal():
     for rel in ("src/avatar_state/persistence.py", "src/model_hub/store.py"):
         text = (ROOT / rel).read_text()
         assert not re.search(r"journal_mode\s*=\s*WAL", text, re.I), rel
+
+
+MIGRATED_BATCH3_RO_PROBES = (
+    "src/ai/tools/oss_tools.py",
+    "src/cli/__init__.py",
+    "src/common/backend_suggest_a.py",
+    "src/desktop/diagnostics.py",
+    "src/documents/sqlite_job.py",
+    "src/gateway/a2a.py",
+    "src/gateway/employees_ext.py",
+    "src/gateway/task_unify_residual.py",
+    "src/kernels/audit/durability.py",
+    "src/observability/boot_report.py",
+    "src/spaces/adapter.py",
+    "src/tech_ops/db_guard.py",
+    "src/upgrade/compat.py",
+    "src/upgrade/startup_migration.py",
+    "src/workbench/agent_registry.py",
+)
+
+
+def test_migrated_batch3_ro_probes_use_readonly_entry():
+    for rel in MIGRATED_BATCH3_RO_PROBES:
+        text = (ROOT / rel).read_text()
+        assert "sqlite3.connect" not in text, rel
+        assert "connect_sqlite_readonly" in text, rel
+        assert rel not in LEGACY_BARE_CONNECT, rel
+    assert len(LEGACY_BARE_CONNECT) == 19
+
+
+def _seed_db(path, wal=False):
+    conn = sqlite3.connect(str(path))
+    try:
+        if wal:
+            assert conn.execute(
+                "PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        conn.execute("CREATE TABLE t (x INTEGER)")
+        conn.execute("INSERT INTO t VALUES (7)")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_readonly_entry_discipline(tmp_path):
+    import pytest
+    from src.common.sqlite_connection import connect_sqlite_readonly
+    db = tmp_path / "a b#c.db"
+    _seed_db(db)
+    before = (db.stat().st_mtime_ns, db.read_bytes()[:100])
+    conn = connect_sqlite_readonly(db, row_factory=True)
+    try:
+        assert conn.execute("SELECT x FROM t").fetchone()[0] == 7
+        assert conn.execute("PRAGMA query_only").fetchone()[0] == 1
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 10000
+        assert conn.row_factory is sqlite3.Row
+        with pytest.raises(sqlite3.Error):
+            conn.execute("INSERT INTO t VALUES (8)")
+    finally:
+        conn.close()
+    assert (db.stat().st_mtime_ns, db.read_bytes()[:100]) == before
+
+
+def test_readonly_entry_missing_fails_loud_creates_nothing(tmp_path):
+    import pytest
+    from src.common.sqlite_connection import connect_sqlite_readonly
+    missing = tmp_path / "nope.db"
+    with pytest.raises(sqlite3.OperationalError):
+        connect_sqlite_readonly(missing)
+    assert not missing.exists()
+
+
+def test_readonly_entry_wal_and_immutable(tmp_path):
+    from src.common.sqlite_connection import connect_sqlite_readonly
+    wal_db = tmp_path / "wal.db"
+    _seed_db(wal_db, wal=True)
+    conn = connect_sqlite_readonly(wal_db)
+    try:
+        assert conn.execute("SELECT x FROM t").fetchone()[0] == 7
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        assert str(mode).lower() == "wal"
+    finally:
+        conn.close()
+    snap = tmp_path / "snap.db"
+    _seed_db(snap)
+    conn = connect_sqlite_readonly(snap, immutable=True)
+    try:
+        assert conn.execute("SELECT x FROM t").fetchone()[0] == 7
+    finally:
+        conn.close()
+
+
+def test_readonly_vacuum_into_needs_query_only_off(tmp_path):
+    # durability.vacuum_into companion: source mode=ro, destination
+    # written by VACUUM INTO; default query_only would block it.
+    from src.common.sqlite_connection import connect_sqlite_readonly
+    src_db = tmp_path / "src.db"
+    _seed_db(src_db)
+    dst = tmp_path / "dst.db"
+    conn = connect_sqlite_readonly(src_db, query_only=False)
+    try:
+        conn.execute("VACUUM INTO ?", (str(dst),))
+    finally:
+        conn.close()
+    check = connect_sqlite_readonly(dst)
+    try:
+        assert check.execute("SELECT x FROM t").fetchone()[0] == 7
+    finally:
+        check.close()

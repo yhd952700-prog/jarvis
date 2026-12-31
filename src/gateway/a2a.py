@@ -45,7 +45,6 @@ import re
 import secrets
 import shutil
 import socket
-import sqlite3
 import threading
 import time
 import uuid
@@ -58,6 +57,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from pydantic import BaseModel, Field, StrictInt
 
 from src.common.data_paths import data_dir_or_default as _data_dir
+from src.common.sqlite_connection import connect_sqlite_readonly
 
 from .account_context import deny, require_account_principal, require_write_account_principal
 
@@ -1689,7 +1689,7 @@ def bot_usage_summary(bot_id: str, *, month: Optional[str] = None,
     rows: List[Tuple[str, int, int]] = []
     calls = 0
     if bot and Path(path).exists():
-        with sqlite3.connect(path) as conn:
+        with connect_sqlite_readonly(path) as conn:
             # 归属按两条算：actor = Bot 本人，或会话是这个 Bot 的工作台会话
             # （``chat.py`` 记账时 actor 是聊天的那个人、session_id 才是
             # ``workbench-<bot_id>``；只按 actor 算，Bot 聊天的用量永远是 0，

@@ -41,6 +41,7 @@ from typing import Any
 from packaging.version import Version
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text, read_bounded_bytes
+from src.common.sqlite_connection import connect_sqlite_readonly
 from src.common.compat_value import (
     clean_finding_data,
     judged_action,
@@ -264,10 +265,8 @@ def _sqlite_count(path: Path, sql: str) -> int | None:
     读 0、审计 keyed 行消失、启动门禁 fail-open。"""
     if not path.is_file():
         return 0
-    from urllib.parse import quote
-    uri = "file:" + quote(path.as_posix()) + "?mode=ro"
     try:
-        conn = sqlite3.connect(uri, uri=True, timeout=2.0)
+        conn = connect_sqlite_readonly(path, timeout=2.0)
     except sqlite3.Error:
         return None
     try:
@@ -591,10 +590,8 @@ def _check_vector_index(data_dir: Path) -> CompatFinding:
             detail="向量库为空，维度不构成风险。",
         )
     dims: list = []
-    from urllib.parse import quote
-    uri = "file:" + quote(db.as_posix()) + "?mode=ro"
     try:
-        conn = sqlite3.connect(uri, uri=True, timeout=2.0)
+        conn = connect_sqlite_readonly(db, timeout=2.0)
         try:
             for key, value in conn.execute(
                     "SELECT key, value FROM knowledge_index_meta "

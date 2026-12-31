@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from src.common.agent_value import agent_id_or_none
+from src.common.sqlite_connection import connect_sqlite_readonly
 
 from .store import JARVIS_ID, _default_db_path
 
@@ -98,9 +99,7 @@ class WorkbenchAgentRegistry:
         if not path.is_file():
             return False
         try:
-            conn = sqlite3.connect(
-                f"file:{path}?mode=ro", uri=True, timeout=5.0
-            )
+            conn = connect_sqlite_readonly(path, timeout=5.0)
             try:
                 row = conn.execute(
                     "SELECT 1 FROM bots WHERE id = ? LIMIT 1", (value,)

@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import time
 import uuid
 from typing import Any, Collection, Dict, List, Optional
@@ -28,6 +27,7 @@ from typing import Any, Collection, Dict, List, Optional
 from ..company_space.roles import (LEGACY_SPACE_ASSIGNABLE_ROLES,
                                    SPACE_WRITE_ROLES, parse_space_role)
 from ..common.principal_names import principals_or_empty
+from ..common.sqlite_connection import connect_sqlite_readonly
 from ..common.space_value import space_id_or_none, space_name_or_none
 from ..common.wall_value import (
     wall_intro_or_none, wall_intro_out, wall_person_or_none,
@@ -377,8 +377,7 @@ def _legacy_rows(legacy_path: str) -> List[Dict[str, Any]]:
     if not isinstance(legacy_path, str) or not legacy_path \
             or not os.path.isfile(legacy_path):
         return []
-    conn = sqlite3.connect(f"file:{legacy_path}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
+    conn = connect_sqlite_readonly(legacy_path, row_factory=True)
     try:
         tables = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}

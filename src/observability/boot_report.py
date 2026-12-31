@@ -28,13 +28,13 @@ import os
 import re
 import shutil
 import socket
-import sqlite3
 import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..common import observe_value as _ov
+from ..common.sqlite_connection import connect_sqlite_readonly
 
 logger = logging.getLogger("jarvis.boot")
 
@@ -361,7 +361,7 @@ def probe_db(path: Any) -> Tuple[Optional[bool], str]:
 
 
 def _open_db(candidate: Path) -> None:
-    conn = sqlite3.connect(str(candidate), timeout=1.0)
+    conn = connect_sqlite_readonly(candidate, timeout=1.0)
     try:
         conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
     finally:

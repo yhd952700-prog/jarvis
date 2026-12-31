@@ -60,9 +60,10 @@ from dataclasses import dataclass, field
 
 from src.common.atomic_write import atomic_write_text, read_bounded_text
 from src.common.data_paths import repo_root
+from src.common.sqlite_connection import connect_sqlite_readonly
 from src.common.migration_value import (
     outcome_action, outcome_checks, path_or_none, revision_or_none,
-    sqlite_ro_uri, sqlite_url_for_path, sqlite_url_refused)
+    sqlite_url_for_path, sqlite_url_refused)
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Optional
@@ -136,9 +137,9 @@ def resolve_main_db_path(data_dir: Path) -> Optional[Path]:
 
 
 def _sqlite_query(db: Path, q: str):
-    # Quote the path: an unquoted ?/# in a DB filename opened a
-    # different (new empty) file than the one named.
-    con = sqlite3.connect(sqlite_ro_uri(str(db)), uri=True)
+    # Readonly entry quotes the path: an unquoted ?/# in a DB
+    # filename opened a different (new empty) file than the one named.
+    con = connect_sqlite_readonly(db)
     try:
         return con.execute(q).fetchall()
     finally:

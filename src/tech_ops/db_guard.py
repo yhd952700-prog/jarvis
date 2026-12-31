@@ -30,9 +30,9 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, Union
-from urllib.parse import quote
 
 from src.common.database_value import db_path_or_none
+from src.common.sqlite_connection import connect_sqlite_readonly
 from src.common.ops_value import (
     judged_count, judged_finite, judged_index)
 from src.common.policy_value import DOT_SEGMENTS
@@ -138,10 +138,9 @@ def query(space_id: str, db_name: str, sql: str, *,
         raise DbGuardError("判定结果无效")
     deadline = time.monotonic() + timeout
 
-    # database-check: 路径 URI 转义，文件名含 ?/# 不再被解析
-    # 成 URI 参数（如 ?mode=rw 冒充读写）。
-    con = sqlite3.connect(
-        f"file:{quote(str(path))}?mode=ro", uri=True)
+    # database-check: 只读单入口转义路径，文件名含 ?/# 不再被
+    # 解析成 URI 参数（如 ?mode=rw 冒充读写）。
+    con = connect_sqlite_readonly(path)
     try:
         con.execute("PRAGMA query_only = ON")
 

@@ -14,13 +14,13 @@ legacy 读观察计数已接线（api_usage.legacy_space_read_counts），
 from __future__ import annotations
 
 from src.common.atomic_write import load_json_file
+from src.common.sqlite_connection import connect_sqlite_readonly
 
 import json
 import logging
 import os
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-from urllib.parse import quote
 
 from .task_ledger import TaskLedger, _resolve_task_assignee, map_goal_state
 
@@ -34,9 +34,8 @@ def _ro_connect(path: Optional[str]) -> Optional[sqlite3.Connection]:
     if not path or not os.path.isfile(path):
         return None
     # 路径含 ?/#/% 时不转义会静默打开错文件（实测 ledger_tasks=0
-    # 而非报错），URI 路径段必须 quote。
-    conn = sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
+    # 而非报错）；只读单入口统一转义。
+    conn = connect_sqlite_readonly(path, row_factory=True)
     return conn
 
 

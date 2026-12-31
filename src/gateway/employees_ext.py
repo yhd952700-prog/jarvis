@@ -31,6 +31,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field, StrictBool
 from src.common.name_clean import clean_required_name
 from src.common.query_text import like_escape
+from src.common.sqlite_connection import connect_sqlite_readonly
 from src._time import utc_now_iso_z as _now_iso
 
 logger = logging.getLogger(__name__)
@@ -581,8 +582,7 @@ def _ledger_connection() -> Optional[sqlite3.Connection]:
     if not path or not _file_exists(path):
         return None
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
-        connection.row_factory = sqlite3.Row
+        connection = connect_sqlite_readonly(path, timeout=5.0, row_factory=True)
         return connection
     except sqlite3.Error:
         logger.warning("employee quality: ledger open failed", exc_info=True)

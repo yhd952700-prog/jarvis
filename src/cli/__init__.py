@@ -12,11 +12,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
-from pathlib import Path
-from urllib.request import pathname2url
 
 from src.common.cli_value import argv_or_raise, db_path_or_raise
+from src.common.sqlite_connection import connect_sqlite_readonly
 from typing import List, Optional
 
 from src.benchmarks.sizing import estimate_sizing
@@ -143,8 +141,7 @@ def _run_audit_detect(db_path: str) -> dict:
         Dict with detection report.
     """
     path = db_path_or_raise(db_path)
-    uri = "file:" + pathname2url(str(Path(path).expanduser())) + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True)
+    conn = connect_sqlite_readonly(path)
     try:
         report = detect(conn)
         return {

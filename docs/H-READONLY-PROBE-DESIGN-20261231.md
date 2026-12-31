@@ -1,5 +1,10 @@
 # H 只读探针单入口设计（2026-12-31，不盲迁）
 
+> 落地状态：connect_sqlite_readonly 已实现，迁移顺序第1类15文件已迁，
+> 裸连接余19（单入口本体2+备份/升级/演练13+读写混合4只读站点）。
+> 偏差一处：新增 query_only 参数（默认True），VACUUM INTO 快照源传
+> False——query_only 会拦目标文件写入（实测 OperationalError），源仍 mode=ro。
+
 ## 现状实测
 第二批37自有读写store迁 `connect_sqlite` 后，裸 `sqlite3.connect` 余33文件：
 单入口本体1（sqlite_no_mmap）、读写混合4（key_limits/team_store/company_space/
@@ -15,7 +20,7 @@ pragma。对只读探针（mode=ro URI 打开他人/快照/待检库）：
 3. 打开不存在路径的读写连接会创建空库，掩盖"库缺失"真状态；
 4. WAL 库只读打开依赖 -wal/-shm 可读，语义与 DELETE 库不同，须显式处理。
 
-## 设计：connect_sqlite_readonly（待下一批实现）
+## 设计：connect_sqlite_readonly（已实现）
 位置 src/common/sqlite_connection.py，与 connect_sqlite 并列唯一入口。
 - 入参：path（str/Path）、timeout=5.0、immutable=False、row_factory=False。
 - URI 构造单权威：pathname2url 转义 + `?mode=ro`（immutable 时加

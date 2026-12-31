@@ -19,11 +19,11 @@ import hashlib
 import io
 import json
 import re
-import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 from src.common.atomic_write import read_bounded_bytes as _read_bounded_bytes
+from src.common.sqlite_connection import connect_sqlite_readonly
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -45,8 +45,7 @@ def _cell(value: Any) -> Any:
 
 
 def _export_db(path: Path, out: Path, used: set) -> List[Dict[str, Any]]:
-    uri = path.resolve().as_uri() + "?mode=ro"
-    con = sqlite3.connect(uri, uri=True)
+    con = connect_sqlite_readonly(path.resolve())
     try:
         tables = [row[0] for row in con.execute(
             "SELECT name FROM sqlite_master WHERE type='table' "
