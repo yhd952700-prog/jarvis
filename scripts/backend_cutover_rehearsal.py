@@ -3421,6 +3421,52 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 "for cutover (ambient alert channel "
                 "delivery timeout raised rides the "
                 "cutover unpinned)")
+    # Probe/identity timeout shadow env probed armed []
+    # (next146): JARVIS_EMBEDDING_PROBE_TIMEOUT_SECONDS=10
+    # (knowledge/embedding default 2.0, vector
+    # timeout_or_default clamp [0.2,10]) stretches the
+    # Ollama probe 5x on every knowledge check and
+    # JARVIS_IDENTITY_TIMEOUT_SECONDS=60
+    # (gateway/rate_limiter default 2.0, throttle
+    # env_seconds canonical-decimal clamp [0.05,60])
+    # stretches per-request identity parsing 30x;
+    # ambient raise rides the cutover unpinned. Probe
+    # reader is loose float() spellings, inf/nan/
+    # garbage/overflow-to-inf read the default;
+    # identity reader is canonical decimal only (strip
+    # space/tab, <=32 chars, no sign-plus/leading-zero/
+    # underscore/exponent/inf), shadow spellings read
+    # the default; at-or-below default only tightens.
+    # No echo.
+    _raw = env.get("JARVIS_EMBEDDING_PROBE_TIMEOUT_SECONDS")
+    if _raw is not None:
+        try:
+            _val = float(str(_raw).strip())
+        except ValueError:
+            _val = 2.0
+        if 2.0 < _val != float("inf"):
+            reasons.append(
+                "JARVIS_EMBEDDING_PROBE_TIMEOUT_SECONDS must "
+                "not exceed the 2 default for cutover "
+                "(ambient embedding probe timeout raised "
+                "rides the cutover unpinned)")
+    _raw = env.get("JARVIS_IDENTITY_TIMEOUT_SECONDS")
+    if _raw is not None:
+        _text = str(_raw).strip(" \t")
+        _body = _text[1:] if _text.startswith("-") else _text
+        _int, _dot, _frac = _body.partition(".")
+        if (len(_text) <= 32 and _int.isascii()
+                and _int.isdigit()
+                and (_int == "0" or not _int.startswith("0"))
+                and (not _dot or (_frac.isascii()
+                                  and _frac.isdigit()))):
+            _val = float(_text)
+            if _val > 2.0:
+                reasons.append(
+                    "JARVIS_IDENTITY_TIMEOUT_SECONDS must not "
+                    "exceed the 2 default for cutover "
+                    "(ambient identity timeout raised rides "
+                    "the cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(

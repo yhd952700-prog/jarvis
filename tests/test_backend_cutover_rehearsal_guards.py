@@ -5658,3 +5658,65 @@ def test_preflight_refuses_notify_timeout_shadow_env():
              "JARVIS_ALERT_WEBHOOK_TIMEOUT": "60"})
     assert any("JARVIS_ALERT_WEBHOOK_TIMEOUT" in r
                for r in reasons), reasons
+
+
+def test_preflight_refuses_probe_identity_timeout_shadow_env():
+    import socket
+    # Probe/identity timeout shadow env probed armed []
+    # (next146): JARVIS_EMBEDDING_PROBE_TIMEOUT_SECONDS=10
+    # (knowledge/embedding default 2.0, vector
+    # timeout_or_default clamp [0.2,10]) stretches the
+    # Ollama probe 5x on every knowledge check;
+    # JARVIS_IDENTITY_TIMEOUT_SECONDS=60
+    # (gateway/rate_limiter default 2.0, throttle
+    # env_seconds canonical-decimal clamp [0.05,60])
+    # stretches per-request identity parsing 30x.
+    # Probe reader is loose float() (+3/03/3_0/3e0
+    # count), inf/nan/garbage/overflow-to-inf read the
+    # default; identity reader is canonical decimal
+    # only (shadow spellings read the default).
+    # At-or-below default only tightens. No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("3", "2.5", "10", "600", " 30 ",
+                  "+3", "03", "3_0", "3e0"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_EMBEDDING_PROBE_TIMEOUT_SECONDS": value})
+        assert any("JARVIS_EMBEDDING_PROBE_TIMEOUT_SECONDS" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "2", "2.0", "1", "0", "-3",
+               "garbage", "inf", "-inf", "nan",
+               "9999999999999999999e999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_EMBEDDING_PROBE_TIMEOUT_SECONDS": ok}) == []
+    for value in ("3", "2.5", "60", "600", " 30 ", "\t30\t"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_IDENTITY_TIMEOUT_SECONDS": value})
+        assert any("JARVIS_IDENTITY_TIMEOUT_SECONDS" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "2", "2.0", "1", "0", "-3",
+               "garbage", "inf", "-inf", "nan",
+               "+3", "03", "3_0", "3e0", "3.", ".5",
+               "999999999999999999999999999999999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_IDENTITY_TIMEOUT_SECONDS": ok}) == []
