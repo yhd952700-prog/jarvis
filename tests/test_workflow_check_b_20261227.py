@@ -133,9 +133,14 @@ def test_node_config_and_bridge_result_judged(tmp_path, monkeypatch):
               "config": {"instruction": {"secret": "x"}}},
              {"id": "e", "type": "end"}]
     edges = [{"from": "s", "to": "a"}, {"from": "a", "to": "e"}]
-    run = runtime.start_run(_record(agent, edges), background=False)
-    assert run["status"] == "failed" and bridge.agent_calls == []
-    assert "secret" not in str(run.get("error") or "")
+    # check-f/g/h: a secret-shaped key in node config is refused
+    # at the payload judge before any run exists (stricter than
+    # the old failed-run path); agent never called, no echo.
+    from src.workflow.store import StoreError
+    with pytest.raises(StoreError) as caught:
+        runtime.start_run(_record(agent, edges), background=False)
+    assert bridge.agent_calls == []
+    assert "secret" not in str(caught.value)
     agent[1]["config"] = {"instruction": "hi", "timeout_seconds": 10 ** 12}
     run = runtime.start_run(_record(agent, edges), background=False)
     assert run["status"] == "completed"
