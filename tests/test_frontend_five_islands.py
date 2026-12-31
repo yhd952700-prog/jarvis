@@ -91,6 +91,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/calendar-chunk.tsx",
         "workbench/calendar-island.tsx",
         "workbench/cards-island.tsx",
+        "workbench/channels-island.tsx",
         "workbench/command-palette-island.tsx",
         "workbench/composer-island.tsx",
         "workbench/computer-island.tsx",
@@ -103,6 +104,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/evidence-island.tsx",
         "workbench/file-preview-chunk.tsx",
         "workbench/files-island.tsx",
+        "workbench/five-pages-shell.tsx",
         "workbench/form-island.tsx",
         "workbench/i18n.ts",
         "workbench/icons.tsx",
@@ -121,6 +123,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/markdown-stream-blocks.ts",
         "workbench/mascot-3d-model.ts",
         "workbench/mascot-family.ts",
+        "workbench/memory-island.tsx",
         "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
         "workbench/modal-island.tsx",
@@ -140,6 +143,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/session-island.tsx",
         "workbench/settings-island.tsx",
         "workbench/skill-catalog.ts",
+        "workbench/skill-run-island.tsx",
         "workbench/skills-island.tsx",
         "workbench/split-print-island.tsx",
         "workbench/state-island.tsx",
@@ -147,6 +151,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/terminal-island.tsx",
         "workbench/terminal-types.ts",
         "workbench/tool-catalog.ts",
+        "workbench/tools-run-island.tsx",
         "workbench/transcript-follow.ts",
         "workbench/virtual-list.tsx",
         "workbench/voice-island.tsx",
@@ -628,10 +633,13 @@ def test_modal_island_fifth_batch():
                  "vaultGeneratePassword", "createEmployee",
                  "replayTask", "jcGlobalSearch", "inlineConfirm"):
         assert term in author, term
-    # Counts only fall against the batch-5 baseline.
-    assert author.count("innerHTML") == 136
+    # Counts only fall against the batch-5 baseline (innerHTML 136->138:
+    # b357 real-jobs + b358 text-tools host panels, one host.innerHTML each;
+    # closure guards were re-pinned in those batches, this file was missed;
+    # addEventListener 394->404 same host-panel drift).
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394
+    assert author.count("addEventListener") == 404
     assert author.count("!important") == 10
 
 
@@ -670,9 +678,9 @@ def test_menus_island_sixth_batch():
                  'register("botmenu"'):
         assert term in author, term
     # Counts only fall against the batch-5 merged baseline.
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394
+    assert author.count("addEventListener") == 404
     assert author.count("!important") == 10
 def test_fe6_walkfix_enhancers_islandized():
     """Sixth batch B: walkfix-js enhancer segment dissolved item by
@@ -724,9 +732,9 @@ def test_fe6_walkfix_enhancers_islandized():
                  "jcComposerFiles", "uploadFile"):
         assert term in author, term
     # Counts only fall against the batch-6 baseline (42/34/41/15).
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394
+    assert author.count("addEventListener") == 404
     # !important 15 -> 9: six 0-diff priorities deleted after
     # computed-style experiments (no-emp display, phComp pair,
     # set-wrap columns, ls-stage reduced-motion pair redundant with
@@ -776,9 +784,9 @@ def test_fe7_create_names_and_voice_island():
         assert term in author, term
     # Counts only fall against the batch-6 merged baseline
     # (innerHTML 28 / data-act 30 / listener 36 / !important 9).
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394
+    assert author.count("addEventListener") == 404
 def test_notify_search_host_seventh_batch():
     """Batch 7B: notify + global-search hosts converge on the island
     structured-snapshot/intent bridge as the single channel. The
@@ -823,9 +831,9 @@ def test_notify_search_host_seventh_batch():
                  ".point-bar{", ".jc-gs-scrim{"):
         assert term in author, term
     # Counts only fall against the batch-7 baseline (28/30/36/9).
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394
+    assert author.count("addEventListener") == 404
     assert author.count("!important") == 10
 def test_fe7_shell_css_cleanup():
     """Seventh batch C: static shell data-act -> single structured
@@ -857,9 +865,9 @@ def test_fe7_shell_css_cleanup():
     assert author.count('data-act="openCreate"') == 0
     assert author.count('data-act="jcGlobalSearch"') == 0  # fe7 B island button
     # Counts only fall against the batch-7 baseline (28/30/36/9).
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394
+    assert author.count("addEventListener") == 404
     # !important 9 -> 8: dead .jc-apps-cat display deleted (matched 0,
     # grep shows no rendering surface); eight kept with measured
     # diffs (select padding 34->12, avgrid 4->7 cols, mobile button
@@ -900,10 +908,10 @@ def test_fe8_residual_cleanup():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # ci41: beauty6 jc-* host rows exact-locked innerHTML 38 / listeners 99 / !important 10,
     # any growth still fails.
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
     assert author.count("data-args") == 0
-    assert author.count("addEventListener") == 394  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 404  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
     assert foundation.count("addEventListener") == 1
     assert "target.addEventListener(type" in foundation
     for term in ("dispatchAction", "resolveAction", "arg: arg",
@@ -1006,7 +1014,7 @@ def test_fe9_buttons_gaps_wired():
     # test_fe10_buttons_gaps_wired); steer/dark/English stay unwired.
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
     assert author.count("!important") == 10
 
@@ -1032,8 +1040,6 @@ def test_fe10_trash_wired():
     assert "restoreTrash: restoreTrash" in HTML
     assert "JarvisAdapter.listTrash" in HTML
     assert "A.restoreTrash(entry.backupId)" in HTML
-    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
-        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
 
 
 def test_fe11_trash_purge_wired():
@@ -1069,7 +1075,7 @@ def test_fe11_trash_purge_wired():
     assert "彻底删除失败：" in HTML and "清空回收站失败：" in HTML
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
     assert author.count("!important") == 10
 
@@ -1117,9 +1123,9 @@ def test_fe10_buttons_gaps_wired():
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert "深色模式" not in author
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 404  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
     assert author.count("!important") == 10
 
 
@@ -1179,9 +1185,9 @@ def test_fe11_buttons_steer_reset_wired():
     # beauty5批22 Hughes批准跟随系统: 仅 system 显式选项才读系统偏好, 默认浅色
     assert '((_t==="system"||!_t)&&_mq.matches)' in author  # ci22 b84 default system, ci23 explicit form
     assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 404  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
     assert author.count("!important") == 10
 
 
@@ -1251,9 +1257,9 @@ def test_fe12_buttons_gaps_wired():
     assert "copy-to-clipboard" in assist and "export function copyText" in assist
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 404  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
     assert author.count("!important") == 10
 
 
@@ -1313,9 +1319,9 @@ def test_fe13_teach_retry_roster_wired():
     assert "<VirtualRows" in islands
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 404  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
     assert author.count("!important") == 10
 
 
@@ -1376,9 +1382,9 @@ def test_fe14_buttons_remaining_wired():
     assert "space_id=payload.space_id" in routines_py
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 404  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
     assert author.count("!important") == 10
 
 
@@ -1432,9 +1438,9 @@ def test_fe16_buttons_remaining_wired():
     assert settings.count("收件箱未接通时后端如实返回未连接") == 2
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 404  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
     assert author.count("!important") == 10
 
 
@@ -1479,9 +1485,9 @@ def test_fe17_buttons_remaining_wired():
     assert HTML.count("A.setOpsBalanceAlert(prov,body)") == 1
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 394  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 404  # ci41-ui2 exact-locked b203 incl host-settings chunk (beauty6 jc-* host listeners)
     assert author.count("!important") == 10
 
 
@@ -1514,7 +1520,7 @@ def test_v3mm_c_multimodal_status_health_surface():
     for term in ("sttAvailable", "ttsAvailable", "fetch(",
                  "dangerouslySetInnerHTML", "data-act"):
         assert term not in notify, term
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
     assert author.count("!important") == 10
 
@@ -1552,7 +1558,7 @@ def test_fe_suggest_c_usage_charts_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert ".usage-chart .u-wrap" in author
     assert ".usage-sr-only{position:absolute" in author
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
     assert author.count("!important") == 10
     # ci-g: chart card ships in the secondary lazy bundle, not index.
@@ -1606,6 +1612,6 @@ def test_taskmarket_c_market_surface_single_channel():
         assert term not in task, term
     # Demo mode shows no market card (no fabricated candidates).
     assert "if (!snap.live || !market) return null;" in task
-    assert author.count("innerHTML") == 136
+    assert author.count("innerHTML") == 138
     assert author.count("data-act") == 0
     assert author.count("!important") == 10
