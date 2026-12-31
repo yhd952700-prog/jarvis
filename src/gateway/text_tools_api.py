@@ -323,7 +323,7 @@ _CATALOG = [
     ("json-codec-check", "JSON 编解码自检（粘贴一段 JSON，"
      "用 Jarvis 唯一编解码出口解析再紧凑写回，验往返一致、"
      "看类型与字节数，落盘/发供应商前先验格式）",
-     "orjson", "MPL-2.0 AND (Apache-2.0 OR MIT)"),
+     "pydantic-core", "MIT"),
     ("rate-limit-check", "限流模拟自检（填一个名字如 supplier-api，"
      "options 填 limit/window_seconds/hits，在独立计数器上真模拟"
      "几次调用看放行/拦截，不碰真实限流）",
@@ -3749,7 +3749,7 @@ def _run_json_codec_check(text: str,
     raw = text.strip()
     if not raw or len(raw) > 100000:
         raise _bad("text must be one JSON value up to 100000 chars")
-    __import__("orjson")  # (absent -> honest 503 upstream)
+    __import__("pydantic_core")  # (absent -> honest 503 upstream)
     try:
         value = loads_json(raw)
     except Exception:

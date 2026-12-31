@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 460 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 459 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -12,7 +12,7 @@
 | aiofile | 3.12.3 | Apache-2.0 | low |
 | aiohappyeyeballs | 2.7.1 | Python Software Foundation License | low |
 | aiohttp | 3.14.5 | Apache-2.0 AND MIT | low |
-| aiohttp-retry | 2.9.1 | Apache-2.0 | low |
+| aiohttp-retry | 2.9.1 | MIT | low |
 | aiologic | 0.17.1 | ISC | low |
 | aiosignal | 1.4.0 | Apache Software License | low |
 | aiosqlite | 0.22.1 | MIT License | low |
@@ -216,7 +216,7 @@
 | nats-py | 2.17.0 | Apache-2.0 | low |
 | natsort | 8.4.0 | MIT | low |
 | nbformat | 5.11.1 | BSD-3-Clause | low |
-| neo4j | 6.4.1 | Apache-2.0 | low |
+| neo4j | 6.4.1 | Apache-2.0 AND Python-2.0 | low |
 | networkx | 3.7 | BSD-3-Clause | low |
 | nh3 | 0.3.8 | MIT | low |
 | nltk | 3.10.4 | Apache-2.0 | low |
@@ -249,7 +249,6 @@
 | ordered-set | 4.1.0 | MIT | low |
 | orderly-set | 5.5.0 | MIT | low |
 | orgparse | 0.5.20260926 | BSD-2-Clause | low |
-| orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
 | pandas | 3.1.2 | BSD License | low |
 | pangu | 7.0.0 | MIT | low |
@@ -291,7 +290,7 @@
 | pycasbin | 2.8.0 | Apache-2.0 | low |
 | pycparser | 3.12 | BSD-3-Clause | low |
 | pycrdt | 0.14.13 | MIT | low |
-| pycryptodome | 4.8.1 | BSD-2-Clause | low |
+| pycryptodome | 4.8.1 | BSD-2-Clause AND Unlicense AND MIT | low |
 | pydantic | 2.14.4 | MIT | low |
 | pydantic-core | 2.50.5 | MIT | low |
 | pydantic-monty-client | 1.6.0 | MIT License | low |
@@ -422,7 +421,7 @@
 | tree-sitter-lua | 0.5.0 | MIT | low |
 | tree-sitter-objc | 3.0.2 | MIT | low |
 | tree-sitter-php | 0.24.1 | MIT | low |
-| tree-sitter-pod | 1.1.0 | Artistic-2.0 | low |
+| tree-sitter-pod | 1.1.0 | Artistic-2.0 OR MIT | low |
 | tree-sitter-powershell | 0.26.4 | MIT | low |
 | tree-sitter-python | 0.25.0 | MIT | low |
 | tree-sitter-ruby | 0.23.1 | MIT | low |

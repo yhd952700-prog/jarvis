@@ -1084,7 +1084,6 @@ import olefile  # noqa: F401
 import openpyxl  # noqa: F401
 import opentelemetry  # noqa: F401
 import opik  # noqa: F401
-import orjson  # noqa: F401
 import packaging  # noqa: F401
 import platformdirs  # noqa: F401
 import playwright  # noqa: F401

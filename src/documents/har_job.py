@@ -2,7 +2,7 @@
 
 Wiring, not a new parser: HAR files on disk are parsed directly via
 the existing single exit ``src.common.json_codec`` (pydantic-core MIT
-parsing / orjson serialization, already declared). No code copied,
+single-engine parsing/serialization, already declared). No code copied,
 no new dependency. Every log entry becomes one CSV row (started,
 method, url, status, status_text, mime_type, response_bytes,
 time_ms, source file) in document order. Privacy by construction:

@@ -1360,10 +1360,6 @@ portalocker (BSD-3-Clause): OS file-lock primitive for
 `src/common/instance_lock.py`, used unmodified as a library;
 declared in pyproject.toml.
 
-orjson (MPL-2.0 AND (Apache-2.0 OR MIT)): Rust JSON serialization
-base for `src/common/json_codec.py`, used unmodified as a library;
-declared in pyproject.toml.
-
 limits (MIT): rate-limit counting strategies/storage for
 `src/common/rate_counting.py`, used unmodified as a library;
 declared in pyproject.toml.

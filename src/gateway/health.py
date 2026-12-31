@@ -2180,8 +2180,8 @@ def _readiness_payload_sync(
             "user_message": f"无法读取双引擎状态：{e}",
         }
 
-    # Rust 引擎（orjson 序列化 + pydantic-core 解析双底座，
-    # 2026-12-19 Hughes 引擎令/触发候选分片 C）：只读内存态报
+    # Rust 引擎（pydantic-core 单引擎序列化+解析，
+    # 2026-12-31 orjson 无修复版 CVE 移除）：只读内存态报
     # 底座与版本，告警级不阻断就绪。
     try:
         from ..common.json_codec import engine_info

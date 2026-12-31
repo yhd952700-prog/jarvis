@@ -1,8 +1,8 @@
 """Real job: export a folder of JSON records (.json/.jsonl) to one CSV.
 
 Wiring, not a new parser: parsing/serialising goes through the sole
-``src.common.json_codec`` exit (pydantic-core, MIT, parses; orjson
-serialises nested cells; both already declared, no code copied, no
+``src.common.json_codec`` exit (pydantic-core, MIT, single engine
+parses and serialises nested cells; already declared, no code copied, no
 new dependency), CSV writing through the standard library. A .json
 file holds one object or a list of objects; a .jsonl file holds one
 object per line. Columns are the union of record keys in first-seen

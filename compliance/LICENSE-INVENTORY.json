@@ -1,5 +1,5 @@
 {
-  "count": 460,
+  "count": 459,
   "items": [
     {
       "license": "Apache-2.0",
@@ -37,7 +37,7 @@
       "version": "3.14.5"
     },
     {
-      "license": "Apache-2.0",
+      "license": "MIT",
       "name": "aiohttp-retry",
       "registered": true,
       "risk": "low",
@@ -1465,7 +1465,7 @@
       "version": "5.11.1"
     },
     {
-      "license": "Apache-2.0",
+      "license": "Apache-2.0 AND Python-2.0",
       "name": "neo4j",
       "registered": true,
       "risk": "low",
@@ -1694,13 +1694,6 @@
       "registered": true,
       "risk": "low",
       "version": "0.5.20260926"
-    },
-    {
-      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
-      "name": "orjson",
-      "registered": true,
-      "risk": "review",
-      "version": "3.13.0"
     },
     {
       "license": "Apache-2.0 OR BSD-2-Clause",
@@ -1990,7 +1983,7 @@
       "version": "0.14.13"
     },
     {
-      "license": "BSD-2-Clause",
+      "license": "BSD-2-Clause AND Unlicense AND MIT",
       "name": "pycryptodome",
       "registered": true,
       "risk": "low",
@@ -2907,7 +2900,7 @@
       "version": "0.24.1"
     },
     {
-      "license": "Artistic-2.0",
+      "license": "Artistic-2.0 OR MIT",
       "name": "tree-sitter-pod",
       "registered": true,
       "risk": "low",

@@ -269,7 +269,8 @@ jobs:
           retention-days: 7
           overwrite: true  # re-run replaces own artifact; v4+ names immutable per run, else re-run 409s
       # ignore 登记与 ci.yml / scripts/security_gate.py
-      # PIP_AUDIT_IGNORE 同一批五条（无修复版存量），四处一致性由
+      # PIP_AUDIT_IGNORE 同一条（pillow 无修复版存量；orjson 四条
+      # 已随 2026-12-31 依赖移除删除），一致性由
       # tests/test_security_gate.py 守住；上游出修复版升级时同批删除。
       - name: Run pip-audit (dependency CVE scan, locked set)
         if: always()  # ci38 twin: one scanner red must not skip the rest
@@ -280,8 +281,6 @@ jobs:
           uv pip install -q --python "$RUNNER_TEMP/ci-pip-audit/bin/python" --require-hashes -r packaging/ci-pip-audit-requirements.txt
           "$RUNNER_TEMP/ci-pip-audit/bin/pip-audit" -r /tmp/audit-requirements.txt \
             --no-deps --disable-pip --progress-spinner off \
-            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
-            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 \
             --ignore-vuln CVE-2026-137940 \
             | tee pip-audit-results.txt
       - name: Upload pip-audit Results

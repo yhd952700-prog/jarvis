@@ -189,7 +189,7 @@ def test_dumps_json_and_workflow_separation():
     from src.common.json_codec import dumps_json
     from src.workflow.store import _dumps as workflow_dumps
 
-    # orjson 主底座紧凑分隔（2026-12-19 触发候选分片 C），解析等价。
+    # pydantic-core 单引擎紧凑分隔（2026-12-31 orjson 移除），解析等价。
     assert dumps_json({"x": "中文"}) == '{"x":"中文"}'
     with pytest.raises(TypeError):
         dumps_json({"x": object()})

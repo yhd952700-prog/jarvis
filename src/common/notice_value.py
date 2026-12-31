@@ -80,7 +80,7 @@ _VERSION_RE = re.compile(
     r"^[A-Za-z0-9]+(?:[.!+_-][A-Za-z0-9]+)*$")
 _HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 # Families that abort a top-level (Python distribution) build.
-# MPL is deliberately absent: certifi/orjson ship MPL-2.0 top-level
+# MPL is deliberately absent: certifi ships MPL-2.0 top-level
 # and are registered as such in the notices.
 _RESTRICTIVE_FAMILIES = {
     "agpl", "lgpl", "gpl", "sspl", "elastic", "bsl", "fsl",

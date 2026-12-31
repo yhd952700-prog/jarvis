@@ -97,26 +97,20 @@ BANDIT_TARGETS = (
 PIP_AUDIT_PIN = "pip-audit==2.10.1"
 ZIZMOR_PIN = "zizmor==1.33.1"
 GITLEAKS_PIN = "8.24.3"  # MIT, Go binary; CI installs this pinned release.
-# pip-audit baseline (2026-12-20): orjson 3.13.0 has 4 PYSEC advisories
-# with NO fix version published. Reachability: JARVIS only calls
-# orjson.dumps (json_codec single outlet); loads goes through
-# pydantic-core, so PYSEC-2026-4403/4405 (loads) are unreachable.
-# 4404/4406 (dumps buffer) remain theoretical until upstream ships a
-# fix -- recheck on every orjson bump and drop ignores then.
+# pip-audit baseline: orjson 3.13.0's four PYSEC advisories were
+# registered here until 2026-12-31, when orjson was REMOVED (no fix
+# version; CRITICAL CVE-2026-120506 failed the grype critical gate,
+# tools run 53033932938) and JSON serialization moved wholly to
+# pydantic-core -- the ignores are deleted, not widened.
 # pillow 13.0.0 CVE-2026-137940 (2026-12-23): ImageMath DIV_I/MOD_I
 # INT32_MIN/-1 overflow; fix 13.1.0 not yet on PyPI. JARVIS never
 # calls ImageMath (grep src/ scripts/ = 0), unreachable. Drop ignore
 # when pillow >=13.1.0 locks.
-# Rechecked 2026-12-25 against PyPI: latest orjson 3.13.0 and pillow
-# 13.0.0, so neither fix trigger (orjson>3.13.0, pillow>=13.1.0) is
-# met and these registrations stand. The same five IDs must appear in
-# ci.yml + ci-cd.yml --ignore-vuln; .trivyignore carries only the
-# three HIGH/CRITICAL CVE aliases (111189 + pillow are MODERATE).
-# tests/test_security_gate.py guards all four surfaces + the
-# unreachable claims (no orjson.loads / ImageMath in src/).
-PIP_AUDIT_IGNORE = ["PYSEC-2026-4403", "PYSEC-2026-4404",
-                    "PYSEC-2026-4405", "PYSEC-2026-4406",
-                    "CVE-2026-137940"]
+# The same ID must appear in ci.yml + ci-cd.yml --ignore-vuln;
+# .trivyignore carries no entries now (pillow is MODERATE, below
+# the HIGH/CRITICAL Trivy gate). tests/test_security_gate.py
+# guards all surfaces + the unreachable claim (no ImageMath).
+PIP_AUDIT_IGNORE = ["CVE-2026-137940"]
 
 
 

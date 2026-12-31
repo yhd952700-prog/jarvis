@@ -123,8 +123,9 @@ def test_dumps_broken_tz_refuses_not_segfault():
     with pytest.raises(TypeError):
         dumps_bytes(Holder(BASE.replace(tzinfo=BoomTZ())))
     # benign and valid custom tz still serialize
+    # pydantic-core 单引擎写 Z（2026-12-31 orjson 移除）。
     assert dumps_bytes(BASE.replace(tzinfo=UTC)) == \
-        b'"2026-06-15T12:00:00+00:00"'
+        b'"2026-06-15T12:00:00Z"'
     assert dumps_bytes({"a": [1, "x", None, True]}) == \
         b'{"a":[1,"x",null,true]}'
 

@@ -6,7 +6,7 @@ dialect) delegates to ``json5`` 0.18.0 (Apache-2.0, LICENSE original
 read; zero runtime dependencies), instead of hand-written comment
 stripping at call sites. Added 2026-12-30 patrol takeover101;
 verified by real install/run (isolated target). Strict JSON stays
-with json_codec/orjson; this exit is JSON5 only, no dual authority.
+with json_codec/pydantic-core; this exit is JSON5 only, no dual authority.
 
 Fail-closed pitfalls measured upstream and blocked here: non-str
 input raises TypeError leaking internals, so inputs are type-checked

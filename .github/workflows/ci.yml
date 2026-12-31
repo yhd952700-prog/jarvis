@@ -402,8 +402,8 @@ jobs:
       # Trivy 全量采集（SARIF 进 Security 面板，含 MEDIUM 以下可见性）+
       # HIGH/CRITICAL 硬门（2026-12-24 加固）：此前只有 --exit-code 0 纯采集，
       # 文件系统层 HIGH/CRITICAL 无人阻断。硬门基线 .trivyignore 只登记
-      # 无修复版存量（orjson 三条，与 pip-audit 登记同口径）；有修复版必须
-      # 升级真修，不许登记忽略。
+      # 无修复版存量（现为空：orjson 三条已于 2026-12-31 随依赖移除
+      # 删除登记）；有修复版必须升级真修，不许登记忽略。
       - name: Run Trivy vulnerability scan (SARIF collection)
         if: always()  # ci38: one scanner red must not skip the rest
         run: |
@@ -494,17 +494,15 @@ jobs:
           # 硬门（2026-12-20 转正）：命中未登记漏洞即 exit 1 阻断。
           # --disable-pip 必加：否则 pip-audit 试装全集、死在 av sdist 构建
           #（实测），|| true 曾把这个错误冒充成「扫过」。钉版清单直接审。
-          # 基线忽略 orjson 3.13.0 四条 PYSEC + pillow 13.0.0
-          # CVE-2026-137940（均无修复版；loads/ImageMath 不可达，见
-          # scripts/security_gate.py PIP_AUDIT_IGNORE），上游出修复版
-          # （orjson>3.13.0 / pillow>=13.1.0）升级时复查删除。
+          # 基线忽略仅 pillow 13.0.0 CVE-2026-137940（无修复版；
+          # ImageMath 不可达，见 scripts/security_gate.py
+          # PIP_AUDIT_IGNORE；orjson 四条 PYSEC 已随 2026-12-31
+          # 依赖移除删除），pillow>=13.1.0 升级时复查删除。
           # 注：pip-audit 2.10.1 **没有** --exit-code 参数（实测）。
           uv venv -q --clear --python 3.12 "$RUNNER_TEMP/ci-pip-audit"
           uv pip install -q --python "$RUNNER_TEMP/ci-pip-audit/bin/python" --require-hashes -r packaging/ci-pip-audit-requirements.txt
           "$RUNNER_TEMP/ci-pip-audit/bin/pip-audit" -r /tmp/audit-requirements.txt \
             --no-deps --disable-pip --progress-spinner off \
-            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
-            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 \
             --ignore-vuln CVE-2026-137940 \
             | tee pip-audit-results.txt
 

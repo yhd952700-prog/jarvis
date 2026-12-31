@@ -1,24 +1,17 @@
-"""JSON 编解码唯一权威，单出口内双 Rust 底座分工。
+"""JSON 编解码唯一权威，pydantic-core 单引擎单出口。
 
-Hughes 2026-12-19 令等触发的成熟代码也装（触发候选分片 C）：
-orjson 3.13.0（MPL-2.0 AND (Apache-2.0 OR MIT)，未修改轮子，
-文件级义务见 oss-registry）真装入生产面，与 pydantic-core
-2.50.4（MIT）在本模块内分工、单一出口，不双权威：
+2026-12-31 移除 orjson：3.13.0 四条 PYSEC 公告（含 CRITICAL
+CVE-2026-120506，tools run 53033932938 grype --fail-on critical
+真红）无修复版，序列化全走 pydantic-core 2.50.5（MIT）单权威，
+不双引擎、不降 grype 门。实测 dumps 约 2 倍于 stdlib（200 条
+中文记录载荷），慢于已移除的 orjson，如实登记不冒充。
 
-- 序列化（``dumps_bytes``/``dumps_json``）：orjson 为主底座。
-  实测 200 条中文记录载荷 dumps 约 3.0 倍于 pydantic-core、
-  小载荷约 2.6 倍。orjson 契约外类型（Decimal/Path/set/
-  int 键/64 位外大整数/嵌套 bytes）抛 TypeError 后回落
-  pydantic-core 扩展类型域；未知类型/循环引用两底座都拒，
-  统一抛 TypeError 保旧契约。回落只发生在 orjson 拒绝的
-  扩展域，普通 JSON 值域只有一个序列化权威。
-- 解析（``loads_json``/``loads_or``）：pydantic-core 唯一
-  权威。实测其 loads 反快于 orjson（大载荷约 1.4 倍、小
-  载荷约 2.6 倍），且 orjson loads 对大整数静默转 float
-  丢精度、拒 NaN/Infinity 字面量——旧落盘数据语义以
-  pydantic-core 为准，orjson 解析面不装。
-- ``json_safe_inputs`` 降级语义（fallback=str）仍归
-  pydantic-core，不随序列化主底座切换。
+- 序列化（``dumps_bytes``/``dumps_json``）：pydantic-core
+  ``to_json``，未知类型经 fallback 统一抛 TypeError 保旧契约；
+  Decimal/Path/set/int 键/大整数/嵌套 bytes/dataclass 原生支持。
+- 解析（``loads_json``/``loads_or``）：pydantic-core ``from_json``，
+  大整数无精度损失，旧 NaN/Infinity 字面量读入仍兼容。
+- ``json_safe_inputs`` 降级语义（fallback=str 类）同归本出口。
 
 此前同一判断逐字散在多处（backend-five12 分片B 收敛）：
 ``_loads``（空/非法回落 fallback）、``_dumps``
@@ -30,14 +23,14 @@ orjson 3.13.0（MPL-2.0 AND (Apache-2.0 OR MIT)，未修改轮子，
 - 输出紧凑分隔（无空格），中文直写 UTF-8 不转义，与旧
   ``ensure_ascii=False`` 的可读性一致、字节更小，解析等价。
 - 未知类型抛 TypeError，保旧契约；bytes/bytearray 顶层
-  直抛 TypeError（两底座本会宽容/回落成字符串，不取）。
-- datetime/date/UUID 由 orjson 原生序列化（带时区写
-  ``+00:00`` 而非 pydantic 的 ``Z``，解析等价）；Decimal/
-  Path/set 等经回落由 pydantic 序列化——底座能力面扩大，
-  落盘面只会更少失败，不改变已成功数据的解析结果。
-- NaN/Infinity 写出为 ``null``（orjson 严格 JSON 语义，
-  NaN 字面量本非合法 JSON）；读入仍兼容旧 NaN/Infinity
-  字面量（pydantic-core 解析面）。非法 JSON 抛 ValueError。
+  直抛 TypeError（底座本会宽容成字符串，不取）。
+- datetime 带 UTC 时区写 ``Z``（orjson 时代写 ``+00:00``，
+  解析等价、字节已改，测试钉死）；date/UUID 原生序列化。
+- NaN/Infinity 写出为 ``NaN``/``Infinity``/``-Infinity``
+  字面量（pydantic-core 语义，2026-12-31 真跑钉死；orjson
+  时代写 ``null``）。字面量非严格 JSON，读入面兼容；
+  ``json_safe_inputs`` 仍把非有限浮点降级为文本落盘。
+  非法 JSON 抛 ValueError。
 
 Daily entry landed patrol-entry-wiring7: text-tools
 ``json-codec-check`` parses pasted JSON via this exit and
@@ -52,12 +45,12 @@ import decimal
 import enum
 import math
 import pathlib
+import re
 import uuid
 from typing import Any, Dict, Optional
 
 from .redaction import _is_secret_key
 
-import orjson
 import pydantic_core
 from pydantic_core import from_json as _from_json
 from pydantic_core import to_json as _to_json
@@ -222,21 +215,20 @@ def _copy_shape(value: Any, depth: int, seen: frozenset,
 
 
 def engine_info() -> Dict[str, Any]:
-    """Rust JSON 引擎健康面：双底座分工与版本，只读内存态。"""
+    """Rust JSON 引擎健康面：pydantic-core 单引擎与版本，只读内存态。"""
     return {
         "status": "ok",
-        "engine": "orjson+pydantic-core",
-        "serialize_engine": "orjson",
-        "serialize_version": orjson.__version__,
+        "engine": "pydantic-core",
+        "serialize_engine": "pydantic-core",
+        "serialize_version": pydantic_core.__version__,
         "parse_engine": "pydantic-core",
         "parse_version": pydantic_core.__version__,
         "language": "rust",
-        "version": orjson.__version__,
+        "version": pydantic_core.__version__,
         "blocks_readiness": False,
         "display_status": "Rust JSON 引擎正常",
         "user_message": (
-            "JSON 序列化由 orjson（Rust）底座承担，"
-            "解析与扩展类型由 pydantic-core（Rust）底座承担。"
+            "JSON 序列化与解析均由 pydantic-core（Rust）单引擎承担。"
         ),
     }
 
@@ -312,18 +304,28 @@ def strict_object_pairs(pairs: Any) -> Dict[str, Any]:
     return out
 
 
-def _has_custom_tz(value: Any) -> bool:
-    """Any datetime/time carrying a non-stdlib tzinfo.
+# dumps_bytes runs the _has_custom_tz validation only when the
+# output could carry an aware stamp: a serialized datetime
+# always contains "T", an aware time a "+" offset or a
+# negative "-HH:MM" suffix (garbage huge offsets write
+# "+:0:00"/"-:0:00"/"+25:00", all caught).  A full Python
+# traversal of every payload cost ~12x the raw pydantic-core
+# dumps (real-run 2026-12-31) and made the codec slower than
+# stdlib; memchr probes cost ~nothing.  String content with
+# "T"/"+" false-positives only costs the scan.
+_NEG_OFFSET_RE = re.compile(rb"-\d{2}:\d{2}" + b'"' + rb"|-:")
 
-    orjson reads utcoffset in C without propagating hook
-    exceptions: a tzinfo whose utcoffset raises segfaults the
-    process, one returning a non-timedelta writes garbage
-    offsets, and an out-of-range offset silently reads +00:00
-    (ci-check-cluster-a27).  Such values route to the
-    pydantic-core fallback, which refuses them cleanly.
-    Exact container access only, so evil hooks never run;
-    cycles and huge shapes stop at the node budget and also
-    route to the fallback (it refuses cycles itself).
+
+def _has_custom_tz(value: Any) -> bool:
+    """Validate any datetime/time carrying a non-stdlib tzinfo.
+
+    Kept after the orjson removal (2026-12-31): pydantic-core
+    writes a huge utcoffset as a garbage offset instead of
+    refusing (real-run: +100h writes "+:0:00", +25h "+25:00"),
+    so broken offsets stay TypeError here, the dumps contract
+    (ci-check-cluster-a27).  Exact container access only, so
+    evil hooks never run; cycles and huge shapes stop at the
+    node budget (the serializer refuses cycles itself).
     """
     from zoneinfo import ZoneInfo
     stack = [value]
@@ -334,14 +336,29 @@ def _has_custom_tz(value: Any) -> bool:
         nodes += 1
         if nodes > _MAX_NODES:
             return True
-        if isinstance(item, (datetime.datetime, datetime.time)):
+        kind = type(item)
+        if kind is dict:
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            for key, sub in dict.items(item):
+                stack.append(key)
+                stack.append(sub)
+        elif kind is list or kind is tuple:
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            stack.extend(item)
+        elif kind in (str, int, float, bool) or item is None:
+            continue
+        elif isinstance(item, (datetime.datetime, datetime.time)):
             tz = item.tzinfo
             if tz is not None and type(tz) not in (
                     datetime.timezone, ZoneInfo):
-                # Validate the offset ourselves: the fallback
-                # wraps a huge offset into a garbage +43:14
-                # instead of refusing, so broken offsets are
-                # TypeError here, the dumps contract.
+                # Validate the offset ourselves: the serializer
+                # writes a huge offset as garbage instead of
+                # refusing, so broken offsets are TypeError
+                # here, the dumps contract.
                 try:
                     offset = item.utcoffset()
                 except Exception as exc:
@@ -371,8 +388,8 @@ def _has_custom_tz(value: Any) -> bool:
                          else tuple.__iter__(item))
         elif dataclasses.is_dataclass(item) \
                 and not isinstance(item, type):
-            # orjson serializes dataclasses natively, fields
-            # included; a boom-tz field segfaults the same way.
+            # dataclass fields serialize natively; a boom-tz
+            # field needs the same validation.
             if id(item) in seen:
                 continue
             seen.add(id(item))
@@ -388,25 +405,24 @@ def _has_custom_tz(value: Any) -> bool:
 def dumps_bytes(value: Any) -> bytes:
     """对象 -> JSON UTF-8 字节（热面直写）；未知类型抛 TypeError。
 
-    orjson 主底座；其契约外扩展类型（Decimal/Path/set/int 键/
-    大整数/嵌套 bytes）抛 TypeError 后回落 pydantic-core。
-    未知类型与循环引用在回落面同样被拒，统一 TypeError。
-    带自定义 tzinfo 的 datetime/time 不进 orjson（其 C 面
-    utcoffset 钩子异常会段错误，a27），直走回落面裁定。
+    pydantic-core 单引擎；未知类型与循环引用统一 TypeError。
+    输出含带时区时间戳时过坏 tz 校验（a27：巨大偏移会被底座
+    写成垃圾偏移，须拒绝；utcoffset 抛错/非 timedelta 时底座
+    本身报错，统一成 TypeError）。无时间戳的普通载荷不付全量
+    遍历成本（实测遍历约 12 倍于底座 dumps 本身）。
     """
     if isinstance(value, (bytes, bytearray)):
         raise TypeError("bytes is not JSON serializable")
-    if not _has_custom_tz(value):
-        try:
-            return orjson.dumps(value)
-        except (TypeError, RecursionError):
-            pass  # orjson 契约外类型域，交 pydantic-core 扩展面裁定
     try:
-        return _to_json(value, fallback=_raise_unserializable)
+        out = _to_json(value, fallback=_raise_unserializable)
     except TypeError:
         raise
     except Exception as exc:  # 循环引用等序列化错误统一成 TypeError 契约
         raise TypeError(str(exc)) from exc
+    if b"T" in out or b"+" in out or (
+            b"-" in out and _NEG_OFFSET_RE.search(out)):
+        _has_custom_tz(value)  # validation only; raises on broken tz
+    return out
 
 
 def dumps_json(value: Any) -> str:

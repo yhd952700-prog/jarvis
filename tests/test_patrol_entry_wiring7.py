@@ -1,4 +1,4 @@
-"""patrol-entry-wiring7: orjson json-codec-check daily entry guard."""
+"""patrol-entry-wiring7: pydantic-core json-codec-check daily entry guard."""
 from src.gateway.text_tools_api import TextToolRunRequest, get_catalog, run_tool
 
 
@@ -7,7 +7,7 @@ def test_json_codec_in_catalog_connected():
     tool = [t for t in cat["tools"] if t["id"] == "json-codec-check"]
     assert len(tool) == 1
     assert tool[0]["api_connected"] and tool[0]["frontend_connected"]
-    assert tool[0]["library"] == "orjson"
+    assert tool[0]["library"] == "pydantic-core"
     assert cat["api_pending"] == 0
 
 
@@ -18,7 +18,7 @@ def test_json_codec_runs_and_fails_closed():
     assert result["value_type"] == "object"
     assert result["roundtrip_ok"] is True
     assert result["compact_bytes"] < result["input_bytes"] + 20
-    assert result["serialize_engine"] == "orjson"
+    assert result["serialize_engine"] == "pydantic-core"
     for bad in ["", "  ", "{bad", "[1,"]:
         try:
             run_tool("json-codec-check", TextToolRunRequest(text=bad))
