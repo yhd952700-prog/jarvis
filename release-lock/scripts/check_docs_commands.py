@@ -43,6 +43,24 @@ USER_DOC_FILES = [
     ROOT / "docs" / "mobile-access.md",
     ROOT / "docs" / "release-announcement.md",
     ROOT / "installer" / "assets" / "BEFORE-INSTALL.txt",
+    # Root project-face docs: doc-lint.yml triggers on these and
+    # lint_audit_claims OUTWARD_SURFACE_FILES names all 12 root
+    # markdown files, but this checker named only README.md, so a
+    # stale command in any of them passed CI unscanned (false
+    # green surface; doc-audit cluster fix, Hughes 2026-12-30).
+    # Guard: tests/test_doc_audit_cluster_fix1.py keeps the two
+    # surfaces from drifting apart again.
+    ROOT / "ACCEPTANCE.md",
+    ROOT / "CONTRIBUTING.md",
+    ROOT / "MASTER_PROJECT_READINESS.md",
+    ROOT / "RELEASE-READINESS-CONTRACT.md",
+    ROOT / "TUTORIAL.md",
+    ROOT / "RELEASE-RUNBOOK.md",
+    ROOT / "FRONTEND-CANON.md",
+    ROOT / "LIVE-BACKEND-E2E-20261223.md",
+    ROOT / "NOTICE.md",
+    ROOT / "NO-VISUAL-CHANGE.md",
+    ROOT / "SECURITY.md",
 ]
 
 #: 全量覆盖：docs/ 下所有 Markdown 都扫。审计/归档类历史命令必须逐条列进
@@ -447,14 +465,27 @@ class CliGraph:
             else:
                 self.root.children.setdefault(node.name, node)
 
-        for var, flag, chunk in iter_argument_chunks(text):
-            node = node_by_var.get(var)
-            if node is not None:
-                node.flags.add(flag)
-                if "required=True" in chunk:
-                    node.required.add(flag)
+        # 变量会复用（如 p_zip 先是 archive>zip 后是根 zip）：按源码顺序
+        # 处理 add_parser / add_argument，参数挂到当时绑定的节点。
+        events = []
+        for match, node in zip(PARSER_RE.finditer(text), parsers):
+            events.append((match.start(), "parser", getattr(node, "var"), node))
+        for var, flag, chunk, pos in iter_argument_chunks(text):
+            events.append((pos, "arg", var, (flag, chunk)))
+        current: dict[str, Node] = {}
+        for _pos, kind, var, payload in sorted(events, key=lambda e: e[0]):
+            if kind == "parser":
+                if var:
+                    current[var] = payload
             else:
-                self.shared_flags.setdefault(var, set()).add(flag)
+                flag, chunk = payload
+                node = current.get(var)
+                if node is not None:
+                    node.flags.add(flag)
+                    if "required=True" in chunk:
+                        node.required.add(flag)
+                else:
+                    self.shared_flags.setdefault(var, set()).add(flag)
 
         # 参数常常由辅助函数注入：def _add_app_args(parser): parser.add_argument(...)
         # 再把 _add_app_args(app_args) 的调用结果挂回真实解析器变量。
@@ -512,13 +543,15 @@ class CliGraph:
         return flags
 
 
-def iter_argument_chunks(text: str) -> list[tuple[str, str, str]]:
-    """(解析器变量, 参数名, 该次 add_argument 调用的前 400 字符) —— 用于判 required=True。"""
-    result: list[tuple[str, str, str]] = []
+def iter_argument_chunks(text: str) -> list[tuple[str, str, str, int]]:
+    """(解析器变量, 参数名, 该次 add_argument 调用的前 400 字符, 源码位置)。"""
+    result: list[tuple[str, str, str, int]] = []
+    offset = 0
     for chunk in re.split(r"(?=\b\w+\.add_argument\()", text):
         match = re.match(r"(\w+)\.add_argument\(\s*[\"'](--?[\w-]+)[\"']", chunk)
         if match:
-            result.append((match.group(1), match.group(2), re.sub(r"\s+", "", chunk[:400])))
+            result.append((match.group(1), match.group(2), re.sub(r"\s+", "", chunk[:400]), offset))
+        offset += len(chunk)
     return result
 
 
@@ -705,7 +738,7 @@ def check_script_target(doc: Path, site: Site, script_token: str, extra: list[st
                 Issue(
                     doc, site.section, site.line, site.text,
                     f"参数在 {script_token} 的源码里不存在：{flag}",
-                    f"可用参数：" + "、".join(sorted(available)[:8]) + ("…" if len(available) > 8 else ""),
+                    "可用参数：" + "、".join(sorted(available)[:8]) + ("…" if len(available) > 8 else ""),
                 )
             )
     return issues

@@ -100,15 +100,15 @@
     },
     {
       "mode": "exact",
-      "sha256": "9769643edec962e94fd7176015af97a8ae905795ab0a87ecdea917c8ec7ba36d",
-      "size": 44276,
+      "sha256": "88784e7f14f3b34fd83c25bac457098b5fb997cd6a93d6b55124635d7d091f86",
+      "size": 45810,
       "source": "scripts/check_docs_commands.py",
       "target": "scripts/check_docs_commands.py"
     },
     {
       "mode": "exact",
-      "sha256": "5fd56634a6b4e1cc79a57294ce053c34a35dad410987cff1c19e82617ae2e6f2",
-      "size": 45660,
+      "sha256": "eddb293af74750879eb3e93c8d5bd374c365782682016ba057c441c24ddb922e",
+      "size": 45808,
       "source": "scripts/lint_audit_claims.py",
       "target": "scripts/lint_audit_claims.py"
     },
@@ -135,8 +135,8 @@
     },
     {
       "mode": "exact",
-      "sha256": "e52028bd491c68eaa206498f42e2255d91c96006f48cb654d8cd40fb6e4a92e2",
-      "size": 147930,
+      "sha256": "5286232e1090ad8b446f254aa056e467dc341732f983999be49cf6d569ff5288",
+      "size": 151483,
       "source": "packaging/stage_payload.py",
       "target": "packaging/stage_payload.py"
     },
@@ -296,9 +296,9 @@
     }
   ],
   "git_author": "Jarvis",
-  "reason": "Hughes批2发布锁44项:改名退役3更新清单,锁副本10归档留底,26按现行代码重盖章清旧品牌",
+  "reason": "Hughes 16:44 backlog修红: 同步3份exact锁定副本漂移配套重盖章",
   "schema": "liuhao.release-lock/1",
-  "seq": 3,
-  "source_commit": "2e3e0057d62ca75c368436511fbf682b23558181",
-  "stamped_at": "2026-12-30T05:44:05+00:00"
+  "seq": 4,
+  "source_commit": "c17854cd4f676e4e6d1ace506b8c37a4428c977d",
+  "stamped_at": "2026-12-31T01:16:53+00:00"
 }
