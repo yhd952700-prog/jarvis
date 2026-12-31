@@ -272,6 +272,12 @@ def parse_image_ref(raw: str) -> Optional[ImageRef]:
     if _DIGEST.search(remainder):
         repository, _, digest = remainder.partition("@")
         reference = digest
+        # name:tag@digest -- the tag is not part of the repository; leaving
+        # it attached probes library/python:3.12-slim and invents a 404
+        # CONFIRMED_GONE for a live image (mirror run 52744508829).
+        head, sep3, _tag = repository.rpartition(":")
+        if sep3 and "/" not in _tag:
+            repository = head
     else:
         repository, sep2, tag = remainder.rpartition(":")
         if not sep2:

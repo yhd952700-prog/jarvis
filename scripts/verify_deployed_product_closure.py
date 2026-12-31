@@ -770,7 +770,10 @@ def drive_console(rep: Report, password: str, artifact_content: str,
         # (run 50895190387: page was exactly this empty state and the
         # old prebuilt-bot expectation failed it). Real check: the
         # entry must be present on the landed workbench.
-        empty = browser.wait_for_text("创建第一位员工", 30)
+        # Landed empty state now leads with 创建 CEO (deployed run
+        # 52752131533); accept either create-first entry wording.
+        empty = browser.wait_for_text("创建第一位员工", 30) or \
+            browser.wait_for_text("创建 CEO", 10)
         rep.check("single-user empty state (no prebuilt bot, "
                   "create-first-employee entry)", empty,
                   "" if empty else browser.text()[:200].replace("\n", " "))
