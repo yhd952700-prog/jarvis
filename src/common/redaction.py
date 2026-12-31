@@ -3107,7 +3107,9 @@ def pii_violations(text: str) -> List[str]:
                  r"(?:[ \t\r\n.-](?=[A-Za-z0-9]*\d)[A-Za-z0-9]{2,16})+"
                  r"|[A-Za-z0-9]{5,17})(?![A-Za-z0-9])", text):
         found.append("护照")
-    if re.search(r"(?i)(?:地址|住址|address)\s*[:：]\s*[^\n，。；;]{6,80}"
+    if re.search(r"(?i)(?:地址|住址|address)\s*[:：]\s*"
+                 r"(?!<地址>|\*\*\*REDACTED\*\*\*|<redacted>)"
+                 r"[^\n，。；;]{6,80}"
                  r"(?:\n(?=[^\n]*(?:[0-9]|省|市|区|县|镇|村|路|街|巷|号|"
                  r"栋|幢|单元|室|楼|层|座|园|苑|广场|大厦))"
                  r"(?![^\n]{0,12}[:：])[^\n，。；;]{2,60})?", text):

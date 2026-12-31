@@ -4318,7 +4318,8 @@ class GoogleProvider(BaseProvider):
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response via Google Gemini API (``google-genai`` SDK)."""
         try:
-            __import__("google.genai", fromlist=["types"])  # - 提前暴露依赖缺失
+            from google.genai import types as _types
+            _types_probe = _types
         except ImportError as exc:  # pragma: no cover - environment guard
             raise RuntimeError(
                 "GoogleProvider requires the 'google-genai' package "

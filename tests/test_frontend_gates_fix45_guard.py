@@ -93,8 +93,9 @@ def test_named_file_loaders_round3_are_collected():
             "gone/manifest.json"):
         assert expected in refs, expected
     # Resource names / directory forms stay unjudged.
-    for name in ("hero", "beep", "main", "lvl", "gone/game"):
+    for name in ("hero", "beep", "main", "lvl"):
         assert name not in refs, name
+    assert "gone/game" in refs  # fix65 executable collected
     assert GUARD._js_literal_refs(
         "viewer.open('gone/page.html');") == []
     assert GUARD._js_literal_refs(

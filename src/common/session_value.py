@@ -42,10 +42,14 @@ from src.common.policy_value import SHADOW_IL_VARIANTS
 from src.common.policy_value import SPACE_JOINER_CHARS
 from .principal_names import RESERVED_PRINCIPAL_IDENTITIES \
     as _RESERVED_IDS  # sole authority (ci-guard-value-cluster31)
-from src.common.failure_value import failure_space_or_none as judged_session_space  # noqa: F401
-from src.common.failure_value import failure_method_or_none as judged_session_method  # noqa: F401
-from src.common.failure_value import failure_params_judged as judged_session_params  # noqa: F401
-from src.common.failure_value import fallback_error_parts as session_error_parts  # noqa: F401
+from src.common.failure_value import failure_space_or_none as _failure_space_or_none
+judged_session_space = _failure_space_or_none
+from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_session_method = _failure_method_or_none
+from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_session_params = _failure_params_judged
+from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+session_error_parts = _fallback_error_parts
 from src.common.policy_value import SMALL_SEGMENT_WIDTHS
 
 SESSION_ID_MAX_CHARS = 128
@@ -394,28 +398,38 @@ def _secret_shaped(text: str) -> bool:
     # surrounding command in audit/policy/chain faces
     # (authority G5); a placeholder glued to a real value
     # still refuses.
-    text = re.sub(
-        r"(?i)[A-Za-z0-9_-]*(?:password|passwd|token|secret|api-?key"
-        r"|otp|pin|cookie|dsn|credential|session|private-?key"
-        r"|access-?key)\s*[=:]\s*"
-        r"(?:\*\*\*REDACTED\*\*\*|\*\*\*|<redacted>|\[redacted\])"
-        r"(?=$|[\s\"'])", " ", text)
-    text = re.sub(
-        r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*\+?"
-        r"(?:\s+or\s+later)?"
-        r"\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
-        r"\1", text)
+    # Cheap exact gates (ci53033426177 timeout cluster): the
+    # placeholder pattern's unbounded prefix backtracks
+    # quadratically on one long token (100k chars hung >300s
+    # via observe/_safe_repr), and it cannot match without a
+    # redacted marker; the license pattern cannot match
+    # without "licen".  Gating preserves the judgement.
+    _lowered = text.lower()
+    if "redacted" in _lowered or "***" in text:
+        text = re.sub(
+            r"(?i)[A-Za-z0-9_-]*(?:password|passwd|token|secret|api-?key"
+            r"|otp|pin|cookie|dsn|credential|session|private-?key"
+            r"|access-?key)\s*[=:]\s*"
+            r"(?:\*\*\*REDACTED\*\*\*|\*\*\*|<redacted>|\[redacted\])"
+            r"(?=$|[\s\"'])", " ", text)
+    if "licen" in _lowered:
+        text = re.sub(
+            r"(?i)(\blicen[cs]e)\s+v?\d+(?:\.\d+)*\+?"
+            r"(?:\s+or\s+later)?"
+            r"\s*(?:\([A-Za-z]+(?:\s+v?\d+(?:\.\d+)*)?\))?\s*$",
+            r"\1", text)
     # ci-cluster-shard7: a parenthesised character-class range
     # spec "(a-z, 0-9, -)" is prose, not a split secret; it
     # swallowed the TS skill-draft slug refusal whole, leaving
     # only the generic "core refused".  Strip the exact range
     # notation and judge the rest (a labelled secret beside it
     # still refuses).
-    text = re.sub(
-        r"\(\s*[A-Za-z]-[A-Za-z]"
-        r"(?:\s*,\s*(?:[A-Za-z]-[A-Za-z]|[0-9]-[0-9]|[-_]))*"
-        r"\s*\)",
-        "", text)
+    if "(" in text and "-" in text:
+        text = re.sub(
+            r"\(\s*[A-Za-z]-[A-Za-z]"
+            r"(?:\s*,\s*(?:[A-Za-z]-[A-Za-z]|[0-9]-[0-9]|[-_]))*"
+            r"\s*\)",
+            "", text)
     plain = _PLAIN_TOKEN_RE.match(text) is not None
     # ci48: eligibility was plain tokens only, but hot paths also
     # re-judge the same short spaced/labelled benign text; the

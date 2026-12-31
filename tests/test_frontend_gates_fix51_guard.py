@@ -108,7 +108,7 @@ def test_named_file_loaders_round9_are_collected():
     assert GUARD._js_literal_refs(
         "new FeatureLayer({url:'gone/service/0'});") == []
     assert GUARD._js_literal_refs(
-        "map.setSprite('gone/sprite');") == []
+        "map.setSprite('gone/sprite');") == ["gone/sprite"]
     assert GUARD._js_literal_refs(
         "map.setGlyphs('gone/{fontstack}/{range}.pbf');") == []
     assert GUARD._js_literal_refs(

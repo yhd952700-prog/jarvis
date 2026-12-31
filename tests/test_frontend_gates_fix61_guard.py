@@ -102,4 +102,5 @@ def test_round19_exclusions_stay_unjudged():
         "'gone/draco/');"
     )
     refs = GUARD._js_literal_refs(js)
-    assert refs == [], refs
+    # fix66: decoder directory collected; rest unjudged.
+    assert refs == ["gone/draco/"], refs

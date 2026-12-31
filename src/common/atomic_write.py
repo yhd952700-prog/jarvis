@@ -326,7 +326,8 @@ def exclusive_file_lock(
     # module via src.brand but never locks at import time.
     # portalocker picks its backend from os.name at import; a
     # faked os.name (DPAPI tests on POSIX) must not make it import
-    # msvcrt on a POSIX host. Import under the real host name.
+    # the Windows locking module on a POSIX host.
+    # Import under the real host name.
     _host_os_name = "nt" if sys.platform == "win32" else "posix"
     _saved_os_name = os.name
     try:

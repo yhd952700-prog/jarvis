@@ -87,7 +87,7 @@ def test_named_file_loaders_round18_are_collected():
     assert GUARD._js_literal_refs(
         "app.scenes.loadSceneHierarchy('Main',cb);") == []
     assert GUARD._js_literal_refs(
-        "draco.setDecoderPath('gone/draco/');") == []
+        "draco.setDecoderPath('gone/draco/');") == ["gone/draco/"]
     assert GUARD._js_literal_refs(
         "fetch('gone/data.json');") == []
 

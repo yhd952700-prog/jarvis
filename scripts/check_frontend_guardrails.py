@@ -4025,8 +4025,25 @@ def _js_literal_refs(content: str, depth: int = 0) -> list[str]:
         # 裸 specifier 由 importmap 解析，不在静态树内判定。
         if ref.startswith(("./", "../", "/")):
             refs.append(ref)
-    # location.href 同时命中导航与 .href 赋值两形，去重防双报。
-    return list(dict.fromkeys(refs))
+    # CSS url() 形被文件属性规则原样收集时剥裹到内层目标
+    # (backgroundImage:'url(pic.png)' 悬空误报 url(pic.png)
+    # 本身, ci53033426177 fix38/39); 根目录形已被根+文件
+    # joined 形覆盖时不单独判定 (SceneLoader.Append
+    # ('assets/','scene.glb') 双报 assets/, fix40), 目录形
+    # 单独出现 (decoder path) 仍判定。
+    normalized: list[str] = []
+    for ref in refs:
+        stripped = ref.strip()
+        if stripped.lower().startswith("url(") \
+                and stripped.endswith(")"):
+            normalized += _css_refs(stripped)
+        else:
+            normalized.append(ref)
+    deduped = list(dict.fromkeys(normalized))
+    return [ref for ref in deduped
+            if not (ref.endswith("/") and any(
+                other != ref and other.startswith(ref)
+                for other in deduped))]
 
 
 def _script_refs(problems: list[str], ui2: Path,

@@ -7,5 +7,5 @@ def test_revocation_adoption_not_direct_copy():
     assert "    import shutil\n" not in text
 def test_revocation_adoption_uses_atomic_authority():
     text = SRC.read_text(encoding="utf-8")
-    assert "atomic_write_bytes(new_path, Path(legacy).read_bytes())" in text
-    assert "from ..common.atomic_write import atomic_write_bytes, atomic_write_text, exclusive_file_lock" in text
+    assert "atomic_write_bytes(new_path, read_bounded_bytes(legacy))" in text
+    assert "    atomic_write_bytes,\n    atomic_write_text,\n    exclusive_file_lock," in text

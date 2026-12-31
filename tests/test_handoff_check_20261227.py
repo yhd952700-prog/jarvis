@@ -26,8 +26,12 @@ def put(env, obj):
     return p
 
 def wrapper(**kw):
+    # Expiry computed per-put: a module-level FUTURE expires
+    # while the shard queue waits (collection-to-run >600s).
+    fresh = (datetime.now(timezone.utc)
+             + timedelta(seconds=600)).isoformat()
     base = {"schema": rh.SCHEMA, "protection": "acl-fallback",
-            "created_at": PAST, "expires_at": FUTURE,
+            "created_at": PAST, "expires_at": fresh,
             "payload": {"code": CODE, "principal": "alice", "created_at": PAST}}
     base.update(kw); return base
 

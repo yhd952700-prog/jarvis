@@ -94,6 +94,9 @@ def test_id_windows_alias_and_name_homoglyph():
 
 def test_id_collections_bounded_scan():
     many = [f"agent{i}" for i in range(20000)]
-    assert len(agent_ids_or_empty(many)) == 10000
-    assert len(claim_ids_or_empty(many)) == 10000
+    # a36 superseded the 10000 output cap: filler ids must
+    # never mask a real id after them; the 100000-row scan
+    # cap is the bound.
+    assert len(agent_ids_or_empty(many)) == 20000
+    assert len(claim_ids_or_empty(many)) == 20000
     assert claim_ids_or_empty(["c1", "c1", "c2"]) == ["c1", "c2"]

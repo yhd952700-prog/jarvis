@@ -94,7 +94,7 @@ def test_named_file_loaders_round11_are_collected():
         "new SceneLayer({url:'gone/scene'});") == []
     assert GUARD._js_literal_refs(
         "ion.sound({sounds:[{name:'bell'}],"
-        "path:'gone/sounds/'});") == []
+        "path:'gone/sounds/'});") == ["gone/sounds/"]
     assert GUARD._js_literal_refs(
         "thing.source('gone/data.json');") == []
     assert GUARD._js_literal_refs(

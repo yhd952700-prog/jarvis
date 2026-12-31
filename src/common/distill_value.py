@@ -17,6 +17,15 @@ from src.common.policy_value import CONTROL_FORMAT_SURROGATE_PRIVATE_UNASSIGNED_
 from src.common.policy_value import SHADOW_IL_VARIANTS
 from src.common.policy_value import USER_ASSISTANT_ROLES
 
+def _re_labelled_stem(text: str) -> bool:
+    """Labelled-PII stem present (pin/bank/passport/...), as
+    opposed to a pure split-secret token phrase."""
+    return bool(_re.search(
+        r"(?i)(?<![a-z])(?:pin|bank|passport|ssn|credit|account|"
+        r"magic)(?![a-z])|身份证|银行卡|护照|账号|账户|验证码",
+        text))
+
+
 MAX_BODY = 200_000
 MAX_META = 512
 MAX_ID = 128
@@ -1007,10 +1016,13 @@ def training_example_or_none(row: Any) -> Optional[dict]:
     if (example_id is None or category is None or question is None
             or answer is None
             or _synonym_spaced_secret(answer)
-            # ci-other-a43: labelled answer refuses even when also
-            # secret-shaped (pin code <digits> rode training via
-            # the not-secret exemption; served row already refused)
-            or labelled_bad_text(answer)
+            # ci-other-a43: labelled PII answer refuses even when
+            # also secret-shaped (pin code <digits> rode training
+            # via the not-secret exemption).  A pure split-secret
+            # phrase (s.k-<value>) is not labelled PII: it stays
+            # the keyword filter's judgement and never refuses
+            # the whole heldout item (docstring above).
+            or (labelled_bad_text(answer) and _re_labelled_stem(answer))
             or (pii_shaped(answer) and not bare_email_text(answer))
             or classification not in ("public", "internal")):
         return None

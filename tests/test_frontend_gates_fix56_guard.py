@@ -88,7 +88,7 @@ def test_named_file_loaders_round14_are_collected():
         "new ol.source.Vector({features:[]});") == []
     assert GUARD._js_literal_refs(
         "pannellum.viewer('v',"
-        "{multiRes:{basePath:'gone/tiles'}});") == []
+        "{multiRes:{basePath:'gone/tiles'}});") == ["gone/tiles"]
     assert GUARD._js_literal_refs(
         "embedpano({html5:'auto'});") == []
     assert GUARD._js_literal_refs(

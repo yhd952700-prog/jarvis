@@ -64,7 +64,11 @@ def test_tool_versions_pinned_and_scan_scope_own_tree():
     assert "analyze -s sdk" in text
     # Own-tree only: no external target may ever appear in scan scope.
     assert "http" not in text.replace(
-        "https://github.com/spotbugs/spotbugs/releases/download/", "")
+        "https://github.com/spotbugs/spotbugs/releases/download/", ""
+    ).replace(
+        # Pinned Maven toolchain download (workflow cluster59).
+        "https://archive.apache.org/dist/maven/maven-3/3.9.11/"
+        "binaries/apache-maven-3.9.11-bin.tar.gz", "")
 
 
 def test_spotbugs_lgpl_stays_external_never_a_dependency():

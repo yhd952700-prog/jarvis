@@ -36,7 +36,6 @@ ads	references/payback-period.md
 ads	references/platform-setup-checklists.md
 ads	references/reading-google-ads-data.md
 ads	references/rsa-output-spec.md
-agency-technical-writer	CONTRIBUTING.md
 agent-platform-access-audit	references/attribution.md
 agent-platform-access-audit	references/audit-queries.md
 agent-platform-agent-registry	references/attribution.md

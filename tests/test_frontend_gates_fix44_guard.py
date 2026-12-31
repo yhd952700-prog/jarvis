@@ -91,9 +91,9 @@ def test_named_file_loaders_round2_are_collected():
     assert GUARD._js_literal_refs(
         "new Book('gone/title');") == []
     assert GUARD._js_literal_refs(
-        "player.load('gone/movie.mp4');") == []
+        "player.load('gone/movie.mp4');") == ["gone/movie.mp4"]
     assert GUARD._js_literal_refs(
-        "MIDI.loadPlugin({soundfontUrl:'soundfonts/'});") == []
+        "MIDI.loadPlugin({soundfontUrl:'soundfonts/'});") == ["soundfonts/"]
     assert GUARD._js_literal_refs(
         "pipeline('sentiment-analysis','models/local');") == []
 

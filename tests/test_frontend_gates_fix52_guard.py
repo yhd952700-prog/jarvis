@@ -142,7 +142,7 @@ def test_named_file_loaders_round10_are_collected():
         "client.add('magnet:?xt=urn:btih:abc');") == []
     assert GUARD._js_literal_refs(
         "MIDI.loadPlugin({soundfontUrl:'gone/soundfont/',"
-        "instrument:'piano'});") == []
+        "instrument:'piano'});") == ["gone/soundfont/"]
     assert GUARD._js_literal_refs(
         "cc.resources.load('gone/tex',Texture2D,cb);"
     ) == []

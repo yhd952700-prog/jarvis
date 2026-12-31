@@ -80,6 +80,8 @@ def test_local_and_navigation_forms_stay_uncounted():
             "location['assign']('/home')",
             'fetch("' + B + '/v1/x")',
             '<a href="https://example.com/">nav</a>',
-            'new Notification("hi",{icon:"/i.png"})',
-            'open("https://cdn.example/")'):
+            'new Notification("hi",{icon:"/i.png"})'):
         assert mod._external_load_count(text) == 0, text
+    # cluster35: bare open is window.open, counted.
+    assert mod._external_load_count(
+        'open("https://cdn.example/")') == 1

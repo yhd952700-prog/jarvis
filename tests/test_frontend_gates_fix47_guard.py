@@ -84,7 +84,7 @@ def test_named_file_loaders_round5_are_collected():
     assert GUARD._js_literal_refs(
         "esri.featureLayer({url:'gone/layer'});") == []
     assert GUARD._js_literal_refs(
-        "DRACOLoader.setDecoderPath('gone/draco/');") == []
+        "DRACOLoader.setDecoderPath('gone/draco/');") == ["gone/draco/"]
     assert GUARD._js_literal_refs(
         "assetManager.loadAny('hero');") == []
     assert GUARD._js_literal_refs(

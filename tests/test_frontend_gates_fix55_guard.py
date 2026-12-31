@@ -100,7 +100,7 @@ def test_named_file_loaders_round13_are_collected():
     # stay unjudged.
     assert GUARD._js_literal_refs(
         "new Cesium.CesiumTerrainProvider("
-        "{url:'gone/terrain'});") == []
+        "{url:'gone/terrain'});") == ["gone/terrain"]
     assert GUARD._js_literal_refs(
         "paper.project.importJSON('gone/a.json');") == []
     assert GUARD._js_literal_refs(

@@ -1048,7 +1048,7 @@ _EXAMPLES: Dict[str, Any] = {
                                     "minimum": 1}}}}),
     "bib-check": ("粘贴 BibTeX，如 @article{doe2024, title={...}}",
                   "@article{doe2024, title={Hello World}, "
-                  "year={2024}\n", {}),
+                  "year={2024}}\n", {}),
     "ipynb-check": ("粘贴 .ipynb 内容，如 {\"cells\": [...]}",
                     '{"cells": [{"cell_type": "code", '
                     '"execution_count": 1, "metadata": {}, '

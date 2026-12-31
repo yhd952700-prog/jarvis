@@ -194,8 +194,10 @@ def http_transport_or_raise(transport: Any) -> Any:
     # the sync Client accepts it.  Accept that exact class
     # (handle_request/close still plain functions below);
     # async-only transports stay refused.
-    is_mock = cls.__name__ == "MockTransport" \
-        and cls.__module__.split(".")[0] in ("httpx", "httpx2")
+    is_mock = any(
+        c.__name__ == "MockTransport"
+        and c.__module__.split(".")[0] in ("httpx", "httpx2")
+        for c in mro)
     if not is_mock and not any(
             c.__name__ == "BaseTransport"
             and c.__module__.split(".")[0] in ("httpx", "httpx2")
