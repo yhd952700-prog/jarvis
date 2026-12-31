@@ -146,7 +146,21 @@ offline/error retry, so channel status, skill approvals, the
 tool catalogue and connection state freeze at open time with
 no refresh entry, and ready_refresh is honestly False for
 those four until the nod wiring adds a ready-state refresh.
-A refresh in source is still not a switched backend.
+A refresh in source is still not a switched
+backend.
+Batch29: fresh data is still not an honest empty state -- an
+empty list must say why it is empty. Apps splits search miss /
+none connected / none attention / empty category, and skills
+and channels carry no search or filter so their empty state
+can only mean an empty catalogue; but tools renders "no
+matching tool, try another word" even when the catalogue
+itself is empty and no query was typed, and memory renders
+"nothing remembered yet" even when a search simply missed,
+so Hughes cannot tell "Jarvis forgot" from "search found
+nothing" after the nod switch; empty_context is honestly
+False for those two until the nod wiring splits the empty
+state by cause. A split in source is still not a switched
+backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -448,6 +462,33 @@ REFRESH = {
 }
 
 
+# page -> (frontend file, empty-cause needles); a page splits
+# its empty state by cause only if search-miss and empty
+# catalogue read differently, or the page has no search/filter
+# so empty can only mean an empty catalogue (skills/channels).
+EMPTY = {
+    "apps": ("frontend/src/workbench/apps-island.tsx",
+             ('title={q ? "没找到这个应用"',
+              '"还没有已连接的应用"', '"没有需要处理的应用"')),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ('title="还没有可运行的技能"',)),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ('title={query ? "没有匹配的工具"',
+               '"还没有可运行的工具"')),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ('title="还没有渠道"',)),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ('title={q ? "没找到这条记忆"',
+                '"还没有记住的事"')),
+}
+
+
+def _empty_match(root, page):
+    front_file, needles = EMPTY[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return all(n in front for n in needles)
+
+
 def _refresh_match(root, page):
     front_file, needles = REFRESH[page]
     front = (root / front_file).read_text(encoding="utf-8")
@@ -590,6 +631,7 @@ def scan(root):
             "destructive_confirm": _confirm_match(root, page),
             "success_feedback": _feedback_match(root, page),
             "ready_refresh": _refresh_match(root, page),
+            "empty_context": _empty_match(root, page),
             "auth_header": (
                 'headers["Authorization"] = "Bearer " + token' in host
                 if page == "apps" else
@@ -648,10 +690,12 @@ def main(argv=None):
                     else "成功反馈缺")
             fresh = ("就绪刷新齐" if r["ready_refresh"]
                      else "就绪刷新缺")
+            empty = ("空态分因齐" if r["empty_context"]
+                     else "空态分因缺")
             print(f"{r['title']} {r['mount']} exported="
                   f"{r['exported']} {chain} {route} {reg} {calls} {auth} "
                   f"{shape} {req} {enc} {err} {busy} {tout} {off} "
-                  f"{srch} {trunc} {conf} {feed} {fresh} "
+                  f"{srch} {trunc} {conf} {feed} {fresh} {empty} "
                   f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
@@ -672,6 +716,7 @@ def main(argv=None):
                    or not r["destructive_confirm"]
                    or not r["success_feedback"]
                    or not r["ready_refresh"]
+                   or not r["empty_context"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]

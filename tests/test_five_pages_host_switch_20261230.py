@@ -195,6 +195,20 @@ def test_scan_reports_real_host_call_sites():
     assert by["memory"]["ready_refresh"] is True
     for page in ("apps", "skills", "tools", "channels"):
         assert by[page]["ready_refresh"] is False, page
+    # batch29: fresh data is not an honest empty state -- an
+    # empty list must say why it is empty. Apps splits search
+    # miss / none connected / none attention / empty category,
+    # skills and channels have no search or filter so their
+    # empty state can only mean an empty catalogue; but tools
+    # shows "no matching tool, try another word" even when the
+    # catalogue itself is empty and no query was typed, and
+    # memory shows "nothing remembered yet" even when a search
+    # simply missed, so Hughes cannot tell "Jarvis forgot"
+    # from "search found nothing" after the nod switch.
+    for page in ("apps", "skills", "channels"):
+        assert by[page]["empty_context"] is True, page
+    for page in ("tools", "memory"):
+        assert by[page]["empty_context"] is False, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -243,6 +257,9 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch26" in html
     assert "batch27" in html
     assert "batch28" in html
+    assert "batch29" in html
+    assert "空态分因齐" in html
+    assert "空态分因缺" in html
     assert "就绪刷新齐" in html
     assert "就绪刷新缺" in html
     assert "成功反馈齐" in html
@@ -294,4 +311,5 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch26" in doc
     assert "batch27" in doc
     assert "batch28" in doc
+    assert "batch29" in doc
     assert "five_pages_host_switch.py" in doc
