@@ -801,6 +801,20 @@ for _pre in ("distutils.spawn", "setuptools._distutils.spawn", "spawn"):
     _ast_register([f"{_pre}.spawn"], "argv", 0, ("cmd",))
 _ast_register(["pkg_resources.get_entry_map",
                "_pkg_resources.get_entry_map"], "dist", 0, ("dist",))
+# pkg_resources provider/脚本按名面（registry90）：
+# get_provider(moduleOrReq) 传模块名字面量真导入该包取
+# provider、run_script/run_main(requires, script_name)
+# 按发行名字面量定位发行版跑其脚本，是 get_distribution/
+# load_entry_point/resource_* 同族，只登记那几面漏认假绿。
+# 签名 inspect 实查 get_provider(moduleOrReq)、
+# run_script(requires, script_name)、run_main(requires,
+# script_name)；实跑 get_provider('xml.etree') 后
+# sys.modules 有该模块。普通对象与变量参数不认。
+for _pre in ("pkg_resources", "_pkg_resources"):
+    _ast_register([f"{_pre}.get_provider"],
+                  "module", 0, ("moduleOrReq",))
+    _ast_register([f"{_pre}.run_script", f"{_pre}.run_main"],
+                  "dist", 0, ("requires",))
 _ast_register(["pkgutil.extend_path", "_pkgutil.extend_path"],
               "module", 1, ("name",))
 _ast_register(["pkg_resources.declare_namespace",
@@ -3183,4 +3197,25 @@ def test_scanner_detects_module_attribute_alias_name_imports():
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
         "fifthpkg", "sixthpkg", "seventhpkg",
+    }
+
+
+def test_scanner_detects_pkg_resources_provider_script_name_literals():
+    # pkg_resources provider/脚本按名面（registry90）：
+    # get_provider 的 moduleOrReq 按模块名字面量真导入、
+    # run_script/run_main 的 requires 按发行名字面量定位
+    # 发行版，是 get_distribution/load_entry_point 同族，
+    # 只登记那几面漏认假绿。实跑 get_provider('xml.etree')
+    # 后 sys.modules 有该模块。普通对象与变量参数不认。
+    # src/scripts 内此形零命中。
+    text = (
+        "a = pkg_resources.get_provider('probepkg.sub')\n"
+        "b = _pkg_resources.get_provider(moduleOrReq='secondpkg')\n"
+        "c = pkg_resources.run_script('third-pkg', 'tool')\n"
+        "d = _pkg_resources.run_main(requires='fourthpkg', script_name='tool')\n"
+        "e = cache.get_provider('not_a_pkg')\n"
+        "f = pkg_resources.get_provider(modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "third_pkg", "fourthpkg",
     }
