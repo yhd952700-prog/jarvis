@@ -24,6 +24,7 @@ import math
 import re
 
 from .restart_value import judged_flag
+from .policy_value import strict_int
 
 __all__ = [
     "max_retries_or_default", "count_or_zero", "timeout_or_default",
@@ -42,10 +43,7 @@ NOTICE_CAP = 512
 _CODE_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 
-def _true_int(value) -> int | None:
-    if type(value) is not int:
-        return None
-    return value
+_true_int = strict_int
 
 
 def max_retries_or_default(value, default: int = 3) -> int:

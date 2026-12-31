@@ -41,7 +41,7 @@ def _name_fact(value: Any):
     """Probe: kind + sha256 of stripped name."""
     if value is None:
         return {"kind": "none", "value": None}
-    if not isinstance(value, str):
+    if type(value) is not str:
         return {"kind": "invalid", "value": None}
     name = value.strip()
     if not name:

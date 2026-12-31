@@ -27,7 +27,7 @@ SPORTS = {"Running", "Biking", "Swimming", "Walking", "Other"}
 
 def summarize_tcx(value: object) -> Optional[dict[str, Any]]:
     """Activity/lap/trackpoint counts of pasted TCX, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

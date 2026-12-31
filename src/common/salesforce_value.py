@@ -31,7 +31,7 @@ _MAX_TEXT = 10000
 
 
 def _token(value: Any, limit: int = 128) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -42,7 +42,7 @@ def _token(value: Any, limit: int = 128) -> Optional[str]:
 
 
 def _text(value: Any, limit: int = 255) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -196,15 +196,15 @@ def sf_count_value(value: Any) -> int:
 
 def sf_sobject_fields(data: Any, object_type: Any = "") -> dict:
     """记录读面清洗：坏形状读空，attributes/fields 副本不别名。"""
-    if not isinstance(data, dict):
+    if type(data) is not dict:
         data = {}
     attributes = data.get("attributes")
-    attributes = dict(attributes) if isinstance(attributes, dict) else {}
+    attributes = dict(attributes) if type(attributes) is dict else {}
     obj = _token(object_type) or _token(attributes.get("type")) or ""
     if obj and not _IDENT.match(obj):
         obj = ""
     fields = {k: v for k, v in data.items()
-              if k not in ("attributes", "Id") and isinstance(k, str)}
+              if type(k) is str and k not in ("attributes", "Id")}
     return {
         "id": _token(data.get("Id", data.get("id")), 255) or "",
         "object_type": obj,
@@ -243,7 +243,7 @@ def sf_query_result_fields(data: Any) -> dict:
 
 def sf_feed_params_or_raise(feed_type: Any, page_size: Any,
                             sort: Any = None) -> tuple:
-    if not isinstance(feed_type, str) or feed_type not in _FEED_TYPES:
+    if type(feed_type) is not str or feed_type not in _FEED_TYPES:
         raise ValueError("invalid feed_type")
     if type(page_size) is not int \
             or not 1 <= page_size <= 100:
@@ -255,10 +255,10 @@ def sf_feed_params_or_raise(feed_type: Any, page_size: Any,
 
 def sf_post_payload_or_raise(parent_id: Any, text: Any,
                              feed_type: Any) -> dict:
-    if not isinstance(feed_type, str) or feed_type not in _FEED_TYPES:
+    if type(feed_type) is not str or feed_type not in _FEED_TYPES:
         raise ValueError("invalid feed_type")
     parent = sf_record_id_or_raise(parent_id, "parent_id")
-    if not isinstance(text, str) or not text.strip() \
+    if type(text) is not str or not text.strip() \
             or len(text) > _MAX_TEXT or "\x00" in text:
         raise ValueError("invalid feed text")
     return {
@@ -342,11 +342,11 @@ def sf_picklist_values(fields: Any, field_name: Any) -> list:
     if type(fields) is not list:
         return []
     for row in fields:
-        if isinstance(row, dict) and row.get("name") == name:
+        if type(row) is dict and row.get("name") == name:
             values = row.get("picklistValues")
             if type(values) is not list:
                 return []
-            return [dict(v) for v in values if isinstance(v, dict)]
+            return [dict(v) for v in values if type(v) is dict]
     return []
 
 

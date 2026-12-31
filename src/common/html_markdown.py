@@ -35,7 +35,7 @@ def convert_html_to_markdown(text: object) -> Optional[str]:
     dropped by the upstream converter and an empty result
     reads as None so callers fail closed with 400.
     """
-    if not isinstance(text, str):
+    if type(text) is not str:
         return None
     stripped = text.strip()
     if not stripped or len(stripped) > _MAX_HTML_LEN:
@@ -49,6 +49,6 @@ def convert_html_to_markdown(text: object) -> Optional[str]:
         markdown = markdownify(stripped, heading_style="ATX")
     except Exception:  # noqa: BLE001 - upstream parse refusal
         return None
-    if not isinstance(markdown, str) or not markdown.strip():
+    if type(markdown) is not str or not markdown.strip():
         return None
     return markdown.strip()

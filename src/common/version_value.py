@@ -21,6 +21,7 @@ from packaging.version import InvalidVersion, Version
 from src.common.session_value import secret_shaped_text
 from src.common.upgrade_value import (
     judged_flag, judged_marker_field, judged_required_text)
+from .policy_value import plain_text_or_none
 
 _SCHEMA_CAP = 10**9
 _VERSION_TEXT_CAP = 128
@@ -31,11 +32,7 @@ _COUNTER_CAP = 2**63 - 1
 _COUNTER_TEXT_RE = re.compile(r"(0|[1-9][0-9]*)")
 
 
-def _plain_text(value: Any) -> Optional[str]:
-    """真文本底层拷贝：str 子类钩子（strip 等）绝不跑。"""
-    if not isinstance(value, str):
-        return None
-    return str.__getitem__(value, slice(None))
+_plain_text = plain_text_or_none
 
 
 def judged_schema_version(value: Any) -> Optional[int]:

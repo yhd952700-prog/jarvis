@@ -35,9 +35,9 @@ _MAGIC = {
 
 
 def convert_to_markdown(raw: object, fmt: object) -> Optional[str]:
-    if not isinstance(raw, (bytes, bytearray)) or not raw:
+    if type(raw) not in (bytes, bytearray) or not raw:
         return None
-    if fmt not in MARKDOWN_FORMATS:
+    if type(fmt) is not str or fmt not in MARKDOWN_FORMATS:
         return None
     data = bytes(raw)
     if len(data) > _MAX_BYTES:
@@ -53,6 +53,6 @@ def convert_to_markdown(raw: object, fmt: object) -> Optional[str]:
     except Exception:
         return None
     text = getattr(result, "markdown", None)
-    if not isinstance(text, str) or not text.strip():
+    if type(text) is not str or not text.strip():
         return None
     return text[:_MAX_OUTPUT]

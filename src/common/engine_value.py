@@ -31,6 +31,7 @@ from typing import Any, Optional
 
 from .atomic_value import strict_json_loads
 from .redaction import contains_secret
+from src.common.path_value import filler_or_noncharacter
 
 MAX_METHOD_LEN = 128
 MAX_SPACE_LEN = 256
@@ -64,9 +65,7 @@ def _bad_chars(value: str, allow_newline: bool = False) -> bool:
     return False
 
 
-def _filler(text: str) -> bool:
-    from .path_value import filler_or_noncharacter
-    return filler_or_noncharacter(text)
+_filler = filler_or_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _entity_shadow(text: str) -> bool:

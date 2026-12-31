@@ -384,7 +384,8 @@ def invite_row_field_or_none(key: Any, fields: Any) -> Optional[str]:
             and text[-1] in "]»)】》」』〉〕":
         text = text[1:-1].strip()
     folded = shadow_fold_text(text).strip().strip("。｡")
-    if folded in fields:
+    from src.common.policy_value import exact_str_member
+    if exact_str_member(folded, fields):
         return folded
     # Invite-check-i: synonym/non-ASCII namespace shadow keys
     # (account:principal / human密principal) beside the exact

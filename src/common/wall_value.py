@@ -56,6 +56,7 @@ import math
 import time
 import unicodedata
 from typing import Any, Dict, Optional
+from src.common.policy_value import has_substance
 
 WALL_TITLE_MAX_CHARS = 500
 WALL_PERSON_MAX_CHARS = 128
@@ -101,8 +102,7 @@ def _secret(text: str) -> bool:
     return compact != text and secret_shaped_text(compact)
 
 
-def _has_substance(text: str) -> bool:
-    return any(unicodedata.category(ch)[0] in "LNS" for ch in text)
+_has_substance = has_substance  # sole authority (ci-other-cluster-a18)
 
 
 def _reserved(text: str) -> bool:

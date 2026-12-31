@@ -164,13 +164,7 @@ def judged_spend_params(value):
     return out
 
 
-def spend_error_parts(error, label: str) -> dict:
-    """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = f"{label} core refused"
-    return parts
+from src.common.failure_value import labelled_error_parts as spend_error_parts  # noqa: F401
 
 
 def spend_rows_or_raise(value: Any, name: str) -> Any:

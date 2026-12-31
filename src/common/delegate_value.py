@@ -54,6 +54,7 @@ from src.common.gateway_value import trust_unit
 from src.common.principal_names import shadow_fold_text
 from src.common.sanitize_value import judged_text as _raw_text
 from src.common.upgrade_value import judged_flag
+from src.common.policy_value import has_substance
 
 __all__ = [
     "DELEGATE_ROLES", "DELEGATE_STATUSES", "judged_approval_required",
@@ -113,8 +114,7 @@ def judged_delegate_text(value: Any, cap: int = 500) -> str:
     return text
 
 
-def _visible(text: str) -> bool:
-    return any(unicodedata.category(ch)[0] in "LNS" for ch in text)
+_visible = has_substance  # sole authority (ci-other-cluster-a18)
 
 
 def judged_title(value: Any) -> Optional[str]:

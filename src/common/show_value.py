@@ -16,10 +16,12 @@ Text judgement delegates to ``open_value.judged_text``.
 """
 from __future__ import annotations
 
+from .policy_value import port_or_none as _port_or_none
+
 import html
 import math
 import re
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping
 
 from .open_value import judged_text
 
@@ -83,11 +85,7 @@ def show_flag(value: Any) -> bool:
     return value is True
 
 
-def judged_port(value: Any) -> Optional[int]:
-    """Real int port 1..65535, else None (bool/text never port)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 65535 else None
+judged_port = _port_or_none
 
 
 def trace_id_text(value: Any) -> str:

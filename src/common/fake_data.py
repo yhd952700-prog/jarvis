@@ -23,15 +23,15 @@ _MAX_COUNT = 20
 def fake_people(seed: object, count: object,
                 locale: object) -> dict | None:
     """Seeded fake rows, or ``None`` if input is invalid."""
-    if isinstance(seed, bool) or not isinstance(seed, int):
+    if type(seed) is not int:
         return None
     if not -2**31 <= seed < 2**31:
         return None
-    if isinstance(count, bool) or not isinstance(count, int):
+    if type(count) is not int:
         return None
     if not 1 <= count <= _MAX_COUNT:
         return None
-    if not isinstance(locale, str) or locale not in _LOCALES:
+    if type(locale) is not str or locale not in _LOCALES:
         return None
     from faker import Faker
 

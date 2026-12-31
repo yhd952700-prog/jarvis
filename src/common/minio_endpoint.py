@@ -24,7 +24,7 @@ _MAX_ENDPOINTS = 32
 
 def minio_endpoint_check(text: object) -> dict | None:
     """S3 endpoint summary for an endpoint list, or ``None``."""
-    if not isinstance(text, str) or not text.strip():
+    if type(text) is not str or not text.strip():
         return None
     if len(text) > _MAX_LEN:
         return None

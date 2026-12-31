@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 from typing import Any, Optional
+from .policy_value import strict_int
 
 # A sandbox run longer than a day is a hung run, not a limit; config
 # timeouts for skill/plugin entrypoints are far smaller (300s import
@@ -42,11 +43,9 @@ def bounded_positive_int(value: Any, *, high: int) -> Optional[int]:
     Bool/str/container/NaN/inf/<=0 are garbage and read None (no
     limit declared), never a crash and never an unbounded limit.
     """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
+    if type(value) is int:
         number = value
-    elif isinstance(value, float) and math.isfinite(value) \
+    elif type(value) is float and math.isfinite(value) \
             and value == int(value):
         number = int(value)
     else:
@@ -166,10 +165,7 @@ def command_list(value: Any) -> Optional[list]:
     return list(value)
 
 
-def exit_code_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value
+exit_code_or_none = strict_int
 
 
 def nonneg_int_or_zero(value: Any, *, high: int = 10 ** 15) -> int:

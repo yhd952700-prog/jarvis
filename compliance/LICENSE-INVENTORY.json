@@ -1,5 +1,5 @@
 {
-  "count": 459,
+  "count": 460,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1710,6 +1710,13 @@
       "version": "26.3"
     },
     {
+      "license": "BSD License",
+      "name": "pandas",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.2"
+    },
+    {
       "license": "MIT",
       "name": "pangu",
       "registered": true,
@@ -2988,7 +2995,7 @@
       "name": "typer",
       "registered": true,
       "risk": "low",
-      "version": "0.34.0"
+      "version": "0.27.3"
     },
     {
       "license": "MIT",

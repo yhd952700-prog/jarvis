@@ -59,7 +59,7 @@ def window_icon_verdict_or_none(
     verdict: Any, op: str, facts: Any, *, has_exc: bool,
 ) -> Optional[dict]:
     """Exact TS window-icon verdict for the staged facts."""
-    if type(facts) is not dict:
+    if type(facts) is not dict or type(op) is not str:
         return None
     stage = _stage(facts)
     if stage is not None:
@@ -102,7 +102,7 @@ def stop_log_verdict_or_none(
     verdict: Any, op: str, facts: Any, *, has_exc: bool,
 ) -> Optional[dict]:
     """Exact TS stop-log verdict for the staged facts."""
-    if type(facts) is not dict:
+    if type(facts) is not dict or type(op) is not str:
         return None
     stage = _stage(facts)
     if stage is not None:
@@ -139,7 +139,7 @@ def platform_verdict_or_none(
     verdict: Any, op: str, facts: Any, *, has_exc: bool,
 ) -> Optional[dict]:
     """Exact TS no-window-flags verdict for the staged facts."""
-    if type(facts) is not dict:
+    if type(facts) is not dict or type(op) is not str:
         return None
     if op == "platform":
         if facts.get("outcome") == "error":

@@ -54,6 +54,7 @@ from ..common.remote_value import (
 from ..common.fs_permissions import restrict_to_current_user
 from ..common.request_context import current_origin
 from .policy import require_admin_principal
+from ..common.policy_value import safe_attr as _safe_attr
 
 router = APIRouter(prefix="/v1/lan-access", tags=["lan-access"])
 
@@ -223,12 +224,6 @@ def _require_local() -> None:
         )
 
 
-def _safe_attr(obj: Any, name: str) -> Any:
-    """篡改 property 不崩状态面、不回吐异常文案。"""
-    try:
-        return getattr(obj, name, None)
-    except Exception:  # noqa: BLE001
-        return None
 
 
 class _Runtime:

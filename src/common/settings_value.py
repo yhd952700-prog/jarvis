@@ -22,6 +22,7 @@ from typing import Any, Iterable, Optional
 
 from .open_value import judged_text
 from .restart_value import judged_flag
+from src.common.policy_value import has_substance
 
 __all__ = [
     "judged_account_settings",
@@ -67,9 +68,7 @@ def _noncharacter(text: str) -> bool:
                or ord(ch) & 0xFFFE == 0xFFFE for ch in text)
 
 
-def _has_substance(text: str) -> bool:
-    return any(unicodedata.category(ch)[0] in "LN"
-               or unicodedata.category(ch) == "So" for ch in text)
+_has_substance = has_substance  # sole authority (ci-other-cluster-a18)
 
 
 def _canonical_key(key: str) -> str:

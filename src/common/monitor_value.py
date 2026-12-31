@@ -156,6 +156,9 @@ def details(value: Any) -> dict:
 def enum_or(value: Any, enum_cls: Any, default: Any) -> Any:
     """Enum member or its exact value only; garbage reads default,
     a truthy string like "false" never poses as a severity."""
+    from enum import EnumType
+    if type(enum_cls) is not EnumType:
+        return None
     if type(value) is enum_cls:
         return value
     judged = clean_text_or_none(value, 64)

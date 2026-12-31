@@ -47,7 +47,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -192,10 +191,11 @@ def _pytest_verdict(xml_path: str | None) -> tuple[int, int, int, int] | None:
     if not xml_path or not os.path.isfile(xml_path):
         return None
     try:
-        root = ET.parse(xml_path).getroot()
-    except ET.ParseError:
-        return None
-    except OSError:
+        # Hardened single authority (DOCTYPE/entities rejected).
+        from src.common.xml_parse import parse_xml
+
+        root = parse_xml(Path(xml_path).read_bytes())
+    except (ValueError, OSError):
         return None
     suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
     if not suites:

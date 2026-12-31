@@ -36,18 +36,18 @@ def _get_converter():
 
 
 def _code(value: object) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
     code = value.strip().upper()
     return code if _CODE_RE.match(code) else ""
 
 
 def _on_date(value: object):
-    if isinstance(value, datetime):
+    if type(value) is datetime:
         return value.date()
-    if isinstance(value, date):
+    if type(value) is date:
         return value
-    if isinstance(value, str):
+    if type(value) is str:
         try:
             return date.fromisoformat(value.strip())
         except ValueError:
@@ -71,12 +71,9 @@ def currency_bounds(code: object):
 
 def convert_currency(amount: object, src: object, dst: object, on: object = None):
     """Convert at the ECB rate for explicit date ``on``; garbage -> None."""
-    if isinstance(amount, bool):
+    if type(amount) not in (int, float):
         return None
-    try:
-        value = float(amount)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
+    value = float(amount)
     if not math.isfinite(value) or value < 0:
         return None
     src_code, dst_code = _code(src), _code(dst)

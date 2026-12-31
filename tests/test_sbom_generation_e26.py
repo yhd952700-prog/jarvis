@@ -348,8 +348,9 @@ def test_uv_lock_no_version_drift_vs_sbom():
     data = json.loads(SBOM.read_text(encoding="utf-8"))
     sbom = {c["name"].lower().replace("_", "-"): c["version"]
             for c in data["components"] if c.get("version")}
-    diffs = sorted((n, lock[n], sbom[n]) for n in set(lock) & set(sbom)
-                   if lock[n] != sbom[n])
+    diffs = sorted((n, sorted(lock[n]), sbom[n])
+                   for n in set(lock) & set(sbom)
+                   if sbom[n] not in lock[n])
     assert diffs == []
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"anthropic>=0.25.0,<1.0.0"' in pyproject

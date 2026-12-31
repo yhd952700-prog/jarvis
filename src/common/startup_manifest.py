@@ -66,8 +66,8 @@ GATEWAY_STARTUP_THREADS = (
 
 
 def startup_thread(key: object) -> StartupThread:
-    if not isinstance(key, str):
-        raise KeyError(key)
+    if type(key) is not str:
+        raise KeyError(type(key).__name__)
     for entry in GATEWAY_STARTUP_THREADS:
         if entry.key == key:
             return entry

@@ -90,8 +90,10 @@ def canonical_ip_text(address) -> str:
     lowercase hex, no leading zeros, longest zero run (>=2, first
     wins) compressed.  IPv4 keeps dotted decimal.
     """
-    if isinstance(address, ipaddress.IPv4Address):
+    if type(address) is ipaddress.IPv4Address:
         return str(address)
+    if type(address) is not ipaddress.IPv6Address:
+        raise ValueError("address must be an IP address")
     groups = [int(address) >> shift & 0xFFFF
               for shift in range(112, -1, -16)]
     best_start, best_len = -1, 0

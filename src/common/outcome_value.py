@@ -44,7 +44,7 @@ def outcome_error_parts(error: Any) -> dict:
 # separate from the worker confirms done against a stated
 # definition of done with evidence; self-verify never closes.
 def _token(value):
-    if not isinstance(value, str) or isinstance(value, bool):
+    if type(value) is not str:
         return None
     if not value or len(value) > 128 or any(c.isspace() for c in value):
         return None
@@ -52,7 +52,7 @@ def _token(value):
 
 
 def _bounded_text(value, limit=500):
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > limit or any(ord(c) < 32 for c in value):
         return None
@@ -61,11 +61,12 @@ def _bounded_text(value, limit=500):
 
 def judged_outcome_close(worker, verifier, definition, evidence, verdict):
     w, v = _token(worker), _token(verifier)
-    if w is None or v is None or verdict not in ("done", "not_done"):
+    if w is None or v is None or type(verdict) is not str \
+            or type(verdict) is not str or verdict not in ("done", "not_done"):
         return None
-    if definition is not None and not isinstance(definition, str):
+    if definition is not None and type(definition) is not str:
         return None
-    if evidence is not None and not isinstance(evidence, str):
+    if evidence is not None and type(evidence) is not str:
         return None
     if w == v:
         return "refuse_self_verify"

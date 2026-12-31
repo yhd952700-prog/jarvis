@@ -43,7 +43,7 @@ MAX_INTERRUPT_ID = 128
 
 def judged_interrupt_resume(decision, *, interrupt_id, resume_id,
                             consequential, timed_out):
-    if decision not in _INTERRUPT_DECISIONS:
+    if type(decision) is not str or decision not in _INTERRUPT_DECISIONS:
         return None
     if type(consequential) is not bool or type(timed_out) is not bool:
         return None

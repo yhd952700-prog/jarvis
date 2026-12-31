@@ -16,7 +16,7 @@ from typing import Optional
 
 def safe_filename(name: object) -> Optional[str]:
     """Return a universally valid filename, or None for garbage."""
-    if not isinstance(name, str) or not name.strip():
+    if type(name) is not str or not name.strip():
         return None
     try:
         from pathvalidate import sanitize_filename

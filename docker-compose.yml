@@ -13,7 +13,7 @@ services:
       # ONLY JARVIS_ENV cannot silently flip this deployment to non-production.
       JARVIS_ENV: ${APP_ENV:-staging}
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-jarvis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-jarvis}}
-      SECRET_KEY: ${SECRET_KEY:-replace-me}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env - no default for security}
       # JWT 签名密钥。留空 → 每个进程各生成一把：重启即全端登出，多 worker
       # 还会让登录「成功」而下一个请求 401。生成一把再填：
       #   python -c "import secrets;print(secrets.token_urlsafe(48))"
@@ -24,7 +24,7 @@ services:
       # 审计数据库路径 —— 必须显式设置，默认路径被 HC-01 冻结保护
       AUDIT_DB_PATH: /app/data/audit_store.db
       # 人类身份注册表完整性密钥 —— 不设则所有注册行被拒绝（fail-closed）
-      JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ${JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY:-dev-integrity-key-change-in-production}
+      JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ${JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY:?Set JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY in .env - no default for security}
       # 身份与凭据文件路径 —— 指向持久卷，容器重建后身份不丢失
       JARVIS_HUMAN_IDENTITIES_FILE: /app/data/human_identities.json
       JARVIS_AUTH_SECRETS_FILE: /app/data/auth_secrets.json

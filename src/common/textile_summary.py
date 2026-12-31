@@ -28,6 +28,8 @@ class TextileCounter(HTMLParser):
         self._row_has_th = False
 
     def handle_starttag(self, tag, attrs):
+        if type(tag) is not str:
+            return
         self.tags.append(tag)
         if tag == "p" and "blockquote" not in self.stack:
             if dict(attrs).get("class") == "footnote":
@@ -41,6 +43,8 @@ class TextileCounter(HTMLParser):
         self.stack.append(tag)
 
     def handle_endtag(self, tag):
+        if type(tag) is not str:
+            return
         if tag == "tr" and self._row_has_th:
             self.header_rows += 1
         if tag in self.stack:
@@ -50,7 +54,7 @@ class TextileCounter(HTMLParser):
 
 def summarize_textile(value: object) -> Optional[dict[str, Any]]:
     """Structure counts of pasted Textile markup, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

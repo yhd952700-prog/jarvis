@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-EAP-04 — Full-regression runner (standard library only).
+EAP-04 — Full-regression runner (stdlib + repo XML authority).
 
 Purpose
 -------
@@ -41,7 +41,6 @@ import json
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -86,11 +85,16 @@ def discover_chunks(tests_root: Path) -> list[tuple[str, str]]:
 def parse_junit(xml_path: Path) -> dict:
     """Parse one JUnit XML file into counters. Returns {} if unusable."""
     try:
-        tree = ET.parse(str(xml_path))
-    except (ET.ParseError, OSError):
-        return {}
+        # Hardened single authority (DOCTYPE/entities rejected); a crafted
+        # JUnit file must not entity-expand inside the regression runner.
+        repo = Path(__file__).resolve().parents[2]
+        if str(repo) not in sys.path:
+            sys.path.insert(0, str(repo))
+        from src.common.xml_parse import parse_xml
 
-    root = tree.getroot()
+        root = parse_xml(xml_path.read_bytes())
+    except (OSError, ValueError):
+        return {}
     # pytest writes <testsuites><testsuite>...; some versions write <testsuite>
     # at the root. Collect <testcase> elements wherever they live.
     counts = {"tests": 0, "passed": 0, "failed": 0, "error": 0, "skipped": 0}

@@ -95,7 +95,7 @@ def aggregator_entry(name: Any, value: Any,
     if not text:
         raise ValueError("metric name must be real text")
     number = score_or_raise(value)
-    if metadata is not None and not isinstance(metadata, dict):
+    if metadata is not None and type(metadata) is not dict:
         raise TypeError("metadata must be a dict or None")
     return text, number, metadata
 
@@ -532,7 +532,8 @@ def judged_metric_verdict(score: Any, threshold: Any,
     judged_threshold = eval_unit(threshold)
     if judged_score is None or judged_threshold is None:
         return None
-    if direction not in _METRIC_DIRECTIONS:
+    if type(direction) is not str \
+            or direction not in _METRIC_DIRECTIONS:
         return None
     if eval_text(explanation, MAX_METRIC_EXPLANATION) is None:
         return "refuse_no_explanation"

@@ -19,7 +19,7 @@ _MAX_LEN = 2048
 
 def postgres_dsn_check(dsn: object) -> dict | None:
     """Parsed Postgres DSN summary (no secrets), or ``None``."""
-    if not isinstance(dsn, str) or not dsn.strip():
+    if type(dsn) is not str or not dsn.strip():
         return None
     dsn = dsn.strip()
     if len(dsn) > _MAX_LEN:

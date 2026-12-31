@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import has_control
 
 MAX_KEY = 4096
 MAX_KEYS = 1000
@@ -25,8 +26,7 @@ MAX_ATTEMPTS = 1_000_000_000
 PEER_REVIEW_KIND = "peer_review"
 
 
-def _has_control(value: str) -> bool:
-    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+_has_control = has_control  # sole authority (ci-other-cluster-a18)
 
 
 def key_or_none(value: Any) -> Optional[str]:
@@ -79,11 +79,9 @@ def artifact_key(item: Any) -> Optional[str]:
         except (TypeError, ValueError, OverflowError):
             return None
         return text if len(text) <= MAX_KEY else None
-    if isinstance(item, bool):
-        return None
-    if isinstance(item, int):
+    if type(item) is int:
         return str(item) if abs(item) <= 2**63 - 1 else None
-    if isinstance(item, float):
+    if type(item) is float:
         return repr(item) if math.isfinite(item) else None
     return None
 

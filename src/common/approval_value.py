@@ -31,6 +31,7 @@ from typing import Any, Optional
 from .draft_value import (
     clean_draft_body, clean_draft_label, draft_body_or_none,
     draft_label_or_none)
+from src.common.policy_value import has_substance
 
 #: Subject becomes the approval title / push headline: one line.
 MAX_SUBJECT_CHARS = 500
@@ -59,17 +60,14 @@ _RAW_SLACK = 1024
 
 
 def _bare_email(text: str) -> bool:
-    """Bare email identity (approval-check-p).
-
-    ``alice@example.com`` read secret/PII-shaped and refused
-    on every approval face while principal/label/space faces
-    keep it as a legitimate identity; a bare email is PII,
-    not a credential.  Labelled email text is not a bare
-    fullmatch and still judges as PII below.
-    """
-    return re.fullmatch(
-        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
-        text) is not None
+    # Bare-email judgement sole authority is
+    # distill_value.bare_email_text (ci-other-cluster-b11):
+    # the backup copy used a looser pattern, so
+    # password=<v>@x.yz / bank_account=<d>@x.yz / pin=<d>@x.yz
+    # read as a bare email and rode backup text past the
+    # secret/PII judgement every other face applies.
+    from .distill_value import bare_email_text
+    return bare_email_text(text)
 
 
 def _labelled_value(text: str) -> bool:
@@ -335,9 +333,7 @@ def _noncharacter(text: str) -> bool:
                or (ord(ch) & 0xFFFE) == 0xFFFE for ch in text)
 
 
-def _has_substance(text: str) -> bool:
-    return any(unicodedata.category(ch)[0] in "LN"
-               or unicodedata.category(ch) == "So" for ch in text)
+_has_substance = has_substance  # sole authority (ci-other-cluster-a18)
 
 
 def _reserved_identity(text: str) -> bool:

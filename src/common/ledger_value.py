@@ -90,11 +90,14 @@ def _secret_shaped(text: str) -> bool:
 
 
 def _bare_email(value: Any) -> bool:
-    """Bare email is an identity, not a credential
-    (expense check H; principal-check-o keep)."""
-    return type(value) is str and bool(re.fullmatch(
-        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
-        value))
+    # Bare-email judgement sole authority is
+    # distill_value.bare_email_text (ci-other-cluster-b11):
+    # the backup copy used a looser pattern, so
+    # password=<v>@x.yz / bank_account=<d>@x.yz / pin=<d>@x.yz
+    # read as a bare email and rode backup text past the
+    # secret/PII judgement every other face applies.
+    from .distill_value import bare_email_text
+    return type(value) is str and bare_email_text(value)
 
 
 def _clean_text(value: Any, cap: int) -> Optional[str]:

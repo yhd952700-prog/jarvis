@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from itertools import islice
 from typing import Any, Optional
+from src.common.policy_value import is_exact_int
 
 MAX_WORKERS = 64
 MAX_TASKS_PER_THREAD = 100000
@@ -22,11 +23,7 @@ MAX_TIER_WINDOW = 7 * 24 * 3600
 MAX_TIMEOUT = 86400.0
 
 
-def _exact_int(value: Any) -> bool:
-    # Exact type only (semaphore-check-c): an int subclass with
-    # comparison hooks claimed any bound in range while carrying
-    # 10**9, and the evil object itself rode downstream.
-    return type(value) is int
+_exact_int = is_exact_int  # sole authority (ci-other-cluster-a18)
 
 
 def _exact_number(value: Any) -> bool:

@@ -24,8 +24,6 @@ Former Python judgement deleted.
 """
 from __future__ import annotations
 
-from decimal import Decimal
-from fractions import Fraction
 
 from typing import Any
 
@@ -34,18 +32,9 @@ from typing import Any
 MAX_COUNT = 2**63 - 1
 
 
-def _fact(value: Any):
-    """Probe: kind + float() repr string; verdict in TS."""
-    if value is None:
-        return {"kind": "none", "value": None}
-    if isinstance(value, bool):
-        return {"kind": "bool", "value": None}
-    if type(value) not in (int, float, str, Decimal, Fraction):
-        return {"kind": "invalid", "value": None}
-    try:
-        return {"kind": "value", "value": repr(float(value))}
-    except (TypeError, ValueError, OverflowError):
-        return {"kind": "invalid", "value": None}
+from src.common.money_amount import numeric_fact as numeric_probe_fact  # noqa: F401
+
+_fact = numeric_probe_fact
 
 
 def nonneg_int(value: Any, default: int = 0) -> int:

@@ -25,7 +25,7 @@ MAX_OUTLINES = 100_000
 
 def summarize_opml(value: object) -> Optional[dict[str, Any]]:
     """Outline/feed/folder counts of pasted OPML, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

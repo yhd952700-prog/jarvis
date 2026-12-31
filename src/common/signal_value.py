@@ -15,6 +15,7 @@ import math as _math
 import signal as _signal
 import unicodedata as _unicodedata
 from typing import Any, Optional
+from src.common.distill_value import secret_shaped
 
 MAX_REASON = 256
 MAX_TYPE = 256
@@ -59,10 +60,7 @@ def _unsafe_text(text: str) -> bool:
     return False
 
 
-def _secret(text: str) -> bool:
-    from src.common.distill_value import secret_shaped
-
-    return secret_shaped(text)
+_secret = secret_shaped  # sole authority (ci-other-cluster-a18)
 
 
 def _clean_text(raw: Any, max_len: int) -> Optional[str]:
@@ -470,9 +468,4 @@ def judged_signal_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def signal_error_parts(error: Any, fallback: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
-    return parts
+from src.common.failure_value import fallback_error_parts as signal_error_parts  # noqa: F401

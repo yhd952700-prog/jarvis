@@ -56,18 +56,18 @@ def rea_boundary_check(ownership: Any, purpose: Any,
                        approved: Any) -> Dict[str, Any]:
     """DISCLAIMER boundary gate (batch 7): fail closed, never runs REA."""
     reasons = []
-    if purpose in _FORBIDDEN_PURPOSE:
+    if type(purpose) is str and purpose in _FORBIDDEN_PURPOSE:
         reasons.append("forbidden purpose under REA DISCLAIMER")
-    elif purpose not in _ALLOWED_PURPOSE:
+    elif type(purpose) is not str or purpose not in _ALLOWED_PURPOSE:
         reasons.append("unknown purpose, fail closed")
-    if ownership not in _ALLOWED_OWNERSHIP:
+    if type(ownership) is not str or ownership not in _ALLOWED_OWNERSHIP:
         reasons.append("target is not own/authorised")
     if approved is not True:
         reasons.append("Hughes approval not given")
     return {
         **rea_status(),
-        "ownership": ownership if isinstance(ownership, str) else None,
-        "purpose": purpose if isinstance(purpose, str) else None,
+        "ownership": ownership if type(ownership) is str else None,
+        "purpose": purpose if type(purpose) is str else None,
         "allowed": not reasons,
         "reasons": reasons,
     }

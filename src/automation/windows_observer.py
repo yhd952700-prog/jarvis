@@ -38,6 +38,7 @@ from src.common.windows_value import (
     rect_or_none as _rect_or_none,
     text_or_empty as _text,
 )
+from src.common.policy_value import safe_attr as _safe_attr
 
 Rect = Tuple[int, int, int, int]
 
@@ -540,11 +541,6 @@ class WindowsObserver:
             return default
 
 
-def _safe_attr(obj: Any, name: str) -> Any:
-    try:
-        return getattr(obj, name, "")
-    except Exception:
-        return ""
 
 
 def _covers(bounds: Rect, monitor: Rect) -> bool:

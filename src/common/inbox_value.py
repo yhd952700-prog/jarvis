@@ -12,6 +12,8 @@ import re
 import time
 import unicodedata
 from typing import Any, Optional
+from src.common.policy_value import true_bool
+from src.common.policy_value import exact_str_or_none
 
 CHANNELS = ("telegram", "whatsapp", "email")
 SOURCES = ("inbound", "gmail")
@@ -52,8 +54,7 @@ def _shadow_or_secret(text: str) -> bool:
     return bool(text) and _split_secret(text)
 
 
-def _exact(value: Any) -> Optional[str]:
-    return value if type(value) is str else None
+_exact = exact_str_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def _bad_chars(text: str, multiline: bool = False) -> bool:
@@ -123,8 +124,7 @@ def inbox_created_or_none(value: Any) -> Any:
     return None
 
 
-def inbox_flag(value: Any) -> bool:
-    return value is True
+inbox_flag = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def _label_or_raise(value: Any, what: str, limit: int = _LABEL_MAX,

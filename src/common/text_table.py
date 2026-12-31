@@ -68,6 +68,8 @@ def _probe_chars(value: Any) -> tuple[list[Any], str]:
     """
     elements: list[Any] = []
     codes: list[str] = []
+    if type(value) is not str:
+        return elements, ""
     for ch in value:
         code = ord(ch)
         if ch in "\t\n\r":
@@ -104,7 +106,7 @@ def render_text_table(
     """渲染终端文本表格（无尾随换行），宽度/截断/填充归 rich。"""
     # Probes staged in legacy order, stopping where
     # the old gates would have raised; TS decides.
-    headers_truthy = bool(headers)
+    headers_truthy = type(headers) in (list, tuple) and bool(headers)
     rule_in: bool | None = None
     max_is_none: bool | None = None
     max_is_int: bool | None = None
@@ -117,16 +119,16 @@ def render_text_table(
     body_elements: list[list[list[Any]]] = []
     body_classes: list[list[str]] = []
     if headers_truthy:
-        rule_in = bool(rule in ("columns", "full"))
+        rule_in = type(rule) is str and rule in ("columns", "full")
         if rule_in:
             max_is_none = max_column_width is None
             if not max_is_none:
-                max_is_int = isinstance(max_column_width, int)
+                max_is_int = type(max_column_width) is int
                 if max_is_int:
                     max_lt_one = bool(max_column_width < 1)
             if max_is_none or (max_is_int and not max_lt_one):
                 separator_kind = (
-                    "str" if isinstance(separator, str) else "other")
+                    "str" if type(separator) is str else "other")
                 _, separator_classes = _probe_chars(separator)
                 if separator_kind == "str" \
                         and set(separator_classes) <= {"K"}:
@@ -137,14 +139,20 @@ def render_text_table(
                 if separator_kind == "str" and separator_truthy \
                         and set(separator_classes) <= {"K"}:
                     for header in headers:
-                        elements, codes = _probe_chars(str(header))
+                        elements, codes = _probe_chars(
+                            header if type(header) is str else
+                            str(header) if type(header) in (int, float, bool)
+                            else type(header).__name__)
                         head_elements.append(elements)
                         head_classes.append(codes)
-                    for row in rows:
+                    for row in rows if type(rows) in (list, tuple) else ():
                         row_elements: list[list[Any]] = []
                         row_classes: list[str] = []
-                        for cell in row:
-                            elements, codes = _probe_chars(str(cell))
+                        for cell in row if type(row) in (list, tuple) else ():
+                            elements, codes = _probe_chars(
+                                cell if type(cell) is str else
+                                str(cell) if type(cell) in (int, float, bool)
+                                else type(cell).__name__)
                             row_elements.append(elements)
                             row_classes.append(codes)
                         body_elements.append(row_elements)
@@ -171,11 +179,11 @@ def render_text_table(
     if action == "refuse_empty":
         raise TextTableError("表头不能为空")
     if action == "refuse_rule":
-        raise TextTableError(f"未知分隔线样式：{rule!r}")
+        raise TextTableError(f"未知分隔线样式：{rule if type(rule) is str else type(rule).__name__}")
     if action == "refuse_max":
-        raise TextTableError(f"列宽上限非法：{max_column_width!r}")
+        raise TextTableError(f"列宽上限非法：{max_column_width if type(max_column_width) is int else type(max_column_width).__name__}")
     if action == "refuse_separator":
-        raise TextTableError(f"分隔符非法：{separator!r}")
+        raise TextTableError(f"分隔符非法：{separator if type(separator) is str else type(separator).__name__}")
     if action == "refuse_ragged":
         ragged = body_classes[verdict["row_index"]]
         raise TextTableError(

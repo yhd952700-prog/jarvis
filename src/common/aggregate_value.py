@@ -80,7 +80,8 @@ def judged_aggregate_method(value: Any, methods: Any) -> Optional[str]:
     from src.common.report_value import judged_report_vocab
     if type(methods) not in (tuple, list, set, frozenset, dict):
         return None
-    vocab = tuple(methods)
+    from src.common.policy_value import exact_str_items
+    vocab = exact_str_items(methods)
     return judged_report_vocab(value, vocab) or None
 
 

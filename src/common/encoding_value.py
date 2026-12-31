@@ -31,6 +31,7 @@ from .failure_value import (
     failure_params_or_none,
     failure_space_or_none,
 )
+from src.common.policy_value import strict_int
 
 __all__ = [
     "encoding_envelope_space",
@@ -180,8 +181,7 @@ def encoding_error_parts(error: Any, core: str) -> Dict[str, Any]:
             "reason": reason, "params": parts["params"]}
 
 
-def _exact_int(value: Any) -> Optional[int]:
-    return value if type(value) is int else None
+_exact_int = strict_int  # sole authority (ci-other-cluster-a18)
 
 
 def _fact_len(params: Dict[str, Any], key: str) -> Optional[int]:

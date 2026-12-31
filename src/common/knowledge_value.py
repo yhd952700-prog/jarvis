@@ -47,6 +47,7 @@ from __future__ import annotations
 import math
 import unicodedata
 from typing import Any, Optional
+from src.common.policy_value import true_bool
 
 __all__ = [
     "clean_metadata",
@@ -165,8 +166,7 @@ def _clean_label_text(value: Any, cap: int) -> Optional[str]:
     return text
 
 
-def judged_scope_flag(value: Any) -> bool:
-    return value is True
+judged_scope_flag = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def _identity_canonical(value: Any, cap: int = 256) -> Optional[str]:

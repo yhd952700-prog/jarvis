@@ -120,6 +120,17 @@ _UNDETERMINABLE_MSG = (
 )
 
 
+def _env_get(source: "object", name: str) -> Optional[str]:
+    """Exact mapping read (backend A14): only an exact dict or
+    os.environ is a source, only exact str values count -- evil
+    dict/str subclasses crash get/strip hooks, garbage reads
+    unset (undeterminable), never a fabricated posture."""
+    if type(source) is not dict and source is not os.environ:
+        return None
+    value = source.get(name)  # type: ignore[union-attr]
+    return value if type(value) is str else None
+
+
 def _strict_enabled(source: "object") -> bool:
     """Resolve the strict-mode opt-in from a mapping.
 
@@ -127,7 +138,8 @@ def _strict_enabled(source: "object") -> bool:
     Any other non-empty value is treated as ENABLED (fail-closed toward
     protection) and warned, so a typo'd opt-in cannot silently weaken posture.
     """
-    raw = ((source.get(STRICT_ENV) or source.get(LEGACY_STRICT_ENV)) if hasattr(source, "get") else None) or ""  # type: ignore[union-attr]
+    raw = (_env_get(source, STRICT_ENV)
+           or _env_get(source, LEGACY_STRICT_ENV)) or ""
     # flag-check-c: shadow "false" read unrecognized -> strict
     # ON despite explicit disable; canonical word sole authority.
     from src.common.bool_value import judged_bool_word
@@ -157,7 +169,7 @@ def deployment_posture(env: Optional["object"] = None) -> Posture:
 
     present: "dict[str, bool]" = {}
     for name in POSTURE_ENV_VARS:
-        raw = source.get(name)  # type: ignore[union-attr]
+        raw = _env_get(source, name)
         if raw is None:
             continue
         value = raw.strip()
@@ -175,7 +187,7 @@ def deployment_posture(env: Optional["object"] = None) -> Posture:
     # Priority resolution: the highest-priority non-blank variable decides.
     for name in POSTURE_ENV_VARS:
         if name in present:
-            raw_value = source.get(name).strip()  # type: ignore[union-attr]
+            raw_value = (_env_get(source, name) or "").strip()
             is_prod = present[name]
             conflict = any(v != is_prod for v in present.values())
             return Posture(
@@ -215,9 +227,9 @@ def is_production(
             # priority order has already picked a winner; surface the split so
             # operators can fix the misconfiguration.
             declared = {
-                n: source.get(n)  # type: ignore[union-attr]
+                n: _env_get(source, n)
                 for n in POSTURE_ENV_VARS
-                if (source.get(n) or "").strip()  # type: ignore[union-attr]
+                if (_env_get(source, n) or "").strip()
             }
             logger.warning(
                 "Deployment posture CONFLICT: variables disagree (%s); resolved "
@@ -277,5 +289,5 @@ def describe_posture(
         "conflict": posture.conflict,
         "strict": strict,
         "strict_raised": strict_raised,
-        "vars": {n: source.get(n) for n in POSTURE_ENV_VARS},  # type: ignore[union-attr]
+        "vars": {n: _env_get(source, n) for n in POSTURE_ENV_VARS},
     }

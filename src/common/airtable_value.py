@@ -9,6 +9,9 @@ ValueError，零调用拒绝；读面垃圾清洗读空/跳过坏行，绝不
 """
 from __future__ import annotations
 
+from src.common.crm_value import bool_or_default as _bool_or_default
+from src.common.crm_value import dict_copy_value as _dict_copy_value
+
 import json
 import unicodedata
 from typing import Any, Optional
@@ -39,7 +42,7 @@ _MAX_ITEMS = 100
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    if not type(value) is str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -156,7 +159,7 @@ def airtable_string_list(value: Any, what: str) -> Optional[list]:
     拆、delete_records 裸串逐字删），去重保序。"""
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
@@ -252,19 +255,10 @@ def airtable_formula_text(value: Any, what: str = "formula") -> str:
                                   multiline=True)
 
 
-def airtable_bool_value(value: Any, default: bool = False) -> bool:
-    """读面旗标：只有真 True 读真（deleted="false" 此前原样
-    返回真值字符串，调用方读已删除）。"""
-    if value is None:
-        return default
-    return value is True
+airtable_bool_value = _bool_or_default
 
 
-def airtable_dict_value(value: Any) -> dict:
-    if not isinstance(value, dict):
-        return {}
-    copied = crm_deep_copy(value)
-    return copied if isinstance(copied, dict) else {}
+airtable_dict_value = _dict_copy_value
 
 
 def airtable_dict_rows(value: Any) -> list:

@@ -20,6 +20,7 @@ from .path_value import _windows_alias_stem, mixed_homoglyph
 from .principal_names import reserved_principal_identity, shadow_fold_text
 from .profile_value import judge_single_line, profile_flag, single_line_for_prompt
 from .session_value import secret_shaped_text
+from src.common.policy_value import true_bool
 
 _ENCODED_SHADOW = re.compile(r"%(?:2e|2f|3a|5c|00)", re.IGNORECASE)
 _DOMAIN_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
@@ -334,5 +335,4 @@ def org_matches(result: Any) -> bool:
     return type(result) is dict and result.get("matches") is True
 
 
-def org_cli_flag(value: Any) -> bool:
-    return value is True
+org_cli_flag = true_bool  # sole authority (ci-other-cluster-a18)

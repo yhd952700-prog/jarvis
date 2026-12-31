@@ -27,6 +27,7 @@ from src.common.profile_value import judge_single_line
 from src.common.principal_names import (
     reserved_principal_identity, shadow_fold_text)
 from src.common.session_value import secret_shaped_text
+from src.common.policy_value import exact_str_or_none
 
 MAX_REASON_CHARS = 512
 MAX_RESULT_CHARS = 20000
@@ -43,8 +44,7 @@ def exact_dict_or_none(value: Any) -> Optional[Dict[str, Any]]:
     return value if type(value) is dict else None
 
 
-def _exact_text(value: Any) -> Optional[str]:
-    return value if type(value) is str else None
+_exact_text = exact_str_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def _split_secret(text: str) -> bool:

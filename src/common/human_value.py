@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 import unicodedata
+from .policy_value import safe_attr as _safe_attr
 
 __all__ = [
     "MAX_HUMAN_WAITS", "MAX_PARTICIPANTS", "MAX_PARTICIPANT_SESSIONS",
@@ -265,12 +266,6 @@ def judged_context(value: Any) -> Optional[str]:
     return value
 
 
-def _safe_attr(viewer: Any, name: str) -> Any:
-    """Property hooks on a forged viewer must not crash/throw."""
-    try:
-        return getattr(viewer, name, None)
-    except Exception:  # noqa: BLE001 - fail-closed judgement
-        return None
 
 
 def viewer_is_root(viewer: Any) -> bool:

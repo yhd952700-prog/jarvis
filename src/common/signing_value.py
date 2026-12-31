@@ -27,6 +27,7 @@ from typing import Any, Optional
 
 from .atomic_value import strict_json_loads
 from .redaction import contains_secret
+from src.common.policy_value import exact_bool_or_none
 
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_TEXT = 4096
@@ -153,8 +154,7 @@ def judged_export_format(value: Any) -> Optional[str]:
     return value if type(value) is str and value in ("pem", "base64") else None
 
 
-def exact_flag(value: Any) -> Optional[bool]:
-    return value if type(value) is bool else None
+exact_flag = exact_bool_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def same_resolved_path(a: Any, b: Any) -> bool:

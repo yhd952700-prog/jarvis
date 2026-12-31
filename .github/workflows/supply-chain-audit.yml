@@ -2,8 +2,9 @@
 # + cargo-check for sdk/rust (2026-12-25: the Rust SDK had audit coverage
 # but nothing ever compiled it in CI, so a Dependabot major bump breaking
 # the build would land unseen).
-# Non-blocking baseline: all jobs are continue-on-error; findings surface
-# in the job log for triage, nothing gates a merge yet. This complements
+# Non-blocking baseline: govulncheck + cargo-audit are continue-on-error;
+# findings surface in the job log for triage. cargo-check is the
+# exception and gates for real (it is a compile check, not a baseline). This complements
 # trivy/pip-audit (Python + image surface) with the Go and Rust surfaces
 # they do not cover.
 # Verified against integration/jarvis-2.0 3b7cd9b23:
@@ -24,6 +25,17 @@ on:
     - cron: "7 6 * * 1"
   workflow_dispatch:
   pull_request:
+    paths:
+      - "go-engine/**"
+      - "sdk/go/**"
+      - "sdk/rust/**"
+      - ".github/workflows/supply-chain-audit.yml"
+  # push mirrors pull_request paths (workflow cluster32): cargo-check is
+  # blocking, but batches land by direct push to main -- without this
+  # trigger a Rust SDK build break landed unseen until the Monday
+  # schedule, the exact failure cargo-check was added to catch.
+  push:
+    branches: [main]
     paths:
       - "go-engine/**"
       - "sdk/go/**"
@@ -91,7 +103,10 @@ jobs:
   cargo-check:
     name: cargo check (sdk/rust)
     runs-on: ubuntu-24.04
-    continue-on-error: true
+    # Blocking on purpose (workflow cluster29): a compile check is not
+    # a findings baseline. With continue-on-error a build break still
+    # reported a green job and landed unseen -- the exact failure this
+    # job was added to catch.
     timeout-minutes: 15
     steps:
       - name: Checkout

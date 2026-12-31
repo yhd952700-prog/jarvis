@@ -68,7 +68,7 @@ def evaluate_reply(text, rules, paused):
     """Return (action, reply): reply | hold | paused."""
     if paused is True:
         return ("paused", "")
-    if not isinstance(text, str) or not text.strip():
+    if type(text) is not str or not text.strip():
         return ("hold", "")
     lowered = text.lower()
     for rule in clean_rules(rules):

@@ -21,6 +21,8 @@ import unicodedata
 import urllib.parse
 from itertools import islice
 from typing import Any, Optional
+from .distill_value import bare_email_text as _bare_email
+from src.common.session_value import secret_shaped_text
 
 MAX_LABEL = 200
 MAX_PRINCIPAL = 200
@@ -44,9 +46,7 @@ def _unsafe(ch: str) -> bool:
         0xFDD0 <= ord(ch) <= 0xFDEF) or ord(ch) & 0xFFFE == 0xFFFE
 
 
-def _secret(text: str) -> bool:
-    from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text)
+_secret = secret_shaped_text  # sole authority (ci-other-cluster-a18)
 
 
 def _label_shape_refused(text: str) -> bool:
@@ -303,9 +303,7 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     # a bare email is PII, not a credential.  Labelled email
     # text is not a bare fullmatch and still judges below.
     import re as _re
-    _bare_email = _re.fullmatch(
-        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
-        text)
+    _is_bare_email = _bare_email(text)
     # Channel composite / phone sender identity (ci45 inbox):
     # telegram:alice:1001 and whatsapp:+8613800000000:SMabcdef
     # are dedupe identities, not labelled PII/credentials; a
@@ -354,7 +352,7 @@ def label_or_none(value: Any, high: int = MAX_LABEL, *,
     _reserved_free = allow_reserved is True and text.strip(
         "()[]{}<>'\"`*.,!-_").casefold() in {
         "null", "none", "undefined", "n/a"}
-    if allow_secret is not True and not _bare_email \
+    if allow_secret is not True and not _is_bare_email \
             and not _channel_id and not _reserved_free:
         from src.common.grant_value import _split_secret
         # Underscore is a secret character itself, so the grant
@@ -444,7 +442,6 @@ def registry_label_or_none(
             if sep == "@" and "." in rest:
                 continue
             return None
-    import re as _re
     if _label_shape_refused(label) \
             or _encoded_variant_refused(label) \
             or _windows_alias_stem(label) \
@@ -457,12 +454,7 @@ def registry_label_or_none(
             or label in (".", "..") or label.endswith(".") \
             or ":$" in label or label.casefold().endswith(":ads") \
             or _shadow_text(label) or mixed_homoglyph(label) \
-            or (_split_secret(label) and not _re.fullmatch(
-                # Bare email (tag-check-d): the split-secret tail
-                # read alice@example.com as a credential while
-                # label_or_none above keeps it (label-check-h).
-                r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
-                label)):
+            or (_split_secret(label) and not _bare_email(label)):
         return None
     return label
 
@@ -806,10 +798,14 @@ def shadow_known_key(key: Any, known) -> bool:
     key (preset-check-f); decoding delegates to the protocol
     authority, QP is the one encoding it does not cover.
     """
+    from src.common.policy_value import (
+        exact_str_items, exact_str_member)
     if type(key) is not str or type(known) not in (
-            tuple, list, set, frozenset, dict) or key in known:
+            tuple, list, set, frozenset, dict) \
+            or exact_str_member(key, known):
         return False
-    known_squashed = {squashed_key(name) for name in known}
+    known_squashed = {squashed_key(name)
+                      for name in exact_str_items(known)}
     candidates = [key]
     if len(key) <= 512:
         from src.common.protocol_value import decoded_identity_text

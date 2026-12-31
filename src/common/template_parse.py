@@ -19,9 +19,9 @@ from typing import Optional
 
 def _valid(template: object, text: object) -> bool:
     return (
-        isinstance(template, str)
+        type(template) is str
         and bool(template.strip())
-        and isinstance(text, str)
+        and type(text) is str
         and bool(text)
     )
 

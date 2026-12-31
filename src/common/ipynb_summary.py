@@ -27,7 +27,7 @@ _TYPE_FIELD = {
 
 def summarize_ipynb(value: object) -> Optional[dict[str, Any]]:
     """Cell/output counts and flags of pasted .ipynb, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

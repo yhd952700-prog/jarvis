@@ -26,6 +26,7 @@ from src.common.failure_value import (
     failure_space_or_none,
 )
 from src.common.restart_value import judged_flag
+from src.common.policy_value import safe_attr as _safe_attr
 
 #: 注册句数上限：建议 2-3 句，超量只会堆内存提特征。
 MAX_ENROLL_CLIPS = 10
@@ -238,11 +239,6 @@ def turn_bounds_or_raise(start: Any, end: Any) -> tuple:
     return start_f, end_f
 
 
-def _safe_attr(seg: Any, field: str) -> Any:
-    try:
-        return getattr(seg, field, None)
-    except Exception:  # exploding attribute reads as missing
-        return None
 
 
 def segment_shape_or_raise(seg: Any, *, allow_nonfinite: bool = False) -> None:

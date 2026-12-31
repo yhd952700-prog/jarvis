@@ -318,7 +318,7 @@ def skill_error_parts(error, label):
     from src.common.failure_value import failure_error_parts
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
-        parts["message"] = f"{label} core refused"
+        parts["message"] = f"{label if type(label) is str else type(label).__name__} core refused"
     return parts
 
 

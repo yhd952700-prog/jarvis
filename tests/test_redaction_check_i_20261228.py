@@ -42,7 +42,7 @@ BENIGN = [
 
 
 def test_version_bumped():
-    assert REDACTION_VERSION == "38"
+    assert REDACTION_VERSION == "45"
 
 
 def test_redact_masks_all():

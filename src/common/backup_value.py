@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from src.common.sanitize_value import judged_text
 from src.common.upgrade_value import judged_count, judged_flag
+from src.common.policy_value import exact_bool_or_none
 
 __all__ = [
     "clean_backup_metadata", "judged_backup_id", "judged_bool",
@@ -121,10 +122,14 @@ def _pii_text(text: str) -> bool:
 
 
 def _bare_email(text: str) -> bool:
-    import re as _re
-    return _re.fullmatch(
-        r"[^@\s;|<>?#,:]+@[^@\s;|<>?#,:]+\.[^@\s;|<>?#,:]+",
-        text) is not None
+    # Bare-email judgement sole authority is
+    # distill_value.bare_email_text (ci-other-cluster-b11):
+    # the backup copy used a looser pattern, so
+    # password=<v>@x.yz / bank_account=<d>@x.yz / pin=<d>@x.yz
+    # read as a bare email and rode backup text past the
+    # secret/PII judgement every other face applies.
+    from .distill_value import bare_email_text
+    return bare_email_text(text)
 
 
 def _clean_text(value: Any, limit: int = 4096) -> Optional[str]:
@@ -268,8 +273,7 @@ def judged_checksum(value: Any) -> Optional[str]:
     return judged_sha256(value)
 
 
-def judged_bool(value: Any) -> Optional[bool]:
-    return value if type(value) is bool else None
+judged_bool = exact_bool_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def judged_text_or_empty(value: Any) -> str:
@@ -894,12 +898,7 @@ def judged_backup_params(value: Any) -> Optional[dict]:
     return cleaned
 
 
-def backup_error_parts(error: Any, label: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = label
-    return parts
+from src.common.failure_value import fallback_error_parts as backup_error_parts  # noqa: F401
 
 
 def backup_retention_verdict_or_none(

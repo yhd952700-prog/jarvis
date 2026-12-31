@@ -59,7 +59,7 @@ def sha256_text(text: str, *, errors: str = "strict") -> str:
     """
     # An evil str subclass encode() hashed different bytes than
     # the declared text (chain-check-e); exact text/errors only.
-    if type(text) is not str or errors not in (
+    if type(text) is not str or type(errors) is not str or errors not in (
             "strict", "replace", "ignore", "backslashreplace",
             "xmlcharrefreplace", "surrogateescape",
             "surrogatepass"):

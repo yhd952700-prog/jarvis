@@ -36,13 +36,7 @@ def judged_window_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def window_error_parts(error: Any, label: str) -> dict:
-    """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = f"{label} core refused"
-    return parts
+from src.common.failure_value import labelled_error_parts as window_error_parts  # noqa: F401
 
 
 def windowing_verdict_or_none(verdict: Any, params: Any) -> Optional[dict]:

@@ -218,11 +218,12 @@ def allowed_formats_judged(value: Any, known: Any):
         entries = islice(iter(value), 1000)
     else:
         return frozenset(), ["<invalid>"]
+    from src.common.policy_value import exact_str_member
     allowed = set()
     unknown = []
     for entry in entries:
         name = label_or_empty(entry, 32).upper()
-        if name and name in known:
+        if name and exact_str_member(name, known):
             allowed.add(name)
         elif name:
             unknown.append(name)

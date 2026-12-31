@@ -23,6 +23,7 @@ from typing import Any, Optional, Tuple
 from src.common.backup_value import (
     judged_backup_id, judged_encryption_format)
 from src.common.upgrade_value import judged_flag
+from .policy_value import canonical_text
 
 __all__ = [
     "clean_archive_data", "clean_drill_record", "clean_trash_record",
@@ -312,11 +313,7 @@ def _invisible(text: str, *, allow_vs: bool = False) -> bool:
     return False
 
 
-def _canonical(text: str) -> str:
-    folded = "".join(
-        " " if unicodedata.category(ch) == "Zs" else ch
-        for ch in text)
-    return unicodedata.normalize("NFC", folded)
+_canonical = canonical_text
 
 
 def _has_visible(text: str) -> bool:

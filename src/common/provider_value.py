@@ -18,6 +18,7 @@ import unicodedata
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import true_bool
 
 MAX_NAME = 128
 MAX_MODEL = 256
@@ -365,8 +366,7 @@ def retries_or_default(value: Any, default: int = 3) -> int:
     return max(0, min(10, value))
 
 
-def capability_flag(value: Any) -> bool:
-    return value is True
+capability_flag = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def capability_count(value: Any, default: int, low: int,

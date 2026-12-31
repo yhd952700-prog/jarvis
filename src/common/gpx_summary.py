@@ -25,7 +25,7 @@ MAX_POINTS = 100_000
 
 def summarize_gpx(value: object) -> Optional[dict[str, Any]]:
     """Point/track counts of pasted GPX, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

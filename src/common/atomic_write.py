@@ -521,6 +521,21 @@ def atomic_write_json(
     atomic_write_text(path, text)
 
 
+def save_ledger_state(store_path: Any, state: Dict[str, Any],
+                      path: Any = None) -> None:
+    """Ledger ``_save`` sole authority (ci-other-cluster-a14).
+
+    Nine ai/data_ops ledgers each copied the same two lines
+    (resolve own ``_store_path`` then ``atomic_write_json``);
+    any copy drifting (path handling, write shape) makes the
+    same state persist differently per ledger.  Callers pass
+    their own ``_store_path`` callable (looked up at call time,
+    so module-level patching still works) and keep a one-line
+    delegate; the write itself lives only here.
+    """
+    atomic_write_json(store_path(path), state)
+
+
 def _read_bounded_text(target: Path, max_bytes: int) -> str:
     """Bounded whole-file read with the replace-race short retry."""
     last: OSError | None = None

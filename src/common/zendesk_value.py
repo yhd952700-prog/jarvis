@@ -53,7 +53,7 @@ _MAX_ITEMS = 200
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    if not type(value) is str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -96,11 +96,11 @@ def zendesk_enum_or_raise(value: Any, what: str, allowed: tuple,
 def zendesk_id_or_raise(value: Any, what: str = "id") -> int:
     """记录 id：真正整数或纯数字串，bool/容器/垃圾拒绝
     （此前 list id 被 quote 成 repr 路径照发）。"""
-    if isinstance(value, bool):
+    if type(value) is bool:
         raise ValueError(f"invalid zendesk {what}")
     if isinstance(value, int):
         number = value
-    elif isinstance(value, str) and value.strip().isdigit():
+    elif type(value) is str and value.strip().isdigit():
         number = int(value.strip())
     else:
         raise ValueError(f"invalid zendesk {what}")
@@ -120,7 +120,7 @@ def _string_list(value: Any, what: str,
                  pattern: re.Pattern) -> Optional[list]:
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]  # 裸字符串是一个条目，绝不逐字拆
     if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
@@ -201,7 +201,7 @@ def zendesk_kwargs_or_raise(kwargs: Any, reserved: set,
     for key, item in kwargs.items():
         if key == "approval_id":
             continue
-        if not isinstance(key, str) or not _IDENT.match(key) \
+        if not type(key) is str or not _IDENT.match(key) \
                 or key in reserved:
             raise ValueError(f"invalid zendesk {what}")
         out[key] = _json_bounded(item, what)
@@ -210,7 +210,7 @@ def zendesk_kwargs_or_raise(kwargs: Any, reserved: set,
 
 def zendesk_time_or_raise(value: Any, what: str) -> str:
     """满意度时间窗：真日期/日期时间或 epoch 整数。"""
-    if isinstance(value, bool):
+    if type(value) is bool:
         raise ValueError(f"invalid zendesk {what}")
     if isinstance(value, int):
         if not 0 <= value <= 4102444800:
@@ -295,14 +295,14 @@ def zendesk_bool_value(data: dict, key: str,
 
 
 def zendesk_string_list_value(value: Any) -> list:
-    if isinstance(value, str):
+    if type(value) is str:
         text = value.strip()
         return [text[:255]] if text else []
     if type(value) is not list:
         return []
     out = []
     for item in value[:_MAX_ITEMS]:
-        if isinstance(item, str) and item.strip():
+        if type(item) is str and item.strip():
             out.append(item.strip()[:255])
     return out
 

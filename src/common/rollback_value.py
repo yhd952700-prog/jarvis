@@ -19,6 +19,8 @@ means "skip verification"). Garbage never rides into errors.
 """
 from __future__ import annotations
 
+from src.common.policy_value import port_or_none as _port_or_none
+
 import re
 from typing import Any, Dict, List, Optional
 
@@ -59,11 +61,7 @@ def judged_checks(value: Any) -> Optional[List[Dict[str, str]]]:
     return out
 
 
-def judged_port(value: Any) -> Optional[int]:
-    """True-int TCP port in 1..65535 or None (bool is not a port)."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 65535 else None
+judged_port = _port_or_none
 
 
 def judged_minutes(value: Any) -> Optional[int]:

@@ -932,9 +932,9 @@ MAX_BRANCH_ID = 128
 def judged_message_branch(action, *, role, message_id, parent_id,
                           preserve_original, run_in_progress,
                           branch_count):
-    if action not in _BRANCH_ACTIONS:
+    if type(action) is not str or action not in _BRANCH_ACTIONS:
         return None
-    if role not in ("user", "assistant"):
+    if type(role) is not str or role not in ("user", "assistant"):
         return None
     if type(preserve_original) is not bool \
             or type(run_in_progress) is not bool:
@@ -1040,7 +1040,7 @@ def judged_omnichannel_conversation(*, source, space_id, department,
                                     auto_reply_rules,
                                     auto_reply_pausable,
                                     external_send_approved):
-    if source not in _OMNICHANNEL_SOURCES:
+    if type(source) is not str or source not in _OMNICHANNEL_SOURCES:
         return None
     if type(space_id) is not str or not space_id.strip() \
             or len(space_id) > MAX_BRANCH_ID:

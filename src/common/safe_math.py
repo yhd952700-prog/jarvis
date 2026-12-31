@@ -82,7 +82,15 @@ def evaluate_math_expression(
     allow_complex: bool = True,
 ) -> int | float | complex:
     """求值纯数学表达式；任何拒绝/错误统一抛 ``ValueError``。"""
-    expr = str(expression).strip()
+    if type(expression) is not str:
+        raise ValueError("expression must be text")
+    if functions is not None and type(functions) is not dict:
+        raise ValueError("functions must be a mapping")
+    if names is not None and type(names) is not dict:
+        raise ValueError("names must be a mapping")
+    if type(allow_complex) is not bool:
+        raise ValueError("allow_complex must be a boolean")
+    expr = expression.strip()
     if not expr:
         raise ValueError("Empty expression")
     evaluator = _MathEval(

@@ -30,22 +30,19 @@ from src.common.principal_names import (
     shadow_fold_text,
 )
 from src.common.profile_value import judge_single_line
+from src.common.distill_value import secret_shaped
+from src.common.grant_value import _named_entity_shadow
+from src.common.path_value import filler_or_noncharacter
 
 
-def _secret_shaped(text: str) -> bool:
-    from src.common.distill_value import secret_shaped
-
-    return secret_shaped(text)
+_secret_shaped = secret_shaped  # sole authority (ci-other-cluster-a18)
 
 
 def _fold_key(text: str) -> str:
     return shadow_fold_text(text).casefold()
 
 
-def _entity_shadow(text: str) -> bool:
-    from src.common.grant_value import _named_entity_shadow
-
-    return _named_entity_shadow(text)
+_entity_shadow = _named_entity_shadow  # sole authority (ci-other-cluster-a18)
 
 
 def _decoded(text: str) -> str:
@@ -80,10 +77,7 @@ def _decoded_word(text: str) -> str:
     return decoded_identity_text(text)
 
 
-def _filler(text: str) -> bool:
-    from src.common.path_value import filler_or_noncharacter
-
-    return filler_or_noncharacter(text)
+_filler = filler_or_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _identity_refused(text: str) -> bool:

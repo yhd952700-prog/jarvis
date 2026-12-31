@@ -41,7 +41,7 @@ def exact_text(value, max_len, *, multiline=False):
         return None
     if _CONTROL.search(text):
         return None
-    if not multiline and ("\n" in text or "\r" in text):
+    if multiline is not True and ("\n" in text or "\r" in text):
         return None
     return text
 

@@ -32,7 +32,7 @@ def _is_text(raw: Any, max_len: int = 4096) -> bool:
     # Whitespace-only is semantic emptiness for the TS core to
     # judge with its field-specific message, not shape garbage.
     return bounded_text(raw, max_len) is not None or (
-        isinstance(raw, str) and not raw.strip())
+        type(raw) is str and not raw.strip())
 
 
 def ingest_shape_error(
@@ -45,13 +45,13 @@ def ingest_shape_error(
     空值与语义合法性仍由 TS 核心裁定。
     """
     for raw in (space_id, kind, label, favorable):
-        if raw is not None and not isinstance(raw, str):
+        if raw is not None and not type(raw) is str:
             return "雷达信号字段形状非法"
-        if isinstance(raw, str) and raw and not _is_text(raw):
+        if type(raw) is str and raw and not _is_text(raw):
             return "雷达信号字段形状非法"
-    if file_path is not None and not isinstance(file_path, str):
+    if file_path is not None and not type(file_path) is str:
         return "雷达信号字段形状非法"
-    if isinstance(file_path, str) and file_path \
+    if type(file_path) is str and file_path \
             and not _is_text(file_path):
         return "雷达信号字段形状非法"
     if values is not None:
@@ -69,7 +69,7 @@ def ingest_shape_error(
                 continue  # 非 dict 行语义归 TS 核心裁定
             for key in ("start", "end", "label"):
                 raw = row.get(key)
-                if raw is not None and not isinstance(raw, str):
+                if raw is not None and not type(raw) is str:
                     return "雷达日程区间形状非法"
     return None
 
@@ -102,7 +102,8 @@ def judged_fingerprint(raw: Any) -> Optional[str]:
 
 def outcome_code(outcome: Any, key: str, valid: range) -> Optional[int]:
     """TS outcome 编码：真 int（非 bool）且在合法域内，否则 None。"""
-    if not isinstance(outcome, dict):
+    if type(outcome) is not dict or type(key) is not str \
+            or type(valid) is not range:
         return None
     raw = outcome.get(key)
     if type(raw) is not int:
@@ -133,12 +134,7 @@ def judged_radar_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def radar_error_parts(error: Any, fallback: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
-    return parts
+from src.common.failure_value import fallback_error_parts as radar_error_parts  # noqa: F401
 
 
 def judged_pairs(outcome: Any, rows_len: int,

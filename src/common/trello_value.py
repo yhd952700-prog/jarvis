@@ -12,6 +12,8 @@ ids/fields 绝不逐字拆、空应答绝不假连接、kwargs 绝不
 """
 from __future__ import annotations
 
+from src.common.crm_value import nested_dict_value as _nested_dict_value
+
 import json
 import math
 import re
@@ -27,6 +29,7 @@ from src.common.crm_value import (
     crm_bool_or_raise, crm_retry_after,
 )
 from src.common.token_value import judged_token_params
+from src.common.policy_value import clean_text_or_none
 
 __all__ = [
     "crm_bool_or_raise", "crm_retry_after",
@@ -70,23 +73,7 @@ _LABEL_COLORS = frozenset({
 })
 
 
-def _clean(value: Any, limit: int,
-           multiline: bool = False) -> Optional[str]:
-    if type(value) is not str:
-        return None
-    text = value.strip()
-    if not text or len(text) > limit:
-        return None
-    allowed = "\n\t\r" if multiline else ""
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
-           and ch not in allowed for ch in text):
-        return None
-    # trello-check: plain/split/encoded secret and PUA shadow
-    # glyphs rode board/card/comment text to the external
-    # service; secret judgement delegates to distill authority.
-    if secret_shaped(text):
-        return None
-    return text
+_clean = clean_text_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def trello_text_or_raise(value: Any, what: str, limit: int = 255,
@@ -176,8 +163,11 @@ def trello_choice_or_raise(value: Any, choices: Any,
     """枚举/字符串选择：Enum 取 value，裸字符串同判，垃圾拒绝。"""
     if isinstance(value, Enum):
         value = value.value
-    if type(value) is not str or value not in choices:
-        raise ValueError(f"invalid trello {what}")
+    if type(value) is not str \
+            or type(choices) not in (list, tuple, set, frozenset) \
+            or value not in choices:
+        raise ValueError(f"invalid trello "
+                         f"{what if type(what) is str else 'value'}")
     return value
 
 
@@ -375,11 +365,7 @@ def trello_rows(result: Any) -> list:
     return out
 
 
-def trello_dict_value(result: Any, key: str) -> dict:
-    if type(result) is not dict:
-        return {}
-    data = result.get(key)
-    return data if type(data) is dict else {}
+trello_dict_value = _nested_dict_value
 
 
 def _extra_walk(value: Any, depth: int = 0) -> Any:

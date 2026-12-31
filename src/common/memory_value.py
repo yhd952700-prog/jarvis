@@ -48,6 +48,7 @@ import unicodedata
 from itertools import islice
 from typing import Any, Optional
 from src.common.upgrade_value import judged_flag
+from src.common.policy_value import is_variation_selector
 
 __all__ = [
     "clean_context",
@@ -141,8 +142,7 @@ def _shadow_fold(text: str) -> str:
     return shadow_fold_text(text)
 
 
-def _is_variation_selector(ch: str) -> bool:
-    return "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef"
+_is_variation_selector = is_variation_selector  # sole authority (ci-other-cluster-a18)
 
 
 def _unsafe(text: str, *, multiline: bool = True,
@@ -617,12 +617,7 @@ def judged_memory_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def memory_error_parts(error: Any, refused: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = refused
-    return parts
+from src.common.failure_value import fallback_error_parts as memory_error_parts  # noqa: F401
 
 
 # ── recall-check 20261228: recall entrance judgement ──

@@ -26,7 +26,7 @@ MAX_EXPENSE_NOTE_CHARS = 500
 
 def note_or_none(value: Any, max_chars: int) -> Optional[str]:
     """Trimmed note within ``max_chars``, or None when invalid."""
-    if not isinstance(value, str):
+    if not type(value) is str:
         return None
     trimmed = value.strip()
     if len(trimmed) > max_chars:
@@ -53,12 +53,12 @@ def judged_meeting_capture(
         capture_mode: Any, participants_consented: Any,
         storage: Any, transcription: Any,
         summary: Any) -> Optional[str]:
-    if capture_mode not in CAPTURE_MODES:
+    if type(capture_mode) is not str or capture_mode not in CAPTURE_MODES:
         return None
-    if not isinstance(participants_consented, bool):
+    if not type(participants_consented) is bool:
         return None
     for face in (storage, transcription, summary):
-        if face not in CAPTURE_FACES:
+        if type(face) is not str or face not in CAPTURE_FACES:
             return None
     if not participants_consented:
         return "refuse_no_consent"
@@ -111,18 +111,21 @@ def judged_vault_file_write(
         owner_approved: Any, backup_point: Any,
         source_kind: Any,
         external_as_data: Any) -> Optional[str]:
-    if format_kind not in VAULT_FORMATS:
+    if type(format_kind) is not str \
+            or format_kind not in VAULT_FORMATS:
         return None
-    if op not in VAULT_WRITE_OPS:
+    if type(op) is not str or op not in VAULT_WRITE_OPS:
         return None
-    if link_integrity not in VAULT_LINK_STATES:
+    if type(link_integrity) is not str \
+            or link_integrity not in VAULT_LINK_STATES:
         return None
-    if source_kind not in VAULT_SOURCE_KINDS:
+    if type(source_kind) is not str \
+            or source_kind not in VAULT_SOURCE_KINDS:
         return None
     for flag in (space_bound, properties_preserved,
                  structure_checked, owner_approved,
                  backup_point, external_as_data):
-        if not isinstance(flag, bool):
+        if not type(flag) is bool:
             return None
     if not space_bound:
         return "refuse_space_unbound"

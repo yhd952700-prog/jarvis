@@ -31,9 +31,9 @@ __all__ = ["validate_json_schema"]
 def validate_json_schema(
         text: object, schema: object) -> Optional[Dict[str, Any]]:
     """Validate pasted JSON against ``schema``, or ``None``."""
-    if not isinstance(text, str) or not 0 < len(text) <= _MAX_TEXT:
+    if type(text) is not str or not 0 < len(text) <= _MAX_TEXT:
         return None
-    if not isinstance(schema, (dict, bool)):
+    if type(schema) not in (dict, bool):
         return None
     try:
         if len(json.dumps(schema)) > _MAX_SCHEMA:

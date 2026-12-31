@@ -37,6 +37,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.common.catalog_value import label_or_none as _catalog_label
 from src.common.step_value import step_int_or_none
+from src.common.policy_value import safe_attr as _safe_attr
+from src.common.policy_value import exact_str_or_none
+from src.common.grant_value import _named_entity_shadow
+from src.common.path_value import filler_or_noncharacter
 
 WORKFLOW_NAME_MAX_CHARS = 500
 WORKFLOW_VERSION_MAX = 1000000
@@ -69,8 +73,7 @@ WORKFLOW_PAYLOAD_DEPTH_MAX = 64
 WORKFLOW_PAYLOAD_NODES_MAX = 200000
 
 
-def _exact_str(value: Any) -> Optional[str]:
-    return value if type(value) is str else None
+_exact_str = exact_str_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def _is_noncharacter(char: str) -> bool:
@@ -126,14 +129,10 @@ def _secret_shaped(text: str) -> bool:
     return compact != text and contains_secret(compact)
 
 
-def _entity_shadow(text: str) -> bool:
-    from src.common.grant_value import _named_entity_shadow
-    return _named_entity_shadow(text)
+_entity_shadow = _named_entity_shadow  # sole authority (ci-other-cluster-a18)
 
 
-def _filler(text: str) -> bool:
-    from src.common.path_value import filler_or_noncharacter
-    return filler_or_noncharacter(text)
+_filler = filler_or_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 _LABELLED_HINTS = (
@@ -279,11 +278,6 @@ def _judged_label(
     return judged
 
 
-def _safe_attr(value: Any, name: str) -> Any:
-    try:
-        return getattr(value, name, None)
-    except Exception:  # noqa: BLE001 - property hooks fail closed
-        return None
 
 
 def workflow_id_or_none(value: Any) -> Optional[str]:
@@ -1687,6 +1681,7 @@ def judged_dag_schedule(catchup: Any,
             or missed_intervals < 0 \
             or not 1 <= max_active_runs <= 64 \
             or active_runs < 0 \
+            or type(previous_status) is not str \
             or previous_status not in _DAG_PREVIOUS:
         return None
     if missed_intervals == 0:

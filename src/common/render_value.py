@@ -70,13 +70,11 @@ def render_scalar(value: Any) -> str:
     Dict/list reprs (secret fields included), bool, NaN/inf and
     unbounded text never ride into rendered instructions.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         return value[:MAX_RENDER_CHARS]
-    if isinstance(value, bool) or value is None:
-        return ""
-    if isinstance(value, int):
+    if type(value) is int:
         return str(value) if abs(value) <= 10**18 else ""
-    if isinstance(value, float):
+    if type(value) is float:
         return repr(value) if math.isfinite(value) else ""
     return ""
 
@@ -174,7 +172,8 @@ def pdf_verdict_or_none(method, params, verdict):
     garbage status fields, page counts disagreeing with the
     probed facts) read None; the caller fails closed neutral.
     """
-    if type(verdict) is not dict or method not in _PDF_ACTIONS:
+    if type(verdict) is not dict or type(method) is not str \
+            or method not in _PDF_ACTIONS:
         return None
     action = verdict.get("action")
     if type(action) is not str or action not in _PDF_ACTIONS[method]:
@@ -183,6 +182,7 @@ def pdf_verdict_or_none(method, params, verdict):
     keys = set(verdict)
     if action == "raise":
         if keys != {"action", "source"} \
+                or type(verdict["source"]) is not str \
                 or verdict["source"] not in _PDF_RAISE_SOURCES[method]:
             return None
         return dict(verdict)
@@ -252,6 +252,7 @@ def pdf_verdict_or_none(method, params, verdict):
                     "max_pdf_mb", "max_pages"} \
                 or verdict["engine"] != "pypdfium2" \
                 or type(verdict["enabled"]) is not bool \
+                or type(verdict["version_source"]) is not str \
                 or verdict["version_source"] not in ("version", "none") \
                 or (not verdict["enabled"]
                     and verdict["version_source"] != "none") \
@@ -380,7 +381,8 @@ def judged_3d_backend(*, engine, requested, webgpu_supported,
     A scene already created cannot swap backend. GPU disposal plan is
     required before start. Garbage reads None, never starts.
     """
-    if engine != "three" or requested not in ("webgpu", "webgl2"):
+    if type(engine) is not str or type(requested) is not str \
+            or engine != "three" or requested not in ("webgpu", "webgl2"):
         return None
     flags = (webgpu_supported, init_awaited, scene_created, dispose_plan)
     if any(not isinstance(f, bool) for f in flags):
@@ -536,7 +538,7 @@ def judged_declarative_loop(*, fiber_major, react_major,
     if type(fiber_major) is not int \
             or type(react_major) is not int:
         return None
-    if frameloop not in R3F_FRAMELOOPS:
+    if type(frameloop) is not str or frameloop not in R3F_FRAMELOOPS:
         return None
     if type(invalidate_source) is not str \
             or type(advance_owner) is not str \
@@ -714,7 +716,7 @@ def judged_chart_option(*, space_id, renderer, series_types,
                         dispose_planned):
     if type(space_id) is not str:
         return None
-    if renderer not in CHART_RENDERERS:
+    if type(renderer) is not str or renderer not in CHART_RENDERERS:
         return None
     if type(series_types) is not tuple or any(
             type(item) is not str for item in series_types):
@@ -848,14 +850,15 @@ def judged_data_viz_binding(*, space_id, version,
                             reduced_motion_respected):
     if type(space_id) is not str or type(version) is not str:
         return None
-    if bundle_source not in ("local", "cdn"):
+    if type(bundle_source) is not str \
+            or bundle_source not in ("local", "cdn"):
         return None
     if type(modules) not in (tuple, list) or any(
             type(m) is not str for m in modules):
         return None
     if type(mark_count) is not int or mark_count < 1:
         return None
-    if renderer not in ("svg", "canvas"):
+    if type(renderer) is not str or renderer not in ("svg", "canvas"):
         return None
     for flag in (source_labelled, text_alternative,
                  colour_sole_encoding,

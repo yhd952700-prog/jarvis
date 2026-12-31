@@ -19,7 +19,7 @@ import webcolors
 
 def css_color_info(value: object) -> dict | None:
     """Convert a CSS color name/hex/RGB triplet, or ``None``."""
-    if isinstance(value, str):
+    if type(value) is str:
         if not value or value.strip() != value:
             return None
         try:
@@ -30,10 +30,9 @@ def css_color_info(value: object) -> dict | None:
             )
         except Exception:
             return None
-    elif isinstance(value, (tuple, list)):
+    elif type(value) in (tuple, list):
         if len(value) != 3 or any(
-            isinstance(channel, bool)
-            or not isinstance(channel, int)
+            type(channel) is not int
             or not 0 <= channel <= 255
             for channel in value
         ):

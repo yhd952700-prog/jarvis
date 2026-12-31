@@ -55,7 +55,7 @@ _BODY_LIMIT = 1_000_000
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    if not type(value) is str:
         return None
     text = value.strip() if not multiline else value
     if not text.strip() or len(text) > limit:
@@ -125,11 +125,11 @@ def confluence_space_status_or_raise(
 def confluence_id_or_raise(value: Any, what: str = "id") -> str:
     """内容 id：真正整数或纯数字串归一文字，bool/容器拒绝
     （list id 此前 unhashable 崩缓存面）。"""
-    if isinstance(value, bool):
+    if type(value) is bool:
         raise ValueError(f"invalid confluence {what}")
     if isinstance(value, int):
         number = value
-    elif isinstance(value, str) and value.strip().isdigit():
+    elif type(value) is str and value.strip().isdigit():
         number = int(value.strip())
     else:
         raise ValueError(f"invalid confluence {what}")
@@ -174,7 +174,7 @@ def confluence_cql_escape(value: Any, what: str) -> str:
 
 def confluence_labels_or_raise(value: Any) -> list:
     """标签列表：裸字符串是一个标签，绝不逐字拆。"""
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple) or not value \
             or len(value) > _MAX_ITEMS:
@@ -210,7 +210,7 @@ def confluence_kwargs_or_raise(kwargs: Any, reserved: set,
     for key, item in kwargs.items():
         if key == "approval_id":
             continue
-        if not isinstance(key, str) or not _IDENT.match(key) \
+        if not type(key) is str or not _IDENT.match(key) \
                 or key in reserved:
             raise ValueError(f"invalid confluence {what}")
         out[key] = _json_bounded(item, what)
@@ -268,14 +268,14 @@ def confluence_enum_value(value: Any, allowed: tuple,
 
 
 def confluence_string_list_value(value: Any) -> list:
-    if isinstance(value, str):
+    if type(value) is str:
         text = value.strip()
         return [text[:255]] if text else []
     if type(value) is not list:
         return []
     out = []
     for item in value[:_MAX_ITEMS]:
-        if isinstance(item, str) and item.strip():
+        if type(item) is str and item.strip():
             out.append(item.strip()[:255])
     return out
 

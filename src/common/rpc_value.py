@@ -27,6 +27,7 @@ from .mcp_value import (
     mcp_description_or_empty, mcp_name_or_none, mcp_secret_text,
     mcp_tool_name_or_none, mcp_unsafe_text,
 )
+from .policy_value import safe_attr as _safe_attr
 
 MAX_DEPTH = 16
 MAX_NODES = 4096
@@ -197,14 +198,6 @@ def rpc_fingerprint(server_cfg: Any) -> Optional[str]:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _safe_attr(obj: Any, name: str) -> Any:
-    """External-object attribute read that never runs a hook
-    into judgement (rpc-check-b): an evil property crashed the
-    result/discovery shaping instead of reading as absent."""
-    try:
-        return getattr(obj, name, None)
-    except Exception:  # noqa: BLE001 - external shape, fail-closed
-        return None
 
 
 def rpc_result_text(result: Any, tool_name: Any) -> str:

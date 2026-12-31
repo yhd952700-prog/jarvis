@@ -22,6 +22,9 @@ from src.common.dispatch_value import judged_dispatch_text
 from src.common.queue_value import (
     judged_queue_flag, judged_queue_identity, judged_queue_job_id,
     judged_queue_version)
+from src.common.policy_value import strict_int
+from src.common.policy_value import is_noncharacter
+from src.common.session_value import secret_shaped_text
 
 __all__ = [
     "clean_reminder_delivery", "clean_reminder_record",
@@ -55,8 +58,7 @@ _RECORD_KEYS = (
     "updated_at")
 
 
-def _noncharacter(ch: str) -> bool:
-    return "\ufdd0" <= ch <= "\ufdef" or ord(ch) & 0xFFFE == 0xFFFE
+_noncharacter = is_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _invisible(text: str, *, body: bool = False) -> bool:
@@ -114,9 +116,7 @@ def _shadow_word(value: Any, allowed: Any) -> Optional[str]:
     return word if word in allowed else None
 
 
-def _secret(text: str) -> bool:
-    from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text)
+_secret = secret_shaped_text  # sole authority (ci-other-cluster-a18)
 
 
 def judged_reminder_id(value: Any) -> str:
@@ -652,8 +652,7 @@ _FALSY_WORDS = ("0", "false", "no", "off", "disabled")
 _ALLOWED_SORTED = [6, 5, 0, 2, 4, 1, 3, 7]
 
 
-def _exact_int(value: Any) -> Optional[int]:
-    return value if type(value) is int else None
+_exact_int = strict_int  # sole authority (ci-other-cluster-a18)
 
 
 def _fact_int(fact: Any) -> Optional[int]:

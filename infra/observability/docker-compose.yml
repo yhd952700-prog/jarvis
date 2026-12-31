@@ -38,7 +38,7 @@ services:
     image: prom/prometheus:v2.53.3
     container_name: jarvis-loop-prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ../../configs/observability/alert_rules.yml:/etc/prometheus/rules/alert_rules.yml:ro
       - ./prometheus.docker.yml:/etc/prometheus/prometheus.yml:ro
@@ -47,8 +47,6 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
-      - '--web.enable-lifecycle'
-      - '--web.enable-admin-api'
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -59,7 +57,7 @@ services:
     image: prom/alertmanager:v0.27.0
     container_name: jarvis-loop-alertmanager
     ports:
-      - "9093:9093"
+      - "127.0.0.1:9093:9093"
     volumes:
       - ./alertmanager.docker.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager_loop_data:/alertmanager

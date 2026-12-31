@@ -155,6 +155,36 @@ def _decoded(text: str) -> str:
     return out
 
 
+# Leet respellings are the reserved act itself (guard-value
+# cluster16): p4yment / passw0rd / credentia1 rode past this
+# gate while every identity face already refused leet reserved
+# spellings. ``1`` respells both ``l`` (credentia1) and ``i``
+# (ap1_key), so both candidates judge; ``@``/``$`` only reach
+# the squashed spelling. Benign digit words (llama3 /
+# version2 / b2b) fold to no reserved token.
+_LEET = str.maketrans({
+    "0": "o", "3": "e", "4": "a", "5": "s", "7": "t",
+    "8": "b", "@": "a", "$": "s"})
+
+
+def _leet_variants(text: str) -> list[str]:
+    """Leet-folded candidates for one token/part/chunk."""
+    base = text.translate(_LEET)
+    ones = base.count("1")
+    if not ones:
+        return [base]
+    if ones > 5:
+        return [base.replace("1", "l"), base.replace("1", "i")]
+    variants = [""]
+    for char in base:
+        if char == "1":
+            variants = [v + sub for v in variants
+                        for sub in ("l", "i")]
+        else:
+            variants = [v + char for v in variants]
+    return variants
+
+
 def _scan_text(raw: str) -> Optional[str]:
     """Conservative scan of one exact string, or None."""
     from .principal_names import shadow_fold_text, strip_shadow_glyphs
@@ -167,22 +197,33 @@ def _scan_text(raw: str) -> Optional[str]:
     lowered = shadow_fold_text(strip_shadow_glyphs(camel))
     parts: list[str] = []
     for token in _TOKEN_RE.findall(lowered):
-        if token in _RESERVED_TOKENS:
-            return _RESERVED_TOKENS[token]
+        for variant in _leet_variants(token):
+            if variant in _RESERVED_TOKENS:
+                return _RESERVED_TOKENS[variant]
         # 复合词元：make_payment / payment_execute / read_credential
         parts.extend(p for p in token.split("_") if p)
-    for part in parts:
-        if part in _RESERVED_TOKENS:
-            return _RESERVED_TOKENS[part]
-    for pair in zip(parts, parts[1:]):
-        if pair in _RESERVED_PAIRS:
-            return _RESERVED_PAIRS[pair]
+    part_variants = [_leet_variants(part) for part in parts]
+    for variants in part_variants:
+        for variant in variants:
+            if variant in _RESERVED_TOKENS:
+                return _RESERVED_TOKENS[variant]
+    for first, second in zip(part_variants, part_variants[1:]):
+        for pair in ((a, b) for a in first for b in second):
+            if pair in _RESERVED_PAIRS:
+                return _RESERVED_PAIRS[pair]
     for chunk in lowered.split():
-        squashed = _NON_ALNUM_RE.sub("", chunk)
-        if squashed in _SQUASHED:
-            return _SQUASHED[squashed]
+        squashed = _NON_ALNUM_RE.sub("", chunk.translate(_LEET))
+        for variant in _leet_variants(squashed):
+            if variant in _SQUASHED:
+                return _SQUASHED[variant]
+    # Separator-spaced Chinese spellings are the reserved word
+    # itself, same as p.a.y.m.e.n.t above; scan compacted text
+    # so spacing cannot hide the substring.
+    compact = re.sub(
+        r"[\s\u200b-\u200f\ufeff\u00ad\u00b7\u30fb\-_/|]+",
+        "", decoded)
     for needle, canonical in _RESERVED_SUBSTRINGS.items():
-        if needle in decoded:
+        if needle in compact:
             return canonical
     return None
 

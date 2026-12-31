@@ -196,7 +196,9 @@ def jittered_delay(delay: Any, factor: Any, *, cap: Any = None,
     """
     judged_delay, judged_cap = _judged_delay_cap(delay, cap)
     amount = judged_delay * jitter_factor(factor)
-    spread = (rng or random).uniform(-amount, amount)
+    uniform = getattr(rng, "uniform", None) if rng is not None \
+        else random.uniform
+    spread = uniform(-amount, amount) if callable(uniform) else 0.0
     result = max(0.0, judged_delay + spread)
     return result if judged_cap is None else min(result, judged_cap)
 
@@ -211,5 +213,8 @@ def positive_jitter_delay(delay: Any, factor: Any, *, cap: Any = None,
     """
     judged_delay, judged_cap = _judged_delay_cap(delay, cap)
     amount = judged_delay * jitter_factor(factor, 0.0)
-    result = judged_delay + (rng or random).uniform(0.0, amount)
+    uniform = getattr(rng, "uniform", None) if rng is not None \
+        else random.uniform
+    result = judged_delay + (uniform(0.0, amount)
+                             if callable(uniform) else 0.0)
     return result if judged_cap is None else min(result, judged_cap)

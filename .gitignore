@@ -235,3 +235,14 @@ packaging/node-runtime/
 packaging/restic-runtime/
 # agent-desktop 官方归档构建暂存（fetch_agent_desktop.py 下载校验，不入库）
 packaging/agent-desktop-runtime/
+
+# ===== 账本运行态（workspace_store_path 落数据目录，仓库根副本是误入的快照）=====
+# radar/external-requests/contract-expiry/redteam 四账本经
+# src/common/data_paths.workspace_store_path 落数据目录（env 可覆盖），
+# 含 last_scan_at/ran_at 等墙钟时间戳；仓库根的同名文件只是某次运行
+# 在根目录留下的快照，提交它等于把陈旧状态伪装成输入（同
+# readiness_report.json / plugins/registry_index.json 口径）。
+/.radar-signals.json
+/.external-requests.json
+/.contract-expiry.json
+/.redteam-status.json

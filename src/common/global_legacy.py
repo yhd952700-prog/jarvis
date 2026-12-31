@@ -77,9 +77,9 @@ def _verdict_epoch_us(verdict: Any, key: str) -> Optional[int]:
 
 def parse_iso(value: Any) -> Optional[datetime]:
     """解析 ISO 时间；无时区按 UTC。解析不了返回 None。"""
-    if isinstance(value, datetime):
+    if type(value) is datetime:
         parsed = value
-    elif isinstance(value, str) and value.strip():
+    elif type(value) is str and value.strip():
         try:
             parsed = parse_iso_datetime(value.strip())
         except ValueError:

@@ -26,7 +26,7 @@ MAX_ELEMENTS = 1_000_000
 
 def summarize_osm(value: object) -> Optional[dict[str, Any]]:
     """Node/way/relation/tag counts of pasted OSM, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

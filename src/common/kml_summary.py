@@ -25,7 +25,7 @@ MAX_PLACEMARKS = 100_000
 
 def summarize_kml(value: object) -> Optional[dict[str, Any]]:
     """Placemark/folder/coordinate counts of pasted KML, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

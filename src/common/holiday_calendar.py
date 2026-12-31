@@ -16,7 +16,7 @@ from typing import Optional
 
 
 def _calendar(country: object, year: int):
-    if not isinstance(country, str) or len(country.strip()) != 2:
+    if type(country) is not str or len(country.strip()) != 2:
         return None
     try:
         import holidays
@@ -31,14 +31,14 @@ def _calendar(country: object, year: int):
 def holiday_name(country: object, day: object) -> Optional[str]:
     """Return the holiday name for a date, or None if not a holiday
     or the input is garbage/unknown."""
-    if isinstance(day, datetime.datetime):
+    if type(day) is datetime.datetime:
         day = day.date()
-    elif isinstance(day, str):
+    elif type(day) is str:
         try:
             day = datetime.date.fromisoformat(day.strip())
         except ValueError:
             return None
-    if not isinstance(day, datetime.date):
+    if type(day) is not datetime.date:
         return None
     calendar = _calendar(country, day.year)
     if calendar is None:
@@ -48,7 +48,7 @@ def holiday_name(country: object, day: object) -> Optional[str]:
 
 def holidays_in_year(country: object, year: object) -> Optional[list]:
     """Return sorted [(iso_date, name), ...] for a year, or None."""
-    if isinstance(year, bool) or not isinstance(year, int):
+    if type(year) is not int:
         return None
     if year < 1900 or year > 2200:
         return None

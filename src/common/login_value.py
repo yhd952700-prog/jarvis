@@ -53,11 +53,15 @@ def login_event_or_empty(principal: Any, secret: Any,
     judged_principal = principal_or_empty(principal)
     judged_secret = secret_or_empty(secret)
     judged_token = login_token_or_empty(token)
-    if (principal not in ("", None) and not judged_principal) or (
-            secret not in ("", None) and not judged_secret):
+    principal_present = principal is not None and not (
+        type(principal) is str and principal == "")
+    secret_present = secret is not None and not (
+        type(secret) is str and secret == "")
+    if (principal_present and not judged_principal) or (
+            secret_present and not judged_secret):
         return {"action": "login", "principal": "", "secret": "",
                 "token": ""}
-    if judged_principal and not judged_secret and secret not in ("", None):
+    if judged_principal and not judged_secret and secret_present:
         return {"action": "login", "principal": "", "secret": "",
                 "token": ""}
     return {"action": "login", "principal": judged_principal,

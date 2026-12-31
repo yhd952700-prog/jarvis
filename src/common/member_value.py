@@ -144,6 +144,8 @@ from .catalog_value import base_url_or_none, flag_or_none, label_or_none
 from .path_value import component_or_none
 from .principal_names import principal_or_none, shadow_fold_text
 from .record_value import record_id_or_none
+from .distill_value import bare_email_text
+from src.common.policy_value import has_substance
 
 #: Same epoch ceiling as the other *_value authorities (2100-01-01).
 MEMBER_EPOCH_MAX = 4102444800.0
@@ -168,8 +170,7 @@ def _invisible_char(ch: str) -> bool:
         or 0xFDD0 <= code <= 0xFDEF or code & 0xFFFE == 0xFFFE
 
 
-def _has_substance(text: str) -> bool:
-    return any(unicodedata.category(ch)[0] in "LNS" for ch in text)
+_has_substance = has_substance  # sole authority (ci-other-cluster-a18)
 
 
 def _reserved_or_homoglyph(text: str) -> bool:
@@ -184,11 +185,7 @@ def _secret_variant(text: str) -> bool:
     return secret_shaped_text(text) or secret_shaped_text(compact)
 
 
-def _bare_email(text: str) -> bool:
-    import re
-    return re.fullmatch(
-        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
-        text) is not None
+_bare_email = bare_email_text
 
 
 def _labelled_or_secret(text: str) -> bool:

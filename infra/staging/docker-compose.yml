@@ -41,7 +41,7 @@ services:
     image: jarvis-ai-os:staging
     container_name: jarvis-api-staging
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       # Posture: explicit STAGING. Never set production here.
       - APP_ENV=staging

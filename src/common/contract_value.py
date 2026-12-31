@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from src.common.memory_value import judged_timestamp
 from src.common.profile_value import judge_single_line, single_line_for_prompt
+from src.common.policy_value import is_exact_int
 
 MAX_SPACE_CHARS = 128
 MAX_LABEL_CHARS = 10000
@@ -359,8 +360,7 @@ _REVIEW_TITLE_LIMIT = 120
 _REVIEW_MIN_STRIPPED_LEN = 20
 
 
-def _true_int(value: Any) -> bool:
-    return type(value) is int
+_true_int = is_exact_int  # sole authority (ci-other-cluster-a18)
 
 
 def review_gate_action_or_none(value: Any,

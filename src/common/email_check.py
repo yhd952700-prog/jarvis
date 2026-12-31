@@ -17,7 +17,7 @@ _MAX_CHARS = 254
 
 
 def check_email(value: object) -> dict | None:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value
     if not text.strip() or len(text) > _MAX_CHARS:

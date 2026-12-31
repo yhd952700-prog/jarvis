@@ -219,14 +219,16 @@ class FencingToken(int):
 
 def parse_token(raw: Any) -> Optional[FencingToken]:
     """解析令牌；失败返回 ``None``（调用方据此**拒绝**，而不是"大概是本人"）。"""
-    if raw is None:
-        return None
-    if isinstance(raw, FencingToken):
+    if type(raw) is FencingToken:
         return raw
-    if isinstance(raw, bool):
+    # Exact-type first (backend A14): evil str/int subclasses
+    # crash str/strip hooks; garbage reads None, caller refuses.
+    if type(raw) is int:
+        raw = str(raw)
+    if type(raw) is not str:
         return None
     try:
-        return FencingToken(int(str(raw).strip()))
+        return FencingToken(int(raw.strip()))
     except (TypeError, ValueError):
         return None
 

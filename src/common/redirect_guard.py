@@ -286,11 +286,13 @@ def credential_safe_urlopen(request: Any, timeout: Optional[float] = None,
     响应/HTTPError/URLError 语义不变，只换重定向判定。
     """
     if timeout is not None and (
-            isinstance(timeout, bool)
-            or not isinstance(timeout, (int, float))
+            type(timeout) not in (int, float)
             or timeout != timeout or timeout in (float("inf"),)
             or timeout < 0):
         raise ValueError("timeout must be a finite non-negative number")
+    if type(request) is not str and not isinstance(
+            request, urllib.request.Request):
+        raise ValueError("request must be a URL string or Request")
     opener = urllib.request.build_opener(CredentialSafeRedirectHandler(
         same_origin_only=same_origin_only,
         refuse_downgrade=refuse_downgrade))

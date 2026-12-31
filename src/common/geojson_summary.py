@@ -69,7 +69,7 @@ def _geometry(geom: object, result: dict[str, Any]) -> bool:
 
 def summarize_geojson(value: object) -> Optional[dict[str, Any]]:
     """Feature/geometry counts of pasted GeoJSON, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

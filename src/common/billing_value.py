@@ -431,6 +431,21 @@ def reconcile_metering_cap(capped, warning, cap, cost,
     """
     ratio = None
     import math
+    if any(type(flag) is not bool
+           for flag in (capped, warning, complete, unknown)):
+        return {"capped": True, "warning": False,
+                "usage_ratio": None, "cost_complete": False}
+    # Evil-subclass flags never touch hooks: exact shapes keep
+    # their truth, garbage capped/unknown fails closed.
+    _exact = (bool, int, float, str, list, tuple, set,
+              frozenset, dict)
+    capped = bool(capped) if type(capped) in _exact \
+        else capped is not None
+    warning = bool(warning) if type(warning) in _exact else False
+    complete = bool(complete) if type(complete) in _exact \
+        else False
+    unknown = bool(unknown) if type(unknown) in _exact \
+        else unknown is not None
     if (cap is not None and (type(cap) not in (int, float)
                              or not math.isfinite(cap)
                              or cap < 0)) \
@@ -468,8 +483,8 @@ def reconcile_metering_savings(unknown, actual, baseline,
     normalised), never a tampered savings figure.
     """
     import math
-    if unknown or actual is None or baseline is None \
-            or status != "priced" \
+    if unknown is not False or actual is None or baseline is None \
+            or type(status) is not str or status != "priced" \
             or type(actual) not in (int, float) \
             or type(baseline) not in (int, float) \
             or not math.isfinite(actual) \

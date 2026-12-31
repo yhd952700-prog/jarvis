@@ -24,6 +24,7 @@ from typing import Any, Dict, Optional, Tuple, Type, TypeVar
 from .policy_value import strict_bool, true_bool
 from .redaction import redact_text
 from .session_value import session_label_or_none, session_params_or_none
+from src.common.policy_value import strict_int
 
 MAX_ACTION = 128
 MAX_REF = 512
@@ -40,10 +41,7 @@ RESULT_STATUSES = ("executed", "rejected", "failed")
 E = TypeVar("E", bound=Enum)
 
 
-def _exact_int(value: Any) -> Optional[int]:
-    # Evil int subclasses carry __eq__/__hash__ hooks; only the
-    # exact int type judges (bool is not int here either).
-    return value if type(value) is int else None
+_exact_int = strict_int  # sole authority (ci-other-cluster-a18)
 
 
 def action_label_or_none(value: Any, high: int = MAX_ACTION) -> Optional[str]:

@@ -166,7 +166,7 @@ def judged_ocr_engine_run(engine, language, traineddata_source, oem, psm,
                           dpi, min_confidence):
     """Return a named verdict, or None for garbage that must never run."""
     global _OCR_LANGUAGE_RE
-    if not all(isinstance(v, str) for v in (engine, language,
+    if not all(type(v) is str for v in (engine, language,
                                             traineddata_source)):
         return None
     if any(type(v) is not int for v in (oem, psm, dpi, min_confidence)):

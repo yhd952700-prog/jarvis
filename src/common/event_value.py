@@ -367,12 +367,7 @@ def judged_event_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def event_error_parts(error: Any, fallback: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
-    return parts
+from src.common.failure_value import fallback_error_parts as event_error_parts  # noqa: F401
 
 
 # --- event-check-d: gateway projection residual ---
@@ -634,7 +629,7 @@ _AGUI_PAIRED = (
 def judged_agui_event(event, *, run_open, terminal_seen,
                       open_ids=(), snapshot_seen=False,
                       event_id=None):
-    if event not in _AGUI_EVENTS:
+    if type(event) is not str or event not in _AGUI_EVENTS:
         if type(event) is not str or not event.strip():
             return None
         return "refuse_unknown_event"

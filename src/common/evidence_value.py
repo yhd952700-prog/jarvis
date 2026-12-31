@@ -40,6 +40,9 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import is_exact_int
+from src.common.policy_value import has_substance
+from src.common.policy_value import has_control
 
 MAX_ID = 128
 MAX_SPACE = 256
@@ -63,8 +66,7 @@ _TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-def _has_control(value: str) -> bool:
-    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+_has_control = has_control  # sole authority (ci-other-cluster-a18)
 
 
 def _unsafe_text(text: str) -> bool:
@@ -89,8 +91,7 @@ def _unsafe_text(text: str) -> bool:
     return False
 
 
-def _has_substance(text: str) -> bool:
-    return any(unicodedata.category(ch)[0] in "LNS" for ch in text)
+_has_substance = has_substance  # sole authority (ci-other-cluster-a18)
 
 
 def _split_secret(text: str) -> bool:
@@ -798,8 +799,7 @@ def evidence_facts_or_none(sources: Any, claims: Any):
     return judged_sources, judged_claims
 
 
-def _exact_int(value: Any) -> bool:
-    return type(value) is int
+_exact_int = is_exact_int  # sole authority (ci-other-cluster-a18)
 
 
 def evidence_verdict_or_none(verdict: Any, sources: Any,

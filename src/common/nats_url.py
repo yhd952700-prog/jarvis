@@ -21,7 +21,7 @@ _SCHEMES = ("nats", "tls", "ws", "wss")
 
 def nats_url_check(text: object) -> dict | None:
     """Parsed NATS server summary, or ``None``."""
-    if not isinstance(text, str) or not text.strip():
+    if type(text) is not str or not text.strip():
         return None
     text = text.strip()
     if len(text) > _MAX_LEN:

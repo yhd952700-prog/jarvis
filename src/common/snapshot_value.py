@@ -126,7 +126,7 @@ def clean_create_result(result: Any, *, scope: Any,
 def meta_visible(meta: Any, actor: Any, is_root: Any = False) -> bool:
     if actor is None or judged_flag(is_root):
         return True
-    row = meta if isinstance(meta, dict) else {}
+    row = meta if type(meta) is dict else {}
     owner = judged_required_text(row.get("exported_by"))
     who = judged_required_text(actor)
     if owner is None or who is None:
@@ -137,7 +137,7 @@ def meta_visible(meta: Any, actor: Any, is_root: Any = False) -> bool:
 def meta_matches(meta: Any, snapshot_id: Any) -> bool:
     """meta 须自称同一 snapshot_id 且带真 sha256 校验和，
     否则包体未核验，绝不进恢复路径。"""
-    row = meta if isinstance(meta, dict) else {}
+    row = meta if type(meta) is dict else {}
     wanted = judged_snapshot_id(snapshot_id)
     if wanted is None or judged_snapshot_id(row.get("snapshot_id")) != wanted:
         return False
@@ -208,7 +208,7 @@ def clean_backup_list_row(meta: Any, *, fallback_id: str,
     """升级快照清单一行：计数只认真 int，文本/容器清洗。"""
     from src.common.backup_value import judged_backup_id
 
-    row = meta if isinstance(meta, dict) else {}
+    row = meta if type(meta) is dict else {}
     return {
         "backup_id": judged_backup_id(row.get("backup_id"))
         or judged_backup_id(fallback_id) or "",
@@ -291,12 +291,7 @@ def judged_snapshot_params(value: Any) -> Optional[dict]:
     return cleaned
 
 
-def snapshot_error_parts(error: Any, label: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = label
-    return parts
+from src.common.failure_value import fallback_error_parts as snapshot_error_parts  # noqa: F401
 
 
 _KERNEL_VERDICTS = {

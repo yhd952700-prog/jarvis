@@ -28,7 +28,7 @@ _CARD_RE = re.compile(r"^[0-9]{13,19}$")
 
 
 def _normalize(text: object) -> str:
-    if not isinstance(text, str):
+    if type(text) is not str:
         return ""
     return text.replace(" ", "").replace("-", "").strip().upper()
 

@@ -38,6 +38,10 @@ import unicodedata
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any, Dict, Optional
+from .distill_value import bare_email_text
+from src.common.policy_value import has_substance
+from src.common.session_value import secret_shaped_text
+from src.common.path_value import filler_or_noncharacter
 
 MAX_BUDGET_COST = 1e9
 MAX_BUDGET_CALLS = 1_000_000_000
@@ -50,10 +54,7 @@ MAX_TEXT_INPUT_CHARS = 16_384
 MAX_FACT_TEXT_CHARS = 128
 
 
-def _secret_shaped(text: str) -> bool:
-    from src.common.session_value import secret_shaped_text
-
-    return secret_shaped_text(text)
+_secret_shaped = secret_shaped_text  # sole authority (ci-other-cluster-a18)
 
 
 def _unsafe_text(text: str) -> bool:
@@ -66,10 +67,7 @@ def _unsafe_text(text: str) -> bool:
                for ch in text)
 
 
-def _filler_or_noncharacter(text: str) -> bool:
-    from src.common.path_value import filler_or_noncharacter
-
-    return filler_or_noncharacter(text)
+_filler_or_noncharacter = filler_or_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _mixed_homoglyph(text: str) -> bool:
@@ -84,10 +82,7 @@ def _split_secret(text: str) -> bool:
     return _split_secret_shape(text)
 
 
-def _has_substance(text: str) -> bool:
-    return any(unicodedata.category(ch)[0] in "LN"
-               or unicodedata.category(ch) == "So"
-               for ch in text)
+_has_substance = has_substance  # sole authority (ci-other-cluster-a18)
 
 
 def _canonical_text(text: str) -> str:
@@ -115,11 +110,7 @@ def _shadow_unsafe(text: str) -> bool:
                    for ch in text))
 
 
-def _bare_email(text: str) -> bool:
-    import re
-    return re.fullmatch(
-        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
-        text) is not None
+_bare_email = bare_email_text
 
 
 def _labelled_or_secret(text: str) -> bool:

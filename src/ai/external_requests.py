@@ -129,9 +129,9 @@ def _txn(path: Optional[Path] = None):
 
 
 def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
-    from src.common.atomic_write import atomic_write_json
+    from src.common.atomic_write import save_ledger_state
 
-    atomic_write_json(_store_path(path), state)
+    save_ledger_state(_store_path, state, path)
 
 
 def _require_space(space_id: Any) -> str:

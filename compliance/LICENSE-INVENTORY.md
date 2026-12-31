@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 459 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 460 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -251,6 +251,7 @@
 | orgparse | 0.5.20260926 | BSD-2-Clause | low |
 | orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
+| pandas | 3.1.2 | BSD License | low |
 | pangu | 7.0.0 | MIT | low |
 | parse | 1.22.4 | MIT | low |
 | parsel | 1.12.1 | BSD-3-Clause | low |
@@ -433,7 +434,7 @@
 | tree-sitter-zig | 1.1.2 | MIT | low |
 | truststore | 0.10.5 | MIT | low |
 | typeguard | 4.8.0 | MIT | low |
-| typer | 0.34.0 | MIT | low |
+| typer | 0.27.3 | MIT | low |
 | types-s3transfer | 0.19.3 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |
 | typing-inspect | 0.9.0 | MIT | low |

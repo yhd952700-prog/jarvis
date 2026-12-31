@@ -33,7 +33,7 @@ _NUMPY_MISSING_LOGGED = False
 
 def _as_finite_vector(np: Any, value: Any) -> Optional[Any]:
     """转一维 float64 向量；形状/类型/有限性任一不合规返回 None。"""
-    if value is None or isinstance(value, (str, bytes)):
+    if value is None or type(value) in (str, bytes):
         return None
     try:
         raw = np.asarray(value, dtype=object)
@@ -45,9 +45,9 @@ def _as_finite_vector(np: Any, value: Any) -> Optional[Any]:
     # np.asarray(dtype=float64) 会把 "1.5" 静默转成数值、把复数
     # 丢虚部——损坏行必须 fail-closed，不许编造分量。
     for item in raw:
-        if isinstance(item, bool):
+        if type(item) is bool:
             continue
-        if isinstance(item, (int, float)):
+        if type(item) in (int, float):
             continue
         if isinstance(item, (np.integer, np.floating)):
             continue
@@ -115,10 +115,9 @@ def cosine_similarity_batch(query: Any, vectors: Any) -> list:
     object/str/complex，整批回退逐行标量判定，不静默转换。
     """
     global _NUMPY_MISSING_LOGGED
-    try:
-        rows = list(vectors)
-    except TypeError:
+    if type(vectors) not in (list, tuple):
         return []
+    rows = list(vectors)
     if not rows:
         return []
     try:

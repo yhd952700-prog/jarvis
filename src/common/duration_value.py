@@ -224,9 +224,4 @@ def judged_duration_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def duration_error_parts(error: Any, fallback: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
-    return parts
+from src.common.failure_value import fallback_error_parts as duration_error_parts  # noqa: F401

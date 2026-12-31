@@ -31,6 +31,7 @@ import math
 import re
 import unicodedata
 from typing import Any, Optional
+from .policy_value import plain_text_or_none
 
 # 2100-01-01 UTC; a verification moment past that is garbage,
 # and the counter gate would refuse the step anyway.
@@ -41,11 +42,7 @@ _BACKUP_CODE_LEN = 16
 _BACKUP_WIRE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \t\-]*$")
 
 
-def _plain(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
-        return None
-    # Underlying storage; subclass __len__/__iter__ lies do not ride.
-    return str.__getitem__(value, slice(None))
+_plain = plain_text_or_none
 
 
 def moment_or_none(value: Any) -> Optional[float]:

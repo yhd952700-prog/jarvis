@@ -7,12 +7,12 @@ services:
     environment:
       POSTGRES_DB: jarvis_ai_os
       POSTGRES_USER: jarvis
-      POSTGRES_PASSWORD: jarvis_secure_pass_2024
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security}
     volumes:
       - postgres-primary-data:/var/lib/postgresql/data
       - ./init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis_ai_os"]
       interval: 10s
@@ -36,12 +36,12 @@ services:
     environment:
       POSTGRES_DB: jarvis_ai_os
       POSTGRES_USER: jarvis
-      POSTGRES_PASSWORD: jarvis_secure_pass_2024
-    command: ["postgres", "-c", "primary_conninfo='host=jarvis-postgres-primary port=5432 user=jarvis password=jarvis_secure_pass_2024 application_name=jarvis-replica'", "-c", "replication=database", "-c", "hot_standby=on"]
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security}
+    command: ["postgres", "-c", "primary_conninfo='host=jarvis-postgres-primary port=5432 user=jarvis password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security} application_name=jarvis-replica'", "-c", "replication=database", "-c", "hot_standby=on"]
     volumes:
       - postgres-replica-data:/var/lib/postgresql/data
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis_ai_os"]
       interval: 10s

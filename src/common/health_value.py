@@ -15,6 +15,7 @@ secret 键 params 原样进请求与拒绝记录。
 from __future__ import annotations
 
 from typing import Any, Optional
+from src.common.policy_value import strict_int
 
 __all__ = [
     "health_error_parts", "judged_cache_fresh", "judged_cache_moment",
@@ -42,12 +43,7 @@ def judged_health_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def health_error_parts(error: Any, fallback: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
-    return parts
+from src.common.failure_value import fallback_error_parts as health_error_parts  # noqa: F401
 
 
 # ── health-check-b: persistence counters + host measurements ──
@@ -267,8 +263,7 @@ def remind_identity_or_none(value: Any,
     return judged
 
 
-def _remind_int(value: Any) -> Optional[int]:
-    return value if type(value) is int else None
+_remind_int = strict_int  # sole authority (ci-other-cluster-a18)
 
 
 def _remind_indices(value: Any, length: int) -> Optional[list]:

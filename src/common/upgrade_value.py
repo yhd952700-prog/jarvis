@@ -13,6 +13,7 @@ from typing import Any, Optional
 
 from src.common.download_value import judged_release_size, judged_sha256, judged_signature
 from src.common.sanitize_value import judged_text
+from src.common.session_value import secret_shaped_text
 
 CHANNELS = ("stable", "testing")
 _INTERVAL_MIN = 60.0
@@ -611,9 +612,7 @@ def judged_exact_int(value: Any, low: int, high: int) -> Optional[int]:
     return value if low <= value <= high else None
 
 
-def _secret_shaped(text: str) -> bool:
-    from src.common.session_value import secret_shaped_text
-    return secret_shaped_text(text)
+_secret_shaped = secret_shaped_text  # sole authority (ci-other-cluster-a18)
 
 
 def judged_lock_files(value: Any) -> Optional[list]:

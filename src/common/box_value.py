@@ -11,6 +11,8 @@ search/user/group 的写面形状与读面解析同走本模块。通用
 """
 from __future__ import annotations
 
+from src.common.crm_value import bool_or_default as _bool_or_default
+
 import json
 import unicodedata
 from datetime import datetime, timezone
@@ -265,13 +267,7 @@ def box_kwargs_or_raise(kwargs: dict, allowed: dict) -> dict:
     return out
 
 
-def box_bool_value(value: Any, default: bool = False) -> bool:
-    """读面旗标：只有真 True 读真（is_externally_owned/
-    has_collaborations/is_password_enabled="false" 此前
-    原样骑行读真）。"""
-    if value is None:
-        return default
-    return value is True
+box_bool_value = _bool_or_default
 
 
 def box_count_value(value: Any) -> int:

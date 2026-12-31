@@ -738,7 +738,7 @@ def judged_code_index_state(index_commit: Any, head_commit: Any,
     head = _exact_commit(head_commit)
     if idx is None or head is None:
         return None
-    if coverage not in ("complete", "partial"):
+    if type(coverage) is not str or coverage not in ("complete", "partial"):
         return None
     if idx != head:
         return "stale"
@@ -771,11 +771,13 @@ IMPACT_DEPTH_MAX = 10
 
 def judged_impact_query(direction: Any, depth: Any,
                         index_state: Any) -> Optional[str]:
-    if direction not in IMPACT_DIRECTIONS:
+    if type(direction) is not str \
+            or direction not in IMPACT_DIRECTIONS:
         return None
     if type(depth) is not int:
         return None
-    if index_state not in ("fresh", "stale", "partial"):
+    if type(index_state) is not str \
+            or index_state not in ("fresh", "stale", "partial"):
         return None
     if not 1 <= depth <= IMPACT_DEPTH_MAX:
         return "refuse_unbounded_depth"

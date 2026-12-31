@@ -35,16 +35,14 @@ class SimpleCalculator:
     def execute(self, expression: str) -> Dict[str, Any]:
         """计算数学表达式。"""
         try:
-            # 安全的简单计算（实际使用中应该用更安全的方式）
-            allowed_chars = set("0123456789+-*/(). ")
-            if not all(c in allowed_chars for c in expression):
-                return {
-                    "status": ResultStatus.ERROR,
-                    "output": None,
-                    "error": "表达式包含不允许的字符",
-                }
+            # Sole safe-math authority (simpleeval, power/mult caps);
+            # raw eval() here hung on 9**9**9 despite the char allowlist.
+            repo = os.path.join(os.path.dirname(__file__), "..", "..")
+            if repo not in sys.path:
+                sys.path.insert(0, repo)
+            from src.common.safe_math import evaluate_math_expression
 
-            result = eval(expression, {"__builtins__": {}}, {})
+            result = evaluate_math_expression(expression, allow_complex=False)
             return {
                 "status": ResultStatus.SUCCESS,
                 "output": result,

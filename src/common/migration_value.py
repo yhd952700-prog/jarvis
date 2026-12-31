@@ -52,9 +52,8 @@ def space_or_none(value: Any) -> Optional[str]:
 
 
 def method_or_none(value: Any, methods: Any) -> Optional[str]:
-    if type(value) is not str:
-        return None
-    return value if value in methods else None
+    from src.common.policy_value import exact_str_member
+    return value if exact_str_member(value, methods) else None
 
 
 def params_or_none(value: Any) -> Optional[dict]:
@@ -256,7 +255,8 @@ def backup_flag(value: Any) -> bool:
 
 def backend_or_none(value: Any, allowed: Any) -> Optional[str]:
     """Identity backend: exact known name only, never guessed."""
-    if type(value) is str and value in allowed:
+    from src.common.policy_value import exact_str_member
+    if exact_str_member(value, allowed):
         return value
     return None
 

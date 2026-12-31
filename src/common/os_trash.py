@@ -23,9 +23,17 @@ from typing import Any, Dict
 
 def send_to_trash(path: object) -> bool:
     """Move ``path`` to the OS trash; True only when it really moved."""
-    if isinstance(path, bool) or not isinstance(path, (str, os.PathLike)):
+    if type(path) is str:
+        text = path
+    elif isinstance(path, os.PathLike) and not isinstance(path, str):
+        try:
+            text = os.fspath(path)
+        except Exception:
+            return False
+        if type(text) is not str:
+            return False
+    else:
         return False
-    text = os.fspath(path)
     if not text.strip():
         return False
     target = Path(text)

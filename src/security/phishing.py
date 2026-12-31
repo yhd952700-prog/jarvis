@@ -113,7 +113,7 @@ def _judge(method: str, facts: dict[str, Any]) -> dict[str, Any]:
 def _url_facts(url: Any, known_domains: Iterable[str]):
     """旧序探针：首个潜在拒绝处停探。返回 (facts, host,
     registrable)；host/registrable 只本地回填不进 IPC。"""
-    facts: dict[str, Any] = {"is_str": isinstance(url, str),
+    facts: dict[str, Any] = {"is_str": type(url) is str,
                              "strip_empty": False}
     if not facts["is_str"]:
         return facts, None, None
@@ -139,7 +139,8 @@ def _url_facts(url: Any, known_domains: Iterable[str]):
     if not host or "." not in host and host != "localhost":
         return facts, host, None
     registrable = _registrable(host)
-    known = {_registrable(str(d).lower()) for d in known_domains if d}
+    known = {_registrable(d.lower()) for d in known_domains
+             if type(d) is str and d}
     facts["is_known"] = registrable in known
     facts["userinfo"] = bool(parsed.username or parsed.password)
     try:
@@ -206,7 +207,7 @@ def assess_url(url: Any,
 def assess_text(text: Any, *, known_domains: Iterable[str] = (),
                 sender_domain: str | None = None) -> dict[str, Any]:
     """评估一段文本（邮件/消息）：链接 + 话术 + 发件域一致性。"""
-    facts: dict[str, Any] = {"is_str": isinstance(text, str),
+    facts: dict[str, Any] = {"is_str": type(text) is str,
                              "strip_empty": False}
     if not facts["is_str"]:
         return _render_text(_judge("assess_text", facts), [])
@@ -219,10 +220,11 @@ def assess_text(text: Any, *, known_domains: Iterable[str] = (),
     lowered = text.lower()
     facts["urgency"] = any(p in lowered for p in _URGENCY)
     facts["credential"] = any(p in lowered for p in _CREDENTIAL_ASK)
-    facts["sender_present"] = bool(sender_domain)
+    facts["sender_present"] = type(sender_domain) is str \
+        and bool(sender_domain)
     facts["sender_eq"] = []
-    if sender_domain and probed:
-        sender_reg = _registrable(str(sender_domain).lower())
+    if facts["sender_present"] and probed:
+        sender_reg = _registrable(sender_domain.lower())
         facts["sender_eq"] = [item[2] == sender_reg for item in probed]
     return _render_text(_judge("assess_text", facts), probed)
 

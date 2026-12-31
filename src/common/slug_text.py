@@ -14,7 +14,7 @@ from typing import Optional
 
 def slug_text(text: object) -> Optional[str]:
     """'Héllo 我的 文件' -> 'hello-wo-de-wen-jian'. Garbage -> None."""
-    if not isinstance(text, str) or not text.strip():
+    if type(text) is not str or not text.strip():
         return None
     try:
         from slugify import slugify

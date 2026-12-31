@@ -71,7 +71,8 @@ def benign_value(value, benign_words):
     if secret_shaped_text(text):
         return False
     low = text.lower()
-    if not text or low in benign_words:
+    from src.common.policy_value import exact_str_member
+    if not text or exact_str_member(low, benign_words):
         return True
     if set(text) <= set("*<>-_"):
         return True

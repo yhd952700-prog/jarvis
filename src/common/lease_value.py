@@ -808,8 +808,10 @@ def _shadow_envelope_keys(value: dict, exact) -> bool:
     count mismatch hid, and a shadow row read as absence
     (lease-check-f).  Decoding delegates to protocol.
     """
+    from src.common.policy_value import exact_str_items
     from src.common.protocol_value import decoded_identity_text
 
+    exact = exact_str_items(exact)
     for key in value:
         if type(key) is not str:
             return True

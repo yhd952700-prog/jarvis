@@ -28,6 +28,7 @@ from __future__ import annotations
 import math
 import unicodedata
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import exact_bool_or_none
 
 #: Minor-unit amounts beyond this are malformed by
 #: construction (Stripe caps charges far below it).
@@ -160,8 +161,7 @@ def bool_or_default(value: Any, default: bool = False) -> bool:
     return value if type(value) is bool else default
 
 
-def optional_bool(value: Any) -> Optional[bool]:
-    return value if type(value) is bool else None
+optional_bool = exact_bool_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def dict_or_empty(value: Any) -> Dict[str, Any]:

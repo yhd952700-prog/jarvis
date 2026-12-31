@@ -50,6 +50,7 @@ from src.ai.distill import (
     ExampleStore,
     sanitize_text,
 )
+from src.common.policy_value import safe_attr as _safe_attr
 
 logger = logging.getLogger(__name__)
 
@@ -60,12 +61,6 @@ def _stub_named(name: Any) -> bool:
     return job_stub_named(name)
 
 
-def _safe_attr(obj: Any, name: str) -> Any:
-    """Evil property hooks never crash judgement (job-check-c)."""
-    try:
-        return getattr(obj, name, None)
-    except Exception:
-        return None
 
 
 #: 单轮训练费上限（美元，定版裁定；超限才报 Hughes，本期不产生超限费用）。

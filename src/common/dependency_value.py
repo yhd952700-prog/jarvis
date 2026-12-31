@@ -21,6 +21,7 @@ fails closed, nothing echoes. Probe contract adapters
 from __future__ import annotations
 
 from collections.abc import Mapping
+from src.common.policy_value import is_exact_int
 
 __all__ = [
     "check_verdict_or_none",
@@ -77,13 +78,7 @@ def judged_dependency_params(value):
     return cleaned
 
 
-def dependency_error_parts(error, label):
-    """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = f"{label} core refused"
-    return parts
+from src.common.failure_value import labelled_error_parts as dependency_error_parts  # noqa: F401
 
 
 def dependency_verdict_action(verdict):
@@ -110,8 +105,7 @@ def dependency_verdict_action(verdict):
 # with the staged facts pass; garbage reads None and the
 # caller fails closed with a neutral contract error.
 
-def _exact_int(value):
-    return type(value) is int
+_exact_int = is_exact_int  # sole authority (ci-other-cluster-a18)
 
 
 def _indices(value, count):

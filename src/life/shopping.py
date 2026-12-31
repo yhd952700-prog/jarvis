@@ -35,10 +35,9 @@ def _judge(method, envelope, facts, errors):
 
 
 def _gate(method, envelope, phase, facts, errors):
-    if errors:
-        facts = {**facts, "outcome": "error",
-                 "error_stage": next(iter(errors))}
-    return _judge(method, envelope, {"phase": phase, **facts}, errors)
+    from src.common.policy_value import probe_gate
+
+    return probe_gate(_judge, method, envelope, phase, facts, errors)
 
 
 def _space_gate(method, space_id):

@@ -18,7 +18,7 @@ _MAX_LEN = 2048
 
 def mongo_uri_check(uri: object) -> dict | None:
     """Parsed Mongo URI summary (no secrets), or ``None``."""
-    if not isinstance(uri, str) or not uri.strip():
+    if type(uri) is not str or not uri.strip():
         return None
     uri = uri.strip()
     if len(uri) > _MAX_LEN:

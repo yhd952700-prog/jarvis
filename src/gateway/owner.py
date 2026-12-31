@@ -82,6 +82,7 @@ from ..common.owner_value import (
 )
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import AccountContext, deny, require_account_principal
+from ..common.policy_value import safe_attr as _safe_attr
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/owner", tags=["owner"])
@@ -93,13 +94,6 @@ CODE_OWNER_REQUIRED = "OWNER_ACCESS_DENIED"
 CODE_OWNER_PROTECTED = "OWNER_PROTECTED"
 
 
-def _safe_attr(obj, name):
-    """Attribute read that never propagates a tampered property
-    hook crash/secret (owner-check-f); garbage reads None."""
-    try:
-        return getattr(obj, name, None)
-    except Exception:  # noqa: BLE001
-        return None
 
 
 def require_owner(

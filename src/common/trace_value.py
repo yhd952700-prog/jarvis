@@ -15,11 +15,12 @@ Judgement only; valid shapes pass through unchanged.
 from __future__ import annotations
 from .enum_value import canonical_enum_or_none
 
-import math
 from typing import Any, Iterable, Optional
 
 from .log_value import judged_jsonable
 from .tracing_value import trace_id_or_none
+from .policy_value import finite_number_or_none
+from src.common.policy_value import true_bool
 
 MAX_TEXT_CHARS = 20000
 MAX_ITEMS = 1000
@@ -59,16 +60,7 @@ def judged_enum_value(value: Any, allowed: Iterable[str],
     return raw if raw is not None else default
 
 
-def _exact_number(value: Any) -> Optional[float]:
-    # Exact types only: evil hooks never run and an astronomical
-    # int reads garbage, never OverflowError (trace-check-c).
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    return number if math.isfinite(number) else None
+_exact_number = finite_number_or_none
 
 
 def judged_ratio_or_none(value: Any) -> Optional[float]:
@@ -103,8 +95,7 @@ def judged_count(value: Any, default: int = 0) -> int:
     return max(0, min(MAX_COUNT, value))
 
 
-def judged_bool(value: Any) -> bool:
-    return value is True
+judged_bool = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def judged_id_list(value: Any) -> list:
@@ -165,12 +156,7 @@ def judged_trace_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def trace_error_parts(error: Any, fallback: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
-    return parts
+from src.common.failure_value import fallback_error_parts as trace_error_parts  # noqa: F401
 
 
 # --- openai-agents-audit 20261229: tracing export judgement ---

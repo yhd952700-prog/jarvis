@@ -18,6 +18,8 @@ from src.common.workflow_value import (
     workflow_label_or_none,
     workflow_text_or_none,
 )
+from src.common.distill_value import secret_shaped
+from src.common.grant_value import _named_entity_shadow
 
 MAX_TICK_INTERVAL = 3600.0
 MAX_STOP_TIMEOUT = 3600.0
@@ -45,13 +47,7 @@ def _judged_cap(value: Any, fallback: int, maximum: int) -> int:
     return min(maximum, value) if value > 0 else 0
 
 
-def _secret_shaped(text: str) -> bool:
-    # schedule-check-i: encoded/punct-split secret rode display
-    # faces (entity/percent/comma spellings) while label faces
-    # refused them; distill is the one split/encoded authority.
-    from src.common.distill_value import secret_shaped
-
-    return secret_shaped(text)
+_secret_shaped = secret_shaped  # sole authority (ci-other-cluster-a18)
 
 
 def _labelled_bad(text: str) -> bool:
@@ -112,10 +108,7 @@ def _is_noncharacter(ch: str) -> bool:
 _FILLERS = frozenset("\u2800\u3164\uffa0\u115f\u1160\ufffc\u17b4\u17b5")
 
 
-def _entity_shadow(text: str) -> bool:
-    from src.common.grant_value import _named_entity_shadow
-
-    return _named_entity_shadow(text)
+_entity_shadow = _named_entity_shadow  # sole authority (ci-other-cluster-a18)
 
 
 def _decoded(text: str) -> str:

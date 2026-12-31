@@ -21,6 +21,8 @@ from __future__ import annotations
 import math
 from types import MappingProxyType
 from typing import Any, Dict, Optional
+from .policy_value import exact_str_keys
+from .policy_value import finite_number_or_none
 
 __all__ = [
     "judged_series_envelope_or_none",
@@ -71,12 +73,7 @@ def _secret_or_bidi(text: str) -> bool:
     return compact != text and contains_secret(compact)
 
 
-def _exact_keys(value: dict, expected: frozenset) -> bool:
-    # series-check-c: set(value) ran evil str-subclass
-    # hash/eq hooks; exact str keys first, hooks never run.
-    keys = list(dict.keys(value))
-    return all(type(k) is str for k in keys) \
-        and set(keys) == expected
+_exact_keys = exact_str_keys
 
 
 def _subset_keys(value: dict, allowed: frozenset) -> bool:
@@ -428,14 +425,7 @@ def series_values_facts_or_none(
     return {"values_kind": "sequence", "values": samples}
 
 
-def _finite(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    return number if math.isfinite(number) else None
+_finite = finite_number_or_none
 
 
 _GARBAGE = object()

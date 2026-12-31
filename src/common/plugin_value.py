@@ -18,6 +18,7 @@ import math
 import re
 import unicodedata
 from typing import Any, Optional
+from src.common.policy_value import has_substance
 
 MAX_LABEL = 128
 MAX_ID = 200
@@ -39,9 +40,7 @@ def _secret_shaped(text: str) -> bool:
     return compact != text and contains_secret(compact)
 
 
-def _has_substance(text: str) -> bool:
-    return any(unicodedata.category(ch)[0] in "LN"
-               or unicodedata.category(ch) == "So" for ch in text)
+_has_substance = has_substance  # sole authority (ci-other-cluster-a18)
 
 
 def _cap(high: Any, default: int, ceiling: int = 2000) -> int:
@@ -346,12 +345,7 @@ def judged_plugin_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def plugin_error_parts(error: Any, fallback: str) -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
-    return parts
+from src.common.failure_value import fallback_error_parts as plugin_error_parts  # noqa: F401
 
 
 def plugin_list_plan_or_none(value: Any, count: Any) -> Optional[dict]:

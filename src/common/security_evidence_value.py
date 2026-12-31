@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import has_control
 
 MAX_FIELD = 256
 MAX_TOKEN = 65536
@@ -25,8 +26,7 @@ _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
 
 
-def _has_control(value: str) -> bool:
-    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+_has_control = has_control  # sole authority (ci-other-cluster-a18)
 
 
 def field_or_empty(value: Any, max_len: int = MAX_FIELD) -> str:

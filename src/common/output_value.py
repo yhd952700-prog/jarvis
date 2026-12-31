@@ -165,9 +165,10 @@ def output_text(value: Any, _depth: int = 0) -> str:
                 if total >= _MAX_DUMP:
                     break
         return "；".join(parts)[:_MAX_DUMP]
-    if type(value) is int or isinstance(value, float):
-        return str(value) if not isinstance(value, float) \
-            or math.isfinite(value) else ""
+    if type(value) is int:
+        return str(value)
+    if type(value) is float:
+        return str(value) if math.isfinite(value) else ""
     return ""
 
 

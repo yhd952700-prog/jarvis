@@ -20,6 +20,8 @@ import math
 import re
 import unicodedata
 from typing import Any
+from .policy_value import canonical_text
+from .distill_value import bare_email_text as _bare_email
 
 __all__ = [
     "MAX_ID_CHARS",
@@ -76,14 +78,7 @@ def _is_invisible(ch: str) -> bool:
             or code & 0xFFFE == 0xFFFE)
 
 
-def _canonical(text: str) -> str:
-    """NFC + ASCII-space fold: NFD/NFC and NBSP/ideographic
-    spellings of one visual id were shadow identities that
-    deduped/compared as different collaborators/keys (d)."""
-    folded = "".join(
-        " " if unicodedata.category(ch) == "Zs" else ch
-        for ch in text)
-    return unicodedata.normalize("NFC", folded)
+_canonical = canonical_text
 
 
 def _has_visible(text: str) -> bool:
@@ -275,8 +270,7 @@ def _secret_shaped(text: str) -> bool:
     # Bare email is an identity, not a credential (h;
     # principal-check-o keep list, profile/vault parity).
     # Text faces judge labelled PII separately.
-    if re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
-                    r"\.[A-Za-z]{2,}", text.strip()):
+    if _bare_email(text.strip()):
         return False
     from src.common.session_value import secret_shaped_text
     if secret_shaped_text(text):
@@ -1084,8 +1078,7 @@ def _json_value_or_none(value: Any, depth: int,
         # parity): author=alice@example.com rejected the
         # whole payload while the id face kept it.  Labelled
         # email still judges as PII below.
-        if re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
-                        r"\.[A-Za-z]{2,}", value.strip()):
+        if _bare_email(value.strip()):
             return value
         from src.common.redaction import pii_violations
         if pii_violations(value):

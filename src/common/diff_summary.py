@@ -38,7 +38,7 @@ def _clean_path(raw: str) -> str:
 
 def summarize_patch(text: object) -> Optional[Dict[str, Any]]:
     """Summarise a unified diff, or ``None`` if not a patch."""
-    if not isinstance(text, str) or not 0 < len(text) <= _MAX_TEXT:
+    if type(text) is not str or not 0 < len(text) <= _MAX_TEXT:
         return None
 
     from unidiff import PatchSet

@@ -14,6 +14,8 @@ kwargs 绝不覆盖具名字段、approval_id 绝不进载荷、空应答
 影子 kwargs 拒绝、垃圾前缀不藏真行、err 信封不假成功。
 """
 from __future__ import annotations
+
+from .crm_value import nested_dict_value as _nested_dict_value
 from .enum_value import enum_raw_or_none
 
 import json
@@ -395,12 +397,7 @@ def clickup_tag_names(data: Any) -> list:
     return out
 
 
-def clickup_dict_value(result: Any, key: str) -> dict:
-    """应答嵌套对象：非 dict 读空，不崩 .get。"""
-    if type(result) is not dict:
-        return {}
-    data = result.get(key)
-    return data if type(data) is dict else {}
+clickup_dict_value = _nested_dict_value
 
 
 def clickup_extra_clean(data: Any) -> dict:

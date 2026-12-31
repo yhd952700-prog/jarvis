@@ -20,6 +20,7 @@ from src.common.crm_value import (
     crm_bool_or_raise, crm_email_or_raise, crm_int_value,
     crm_limit_or_raise, crm_offset_or_raise, crm_text_value,
 )
+from src.common.policy_value import true_bool
 
 _MAX_RECIPIENTS = 100
 _MAX_SUBJECT = 998
@@ -236,8 +237,7 @@ def mail_int_value(value: Any) -> int:
     return crm_int_value(value)
 
 
-def mail_flag_value(value: Any) -> bool:
-    return value is True
+mail_flag_value = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def mail_id_list_value(value: Any) -> list:

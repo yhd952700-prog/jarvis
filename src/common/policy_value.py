@@ -11,12 +11,70 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+import math as _math
 import unicodedata as _unicodedata
 
 _MAX_ENTRIES = 1000
 _MAX_SCAN = 100000
 _MAX_TEXT = 4096
 _JS_SAFE = 9007199254740991
+
+
+def exact_str_items(allowed: Any) -> tuple:
+    """Exact-str entries of an exact container, else empty.
+
+    Sole authority (ci-guard-value-cluster19): a caller-supplied
+    allowed/known container may carry evil subclass elements whose
+    eq/hash/iter hooks crash judgement; only exact strings are
+    ever members, so garbage entries drop before any comparison.
+    """
+    if type(allowed) not in (tuple, list, set, frozenset, dict):
+        return ()
+    # Bounded scan (ci-other-cluster-b12): a huge caller
+    # container must not turn membership into unbounded work;
+    # entries past the cap simply never judge as members.
+    from itertools import islice
+    return tuple(m for m in islice(allowed, _MAX_SCAN)
+                 if type(m) is str)
+
+
+def exact_str_member(value: Any, allowed: Any) -> bool:
+    """Exact-str membership in an exact container, hooks never run."""
+    return type(value) is str and any(
+        m == value for m in exact_str_items(allowed))
+
+
+def safe_attr(obj: Any, name: str) -> Any:
+    """Attribute read that never lets a property hook crash judgement.
+
+    Sole authority (ci-other-cluster-a13): explosive/tampered
+    properties and missing attributes read as None, never raise and
+    never ride exception text out.  threat_value keeps its stronger
+    object.__getattribute__ variant on purpose.
+    """
+    try:
+        return getattr(obj, name, None)
+    except Exception:  # noqa: BLE001 - fail-closed judgement
+        return None
+
+
+def probe_gate(judge: Any, method: Any, envelope: Any, phase: Any,
+               facts: Any, errors: Any) -> Any:
+    """Probe ``_gate`` sole authority (ci-other-cluster-a14).
+
+    Five slices (office esign, life trips/shopping/household,
+    calendar store) each copied the same gate: on probe errors
+    stamp outcome/error_stage (first error wins) and replay
+    through the slice's own TS ``_judge`` with the phase fact.
+    Any copy drifting makes the same probe failure judge
+    differently per slice.  Callers pass their own ``_judge``
+    (looked up at call time) and keep a one-line delegate.
+    """
+    if type(errors) in (dict, list, tuple) and errors \
+            and type(facts) is dict:
+        facts = {**facts, "outcome": "error",
+                 "error_stage": next(iter(errors))}
+    return judge(method, envelope, {"phase": phase, **facts}, errors)
 
 
 def _unsafe_text(text: str) -> bool:
@@ -118,11 +176,124 @@ def strict_bool(value: Any, default: bool) -> Optional[bool]:
     return None
 
 
+def port_or_none(value: Any) -> Optional[int]:
+    """TCP/UDP port: real int in 1..65535 only; bool, string,
+    container and astronomical ports read None (sole authority,
+    ci-other-cluster-a16)."""
+    if type(value) is not int:
+        return None
+    return value if 1 <= value <= 65535 else None
+
+
+def http_status_or_none(value: Any) -> Optional[int]:
+    """HTTP status: real int in 100..599 only; garbage reads None
+    and never repr-rides (sole authority, ci-other-cluster-a16)."""
+    if type(value) is not int:
+        return None
+    return value if 100 <= value <= 599 else None
+
+
+def plain_text_or_none(value: Any) -> Optional[str]:
+    """Underlying str storage copy; subclass hooks never run."""
+    if not isinstance(value, str):
+        return None
+    return str.__getitem__(value, slice(None))
+
+
+def finite_number_or_none(value: Any) -> Optional[float]:
+    """Exact int/float only; astronomical int reads garbage."""
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if _math.isfinite(number) else None
+
+
+def exact_str_keys(value: dict, expected: frozenset) -> bool:
+    """Exact str keys first; evil key hash/eq hooks never run."""
+    keys = list(dict.keys(value))
+    return all(type(k) is str for k in keys) and set(keys) == expected
+
+
+def canonical_text(text: str) -> str:
+    """NFC + space-separator fold: shadow spellings are one identity."""
+    folded = "".join(
+        " " if _unicodedata.category(ch) == "Zs" else ch
+        for ch in text)
+    return _unicodedata.normalize("NFC", folded)
+
+
 def strict_int(value: Any) -> Optional[int]:
     """Real ints only; bool/float/str are garbage, not numbers."""
     if type(value) is not int:
         return None
     return value
+
+
+def exact_bool_or_none(value: Any) -> Optional[bool]:
+    """Exact bool only; 1/"true"/evil subclass read None
+    (sole authority, ci-other-cluster-a18)."""
+    return value if type(value) is bool else None
+
+
+def is_exact_int(value: Any) -> bool:
+    """Exact int type only; bool is not int here either."""
+    return type(value) is int
+
+
+def exact_str_or_none(value: Any) -> Optional[str]:
+    """Exact str only, returned as-is; subclass hooks never run."""
+    return value if type(value) is str else None
+
+
+def has_substance(text: str) -> bool:
+    """Real letter/number/symbol present; filler-only reads False."""
+    return any(_unicodedata.category(ch)[0] in "LN"
+               or _unicodedata.category(ch) == "So" for ch in text)
+
+
+def is_variation_selector(ch: str) -> bool:
+    return "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef"
+
+
+def is_noncharacter(ch: str) -> bool:
+    return "\ufdd0" <= ch <= "\ufdef" or ord(ch) & 0xFFFE == 0xFFFE
+
+
+def has_surrogate(text: str) -> bool:
+    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
+
+
+def has_control(value: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+def clean_text_or_none(value: Any, limit: int,
+                       multiline: bool = False) -> Optional[str]:
+    """Bounded stripped real text; control/format/secret reads None."""
+    if type(value) is not str:
+        return None
+    text = value.strip()
+    if not text or len(text) > limit:
+        return None
+    allowed = "\n\t\r" if multiline else ""
+    if any(_unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
+           and ch not in allowed for ch in text):
+        return None
+    from .distill_value import secret_shaped
+    if secret_shaped(text):
+        return None
+    return text
+
+
+def mapping_verdict_or_none(value: Any) -> Optional[dict]:
+    """Real mapping verdict only; garbage reads None."""
+    from collections.abc import Mapping
+    if not isinstance(value, Mapping):
+        return None
+    return dict(value)
 
 
 def wire_int(value: Any) -> Optional[int]:

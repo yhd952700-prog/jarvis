@@ -28,7 +28,7 @@ MAX_IDS = 100
 
 
 def _clean_text(value: Any, max_chars: int) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > max_chars:
@@ -57,8 +57,9 @@ def space_or_none(value: Any, global_space: str) -> Optional[str]:
 
 
 def method_or_none(value: Any, methods: Any) -> Optional[str]:
+    from src.common.policy_value import exact_str_member
     text = _clean_text(value, 100)
-    if text is None or text not in methods:
+    if text is None or not exact_str_member(text, methods):
         return None
     return text
 
@@ -111,7 +112,7 @@ def employee_ids(stable_id: Any, agent_ids: Any) -> list:
     container/blank/control ids are dropped, never repr-matched.
     """
     raw = [stable_id]
-    if isinstance(agent_ids, str):
+    if type(agent_ids) is str:
         raw.append(agent_ids)
     elif type(agent_ids) in (list, tuple, set, frozenset):
         raw.extend(agent_ids)

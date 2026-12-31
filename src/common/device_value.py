@@ -11,6 +11,8 @@ heartbeat_value / token_value.
 """
 from __future__ import annotations
 
+from .policy_value import port_or_none as _port_or_none
+
 import datetime
 import enum
 import itertools
@@ -320,12 +322,7 @@ def collection_total(value: Any, fallback: int) -> int:
 
 # ---- device-check-b: LAN-access switch + trust read face ----
 
-def lan_port_or_none(value: Any):
-    """LAN/listen port: real int in 1..65535 only; bool, string,
-    container and astronomical ports read None."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 65535 else None
+lan_port_or_none = _port_or_none
 
 
 def subnet_or_none(value: Any):

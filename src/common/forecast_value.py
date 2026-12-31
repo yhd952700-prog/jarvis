@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 from types import MappingProxyType
 from typing import Any, Dict, Optional
+from .policy_value import exact_str_keys
 
 __all__ = [
     "forecast_envelope_or_none",
@@ -74,12 +75,7 @@ def _secret_or_bidi(text: str) -> bool:
     return compact != text and contains_secret(compact)
 
 
-def _exact_keys(value: dict, expected: frozenset) -> bool:
-    # forecast-check-d: set(value) ran evil str-subclass
-    # hash/eq hooks; exact str keys first, hooks never run.
-    keys = list(dict.keys(value))
-    return all(type(k) is str for k in keys) \
-        and set(keys) == expected
+_exact_keys = exact_str_keys
 
 
 def _plain_copy(value: Any, depth: int = 0) -> Any:

@@ -51,7 +51,7 @@ MAX_BUCKET_AMOUNT = 10 ** 12
 
 
 def _check_key(key) -> str:
-    if (not isinstance(key, str) or not key or len(key) > MAX_KEY
+    if (type(key) is not str or not key or len(key) > MAX_KEY
             or any(ord(ch) < 32 or ord(ch) == 127 for ch in key)):
         raise RateCountingError(
             "rate limit key must be bounded single-line text")
@@ -59,7 +59,7 @@ def _check_key(key) -> str:
 
 
 def _check_namespace(namespace) -> str:
-    if (not isinstance(namespace, str) or not namespace
+    if (type(namespace) is not str or not namespace
             or len(namespace) > 128
             or any(not (ch.isalnum() or ch in "._:-")
                    for ch in namespace)):
@@ -70,7 +70,7 @@ def _check_namespace(namespace) -> str:
 
 def _check_positive_number(name: str, value,
                            hi: float = MAX_BUCKET_AMOUNT) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise RateCountingError(f"{name} must be a positive finite number")
     try:
         number = float(value)
@@ -89,7 +89,7 @@ def validate_bucket_params(capacity, refill_rate, cost=1) -> None:
 
 
 def _check_limit_window(limit, window_seconds) -> tuple[int, float]:
-    if (isinstance(limit, bool) or not isinstance(limit, int)
+    if (type(limit) is not int
             or limit < 1 or limit > MAX_LIMIT):
         raise RateCountingError("limit must be a bounded positive int")
     return limit, _check_positive_number(
@@ -244,7 +244,7 @@ class RateCounter:
     def hit_moving(self, key, *, limit, window_seconds, cost=1) -> RateHit:
         _check_key(key)
         limit, window = _check_limit_window(limit, window_seconds)
-        if (isinstance(cost, bool) or not isinstance(cost, int)
+        if (type(cost) is not int
                 or cost < 1 or cost > MAX_LIMIT):
             raise RateCountingError("cost must be a bounded positive int")
         return self._hit(self._moving, key, limit, window, cost, float(limit))
@@ -252,7 +252,7 @@ class RateCounter:
     def hit_fixed(self, key, *, limit, window_seconds, cost=1) -> RateHit:
         _check_key(key)
         limit, window = _check_limit_window(limit, window_seconds)
-        if (isinstance(cost, bool) or not isinstance(cost, int)
+        if (type(cost) is not int
                 or cost < 1 or cost > MAX_LIMIT):
             raise RateCountingError("cost must be a bounded positive int")
         return self._hit(self._fixed, key, limit, window, cost, float(limit))

@@ -39,6 +39,7 @@ import stat
 import unicodedata
 from pathlib import Path
 from typing import Any
+from .policy_value import exact_str_keys
 
 #: ID3 标签有界读上限：data_bytes 以 JSON 数字列表过 IPC
 #: （1MB 体上限，每字节至多 4 字符），200KB 标签稳在限内；
@@ -305,8 +306,9 @@ def audio_verdict_or_raise(value: Any) -> dict:
 
 def audio_action_or_raise(value: Any, allowed: Any) -> str:
     """Verdict action: exact str in the emitted set only."""
-    if type(value) is str and type(allowed) in (tuple, frozenset) \
-            and value in allowed:
+    from src.common.policy_value import exact_str_member
+    if type(allowed) in (tuple, frozenset) \
+            and exact_str_member(value, allowed):
         return value
     raise ValueError("audio verdict action refused")
 
@@ -491,12 +493,7 @@ def playlist_error_parts(error: Any) -> dict:
     return parts
 
 
-def _exact_envelope_keys(value: dict, expected: frozenset) -> bool:
-    # envelope-check-c: set(value) ran evil str-subclass
-    # eq hooks; exact str keys first, hooks never run.
-    keys = list(dict.keys(value))
-    return all(type(k) is str for k in keys) \
-        and set(keys) == expected
+_exact_envelope_keys = exact_str_keys
 
 
 def playlist_envelope_or_none(value: Any) -> dict | None:

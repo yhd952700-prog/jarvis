@@ -21,7 +21,7 @@ __all__ = ["dns_name_normalize", "dns_record_type_code", "dns_record_type_name"]
 
 
 def dns_name_normalize(value: object) -> str | None:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or text == "." or "*" in text:
@@ -38,7 +38,7 @@ def dns_name_normalize(value: object) -> str | None:
 
 
 def dns_record_type_code(value: object) -> int | None:
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     try:
         return int(dns.rdatatype.from_text(value.strip()))
@@ -47,7 +47,7 @@ def dns_record_type_code(value: object) -> int | None:
 
 
 def dns_record_type_name(value: object) -> str | None:
-    if not isinstance(value, int) or isinstance(value, bool):
+    if type(value) is not int:
         return None
     try:
         text = dns.rdatatype.to_text(value)

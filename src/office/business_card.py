@@ -72,7 +72,7 @@ class _Identities:
 
 def parse_business_card_text(text) -> dict:
     # Probes staged in legacy order; TS decides.
-    raw = str(text or "").strip()
+    raw = text.strip() if type(text) is str else ""
     values = _Identities()
     emails = _Identities()
     phones = _Identities()
@@ -157,7 +157,8 @@ def parse_business_card_text(text) -> dict:
 
 
 def _escape(value) -> str:
-    return (str(value).replace("\\", "\\\\").replace(";", "\\;")
+    text = value if type(value) is str else ""
+    return (text.replace("\\", "\\\\").replace(";", "\\;")
             .replace(",", "\\,").replace("\n", "\\n"))
 
 
@@ -165,7 +166,10 @@ def to_vcard(card) -> str:
     # Probes staged in legacy order, stopping where
     # the old name gate would have raised; TS decides
     # the row plan, escaped text is refilled locally.
-    name = str((card or {}).get("name") or "").strip()
+    if type(card) is not dict:
+        card = {}
+    _name = card.get("name")
+    name = _name.strip() if type(_name) is str else ""
     facts: dict[str, Any] = {
         "phase": "to_vcard",
         "name_nonempty": bool(name),
@@ -178,25 +182,25 @@ def to_vcard(card) -> str:
     }
     escaped: dict[str, Any] = {"fn": _escape(name) if name else None}
     if name:
-        org_present = bool(card.get("org"))
+        org_present = type(card.get("org")) is str and bool(card.get("org"))
         facts["org_present"] = org_present
         if org_present:
             escaped["org"] = _escape(card["org"])
-        title_present = bool(card.get("title"))
+        title_present = type(card.get("title")) is str and bool(card.get("title"))
         facts["title_present"] = title_present
         if title_present:
             escaped["title"] = _escape(card["title"])
         escaped["tel"] = [_escape(p)
-                          for p in card.get("phones") or []]
+                          for p in (card.get("phones") if type(card.get("phones")) is list else [])]
         facts["phone_count"] = len(escaped["tel"])
         escaped["email"] = [_escape(e)
-                            for e in card.get("emails") or []]
+                            for e in (card.get("emails") if type(card.get("emails")) is list else [])]
         facts["email_count"] = len(escaped["email"])
-        website_present = bool(card.get("website"))
+        website_present = type(card.get("website")) is str and bool(card.get("website"))
         facts["website_present"] = website_present
         if website_present:
             escaped["url"] = _escape(card["website"])
-        address_present = bool(card.get("address"))
+        address_present = type(card.get("address")) is str and bool(card.get("address"))
         facts["address_present"] = address_present
         if address_present:
             escaped["adr"] = _escape(card["address"])
@@ -283,7 +287,7 @@ def _vcard_line_facts(raw: str, values: _Identities) -> list[dict[str, Any]]:
 
 def parse_vcard(text) -> dict:
     # Probes staged in legacy order; TS decides.
-    raw = str(text or "")
+    raw = text if type(text) is str else ""
     has_begin = "BEGIN:VCARD" in raw
     has_end = "END:VCARD" in raw if has_begin else False
     values = _Identities()

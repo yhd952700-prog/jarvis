@@ -19,7 +19,7 @@ MAX_CHARS = 100_000
 
 def summarize_gemtext(value: object) -> Optional[dict[str, Any]]:
     """Count summary of pasted Gemtext, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

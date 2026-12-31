@@ -20,44 +20,56 @@ class LifeError(ValueError):
 
 
 def require_space(space_id: Any) -> str:
-    space = str(space_id or "").strip()
+    # Exact-type first (backend A14): evil str/int subclasses
+    # crash bool/str/strip hooks; garbage reads empty, fail-closed.
+    space = str(space_id).strip() if type(space_id) in (str, int) else ""
     if not space:
         raise LifeError("必须带 space_id（Space 隔离，fail-closed）")
     return space
 
 
 def require_text(value: Any, field: str, limit: int = 200) -> str:
-    text = str(value or "").strip()
+    text = str(value).strip() if type(value) in (str, int, float) else ""
     if not text:
         raise LifeError(f"{field} 不能为空")
     return text[:limit]
 
 
 def parse_day(value: Any, field: str = "日期") -> date:
+    if type(value) is date:
+        return value
     try:
-        return date.fromisoformat(str(value).strip()[:10])
-    except (ValueError, AttributeError):
-        raise LifeError(f"{field} 非法（须 ISO 日期）: {value!r}") from None
+        if type(value) is not str:
+            raise ValueError("not exact str")
+        return date.fromisoformat(value.strip()[:10])
+    except ValueError:
+        raise LifeError(
+            f"{field} 非法（须 ISO 日期）: {type(value).__name__}") from None
 
 
 def parse_dt(value: Any, field: str = "时间") -> datetime:
+    if type(value) is datetime:
+        return value
     try:
-        return datetime.fromisoformat(str(value).strip())
-    except (ValueError, AttributeError):
-        raise LifeError(f"{field} 非法（须 ISO 日期时间）: {value!r}") from None
+        if type(value) is not str:
+            raise ValueError("not exact str")
+        return datetime.fromisoformat(value.strip())
+    except ValueError:
+        raise LifeError(
+            f"{field} 非法（须 ISO 日期时间）: {type(value).__name__}") from None
 
 
 def money(value: Any, field: str = "金额", *, allow_zero: bool = True) -> Decimal:
-    if isinstance(value, bool):
-        raise LifeError(f"{field} 非法: {value!r}")
+    if type(value) not in (str, int, float, Decimal):
+        raise LifeError(f"{field} 非法: {type(value).__name__}")
     try:
-        amount = Decimal(str(value))
+        amount = value if type(value) is Decimal else Decimal(str(value))
     except (InvalidOperation, ValueError):
-        raise LifeError(f"{field} 非法: {value!r}") from None
+        raise LifeError(f"{field} 非法: {type(value).__name__}") from None
     if not amount.is_finite() or abs(amount) > Decimal("1e15"):
-        raise LifeError(f"{field} 非法: {value!r}")
+        raise LifeError(f"{field} 非法: {type(value).__name__}")
     if amount < 0 or (amount == 0 and not allow_zero):
-        raise LifeError(f"{field} 须为正数: {value!r}")
+        raise LifeError(f"{field} 须为正数: {type(value).__name__}")
     return amount
 
 

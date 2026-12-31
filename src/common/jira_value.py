@@ -51,7 +51,7 @@ _MAX_ITEMS = 200
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    if not type(value) is str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -103,11 +103,11 @@ def jira_account_id_or_raise(value: Any,
 
 def jira_positive_id_or_raise(value: Any, what: str = "id") -> int:
     """看板/冲刺 id：真正整数或纯数字串，bool/垃圾拒绝。"""
-    if isinstance(value, bool):
+    if type(value) is bool:
         raise ValueError(f"invalid jira {what}")
     if isinstance(value, int):
         number = value
-    elif isinstance(value, str) and value.strip().isdigit():
+    elif type(value) is str and value.strip().isdigit():
         number = int(value.strip())
     else:
         raise ValueError(f"invalid jira {what}")
@@ -146,7 +146,7 @@ def _string_list(value: Any, what: str, pattern: re.Pattern,
                  limit: int = 255) -> Optional[list]:
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]  # 裸字符串是一个条目，绝不逐字拆
     if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
@@ -193,7 +193,7 @@ def jira_custom_fields_or_raise(value: Any) -> dict:
         raise ValueError("invalid jira custom_fields")
     out = {}
     for key, item in value.items():
-        if not isinstance(key, str) or not _CUSTOM_FIELD.match(key):
+        if not type(key) is str or not _CUSTOM_FIELD.match(key):
             raise ValueError("invalid jira custom_fields")
         out[key] = _json_bounded(item, "custom_fields")
     return out
@@ -319,7 +319,7 @@ def jira_rows(data: Any, key: Optional[str] = None) -> list:
 
 def jira_adf_text(value: Any) -> str:
     """ADF 正文提取：嵌套垃圾跳过，只收真文字段。"""
-    if isinstance(value, str):
+    if type(value) is str:
         return value[:100000]
     if not type(value) is dict:
         return ""
@@ -330,7 +330,7 @@ def jira_adf_text(value: Any) -> str:
             return
         if type(node) is dict:
             text = node.get("text")
-            if isinstance(text, str) and text:
+            if type(text) is str and text:
                 parts.append(text[:10000])
             content = node.get("content")
             if type(content) is list:

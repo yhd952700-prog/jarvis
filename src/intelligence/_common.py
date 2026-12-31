@@ -10,13 +10,13 @@ class IntelError(ValueError):
 
 
 def require_space(space_id: Any) -> str:
-    if not isinstance(space_id, str) or not space_id.strip():
+    if type(space_id) is not str or not space_id.strip():
         raise IntelError("space_id required")
     return space_id
 
 
 def finite_number(value: Any, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         raise IntelError(f"{name} must be a number")
     out = float(value)
     if not math.isfinite(out):
@@ -25,7 +25,7 @@ def finite_number(value: Any, name: str) -> float:
 
 
 def nonneg_int(value: Any, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         raise IntelError(f"{name} must be a non-negative integer")
     return value
 
@@ -36,15 +36,17 @@ def same_space_items(space_id: str, items: Any, name: str) -> tuple[list[dict], 
     Items without a space_id are treated as caller-scoped to this Space;
     items explicitly tagged with another Space are dropped, never leaked.
     """
-    if not isinstance(items, list):
+    if type(space_id) is not str:
+        raise IntelError("space_id required")
+    if type(items) is not list:
         raise IntelError(f"{name} must be a list")
     kept: list[dict] = []
     dropped = 0
     for item in items:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             raise IntelError(f"{name} entries must be objects")
         tag = item.get("space_id")
-        if tag is not None and tag != space_id:
+        if tag is not None and (type(tag) is not str or tag != space_id):
             dropped += 1
             continue
         kept.append(item)

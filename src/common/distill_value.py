@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re as _re
 from typing import Any, Optional
+from src.common.policy_value import exact_bool_or_none
 
 MAX_BODY = 200_000
 MAX_META = 512
@@ -452,8 +453,7 @@ def level_or_none(value: Any) -> Optional[str]:
     return None
 
 
-def flag_or_none(value: Any) -> Optional[bool]:
-    return value if type(value) is bool else None
+flag_or_none = exact_bool_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def _bounded_float(value: Any, maximum: float) -> Optional[float]:
@@ -902,7 +902,8 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
     if type(value) is not str or type(categories) not in (
             tuple, list, set, frozenset, dict):
         return None
-    if value in categories:
+    from src.common.policy_value import exact_str_member
+    if exact_str_member(value, categories):
         return value
     # training-check-e: wrapped [summary] and leet
     # summ@ry / 5ummary read unknown beside summary.
@@ -936,7 +937,9 @@ def category_or_none(value: Any, categories: Any) -> Optional[str]:
             continue
         if _squash(known) == squashed:
             return known
-        label = labels.get(known) or CATEGORY_LABELS.get(known)
+        label = labels.get(known)
+        if type(label) is not str:
+            label = CATEGORY_LABELS.get(known)
         if type(label) is str and value.strip().strip(_WRAP_STRIP) == label:
             return known
     return None

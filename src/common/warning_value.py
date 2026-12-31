@@ -25,7 +25,7 @@ _TAG_MAX = 50
 
 
 def _clean_single(value: Any, limit: int) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -42,14 +42,14 @@ def alert_id_or_none(value: Any) -> Optional[str]:
 
 def label_or_none(value: Any, *, allow_empty: bool = False) -> Optional[str]:
     """名称/来源/指标/接收渠道：单行有界。"""
-    if allow_empty and isinstance(value, str) and not value.strip():
+    if allow_empty and type(value) is str and not value.strip():
         return ""
     return _clean_single(value, _LABEL_MAX)
 
 
 def message_or_none(value: Any) -> Optional[str]:
     """告警正文：可多行，拒控制/格式/孤立代理，有界。"""
-    if not isinstance(value, str) or len(value) > _MESSAGE_MAX:
+    if type(value) is not str or len(value) > _MESSAGE_MAX:
         return None
     if any(unicodedata.category(ch) in ("Cf", "Cs")
            or (unicodedata.category(ch) == "Cc" and ch not in "\n\t")

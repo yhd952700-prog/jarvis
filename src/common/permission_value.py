@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Mapping, Optional, Set
 from src.common.principal_names import (
     identity_edge_refused, identity_shape_refused, shadow_fold_text)
 from src.common.profile_value import judge_single_line
+from .distill_value import bare_email_text as _bare_email
 
 MAX_NAME_CHARS = 128
 MAX_DESCRIPTION_CHARS = 2000
@@ -66,8 +67,7 @@ def _secret_shaped(text: str) -> bool:
     # (permission-check-l: alice@example.com id/actor read
     # empty while principal/mascot keep it; labelled email
     # still judges below via the labelled authority).
-    if re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
-                    r"\.[A-Za-z]{2,}", text.strip()):
+    if _bare_email(text.strip()):
         return False
     # Labelled bank/pin/PII is the same credential on every
     # permission face (permission-check-l: bank_account-<d> /
@@ -101,8 +101,7 @@ def _pii_text(text: str) -> bool:
     email id keeps (permission-check-k/g)."""
     from src.common.redaction import pii_violations
 
-    if re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
-                    r"\.[A-Za-z]{2,}", text.strip()):
+    if _bare_email(text.strip()):
         return False
     return bool(pii_violations(text))
 

@@ -15,6 +15,8 @@ delegates to ``session_value``; bounded text to ``action_value``.
 """
 from __future__ import annotations
 
+from .policy_value import http_status_or_none as _http_status_or_none
+
 import math
 import os
 from pathlib import Path
@@ -22,6 +24,7 @@ from typing import Any, Optional
 
 from .action_value import text_or_none
 from .session_value import session_id_or_none
+from src.common.policy_value import has_surrogate
 
 MAX_URL_CHARS = 8192
 MAX_SELECTOR_CHARS = 4096
@@ -30,8 +33,7 @@ MAX_LABEL_CHARS = 512
 MAX_PATH_CHARS = 4096
 
 
-def _has_surrogate(text: str) -> bool:
-    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
+_has_surrogate = has_surrogate  # sole authority (ci-other-cluster-a18)
 
 
 def browser_text_or_none(value: Any,
@@ -168,10 +170,7 @@ def page_title_or_empty(value: Any) -> str:
     return text
 
 
-def http_status_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 100 <= value <= 599 else None
+http_status_or_none = _http_status_or_none
 
 
 def list_len_or_zero(value: Any) -> int:
@@ -875,8 +874,8 @@ def judged_browser_task_outcome(error_code: Any, stop_codes: Any,
     codes/states refuse (None) -- a bool never impersonates a
     validation state.
     """
-    if validation_state not in ("passed", "failed", "unknown") \
-            or type(validation_state) is not str:
+    if type(validation_state) is not str \
+            or validation_state not in ("passed", "failed", "unknown"):
         return None
     if type(stop_codes) not in (list, tuple) or len(stop_codes) > 64:
         return None

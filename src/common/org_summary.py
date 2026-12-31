@@ -27,7 +27,7 @@ _LINK_RE = re.compile(r"\[\[[^\]]+\](?:\[[^\]]*\])?\]")
 
 def summarize_org(value: object) -> Optional[dict[str, Any]]:
     """Count/presence summary of pasted Org text, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

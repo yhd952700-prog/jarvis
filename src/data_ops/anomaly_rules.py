@@ -132,9 +132,9 @@ def _load(path: Path | None = None) -> dict[str, Any]:
 
 
 def _save(state: dict[str, Any], path: Path | None = None) -> None:
-    from src.common.atomic_write import atomic_write_json
+    from src.common.atomic_write import save_ledger_state
 
-    atomic_write_json(_store_path(path), state)
+    save_ledger_state(_store_path, state, path)
 
 
 def _check_rule(envelope: str, rule: Any) -> tuple[Any, Any, float, float]:

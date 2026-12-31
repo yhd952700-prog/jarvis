@@ -1,5 +1,10 @@
 version: '3.8'
 
+# Published ports bind loopback only (127.0.0.1): these datastores
+# carry known/default credentials or none (Qdrant/etcd), so LAN
+# exposure would hand them to the whole network.  Host dev tools
+# use 127.0.0.1; containers reach each other over jarvis-network.
+
 services:
   postgres:
     image: postgres:15-alpine
@@ -7,12 +12,12 @@ services:
     environment:
       POSTGRES_DB: jarvis_ai_os
       POSTGRES_USER: jarvis
-      POSTGRES_PASSWORD: jarvis_secure_pass_2024
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./init-scripts:/docker-entrypoint-initdb.d
+      - ./infra/postgres/init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql:ro
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis_ai_os"]
       interval: 10s
@@ -33,11 +38,11 @@ services:
   redis:
     image: redis:7-alpine
     container_name: jarvis-redis
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-jarvis_dev_redis_pass} --maxmemory 2gb --maxmemory-policy allkeys-lru
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env - no default for security} --maxmemory 2gb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "--raw", "incr", "healthcheck"]
       interval: 10s
@@ -59,8 +64,8 @@ services:
     image: qdrant/qdrant:v1.8.0
     container_name: jarvis-qdrant
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
     environment:
@@ -103,8 +108,8 @@ services:
     volumes:
       - etcd_data:/etcd-data
     ports:
-      - "2379:2379"
-      - "2380:2380"
+      - "127.0.0.1:2379:2379"
+      - "127.0.0.1:2380:2380"
     healthcheck:
       test: ["CMD", "etcdctl", "endpoint", "health"]
       interval: 10s
@@ -139,8 +144,8 @@ services:
   #   volumes:
   #     - redpanda_data:/var/lib/redpanda/data
   #   ports:
-  #     - "9092:9092"
-  #     - "8082:8082"
+  #     - "127.0.0.1:9092:9092"
+  #     - "127.0.0.1:8082:8082"
   #   healthcheck:
   #     test: ["CMD-SHELL", "rpk cluster health"]
   #     interval: 10s

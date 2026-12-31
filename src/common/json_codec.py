@@ -60,6 +60,7 @@ import orjson
 import pydantic_core
 from pydantic_core import from_json as _from_json
 from pydantic_core import to_json as _to_json
+from .policy_value import plain_text_or_none
 
 
 def _raise_unserializable(value: Any) -> Any:
@@ -87,10 +88,7 @@ _MAX_TEXT = 1000000
 _TRUNCATED = "[truncated]"
 
 
-def _exact_text(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
-        return None
-    return str.__getitem__(value, slice(None))
+_exact_text = plain_text_or_none
 
 
 def _bounded_text(text: str) -> str:
@@ -278,8 +276,15 @@ def strict_object_pairs(pairs: Any) -> Dict[str, Any]:
     the check would silently let a later key overwrite an earlier
     judged one.  Callers keep their local name via alias import.
     """
+    if type(pairs) is not list:
+        raise ValueError("pairs must be a list")
     out: Dict[str, Any] = {}
-    for key, value in pairs:
+    for pair in pairs:
+        if type(pair) not in (list, tuple) or len(pair) != 2:
+            raise ValueError("pair must be a key/value pair")
+        key, value = pair
+        if type(key) is not str:
+            raise ValueError("object key must be text")
         if key in out:
             raise ValueError("duplicate key")
         out[key] = value

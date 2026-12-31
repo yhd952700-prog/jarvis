@@ -25,7 +25,7 @@ _MAX_DEPTH = 4
 
 
 def _valid_text(text: object) -> bool:
-    return isinstance(text, str) and len(text) <= _MAX_TEXT
+    return type(text) is str and len(text) <= _MAX_TEXT
 
 
 def _declarations(nodes: object) -> list[dict] | None:

@@ -17,6 +17,8 @@ from typing import Any, Dict, List, Optional
 from src.common.session_value import (
     secret_shaped_text, session_epoch_or_none, session_label_or_none,
     session_params_or_none, session_principal_or_none, session_text_clean)
+from src.common.policy_value import is_variation_selector
+from src.common.policy_value import is_noncharacter
 
 ALGORITHMS = frozenset({
     "HS256", "HS384", "HS512", "RS256", "RS384", "RS512",
@@ -146,12 +148,10 @@ def _shadow_identity(canonical: str) -> bool:
                for copy in _nonascii_separator_copies(canonical))
 
 
-def _is_variation_selector(ch: str) -> bool:
-    return "\ufe00" <= ch <= "\ufe0f" or "\U000e0100" <= ch <= "\U000e01ef"
+_is_variation_selector = is_variation_selector  # sole authority (ci-other-cluster-a18)
 
 
-def _is_noncharacter(ch: str) -> bool:
-    return "\ufdd0" <= ch <= "\ufdef" or ord(ch) & 0xFFFE == 0xFFFE
+_is_noncharacter = is_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _invisible(ch: str, *, identity: bool = False) -> bool:

@@ -35,6 +35,7 @@ from .principal_names import (
     identity_edge_refused, identity_shape_refused,
     is_reserved_role_principal, normalize_principal,
     shadow_fold_text as _fold_shadow)
+from src.common.policy_value import is_noncharacter
 
 MAX_GRANT_ID_CHARS = 256
 MAX_GRANT_ITEMS = 1000
@@ -65,9 +66,7 @@ __all__ = [
 ]
 
 
-def _noncharacter(ch: str) -> bool:
-    return 0xFDD0 <= ord(ch) <= 0xFDEF \
-        or (ord(ch) & 0xFFFE) == 0xFFFE
+_noncharacter = is_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _shadow_glyph(text: str) -> bool:

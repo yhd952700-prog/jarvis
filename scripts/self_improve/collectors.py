@@ -7,7 +7,6 @@ import re
 import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -272,8 +271,13 @@ def collect_pytest(
         return [], meta
 
     try:
-        root = ET.parse(junit_path).getroot()
-    except ET.ParseError as exc:
+        # Hardened single authority (DOCTYPE/entities rejected).
+        if str(REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT))
+        from src.common.xml_parse import parse_xml
+
+        root = parse_xml(junit_path.read_bytes())
+    except ValueError as exc:
         meta["note"] = f"JUnit XML 解析失败：{exc}"
         return [], meta
 

@@ -21,6 +21,8 @@ import unicodedata
 from typing import Any, Dict, List, Optional
 
 from src.company_space.roles import parse_space_role
+from src.common.policy_value import is_variation_selector
+from src.common.policy_value import is_noncharacter
 
 MAX_TOKEN_CHARS = 16384
 MAX_SUBJECT_CHARS = 256
@@ -92,13 +94,10 @@ def _pii_shaped(text: str, *, bare_email: bool = False) -> bool:
     return bool(violations)
 
 
-def _is_variation_selector(ch: str) -> bool:
-    return "\ufe00" <= ch <= "\ufe0f" \
-        or "\U000e0100" <= ch <= "\U000e01ef"
+_is_variation_selector = is_variation_selector  # sole authority (ci-other-cluster-a18)
 
 
-def _is_noncharacter(ch: str) -> bool:
-    return "\ufdd0" <= ch <= "\ufdef" or ord(ch) & 0xFFFE == 0xFFFE
+_is_noncharacter = is_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _invisible(ch: str, *, display: bool = False) -> bool:

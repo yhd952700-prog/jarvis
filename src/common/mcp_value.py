@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 from .catalog_value import base_url_or_none, label_or_none
 from .principal_names import (
     reserved_principal_identity, shadow_fold_text)
+from src.common.policy_value import is_noncharacter
 
 MAX_NAME = 64
 MAX_TOOL_NAME = 200
@@ -41,8 +42,7 @@ _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
 _TRANSPORTS = ("stdio", "http")
 
 
-def _noncharacter(ch: str) -> bool:
-    return 0xFDD0 <= ord(ch) <= 0xFDEF or ord(ch) & 0xFFFE == 0xFFFE
+_noncharacter = is_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _unsafe_text(text: str, *, multiline: bool = False,
@@ -545,11 +545,11 @@ def judged_mcp_tool_exposure(
         toolset: Any, toolset_enabled: Any, read_only_tool: Any,
         read_only_mode: Any, write_approved: Any,
         untrusted_content: Any) -> Optional[str]:
-    if not isinstance(toolset, str) or not toolset.strip():
+    if not type(toolset) is str or not toolset.strip():
         return None
     for flag in (toolset_enabled, read_only_tool, read_only_mode,
                  write_approved, untrusted_content):
-        if not isinstance(flag, bool):
+        if not type(flag) is bool:
             return None
     if not toolset_enabled:
         return "refuse_toolset_disabled"

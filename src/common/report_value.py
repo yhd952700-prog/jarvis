@@ -259,7 +259,10 @@ def _squashed(text: str) -> str:
 def _vocab(value: Any, vocab) -> Optional[str]:
     """Vocabulary word by exact or shadow spelling, else None."""
     if type(value) is not str or len(value) > 64 or type(vocab) not in (
-            tuple, list, set, frozenset, dict):
+            tuple, list, set, frozenset, dict) \
+            or len(vocab) > 10000:
+        # ci-other-cluster-b12: unbounded vocab ran shadow
+        # judgement per word; oversized vocab reads unknown.
         return None
     folded = _squashed(value)
     # report-check-k: wrapped/leet spellings ([pending],

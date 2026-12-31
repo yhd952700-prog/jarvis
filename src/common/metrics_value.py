@@ -10,9 +10,12 @@ snapshot. Judgement only: counting/aggregation stays with callers.
 """
 from __future__ import annotations
 
+from src.common.policy_value import http_status_or_none as _http_status_or_none
+
 import math
 import unicodedata
 from typing import Any, Optional
+from .policy_value import canonical_text
 
 MAX_LABEL = 128
 MAX_ENDPOINT = 256
@@ -42,13 +45,7 @@ def _invisible(ch: str, *, variation: bool = True) -> bool:
         "Cc", "Cf", "Cs", "Zl", "Zp")
 
 
-def _canonical(text: str) -> str:
-    """NFC + space-separator fold: NFD/NBSP spellings are
-    the same identity, never shadow duplicates."""
-    folded = "".join(
-        " " if unicodedata.category(ch) == "Zs" else ch
-        for ch in text)
-    return unicodedata.normalize("NFC", folded)
+_canonical = canonical_text
 
 
 def _shadow_or_split(text: str, *, gated: bool = False) -> bool:
@@ -285,12 +282,7 @@ def rate_or_none(value: Any) -> Optional[float]:
     return max(0.0, min(100.0, number))
 
 
-def status_code_or_none(value: Any) -> Optional[int]:
-    """Only a real int HTTP status counts; ``"500"``/500.9/True
-    never fabricate a 5xx."""
-    if type(value) is not int:
-        return None
-    return value if 100 <= value <= 599 else None
+status_code_or_none = _http_status_or_none
 
 
 def audit_health(value: Any) -> tuple[float, float]:

@@ -99,4 +99,7 @@ def clean_registry_row(row: Any, keys) -> Optional[Dict[str, Any]]:
     if type(row) is not dict or type(keys) not in (
             tuple, list, set, frozenset, dict):
         return None
-    return {k: judged_text(row.get(k)) if k != "test_count" else judged_count(row.get(k)) for k in keys}
+    from src.common.policy_value import exact_str_items
+    return {k: judged_text(row.get(k)) if k != "test_count"
+            else judged_count(row.get(k))
+            for k in exact_str_items(keys)}

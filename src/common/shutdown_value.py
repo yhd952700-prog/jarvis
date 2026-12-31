@@ -13,6 +13,8 @@ every other session. Garbage now fails closed: it halts nothing
 extra, never proves stopped, never echoes.
 """
 from __future__ import annotations
+
+from .policy_value import port_or_none as _port_or_none
 from .enum_value import enum_raw_or_none
 
 import re
@@ -84,10 +86,7 @@ def host_or_none(value: Any) -> Optional[str]:
     return host
 
 
-def port_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 65535 else None
+port_or_none = _port_or_none
 
 
 def app_path_or_none(value: Any) -> Optional[str]:

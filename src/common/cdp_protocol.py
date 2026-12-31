@@ -24,7 +24,7 @@ _METHOD_RE = re.compile(r"^([A-Z][A-Za-z0-9]*)\.([a-z][A-Za-z0-9]*)$")
 
 
 def check_cdp_method(name: object) -> Optional[Dict[str, Any]]:
-    if not isinstance(name, str):
+    if type(name) is not str:
         return None
     match = _METHOD_RE.match(name.strip())
     if not match:

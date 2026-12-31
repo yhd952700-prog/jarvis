@@ -26,8 +26,6 @@ Former Python judgement deleted.
 """
 from __future__ import annotations
 
-from decimal import Decimal
-from fractions import Fraction
 
 from typing import Any, Optional
 
@@ -36,18 +34,7 @@ from typing import Any, Optional
 MAX_SIZE = 2**63 - 1
 
 
-def _fact(value: Any):
-    """Probe: kind + float() repr string; verdict in TS."""
-    if value is None:
-        return {"kind": "none", "value": None}
-    if isinstance(value, bool):
-        return {"kind": "bool", "value": None}
-    if type(value) not in (int, float, str, Decimal, Fraction):
-        return {"kind": "invalid", "value": None}
-    try:
-        return {"kind": "value", "value": repr(float(value))}
-    except (TypeError, ValueError, OverflowError):
-        return {"kind": "invalid", "value": None}
+from src.common.count_value import numeric_probe_fact as _fact  # noqa: F401
 
 
 def _int_fact(value: Any):

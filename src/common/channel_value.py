@@ -47,6 +47,7 @@ from src.common.principal_names import (
     identity_shape_refused,
     reserved_principal_identity,
 )
+from src.common.mascot_value import _labelled_bad_text
 
 MAX_CHANNEL_TEXT = 10000
 _KNOWN_UPDATES = frozenset({
@@ -261,15 +262,7 @@ def telegram_target_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def _labelled(text: str) -> bool:
-    # telegram-check-b: labelled bank/pin/magic/credit text
-    # rode Telegram outbound messages and API error
-    # descriptions while slack/discord already refused it;
-    # judgement delegates to the mascot labelled authority.
-    # Prose (token count 5 / bank account explained) and a
-    # bare email keep.
-    from src.common.mascot_value import _labelled_bad_text
-    return _labelled_bad_text(text)
+_labelled = _labelled_bad_text  # sole authority (ci-other-cluster-a18)
 
 
 def telegram_id_or_empty(value: Any, *,

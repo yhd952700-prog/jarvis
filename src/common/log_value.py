@@ -25,6 +25,8 @@ from urllib.parse import unquote
 from typing import Any, Callable, Optional
 
 from .journal_value import event_type_or_none, log_field_key_or_none
+from .policy_value import plain_text_or_none
+from src.common.policy_value import exact_bool_or_none
 
 MAX_LOG_PATH_CHARS = 4096
 MAX_LOG_MESSAGE_CHARS = 20000
@@ -69,10 +71,7 @@ _SECRET_PAIRS = frozenset({
 })
 
 
-def _plain_str(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
-        return None
-    return str.__getitem__(value, slice(None))
+_plain_str = plain_text_or_none
 
 
 _UNSAFE_TEXT = frozenset(
@@ -539,8 +538,7 @@ def judged_encoding_or_none(value: Any) -> Optional[str]:
     return codec.name
 
 
-def judged_bool_or_none(value: Any) -> Optional[bool]:
-    return value if type(value) is bool else None
+judged_bool_or_none = exact_bool_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def judged_writer_text_or_none(value: Any) -> Optional[str]:

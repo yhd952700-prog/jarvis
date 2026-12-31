@@ -552,16 +552,16 @@ def judged_document_conversion(input_format, source_kind, owner_approved,
     Citation/provenance work requires the lossless JSON export;
     markdown/html drop bounding boxes and reading-order provenance.
     """
-    if input_format not in _CONVERSION_FORMATS \
-            or type(input_format) is not str:
+    if type(input_format) is not str \
+            or input_format not in _CONVERSION_FORMATS:
         return None
-    if source_kind not in _CONVERSION_SOURCES \
-            or type(source_kind) is not str:
+    if type(source_kind) is not str \
+            or source_kind not in _CONVERSION_SOURCES:
         return None
-    if ocr_engine not in _CONVERSION_OCR or type(ocr_engine) is not str:
+    if type(ocr_engine) is not str or ocr_engine not in _CONVERSION_OCR:
         return None
-    if export_format not in _CONVERSION_EXPORTS \
-            or type(export_format) is not str:
+    if type(export_format) is not str \
+            or export_format not in _CONVERSION_EXPORTS:
         return None
     for flag in (owner_approved, needs_ocr, uses_model,
                  model_licence_checked, citation_required):

@@ -11,6 +11,8 @@ MigrationGateError），读面垃圾行跳过 fail-closed。
 """
 from __future__ import annotations
 
+from src.common.policy_value import http_status_or_none as _http_status_or_none
+
 import math
 import ipaddress as _ipaddress
 import re as _re
@@ -320,11 +322,7 @@ def error_code_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def http_status_or_none(value: Any) -> Optional[int]:
-    """HTTP 状态只认真 int 100..599，bool/串/容器读 None。"""
-    if type(value) is not int:
-        return None
-    return value if 100 <= value <= 599 else None
+http_status_or_none = _http_status_or_none
 
 
 def judged_registry_space(value: Any) -> Optional[str]:

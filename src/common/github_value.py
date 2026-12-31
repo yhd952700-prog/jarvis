@@ -8,6 +8,8 @@ from __future__ import annotations
 from .enum_value import canonical_enum_or_none
 from urllib.parse import urlsplit
 from src.common.redaction import redact_secrets
+from src.common.policy_value import true_bool
+from src.common.policy_value import exact_bool_or_none
 
 
 def text(value, maximum=2000, *, allow_newline=False):
@@ -30,8 +32,12 @@ def req_text(value, what, maximum=2000, *, allow_newline=False):
 def opt_text(value, what, maximum=2000, *, allow_newline=False):
     if value is None:
         return None
+    if type(maximum) is not int or maximum < 0:
+        raise ValueError(
+            f"invalid {what if type(what) is str and what else 'value'}")
     if type(value) is not str or len(value) > maximum or any(
-            ord(c) < 32 and not (allow_newline and c in "\n\t\r") for c in value):
+            ord(c) < 32 and not (allow_newline is True
+                                 and c in "\n\t\r") for c in value):
         raise ValueError(
             f"invalid {what if type(what) is str and what else 'value'}")
     return value
@@ -44,12 +50,10 @@ def flag(value, what):
     return value
 
 
-def parsed_flag(value):
-    return value is True
+parsed_flag = true_bool  # sole authority (ci-other-cluster-a18)
 
 
-def parsed_opt_flag(value):
-    return value if type(value) is bool else None
+parsed_opt_flag = exact_bool_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def count(value):
@@ -81,7 +85,10 @@ def enum_value(value, allowed, what):
 
 
 def choice(value, allowed, what):
-    if type(value) is not str or value not in allowed:
+    if type(value) is not str \
+            or type(allowed) not in (list, tuple, set, frozenset) \
+            or not any(type(item) is str and item == value
+                       for item in allowed):
         raise ValueError(
             f"invalid {what if type(what) is str and what else 'value'}")
     return value
@@ -109,10 +116,14 @@ def as_list(value, maximum=1000):
 
 
 def nested_text(data, key, field, maximum=500):
+    if type(key) is not str or type(field) is not str:
+        return ""
     return text(as_dict(as_dict(data).get(key)).get(field), maximum)
 
 
 def names(data, key, field):
+    if type(key) is not str or type(field) is not str:
+        return []
     out = []
     for item in as_list(as_dict(data).get(key), 100):
         name = text(as_dict(item).get(field), 200)

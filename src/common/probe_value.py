@@ -168,13 +168,7 @@ def judged_probe_params(value):
     return failure_params_or_none(value)
 
 
-def probe_error_parts(error, label):
-    """Judged error parts; neutral message carries the core label."""
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = f"{label} core refused"
-    return parts
+from src.common.failure_value import labelled_error_parts as probe_error_parts  # noqa: F401
 
 
 # --- probe-check-b: verdict backfill judgement ---

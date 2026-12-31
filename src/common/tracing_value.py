@@ -20,6 +20,7 @@ from typing import Any, Optional
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from .metrics_value import label as _label
+from .policy_value import finite_number_or_none
 
 MAX_NAME = 128
 MAX_ATTR_VALUE = 512
@@ -188,14 +189,7 @@ def attributes(value: Any) -> dict:
     return out
 
 
-def _exact_number(value: Any) -> Optional[float]:
-    if type(value) not in (int, float):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:  # astronomical int: garbage, never crash
-        return None
-    return number if math.isfinite(number) else None
+_exact_number = finite_number_or_none
 
 
 def duration_ms_or_none(value: Any) -> Optional[float]:

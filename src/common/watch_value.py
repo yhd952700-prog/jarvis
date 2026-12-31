@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Optional
 from src.common.interval_value import interval_seconds_or_default
 from src.common.memory_value import judged_bytes
+from src.common.policy_value import true_bool
 
 __all__ = [
     "judged_action",
@@ -51,8 +52,7 @@ _ACTIONS = {
 }
 
 
-def judged_flag_true(value: Any) -> bool:
-    return value is True
+judged_flag_true = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def judged_confirm(value: Any, default: int) -> int:

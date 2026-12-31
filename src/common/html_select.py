@@ -11,9 +11,9 @@ _MAX_CHARS = 500
 
 
 def html_select(html, selector):
-    if not isinstance(html, str) or not html.strip():
+    if type(html) is not str or not html.strip():
         return None
-    if not isinstance(selector, str) or not selector.strip():
+    if type(selector) is not str or not selector.strip():
         return None
     selector = selector.strip()
     from parsel import Selector
@@ -27,7 +27,7 @@ def html_select(html, selector):
         return None
     out = []
     for item in found[:_MAX_MATCHES]:
-        if not isinstance(item, str):
+        if type(item) is not str:
             item = str(item)
         out.append(item[:_MAX_CHARS])
     return out

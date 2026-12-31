@@ -10,6 +10,9 @@ ValueError，零调用拒绝；读面垃圾清洗读空/跳过坏行，绝不
 """
 from __future__ import annotations
 
+from src.common.crm_value import bool_or_default as _bool_or_default
+from src.common.crm_value import dict_copy_value as _dict_copy_value
+
 import json
 import unicodedata
 from datetime import date, datetime
@@ -40,7 +43,7 @@ _MAX_ITEMS = 100
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    if not type(value) is str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -69,7 +72,7 @@ def asana_optional_text(value: Any, what: str, limit: int = 255,
 
 def asana_text_value(value: Any, limit: int = 10000) -> str:
     """读面文字：非文字/控制字符读空，绝不 repr 骑行。"""
-    if not isinstance(value, str):
+    if not type(value) is str:
         return ""
     text = value.strip()
     if len(text) > limit:
@@ -108,7 +111,7 @@ def asana_gid_list_or_raise(value: Any, what: str) -> Optional[list]:
     逐字拆风险），去重保序。"""
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple) \
             or len(value) > _MAX_ITEMS:
@@ -217,12 +220,7 @@ def asana_kwargs_or_raise(kwargs: dict, allowed: dict) -> dict:
     return out
 
 
-def asana_bool_value(value: Any, default: bool = False) -> bool:
-    """读面旗标：只有真 True 读真（completed/archived/public/
-    is_pinned="false" 此前原样骑行读真）。"""
-    if value is None:
-        return default
-    return value is True
+asana_bool_value = _bool_or_default
 
 
 def asana_url_value(value: Any) -> str:
@@ -239,16 +237,12 @@ def asana_url_value(value: Any) -> str:
     return text
 
 
-def asana_dict_value(value: Any) -> dict:
-    if not isinstance(value, dict):
-        return {}
-    copied = crm_deep_copy(value)
-    return copied if isinstance(copied, dict) else {}
+asana_dict_value = _dict_copy_value
 
 
 def asana_dict_rows(value: Any) -> list:
     """读面行表：坏行跳过不崩整表，行深拷贝防别名毒化。"""
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple):
         return []
@@ -258,7 +252,7 @@ def asana_dict_rows(value: Any) -> list:
 
 def asana_string_list_value(value: Any) -> list:
     """读面字符串列表：裸串是一个条目，垃圾项跳过去重。"""
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple):
         return []

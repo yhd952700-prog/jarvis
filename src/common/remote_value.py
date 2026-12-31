@@ -530,7 +530,7 @@ def judged_overlay_peer_access(source_group, dest_group, protocol,
     if type(source_group) is not str or type(dest_group) is not str \
             or not _GROUP_NAME.match(source_group) \
             or not _GROUP_NAME.match(dest_group) \
-            or protocol not in ("tcp", "udp") \
+            or type(protocol) is not str or protocol not in ("tcp", "udp") \
             or type(port) is not int or not 1 <= port <= 65535 \
             or type(policies) not in (list, tuple) \
             or len(policies) > 1000:
@@ -545,14 +545,14 @@ def judged_overlay_peer_access(source_group, dest_group, protocol,
         ports = policy.get("ports")
         enabled = policy.get("enabled")
         if type(src) is not str or type(dst) is not str \
-                or proto not in ("tcp", "udp") \
+                or type(proto) is not str or proto not in ("tcp", "udp") \
                 or type(enabled) is not bool:
             return None
         if src != "*" and not _GROUP_NAME.match(src):
             return None
         if dst != "*" and not _GROUP_NAME.match(dst):
             return None
-        if ports != "all":
+        if not (type(ports) is str and ports == "all"):
             if type(ports) not in (list, tuple) or not ports \
                     or len(ports) > 256 or any(
                         type(p) is not int or not 1 <= p <= 65535

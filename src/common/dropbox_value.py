@@ -10,6 +10,8 @@ approval_id 绝不进载荷。
 """
 from __future__ import annotations
 
+from src.common.crm_value import bool_or_default as _bool_or_default
+
 import json
 import os
 import stat
@@ -305,12 +307,7 @@ def dbx_kwargs_or_raise(kwargs: dict, allowed: dict) -> dict:
     return out
 
 
-def dbx_bool_value(value: Any, default: bool = False) -> bool:
-    """读面旗标：只有真 True 读真（is_downloadable/
-    has_more/email_verified="false" 此前原样骑行读真）。"""
-    if value is None:
-        return default
-    return value is True
+dbx_bool_value = _bool_or_default
 
 
 def dbx_count_value(value: Any) -> int:

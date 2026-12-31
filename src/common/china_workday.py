@@ -24,11 +24,11 @@ from typing import Optional
 
 
 def _checked(value: object) -> Optional[datetime.date]:
-    if isinstance(value, datetime.datetime):
+    if type(value) is datetime.datetime:
         return value.date()
-    if isinstance(value, datetime.date):
+    if type(value) is datetime.date:
         return value
-    if isinstance(value, str):
+    if type(value) is str:
         try:
             return datetime.date.fromisoformat(value.strip())
         except ValueError:

@@ -82,9 +82,14 @@ def judged_verdict_method(value: Any, methods: Any) -> Optional[str]:
     """Exact or shadow spelling reads the true method."""
     if type(value) is not str or len(value) > 128:
         return None
-    if type(methods) not in (list, tuple, set, frozenset):
+    if type(methods) not in (list, tuple, set, frozenset) \
+            or len(methods) > 10000:
+        # ci-other-cluster-b12: unbounded methods ran shadow
+        # judgement per entry; oversized reads unknown. Exact
+        # entries delegate to the policy authority.
         return None
-    known = [m for m in methods if type(m) is str]
+    from src.common.policy_value import exact_str_items
+    known = exact_str_items(methods)
     if value in known:
         return value
     from src.common.principal_names import shadow_fold_text

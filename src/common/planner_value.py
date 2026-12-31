@@ -125,9 +125,9 @@ def optional_step_text_or_none(
 
 def flag_or_none(value: Any) -> Optional[bool]:
     """True bool or 0/1 only; "false" never opens the gate."""
-    if isinstance(value, bool):
+    if type(value) is bool:
         return value
-    if isinstance(value, int) and value in (0, 1):
+    if type(value) is int and value in (0, 1):
         return bool(value)
     return None
 
@@ -596,12 +596,7 @@ def judged_planner_params(value: Any) -> Optional[Dict[str, Any]]:
     return failure_params_or_none(value)
 
 
-def planner_error_parts(error: Any, refused: str) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = refused
-    return parts
+from src.common.failure_value import fallback_error_parts as planner_error_parts  # noqa: F401
 
 
 # ── plan-check-c 20261227 structured-output residual faces ──
@@ -673,7 +668,11 @@ def plan_payload_tasks_or_none(
     if any(shadow_known_key(key, PLAN_WRAPPER_KEYS)
            for key in payload):
         return None
+    if type(scope_fields) not in (list, tuple):
+        return None
     for field in scope_fields:
+        if type(field) is not str:
+            return None
         if field in payload:
             raw = payload[field]
             if raw is None:

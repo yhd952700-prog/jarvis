@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re
 from typing import Any, Callable
+from src.common.policy_value import true_bool
 
 _MAX_TEXT = 500
 _MAX_ROWS = 50
@@ -101,8 +102,7 @@ def millis_or_zero(value: Any) -> float:
     return 0.0 if number is None else number
 
 
-def flag_true(value: Any) -> bool:
-    return value is True
+flag_true = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def clean_errors(value: Any) -> list[dict[str, str]]:

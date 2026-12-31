@@ -504,11 +504,4 @@ def judged_calendar_params(value: Any) -> Optional[dict]:
     return failure_params_or_none(value)
 
 
-def calendar_error_parts(error: Any, label: str) -> dict:
-    """判定错误部件；中性标签，容器不 repr 骑行。"""
-    from src.common.failure_value import failure_error_parts
-
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = label
-    return parts
+from src.common.failure_value import fallback_error_parts as calendar_error_parts  # noqa: F401

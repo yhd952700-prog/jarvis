@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from typing import Any, Optional
+from src.common.policy_value import true_bool
 
 _WINDOWS_RESERVED = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
@@ -26,8 +27,7 @@ def judged_text(value: Any, *, allow_int: bool = False) -> Optional[str]:
     return None
 
 
-def only_true(value: Any) -> bool:
-    return value is True
+only_true = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def windows_reserved(name: str) -> bool:

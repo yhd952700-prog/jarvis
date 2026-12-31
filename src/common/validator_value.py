@@ -168,7 +168,7 @@ def optional_text_or_none(value: Any, cap: int = MAX_DESCRIPTION,
         return ""
     if type(value) is not str or type(cap) is not int \
             or not 1 <= cap <= 200_000 \
-            or multiline not in (True, False):
+            or type(multiline) is not bool:
         return None
     text = unicodedata.normalize("NFC", value).strip()
     if len(text) > cap:

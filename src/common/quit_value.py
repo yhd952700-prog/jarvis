@@ -109,7 +109,7 @@ def join_thread_quietly(thread: Any, timeout: float) -> None:
 
 
 def label_config_quietly(labels: Any, key: str, text: str) -> None:
-    if isinstance(labels, dict):
+    if type(labels) is dict:
         label = labels.get(key)
         config = getattr(label, "config", None)
         if callable(config):

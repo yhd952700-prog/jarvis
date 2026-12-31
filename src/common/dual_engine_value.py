@@ -12,6 +12,8 @@ __float__ 钩子永不跑，判定值永不带子类），secret 形与 bidi 控
 """
 from __future__ import annotations
 
+from src.common.policy_value import port_or_none as _port_or_none
+
 import ipaddress
 import os
 import re
@@ -20,6 +22,7 @@ from typing import Any
 
 from src.common.redaction import contains_secret
 from src.common.timeout_value import timeout_seconds_or_none
+from src.common.policy_value import exact_str_or_none
 
 MAX_TIMEOUT_S = 3600.0
 MAX_TOKEN_LEN = 4096
@@ -34,8 +37,7 @@ _BIDI_CONTROLS = frozenset(
 _PATH_TYPES = (Path, PosixPath, WindowsPath)
 
 
-def _exact_text(value: Any) -> str | None:
-    return value if type(value) is str else None
+_exact_text = exact_str_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def _has_bidi(text: str) -> bool:
@@ -64,10 +66,7 @@ def clean_loopback_host(value: Any) -> str | None:
     return text if parsed.is_loopback else None
 
 
-def clean_port(value: Any) -> int | None:
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 65535 else None
+clean_port = _port_or_none
 
 
 def clean_token(value: Any) -> str | None:

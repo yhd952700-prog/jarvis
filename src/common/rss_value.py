@@ -39,6 +39,7 @@ from src.common.failure_value import (
     failure_method_or_none,
     failure_params_or_none,
 )
+from src.common.policy_value import strict_int
 
 __all__ = [
     "rss_display_text",
@@ -202,8 +203,7 @@ def _plain(value: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
-def _exact_int(value: Any) -> Optional[int]:
-    return value if type(value) is int else None
+_exact_int = strict_int  # sole authority (ci-other-cluster-a18)
 
 
 def _bool_list(value: Any) -> Optional[list]:

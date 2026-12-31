@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+from src.common.crm_value import nested_dict_value as _nested_dict_value
+
 import json
 import re
 import unicodedata
@@ -24,6 +26,7 @@ from src.common.archive_value import archive_relpath_or_none
 from src.common.catalog_value import squashed_key
 from src.common.distill_value import secret_shaped
 from src.common.principal_names import shadow_fold_text
+from src.common.policy_value import clean_text_or_none
 
 __all__ = [
     "crm_bool_or_raise", "crm_date_or_raise", "crm_retry_after",
@@ -87,20 +90,7 @@ _JOB_SCOPES = frozenset({
 })
 
 
-def _clean(value: Any, limit: int,
-           multiline: bool = False) -> Optional[str]:
-    if type(value) is not str:
-        return None
-    text = value.strip()
-    if not text or len(text) > limit:
-        return None
-    allowed = "\n\t\r" if multiline else ""
-    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf", "Co", "Cn")
-           and ch not in allowed for ch in text):
-        return None
-    if secret_shaped(text):
-        return None
-    return text
+_clean = clean_text_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def gitlab_text_or_raise(value: Any, what: str, limit: int = 255,
@@ -141,7 +131,10 @@ def gitlab_choice_or_raise(value: Any, choices: Any, what: str) -> str:
     """枚举/字符串选择：Enum 取 value，裸字符串同判，垃圾拒绝。"""
     if isinstance(value, Enum):
         value = value.value
-    if type(value) is not str or value not in choices:
+    if type(value) is not str \
+            or type(choices) not in (list, tuple, set, frozenset) \
+            or not any(type(item) is str and item == value
+                       for item in choices):
         raise ValueError(f"invalid gitlab {what}")
     return value
 
@@ -340,11 +333,7 @@ def gitlab_rows(result: Any) -> list:
     return out
 
 
-def gitlab_dict_value(result: Any, key: str) -> dict:
-    if type(result) is not dict:
-        return {}
-    data = result.get(key)
-    return data if type(data) is dict else {}
+gitlab_dict_value = _nested_dict_value
 
 
 def gitlab_labels_value(value: Any) -> list:
@@ -521,7 +510,8 @@ def gitlab_state_value(value: Any, choices: Any) -> str:
     if not text:
         return ""
     folded = shadow_fold_text(text).strip()
-    return folded if folded in choices else ""
+    from src.common.policy_value import exact_str_member
+    return folded if exact_str_member(folded, choices) else ""
 
 
 def gitlab_sha_value(value: Any) -> str:

@@ -26,7 +26,7 @@ _MAX_TEXT = 10000
 
 
 def _clean_text(value: Any, limit: int) -> Optional[str]:
-    if not isinstance(value, str):
+    if not type(value) is str:
         return None
     text = value.strip()
     if not text or len(text) > limit:
@@ -42,8 +42,35 @@ def _require(value: Optional[str], what: str) -> str:
     return value
 
 
+def bool_or_default(value: Any, default: bool = False) -> bool:
+    """Read-face flag: only real True reads true; absent (None)
+    takes default, a stored "false" string never reads true
+    (sole authority, ci-other-cluster-a16)."""
+    if value is None:
+        return default
+    return value is True
+
+
+def nested_dict_value(result: Any, key: str) -> dict:
+    """Nested response object: non-dict reads empty, never crashes
+    .get (sole authority, ci-other-cluster-a16)."""
+    if type(result) is not dict:
+        return {}
+    data = result.get(key)
+    return data if type(data) is dict else {}
+
+
+def dict_copy_value(value: Any) -> dict:
+    """Deep-copied dict read face: non-dict reads empty
+    (sole authority, ci-other-cluster-a16)."""
+    if not isinstance(value, dict):
+        return {}
+    copied = crm_deep_copy(value)
+    return copied if isinstance(copied, dict) else {}
+
+
 def crm_bool_or_raise(value: Any, what: str) -> bool:
-    if not isinstance(value, bool):
+    if not type(value) is bool:
         raise ValueError(f"crm {what} must be bool")
     return value
 
@@ -64,7 +91,7 @@ def crm_offset_or_raise(value: Any) -> int:
 
 def crm_id_or_raise(value: Any, what: str = "id") -> str:
     """记录 id：文字 token（邮箱形 id 亦可），拒容器/空白/斜杠。"""
-    if isinstance(value, bool):
+    if type(value) is bool:
         raise ValueError(f"invalid crm {what}")
     if isinstance(value, int):
         if value <= 0:
@@ -124,7 +151,7 @@ def crm_property_list_or_none(value: Any) -> Optional[list]:
     """属性列表：裸字符串是一个属性，逐项标识，去重保序。"""
     if value is None:
         return None
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple) \
             or len(value) > _MAX_PROPERTY_LIST:
@@ -166,7 +193,7 @@ def crm_properties_or_raise(properties: Any) -> dict:
 
 def crm_named_properties_or_raise(named: dict, kwargs: dict) -> dict:
     """便利面：kwargs 不得覆盖具名 properties，空值丢弃保 0/False。"""
-    if not isinstance(kwargs, dict):
+    if type(kwargs) is not dict:
         raise ValueError("invalid crm properties")
     overlap = set(named) & set(kwargs)
     if overlap:
@@ -183,11 +210,11 @@ def crm_amount_or_raise(value: Any) -> str:
     """交易金额：空或有限数（文字/数值），归一文字。"""
     if value is None or (type(value) is str and value == ""):
         return ""
-    if isinstance(value, bool):
+    if type(value) is bool:
         raise ValueError("invalid crm amount")
     if isinstance(value, (int, float)):
         amount = float(value)
-    elif isinstance(value, str):
+    elif type(value) is str:
         try:
             amount = float(value.strip())
         except ValueError as exc:
@@ -196,7 +223,7 @@ def crm_amount_or_raise(value: Any) -> str:
         raise ValueError("invalid crm amount")
     if not math.isfinite(amount) or abs(amount) > 10 ** 15:
         raise ValueError("invalid crm amount")
-    return value.strip() if isinstance(value, str) else repr(amount)
+    return value.strip() if type(value) is str else repr(amount)
 
 
 def crm_date_or_raise(value: Any, what: str = "date") -> str:
@@ -283,7 +310,7 @@ def crm_analytics_or_raise(report_type: Any, start_date: Any,
     clean_filters = None
     if filters is not None:
         if type(filters) not in (list, tuple) or len(filters) > 50 \
-                or any(not isinstance(f, dict) for f in filters):
+                or any(type(f) is not dict for f in filters):
             raise ValueError("invalid crm analytics filters")
         clean_filters = _json_bounded(
             [dict(f) for f in filters], "analytics filters") or None
@@ -300,7 +327,7 @@ def crm_form_or_raise(name: Any, fields: Any, action: Any,
     form_name = crm_text_or_raise(name, "form name")
     if type(fields) not in (list, tuple) or not fields \
             or len(fields) > 100 \
-            or any(not isinstance(f, dict) for f in fields):
+            or any(type(f) is not dict for f in fields):
         raise ValueError("invalid crm form fields")
     form: dict = {
         "name": form_name,
@@ -315,13 +342,13 @@ def crm_form_or_raise(name: Any, fields: Any, action: Any,
                     or any(ch.isspace() for ch in text):
                 raise ValueError(f"invalid crm form {key}")
             form[key] = text
-    if not isinstance(kwargs, dict):
+    if type(kwargs) is not dict:
         raise ValueError("invalid crm form properties")
     overlap = set(form) & set(kwargs)
     if overlap:
         raise ValueError(f"crm form {sorted(overlap)[0]} given twice")
     for key in kwargs:
-        if not isinstance(key, str) or not _IDENT.match(key):
+        if not type(key) is str or not _IDENT.match(key):
             raise ValueError("invalid crm form property name")
     form.update(kwargs)
     return _json_bounded(form, "form")
@@ -329,7 +356,7 @@ def crm_form_or_raise(name: Any, fields: Any, action: Any,
 
 def crm_webhook_timestamp_ok(value: Any, now: float) -> bool:
     """重放窗：时间戳须真有限数（秒或毫秒），垃圾/NaN 拒。"""
-    if not isinstance(value, str):
+    if not type(value) is str:
         return False
     try:
         ts = float(value.strip())
@@ -371,9 +398,9 @@ def crm_error_message(data: Any, fallback: str) -> str:
 # ----------------------------------------------------------------------
 
 def crm_text_value(value: Any, limit: int = _MAX_TEXT) -> str:
-    if isinstance(value, str):
+    if type(value) is str:
         return value[:limit]
-    if isinstance(value, bool):
+    if type(value) is bool:
         return ""
     if isinstance(value, int):
         return str(value)
@@ -381,11 +408,11 @@ def crm_text_value(value: Any, limit: int = _MAX_TEXT) -> str:
 
 
 def crm_int_value(value: Any) -> int:
-    if isinstance(value, bool):
+    if type(value) is bool:
         return 0
     if type(value) is int:
         return value if abs(value) <= 10 ** 15 else 0
-    if isinstance(value, str):
+    if type(value) is str:
         try:
             parsed = int(value.strip())
         except ValueError:
@@ -395,11 +422,11 @@ def crm_int_value(value: Any) -> int:
 
 
 def crm_float_value(value: Any) -> float:
-    if isinstance(value, bool):
+    if type(value) is bool:
         return 0.0
     if isinstance(value, (int, float)):
         number = float(value)
-    elif isinstance(value, str):
+    elif type(value) is str:
         try:
             number = float(value.strip())
         except ValueError:

@@ -40,6 +40,7 @@ from __future__ import annotations
 import unicodedata
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
+from src.common.policy_value import is_exact_int
 
 MAX_HISTORY = 10_000
 MAX_PAYLOAD = 1_048_576
@@ -61,8 +62,7 @@ _SECRET_SYNONYM_KEYS = frozenset({
 _BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A)) | {0xFEFF}
 
 
-def _exact_int(value):
-    return type(value) is int
+_exact_int = is_exact_int  # sole authority (ci-other-cluster-a18)
 
 
 def judged_limit(value, cap=MAX_HISTORY):

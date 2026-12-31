@@ -27,6 +27,7 @@ from src.common.channel_value import (
 )
 from src.common.distill_value import secret_shaped
 from src.common.token_value import judged_token_params
+from src.common.mascot_value import _labelled_bad_text
 
 __all__ = [
     "channel_limit", "clean_embed_dict", "judged_flag",
@@ -67,15 +68,7 @@ def _secret_key(key: Any) -> bool:
         r"[^a-z0-9]", "", key.lower()) in _SECRET_KEYS
 
 
-def _labelled(text: str) -> bool:
-    # discord-check-b: labelled bank/pin/magic/credit/ssh/tax
-    # text rode content/description/username/guild/choice/
-    # param/body values while mascot/report already refused
-    # it; judgement delegates to the mascot labelled
-    # authority.  Prose (token count 5 / bank account
-    # explained) and a bare email keep.
-    from src.common.mascot_value import _labelled_bad_text
-    return _labelled_bad_text(text)
+_labelled = _labelled_bad_text  # sole authority (ci-other-cluster-a18)
 
 
 def _name_refused(text: str) -> bool:

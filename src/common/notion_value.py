@@ -9,6 +9,9 @@ database/page/block/search/user 的写面形状与读面解析
 """
 from __future__ import annotations
 
+from src.common.crm_value import bool_or_default as _bool_or_default
+from src.common.crm_value import dict_copy_value as _dict_copy_value
+
 import json
 import unicodedata
 from typing import Any, Optional
@@ -48,7 +51,7 @@ _COLORS = {
 
 def _clean(value: Any, limit: int,
            multiline: bool = False) -> Optional[str]:
-    if not isinstance(value, str):
+    if not type(value) is str:
         return None
     text = value.strip() if not multiline else value
     if not text.strip() or len(text) > limit:
@@ -77,7 +80,7 @@ def ntn_query_or_raise(value: Any) -> str:
 
 
 def ntn_text_value(value: Any, limit: int = 10000) -> str:
-    if not isinstance(value, str):
+    if not type(value) is str:
         return ""
     text = value.strip()
     if len(text) > limit:
@@ -191,7 +194,7 @@ def ntn_children_or_raise(value: Any,
 def ntn_items_or_raise(value: Any, what: str = "items") -> list:
     """文字条目列表：裸字符串是一个条目（此前
     append_bulleted_list("abc") 逐字拆成三条）。"""
-    if isinstance(value, str):
+    if type(value) is str:
         value = [value]
     if type(value) not in (list, tuple) \
             or not value or len(value) > 100:
@@ -207,19 +210,10 @@ def ntn_level_or_raise(value: Any) -> int:
     return min(max(value, 1), 3)
 
 
-def ntn_bool_value(value: Any, default: bool = False) -> bool:
-    """读面旗标：只有真 True 读真（archived/has_more/
-    has_children="false" 此前原样骑行读真）。"""
-    if value is None:
-        return default
-    return value is True
+ntn_bool_value = _bool_or_default
 
 
-def ntn_dict_value(value: Any) -> dict:
-    if not isinstance(value, dict):
-        return {}
-    copied = crm_deep_copy(value)
-    return copied if isinstance(copied, dict) else {}
+ntn_dict_value = _dict_copy_value
 
 
 def ntn_plain_text(value: Any) -> str:

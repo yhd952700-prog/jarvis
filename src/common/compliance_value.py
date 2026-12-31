@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 import math
+from src.common.policy_value import has_surrogate
 
 __all__ = [
     "compliance_approved",
@@ -582,8 +583,7 @@ def compliance_exact_store_rows(store: Any, row_cls: Any,
 # Evil subclasses never run hooks: type() is checked before any
 # strip/eq/len, containers never ride, secret-shaped text refused.
 
-def _surrogate(text: str) -> bool:
-    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
+_surrogate = has_surrogate  # sole authority (ci-other-cluster-a18)
 
 
 def _unsafe_text(text: str) -> bool:

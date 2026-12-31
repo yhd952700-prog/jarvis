@@ -138,6 +138,9 @@ def tags_or_empty(value: Any, cap: int = 50, chars: int = 200, *,
     if type(bare_string) is not bool or type(dedupe) is not bool \
             or type(truncate) is not bool:
         return []
+    if type(containers) is not tuple \
+            or any(type(item) is not type for item in containers):
+        return []
     if bare_string and type(value) is str:
         items = [value]
     elif type(value) in containers:

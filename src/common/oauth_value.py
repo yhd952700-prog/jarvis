@@ -13,6 +13,8 @@ authorities, preset/proxy/PKCE judgement is not redone here.
 """
 from __future__ import annotations
 
+from src.common.policy_value import http_status_or_none as _http_status_or_none
+
 import math
 import re
 import unicodedata
@@ -616,11 +618,7 @@ def timeout_or_none(value: Any) -> Optional[float]:
     return seconds
 
 
-def status_or_none(value: Any) -> Optional[int]:
-    """HTTP status: real int only, garbage never repr-rides."""
-    if type(value) is not int:
-        return None
-    return value if 100 <= value <= 599 else None
+status_or_none = _http_status_or_none
 
 
 def error_code_or_default(value: Any) -> str:

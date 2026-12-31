@@ -138,7 +138,8 @@ def judged_parse_tier(tier: Any, kind: Any, scanned: Any,
     availability; unknown GPU state refuses instead of assuming.
     Garbage tier/kind/flags read None, never a default tier.
     """
-    if tier not in _PARSE_TIERS or kind not in _PARSE_KINDS:
+    if type(tier) is not str or tier not in _PARSE_TIERS \
+            or type(kind) is not str or kind not in _PARSE_KINDS:
         return None
     if type(scanned) is not bool or type(gpu_available) is not bool:
         return None
@@ -203,7 +204,8 @@ def judged_markdown_conversion(fmt: Any, source: Any,
     Plugins are off by default; enabling an untrusted plugin is
     refused. Garbage reads None, never a default route.
     """
-    if fmt not in _MARKDOWN_FORMATS or source not in _MARKDOWN_SOURCES:
+    if type(fmt) is not str or fmt not in _MARKDOWN_FORMATS \
+            or type(source) is not str or source not in _MARKDOWN_SOURCES:
         return None
     for flag in (plugins_enabled, plugin_trusted, cloud_route,
                  egress_consent):
@@ -252,8 +254,8 @@ def judged_partition_strategy(strategy: Any, kind: Any,
     no text layer -> ocr_only (hi_res if tables needed), tables
     needed -> hi_res, else fast. Garbage reads None.
     """
-    if strategy not in _PARTITION_STRATEGIES \
-            or kind not in _PARTITION_KINDS:
+    if type(strategy) is not str or strategy not in _PARTITION_STRATEGIES \
+            or type(kind) is not str or kind not in _PARTITION_KINDS:
         return None
     for flag in (has_text_layer, needs_tables, telemetry_disabled):
         if type(flag) is not bool:
@@ -305,7 +307,7 @@ def judged_document_ingest(doc_id: Any, content_hash: Any,
     A garbage stored hash reads None: unknown state is never
     treated as unchanged, which would silently drop new content.
     """
-    if not isinstance(doc_id, str) or not doc_id \
+    if type(doc_id) is not str or not doc_id \
             or len(doc_id) > 512 \
             or any(ch.isspace() or ord(ch) < 0x20 for ch in doc_id):
         return None

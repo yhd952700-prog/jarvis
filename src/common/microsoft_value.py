@@ -32,19 +32,19 @@ def ms_link_text(location: Any, description: Any) -> str:
     """链接提取文本：只认真字符串，容器/数字/字节读空不 repr。"""
     parts = []
     for value in (location, description):
-        if isinstance(value, str) and not _bad_chars(value):
+        if type(value) is str and not _bad_chars(value):
             parts.append(value[:_MAX_TEXT])
     return "\n".join(parts)
 
 
 def ms_clean_url(url: Any) -> str:
-    if not isinstance(url, str):
+    if not type(url) is str:
         return ""
     return url.rstrip(_TRAILING)
 
 
 def ms_id_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if not type(value) is str:
         return None
     text = value.strip()
     if not text or len(text) > 500 or _bad_chars(text):
@@ -63,7 +63,7 @@ def ms_text_or_raise(value: Any, what: str, limit: int = _MAX_ITEM,
                      allow_empty: bool = False) -> str:
     if allow_empty and (value is None or (type(value) is str and value == "")):
         return ""
-    if not isinstance(value, str) or _bad_chars(value):
+    if not type(value) is str or _bad_chars(value):
         raise ValueError(f"invalid microsoft {what}")
     text = value.strip()
     if (not text and not allow_empty) or len(text) > limit:
@@ -117,7 +117,7 @@ def _str_list_clean(value: Any) -> List[str]:
     if type(value) is not list:
         return []
     return [item.strip()[:_MAX_ITEM] for item in value
-            if isinstance(item, str) and item.strip()
+            if type(item) is str and item.strip()
             and not _bad_chars(item)][:_MAX_LIST]
 
 
@@ -134,6 +134,6 @@ def ms_wrapup_row_clean(data: Dict[str, Any]) -> Dict[str, Any]:
     out["task_ids"] = _str_list_clean(data.get("task_ids"))
     for key in ("title", "notes", "account_id"):
         val = data.get(key)
-        out[key] = val if isinstance(val, str) and not _bad_chars(val) else ""
+        out[key] = val if type(val) is str and not _bad_chars(val) else ""
     out["bot_attended"] = False
     return out

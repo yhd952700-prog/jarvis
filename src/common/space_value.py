@@ -189,6 +189,7 @@ from .member_value import member_epoch, member_space_id_or_none
 from .path_value import component_or_none, filler_or_noncharacter
 from .principal_names import principal_or_none
 from .wall_value import WALL_STATUSES, wall_intro_out, wall_task_out
+from src.common.policy_value import has_substance
 
 #: Gateway caps company names at 128 and space names at 64;
 #: the store bound only refuses unbounded/multiline names and
@@ -218,9 +219,7 @@ def _has_invisible(text: str) -> bool:
     return any(_invisible_char(ch) for ch in text)
 
 
-def _has_substance(text: str) -> bool:
-    return any(unicodedata.category(ch)[0] in "LN"
-               or unicodedata.category(ch) == "So" for ch in text)
+_has_substance = has_substance  # sole authority (ci-other-cluster-a18)
 
 
 def _secret_variant(text: str) -> bool:

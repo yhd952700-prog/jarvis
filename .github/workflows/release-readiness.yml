@@ -87,6 +87,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -190,6 +194,10 @@ jobs:
           upstream-name: readiness
           upstream-result: ${{ needs.readiness.result }}
 
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:

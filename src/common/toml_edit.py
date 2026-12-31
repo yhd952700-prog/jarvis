@@ -34,20 +34,20 @@ __all__ = ["edit_toml_value"]
 def _value_ok(value: object, depth: int = 0) -> bool:
     if depth > 8:
         return False
-    if isinstance(value, bool):
+    if type(value) is bool:
         return True
-    if isinstance(value, int):
+    if type(value) is int:
         return -(2**63) <= value < 2**63
-    if isinstance(value, float):
+    if type(value) is float:
         return math.isfinite(value)
-    if isinstance(value, str):
+    if type(value) is str:
         return len(value) <= 10000
-    if isinstance(value, list):
+    if type(value) is list:
         return len(value) <= 1000 and all(
             _value_ok(item, depth + 1) for item in value)
-    if isinstance(value, dict):
+    if type(value) is dict:
         return len(value) <= 1000 and all(
-            isinstance(k, str) and 0 < len(k) <= _MAX_KEY_LEN
+            type(k) is str and 0 < len(k) <= _MAX_KEY_LEN
             and _value_ok(v, depth + 1)
             for k, v in value.items())
     return False
@@ -56,12 +56,12 @@ def _value_ok(value: object, depth: int = 0) -> bool:
 def edit_toml_value(
         text: object, keys: object, value: object) -> Optional[str]:
     """Set ``keys`` path in a TOML document, or ``None``."""
-    if not isinstance(text, str) or not 0 < len(text) <= _MAX_TEXT:
+    if type(text) is not str or not 0 < len(text) <= _MAX_TEXT:
         return None
-    if not isinstance(keys, (tuple, list)) \
+    if type(keys) not in (tuple, list) \
             or not 1 <= len(keys) <= _MAX_KEYS:
         return None
-    if not all(isinstance(k, str) and 0 < len(k) <= _MAX_KEY_LEN
+    if not all(type(k) is str and 0 < len(k) <= _MAX_KEY_LEN
                for k in keys):
         return None
     if not _value_ok(value):

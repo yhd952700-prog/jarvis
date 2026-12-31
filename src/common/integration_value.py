@@ -8,6 +8,8 @@ registry / approval_gate / base_adapter 的名字、旗标、审批
 """
 from __future__ import annotations
 
+from src.common.policy_value import http_status_or_none as _http_status_or_none
+
 import math
 import unicodedata
 from typing import Any, Optional
@@ -235,10 +237,7 @@ def error_body_or_none(value: Any) -> Optional[str]:
     return redact_text(value)[:4000] or None
 
 
-def status_code_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 100 <= value <= 599 else None
+status_code_or_none = _http_status_or_none
 
 
 def finite_wait(value: Any, cap: float = 3600.0) -> float:

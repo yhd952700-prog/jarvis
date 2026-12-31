@@ -37,6 +37,7 @@ from .enum_value import enum_raw_or_none
 from .memory_value import clean_context
 from .money_amount import finite_nonnegative
 from .principal_names import shadow_fold_text
+from src.common.distill_value import secret_shaped
 
 #: Agent status values (mirrors AgentStatus; plain strings so this
 #: module never imports the ai layer).
@@ -124,9 +125,7 @@ def outcome_value(value: Any) -> str:
                   ("completed", "failed", "error", "cancelled"))
 
 
-def _secret(text: str) -> bool:
-    from src.common.distill_value import secret_shaped
-    return secret_shaped(text)
+_secret = secret_shaped  # sole authority (ci-other-cluster-a18)
 
 
 def judged_task_text(value: Any) -> Optional[str]:
@@ -350,10 +349,12 @@ def kernels_verdict_or_none(phase, action, facts, verdict):
     disagreeing with the action, container done_key) read
     None and the caller fails closed neutral.
     """
-    if type(verdict) is not dict or action not in ("pause", "resume"):
+    if type(verdict) is not dict or type(action) is not str \
+            or action not in ("pause", "resume"):
         return None
     facts = facts if type(facts) is dict else {}
     expected = None
+    phase = phase if type(phase) is str else None
     if phase == "entry" and type(facts.get("entry_present")) is bool:
         expected = {"outcome": "probe_reason"} \
             if facts["entry_present"] else {

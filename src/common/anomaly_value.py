@@ -26,8 +26,8 @@ authority) are not redone.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any, Dict, Optional
+from src.common.policy_value import mapping_verdict_or_none
 
 __all__ = [
     "anomaly_error_parts",
@@ -68,8 +68,4 @@ def anomaly_error_parts(error: Any) -> Dict[str, Any]:
     return parts
 
 
-def anomaly_verdict_or_none(value: Any) -> Optional[Dict[str, Any]]:
-    """Real mapping verdict only; garbage reads None."""
-    if not isinstance(value, Mapping):
-        return None
-    return dict(value)
+anomaly_verdict_or_none = mapping_verdict_or_none  # sole authority (ci-other-cluster-a18)

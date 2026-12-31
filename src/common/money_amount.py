@@ -74,6 +74,15 @@ def _fact(value: Any):
         return {"kind": "invalid", "value": None}
 
 
+# Sole authority for the float-repr numeric probe the
+# count/delivery/rate/ratio/size faces share
+# (other-cluster-b10): their consolidated probe parsed
+# unbounded text (a 200k-digit string, "nan", "1_000",
+# non-ASCII digits all read as values) while this probe
+# bounds before parsing. Faces alias it; judgement in TS.
+numeric_fact = _fact
+
+
 def _judge(method: str, value: Any) -> Optional[float]:
     from src.dual_engine.money_amount_judgement import judge
 

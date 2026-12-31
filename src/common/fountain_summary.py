@@ -30,7 +30,7 @@ _KINDS = {
 
 def summarize_fountain(value: object) -> Optional[dict[str, Any]]:
     """Count summary of pasted Fountain, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

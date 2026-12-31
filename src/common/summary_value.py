@@ -246,13 +246,7 @@ def judged_summary_params(value: Any) -> Optional[dict]:
         value, max_depth=12, max_items=100000)
 
 
-def summary_error_parts(
-        error: Any, label: str = "daily summary") -> dict:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = f"{label} core refused"
-    return parts
+from src.common.failure_value import labelled_error_parts as summary_error_parts  # noqa: F401
 
 
 def _fact_text(value: Any) -> Optional[str]:

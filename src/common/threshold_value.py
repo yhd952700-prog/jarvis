@@ -28,8 +28,8 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import mapping_verdict_or_none
 
 __all__ = [
     "judged_threshold_method",
@@ -79,11 +79,7 @@ def threshold_error_parts(error: Any) -> Dict[str, Any]:
     return parts
 
 
-def threshold_verdict_or_none(value: Any) -> Optional[Dict[str, Any]]:
-    """Real mapping verdict only; garbage reads None."""
-    if not isinstance(value, Mapping):
-        return None
-    return dict(value)
+threshold_verdict_or_none = mapping_verdict_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def threshold_count_or_none(value: Any) -> Optional[int]:
@@ -160,7 +156,5 @@ def threshold_status_or_none(value: Any,
     text = threshold_text_or_none(value, 64)
     if text is None:
         return None
-    try:
-        return text if text in allowed else None
-    except TypeError:
-        return None
+    from src.common.policy_value import exact_str_member
+    return text if exact_str_member(text, allowed) else None

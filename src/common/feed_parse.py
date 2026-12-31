@@ -28,14 +28,14 @@ __all__ = ["parse_feed"]
 
 
 def _field(raw: object) -> str:
-    if not isinstance(raw, str):
+    if type(raw) is not str:
         return ""
     return raw.strip()[:_MAX_FIELD]
 
 
 def parse_feed(text: object) -> Optional[Dict[str, Any]]:
     """Summarise a pasted RSS/Atom feed, or ``None`` if not one."""
-    if not isinstance(text, str) or not 0 < len(text) <= _MAX_TEXT:
+    if type(text) is not str or not 0 < len(text) <= _MAX_TEXT:
         return None
 
     import feedparser

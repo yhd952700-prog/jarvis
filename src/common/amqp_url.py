@@ -19,7 +19,7 @@ _MAX_LEN = 2048
 
 def amqp_url_check(url: object) -> dict | None:
     """Parsed AMQP URL summary (no secrets), or ``None``."""
-    if not isinstance(url, str) or not url.strip():
+    if type(url) is not str or not url.strip():
         return None
     url = url.strip()
     if len(url) > _MAX_LEN:

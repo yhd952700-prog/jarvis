@@ -72,11 +72,11 @@ def attr_value_or_none(value: Any, allow_list: bool = True) -> Optional[Any]:
     Booleans stay booleans; numbers must be finite; containers
     other than a bounded list/tuple of scalars are refused.
     """
-    if isinstance(value, bool):
+    if type(value) is bool:
         return value
-    if isinstance(value, (int, float)):
+    if type(value) in (int, float):
         return value if math.isfinite(float(value)) else None
-    if isinstance(value, str):
+    if type(value) is str:
         return value if len(value) <= MAX_ATTR_CHARS else None
     if allow_list and type(value) in (list, tuple) and len(value) <= 256:
         judged = [attr_value_or_none(item) for item in value]
@@ -88,10 +88,13 @@ def attr_value_or_none(value: Any, allow_list: bool = True) -> Optional[Any]:
 
 
 def _strict_equal(actual: Any, expected: Any) -> bool:
-    if isinstance(actual, bool) or isinstance(expected, bool):
+    if type(actual) not in (bool, int, float, str) \
+            or type(expected) not in (bool, int, float, str):
+        return False
+    if type(actual) is bool or type(expected) is bool:
         return type(actual) is type(expected) and actual == expected
-    if isinstance(actual, (int, float)) \
-            and isinstance(expected, (int, float)):
+    if type(actual) in (int, float) \
+            and type(expected) in (int, float):
         return math.isfinite(float(actual)) \
             and math.isfinite(float(expected)) \
             and float(actual) == float(expected)
@@ -106,7 +109,7 @@ def condition_holds(actual: Any, operator: Any, expected: Any) -> bool:
     compares finite non-bool numbers with numbers and strings with
     strings; anything else (list repr, bool-as-1) fails closed.
     """
-    if actual is None or not isinstance(operator, str):
+    if actual is None or type(operator) is not str:
         return False
     actual = attr_value_or_none(actual, allow_list=False)
     expected = attr_value_or_none(expected)
@@ -117,12 +120,12 @@ def condition_holds(actual: Any, operator: Any, expected: Any) -> bool:
     if operator == "ne":
         return not _strict_equal(actual, expected)
     if operator in ("gt", "lt"):
-        if isinstance(actual, bool) or isinstance(expected, bool):
+        if type(actual) is bool or type(expected) is bool:
             return False
-        if isinstance(actual, (int, float)) \
-                and isinstance(expected, (int, float)):
+        if type(actual) in (int, float) \
+                and type(expected) in (int, float):
             left, right = float(actual), float(expected)
-        elif isinstance(actual, str) and isinstance(expected, str):
+        elif type(actual) is str and type(expected) is str:
             left, right = actual, expected
         else:
             return False
@@ -139,7 +142,7 @@ def condition_holds(actual: Any, operator: Any, expected: Any) -> bool:
 
 def roles_or_none(value: Any) -> Optional[Tuple[str, ...]]:
     """Role vocabulary: bounded tuple/list of single-line names."""
-    if isinstance(value, str):
+    if type(value) is str:
         value = (value,)
     if type(value) not in (list, tuple) \
             or not value or len(value) > 64:
@@ -168,9 +171,9 @@ def required_roles_or_none(
         return None
     if value is None:
         return ()
-    if isinstance(value, str):
+    if type(value) is str:
         value = (value,)
-    if isinstance(value, (set, frozenset)):
+    if type(value) in (set, frozenset):
         value = tuple(value)
     if type(value) not in (list, tuple) \
             or len(value) > MAX_RBAC_ITEMS:
@@ -235,7 +238,7 @@ def abac_compare(actual: Any, operator: Any, expected: Any) -> bool:
     only matches bounded strings with a bounded valid pattern
     (never repr, never raises).
     """
-    if not isinstance(operator, str) or operator not in POLICY_OPERATORS:
+    if type(operator) is not str or operator not in POLICY_OPERATORS:
         return False
     if operator in ("exists", "not_exists"):
         present = actual is not None
@@ -250,15 +253,15 @@ def abac_compare(actual: Any, operator: Any, expected: Any) -> bool:
             return False
         return not _strict_equal(actual, expected)
     if operator in ("gt", "gte", "lt", "lte"):
-        if isinstance(actual, bool) or isinstance(expected, bool):
+        if type(actual) is bool or type(expected) is bool:
             return False
-        if isinstance(actual, (int, float)) \
-                and isinstance(expected, (int, float)):
+        if type(actual) in (int, float) \
+                and type(expected) in (int, float):
             if not math.isfinite(float(actual)) \
                     or not math.isfinite(float(expected)):
                 return False
             left, right = float(actual), float(expected)
-        elif isinstance(actual, str) and isinstance(expected, str) \
+        elif type(actual) is str and type(expected) is str \
                 and len(actual) <= MAX_ATTR_CHARS \
                 and len(expected) <= MAX_ATTR_CHARS:
             left, right = actual, expected
@@ -280,7 +283,7 @@ def abac_compare(actual: Any, operator: Any, expected: Any) -> bool:
             return False
         return any(_strict_equal(expected, item) for item in items)
     # regex
-    if not isinstance(actual, str) or not isinstance(expected, str) \
+    if type(actual) is not str or type(expected) is not str \
             or len(actual) > MAX_ATTR_CHARS or len(expected) > 512:
         return False
     try:

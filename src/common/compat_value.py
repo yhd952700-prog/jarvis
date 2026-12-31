@@ -227,7 +227,8 @@ def judged_action(value: Any, allowed: Any) -> Optional[str]:
         return None
     if not text:
         return ""
-    return text if text in allowed else None
+    from src.common.policy_value import exact_str_member
+    return text if exact_str_member(text, allowed) else None
 
 
 def judged_embedding_dim(value: Any) -> Optional[int]:

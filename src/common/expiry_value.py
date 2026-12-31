@@ -125,7 +125,7 @@ def _number_or_none(value: Any) -> Optional[float]:
     it (desktop auto-login test pins ``"1700000000"``); it is
     still bounded by the caller's epoch/TTL judgement.
     """
-    if isinstance(value, str):
+    if type(value) is str:
         text = value.strip()
         if not _NUMERIC_TEXT.match(text):
             return None

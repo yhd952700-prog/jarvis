@@ -27,6 +27,8 @@ from typing import Any, Dict, List, Optional
 
 from .draft_value import draft_body_or_none, draft_label_or_none
 from .principal_names import principal_or_none, shadow_fold_text
+from src.common.policy_value import is_noncharacter
+from src.common.path_value import filler_or_noncharacter
 
 SESSION_ID_MAX_CHARS = 128
 DEVICE_ID_MIN_CHARS = 4
@@ -50,17 +52,10 @@ SESSION_EPOCH_MAX = 4102444800.0  # 2100-01-01; beyond is garbage
 SESSION_TIMEOUT_MAX = 31536000.0  # 365 days; beyond is garbage
 
 
-def _noncharacter(ch: str) -> bool:
-    return 0xFDD0 <= ord(ch) <= 0xFDEF \
-        or (ord(ch) & 0xFFFE) == 0xFFFE
+_noncharacter = is_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
-def _filler(text: str) -> bool:
-    # Invisible filler glyphs (Hangul/Braille blank/object
-    # replacement/Khmer) rode label/preview/params/header text
-    # as a shadow identity (m); delegate to the path authority.
-    from .path_value import filler_or_noncharacter
-    return filler_or_noncharacter(text)
+_filler = filler_or_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
 def _pure_invisible(text: str) -> bool:
@@ -1482,12 +1477,7 @@ def judged_session_params(value: Any) -> Optional[Dict[str, Any]]:
     return failure_params_or_none(value)
 
 
-def session_error_parts(error: Any, fallback: str) -> Dict[str, Any]:
-    from src.common.failure_value import failure_error_parts
-    parts = failure_error_parts(error)
-    if parts["message"] == "model failure core refused":
-        parts["message"] = fallback
-    return parts
+from src.common.failure_value import fallback_error_parts as session_error_parts  # noqa: F401
 
 
 # --- runtime turn-scope session shapes (d 2026-12-27) ---

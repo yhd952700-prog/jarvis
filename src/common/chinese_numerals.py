@@ -39,7 +39,7 @@ def arabic_to_chinese(
 ) -> Optional[str]:
     """1234567 -> '一百二十三万四千五百六十七'; mode 'rmb' spells an
     invoice amount in formal uppercase. Garbage -> None."""
-    if mode not in _MODES:
+    if type(mode) is not str or mode not in _MODES:
         return None
     if type(number) is int:
         text = str(number)

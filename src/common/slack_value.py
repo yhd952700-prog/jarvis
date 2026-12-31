@@ -20,6 +20,8 @@ secret 键值照骑、blocks secret 照发、webhook 任意 https
 """
 from __future__ import annotations
 
+from src.common.crm_value import bool_or_default as _bool_or_default
+
 import json
 import math
 import re
@@ -36,6 +38,7 @@ from src.common.principal_names import (
     identity_edge_refused, identity_shape_refused,
     reserved_principal_identity,
 )
+from src.common.mascot_value import _labelled_bad_text
 
 __all__ = [
     "crm_cursor_or_none", "crm_deep_copy",
@@ -104,14 +107,7 @@ def _secret_key(key: Any) -> bool:
         r"[^a-z0-9]", "", _fold_key(key)) in _SECRET_KEYS
 
 
-def _labelled(text: str) -> bool:
-    # slack-check-c: labelled bank/pin/magic/credit text
-    # rode message/name/extra/blocks while mascot/report/
-    # discord already refused it; judgement delegates to
-    # the mascot labelled authority.  Prose (token count 5
-    # / bank account explained) and a bare email keep.
-    from src.common.mascot_value import _labelled_bad_text
-    return _labelled_bad_text(text)
+_labelled = _labelled_bad_text  # sole authority (ci-other-cluster-a18)
 
 
 def _identity_extra_refused(body: str) -> bool:
@@ -391,10 +387,7 @@ def slk_items_or_raise(value: Any, what: str) -> list:
     return out
 
 
-def slk_bool_value(value: Any, default: bool = False) -> bool:
-    if value is None:
-        return default
-    return value is True
+slk_bool_value = _bool_or_default
 
 
 def _clean_json(value: Any, depth: int = 0) -> Any:

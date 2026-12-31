@@ -116,12 +116,14 @@ def _split_secret(text: str) -> bool:
 
 
 def _bare_email(text: str) -> bool:
-    """Exact bare email is an identity, not a credential
-    (principal/label定版; alice@example.com was refused by
-    the secret shape while abc@google.com kept)."""
-    import re
-    return bool(re.fullmatch(
-        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text))
+    # Bare-email judgement sole authority is
+    # distill_value.bare_email_text (ci-other-cluster-b11):
+    # the backup copy used a looser pattern, so
+    # password=<v>@x.yz / bank_account=<d>@x.yz / pin=<d>@x.yz
+    # read as a bare email and rode backup text past the
+    # secret/PII judgement every other face applies.
+    from .distill_value import bare_email_text
+    return bare_email_text(text)
 
 
 # Hot audit path re-judges the same plain ids (action /
@@ -302,8 +304,7 @@ def judged_envelope_fields(value: Any, known) -> Optional[dict]:
     return out
 
 
-def _exact_int(value: Any) -> Optional[int]:
-    return value if type(value) is int else None
+_exact_int = strict_int  # sole authority (ci-other-cluster-a18)
 
 
 def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
@@ -833,7 +834,8 @@ def _trail_details_or_none_scoped(
     # in a string, instead of masking that string (trail test).
     if details is None:
         return {}
-    if type(details) is not dict:
+    if type(details) is not dict \
+            or type(reserved) not in (list, tuple, set, frozenset):
         return None
     normalized = _normalize_json(details)
     if normalized is None:
@@ -1246,7 +1248,7 @@ def event_kwargs_or_none(kwargs: Any, allowed) -> Optional[dict]:
             tuple, list, set, frozenset, dict) \
             or any(type(k) is not str for k in kwargs):
         return None
-    fields = _shadow_fields(kwargs, tuple(allowed))
+    fields = _shadow_fields(kwargs, allowed)
     if fields is None or len(fields) != len(kwargs):
         return None
     return fields

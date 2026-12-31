@@ -76,7 +76,8 @@ def judged_runner_method(value: Any, methods: Any) -> Optional[str]:
         return None
     if type(methods) not in (frozenset, set, tuple, list):
         return None
-    return value if value in methods else None
+    from src.common.policy_value import exact_str_member
+    return value if exact_str_member(value, methods) else None
 
 
 def judged_runner_params(value: Any) -> Optional[Dict[str, Any]]:

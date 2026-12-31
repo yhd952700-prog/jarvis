@@ -21,7 +21,7 @@ MAX_CHARS = 1_000_000
 
 def summarize_rst(value: object) -> Optional[dict[str, Any]]:
     """Structure counts of pasted reStructuredText, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

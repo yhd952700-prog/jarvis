@@ -10,6 +10,16 @@ from dataclasses import dataclass, field, asdict
 from enum import Enum
 
 
+#: Known development-only secrets. They may fill a development config
+#: when the environment provides nothing, but must never validate
+#: outside development (lint/security cluster13).
+_DEV_SECRETS = frozenset({
+    "dev-secret-key-change-in-production",
+    "dev-encryption-key-32-bytes-long!!",
+    "dev-api-key-master-32-bytes-long!",
+})
+
+
 class Environment(Enum):
     """Deployment environment."""
     DEVELOPMENT = "development"
@@ -289,6 +299,16 @@ class ProductionConfig:
                 issues.append("API_KEY_MASTER_KEY must be set in production")
             if self.debug:
                 issues.append("DEBUG must be False in production")
+        if self.environment != Environment.DEVELOPMENT:
+            for name, value in (
+                ("JWT_SECRET_KEY", self.security.jwt_secret_key),
+                ("ENCRYPTION_MASTER_KEY", self.security.encryption_master_key),
+                ("API_KEY_MASTER_KEY", self.security.api_key_master_key),
+            ):
+                if value in _DEV_SECRETS:
+                    issues.append(
+                        f"{name} is a known development secret; "
+                        "set a real one outside development")
         
         # Database
         if not self.database.url:
@@ -325,9 +345,15 @@ def get_development_config() -> ProductionConfig:
     config.debug = True
     config.database.url = "sqlite:///./dev.db"
     config.security.tls_enabled = False
-    config.security.jwt_secret_key = "dev-secret-key-change-in-production"
-    config.security.encryption_master_key = "dev-encryption-key-32-bytes-long!!"
-    config.security.api_key_master_key = "dev-api-key-master-32-bytes-long!"
+    # Fill only what the environment did not provide: clobbering an
+    # env-supplied secret with the known dev value silently downgrades
+    # a configured deployment to a published secret.
+    if not config.security.jwt_secret_key:
+        config.security.jwt_secret_key = "dev-secret-key-change-in-production"
+    if not config.security.encryption_master_key:
+        config.security.encryption_master_key = "dev-encryption-key-32-bytes-long!!"
+    if not config.security.api_key_master_key:
+        config.security.api_key_master_key = "dev-api-key-master-32-bytes-long!"
     config.observability.log_level = "DEBUG"
     config.observability.tracing_sample_rate = 1.0
     config.performance.rate_limit_enabled = False
@@ -371,16 +397,24 @@ def get_config(environment: Optional[str] = None) -> ProductionConfig:
         if is_production():
             environment = "production"
         else:
-            environment = os.getenv("ENVIRONMENT", "development")
+            environment = os.getenv("ENVIRONMENT") or "development"
 
-    env = environment
+    # Normalize like the posture resolver (strip/lower, "prod" is a
+    # production value there) and fail closed on anything unknown:
+    # "prod"/"Production"/a typo used to fall through to the
+    # development config -- debug on, TLS off, known dev secrets.
+    env = environment.strip().lower() if isinstance(environment, str) else ""
+    env = {"prod": "production", "dev": "development"}.get(env, env)
 
     if env == "production":
         return get_production_config()
     elif env == "staging":
         return get_staging_config()
-    else:
+    elif env == "development":
         return get_development_config()
+    raise ValueError(
+        f"unknown environment {environment!r}; expected one of "
+        "production/prod, staging, development/dev")
 
 
 # ==================== Export ====================

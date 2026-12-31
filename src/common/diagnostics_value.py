@@ -128,10 +128,11 @@ def safe_mapping(payload: Any, allowed: Any, *,
         return {}
     if type(allowed) not in (list, tuple):
         return {}
-    bools = set(bool_fields) if type(bool_fields) in (list, tuple) \
-        else set()
-    ints = set(int_fields) if type(int_fields) in (list, tuple) \
-        else set()
+    from src.common.policy_value import exact_str_items
+    bools = set(exact_str_items(bool_fields)) \
+        if type(bool_fields) in (list, tuple) else set()
+    ints = set(exact_str_items(int_fields)) \
+        if type(int_fields) in (list, tuple) else set()
     # Shadow duplicate keys (diagnostics-b): ``ok`` beside
     # ``0k``/``【ok】`` with a different value is a second
     # dataset posing beside the exact field; conflict reads

@@ -5,11 +5,11 @@ Usage:
     python scripts/check_env_drift.py [--strict]
 
 Checks (all read-only, exit 0 = pass, exit 1 = drift found):
-  1. Every ``VAR=`` in ``config/docker.env`` and ``.env.example`` is
-     referenced somewhere real: ``src/`` (``os.environ`` / ``os.getenv`` /
-     pydantic ``alias=`` / ``env_prefix``), ``docker-compose*.yml``,
-     ``scripts/``, or the other env file. A variable that appears in
-     neither code nor compose is drift: either dead config (delete it)
+  1. Every ``VAR=`` in ``.env.example`` is referenced somewhere real:
+     ``src/`` (``os.environ`` / ``os.getenv`` / pydantic ``alias=`` /
+     ``env_prefix``), ``docker-compose*.yml``, or ``scripts/``. A
+     variable that appears in neither code nor compose is drift:
+     either dead config (delete it)
      or a renamed variable (fix the side that is wrong).
   2. Every name in ``pyproject.toml`` ``[project] dependencies`` is
      pinned in ``requirements.txt`` (``requirements.txt`` is the
@@ -44,7 +44,7 @@ REPO = Path(__file__).resolve().parents[1]
 CODE_GLOBS = ["src/**/*.py", "scripts/**/*.py", "main.py",
               "Jarvis-O/packages/**/*.py", "libs/**/*.py"]
 COMPOSE_FILES = sorted(REPO.glob("docker-compose*.yml"))
-ENV_FILES = [REPO / "config" / "docker.env", REPO / ".env.example"]
+ENV_FILES = [REPO / ".env.example"]
 
 VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=", re.M)
 # os.environ["X"] / os.getenv("X") / alias="X" / 'X' in env-prefix contexts.
@@ -91,18 +91,14 @@ def check_env_vars() -> list[str]:
         if not env_file.exists():
             problems.append(f"{env_file}: missing file")
             continue
-        other = (REPO / ".env.example" if env_file.name == "docker.env"
-                 else REPO / "config" / "docker.env")
-        other_text = other.read_text(encoding="utf-8", errors="ignore") if other.exists() else ""
         for var in _env_vars(env_file):
             in_code = re.search(rf"\b{re.escape(var)}\b", code) is not None
             in_compose = (f"${{{var}" in compose or f"${var}" in compose
                           or re.search(rf"^\s*-?\s*{re.escape(var)}[:=]", compose, re.M) is not None)
-            in_other_env = re.search(rf"^{re.escape(var)}\s*=", other_text, re.M) is not None
-            if not (in_code or in_compose or in_other_env):
+            if not (in_code or in_compose):
                 problems.append(
                     f"{env_file.name}: {var} is not referenced by code, "
-                    f"compose, or the other env file (dead config or renamed var)"
+                    f"or compose (dead config or renamed var)"
                 )
     return problems
 
@@ -160,7 +156,7 @@ def check_python_version() -> list[str]:
 
 def main() -> int:
     problems: list[str] = []
-    print("== env vars (config/docker.env, .env.example) ==")
+    print("== env vars (.env.example) ==")
     problems += check_env_vars()
     print("== requirements.txt vs pyproject [project] dependencies ==")
     problems += check_requirements()

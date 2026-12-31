@@ -11,6 +11,8 @@ webhook passcode 绝不落对象/extra。
 """
 from __future__ import annotations
 
+from src.common.crm_value import nested_dict_value as _nested_dict_value
+
 import json
 import math
 import re
@@ -295,12 +297,7 @@ def figma_rows(result: Any, key: str) -> list:
     return out
 
 
-def figma_dict_value(result: Any, key: str) -> dict:
-    """应答嵌套对象：非 dict 读空，不崩 .get。"""
-    if type(result) is not dict:
-        return {}
-    data = result.get(key)
-    return data if type(data) is dict else {}
+figma_dict_value = _nested_dict_value
 
 
 def figma_extra_clean(data: Any) -> dict:

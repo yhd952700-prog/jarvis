@@ -20,8 +20,8 @@ support-ticket core (verdict authority) are not redone.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any, Dict, List, Optional
+from src.common.policy_value import mapping_verdict_or_none
 
 __all__ = [
     "judged_ticket_method",
@@ -68,11 +68,7 @@ def ticket_error_parts(error: Any) -> Dict[str, Any]:
     return parts
 
 
-def ticket_verdict_or_none(value: Any) -> Optional[Dict[str, Any]]:
-    """Real mapping verdict only; garbage reads None."""
-    if not isinstance(value, Mapping):
-        return None
-    return dict(value)
+ticket_verdict_or_none = mapping_verdict_or_none  # sole authority (ci-other-cluster-a18)
 
 
 def ticket_text_or_none(value: Any, limit: int = 2000,

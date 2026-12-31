@@ -21,7 +21,7 @@ _MAX_BROKERS = 32
 
 def kafka_bootstrap_check(text: object) -> dict | None:
     """Parsed bootstrap broker summary, or ``None``."""
-    if not isinstance(text, str) or not text.strip():
+    if type(text) is not str or not text.strip():
         return None
     text = text.strip()
     if len(text) > _MAX_LEN or "://" in text or "@" in text:

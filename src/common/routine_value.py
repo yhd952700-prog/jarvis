@@ -59,6 +59,9 @@ from typing import Any, Optional
 
 from src.common.draft_value import (
     clean_draft_body, draft_body_or_none, draft_label_or_none)
+from src.common.distill_value import secret_shaped
+from src.common.grant_value import _named_entity_shadow
+from src.common.path_value import filler_or_noncharacter
 
 #: Gateway create contract caps (RoutineCreateRequest).
 ROUTINE_CAPS = {
@@ -94,14 +97,10 @@ _IDENTITY_FIELDS = frozenset(
 _IDENTITY_BAD_CHARS = frozenset(";|<>?#,")
 
 
-def _filler(text: str) -> bool:
-    from src.common.path_value import filler_or_noncharacter
-    return filler_or_noncharacter(text)
+_filler = filler_or_noncharacter  # sole authority (ci-other-cluster-a18)
 
 
-def _entity_shadow(text: str) -> bool:
-    from src.common.grant_value import _named_entity_shadow
-    return _named_entity_shadow(text)
+_entity_shadow = _named_entity_shadow  # sole authority (ci-other-cluster-a18)
 
 
 def _labelled(text: str) -> bool:
@@ -138,9 +137,7 @@ def _namespace_refused(text: str) -> bool:
     return False
 
 
-def _secret(text: str) -> bool:
-    from src.common.distill_value import secret_shaped
-    return secret_shaped(text)
+_secret = secret_shaped  # sole authority (ci-other-cluster-a18)
 
 
 def _shadow_key(key: str) -> str:

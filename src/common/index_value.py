@@ -611,13 +611,13 @@ def judged_local_index_claim(owner_scoped: Any,
                              auth_disabled: Any,
                              loopback_only: Any,
                              source: Any) -> Optional[str]:
-    if embedder not in INDEX_EMBEDDERS \
-            or source not in INDEX_SOURCES:
+    if type(embedder) is not str or embedder not in INDEX_EMBEDDERS \
+            or type(source) is not str or source not in INDEX_SOURCES:
         return None
     for value in (owner_scoped, data_dir_separate,
                   namespace_bound, embedder_download_consented,
                   auth_disabled, loopback_only):
-        if not isinstance(value, bool):
+        if not type(value) is bool:
             return None
     if source == "release_binary":
         return "refuse_release_binary_not_public_source"
@@ -681,7 +681,7 @@ def judged_code_graph_index(space_bound: Any, derivation: Any,
                             store: Any, freshness: Any,
                             tool_surface: Any, telemetry: Any,
                             install_route: Any) -> Optional[str]:
-    if not isinstance(space_bound, bool):
+    if not type(space_bound) is bool:
         return None
     if derivation not in CODE_GRAPH_DERIVATIONS \
             or store not in CODE_GRAPH_STORES \

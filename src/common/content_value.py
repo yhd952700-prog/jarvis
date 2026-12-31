@@ -57,11 +57,9 @@ def content_text_or_empty(value: Any, limit: int = 500) -> str:
     Plain numbers are legitimate ledger labels (item 001 / 42) and
     read as their decimal text; containers never stringify.
     """
-    if isinstance(value, bool):
-        return ""
-    if isinstance(value, int):
+    if type(value) is int:
         return str(value) if abs(value) <= _MAX_COUNT else ""
-    if isinstance(value, float):
+    if type(value) is float:
         if not math.isfinite(value) or abs(value) > _MAX_COUNT:
             return ""
         return str(int(value)) if value == int(value) else ""

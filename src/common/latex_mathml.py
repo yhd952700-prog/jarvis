@@ -30,7 +30,7 @@ def convert_latex_to_mathml(text: object) -> Optional[str]:
     converter's own errors (unknown command, empty token
     stream) read as None so callers fail closed with 400.
     """
-    if not isinstance(text, str):
+    if type(text) is not str:
         return None
     stripped = text.strip()
     if not stripped or len(stripped) > _MAX_LATEX_LEN:
@@ -44,6 +44,6 @@ def convert_latex_to_mathml(text: object) -> Optional[str]:
         mathml = convert(stripped)
     except Exception:  # noqa: BLE001 - upstream parse refusal
         return None
-    if not isinstance(mathml, str) or not mathml.startswith("<math "):
+    if type(mathml) is not str or not mathml.startswith("<math "):
         return None
     return mathml

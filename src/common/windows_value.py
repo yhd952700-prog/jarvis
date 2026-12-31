@@ -25,7 +25,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from .action_value import clean_bounds, clean_text, flag_or_false
-from .policy_value import strict_int
+from .policy_value import safe_attr, strict_int
 
 MAX_COORD = 100000
 MAX_PIXELS = 64_000_000
@@ -86,12 +86,6 @@ def process_tuple(value: Any) -> Tuple[str, str, str]:
             clean_text(error, 512))
 
 
-def safe_attr(obj: Any, name: str) -> Any:
-    """getattr that survives explosive properties (read surface)."""
-    try:
-        return getattr(obj, name, None)
-    except Exception:
-        return None
 
 
 def bounds_dict(rect: Any) -> Optional[Dict[str, int]]:
@@ -139,7 +133,9 @@ def bgra_shape(raw: Any, width: Any, height: Any) -> Tuple[bytes, int, int]:
     w, h = strict_int(width), strict_int(height)
     if w is None or h is None or not (0 < w <= MAX_DIM) \
             or not (0 < h <= MAX_DIM) or w * h > MAX_PIXELS:
-        raise ValueError(f"截图像素缓冲与尺寸不符：{width!r}x{height!r}")
+        raise ValueError("截图像素缓冲与尺寸不符："
+                         f"{width if type(width) is int else type(width).__name__}x"
+                         f"{height if type(height) is int else type(height).__name__}")
     if not isinstance(raw, (bytes, bytearray, memoryview)):
         raise ValueError("截图像素缓冲不是字节")
     data = bytes(raw)

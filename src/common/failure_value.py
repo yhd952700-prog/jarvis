@@ -27,6 +27,8 @@ from typing import Any, Dict, Optional
 
 __all__ = [
     "failure_error_parts",
+    "fallback_error_parts",
+    "labelled_error_parts",
     "failure_multiline_text_or_empty",
     "failure_record_rows",
     "failure_record_text",
@@ -119,7 +121,12 @@ def failure_method_or_none(value: Any, methods: Any) -> Optional[str]:
     # hook admitted anything; only exact containers of exact
     # strings judge, iterated by base access.
     if type(methods) in (set, frozenset):
-        return text if text in methods else None
+        # ci-other-cluster-b12: ``text in methods`` ran an evil
+        # str-subclass element's eq hook and crashed judgement
+        # (the list/tuple branch already filtered exact strs);
+        # membership delegates to the policy authority.
+        from src.common.policy_value import exact_str_member
+        return text if exact_str_member(text, methods) else None
     if type(methods) in (list, tuple):
         base = list if type(methods) is list else tuple
         for index in range(min(base.__len__(methods), 10000)):
@@ -373,6 +380,38 @@ def failure_error_parts(error: Any) -> Dict[str, Any]:
         or None,
         "params": failure_params_or_none(fields.get("params")) or {},
     }
+
+
+def labelled_error_parts(error: Any, label: Any) -> Dict[str, Any]:
+    """Error parts; neutral refusal carries the bounded core label.
+
+    Sole authority for the 8 per-family ``*_error_parts`` faces
+    that copied this body (other-cluster-b9): an evil str-subclass
+    label crashed the f-string, a giant label rode unbounded.
+    Garbage label keeps the neutral message.
+    """
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        text = failure_text_or_empty(label, 128)
+        if text:
+            parts["message"] = f"{text} core refused"
+    return parts
+
+
+def fallback_error_parts(error: Any, fallback: Any) -> Dict[str, Any]:
+    """Error parts; neutral refusal reads the bounded fallback.
+
+    Sole authority for the 15 per-family ``*_error_parts`` faces
+    that copied this body (other-cluster-b9): an evil str-subclass
+    fallback rode straight into the envelope. Garbage fallback
+    keeps the neutral message.
+    """
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        text = failure_text_or_empty(fallback, 128)
+        if text:
+            parts["message"] = text
+    return parts
 
 
 def failure_verdict_text(verdict: Any, key: str) -> str:

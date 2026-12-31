@@ -21,6 +21,9 @@ import unicodedata
 from typing import Any, Dict, List, Optional
 
 from src.common import provider_value as _pv
+from src.common.policy_value import true_bool
+from src.common.policy_value import strict_int
+from src.common.session_value import secret_shaped_text
 
 MAX_ENDPOINT_ID = 256
 MAX_MODEL_ID = 256
@@ -94,10 +97,7 @@ def _secret_compact(text: str) -> bool:
     return _secret_shaped(compact)
 
 
-def _secret_shaped(text: str) -> bool:
-    from src.common.session_value import secret_shaped_text
-
-    return secret_shaped_text(text)
+_secret_shaped = secret_shaped_text  # sole authority (ci-other-cluster-a18)
 
 
 def _single_line(value: Any, max_len: int) -> str:
@@ -116,10 +116,7 @@ def _single_line(value: Any, max_len: int) -> str:
     return text
 
 
-def _exact_int(value: Any) -> Optional[int]:
-    # Evil int subclasses ran comparison/__float__ hooks inside
-    # the bound checks and forged status/weight/count (b).
-    return value if type(value) is int else None
+_exact_int = strict_int  # sole authority (ci-other-cluster-a18)
 
 
 def _finite_float(value: Any) -> Optional[float]:
@@ -316,8 +313,7 @@ def timestamp(value: Any) -> float:
     return number
 
 
-def flag(value: Any) -> bool:
-    return value is True
+flag = true_bool  # sole authority (ci-other-cluster-a18)
 
 
 def threshold(value: Any, default: int) -> int:

@@ -254,7 +254,10 @@ def unique_key(value: Any, _depth: int = 0, _budget: Any = None):
     and containers share one node budget (over-budget/deep/other
     values key by identity, never a false duplicate).
     """
-    if _budget is None:
+    if type(_depth) is not int:
+        _depth = 9
+    if type(_budget) is not list or not _budget \
+            or type(_budget[0]) is not int:
         _budget = [10_000]
     _budget[0] -= 1
     if _budget[0] < 0 or _depth > 8:

@@ -143,16 +143,22 @@ def _load_raw_status(context: str,
 
 
 def _as_dict(raw: Any) -> Optional[Dict[str, Any]]:
-    if isinstance(raw, dict):
+    if type(raw) is dict:
         return raw
-    if raw is None or isinstance(raw, bool):
+    if raw is None or type(raw) is bool:
         return None
     # dataclass / 普通对象：只读已知字段，不猜测其它属性。
     keys = ("allowed", "ok", "passed", "blocked", "is_blocked",
             "baseline_set", "has_baseline", "baseline", "state", "status",
             "last_run", "latest_run", "recent_run", "detail", "reason",
             "message", "score", "baseline_score")
-    out = {k: getattr(raw, k) for k in keys if hasattr(raw, k)}
+    from src.common.policy_value import safe_attr
+
+    out = {}
+    for k in keys:
+        value = safe_attr(raw, k)
+        if value is not None:
+            out[k] = value
     return out or None
 
 
@@ -160,7 +166,7 @@ def _truthy(value: Any) -> Optional[bool]:
     # Only real bools are facts: bool("false") is True and would
     # send a fake allowed/passed fact to the TS judgement
     # (evolution-check); garbage reads unknown, fail-closed.
-    return value if isinstance(value, bool) else None
+    return value if type(value) is bool else None
 
 
 # reason_code -> 本地原文案（判定在 TS 核心；use_detail 时以本地
@@ -182,7 +188,7 @@ _REASON_TEXT = {
 
 def _facts(raw: Any) -> tuple[dict[str, Any], str]:
     """抽类型化事实（不判定）：detail 文本只留本地渲染。"""
-    if isinstance(raw, bool):
+    if type(raw) is bool:
         return {"raw_kind": "bool_true" if raw else "bool_false"}, ""
     data = _as_dict(raw)
     if not data:
@@ -191,11 +197,11 @@ def _facts(raw: Any) -> tuple[dict[str, Any], str]:
 
     detail = golden_detail(data)
     last = data.get("last_run") or data.get("latest_run") or data.get("recent_run")
-    last_is_dict = isinstance(last, dict)
+    last_is_dict = type(last) is dict
     facts: dict[str, Any] = {
         "raw_kind": "data",
         "state": golden_text(
-            data.get("state") if isinstance(data.get("state"), str)
+            data.get("state") if type(data.get("state")) is str
             else data.get("status"), 50).lower(),
         "baseline_set": _truthy(data.get("baseline_set")),
         "has_baseline": _truthy(data.get("has_baseline")),
@@ -211,7 +217,7 @@ def _facts(raw: Any) -> tuple[dict[str, Any], str]:
         "last_passed": _truthy(last.get("passed")) if last_is_dict else None,
         "last_blocked_truthy": bool(_truthy(last.get("blocked"))) if last_is_dict else False,
         "last_state": (golden_text(
-            last.get("state") if isinstance(last.get("state"), str)
+            last.get("state") if type(last.get("state")) is str
             else last.get("status"), 50).lower()
             if last_is_dict else ""),
         "last_score_nonnull": data.get("last_score") is not None,
@@ -234,7 +240,7 @@ def normalize_status(raw: Any, context: str = "") -> GoldenGateDecision:
             False, "unknown",
             "黄金回归判定核心不可用，fail-closed 阻断，不编造判定结果",
             context=context)
-    if not isinstance(verdict, dict):
+    if type(verdict) is not dict:
         return GoldenGateDecision(
             False, "unknown",
             "黄金回归判定核心回包无法识别，fail-closed 阻断",

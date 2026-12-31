@@ -16,7 +16,7 @@ from typing import Optional
 
 def parse_duration_seconds(text: object) -> Optional[int]:
     """Return seconds for human duration text, or None if garbage."""
-    if not isinstance(text, str) or not text.strip():
+    if type(text) is not str or not text.strip():
         return None
     try:
         from pytimeparse2 import parse

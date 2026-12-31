@@ -40,6 +40,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -73,8 +77,18 @@ jobs:
         run: python -m pytest tests/integration/ -v --tb=long -m integration
       - name: Check coverage
         run: python -m pytest tests/ --cov=src --cov-report=xml --cov-fail-under=80
-      - name: Upload coverage
-        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
+      # Coverage evidence stays in-run: the old codecov-action step had
+      # no token/OIDC and fail_ci_if_error unset (default false), so it
+      # reported green while publishing nothing (cluster33). Upload the
+      # report as an artifact instead; missing file fails the step.
+      - name: Upload coverage report
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: error
+          retention-days: 7
 
   security:
     runs-on: ubuntu-24.04
@@ -85,6 +99,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -170,7 +188,9 @@ jobs:
           retention-days: 7
 
   build:
-    needs: [test, security]
+    # signing-pipeline is a publish gate, not a parallel bystander:
+    # the image must not push while sign+verify fault gates are red.
+    needs: [test, security, signing-pipeline]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -216,6 +236,12 @@ jobs:
         with:
           upstream-name: security
           upstream-result: ${{ needs.security.result }}
+      - name: CRITICAL-5 gate watchdog (signing-pipeline)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: signing-pipeline
+          upstream-result: ${{ needs.signing-pipeline.result }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Log in to Container Registry
@@ -231,7 +257,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=ref,event=branch
-            type=ref,event=pr
+            type=semver,pattern={{raw}}
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
       - name: Install uv (pinned)
@@ -368,7 +394,7 @@ jobs:
           echo "signing pipeline fault gates OK"
 
   deploy-staging:
-    needs: build
+    needs: [build, signing-pipeline]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: staging
@@ -387,6 +413,12 @@ jobs:
         with:
           upstream-name: build
           upstream-result: ${{ needs.build.result }}
+      - name: CRITICAL-5 gate watchdog (signing-pipeline)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: signing-pipeline
+          upstream-result: ${{ needs.signing-pipeline.result }}
       - name: Deploy to Staging
         # ITEM-4: same safe form as the push step — success() gate preserved.
         if: ${{ success() && !cancelled() }}
@@ -399,7 +431,7 @@ jobs:
           exit 1
 
   deploy-production:
-    needs: deploy-staging
+    needs: [deploy-staging, signing-pipeline]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: production
@@ -418,6 +450,12 @@ jobs:
         with:
           upstream-name: deploy-staging
           upstream-result: ${{ needs.deploy-staging.result }}
+      - name: CRITICAL-5 gate watchdog (signing-pipeline)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: signing-pipeline
+          upstream-result: ${{ needs.signing-pipeline.result }}
       - name: Deploy to Production
         # ITEM-4: same safe form — success() gate preserved.
         if: ${{ success() && !cancelled() }}

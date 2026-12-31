@@ -123,13 +123,13 @@ def decimal_or_none(value: Any) -> Optional[Decimal]:
     """Judged finite decimal from text/number; garbage -> None."""
     if isinstance(value, bool) or type(value) in (list, dict, set):
         return None
-    if isinstance(value, Decimal):
+    if type(value) is Decimal:
         out = value
-    elif isinstance(value, (int, float)):
-        if isinstance(value, float) and not math.isfinite(value):
+    elif type(value) in (int, float):
+        if type(value) is float and not math.isfinite(value):
             return None
         out = Decimal(str(value))
-    elif isinstance(value, str):
+    elif type(value) is str:
         text = value.strip()
         if not text or "_" in text:
             return None

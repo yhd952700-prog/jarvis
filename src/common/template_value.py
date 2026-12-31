@@ -48,7 +48,7 @@ _SPEC = re.compile(r"^[<>^=]?\d{0,5}(?:\.\d{1,5})?[sdf%exXobc]?$")
 def judged_template(value: Any, allowed: Optional[Sequence[str]] = None,
                     max_chars: int = 5000) -> Optional[str]:
     """Bounded real template with plain fields only; garbage None."""
-    if not isinstance(value, str) or len(value) > min(
+    if not type(value) is str or len(value) > min(
             max_chars, MAX_TEMPLATE_CHARS):
         return None
     try:
@@ -82,7 +82,7 @@ def render_judged_template(
     the scalar authority) never crash or echo; output is capped.
     """
     template = judged_template(value, allowed, max_chars)
-    if template is None or not isinstance(values, Mapping):
+    if template is None or type(values) is not dict:
         return None
     fields = {field for _lit, field, _spec, _conv
               in string.Formatter().parse(template) if field}
@@ -100,7 +100,7 @@ def render_judged_template(
 
 def template_key_or_empty(value: Any) -> str:
     """Bounded single-token template id; containers/garbage empty."""
-    if not isinstance(value, str):
+    if not type(value) is str:
         return ""
     key = value.strip()
     if not key or len(key) > 128 or any(c.isspace() for c in key):

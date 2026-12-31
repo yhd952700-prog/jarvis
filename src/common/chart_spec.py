@@ -22,23 +22,21 @@ _FIELD = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_ -]{0,63}$")
 def chart_spec(rows: object, x: object, y: object,
                mark: object = "bar") -> dict | None:
     """Vega-Lite spec for ``rows`` or ``None`` on bad input."""
-    if not isinstance(rows, list) or not 1 <= len(rows) <= _MAX_ROWS:
+    if type(rows) is not list or not 1 <= len(rows) <= _MAX_ROWS:
         return None
-    if not isinstance(x, str) or not _FIELD.match(x):
+    if type(x) is not str or not _FIELD.match(x):
         return None
-    if not isinstance(y, str) or not _FIELD.match(y):
+    if type(y) is not str or not _FIELD.match(y):
         return None
-    if mark not in _MARKS:
+    if type(mark) is not str or mark not in _MARKS:
         return None
     for row in rows:
-        if not isinstance(row, dict) or x not in row or y not in row:
+        if type(row) is not dict or x not in row or y not in row:
             return None
-        if isinstance(row[y], bool) or not isinstance(
-                row[y], (int, float)):
+        if type(row[y]) not in (int, float):
             return None
     x_type = "Q" if all(
-        isinstance(r[x], (int, float))
-        and not isinstance(r[x], bool) for r in rows) else "N"
+        type(r[x]) in (int, float) for r in rows) else "N"
     import altair as alt
 
     chart = getattr(alt.Chart(alt.Data(values=rows)),

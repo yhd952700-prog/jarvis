@@ -136,6 +136,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -318,6 +322,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -607,6 +615,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -1207,6 +1219,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -1609,6 +1625,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -1836,6 +1856,10 @@ jobs:
       # No Node build: ui2 is the sole frontend authority (built and
       # type-checked in frontend-gates); old console deleted
       # 2026-12-24, audit walks ui2 only.
+      - name: Set up Node (pinned; sidecar engines >=24.24.0 <25, runner default Node 22 kills it)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -2035,7 +2059,10 @@ jobs:
     name: P0 Gate Check
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    needs: [test, security, observability, lockfile, frontend-gates]
+    # Aggregate means every other job in this workflow (cluster30):
+    # needs used to list only 5 of 15, so P0 Gate Check could report
+    # green while merge-gate/guardrails/lint/build/etc. were red.
+    needs: [merge-gate, test, lockfile, windows-repro, security, observability, guardrails, guardrails-extended, lint, integration, smoke, build, architecture-gate, console-readability, frontend-gates]
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
     # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
     # 导致这道 P0 Go/No-Go 聚合门禁声明了却从未执行——即「连红都不报」，比报红严重得多。
@@ -2177,3 +2204,73 @@ jobs:
         with:
           upstream-name: frontend-gates
           upstream-result: ${{ needs.frontend-gates.result }}
+
+      - name: CRITICAL-5 gate watchdog (merge-gate)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: merge-gate
+          upstream-result: ${{ needs.merge-gate.result }}
+
+      - name: CRITICAL-5 gate watchdog (windows-repro)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: windows-repro
+          upstream-result: ${{ needs.windows-repro.result }}
+
+      - name: CRITICAL-5 gate watchdog (guardrails)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: guardrails
+          upstream-result: ${{ needs.guardrails.result }}
+
+      - name: CRITICAL-5 gate watchdog (guardrails-extended)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: guardrails-extended
+          upstream-result: ${{ needs.guardrails-extended.result }}
+
+      - name: CRITICAL-5 gate watchdog (lint)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: lint
+          upstream-result: ${{ needs.lint.result }}
+
+      - name: CRITICAL-5 gate watchdog (integration)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: integration
+          upstream-result: ${{ needs.integration.result }}
+
+      - name: CRITICAL-5 gate watchdog (smoke)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: smoke
+          upstream-result: ${{ needs.smoke.result }}
+
+      - name: CRITICAL-5 gate watchdog (build)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: build
+          upstream-result: ${{ needs.build.result }}
+
+      - name: CRITICAL-5 gate watchdog (architecture-gate)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: architecture-gate
+          upstream-result: ${{ needs.architecture-gate.result }}
+
+      - name: CRITICAL-5 gate watchdog (console-readability)
+        if: always()
+        uses: $/.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: console-readability
+          upstream-result: ${{ needs.console-readability.result }}

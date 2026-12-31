@@ -92,11 +92,9 @@ def clock_reading(clock: Any, fallback: Callable[[], float]) -> Optional[float]:
 
 def strict_coord(value: Any) -> Optional[int]:
     """Real int (or integral float) coordinate; bool/fraction refuse."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
+    if type(value) is int:
         return value if abs(value) <= 100000 else None
-    if isinstance(value, float) and math.isfinite(value) \
+    if type(value) is float and math.isfinite(value) \
             and value == int(value) and abs(value) <= 100000:
         return int(value)
     return None

@@ -21,7 +21,7 @@ MAX_CARDS = 500
 
 def summarize_vcard(value: object) -> Optional[dict[str, Any]]:
     """Field-name/count summary of pasted vCards, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

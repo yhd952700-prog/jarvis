@@ -16,11 +16,14 @@ text delegates to ``action_value``.
 """
 from __future__ import annotations
 
+from .policy_value import port_or_none as _port_or_none
+
 import math
 import urllib.parse
 from typing import Any, Optional
 
 from .action_value import text_or_none
+from src.common.policy_value import has_surrogate
 
 MAX_PATH_CHARS = 4096
 MAX_ID_CHARS = 128
@@ -31,8 +34,7 @@ DEFAULT_FILE_LIMIT = 30
 MAX_FILE_LIMIT = 1000
 
 
-def _has_surrogate(text: str) -> bool:
-    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in text)
+_has_surrogate = has_surrogate  # sole authority (ci-other-cluster-a18)
 
 
 def web_text_or_none(value: Any,
@@ -137,10 +139,7 @@ def local_check_url_or_none(value: Any) -> Optional[str]:
     return text
 
 
-def port_or_none(value: Any) -> Optional[int]:
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 65535 else None
+port_or_none = _port_or_none
 
 
 def last_access_or_zero(value: Any) -> float:

@@ -14,6 +14,8 @@ nothing extra, never proves stopped, and never echoes.
 """
 from __future__ import annotations
 
+from src.common.policy_value import port_or_none as _port_or_none
+
 import math
 import threading
 from pathlib import Path
@@ -82,11 +84,7 @@ def cmdline_text(value: Any) -> str:
     return " ".join(parts)
 
 
-def port_or_none(value: Any) -> Optional[int]:
-    """True TCP port int in [1, 65535] only."""
-    if type(value) is not int:
-        return None
-    return value if 1 <= value <= 65535 else None
+port_or_none = _port_or_none
 
 
 def stop_task_id_or_none(value: Any) -> Optional[str]:

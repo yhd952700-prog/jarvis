@@ -25,7 +25,7 @@ MAX_ELEMENTS = 1_000_000
 
 def summarize_musicxml(value: object) -> Optional[dict[str, Any]]:
     """Part/measure/note counts of pasted MusicXML, or None."""
-    if not isinstance(value, str) or not value.strip():
+    if type(value) is not str or not value.strip():
         return None
     if len(value) > MAX_CHARS:
         return None

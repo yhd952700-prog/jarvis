@@ -149,6 +149,7 @@ def components_or_none(value: Any,
     if type(value) is not dict or len(value) > MAX_COMPONENTS:
         return None
     allowed = {s for s in allowed_statuses if type(s) is str} \
+        if type(allowed_statuses) in (list, tuple, set, frozenset) else set() \
         if type(allowed_statuses) in (
             tuple, list, set, frozenset, dict) else set()
     out: dict = {}
@@ -171,6 +172,7 @@ def components_clean(value: Any, allowed_statuses: Any) -> dict:
     if type(value) is not dict:
         return {}
     allowed = {s for s in allowed_statuses if type(s) is str} \
+        if type(allowed_statuses) in (list, tuple, set, frozenset) else set() \
         if type(allowed_statuses) in (
             tuple, list, set, frozenset, dict) else set()
     out: dict = {}

@@ -3,11 +3,11 @@
 Third-party components included in or adapted into this repository remain
 under their own licenses; see the NOTICE / THIRD_PARTY_NOTICES files in
 src/integrations/* and packaging/licenses/, and
-compliance/LICENSE-INVENTORY.json (459 locked packages) for the
+compliance/LICENSE-INVENTORY.json (460 locked packages) for the
 full inventory; docs/compliance/THIRD-PARTY-NOTICES.txt is the
 build-time payload snapshot.
 
-本仓库包含第三方开源组件，各组件分别适用其自身的许可证；完整清单见 compliance/LICENSE-INVENTORY.json（459 个锁定包）
+本仓库包含第三方开源组件，各组件分别适用其自身的许可证；完整清单见 compliance/LICENSE-INVENTORY.json（460 个锁定包）
 与 packaging/licenses/ 目录；docs/compliance/THIRD-PARTY-NOTICES.txt
 为构建期 payload 快照。
 本文件不改变、也不限制您依这些许可证享有的权利。
@@ -1281,7 +1281,10 @@ declared in pyproject.toml.
 docling-slim (MIT, Copyright The Docling Contributors, 2.159.2):
 DoclingDocument validation/render for `src/common/docling_doc.py`,
 used unmodified as a library; slim base only, no torch/OCR/model
-extras taken; declared in pyproject.toml.
+extras taken; declared in pyproject.toml. Its transitive
+libraries pandas (BSD License) and typer (MIT, pinned <0.28
+for docling-core and >=0.24 for specify-cli) are used
+unmodified through it.
 hindsight-client (MIT, vectorize-io/hindsight): memory/knowledge
 client for `src/common/five_pages_hot.py`, used unmodified as a
 library; declared in pyproject.toml.

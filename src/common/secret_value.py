@@ -575,15 +575,14 @@ SECRET_SYNC_COUNT_MAX = 100
 def judged_secret_sync(destination, environment, owner_approved,
                        space_bound, secret_count,
                        revocation_named) -> Optional[str]:
-    if destination not in SECRET_SYNC_DESTINATIONS:
+    if type(destination) is not str or destination not in SECRET_SYNC_DESTINATIONS:
         return None
-    if environment not in SECRET_SYNC_ENVIRONMENTS:
+    if type(environment) is not str or environment not in SECRET_SYNC_ENVIRONMENTS:
         return None
     for flag in (owner_approved, space_bound, revocation_named):
         if type(flag) is not bool:
             return None
-    if isinstance(secret_count, bool) or \
-            not isinstance(secret_count, int):
+    if type(secret_count) is not int:
         return None
     if not owner_approved:
         return "refuse_no_owner_approval"

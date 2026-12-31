@@ -15,7 +15,7 @@ _MAX_CHARS = 10000
 
 
 def _segments(text: object, *, tones: bool) -> list[str] | None:
-    if isinstance(text, bool) or not isinstance(text, str):
+    if type(text) is not str:
         return None
     if len(text) > _MAX_CHARS:
         return None
@@ -28,8 +28,8 @@ def _segments(text: object, *, tones: bool) -> list[str] | None:
         parts = lazy_pinyin(text, style=style)
     except Exception:
         return None
-    if not isinstance(parts, list) or not all(
-        isinstance(p, str) for p in parts
+    if type(parts) is not list or not all(
+        type(p) is str for p in parts
     ):
         return None
     return parts
