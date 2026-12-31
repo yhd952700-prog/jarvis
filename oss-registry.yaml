@@ -830,13 +830,6 @@ components:
       src/common/amqp_url.py 解析连接串绝不回显凭据，入口
       text-tools amqp-url-check；同批 uv.lock/requirements/
       NOTICE/许可证清单/SBOM 再生对齐。
-  - name: freefall
-    version: preset
-    license: MIT
-    category: desktop-agent
-    shipped: false
-    source: https://github.com/walidboulanouar/freefall
-    evidence: walidboulanouar/freefall about 47702 stars MIT read 2026-12-30 batch6, Python brain loop.py 748231 bytes gate.py 348940 bytes, whole-machine desktop voice/screen agent plus 6 security advisories 2026-12-26; pinned dev preset single exit src/common/freefall_status.py, status entry freefall-check only, never imports installs or runs freefall, not bundled, not a second desktop authority, any run needs Hughes approval and advisory re-check.
   - name: kafka-python
     import_name: kafka
     license: Apache-2.0
@@ -5858,15 +5851,6 @@ non_python_components:
     used: "spec-format"
     risk: low
     action: 保持；只出图表规格 JSON 不引 CDN，前端本地渲染归单 UI 批，默认关。
-  - name: caldav
-    license: Apache-2.0
-    category: tool
-    used: "optional-library"
-    risk: low
-    acknowledged: >
-      caldav 双许可（GPL-3.0-or-later / Apache-2.0），本项目按
-      Apache-2.0 使用；委托既有 sync_caldav，密码不存储。
-    action: 保持；可选库未装如实 unavailable，默认关。
   - name: argos-translate
     license: MIT
     category: tool
@@ -6182,3 +6166,10 @@ non_python_components:
     shipped: false
     source: https://github.com/upstash/context7
     evidence: npm @upstash/context7-mcp 4.9.21 MIT unpacked 464695 bytes; optional MCP preset context7 in src/mcp_client/presets.py invoked via npx when owner adds/enables, not bundled.
+  - name: freefall
+    version: preset
+    license: MIT
+    category: desktop-agent
+    shipped: false
+    source: https://github.com/walidboulanouar/freefall
+    evidence: walidboulanouar/freefall about 47702 stars MIT read 2026-12-30 batch6, Python brain loop.py 748231 bytes gate.py 348940 bytes, whole-machine desktop voice/screen agent plus 6 security advisories 2026-12-26; pinned dev preset single exit src/common/freefall_status.py, status entry freefall-check only, never imports installs or runs freefall, not bundled, not a second desktop authority, any run needs Hughes approval and advisory re-check.
