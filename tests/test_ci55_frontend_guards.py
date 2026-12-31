@@ -26,7 +26,7 @@ def test_ci55_mobile_apps_pop_anchor_in_js_not_important():
     s, _ = _author()
     assert "body.mobile #jcAppsPop{width:calc(100vw - 24px)}" in s
     assert "left:12px!important" not in s
-    assert 'appsPop.style.left="12px"' in s
+    assert 'appsPop.style.left=Math.max(12,r.right-appsPop.offsetWidth)+"px"' in s  # ci-cluster12 右缘对齐, 仍JS锚定无!important
 
 
 def test_ci55_sw_revision_matches_index():

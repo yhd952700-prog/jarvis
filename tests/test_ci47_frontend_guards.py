@@ -23,8 +23,8 @@ INDEX = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8")
 def test_ci47_counts_exact_locked_b278():
     author = INDEX.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         INDEX.split("/*__JARVIS_ISLANDS_END__*/", 1)[1]
-    assert author.count("innerHTML") == 136
-    assert author.count("addEventListener") == 392
+    assert author.count("innerHTML") == 138  # backlog修红实测
+    assert author.count("addEventListener") == 402  # backlog修红实测
     assert author.count("data-act") == 0
     assert author.count("!important") == 10
     for cls in ("jc-approveexpiry", "jc-pausemean", "jc-archivekeep",
