@@ -983,6 +983,19 @@ dependencies = [
     # daily entry html-select same batch; same-batch lock/
     # requirements/NOTICE/registry/SBOM).
     "parsel>=1.12.0",
+    # tinytag: audio metadata summary sole authority
+    # (2026-12-30 patrol takeover112 direct use; MIT LICENSE
+    # original read Copyright (c) 2014-2026 Tom Wallroth, Mat
+    # (mathiascode), et al., 2.3.4, zero runtime dependencies,
+    # previously absent from lock; phonenumbers rejected:
+    # phonenumberslite phone-parse face already in tree;
+    # trimesh rejected: OBJ/STL/PLY/OFF counts already owned
+    # by tinyobjloader/numpy-stl/ply/off real jobs, dual
+    # authority); single exit src/common/audio_tag.py pasted
+    # base64 only, tag values never returned, daily entry
+    # audio-tag-check same batch; same-batch lock/
+    # requirements/NOTICE/registry/SBOM).
+    "tinytag>=2.3.0",
     # textile/fountain-parser: real-job textile/fountain 两面解析唯一
     # 权威 (2026-12-30 线4 wiring123; textile BSD-3-Clause 传递 nh3
     # 已在锁 MIT / fountain-parser MIT, LICENSE 原文已读; 手写正则

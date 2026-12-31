@@ -1277,6 +1277,10 @@ library; declared in pyproject.toml.
 parsel (BSD-3-Clause, Copyright Scrapy developers): HTML
 CSS/XPath selector extraction for `src/common/html_select.py`,
 used unmodified as a library; declared in pyproject.toml.
+tinytag (MIT, Copyright (c) 2014-2026 Tom Wallroth, Mat
+(mathiascode), et al.): audio metadata summary for
+`src/common/audio_tag.py`, used unmodified as a library;
+declared in pyproject.toml.
 validators (MIT, Copyright (c) 2013-2026 Konsta Vesterinen):
 IBAN/card-number validation for `src/common/payment_id.py`, used
 unmodified as a library; declared in pyproject.toml.

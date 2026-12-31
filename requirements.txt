@@ -6614,6 +6614,12 @@ tinycss2==1.5.1 \
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+tinytag==2.3.4 \
+    --hash=sha256:6add1a1966c7fdc9b787d6aa5df975d7e9c26802a2afda57e12e3ae2f2ed224f \
+    --hash=sha256:4ec1257dbf59cf782d2dfd68e61ee372f6c3e33e4db118ca05d15ffc7488311a
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 tinyobjloader==2.0.1 \
     --hash=sha256:0d4c767fbe6c004385200500474868f77bf7ba993f01bee9bff78f31961b3fcd \
     --hash=sha256:114ffe476e8b1456ddd8407460433b2a5845df9525c6f119f0e61e9f8941845b \

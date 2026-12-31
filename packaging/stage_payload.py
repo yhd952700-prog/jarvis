@@ -1094,6 +1094,7 @@ import faststream  # noqa: F401
 import minio  # noqa: F401
 import tzfpy  # noqa: F401
 import parsel  # noqa: F401
+import tinytag  # noqa: F401
 import pptx  # noqa: F401
 import py_vapid  # noqa: F401
 import pyasn1  # noqa: F401

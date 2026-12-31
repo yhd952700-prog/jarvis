@@ -1,5 +1,5 @@
 {
-  "count": 458,
+  "count": 459,
   "items": [
     {
       "license": "Apache-2.0",
@@ -2723,6 +2723,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.0.1"
+    },
+    {
+      "license": "MIT",
+      "name": "tinytag",
+      "registered": true,
+      "risk": "low",
+      "version": "2.3.4"
     },
     {
       "license": "BSD-3-Clause",

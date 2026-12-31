@@ -1550,6 +1550,25 @@ components:
       authority, pasted HTML only never fetches URL, daily entry
       html-select same batch, used unmodified; same-batch
       uv.lock/requirements/NOTICE/licence inventory/SBOM.
+  - name: tinytag
+    import_name: tinytag
+    license: MIT
+    category: audio
+    used: "yes"
+    risk: low
+    action: >-
+      2026-12-30 line6 patrol takeover112 direct dependency
+      (isolated target 2.3.4 LICENSE original read MIT
+      Copyright (c) 2014-2026 Tom Wallroth, Mat (mathiascode),
+      et al., zero runtime dependencies, previously absent
+      from lock; phonenumbers rejected phonenumberslite
+      phone-parse face already in tree, trimesh rejected
+      OBJ/STL/PLY/OFF counts already owned by real jobs);
+      single exit src/common/audio_tag.py audio metadata
+      summary sole authority, pasted base64 only, tag values
+      never returned, daily entry audio-tag-check same batch,
+      used unmodified; same-batch uv.lock/requirements/
+      NOTICE/licence inventory/SBOM.
   - name: cssselect
     import_name: cssselect
     license: BSD-3-Clause

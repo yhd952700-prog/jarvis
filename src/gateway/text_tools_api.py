@@ -217,6 +217,9 @@ _CATALOG = [
     ("html-select", "网页内容提取（粘贴网页 HTML，用 CSS/XPath"
      "选择器抽价格/链接/标题，不抓取网址）",
      "parsel", "BSD-3-Clause"),
+    ("audio-tag-check", "音频文件检查（粘贴 MP3/FLAC/OGG/WAV 的"
+     " base64，查时长/码率/采样率/标签有无，不回显标题艺人）",
+     "tinytag", "MIT"),
     ("email-check", "邮箱格式校验（粘贴买家邮箱，查格式对不对并规范化，"
      "只验语法不查 DNS、不发邮件）",
      "email-validator", "Unlicense"),
@@ -847,6 +850,13 @@ _EXAMPLES: Dict[str, Any] = {
                     "选择器如 .price::text，或 XPath 如 //a/@href",
                     '<div class="price">US$7.50</div>',
                     {"selector": ".price::text"}),
+    "audio-tag-check": ("粘贴音频文件的 base64；只查不播放",
+                 "UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAA"
+                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                 "AAAAAAAAAAAAAAAA",
+                 {}),
     "email-check": ("粘贴买家邮箱，如 info@liuhaoglobal.com",
                     "info@liuhaoglobal.com", {}),
     "five-pages-check": ("不用填，点运行看五页热门逐家装没装",
@@ -3111,6 +3121,30 @@ def _run_html_select(text: str,
             "matches": matches}
 
 
+def _run_audio_tag_check(text: str,
+                         options: Dict[str, Any]) -> Dict[str, Any]:
+    """Pasted audio base64 metadata entry (patrol112)."""
+    import base64
+    import binascii
+
+    from src.common.audio_tag import audio_tag_summary
+
+    if options:
+        raise _bad("audio-tag-check takes no options")
+    compact = "".join(text.split())
+    if not compact:
+        raise _bad("text must be non-empty base64 of an audio file")
+    try:
+        raw = base64.b64decode(compact, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise _bad("text must be valid base64") from exc
+    import tinytag  # noqa: F401  (absent -> honest 503 upstream)
+    summary = audio_tag_summary(raw)
+    if summary is None:
+        raise _bad("not a parseable audio file")
+    return summary
+
+
 def _run_distro_check(text: str,
                       options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.os_distro import parse_os_release
@@ -4991,6 +5025,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "distro-check": _run_distro_check,
     "tz-lookup": _run_tz_lookup,
     "html-select": _run_html_select,
+    "audio-tag-check": _run_audio_tag_check,
     "email-check": _run_email_check,
     "five-pages-check": _run_five_pages_check,
     "doc-to-markdown": _run_doc_to_markdown,
