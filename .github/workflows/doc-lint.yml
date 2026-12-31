@@ -29,6 +29,9 @@ on:
       - 'scripts/lint_control_claims.py'
       - 'scripts/control_claim_baseline.txt'
       - 'scripts/check_docs_commands.py'
+      - 'scripts/check_docs_ui_terms.py'
+      - 'ui2-clean/index.html'
+      - 'frontend/src/**'
       - 'installer/assets/BEFORE-INSTALL.txt'
       - 'apps/**/*.md'
       - 'oss-ecosystem/**/*.md'
@@ -62,6 +65,9 @@ on:
       - 'scripts/lint_control_claims.py'
       - 'scripts/control_claim_baseline.txt'
       - 'scripts/check_docs_commands.py'
+      - 'scripts/check_docs_ui_terms.py'
+      - 'ui2-clean/index.html'
+      - 'frontend/src/**'
       - 'installer/assets/BEFORE-INSTALL.txt'
 
 jobs:
@@ -116,3 +122,11 @@ jobs:
         # without a "会直接改动数据，执行前先备份" note are printed as [WARN]
         # (yellow, non-blocking). Rationale: users copy-paste these blocks verbatim;
         # a stale flag or a rename turns a copy-paste into a support ticket.
+
+      - name: Check docs against console UI terms / routes / ports
+        run: python scripts/check_docs_ui_terms.py
+        # Docs <-> UI consistency gate (banned old page/button names,
+        # stale routes/ports/brands in user docs). It was registered
+        # as "run separately" but no workflow ran it, so it never
+        # executed in CI (false green by non-run; doc-audit cluster
+        # fix3, Hughes 2026-12-30 backlog order).
