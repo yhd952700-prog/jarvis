@@ -173,6 +173,18 @@ def test_scan_reports_real_host_call_sites():
         assert by[page]["destructive_confirm"] is True, page
     for page in ("skills", "channels"):
         assert by[page]["destructive_confirm"] is False, page
+    # batch27: a confirmed write is still not a known result --
+    # after a successful write Hughes must see it landed. Apps
+    # shows authResult in role="status", skills show a notice in
+    # role="status", tools show the run result in role="status";
+    # but channels and memory writes only silently reload the
+    # list, no success status at all, so enable/disable,
+    # whitelist add/remove and memory add/edit/delete give no
+    # landed signal after the nod switch.
+    for page in ("apps", "skills", "tools"):
+        assert by[page]["success_feedback"] is True, page
+    for page in ("channels", "memory"):
+        assert by[page]["success_feedback"] is False, page
     assert by["apps"]["in_host_bundle"] is True
     assert by["apps"]["in_secondary_bundle"] is True
     for page in ("skills", "tools", "channels", "memory"):
@@ -219,6 +231,9 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch24" in html
     assert "batch25" in html
     assert "batch26" in html
+    assert "batch27" in html
+    assert "成功反馈齐" in html
+    assert "成功反馈缺" in html
     assert "高风险确认齐" in html
     assert "高风险确认缺" in html
     assert "截断明示齐" in html
@@ -264,4 +279,5 @@ def test_comparison_page_shows_host_switch_table():
     assert "batch24" in doc
     assert "batch25" in doc
     assert "batch26" in doc
+    assert "batch27" in doc
     assert "five_pages_host_switch.py" in doc

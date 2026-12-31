@@ -51,3 +51,5 @@
 宿主切换对照深化（batch25）：scripts/five_pages_host_switch.py 加查截断明示——记忆页 load 只取 entries?limit=100 且不读后端返回的 has_more/count（截断明示缺），超 100 条的记忆静默看不见、没有总数也没有加载更多，Hughes 会以为贾维斯忘了；连接应用显示 totalApps+查看全部、技能/工具显示后端总数、聊天渠道整表加载不设 limit（截断明示齐），点头接线时须把 has_more 显示为总数/加载更多；--require-all 同时要求截断明示齐。明示在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
 
 宿主切换对照深化（batch26）：scripts/five_pages_host_switch.py 加查高风险确认——连接应用撤销连接有确认弹窗、记忆删条目两步确认、工具没有破坏性写操作（高风险确认齐），技能「记住授权」长期授权一键生效紧挨「只批准这次」误点即长期放行、聊天渠道移出白名单一键踢人（高风险确认缺），点头接线时须一并加确认步；--require-all 同时要求高风险确认齐。确认在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。
+
+宿主切换对照深化（batch27）：scripts/five_pages_host_switch.py 加查成功反馈——连接应用授权结果、技能运行提示、工具运行结果都落在 role="status"（成功反馈齐），聊天渠道启用/停用与白名单增删、记忆增删改写后只静默重载列表、没有任何成功提示（成功反馈缺），Hughes 点完不知道成没成，点头接线时须一并加 role="status" 落地提示；--require-all 同时要求成功反馈齐。反馈在源码不等于真后端已切换，四岛鉴权头缺+宿主调用未接等 Hughes 点头重建 bundle 接 token，Hughes 点不到实机如实欠，定版不动。

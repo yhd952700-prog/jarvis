@@ -128,6 +128,16 @@ a sender out on one click, neither with a confirm step, so
 destructive_confirm is honestly False for those two until the
 nod wiring adds a confirm there. A confirm in source is still
 not a switched backend.
+Batch27: a confirmed write is still not a known result -- after
+a successful write Hughes must see it landed, not guess from a
+silently reloaded list. Apps shows authResult in role="status",
+skills show a per-run notice in role="status", tools show the
+run result in role="status"; but channels and memory writes
+(enable/disable, whitelist add/remove, memory add/edit/delete)
+only reload the list with no success status at all, so
+success_feedback is honestly False for those two until the nod
+wiring adds a landed signal there. Feedback in source is still
+not a switched backend.
 --check always reports honestly; --require-all exits non-zero until
 every mount is host-called, so nobody can claim the switch landed
 before it did. No counts are pinned; call sites are read live.
@@ -394,6 +404,29 @@ CONFIRM = {
 }
 
 
+# page -> (frontend file, success-feedback needles); a page
+# shows a landed result only if a successful write surfaces a
+# role="status" signal instead of silently reloading the list.
+FEEDBACK = {
+    "apps": ("frontend/src/workbench/apps-island.tsx",
+             ('role="status"', "{authResult}")),
+    "skills": ("frontend/src/workbench/skill-run-island.tsx",
+               ('role="status"', "{notice[key]}")),
+    "tools": ("frontend/src/workbench/tools-run-island.tsx",
+              ('role="status"', "jc-tools-run-result")),
+    "channels": ("frontend/src/workbench/channels-island.tsx",
+                 ('role="status"',)),
+    "memory": ("frontend/src/workbench/memory-island.tsx",
+               ('role="status"',)),
+}
+
+
+def _feedback_match(root, page):
+    front_file, needles = FEEDBACK[page]
+    front = (root / front_file).read_text(encoding="utf-8")
+    return all(n in front for n in needles)
+
+
 def _confirm_match(root, page):
     front_file, confirm, destructive = CONFIRM[page]
     front = (root / front_file).read_text(encoding="utf-8")
@@ -522,6 +555,7 @@ def scan(root):
             "search_entry": _search_match(root, page),
             "truncation_notice": _truncation_match(root, page),
             "destructive_confirm": _confirm_match(root, page),
+            "success_feedback": _feedback_match(root, page),
             "auth_header": (
                 'headers["Authorization"] = "Bearer " + token' in host
                 if page == "apps" else
@@ -576,10 +610,12 @@ def main(argv=None):
                      else "截断明示缺")
             conf = ("高风险确认齐" if r["destructive_confirm"]
                     else "高风险确认缺")
+            feed = ("成功反馈齐" if r["success_feedback"]
+                    else "成功反馈缺")
             print(f"{r['title']} {r['mount']} exported="
                   f"{r['exported']} {chain} {route} {reg} {calls} {auth} "
                   f"{shape} {req} {enc} {err} {busy} {tout} {off} "
-                  f"{srch} {trunc} {conf} "
+                  f"{srch} {trunc} {conf} {feed} "
                   f"{bundle} {state}")
     if args.require_all:
         missing = [r["mount"] for r in rows
@@ -598,6 +634,7 @@ def main(argv=None):
                    or not r["search_entry"]
                    or not r["truncation_notice"]
                    or not r["destructive_confirm"]
+                   or not r["success_feedback"]
                    or not r["host_called"]
                    or not r["in_host_bundle"]
                    or not r["in_secondary_bundle"]]
