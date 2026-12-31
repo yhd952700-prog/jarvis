@@ -107,7 +107,7 @@ def test_adapter_380_zero_call_including_host_settings():
     # p35dLoad recovery 真调用 A.recoveryLocal()); 零引用仍 15。
     # ci-repair-beauty-fe 登记 +1 = 967 (2026-12-26, CI 51955255380):
     # Paperclip E getDispatchStatus (GET /v1/tasks/{id}/dispatch 宿主真调用); 零引用仍 15。
-    assert len(keys) == 987 and len(set(keys)) == 987  # ci8 实测/公开头键集一致, 登记多计纠正
+    assert len(keys) == 991 and len(set(keys)) == 991  # +4 realJobs/textTools  # ci8 实测/公开头键集一致, 登记多计纠正
     author = (HTML[:HTML.index("/*__JARVIS_ISLANDS_START__*/")]
               + HTML[HTML.index("/*__JARVIS_ISLANDS_END__*/"):])
     host = author + (ROOT / "ui2-workbench" / "assets"

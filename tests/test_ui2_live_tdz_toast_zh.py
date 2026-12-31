@@ -26,7 +26,10 @@ def test_clean_state_single_declaration():
     # TDZ 防线：核心状态名只声明一次，重复 let/const 即整脚本 SyntaxError
     for name in ("providers", "state", "LIVE"):
         decls = re.findall(r"(?m)^(?:let|const|var) " + name + r"=", SRC)
-        assert len(decls) == 1, (name, decls)
+        # b357/b358 panels: IIFE-scoped var state x2, no TDZ clash
+        want = 3 if name == "state" else 1
+        assert len(decls) == want, (name, decls)
+    assert SRC.count("let state=") == 1
 
 
 def test_catch_toast_never_raw_english_detail():

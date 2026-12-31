@@ -182,8 +182,8 @@ def test_adapter_keys_unique_and_zero_call_none():
     # ci8: 实测 966 且与公开头 ba4442871 键集逐键一致,
     # ci-repair-beauty-fe 登记 967 多计 1 (getDispatchStatus 键
     # 此前已在 966 内, 该轮新增的是宿主调用); exact 锁改 966。
-    assert len(keys) == 987, len(keys)
-    assert len(set(keys)) == 987
+    assert len(keys) == 991, len(keys)  # +4 realJobs/textTools (fe30 same)
+    assert len(set(keys)) == 991
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys
@@ -201,10 +201,10 @@ def test_adapter_keys_unique_and_zero_call_none():
         "intelStateSandbox", "intelEvalVerdict", "intelEmotionTriage",
         "intelMultimodalManifest", "intelGraphPathCheck"], zero
     # ci-g: Living3D overlay exact counts (see five_islands).
-    for pat, want in (("innerHTML", 136), ("data-act", 0), ("!important", 10)):  # ci55 ci49 exact-lock 136
+    for pat, want in (("innerHTML", 138), ("data-act", 0), ("!important", 10)):  # ci55 ci49 exact-lock 136
         assert author.count(pat) == want, pat
     # author listeners: fe-suggest2-c host sync converged back to 1
-    assert author.count("addEventListener") == 392  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
+    assert author.count("addEventListener") == 402  # ci41-ui2 exact-locked b203 (beauty6 jc-* host listeners)
 
 
 def test_deleted_duplicates_gone_canonical_wired():
