@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from src.common.atomic_write import atomic_write_bytes
 from src.common.engines import EngineUnavailableError, data_dir
 from src.common.env_parse import sanitize_no_proxy_env as _sanitize_no_proxy
 from src.voice.settings import vad_min_silence_ms
@@ -682,7 +683,7 @@ def _transcribe_whisper_cpp(
             verdict["message"], verdict["hint"])
     with tempfile.TemporaryDirectory() as tmpdir:
         audio_path = Path(tmpdir) / f"input{suffix}"
-        audio_path.write_bytes(data)
+        atomic_write_bytes(audio_path, data)
         out_prefix = str(Path(tmpdir) / "out")
         proc = subprocess.run(
             [binary, "-m", model_path, "-f", str(audio_path), "-l", language,
