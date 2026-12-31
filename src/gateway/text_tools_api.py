@@ -450,6 +450,9 @@ _CATALOG = [
     ("llama-cpp-check", "本地模型推理状态（llama.cpp 预置、只查状态"
      "不安装不运行不载模型，热门零件运行须批准）",
      "llama.cpp", "MIT"),
+    ("comfyui-check", "生图生视频节点图状态（ComfyUI 预置、只查状态"
+     "不安装不运行不生成，GPL 受限不拿代码，运行须批准）",
+     "comfyui", "GPL-3.0"),
     ("agent-reach-check", "互联网之眼状态（Agent-Reach 预置、"
      "只查状态不安装不运行不读 cookie，热门零件运行须批准）",
      "agent-reach", "MIT"),
@@ -943,6 +946,8 @@ _EXAMPLES: Dict[str, Any] = {
                       "status", {}),
     "llama-cpp-check": ("输入 status 查 llama.cpp 本地模型推理预置状态",
                         "status", {}),
+    "comfyui-check": ("输入 status 查 ComfyUI 生图生视频节点图预置状态",
+                      "status", {}),
     "agent-reach-check": ("输入 status 查 Agent-Reach 互联网之眼"
                             "预置状态", "status", {}),
     "horizon-check": ("输入 status 查 Horizon 新闻雷达"
@@ -4268,6 +4273,17 @@ def _run_llama_cpp_check(text: str,
     return llama_cpp_status()
 
 
+def _run_comfyui_check(text: str,
+                       options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.comfyui_status import comfyui_status
+
+    if options:
+        raise _bad("comfyui-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("comfyui-check text must be: status")
+    return comfyui_status()
+
+
 def _run_openmausbot_check(text: str,
                            options: Dict[str, Any]
                            ) -> Dict[str, Any]:
@@ -5018,6 +5034,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "vllm-check": _run_vllm_check,
     "ollama-check": _run_ollama_check,
     "llama-cpp-check": _run_llama_cpp_check,
+    "comfyui-check": _run_comfyui_check,
     "agent-reach-check": _run_agent_reach_check,
     "horizon-check": _run_horizon_check,
     "deno-check": _run_deno_check,

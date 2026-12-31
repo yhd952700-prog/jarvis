@@ -6107,6 +6107,13 @@ non_python_components:
     shipped: false
     source: https://github.com/ggml-org/llama.cpp
     evidence: ggml-org/llama.cpp 141345 stars MIT read 2026-12-30, repo about 571033KB; pinned dev preset single exit src/common/llama_cpp_status.py, status entry llama-cpp-check only, never installs or runs llama.cpp, never loads or serves models, not bundled, install and model runs need Hughes approval.
+  - name: comfyui
+    version: preset
+    license: GPL-3.0
+    category: python-tooling
+    shipped: false
+    source: https://github.com/comfyanonymous/ComfyUI
+    evidence: comfyanonymous/ComfyUI 153991 stars GPL-3.0 read 2026-12-30, repo about 112832KB; restricted licence, no code taken copied or redistributed, design only; pinned dev preset single exit src/common/comfyui_status.py, status entry comfyui-check only, never installs or runs ComfyUI, never generates media, not bundled, install and generation runs need Hughes approval.
   - name: openmausbot
     version: preset
     license: Apache-2.0

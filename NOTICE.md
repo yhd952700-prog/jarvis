@@ -755,6 +755,13 @@ only; not bundled, installed or redistributed (repo
 about 571MB), installing and model runs need Hughes
 approval.
 
+ComfyUI (comfyanonymous/ComfyUI, GPL-3.0 restricted, no
+code taken): optional dev-time node graph image/video
+generation part preset, status entry only; not bundled,
+installed or redistributed (repo about 113MB), design
+only with permissive alternatives preferred, installing
+and generation runs need Hughes approval.
+
 OpenMausBot (milind-soni/OpenMausBot, Apache-2.0 core;
 enterprise/ under a separate enterprise licence, never
 taken): optional dev-time whole-machine Grok Bot
