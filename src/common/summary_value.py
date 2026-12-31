@@ -447,7 +447,7 @@ def project_verdict_or_none(plan: Any, shape: Any) -> Optional[dict]:
         elif dict.get(last, "kind") == "float" \
                 and set(dict.keys(last)) == {"kind", "value"}:
             value = dict.get(last, "value")
-            if value in ("inf", "-inf", "nan") and type(value) is str:
+            if type(value) is str and value in ("inf", "-inf", "nan"):
                 clean_last = {"kind": "float", "value": value}
             elif type(value) in (int, float):
                 # A giant int stamp crashed float() refill

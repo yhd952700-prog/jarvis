@@ -52,7 +52,7 @@ def space_or_none(value: Any) -> Optional[str]:
 
 
 def method_or_none(value: Any, methods: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     return value if value in methods else None
 

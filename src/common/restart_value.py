@@ -42,7 +42,7 @@ def judged_restart_times(value: Any, *, cap: int = 1000) -> list:
 
 def judged_probation_state(value: Any) -> str:
     """Known probation state, else the strictest (fail-closed)."""
-    return value if value in _PROBATION_STATES else "probation"
+    return value if type(value) is str and value in _PROBATION_STATES else "probation"
 
 
 def judged_escalated_window(value: Any) -> Any:

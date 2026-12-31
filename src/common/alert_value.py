@@ -93,7 +93,7 @@ def alert_store_path_or_none(value: Any) -> Optional[str]:
 
 def alert_hash_alg_or_none(value: Any) -> Optional[str]:
     """hash_alg 只认已知算法名，容器/未知读 None（未验不回落）。"""
-    return value if value == "sha256" else None
+    return value if type(value) is str and value == "sha256" else None
 
 
 def alert_chain_or_none(value: Any) -> Optional[list]:

@@ -174,7 +174,7 @@ def checkpoint_payload_or_none(
 
 def status_or_failed(value: Any) -> str:
     """Tick status vocabulary; garbage reads failed, never a new key."""
-    return value if value in STATUSES else "failed"
+    return value if type(value) is str and value in STATUSES else "failed"
 
 
 def rooted_flag(value: Any) -> bool:

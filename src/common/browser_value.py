@@ -449,7 +449,7 @@ def pages_password_env_or_none(value: Any) -> Optional[str]:
     An arbitrary --password-env name read any secret from the
     environment and filled it into the checked page.
     """
-    return value if value == "JARVIS_PAGES_PASSWORD" else None
+    return value if type(value) is str and value == "JARVIS_PAGES_PASSWORD" else None
 
 
 def judged_cdp_bind(host: Any, token: Any) -> Optional[str]:

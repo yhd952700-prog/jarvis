@@ -47,8 +47,44 @@ def _load_validate():
     return module.validate_source
 
 
+def expand_chunks(chunks: dict[str, str]) -> dict[str, str]:
+    """Embed sibling assets lazy chunks reference relatively.
+
+    Blob-URL chunks have no sibling directory: a dynamic
+    import("./uPlot.esm-<hash>.js") (usage chart) or a worker
+    resolved via new URL("./file-preview-pdf.worker.js",
+    import.meta.url) (PDF preview) would 404 in the single-file
+    form. Embed each referenced sibling asset into the registry
+    and rewrite the reference to read it from there."""
+    out = dict(chunks)
+    queue = list(out)
+    while queue:
+        name = queue.pop()
+        code = out[name]
+        for target in sorted(set(re.findall(
+                r'(?:import\(|new URL\()\s*(?:/\*.*?\*/\s*)?'
+                r'"\./([A-Za-z0-9_.-]+\.js)"', code, re.S))):
+            if target not in out:
+                asset = ROOT / "assets" / target
+                assert asset.is_file(), \
+                    f"{name} 引用的兄弟资产不存在: {target}"
+                out[target] = asset.read_text(encoding="utf-8")
+                queue.append(target)
+            code = code.replace(
+                f'import("./{target}")',
+                f'import(window.__JARVIS_LAZY__["{target}"])')
+            code = re.sub(
+                r'new URL\(\s*(?:/\*.*?\*/\s*)?"\./'
+                + re.escape(target)
+                + r'",\s*import\.meta\.url\s*\)\.href',
+                f'(window.__JARVIS_LAZY__["{target}"])', code,
+                flags=re.S)
+        out[name] = code
+    return out
+
+
 def lazy_registry(chunks: dict[str, str]) -> str:
-    assert set(chunks) == set(LAZY_CHUNKS), "懒加载 chunk 清单不齐"
+    assert set(LAZY_CHUNKS) <= set(chunks), "懒加载 chunk 清单不齐"
     payload = json.dumps(chunks, ensure_ascii=False).replace(
         "</", "<\\/")
     return ("<script>\nwindow.__JARVIS_LAZY__={};\n"
@@ -96,7 +132,7 @@ def build(src: str, boot_asset: str, boot_v5: str,
     assert "</script" not in chunk and "</script" not in boot_v5, \
         "内联代码含 </script>，会截断 script 标签"
     assert "__JARVIS_LAZY__" in src, "index 缺懒加载注册表入口"
-    inline = (living3d_registry() + lazy_registry(chunks)
+    inline = (living3d_registry() + lazy_registry(expand_chunks(chunks))
               + "<script type=\"module\">\n" + chunk.rstrip() + "\n"
               f"window.__JARVIS_BOOT_MOUNT__={m.group(1)};\n"
               + boot_v5.rstrip() + "\n</script>\n")

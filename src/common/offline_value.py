@@ -75,7 +75,7 @@ def prompt_or_none(value: Any) -> Optional[str]:
 
 
 def backend_or_none(value: Any) -> Optional[str]:
-    return value if value in BACKENDS else None
+    return value if type(value) is str and value in BACKENDS else None
 
 
 def model_text(value: Any) -> Optional[str]:

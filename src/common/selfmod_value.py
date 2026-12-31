@@ -179,7 +179,7 @@ def input_manifest_problems(manifest: Any) -> List[str]:
 
 
 def gate_status_or_fail(value: Any) -> str:
-    return value if value in ("pass", "fail", "skip") else "fail"
+    return value if type(value) is str and value in ("pass", "fail", "skip") else "fail"
 
 
 def duration_ms_or_zero(value: Any) -> int:

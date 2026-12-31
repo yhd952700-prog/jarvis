@@ -64,7 +64,7 @@ def judged_seq(value: Any) -> Optional[int]:
 
 def judged_exit_code(value: Any) -> int:
     """三态退出码只认 0/1/2/3 真整数；垃圾读 EXIT_DIFF(1)。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 1
     return value if value in (0, 1, 2, 3) else 1
 
@@ -72,7 +72,7 @@ def judged_exit_code(value: Any) -> int:
 def judged_gate_exit(value: Any) -> Optional[int]:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if -100000 <= value <= 100000 else None
 

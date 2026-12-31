@@ -25,6 +25,12 @@
 #   gomod           /sdk/go/jarvis         go.mod (stdlib only today)
 #   cargo           /sdk/rust/jarvis-sdk   Cargo.toml (no Cargo.lock in repo;
 #                                          Dependabot resolves from manifest)
+#   docker          / + /.clusterfuzzlite + /infra/{etcd,kafka,
+#                   observability,postgres,qdrant,redis,staging}
+#                   Dockerfile / docker-compose*.yml image pins
+#                   (added ci-workflow-cluster15: no docker entry
+#                   existed, so base/service images never got an
+#                   update PR)
 # Grouping + open-PR limits keep this from flooding the heavy 12-shard CI:
 # minor/patch arrive as one grouped PR per ecosystem directory, and major
 # updates get their OWN grouped PR per directory (2026-12-25: ungrouped
@@ -206,5 +212,149 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
       eap-clickthrough-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-root-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-root-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /.clusterfuzzlite
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-clusterfuzzlite-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-clusterfuzzlite-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /infra/etcd
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-infra-etcd-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-infra-etcd-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /infra/kafka
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-infra-kafka-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-infra-kafka-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /infra/observability
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-infra-observability-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-infra-observability-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /infra/postgres
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-infra-postgres-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-infra-postgres-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /infra/qdrant
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-infra-qdrant-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-infra-qdrant-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /infra/redis
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-infra-redis-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-infra-redis-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /infra/staging
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-infra-staging-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      docker-infra-staging-major:
         patterns: ["*"]
         update-types: [major]

@@ -124,7 +124,7 @@ def extra_params_or_empty(value: Any) -> dict:
 
 
 def weight_status_or_missing(value: Any) -> str:
-    return value if value in WEIGHT_STATUSES else "missing"
+    return value if type(value) is str and value in WEIGHT_STATUSES else "missing"
 
 
 def sha256_or_none(value: Any) -> Optional[str]:

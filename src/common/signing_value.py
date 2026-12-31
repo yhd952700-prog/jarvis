@@ -150,7 +150,7 @@ def parse_signing_manifest(text: Any) -> Optional[dict]:
 
 
 def judged_export_format(value: Any) -> Optional[str]:
-    return value if value in ("pem", "base64") and type(value) is str else None
+    return value if type(value) is str and value in ("pem", "base64") else None
 
 
 def exact_flag(value: Any) -> Optional[bool]:
