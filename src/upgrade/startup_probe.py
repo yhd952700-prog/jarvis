@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, Optional, Tuple
 
+from ..common.atomic_write import atomic_write_text
 from ..common.interval_value import interval_seconds_or_default
 from ..common.timeout_value import timeout_seconds_clamped
 from ..common.redaction import redact_text
@@ -619,7 +620,7 @@ def run_startup_check(
         # sandbox would let some other `src` package on PYTHONPATH shadow it.
         src_dir = sandbox / "src"
         if src_dir.is_dir() and not (src_dir / "__init__.py").is_file():
-            (src_dir / "__init__.py").write_text("", encoding="utf-8")
+            atomic_write_text(src_dir / "__init__.py", "")
         data_dir = sandbox / "data"
         home_dir = sandbox / "_home"
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -628,7 +629,7 @@ def run_startup_check(
 
         port = int(config.port) if config.port else _free_port(config.host)
         runner = sandbox / ".selfcheck_runner.py"
-        runner.write_text(_RUNNER, encoding="utf-8")
+        atomic_write_text(runner, _RUNNER)
 
         with log_file.open("wb") as log_handle:
             process = subprocess.Popen(
@@ -749,7 +750,7 @@ def run_startup_check(
                 log_tail=log_tail,
             )
 
-        stop_file.write_text("stop", encoding="utf-8")
+        atomic_write_text(stop_file, "stop")
         shutdown_ok = False
         exit_code: Optional[int] = None
         try:
