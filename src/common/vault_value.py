@@ -113,8 +113,12 @@ def _labelled_bad_text(text: str, *, copies: bool = True) -> bool:
                 return True
     tokens = [t for t in re.split(r"[-_ ]+", text) if t]
     for token in tokens:
+        # Leet-obfuscated field spelling (passw0rd/p@ssword) is a
+        # labelled secret; a trailing number is ordinary numbering
+        # (key1/secret2 vault path segment), not a value.
+        core = token.rstrip("0123456789")
         if _is_plaintext_field(token) and any(
-                ch.isdigit() or ch == "@" for ch in token):
+                ch.isdigit() or ch == "@" for ch in core):
             return True
     # Label prefix is at most two tokens (magic_link /
     # credit_score / 身份证号); a longer name merely
