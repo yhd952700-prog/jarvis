@@ -1,6 +1,6 @@
 """路线H守卫：连接纪律单权威普查棘轮 + db_only 26表登记。
 
-存量裸连接文件清单锁定于2026-12-31实测81文件：新增裸连接
+存量裸连接文件清单锁定于2026-12-31实测81文件，首批8自有store已迁单入口余73：新增裸连接
 文件即红，迁入 src.common.sqlite_connection 后从清单删行。
 登记表与 alembic 006 CREATE TABLE 集合逐字对账。
 """
@@ -20,9 +20,7 @@ LEGACY_BARE_CONNECT = frozenset({
     "src/ai/personal_context.py",
     "src/ai/team_store.py",
     "src/ai/tools/oss_tools.py",
-    "src/api/providers_metrics.py",
     "src/artifacts/index.py",
-    "src/automation/confirm.py",
     "src/avatar_state/persistence.py",
     "src/backup/path_rewrite.py",
     "src/benchmarks/sizing.py",
@@ -47,7 +45,6 @@ LEGACY_BARE_CONNECT = frozenset({
     "src/gateway/auth.py",
     "src/gateway/be_suggest_c.py",
     "src/gateway/employees_ext.py",
-    "src/gateway/export_authorization.py",
     "src/gateway/idempotency.py",
     "src/gateway/org.py",
     "src/gateway/rate_limiter.py",
@@ -58,7 +55,6 @@ LEGACY_BARE_CONNECT = frozenset({
     "src/integrations/test_field.py",
     "src/intel/store.py",
     "src/kernels/audit/__init__.py",
-    "src/kernels/audit/dual_signature.py",
     "src/kernels/audit/durability.py",
     "src/kernels/execution/_journal.py",
     "src/kernels/identity/_persistence.py",
@@ -66,16 +62,12 @@ LEGACY_BARE_CONNECT = frozenset({
     "src/kernels/memory/store.py",
     "src/knowledge/vector_store.py",
     "src/model_hub/store.py",
-    "src/music/playlists.py",
     "src/observability/boot_report.py",
-    "src/office/doc_comments.py",
-    "src/office/esign.py",
     "src/permission_center/store.py",
     "src/reliability/chaos_drill.py",
     "src/security/jwt_handler.py",
     "src/selfmod/ledger.py",
     "src/spaces/adapter.py",
-    "src/spaces/store.py",
     "src/tasks/_queue_paths.py",
     "src/tasks/local_scheduler.py",
     "src/tasks/reminders.py",
@@ -131,3 +123,35 @@ def test_db_only_tables_registered():
     orm = (ROOT / "src/integrations/orm_models.py").read_text()
     orm_tables = set(re.findall(r'__tablename__\s*=\s*["\'](\w+)["\']', orm))
     assert not (orm_tables & set(DB_ONLY_TABLES))
+
+
+def test_db_only_table_owners_annotated():
+    from src.integrations.db_only_tables import (
+        DB_ONLY_TABLE_OWNERS, DB_ONLY_TABLES)
+    assert set(DB_ONLY_TABLE_OWNERS) == set(DB_ONLY_TABLES)
+    assert len(DB_ONLY_TABLE_OWNERS) == 26
+    for table, owner in DB_ONLY_TABLE_OWNERS.items():
+        owner_path = ROOT / owner
+        assert owner_path.is_file(), (table, owner)
+        assert re.search(r"\b" + table + r"\b",
+                         owner_path.read_text(errors="ignore")), (table, owner)
+
+
+MIGRATED_BATCH1 = (
+    "src/api/providers_metrics.py",
+    "src/automation/confirm.py",
+    "src/gateway/export_authorization.py",
+    "src/kernels/audit/dual_signature.py",
+    "src/music/playlists.py",
+    "src/office/doc_comments.py",
+    "src/office/esign.py",
+    "src/spaces/store.py",
+)
+
+
+def test_migrated_batch1_uses_single_entry():
+    for rel in MIGRATED_BATCH1:
+        text = (ROOT / rel).read_text()
+        assert "sqlite3.connect" not in text, rel
+        assert "connect_sqlite" in text, rel
+        assert rel not in LEGACY_BARE_CONNECT, rel

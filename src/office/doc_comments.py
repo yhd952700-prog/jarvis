@@ -41,6 +41,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.office_value import (
     LIST_LIMIT, MAX_OFFSET, MAX_PAGE, anchor_or_none,
     doc_comment_row_or_none, exact_text, row_id_or_none,
@@ -241,7 +242,7 @@ class DocCommentStore:
                     created_at TEXT NOT NULL)""")
 
     def _conn(self):
-        conn = sqlite3.connect(self.path)
+        conn = connect_sqlite(str(self.path), timeout=5.0)
         conn.row_factory = sqlite3.Row
         return conn
 

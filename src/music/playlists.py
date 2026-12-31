@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Union
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.audio_value import (
     MAX_AUDIO_ID_CHARS,
     MAX_AUDIO_PATH_CHARS,
@@ -321,7 +322,7 @@ class PlaylistStore:
                         "playlist store schema refused")
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.path))
+        conn = connect_sqlite(str(self.path), timeout=5.0)
         conn.row_factory = sqlite3.Row
         return conn
 

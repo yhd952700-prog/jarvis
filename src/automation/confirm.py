@@ -19,6 +19,7 @@ from src.common.automation_value import fingerprint_or_none, identity_or_none, k
 from src.common.ttl_value import clamped_ttl
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.principal_names import normalize_principal
+from src.common.sqlite_connection import connect_sqlite
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.transaction_value import rollback_quietly
 
@@ -74,8 +75,8 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
             low=1.0, high=MAX_CONFIRMATION_TTL_SECONDS)
         self._lock = threading.RLock()
         os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
-        self._conn = sqlite3.connect(
-            db_path, timeout=30.0, check_same_thread=False
+        self._conn = connect_sqlite(
+            str(db_path), timeout=30.0, check_same_thread=False
         )
         self._conn.row_factory = sqlite3.Row
         with self._conn:

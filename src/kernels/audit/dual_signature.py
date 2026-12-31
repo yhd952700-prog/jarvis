@@ -42,6 +42,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from cryptography.hazmat.primitives import hashes, serialization
 
+from src.common.sqlite_connection import connect_sqlite
 from src.common.hash_chain import canonical_bytes  # 唯一权威（backend-five14：与本模块原实现逐字节同形）
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
@@ -233,7 +234,7 @@ class DualSignatureStore:
             )
         self._db_path = db_path
         os.makedirs(os.path.dirname(os.path.abspath(self._db_path)), exist_ok=True)
-        self._conn = sqlite3.connect(self._db_path)
+        self._conn = connect_sqlite(str(self._db_path), timeout=5.0)
         self._conn.execute(_SCHEMA)
         self._conn.commit()
 

@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Collection, Dict, List, Optional
 
+from src.common.sqlite_connection import connect_sqlite
 from ..common.principal_names import (
     principal_or_none, principals_or_empty)
 from ..common.space_value import (
@@ -87,7 +88,7 @@ class SpaceStore:
             conn.executescript(_SCHEMA)
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
+        conn = connect_sqlite(str(self.path), timeout=5.0)
         conn.row_factory = sqlite3.Row
         return conn
 

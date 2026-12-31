@@ -9,6 +9,7 @@ from typing import Any, List
 from urllib.parse import urlparse
 
 from src.common import provider_value as _pv
+from src.common.sqlite_connection import connect_sqlite
 from src.common.close_context import CloseContextMixin
 from src.common.limit_value import clamped_limit
 from src.common.ratio_value import unit_ratio
@@ -145,7 +146,7 @@ class ProviderMetricsRepository(CloseContextMixin):
             database_path = self._resolve_sqlite_path(self.database_url)
             if database_path != Path(":memory:"):
                 database_path.parent.mkdir(parents=True, exist_ok=True)
-            connection = sqlite3.connect(str(database_path), check_same_thread=False)
+            connection = connect_sqlite(str(database_path), timeout=5.0, check_same_thread=False)
             connection.row_factory = sqlite3.Row
             return connection
 
