@@ -393,6 +393,20 @@ class Browser(object):
     def text(self) -> str:
         return self._page.inner_text("body")
 
+    def dom_text(self, selector: str) -> str:
+        """textContent of one node, visible or not ("" if absent).
+
+        inner_text only sees rendered text; on the welcome empty
+        state the composer attach-chips are not rendered visible, so
+        a real uploaded chip never appears in body inner_text
+        (run 52752131533: file on container fs, listing check red).
+        """
+        try:
+            return self._page.eval_on_selector(
+                selector, "el => el.textContent || ''") or ""
+        except Exception:
+            return ""
+
     def fill(self, selector: str, value: str, timeout: float = 20.0) -> None:
         self._page.fill(selector, value, timeout=timeout * 1000)
 
@@ -785,8 +799,17 @@ def drive_console(rep: Report, password: str, artifact_content: str,
         artifact_path.write_text(artifact_content, encoding="utf-8")
         browser.set_file_input("#composerDesk input[type=file]",
                                str(artifact_path))
-        listed = browser.wait_for_text(ARTIFACT_NAME, 45) or \
-            browser.wait_for_text("附件已上传", 10)
+        # Listing surface is the attach-chips DOM node; on the welcome
+        # empty state it is not visible, so poll its textContent as
+        # well as the visible body/toast (run 52752131533).
+        listed = False
+        deadline = time.time() + 45
+        while time.time() < deadline and not listed:
+            listed = ARTIFACT_NAME in browser.dom_text("#attachChipsDesk") \
+                or ARTIFACT_NAME in browser.text() \
+                or "附件已上传" in browser.text()
+            if not listed:
+                time.sleep(0.5)
         browser.screenshot(str(shot_dir / "03-after-upload.png"))
         rep.check("artifact uploaded through the UI is listed", listed,
                   ARTIFACT_NAME if listed
