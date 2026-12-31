@@ -9,11 +9,7 @@ Covers:
 
 import os
 import time
-import json
 import tempfile
-import hashlib
-from pathlib import Path
-from unittest.mock import patch, MagicMock
 
 import pytest
 
@@ -26,13 +22,7 @@ from src.security import (
     VaultTransitCrypto,
 )
 from src.security.audit_logger import CryptoAuditLogger
-from src.security.rotation import (
-    KeyRotationManager,
-    RotationKeyType,
-    RotationPolicy,
-    DEFAULT_POLICIES,
-    get_key_rotation_manager,
-)
+from src.security.rotation import KeyRotationManager, RotationKeyType, DEFAULT_POLICIES, get_key_rotation_manager
 from src.security.audit_logger import redact_secrets
 
 
@@ -162,7 +152,6 @@ class TestKeyRotation:
 
     def test_key_rotation_singleton(self):
         """get_key_rotation_manager returns singleton."""
-        from src.security.rotation import _default_rotation_manager
         mgr1 = get_key_rotation_manager()
         mgr2 = get_key_rotation_manager()
         assert mgr1 is mgr2

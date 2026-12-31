@@ -5,9 +5,8 @@ Provides concrete implementations of BenchmarkTarget for common testing scenario
 """
 
 import asyncio
-import time
 import random
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 from .benchmark import BenchmarkRunner, BenchmarkTarget, BenchmarkConfig, create_constant_load_benchmark
 
 
@@ -242,7 +241,7 @@ async def run_api_benchmark(
     error_rate: float = 0.0,
 ) -> Any:
     """Run a standard API benchmark."""
-    from .benchmark import run_benchmark, BenchmarkRunner, create_constant_load_benchmark
+    from .benchmark import BenchmarkRunner, create_constant_load_benchmark
     
     target = MockAPITarget(
         base_latency=base_latency,
@@ -344,7 +343,7 @@ def main():
         runner = BenchmarkRunner(config)
         result = await runner.run(target)
         
-        print(f"\n=== Benchmark Results ===")
+        print("\n=== Benchmark Results ===")
         print(f"Total Requests: {result.total_requests}")
         print(f"Successful: {result.successful_requests}")
         print(f"Failed: {result.failed_requests}")
@@ -359,7 +358,7 @@ def main():
         from .benchmark import PerformanceAnalyzer
         bottlenecks = PerformanceAnalyzer.detect_bottlenecks(result)
         if bottlenecks:
-            print(f"\n=== Bottlenecks Detected ===")
+            print("\n=== Bottlenecks Detected ===")
             for b in bottlenecks:
                 print(f"  [{b['severity'].upper()}] {b['type']}: {b['message']}")
                 print(f"    Recommendation: {b['recommendation']}")

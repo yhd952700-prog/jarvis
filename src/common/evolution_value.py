@@ -49,7 +49,7 @@ def status_text(value: Any, enum_cls: Any) -> str:
 def store_path_or_none(value: Any) -> Optional[str]:
     """Real store path text or None; garbage raises human ValueError
     (an int would be read by open() as a file descriptor)."""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return None
     if type(value) in (pathlib.Path, pathlib.PosixPath,
                        pathlib.WindowsPath):

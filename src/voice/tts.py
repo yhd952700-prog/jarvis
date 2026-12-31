@@ -133,7 +133,7 @@ _KOKORO_HINT = (
     "语音合成还没装好：先装 kokoro-onnx 与 misaki[zh]"
     "（pip install kokoro-onnx \"misaki[zh]\"），再把 Kokoro-82M 的"
     "中文模型文件 kokoro-v1.1-zh.onnx 与 voices-v1.1-zh.bin 下到"
-    " <数据目录>/voice/kokoro/（见 docs/voice-ocr-calendar-mobile.md）；"
+    " <数据目录>/voice/kokoro/；"
     "中文发音需要系统 espeak-ng（用户自行安装，不随包分发）。"
 )
 

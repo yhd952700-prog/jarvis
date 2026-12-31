@@ -267,7 +267,7 @@ reuse Nous Research's registered client credentials.
   (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `81479784a377d12211a7199fea785e01`, 33608 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `d07911c44cc687179349c00a5a10e7be`, 33561 bytes, verbatim)
 
 ````json
 {
@@ -381,7 +381,6 @@ reuse Nous Research's registered client credentials.
       "wired_into": [
         "src/providers/registry.py",
         "src/model_gateway/provider_adapter.py",
-        "src/model_gateway/cost_optimizer.py",
         "src/model_gateway/__init__.py"
       ],
       "wiring_status": "wired default-on for provider-id normalization/resolution in model_gateway + providers; Model Hub adapter-type normalization remains B-13 surface and is to consume this core at B-13 merge (not touched here to avoid collision)",
@@ -6362,7 +6361,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `12a035768ae3c862e31702f9d9339c89`, 610360 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0ebd9fc702984ba47f6893b941310c58`, 608214 bytes, verbatim)
 
 ````json
 {
@@ -6388,8 +6387,6 @@ SOFTWARE.
         "src/gateway/config_consumption.py",
         "src/ai/budget.py",
         "src/ai/team_service.py",
-        "src/cost/cost_manager.py",
-        "src/cost/cost_tracker.py",
         "src/gateway/a2a.py",
         "src/voice/providers.py"
       ],
@@ -8016,29 +8013,6 @@ SOFTWARE.
         "src/reliability/deletion_proof.py"
       ],
       "wiring_status": "wired default on: deletion proof"
-    },
-    {
-      "dependencies_introduced": [],
-      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, record construction and window queries raise, no fabricated deadline or all-clear)",
-      "jarvis_path": "src/dual_engine/breach_window.py",
-      "jarvis_paths": [
-        "src/dual_engine/breach_window.py",
-        "sidecar/src/breach-window.ts",
-        "src/compliance/breach.py"
-      ],
-      "license": "MIT",
-      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "modifications": "Dual-engine eighty-fifth batch A (2026-12-20): breach notification judgement: deadline derivation (unset 0.0 sentinel including False and -0.0 computes detected_at plus the framework window, GDPR 72 hours / HIPAA 60 days; explicit deadline kept untouched), window membership (unknown breach outside, known breach inside only while now < notification_deadline strictly) true-ported to TypeScript sole authority sidecar/src/breach-window.ts (IPC breach.window, global_legacy Space envelope guard, fail-closed no fallback); Python src/compliance/breach.py judgement deleted, adapter only over src/dual_engine/breach_window.py (breach records and manager tables stay Python single truth; only typed facts -- detected_at / notification_deadline / window_seconds / now numeric facts and a found boolean -- cross IPC, never a breach id, description, data/PHI category, subject count or officer text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
-      "notice_file": null,
-      "port_type": "TypeScript core port (sidecar/src/breach-window.ts) + Python adapter; validator judgement form, no verbatim copy",
-      "upstream_paths": [
-        "packages/shared/src/validators"
-      ],
-      "vendored_or_third_party": [],
-      "wired_into": [
-        "src/compliance/breach.py"
-      ],
-      "wiring_status": "wired default on: breach window"
     },
     {
       "dependencies_introduced": [],

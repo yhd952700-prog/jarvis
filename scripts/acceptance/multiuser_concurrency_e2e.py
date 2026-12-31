@@ -181,7 +181,7 @@ def call(
                 method, url, headers=headers(token), json=body if body is not None else None
             )
             break
-        except retryable as exc:
+        except retryable:
             if attempt + 1 >= attempts:
                 raise
             # 有限次重试 + 指数退避；最后一次仍失败时原样抛出，交给上层归类。

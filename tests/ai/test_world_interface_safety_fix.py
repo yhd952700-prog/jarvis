@@ -16,7 +16,6 @@ root too). No destructive or network commands are run.
 """
 from __future__ import annotations
 
-import os
 
 import pytest
 

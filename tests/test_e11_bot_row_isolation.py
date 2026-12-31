@@ -17,7 +17,6 @@ _bot_row_for_session 无条件回退取整行，alice 记忆原文（银行账�
 
 from __future__ import annotations
 
-import os
 from typing import Dict
 
 import pytest

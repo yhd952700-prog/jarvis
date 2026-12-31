@@ -20,9 +20,9 @@
   真正要写代码的情况，见 :func:`validate_vendor_presets` 的说明。
 * ``src/ai/model_config.py`` 的 ``_VENDOR_BY_HOST`` 仍是展示映射
   （日志里把主机名翻成厂商名），与本表主机名保持同步，见
-  ``tests/test_vendor_presets.py::test_vendor_host_lists_in_sync``。
+  ``tests/test_ci_orphan_cluster2_guard.py``。
 
-预设收录原则（7-4，见 tests/test_vendor_presets.py）：只收实测通过
+预设收录原则（7-4）：只收实测通过
 的端点；例外（Grok / Muse Wonder / 杰夫AI）只做预设、未拿真 Key
 跑通 T1–T7，正式“已验证”仍需 Hughes 的真 Key 实测；预设永不带 Key、
 端点必须是 https（本地 Ollama 除外）。

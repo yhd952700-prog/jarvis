@@ -7,7 +7,6 @@ stub 只认哨兵 Key）：接入 → 验活 → 进路由候选 → 限额拦�
 """
 from __future__ import annotations
 
-import json
 import logging
 import socket as _socket
 from unittest import mock

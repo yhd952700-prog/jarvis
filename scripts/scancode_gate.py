@@ -63,6 +63,8 @@ from src.common.license_value import (  # noqa: E402
     judged_scancode_findings,
 )
 
+__all__ = ["BLOCK_MARKERS", "WARN_MARKERS"]  # re-exported gate口径
+
 #: 钉版：升级须重跑基线并更新 oss-registry.yaml 同版登记。
 SCANCODE_PIN = "33.0.0"
 

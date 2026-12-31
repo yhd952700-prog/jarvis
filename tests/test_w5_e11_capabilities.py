@@ -2,7 +2,6 @@
 自定义端点登记视图。未接入如实标注，不冒充 live。"""
 from __future__ import annotations
 
-import pytest
 
 from src.gateway.account_context import AccountContext
 from src.kernels.identity._accounts import AccountNode
@@ -26,7 +25,8 @@ def test_delete_account_root_and_unconfirmed_denied():
 
     assert not hasattr(e11, "delete_my_account")
     assert not hasattr(e11, "DeleteAccountRequest")
-    routes = {getattr(r, "path", "") for r in e11.accounts_router.routes}
+    assert not hasattr(e11, "accounts_router")
+    routes = {getattr(r, "path", "") for r in e11.privacy_router.routes}
     assert not any("delete-account" in path for path in routes)
 
 

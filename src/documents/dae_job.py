@@ -14,7 +14,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any, Dict, List
-from src.common.xml_parse import parse_xml
+from src.common.xml_parse import parse_xml, local_name
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
@@ -27,20 +27,18 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _local(tag: Any) -> str:
-    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     root = parse_xml(raw)
-    if _local(root.tag) != "COLLADA":
+    if local_name(root.tag) != "COLLADA":
         raise ValueError("not dae")
     counts = {"geometry": 0, "material": 0, "animation": 0, "node": 0}
     has_visual_scene = False
     for elem in root.iter():
-        name = _local(elem.tag)
+        name = local_name(elem.tag)
         if name in counts:
             counts[name] += 1
         elif name == "visual_scene":

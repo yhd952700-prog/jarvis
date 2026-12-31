@@ -12,7 +12,6 @@ of WAL in any of these stores fails here first.
 import os
 import sqlite3
 
-import pytest
 
 
 def _assert_no_mmap(db_path: str) -> None:

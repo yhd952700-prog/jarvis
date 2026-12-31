@@ -337,7 +337,7 @@ def check_events_and_filters(base_url, token, known_corr):
     seq = all_events[0].get("seq")
     r5 = get(base_url, f"/v1/audit/events/{seq}", token)
     got_seq = (r5.json().get("event") or {}).get("seq") if r5.status_code == 200 else None
-    check(f"GET /v1/audit/events/{{seq}} returns that exact event",
+    check("GET /v1/audit/events/{seq} returns that exact event",
           r5.status_code == 200 and got_seq == seq,
           detail=f"status={r5.status_code} asked={seq} got={got_seq}")
 

@@ -16,7 +16,6 @@ desktop/service load_dotenv 同一权威），interpolate=False 绝不
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest

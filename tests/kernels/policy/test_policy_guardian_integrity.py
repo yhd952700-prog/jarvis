@@ -34,15 +34,7 @@ from __future__ import annotations
 import pytest
 
 from src.kernels.audit import audit_query
-from src.kernels.policy import (
-    KernelLifecycle,
-    PolicyAction,
-    PolicyCondition,
-    PolicyEngine,
-    PolicyOperator,
-    PolicyRule,
-    define_policy_rule,
-)
+from src.kernels.policy import PolicyAction, PolicyCondition, PolicyEngine, PolicyOperator, PolicyRule
 
 
 @pytest.fixture

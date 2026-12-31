@@ -50,10 +50,12 @@ def stored_switch_or_none(payload: Any) -> Optional[bool]:
 
 
 def updated_by_or_none(value: Any) -> Optional[str]:
-    if value == "":
-        return ""
-    if not isinstance(value, str):
+    # Exact str first: evil __eq__/strip hooks crashed or
+    # forged the updater identity (check-cluster-a6).
+    if type(value) is not str:
         return None
+    if (type(value) is str and value == ""):
+        return ""
     text = value.strip()
     if not text or len(text) > MAX_UPDATED_BY:
         return None

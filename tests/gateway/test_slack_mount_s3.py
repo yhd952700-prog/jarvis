@@ -148,7 +148,7 @@ def _owner_headers(_env):
 
     _seed_full(_env)
     assert rotate_credential("root1", PASSWORD) is True
-    with TestClient(get_app()) as client:
+    with TestClient(get_app()):
         login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         return {"Authorization": f"Bearer {login.json()['access_token']}"}

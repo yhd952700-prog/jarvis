@@ -9,10 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.integrations.connect_apps import (
-    ACCOUNT_STATUSES, ConnectAppsService, RevokedCredentialError,
-    ToolNotAuthorizedError,
-)
+from src.integrations.connect_apps import ACCOUNT_STATUSES, ConnectAppsService, RevokedCredentialError
 from src.integrations.connection_center import (
     ConnectionCenter, InMemoryCredentialVault,
 )

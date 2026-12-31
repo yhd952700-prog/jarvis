@@ -322,6 +322,13 @@ def _split_secret(text: str) -> bool:
                         and len(tokens[i + 1]) >= 16):
                 if contains_secret(joined):
                     return True
+            # Marker + value keeps its space shape
+            # (Bearer <token>): the compact join above
+            # destroys the very shape the authority scans.
+            if first in markers and i + 1 < len(tokens) \
+                    and contains_secret(
+                        tokens[i] + " " + tokens[i + 1]):
+                return True
     # Combining-mark split inside one token: sk-<mark><token>.
     for raw in raw_tokens:
         clean = stripped(raw)
@@ -409,6 +416,15 @@ def _secret_shaped(text: str) -> bool:
     stripped = text.strip().strip("`'\"")
     if _bare_identifier_shape(stripped):
         return False
+    if len(text) > 8192 and not re.search(
+            r"[0-9_@:\-./=&#%\\\\]|\S{24,}", text) \
+            and not any(stem in text.lower()
+                        for stem in _LABELLED_STEMS):
+        # Long benign word text: no digit/punct/long token/
+        # label stem means no secret shape can match; the
+        # full masking+delegated passes were ~20s on 400k
+        # words (session-check-h).
+        return False
     if " " in text or "\t" in text or "\n" in text:
         # ci-cluster-shard26: an uppercase code right after a
         # label (voter id: ABC123456 / passport: AB...) is the
@@ -417,10 +433,34 @@ def _secret_shaped(text: str) -> bool:
         # rode preview/label verbatim.  Only the uppercase-code
         # mask yields; uuid/hash masking and benign codes
         # (status: OK123) are unchanged.
+        # ci-other-cluster-b2: judge the split secret before
+        # identifier masking below -- masking the value token
+        # (bare-id shape) hid sk- <value> whole and the
+        # recursion judged the label alone.
+        if _split_secret(text):
+            return True
         _tokens = re.split(r"[\s、，；]+", text)
+        _prev_stems = frozenset((
+            "id", "code", "number", "no", "sk", "ghp", "gho",
+            "ghu", "ghs", "ghr", "github_pat", "github-pat",
+            "xox", "xoxb", "xoxp", "xoxa", "xoxr", "xoxs",
+            "akia", "aiza", "glpat", "gsk", "hf", "npm",
+            "pypi", "eyj", "sk-ant", "sk-proj", "sk_live",
+            "sk_test", "rk_live", "whsec", "xoxe", "xapp",
+            "asia", "aizasy", "dop_v1", "shpat", "sq0atp",
+            "ya29", "bearer", "basic", "authorization"))
         cleaned = " ".join(
-            "x" if _bare_identifier_shape(
+            # Bare-id shapes are >=12 chars; judging every
+            # short word token was quadratic-feeling on
+            # many-word text (session-check-h).
+            "x" if (len(token) >= 12 and _bare_identifier_shape(
                 token.strip("`'\"(),;，。；：、"))
+                # Split-secret stem before the code (sk- <40>):
+                # masking the code hid the secret whole
+                # (session-check-i).
+                and not (index and _tokens[index - 1].strip(
+                    "`'\"(),;，。；：、").rstrip("-_").casefold()
+                    in _prev_stems))
             or (re.fullmatch(
                 r"[A-Z][A-Z0-9_]{2,63}",
                 token.strip("`'\"(),;，。；：、"))
@@ -446,7 +486,7 @@ def _secret_shaped(text: str) -> bool:
                             "gsk", "hf", "npm", "pypi", "eyj",
                             "whsec", "shpat", "sq0atp", "ya29"))
                     or _tokens[index - 1].strip(
-                        "`'\"(),;，。；：、").casefold() in (
+                        "`'\"(),;，。；：、").rstrip("-_").casefold() in (
                         "id", "code", "number", "no",
                         # ci-cluster-shard29: a secret stem
                         # before the code is its label, not
@@ -460,7 +500,8 @@ def _secret_shaped(text: str) -> bool:
                         "sk-ant", "sk-proj", "sk_live", "sk_test",
                         "rk_live", "whsec", "xoxe", "xapp", "asia",
                         "aizasy", "dop_v1", "shpat", "sq0atp",
-                        "ya29"))))
+                        "ya29", "bearer", "basic",
+                        "authorization"))))
             else token
             for index, token in enumerate(_tokens))
         cleaned = re.sub(

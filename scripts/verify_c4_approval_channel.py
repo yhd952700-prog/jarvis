@@ -742,7 +742,7 @@ def main() -> int:
     critical_actions = frozenset(
         a for a, r in KERNEL_ACTION_RISK.items() if r.tier is RiskTier.CRITICAL
     )
-    high_actions = frozenset(
+    frozenset(
         a for a, r in KERNEL_ACTION_RISK.items() if r.tier is RiskTier.HIGH
     )
 

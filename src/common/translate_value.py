@@ -204,7 +204,7 @@ def translate_model_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is not str or len(value) > 200:
         return None
-    if value == "":
+    if (type(value) is str and value == ""):
         return ""
     from src.common.org_value import _shadow_text, _split_secret
 

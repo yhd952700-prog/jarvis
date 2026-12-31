@@ -4,7 +4,6 @@ Port source: OpenMausBot a6a2b8b server/host/event-stream-cursor.ts +
 server/sse-fanout.ts + server/harness/bus.ts (Apache-2.0, enterprise/ excluded).
 Cursor/heartbeat cases mirror upstream event-stream-cursor.test.ts.
 """
-import pytest
 
 from src.kernels.event import (
     Event, EventBus, stream_cursor_seq, stream_heartbeat_ms,

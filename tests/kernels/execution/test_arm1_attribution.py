@@ -24,16 +24,13 @@ os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ.setdefault("AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
 os.environ.setdefault("JARVIS_AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
 
-import pytest  # noqa: E402
 
 from src.kernels.execution import (  # noqa: E402
     Action,
     ActionExecutor,
-    ActionResult,
     GoalDecomposer,
     Task,
     TaskStatus,
-    VerifyResult,
 )
 
 

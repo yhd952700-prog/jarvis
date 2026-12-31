@@ -16,12 +16,8 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
-import os
-import subprocess
-import sys
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "verify_go_readiness.py"

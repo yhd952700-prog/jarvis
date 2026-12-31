@@ -14,7 +14,7 @@ Google Meet 没有官方 Bot 进会聊天的接口，Teams/Zoom 的 Bot 也要
 会中发言。替代路：会后按 Hughes 给的记录/纪要整理决策、落跟进任务
 （``POST /v1/meetings/{id}/wrap-up``），跟进任务是真实的小队任务。
 
-平台限制说明见 ``docs/meeting-platform-limits.md``，
+平台限制口径见本模块，
 ``GET /v1/meetings/platforms`` 返回同一份口径的机器版。
 
 Dual-engine split (125th A): the meeting-link platform
@@ -181,7 +181,7 @@ def _join_info(event: Any) -> dict[str, Any]:
     return _join_infos([event])[0]
 
 
-# ---------------------------------------------------------------- 会议平台限制（与 docs/meeting-platform-limits.md 同口径）
+# ---------------------------------------------------------------- 会议平台限制（本模块口径）
 
 PLATFORM_LIMITS: List[Dict[str, Any]] = [
     {
@@ -334,7 +334,7 @@ def _wrapup_store() -> WrapupStore:
 
 @router.get("/platforms")
 def list_platforms() -> Dict[str, Any]:
-    """会议平台限制（机器版，与 docs/meeting-platform-limits.md 同口径）。"""
+    """会议平台限制（机器版，本模块口径）。"""
     return {"platforms": PLATFORM_LIMITS}
 
 

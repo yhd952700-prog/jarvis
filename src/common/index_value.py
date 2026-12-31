@@ -249,7 +249,7 @@ def scope_id_or_none(value: Any) -> Optional[str]:
     garbage types never repr-ified into a shared scope."""
     if type(value) is not str or len(value) > MAX_ID + 1024:
         return None
-    if value == "":
+    if (type(value) is str and value == ""):
         return ""
     # Padded spellings fold to one scope: " alice" and "alice"
     # must never be two isolation buckets for the same owner.

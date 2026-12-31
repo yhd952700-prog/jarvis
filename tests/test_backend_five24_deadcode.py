@@ -285,7 +285,7 @@ def test_normalize_optional_space_id_single_authority():
 
 def test_epoch_local_text_single_authority():
     from src._time import epoch_local_text_or_none
-    from src.gateway import approvals, workflow
+    from src.gateway import workflow
 
     assert "_text_time = epoch_local_text_or_none" in _src("src/gateway/approvals.py")
     assert workflow._iso is epoch_local_text_or_none

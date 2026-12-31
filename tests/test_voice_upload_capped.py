@@ -26,7 +26,7 @@ def test_capped_read_small_ok():
     assert asyncio.run(gv._read_capped_audio(up)) == b"abc"
 
 def test_all_voice_uploads_use_capped_read():
-    import inspect, pathlib
+    import pathlib
     src = pathlib.Path(gv.__file__).read_text(encoding="utf-8")
     assert ".read()" not in src.replace("_read_capped_audio", "")
     assert src.count("_read_capped_audio(") >= 7  # def + 6 endpoints

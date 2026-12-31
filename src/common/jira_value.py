@@ -74,7 +74,7 @@ def jira_text_or_raise(value: Any, what: str, limit: int = 255,
 def jira_optional_text_or_raise(value: Any, what: str,
                                 limit: int = 255,
                                 multiline: bool = False) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return jira_text_or_raise(value, what, limit, multiline)
 
@@ -272,7 +272,7 @@ def jira_sprint_name(fields: Any) -> str:
 
 
 def jira_board_type_or_none(value: Any) -> Optional[str]:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return None
     text = _clean(value, 32)
     if text is None or text.lower() not in ("scrum", "kanban"):
@@ -281,7 +281,7 @@ def jira_board_type_or_none(value: Any) -> Optional[str]:
 
 
 def jira_sprint_state_or_none(value: Any) -> Optional[str]:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return None
     text = _clean(value, 32)
     if text is None or text.lower() not in ("active", "closed",

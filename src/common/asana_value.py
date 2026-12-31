@@ -62,7 +62,7 @@ def asana_text_or_raise(value: Any, what: str, limit: int = 255,
 
 def asana_optional_text(value: Any, what: str, limit: int = 255,
                         multiline: bool = False) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return asana_text_or_raise(value, what, limit, multiline)
 
@@ -91,7 +91,7 @@ def asana_gid_or_raise(value: Any, what: str = "gid") -> str:
 
 
 def asana_optional_gid(value: Any, what: str = "gid") -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return asana_gid_or_raise(value, what)
 

@@ -9,7 +9,7 @@ Covers:
   * owner/tags persistence
   * tag-filtered retrieval
 """
-from src.kernels.memory import MemoryKernel, MemoryScope
+from src.kernels.memory import MemoryKernel
 
 from src.ai.verification import (
     Verdict,

@@ -43,7 +43,7 @@ class TestRegisterTask:
 
     def test_register_defaults_and_held_out(self):
         r = L10KRegistry()
-        t = r.register_task("x", "easy")
+        r.register_task("x", "easy")
         task = r.baseline_report()  # sanity: registry knows the task
         assert task is not None
         # default weight 1.0, held_out False

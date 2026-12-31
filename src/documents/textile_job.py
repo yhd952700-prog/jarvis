@@ -12,12 +12,12 @@ import csv
 import hashlib
 import io
 import json
-from html.parser import HTMLParser
 
 import textile
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
+from src.common.textile_summary import TextileCounter
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -41,34 +41,6 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-class _Counter(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.tags = []
-        self.stack = []
-        self.para = self.footnote = self.header_rows = 0
-        self._row_has_th = False
-
-    def handle_starttag(self, tag, attrs):
-        self.tags.append(tag)
-        if tag == "p" and "blockquote" not in self.stack:
-            if dict(attrs).get("class") == "footnote":
-                self.footnote += 1
-            else:
-                self.para += 1
-        if tag == "tr":
-            self._row_has_th = False
-        if tag == "th":
-            self._row_has_th = True
-        self.stack.append(tag)
-
-    def handle_endtag(self, tag):
-        if tag == "tr" and self._row_has_th:
-            self.header_rows += 1
-        if tag in self.stack:
-            while self.stack and self.stack.pop() != tag:
-                pass
-
 
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
@@ -77,7 +49,7 @@ def _row(raw: bytes) -> Dict[str, str]:
     markers = ("h1.", "h2.", "h3.", "h4.", "h5.", "h6.", "p.", "bq.", "bc.")
     if not any(line.startswith(markers) for line in text.splitlines()):
         raise ValueError("not textile")
-    counter = _Counter()
+    counter = TextileCounter()
     counter.feed(textile.textile(text))
     t = counter.tags
     return {

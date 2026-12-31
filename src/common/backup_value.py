@@ -472,7 +472,7 @@ def _clean_path_text(value: Any) -> Optional[str]:
     from src.common.redaction import contains_secret as _cs
     if text is None or not text.strip() or "\x00" in text \
             or text != text.strip() or _shadow_text(text) \
-            or _cs(text) or _gs(text) or any(
+            or _cs(text) or _gs(text) or _secret_text(text) or any(
                 unicodedata.category(ch) == "Zs" and ch != " "
                 for ch in text):
         return None

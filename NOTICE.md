@@ -294,7 +294,7 @@ keys for Chinese employee-name @mention search. Full texts:
 
 Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
 uses workbox-core / workbox-expiration / workbox-precaching /
-workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
+workbox-routing / workbox-strategies 7.4.1 (npm, dependencies) to
 build the workbench service worker `ui2-workbench/sw.js`. Workbox is
 the sole caching/routing authority for the PWA shell; /v1 API traffic
 is NetworkOnly and never cached.
@@ -322,6 +322,12 @@ Copyright (c) 2016 - present Microsoft Corporation
 Full text: docs/compliance/licenses/Monaco-MIT.txt. Language
 support is trimmed to selected basic-languages definitions; file
 content authority stays with the backend.
+DOMPurify 3.5.0 (MPL-2.0 OR Apache-2.0, Copyright 2025 Dr.-Ing. Mario
+Heiderich, Cure53) is bundled into the same Monaco chunk:
+`frontend/vite.monaco.config.ts` aliases Monaco's vendored DOMPurify
+copy to the declared `dompurify` 3.5.0 dependency (npm `overrides`
+pins the transitive copy to the same version), so the shipped
+sanitizer is the patched release, not Monaco's vendored 3.4.17.
 i18next (MIT License, Copyright (c) 2024 i18next): `frontend/src/workbench/i18n.ts`
 uses i18next 26.3.4 (npm, dependencies) as the sole i18n core for the
 workbench zh-CN/en interface language; English resources live in
@@ -392,10 +398,19 @@ downshift (MIT License, Copyright (c) 2017 PayPal):
 `frontend/src/workbench/command-palette-island.tsx` uses downshift
 9.6.0 `useCombobox` (npm, frontend dependency) as the command
 palette core — keyboard navigation, highlighted index and ARIA
-combobox/listbox wiring. cmdk was evaluated and rejected on
-evidence (its Dialog attachment pulls Radix focus-scope /
-MutationObserver into the bundle, against the ui2 foundation
-invariant, at ~62KB); downshift is the sole palette authority.
+combobox/listbox wiring.
+
+Radix UI primitives, cmdk and use-gesture (all MIT License, npm
+dependencies of `frontend/`): `@radix-ui/react-popover` 1.4.1,
+`@radix-ui/react-select` 2.5.1, `@radix-ui/react-switch` 1.4.6 and
+`@radix-ui/react-tabs` 1.2.6 build the form island controls
+(`frontend/src/workbench/form-island.tsx`); `cmdk` 1.1.1 builds the
+command-palette and form combobox surfaces
+(`frontend/src/workbench/command-palette-island.tsx`,
+`frontend/src/workbench/form-island.tsx`); `@use-gesture/react`
+10.3.1 builds the mobile island gesture handling
+(`frontend/src/workbench/mobile-island.tsx`). Registered in
+`docs/compliance/THIRD-PARTY-NOTICES.txt` section 4.
 
 @tanstack/react-virtual (MIT License, Copyright (c) 2021-present
 Tanner Linsley): `frontend/src/workbench/virtual-list.tsx` uses

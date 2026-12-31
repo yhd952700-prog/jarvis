@@ -12,6 +12,15 @@
 #                                          covered from day one; no PRs
 #                                          while the manifest stays empty)
 #   npm             /sdk/javascript/jarvis-sdk  package.json + lock
+#   npm             /src/integrations/activepieces/runtime
+#                                          package.json + lock (shipped
+#                                          connect_apps subprocess dep)
+#   npm             /src/integrations/openclaw/ts_runtime
+#                                          package.json + lock (workspace
+#                                          root; vendor members ride it)
+#   npm             /eap/01-browser-click-through
+#                                          package.json, no lock in repo
+#                                          (Dependabot resolves manifest)
 #   gomod           /go-engine             go.mod (stdlib only today)
 #   gomod           /sdk/go/jarvis         go.mod (stdlib only today)
 #   cargo           /sdk/rust/jarvis-sdk   Cargo.toml (no Cargo.lock in repo;
@@ -149,5 +158,53 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
       sdk-rust-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /src/integrations/activepieces/runtime
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      activepieces-runtime-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      activepieces-runtime-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /src/integrations/openclaw/ts_runtime
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      openclaw-ts-runtime-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      openclaw-ts-runtime-major:
+        patterns: ["*"]
+        update-types: [major]
+
+  - package-ecosystem: npm
+    directory: /eap/01-browser-click-through
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      eap-clickthrough-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      eap-clickthrough-major:
         patterns: ["*"]
         update-types: [major]

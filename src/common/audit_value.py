@@ -950,6 +950,18 @@ def busy_timeout_or_none(value: Any) -> Optional[int]:
     return num if num is not None and 0 <= num <= 600_000 else None
 
 
+def _path_secret_shape(value: str) -> bool:
+    """Path secret judgement is per component (ci49 precedent in
+    path_value): a topic directory name such as the pytest tmp dir
+    ``test_age_pruning_never_deletes0`` is a filename, not labelled
+    secret text; judging the whole path as secret text refused the
+    audit backup snapshot under it.  Credential-shaped components
+    still refuse via path_value's component shape."""
+    from src.common.path_value import _split_secret_shape
+    return any(_split_secret_shape(seg)
+               for seg in value.replace("\\", "/").split("/") if seg)
+
+
 def db_path_or_none(value: Any) -> Optional[str]:
     """DB 路径只认非空文本/PathLike，容器/空串读 None 不回吐。"""
     import os
@@ -958,7 +970,7 @@ def db_path_or_none(value: Any) -> Optional[str]:
         value = os.fspath(value)
     if type(value) is not str or not value.strip() or "\x00" in value \
             or any(_unsafe(c) for c in value) \
-            or _split_secret(value):
+            or _path_secret_shape(value):
         return None
     return value
 
@@ -1065,7 +1077,7 @@ def report_dir_or_none(value: Any) -> Optional[str]:
     if type(value) is not str or not value.strip() \
             or len(value) > 4096 or "\x00" in value:
         return None
-    if any(_unsafe(c) for c in value) or _split_secret(value):
+    if any(_unsafe(c) for c in value) or _path_secret_shape(value):
         return None
     return value
 

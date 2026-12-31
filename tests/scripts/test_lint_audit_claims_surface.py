@@ -443,7 +443,7 @@ def test_honest_negative_not_self_improving_does_not_fire() -> None:
     ) is False
 
 
-def test_honest_negative_chinese_does_not_fire() -> None:
+def test_honest_negative_chinese_learning_does_not_fire() -> None:
     assert _learning_fires("AI 员工不会学习，也不会自我改进。\n") is False
 
 

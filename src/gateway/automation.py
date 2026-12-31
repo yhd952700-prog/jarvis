@@ -14,7 +14,7 @@
   ``POST /v1/automation/shell/{approval_id}/execute`` 执行。
 
 非 Windows / 缺依赖时后端如实报 ``native_backend_unavailable``，不返回
-假数据、不假装执行成功（真 Windows 实测见 ``docs/d-group-0.4.6.md``）。
+假数据、不假装执行成功。
 """
 
 from __future__ import annotations

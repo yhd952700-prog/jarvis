@@ -885,7 +885,7 @@ def write_markdown_report(report: dict, path: Path) -> None:
                              f"validated linear by ADR/PERFORMANCE-BASELINE; not measured here — "
                              f"full scan exceeds the ~120s per-process cap)")
             else:
-                lines.append(f"- verify_integrity(): n/a (not measured; 1M coefficient unavailable)")
+                lines.append("- verify_integrity(): n/a (not measured; 1M coefficient unavailable)")
         else:
             lines.append(f"- verify_integrity(): {fmt(vi.get('wall_sec'))} s (ok={vi.get('ok')}, events={vi.get('events')})")
         lines.append(f"- verify_segment(1M window): {fmt(seg.get('wall_sec'))} s "

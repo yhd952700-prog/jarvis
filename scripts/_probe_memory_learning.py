@@ -159,7 +159,7 @@ def main():
     print("=" * 78)
     print("VERDICT DATA")
     print("=" * 78)
-    total_reads = 0  # filled from observations above
+    0  # filled from observations above
     print(f"  tmp = {_TMP}")
 
 

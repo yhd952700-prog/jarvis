@@ -357,7 +357,7 @@ class TestChatHonoursTheDefaultModel:
             base_url=f"{upstream.url('down')}/v1",
             api_key="sk-first-down-abcdefgh",
         )
-        second = _create(
+        _create(
             store,
             name="second-down",
             provider="ollama",
@@ -465,7 +465,7 @@ class TestDefaultRequiresVerification:
         assert store.default_id() == first["id"]
 
     def test_failed_probe_revokes_permission(self, store):
-        first = _create(store, name="first")
+        _create(store, name="first")
         second = _create(store, name="second")
         store.mark_verified(second["id"], True)
         store.set_default(second["id"], "admin")

@@ -333,9 +333,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_UNAVAILABLE
     try:
-        from scripts import first_run_gui  # noqa: F401  先确认可导入，失败按环境不具备计
-        from scripts import launch_installed  # noqa: F401
-        from src.upgrade import manager  # noqa: F401
+        import importlib
+
+        importlib.import_module("scripts.first_run_gui")  # 先确认可导入，失败按环境不具备计
+        importlib.import_module("scripts.launch_installed")
+        importlib.import_module("src.upgrade.manager")
     except Exception as exc:  # noqa: BLE001 - 导入失败是环境问题，不是验收通过
         traceback.print_exc()
         print(f"[SKIP] 无法导入被测模块（{type(exc).__name__}: {exc}），退出码 2。")

@@ -1,16 +1,8 @@
 """GDPR residual guards (gdpr-check-g 20261228): wrapped/edge
 second identity, encoded risk words, punctuation/encoded split
 secrets, garbage-prefix hiding, shadow-duplicate text dict."""
-import pytest
 
-from src.common.compliance_value import (
-    compliance_details, compliance_exact_enum_list,
-    compliance_exact_id, compliance_exact_scope_list,
-    compliance_exact_str_list, compliance_exact_text_dict,
-    compliance_exact_text_or_none, compliance_identity_or_none,
-    compliance_priority, compliance_risk_level,
-    compliance_scope_key, compliance_stored_identity_key,
-    exact_store_values)
+from src.common.compliance_value import compliance_details, compliance_exact_text_or_none
 
 SPLIT_SECRETS = (
     "s,k-" + "A" * 16, "s(k-" + "A" * 16, "s#k-" + "A" * 16,

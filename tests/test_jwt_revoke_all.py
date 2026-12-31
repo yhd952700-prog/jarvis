@@ -10,7 +10,7 @@ import pytest
 
 jwt = pytest.importorskip("jwt")
 
-from src.security.jwt_handler import JWTHandler, TokenType
+from src.security.jwt_handler import JWTHandler
 
 
 def _handler() -> JWTHandler:

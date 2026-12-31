@@ -20,7 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.ai.agent_runtime import AgentRunState
-from src.gateway.ai_management import AIStateManager, GoalViewer
+from src.gateway.ai_management import AIStateManager
 from src.gateway.main import get_app
 from src.gateway.task_ledger import (
     ALL_STATUSES,

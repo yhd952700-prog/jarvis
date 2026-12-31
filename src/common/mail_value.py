@@ -49,7 +49,7 @@ def mail_email_or_raise(value: Any) -> str:
 
 
 def mail_name_or_raise(value: Any, what: str = "name") -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     if not isinstance(value, str):
         raise ValueError(f"invalid mail {what}")
@@ -59,7 +59,7 @@ def mail_name_or_raise(value: Any, what: str = "name") -> str:
 
 
 def mail_subject_or_raise(value: Any, required: bool = False) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         if required:
             raise ValueError("invalid mail subject")
         return ""
@@ -69,7 +69,7 @@ def mail_subject_or_raise(value: Any, required: bool = False) -> str:
 
 
 def mail_body_or_raise(value: Any, what: str = "body") -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     if not isinstance(value, str) or len(value) > _MAX_BODY:
         raise ValueError(f"invalid mail {what}")
@@ -218,7 +218,7 @@ def mail_text_or_raise(value: Any, what: str,
 
 def mail_optional_text_or_raise(value: Any, what: str,
                                 limit: int = 1000) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return mail_text_or_raise(value, what, limit)
 
@@ -300,7 +300,7 @@ def mail_date_or_raise(value: Any, what: str = "date") -> str:
 
 
 def mail_scheduled_or_raise(value: Any) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     text = mail_text_or_raise(value, "scheduled_at", 64)
     try:

@@ -14,51 +14,14 @@ Covers:
 import time
 import threading
 import pytest
-from typing import Any
 
 # Import all modules to test
-from src.resilience.circuit_breaker import (
-    CircuitBreaker,
-    CircuitState,
-    CircuitOpenError,
-    CircuitBreakerMetrics,
-    CircuitBreakerConfig,
-)
-from src.resilience.retry import (
-    Retry,
-    BackoffStrategy,
-    MaxRetriesExceededError,
-    RetryStats,
-    RetryConfig,
-)
-from src.resilience.rate_limiter import (
-    TokenBucketRateLimiter,
-    RateLimitUnit,
-    RateLimitExceededError,
-    RateLimiterMetrics,
-)
-from src.resilience.bulkhead import (
-    Bulkhead,
-    BulkheadRegistry,
-    BulkheadFullError,
-    BulkheadMetrics,
-)
-from src.resilience.fallback import (
-    FallbackHandler,
-    DegradationChain,
-    FallbackResult,
-    FallbackMetrics,
-    FallbackStrategy,
-)
-from src.health.health_check import (
-    HealthStatus,
-    CheckType,
-    HealthCheckResult,
-    HealthCheck,
-    FunctionHealthCheck,
-    HealthCheckRegistry,
-    AggregatedHealthResult,
-)
+from src.resilience.circuit_breaker import CircuitBreaker, CircuitState, CircuitOpenError
+from src.resilience.retry import Retry, BackoffStrategy, MaxRetriesExceededError
+from src.resilience.rate_limiter import TokenBucketRateLimiter, RateLimitUnit
+from src.resilience.bulkhead import Bulkhead, BulkheadRegistry, BulkheadFullError
+from src.resilience.fallback import FallbackHandler, DegradationChain
+from src.health.health_check import HealthStatus, CheckType, FunctionHealthCheck, HealthCheckRegistry, AggregatedHealthResult
 
 
 # ============================================================================
@@ -467,7 +430,7 @@ class TestBulkhead:
         registry = BulkheadRegistry()
 
         bh1 = registry.get_or_create("db", max_concurrent=10)
-        bh2 = registry.get_or_create("ai", max_concurrent=5)
+        registry.get_or_create("ai", max_concurrent=5)
         bh1_again = registry.get_or_create("db", max_concurrent=10)
 
         assert bh1 is bh1_again  # Same instance

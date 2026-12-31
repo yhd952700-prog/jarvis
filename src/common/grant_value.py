@@ -122,6 +122,22 @@ def _split_secret_scan(text: str) -> bool:
     """
     from .redaction import contains_secret
 
+    # Long text: joining every adjacent token pair is
+    # quadratic (400k benign words ~20s, session-check-h).
+    # A split secret needs a stem; judge bounded windows
+    # around stem hits only, benign long text stays linear.
+    if len(text) > 8192:
+        import re as _re_long
+
+        return any(
+            _split_secret_scan(
+                text[max(0, m.start() - 64):m.end() + 192])
+            for m in _re_long.finditer(
+                r"(?i)sk|ghp|gho|ghu|ghs|ghr|github|akia|asia|"
+                r"aiza|xox|api|password|secret|token|bearer|"
+                r"private|glpat|gsk|hf_|npm|pypi|eyj|whsec|"
+                r"shpat|sq0atp|ya29", text))
+
     # A redaction marker carries no credential (ci-cluster
     # shard38): diagnostics redacts a leaked key to
     # ``sk-***REDACTED***`` and the punctuation-deleting variants

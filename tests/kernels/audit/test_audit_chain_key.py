@@ -16,7 +16,6 @@ import hashlib
 import json
 import sqlite3
 
-import pytest
 
 from src.kernels.audit import (
     AuditEventType,

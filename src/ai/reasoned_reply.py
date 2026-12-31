@@ -1,7 +1,6 @@
 """推理要强 + 反驳机制 + 能力上限自查 + 地基核对（A3r，后端）。
 
-本模块是 A3r 组的集中实现，规则全部写在代码与
-``docs/a3r-reasoning-rebuttal.md`` 里，不依赖任何“打分模型”——
+本模块是 A3r 组的集中实现，规则全部写在本模块代码里，不依赖任何“打分模型”——
 难度判断、反驳触发、核实检查点都是确定性规则，可测、可复核。
 
 内容：
@@ -12,7 +11,7 @@
    都记日志（走了哪个模型、为什么）。
 2. **回答格式**（§2）：聊天回复的结构化字段（结论/理由/依据列表），
    没依据写“没找到依据”，不许编。前端（B 组）按字段渲染，见
-   :func:`structure_reply` 与 ``docs/a3r-reasoning-rebuttal.md``。
+   :func:`structure_reply`。
 3. **查资料先核实**（§3）：核实检查点在 ``src/ai/web_research.py`` 的
    :func:`answer_with_verification` 里（无来源→不说/标明），本模块只
    做结构化包装；researcher 角色提示词（team_service）要求走的就是它。
@@ -311,7 +310,7 @@ def structure_reply(text: str, sources: Optional[Sequence[Any]] = None) -> Struc
 # ----------------------------------------------------------------- §4–§5 反驳
 #: 已核实的事实：subject（说的是什么）+ value（核实的值）+ source（出处）。
 #: 只认这种结构化事实——自由文本的深层语义冲突需要模型判断，本函数
-#: 不假装能读懂一切（见 docs/a3r-reasoning-rebuttal.md）。
+#: 不假装能读懂一切。
 Fact = dict[str, Any]
 
 #: 反驳判定唯一权威是双引擎 TS 核心

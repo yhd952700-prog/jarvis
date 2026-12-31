@@ -769,6 +769,8 @@ def agent_ids_or_empty(value: Any) -> Set[str]:
                 cache[item] = judged
             if judged:
                 out.add(judged)
+                if len(out) >= 10000:
+                    break
         return out
     return set()
 
@@ -798,6 +800,8 @@ def claim_ids_or_empty(value: Any) -> List[str]:
             if judged and judged not in seen:
                 seen.add(judged)
                 out.append(judged)
+                if len(out) >= 10000:
+                    break
         return out
     return []
 

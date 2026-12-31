@@ -38,7 +38,7 @@ def test_adapter_file_endpoints_carry_space_paths():
 def test_file_card_consumes_scope_spaces_entries():
     # 入口只认后端下发路径，不在前端拼 spaces/<sid>/shared
     assert "d.scope.spaces" in INDEX
-    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+    (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
         encoding="utf-8")
     assert "s.shared_path" in INDEX and "s.private_path" in INDEX
     assert "spaceRows" in INDEX

@@ -208,7 +208,7 @@ TOKEN_TOTAL_MAX = 127  # beauty4批1动效+5(119->124)+批2滚动条+3(124->127)
 
 def test_token_variant_ceilings():
     root, body = _css()
-    defined = set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
+    set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
     # dark block redefines subset; count :root definitions only
     for p in sorted((ROOT / "ui2-clean" / "assets").glob("*.js")):
         t = p.read_text(encoding="utf-8", errors="ignore")

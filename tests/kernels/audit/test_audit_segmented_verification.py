@@ -250,7 +250,7 @@ def test_prune_keeps_checkpoint_covering_live_events(
     _append(store, 100)                       # 1..100
     first = store.verify_incremental()        # checkpoint 1..100
     _append(store, 100, start=100)            # tail -> 200
-    second = store.verify_incremental()       # checkpoint 101..200
+    store.verify_incremental()       # checkpoint 101..200
     floor = 0
     for _ in range(4):
         store._prune_once()

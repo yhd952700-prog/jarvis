@@ -1,8 +1,10 @@
 """Real job: merge a folder of spreadsheets into one workbook.
 
-Wiring, not a new parser: XLSX read/write goes directly through
-openpyxl (MIT, declared in pyproject.toml; no code copied), CSV
-through the standard library. Each source file becomes one sheet
+Wiring, not a new parser: XLSX parsing goes through the single
+parse authority (knowledge/extractors.read_xlsx_sheets), writing
+through the single generation authority
+(documents/generate.write_xlsx_workbook), CSV through the standard
+library. Each source file becomes one sheet
 (name order); ``manifest.json`` beside the output records per-file
 rows and SHA-256 so delivery can be verified byte for byte. A
 corrupt spreadsheet is recorded failed; it never aborts the folder
@@ -43,19 +45,15 @@ def _read_rows(path: Path, body: bytes) -> List[list]:
     if path.suffix.lower() == ".csv":
         text = body.decode("utf-8-sig")
         return [row for row in csv.reader(io.StringIO(text))]
-    from openpyxl import load_workbook
+    from src.knowledge.extractors import read_xlsx_sheets
 
-    wb = load_workbook(io.BytesIO(body), read_only=True, data_only=True)
-    try:
-        ws = wb.active
-        return [list(row) for row in ws.iter_rows(values_only=True)]
-    finally:
-        wb.close()
+    data = read_xlsx_sheets(body)
+    return data["sheets"][data["active_index"]][1]
 
 
 def merge_sheets(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     """Merge every XLSX/CSV in ``src_dir`` into one workbook ``out_file``."""
-    from openpyxl import Workbook
+    from src.documents.generate import write_xlsx_workbook
 
     src = Path(src_dir).resolve()
     out = Path(out_file).resolve()
@@ -67,8 +65,7 @@ def merge_sheets(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         raise ValueError("输出文件不能在源文件夹里面")
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    wb = Workbook()
-    wb.remove(wb.active)
+    planned: list = []
     taken: set = set()
     entries = []
     merged = failed = skipped = total_rows = 0
@@ -92,9 +89,7 @@ def merge_sheets(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             entries.append(entry)
             continue
         sheet = _sheet_name(path.stem, taken)
-        ws = wb.create_sheet(sheet)
-        for row in rows:
-            ws.append(row)
+        planned.append((sheet, rows))
         merged += 1
         total_rows += len(rows)
         entry.update(status="merged", sheet=sheet, rows=len(rows))
@@ -102,9 +97,7 @@ def merge_sheets(src_dir: Any, out_file: Any) -> Dict[str, Any]:
 
     if merged == 0:
         raise ValueError("没有可合并的表格")
-    buf = io.BytesIO()
-    wb.save(buf)
-    body = buf.getvalue()
+    body = write_xlsx_workbook(planned)
     _atomic_write(out, body)
 
     manifest: Dict[str, Any] = {
@@ -131,13 +124,13 @@ def _cell_text(value: Any) -> str:
 def export_sheets_csv(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
     """Export every sheet of every XLSX in ``src_dir`` to CSV in ``out_dir``.
 
-    XLSX parsing goes directly through openpyxl (MIT, declared in
-    pyproject.toml; no code copied), CSV writing through the standard
-    library. Each sheet becomes ``<stem>__<sheet>.csv`` (collisions
+    XLSX parsing goes through the single parse authority
+    (knowledge/extractors.read_xlsx_sheets), CSV writing through the
+    standard library. Each sheet becomes ``<stem>__<sheet>.csv`` (collisions
     de-duplicated with ``_2``); a corrupt workbook is recorded failed
     and never aborts the folder or fakes a CSV.
     """
-    from openpyxl import load_workbook
+    from src.knowledge.extractors import read_xlsx_sheets
 
     src = Path(src_dir).resolve()
     out = Path(out_dir).resolve()
@@ -159,21 +152,17 @@ def export_sheets_csv(src_dir: Any, out_dir: Any) -> Dict[str, Any]:
             continue
         raw = path.read_bytes()
         try:
-            wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
             sheets = []
-            try:
-                for ws in wb.worksheets:
-                    rows = []
-                    for row in ws.iter_rows(values_only=True):
-                        cells = [_cell_text(v) for v in row]
-                        while cells and cells[-1] == "":
-                            cells.pop()
-                        rows.append(cells)
-                    while rows and not rows[-1]:
-                        rows.pop()
-                    sheets.append((ws.title, rows))
-            finally:
-                wb.close()
+            for title, raw_rows in read_xlsx_sheets(raw)["sheets"]:
+                rows = []
+                for row in raw_rows:
+                    cells = [_cell_text(v) for v in row]
+                    while cells and cells[-1] == "":
+                        cells.pop()
+                    rows.append(cells)
+                while rows and not rows[-1]:
+                    rows.pop()
+                sheets.append((title, rows))
         except Exception as exc:  # corrupt workbook: record, never abort
             failed += 1
             entries.append({"source": rel, "status": "failed",

@@ -50,7 +50,9 @@ def _check(label, cond, detail=""):
 
 def _has_yaml() -> bool:
     try:
-        import yaml  # noqa: F401
+        import importlib
+
+        importlib.import_module("yaml")
         return True
     except Exception:
         return False

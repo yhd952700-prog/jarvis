@@ -696,7 +696,7 @@ def main() -> int:
         )
         cli_audit = "audit_store.db" in cli_ud
         cli_attempts = "workspace/account_backup.sqlite3" in cli_ud
-        cli_key_file = "data/model_config.key" in cli_ud
+        "data/model_config.key" in cli_ud
         cli_integrity = "integrity.key" in cli_cfg
         cli_app_env = "app.env" in cli_cfg
 

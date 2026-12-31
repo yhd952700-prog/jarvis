@@ -478,6 +478,11 @@ RULES: tuple[Rule, ...] = (
         r"(\d{3}[ -]\d{3}\b|"
         r"(?=[A-Za-z0-9]*\d|(?=[A-Za-z0-9]*(?-i:[A-Z]))(?=[A-Za-z0-9]*(?-i:[a-z])))"
         r"[A-Za-z0-9]{4,})"), value_group=1),
+    # 中文空格/是分隔验证码（验证码 123456）：与 redaction
+    # _SPACE_CODE 中文分支同判，值须含数字，状态词不误伤。
+    Rule("凭据字段明文", re.compile(
+        r"(?:验证码|动态码|安全码|授权码|邀请码|重置码)\s*(?:是\s*)?"
+        r"(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{4,})"), value_group=1),
     Rule("凭据字段明文", re.compile(
         r"(?i)(?<![A-Za-z0-9])(?:invite|magic|reset|confirm(?:ation)?|"
         r"verif(?:y|ication)|unlock|activat(?:e|ion))[_-]?(?:code|link)"

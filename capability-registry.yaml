@@ -444,7 +444,9 @@ capability-registry:
     notes: HONESTY 2026-10-20 loader now REAL. src/kernels/plugin/__init__.py defines PluginInterface (aliased from src.plugins.base.Plugin), implements load_plugin() (importlib import + PluginInterface subclass instantiation) and activate_plugin(); gateway exposes GET/POST /v1/plugins and the console has an Apps page (apps key) — a real product surface. Built-in plugin builtin.example_capability is registered at bootstrap and activates end-to-end (tests/gateway/test_plugins_surface.py, 4/4). The OS-kernel self-registered colon-id entries (identity:..., memory:...) remain non-loadable (no PluginInterface subclass) and are intentionally not advertised. Reachability now REACHABLE (was UNREACHABLE at 2026-10-03).
   # =====================================================================
   # Phase 9-21 capability layers (src/ai/): the higher-level runtime that
-  # composes the 14 kernels. All IMPLEMENTED with unit tests; honest
+  # composes the 14 kernels. 10 live layers IMPLEMENTED with unit tests;
+  # LHX-L-001/002/005/006 are DELETED tombstones (module+tests gone,
+  # verified 2026-12-30, matching docs/spec/CAPABILITY-REGISTRY.md); honest
   # NOT_IMPLEMENTED stubs are explicitly marked where a transport/ML/SQL
   # backend is not yet wired. Final combined regression: 720 passed / 0 failed.
   # =====================================================================
@@ -453,19 +455,18 @@ capability-registry:
     phase: Phase 9
     name: L-Core — Intent→Context→Goal→Plan→Policy→Exec→Verify→Response
     module: src/ai/lcore.py
-    status: IMPLEMENTED
+    status: DELETED
     tests: tests/test_lcore.py
-    test_count: 16
-    notes: MS:§21 L-Core contract; provider dual-channel (real model vs deterministic)
+    test_count: 0
+    notes: '墓碑：模块与测试已删，不冒充活等价；原 MS:§21 L-Core contract; provider dual-channel (real model vs deterministic)'
   - id: LHX-L-002
     phase: Phase 10
     name: Multi-Agent Collaboration — team/peer protocols
     module: src/ai/collaboration.py
-    status: PARTIAL
-    reachability: REACHABLE
+    status: DELETED
     tests: tests/test_collaboration.py + tests/test_team_service.py
-    test_count: 32
-    notes: "MS:§68-69 network-mandatory chain reuse; no fake agents; 2026-11-13 (7-3 Step 2/3/4) wired into product path: src/ai/team_service.py imports MultiAgentTeam (captain singleton), src/gateway/ai_management.py exposes POST /v1/team/delegate + stop-all + approve/reject, src/ai/tools/kernel_tools.py exposes jarvis.team.delegate chat tool (B-grade, default off); async delegate + team_store persistence + approval hold + stop-all all tested. Still PARTIAL: A2A real transport NOT implemented (single-machine build does not need it), pipeline() still synchronous, members share captain model unless per-member model configured."
+    test_count: 0
+    notes: "墓碑：模块与测试已删，不冒充活等价；原 MS:§68-69 network-mandatory chain reuse; no fake agents; 2026-11-13 (7-3 Step 2/3/4) wired into product path: src/ai/team_service.py imports MultiAgentTeam (captain singleton), src/gateway/ai_management.py exposes POST /v1/team/delegate + stop-all + approve/reject, src/ai/tools/kernel_tools.py exposes jarvis.team.delegate chat tool (B-grade, default off); async delegate + team_store persistence + approval hold + stop-all all tested. Still PARTIAL: A2A real transport NOT implemented (single-machine build does not need it), pipeline() still synchronous, members share captain model unless per-member model configured."
   - id: LHX-L-003
     phase: Phase 11
     name: Perception — Observation + Perceiver + WorldModel
@@ -486,18 +487,18 @@ capability-registry:
     phase: Phase 12
     name: Organization — hire/delegate/KPI + employee model
     module: src/ai/organization.py
-    status: IMPLEMENTED
+    status: DELETED
     tests: tests/test_organization.py, tests/test_ai_employee.py
-    test_count: 15
-    notes: MS:§161 no fake organization; org.remember persists via memory kernel
+    test_count: 0
+    notes: '墓碑：模块与测试已删，不冒充活等价；原 MS:§161 no fake organization; org.remember persists via memory kernel'
   - id: LHX-L-006
     phase: Phase 13
     name: ENOCH — long-running mission/checkpoint/scheduler
     module: src/ai/enoch.py
-    status: IMPLEMENTED
+    status: DELETED
     tests: tests/test_enoch.py
-    test_count: 18
-    notes: MS:§58-60 mission loop; MissionStore JSON persistence survives restart
+    test_count: 0
+    notes: '墓碑：模块与测试已删，不冒充活等价；原 MS:§58-60 mission loop; MissionStore JSON persistence survives restart'
   - id: LHX-L-007
     phase: Phase 14
     name: Network Gateway — external-agent trust (A2A/MCP/gRPC adapters NOT implemented)

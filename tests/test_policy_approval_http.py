@@ -33,9 +33,7 @@ Pinned here:
 from __future__ import annotations
 
 
-import os
 import pathlib
-import re
 import sys
 
 import pytest
@@ -632,7 +630,7 @@ class TestTheConsoleContractStaysInStep:
         # 旧 Approvals.tsx 在位才查（present-only，删树不红）。
         ui2 = (REPO_ROOT / "ui2-clean" / "index.html").read_text(
             encoding="utf-8", errors="ignore")
-        ui2_decide = next(
+        next(
             line for line in ui2.splitlines()
             if "function decideApprovalRequest(" in line
             or 'body: { note: "" }' in line)

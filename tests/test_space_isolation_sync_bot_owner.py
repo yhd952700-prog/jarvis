@@ -2,7 +2,7 @@
 from __future__ import annotations
 import pytest
 import src.kernels.identity as identity_module
-from src.company_space import _reset_company_space_store, get_company_space_store
+from src.company_space import _reset_company_space_store
 from src.kernels.identity import get_identity_manager
 from src.sync.adapters import SyncAdapter
 from src.workbench.store import _reset_workbench_store, get_workbench_store

@@ -1,4 +1,4 @@
-import json, os
+import json
 import pytest
 from src.ai.correction_rules import CorrectionRuleStore, CorrectionRuleError
 from src.ai.email_rules import EmailRule, EmailMessage, add_rule, load_rules, match_rule

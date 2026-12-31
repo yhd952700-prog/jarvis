@@ -1,7 +1,6 @@
 """Evolution Center: persistence + Hughes risk tiers + API surface."""
 import importlib
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 

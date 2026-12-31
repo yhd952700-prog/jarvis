@@ -2,7 +2,6 @@
 import os
 import sys
 
-import pytest
 
 from src.ai.host_command.local_executor import local_environment_executor
 from src.ai.host_command.models import HostCommandRequest

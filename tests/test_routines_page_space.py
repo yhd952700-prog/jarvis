@@ -49,7 +49,7 @@ def _payload(name, **kw):
 
 def test_list_space_isolation_and_cross_space_404(env):
     alice, bob = _client(ALICE), _client(BOB)
-    sp_a, sp_b = env["a"]["space_id"], env["b"]["space_id"]
+    sp_a, _ = env["a"]["space_id"], env["b"]["space_id"]
     r1 = alice.post("/v1/routines", json=_payload("甲例程", space_id=sp_a))
     assert r1.status_code == 201, r1.text
     r2 = alice.post("/v1/routines", json=_payload("全局例程"))

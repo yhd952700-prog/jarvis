@@ -9,7 +9,6 @@ NULL-space 单对非 root 默认不可见（owners 含默认账号也不泄漏�
 """
 from __future__ import annotations
 
-import types
 
 import pytest
 from fastapi import FastAPI

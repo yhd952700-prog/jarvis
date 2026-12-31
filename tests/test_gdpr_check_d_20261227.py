@@ -1,13 +1,7 @@
 """GDPR residual guards (gdpr-check-d 20261227): shadow identity,
 noncharacters, split secrets, garbage caps, risk shadow words."""
-import time
 
-from src.common.compliance_value import (
-    compliance_count, compliance_details, compliance_exact_rows,
-    compliance_exact_store_rows, compliance_exact_str_list,
-    compliance_exact_text_dict, compliance_exact_text_or_none,
-    compliance_limit, compliance_priority, compliance_risk_level,
-    exact_store_values)
+from src.common.compliance_value import compliance_count, compliance_details, compliance_exact_rows, compliance_exact_store_rows, compliance_exact_str_list, compliance_exact_text_dict, compliance_exact_text_or_none, compliance_limit, exact_store_values
 
 SECRET = "sk-" + "a" * 40
 

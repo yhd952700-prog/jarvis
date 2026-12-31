@@ -57,7 +57,7 @@ def _make_entry(label="供应商后台", password=SECRET):
 
     entry_id = uuid.uuid4().hex
     # 经 vault 内部存储格式直接落条目（等价 HTTP create 的落盘形）
-    from src.gateway.vault import _now_iso, _store_key
+    from src.gateway.vault import _now_iso
 
     entry = {"id": entry_id, "type": "login", "label": label,
              "fields": {"username": "kingye", "password": password},

@@ -10,7 +10,6 @@ The boundary now refuses anything that is not a non-empty string, while still
 normalising real strings (``"  carol  "`` -> ``human:carol``).
 """
 
-import os
 
 import pytest
 

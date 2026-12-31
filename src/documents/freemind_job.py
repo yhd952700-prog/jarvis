@@ -16,7 +16,7 @@ import csv
 import hashlib
 import io
 import json
-from src.common.xml_parse import parse_xml
+from src.common.xml_parse import parse_xml, local_name
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
@@ -33,20 +33,18 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     root = parse_xml(raw)
-    if _local(root.tag) != "map":
+    if local_name(root.tag) != "map":
         raise ValueError("not freemind")
     counts = {k: 0 for k in FIELDS[1:]}
 
     def walk(elem, depth):
-        name = _local(elem.tag)
+        name = local_name(elem.tag)
         if name == "node":
             counts["node_count"] += 1
             counts["max_depth"] = max(counts["max_depth"], depth)

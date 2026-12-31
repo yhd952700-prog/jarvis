@@ -308,7 +308,7 @@ def desktop_flow(page, base: str, upstream: str, shot: Path) -> None:
           and "全局备用" in body, body[:500])
     check("save_key_cleared_and_not_echoed", FAKE_KEY not in page.content())
     check("save_current_default_line",
-          f"当前默认" in body and FAKE_MODELS[1] in body, body[:300])
+          "当前默认" in body and FAKE_MODELS[1] in body, body[:300])
     banner = page.evaluate(
         "document.querySelector('#liveBannerText')?.textContent || ''")
     check("save_banner_not_stale", "尚未连接模型" not in banner,

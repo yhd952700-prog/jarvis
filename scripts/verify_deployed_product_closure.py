@@ -503,7 +503,9 @@ def preflight_browser(rep: Report, binary: Optional[str]) -> bool:
                       % chosen)
             return False
         try:
-            import playwright  # noqa: F401  type: ignore
+            import importlib
+
+            importlib.import_module("playwright")
             rep.check("browser binary resolvable", True,
                       "no system binary; relying on playwright bundled chromium")
         except Exception:

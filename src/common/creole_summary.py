@@ -18,7 +18,7 @@ __all__ = ["summarize_creole"]
 MAX_CHARS = 1_000_000
 
 
-class _Counter(HTMLParser):
+class _CreoleCounter(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.tags: list[str] = []
@@ -51,7 +51,7 @@ def summarize_creole(value: object) -> Optional[dict[str, Any]]:
     rendered = text2html(value)
     if isinstance(rendered, bytes):
         rendered = rendered.decode("utf-8", errors="replace")
-    counter = _Counter()
+    counter = _CreoleCounter()
     counter.feed(rendered)
     t = counter.tags
     h1 = t.count("h1")

@@ -1276,6 +1276,30 @@ def read_xlsx_rows(path, sheet: str = "", max_rows: int = 50) -> dict:
         wb.close()
 
 
+def read_xlsx_sheets(body: bytes) -> dict:
+    """Raw XLSX sheets for job surfaces (single openpyxl parse authority).
+
+    Returns ``{"active_index": int, "sheets": [(title, rows), ...]}``
+    with cell values unconverted and no row/col caps (the calling job
+    caps file count); parse errors propagate for the caller to record
+    per file. Never writes the workbook.
+    """
+    from openpyxl import load_workbook
+
+    wb = load_workbook(io.BytesIO(body), read_only=True, data_only=True)
+    try:
+        return {
+            "active_index": wb.index(wb.active) if wb.active else 0,
+            "sheets": [
+                (ws.title,
+                 [list(row) for row in ws.iter_rows(values_only=True)])
+                for ws in wb.worksheets
+            ],
+        }
+    finally:
+        wb.close()
+
+
 def _pptx_shape_text(shape: Any, blocks: List[str]) -> None:
     """Collect text-frame paragraphs and table rows, recursing into groups."""
     if getattr(shape, "shape_type", None) is not None and hasattr(shape, "shapes"):

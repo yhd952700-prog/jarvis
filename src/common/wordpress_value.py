@@ -113,7 +113,7 @@ def wp_id_or_raise(value: Any, what: str = "id") -> int:
 
 def wp_optional_id_or_raise(value: Any,
                             what: str = "id") -> Optional[int]:
-    if value is None or value == "" or value == 0:
+    if value is None or (type(value) is str and value == "") or (type(value) in (int, float) and value == 0):
         return None
     return wp_id_or_raise(value, what)
 
@@ -188,7 +188,7 @@ def wp_kwargs_or_raise(kwargs: Any, reserved: set,
 
 
 def wp_optional_url_or_raise(value: Any, what: str) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     text = _clean(value, 2048)
     if text is None or any(ch.isspace() for ch in text):

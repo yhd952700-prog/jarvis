@@ -3,12 +3,7 @@ identity/category, overlay/variant stock identity/category,
 variant-separator shadow vocab, lone shadow details keys."""
 import pytest
 
-from src.common.compliance_value import (
-    compliance_category_key, compliance_details,
-    compliance_exact_enum, compliance_exact_scope_list,
-    compliance_exact_text_dict, compliance_priority,
-    compliance_risk_level, compliance_scope_key,
-    compliance_stored_identity_key)
+from src.common.compliance_value import compliance_details, compliance_exact_text_dict
 
 
 

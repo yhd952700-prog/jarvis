@@ -36,7 +36,7 @@ services:
     # `build` + `image` together means compose builds AND tags with this name,
     # so the running container is unambiguously the built artifact.
     build:
-      context: .
+      context: ../..
       dockerfile: Dockerfile
     image: jarvis-ai-os:staging
     container_name: jarvis-api-staging

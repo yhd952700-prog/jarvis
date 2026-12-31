@@ -48,7 +48,7 @@ def test_content_store_dedupe_versions_gc(tmp_path):
     store = ContentAddressedStore(tmp_path / "cs")
     first = store.put("doc", b"hello")
     second = store.put("doc", b"hello")
-    third = store.put("doc", b"world")
+    store.put("doc", b"world")
     assert first["deduplicated"] is False
     assert second["deduplicated"] is True and second["version"] == 2
     assert store.get("doc", 0) == b"hello"

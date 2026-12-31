@@ -5,7 +5,7 @@ integration 现行状态：分片 A/B/C/D 已串行合并落地（2026-12-19）�
 
 登记表是数据不是存储层：不持有数据、不转发读写，避免再造权威。
 每域恰好一个 role=authority；其余面必须写保留理由与清除计划，
-由 tests/governance/test_authority_b131417.py 守卫。无正式生产
+由 tests/governance/test_authority_registry.py 守卫。无正式生产
 数据口径：旧测试数据不阻挡收敛；凭证/保险库真保护，旧凭证列
 删除仍走删除门，本登记不授权删列/删数据。
 """

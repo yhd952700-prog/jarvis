@@ -15,7 +15,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any, Dict, List
-from src.common.xml_parse import parse_xml
+from src.common.xml_parse import parse_xml, local_name
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
@@ -28,24 +28,22 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _local(tag: Any) -> str:
-    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     root = parse_xml(raw)
-    if _local(root.tag) not in ("xmpmeta", "RDF"):
+    if local_name(root.tag) not in ("xmpmeta", "RDF"):
         raise ValueError("not xmp")
     descriptions = properties = items = 0
     has_subject = has_creator = False
     for elem in root.iter():
-        name = _local(elem.tag)
+        name = local_name(elem.tag)
         if name == "Description":
             descriptions += 1
             properties += sum(1 for child in elem if isinstance(child.tag, str))
-            properties += sum(1 for key in elem.attrib if _local(key) != "about")
+            properties += sum(1 for key in elem.attrib if local_name(key) != "about")
         elif name == "li":
             items += 1
         elif name == "subject":

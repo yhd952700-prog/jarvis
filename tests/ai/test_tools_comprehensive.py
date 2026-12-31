@@ -12,23 +12,9 @@ from __future__ import annotations
 
 import pytest
 import tempfile
-import os
 from pathlib import Path
 
-from src.ai.tools import (
-    BaseTool,
-    ToolResult,
-    ParameterSchema,
-    ToolCategory,
-    BaseToolStatus,
-    ResultStatus,
-    CalculatorTool,
-    WebResearchTool,
-    CodeRunnerTool,
-    MemoryTool,
-    DateTimeTool,
-    FileTool,
-)
+from src.ai.tools import ToolResult, ParameterSchema, BaseToolStatus, ResultStatus, CalculatorTool, CodeRunnerTool, MemoryTool, DateTimeTool, FileTool
 
 
 # ======================================================================

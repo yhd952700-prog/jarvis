@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import pytest
 
-from src.ai import deep_research
 from src.ai.deep_research import DeepResearchReport, decompose, format_report, run
 from src.ai.tools.deep_research_tools import deep_research as deep_research_tool
 from src.ai.tools.plugin_tools import PLUGIN_TOOL_CATALOG, build_plugin_tools

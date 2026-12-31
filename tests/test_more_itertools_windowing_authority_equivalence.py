@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-from collections import Counter
 
 import pytest
 

@@ -9,7 +9,6 @@ independent (passes on both Windows and Linux CI).
 import logging
 import sys
 
-import pytest
 
 from src.plugins.sandbox.backends import subprocess_backend
 from src.plugins.sandbox.backends.subprocess_backend import (

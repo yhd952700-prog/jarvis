@@ -148,9 +148,19 @@ _RESERVED_IDENTITIES = frozenset({
 
 def _reserved_identity(text: str) -> bool:
     squashed = "".join(_shadow_key(text).split())
-    return squashed in _RESERVED_IDENTITIES or squashed.startswith(
-        ("role:", "principal:", "subject:", "login:", "chief:",
-         "guest:", "viewer:", "assistant:"))
+    if squashed in _RESERVED_IDENTITIES or squashed.startswith(
+            ("role:", "principal:", "subject:", "login:", "chief:",
+             "guest:", "viewer:", "assistant:")):
+        return True
+    # Leet reserved spelling (nu11 / n0ne / undef1ned /
+    # gl0bal_legacy) posed as a subject/jti beside the missing
+    # sentinel while auth/credential faces refuse it
+    # (auth-check-k); judgement delegates to the retention
+    # shadow authority, no second table.
+    from src.common.retention_value import shadow_word
+    reserved = {shadow_word(word) for word in _RESERVED_IDENTITIES}
+    return bool({shadow_word(squashed),
+                 shadow_word(squashed.replace("1", "i"))} & reserved)
 
 
 def _qp_identity(text: str) -> bool:
@@ -465,6 +475,29 @@ def _placeholder_secret(token: str) -> bool:
     return False
 
 
+_IDENTITY_NAMESPACES = (
+    "subject:", "login:", "chief:", "guest:", "viewer:",
+    "assistant:", "principal:", "agent:", "human:", "session:")
+
+
+def _scope_label(item: Any) -> Optional[str]:
+    """Claim label: bounded label, or exact resource:action
+    scope (read:docs / role:admin). Identity namespaces
+    (subject:alice / agent:alice) are identities, never
+    scopes, and refuse on both claim faces
+    (token-check-m); the scope fallback previously
+    re-admitted every one _single_line had refused."""
+    label = _single_line(item, MAX_CLAIM_CHARS)
+    if label is None and type(item) is str:
+        import re as _re_scope
+        if _re_scope.fullmatch(
+                r"[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_-]{0,31}",
+                item) and not item.startswith(
+                _IDENTITY_NAMESPACES):
+            label = item
+    return label
+
+
 def claim_list_or_raise(value: Any, name: str) -> List[str]:
     """Mint face: scopes/roles/permissions must be a real list
     of bounded labels.  A bare string is refused, never split
@@ -480,16 +513,7 @@ def claim_list_or_raise(value: Any, name: str) -> List[str]:
         raise ValueError(f"{name} has too many entries")
     out: List[str] = []
     for item in value:
-        label = _single_line(item, MAX_CLAIM_CHARS)
-        if label is None and type(item) is str:
-            # Permission scope agent:invoke is a scope, not an
-            # agent identity (sec05); exact resource:action
-            # shape only, human:/secret scopes still refuse.
-            import re as _re_scope
-            if _re_scope.fullmatch(
-                    r"[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_-]{0,31}",
-                    item) and not item.startswith("human:"):
-                label = item
+        label = _scope_label(item)
         if label is None:
             raise ValueError(f"{name} entries must be bounded labels")
         if label not in out:
@@ -507,13 +531,7 @@ def claim_list_clean(value: Any) -> List[str]:
     for item in value[:100000]:
         if len(out) >= MAX_CLAIM_ITEMS:
             break
-        label = _single_line(item, MAX_CLAIM_CHARS)
-        if label is None and type(item) is str:
-            import re as _re_scope
-            if _re_scope.fullmatch(
-                    r"[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_-]{0,31}",
-                    item) and not item.startswith("human:"):
-                label = item
+        label = _scope_label(item)
         if label and label not in out:
             out.append(label)
     return out
@@ -834,7 +852,7 @@ def leeway_or_raise(value: Any) -> int:
 
 def issuer_or_raise(value: Any) -> str:
     issuer = _single_line(value, MAX_CLAIM_CHARS)
-    if issuer is None:
+    if issuer is None or _reserved_identity(issuer):
         raise ValueError("issuer must be a bounded label")
     return issuer
 
@@ -846,7 +864,7 @@ def audience_or_raise(value: Any) -> Any:
             raise ValueError("audience must not be empty")
         return audience
     audience = _single_line(value, MAX_CLAIM_CHARS)
-    if audience is None:
+    if audience is None or _reserved_identity(audience):
         raise ValueError("audience must be a bounded label")
     return audience
 
@@ -1037,10 +1055,15 @@ def proof_scope_or_none(value: Any) -> Optional[str]:
     A garbage scope previously minted a token that validated
     under that same garbage scope name.
     """
-    # Minted scopes are exact: HANDOFF is not handoff
-    # (token-check-d); read faces use the same exact gate.
-    return value if type(value) is str \
-        and value in PROOF_SCOPES else None
+    # Encoded/wrapped/leet spellings read the true scope
+    # (token-check-l/m), same vocab authority as algorithm /
+    # revocation kind; padding still refuses and callers
+    # compare the canonical scope, so HANDOFF never
+    # validates as handoff (token-check-d).
+    decoded = _decoded_vocab(value)
+    if decoded is None or any("A" <= ch <= "Z" for ch in decoded):
+        return None
+    return _vocab_or_none(decoded, PROOF_SCOPES)
 
 
 def proof_token_or_none(value: Any) -> Optional[str]:

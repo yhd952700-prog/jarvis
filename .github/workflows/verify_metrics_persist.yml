@@ -8,9 +8,14 @@ on:
   schedule:
     - cron: '0 3 * * *'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     # Hughes 2026-12-18 裁定: 不租云数据库、不填假 secret。CI 临时起真
@@ -87,3 +92,4 @@ jobs:
           name: verify-metrics-db
           path: verify_metrics.db
           if-no-files-found: ignore
+          retention-days: 7

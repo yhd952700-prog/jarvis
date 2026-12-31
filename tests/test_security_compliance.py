@@ -19,58 +19,12 @@ import time
 import pytest
 
 # Security module imports
-from src.security.encryption import (
-    AesGcmCipher,
-    DataAtRestEncryption,
-    EncryptedData,
-    HashAlgorithm,
-    HashUtils,
-    HmacUtils,
-    InMemoryKeyManager,
-    KeyDerivation,
-    KeyMaterial,
-    KeyType,
-    PasswordHasher,
-    RsaCipher,
-    SecureRandom,
-)
+from src.security.encryption import AesGcmCipher, DataAtRestEncryption, EncryptedData, HashAlgorithm, HashUtils, HmacUtils, InMemoryKeyManager, KeyDerivation, KeyType, PasswordHasher, RsaCipher, SecureRandom
 from src.security.api_keys import APIKeyManager
-from src.security.authentication import (
-    AuthMethod,
-    AuthStatus,
-    JwtManager,
-    LoginAttemptTracker,
-    MfaManager,
-    MfaMethod,
-    PasswordAuthenticator,
-    SessionManager,
-    TotpMfaProvider,
-)
-from src.security.input_sanitizer import (
-    CommandInjectionGuard,
-    FileUploadSecurity,
-    InputValidator,
-    PathTraversalGuard,
-    SanitizationLevel,
-    SqlInjectionGuard,
-    ValidationStatus,
-    XssGuard,
-)
-from src.security.rate_limit import (
-    MemoryRateLimitBackend,
-    RateLimitManager,
-    RateLimitStatus,
-    RateLimitStrategy,
-    RateLimitTier,
-)
-from src.security.audit_trail import (
-    AuditTrailEventType,
-    AuditSeverity,
-    AuditTrailManager,
-    HashChainAuditor,
-    InMemoryAuditStore,
-    SuspiciousActivityDetector,
-)
+from src.security.authentication import AuthStatus, JwtManager, LoginAttemptTracker, MfaManager, SessionManager
+from src.security.input_sanitizer import CommandInjectionGuard, FileUploadSecurity, InputValidator, PathTraversalGuard, SanitizationLevel, SqlInjectionGuard, XssGuard
+from src.security.rate_limit import RateLimitManager, RateLimitStatus, RateLimitStrategy, RateLimitTier
+from src.security.audit_trail import AuditTrailEventType, AuditSeverity, AuditTrailManager, SuspiciousActivityDetector
 
 
 
@@ -357,7 +311,7 @@ class TestSessionManager:
     def test_end_all_user_sessions(self):
         sm = SessionManager()
         s1 = sm.create_session("user1")
-        s2 = sm.create_session("user1")
+        sm.create_session("user1")
         s3 = sm.create_session("user2")
         count = sm.end_all_user_sessions("user1")
         assert count == 2

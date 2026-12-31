@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from src.computer.lease import ComputerLeaseRegistry, ComputerState
+from src.computer.lease import ComputerLeaseRegistry
 from src.dual_engine.computer import (
     ComputerIdleClient,
     CrossSpaceError,

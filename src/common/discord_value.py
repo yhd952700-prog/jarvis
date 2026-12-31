@@ -186,7 +186,7 @@ def discord_text_or_raise(value: Any, what: str,
 def discord_content_or_raise(value: Any, *,
                              allow_empty: bool = False) -> str:
     """正文：secret 绝不发 Discord，2000 字上限不静默截断。"""
-    if allow_empty and (value is None or value == ""):
+    if allow_empty and (value is None or (type(value) is str and value == "")):
         return ""
     return discord_text_or_raise(value, "content", 2000)
 

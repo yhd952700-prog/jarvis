@@ -86,6 +86,18 @@ def scope_id_or_none(value: Any) -> Optional[str]:
             .replace("\u2236", ":") \
             .replace("\ua789", ":")
     judged = grant_id_or_none(value)
+    if judged is None and type(value) is str:
+        # Action composite over a bare email
+        # (semaphore-check-c): ``recover:bob@example.com``
+        # is the recovery bucket; the grant authority refuses
+        # prefix:email as a labelled identity, so judge the
+        # two real action prefixes (activate/recover, the
+        # identity-kernel callers) and the email separately.
+        head, sep, tail = value.partition(":")
+        if sep and head.casefold() in ("activate", "recover") \
+                and "@" in tail \
+                and grant_id_or_none(tail) == tail:
+            judged = f"{head.casefold()}:{tail}"
     if judged is None:
         return None
     # Edge/double-dot segments are shadow spellings beside the

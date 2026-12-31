@@ -1,17 +1,9 @@
 """HD-06 — retention configuration tests (policy-neutral switch, default NO_DELETE)."""
 
-import os
-import importlib
 
 import pytest
 
-from src.kernels.retention import (
-    RETENTION_POLICY_ENV,
-    RetentionConfig,
-    RetentionMode,
-    load_retention_config,
-    parse_policy_spec,
-)
+from src.kernels.retention import RETENTION_POLICY_ENV, RetentionMode, load_retention_config, parse_policy_spec
 
 
 def test_default_is_no_delete_when_unset(monkeypatch):

@@ -5189,19 +5189,19 @@ non_python_components:
     source: https://github.com/i18next/i18next
     evidence: 前端 islands bundle 依赖（frontend/package.json 精确锁定 26.3.4）；frontend/src/workbench/i18n.ts 唯一 i18n 核心（zh-CN/en），NOTICE.md 已声明 MIT；2026-12-25 B 片复核补登记（此前登记缺失）。
   - name: react
-    version: 19.2.8
+    version: 18.3.1
     license: MIT
     category: frontend
     shipped: true
     source: https://github.com/facebook/react
-    evidence: 前端 bundle 依赖；console/node_modules/react/package.json 实测 19.2.8；全文 licenses/React-MIT.txt。
+    evidence: 前端 bundle 依赖；frontend/package-lock.json 实测 18.3.1；全文 licenses/React-MIT.txt。
   - name: react-dom
-    version: 19.2.8
+    version: 18.3.1
     license: MIT
     category: frontend
     shipped: true
     source: https://github.com/facebook/react
-    evidence: 前端 bundle 依赖；console/node_modules/react-dom/package.json 实测 19.2.8；全文 licenses/React-MIT.txt。
+    evidence: 前端 bundle 依赖；frontend/package-lock.json 实测 18.3.1；全文 licenses/React-MIT.txt。
   - name: focus-trap
     version: 8.2.6
     license: MIT
@@ -5217,12 +5217,12 @@ non_python_components:
     source: https://github.com/focus-trap/tabbable
     evidence: 前端 bundle 依赖（focus-trap 传递依赖）；frontend/node_modules/tabbable/package.json 实测，LICENSE 为 MIT 全文。
   - name: scheduler
-    version: 0.27.0
+    version: 0.23.2
     license: MIT
     category: frontend
     shipped: true
     source: https://github.com/facebook/react/tree/main/packages/scheduler
-    evidence: 前端 bundle 依赖（React 传递依赖）；console/node_modules/scheduler/package.json 实测 0.27.0；全文 licenses/React-MIT.txt。
+    evidence: 前端 bundle 依赖（React 传递依赖）；frontend/package-lock.json 实测 0.23.2；全文 licenses/React-MIT.txt。
   - name: pdfjs-dist
     version: 6.5.438
     license: Apache-2.0

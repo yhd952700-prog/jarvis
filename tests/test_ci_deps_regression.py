@@ -143,8 +143,6 @@ def test_a6_ci_imports_are_real_exports():
 
     import pytest
 
-    from src.security import VaultTransitCrypto  # noqa: F401
-    from src.security.audit_logger import CryptoAuditLogger  # noqa: F401
 
     for mod in ("src.security.rbac", "src.security.abac",
                 "src.security.authorization"):

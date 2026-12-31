@@ -10,7 +10,7 @@ P10: the human_sovereignty builtin rule grants HIGH/CRISK actions based
 """
 import pytest
 
-from src.kernels.policy import PolicyEngine, PolicyScope
+from src.kernels.policy import PolicyEngine
 
 
 @pytest.fixture

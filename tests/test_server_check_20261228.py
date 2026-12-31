@@ -12,7 +12,6 @@ CSRF judgement delegate to http_headers/csrf_value.
 from __future__ import annotations
 
 import json
-import os
 
 
 from src.common.server_value import (  # noqa: E402

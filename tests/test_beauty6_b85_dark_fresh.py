@@ -16,7 +16,7 @@ def lum(h):
     return .2126*c[0]+.7152*c[1]+.0722*c[2]
 def cr(a,b):
     x,y=sorted([lum(a),lum(b)],reverse=True); return (x+.05)/(y+.05)
-NEUTRAL=['paper','panel','raised','surface-selected','surface-chip','bubble-me','ink','ink2','ink3','line','border-strong','comp-bg','comp-screen-a','comp-screen-b','surface-hover']
+NEUTRAL=['paper','panel','raised','surface-selected','surface-chip','bubble-me','ink','ink2','ink3','line','border-strong','comp-screen-a','comp-screen-b','surface-hover']  # comp-bg merged into panel (backlog cluster4); panel already listed
 def test_dark_block_both_copies_identical():
     assert dark(A)==dark(B)
 def test_dark_neutrals_cool_not_yellow():

@@ -129,7 +129,7 @@ export function XtermTerminalView({
       fontSize: 12,
       scrollback: 2000,
       theme: {
-        background: cssVar("--comp-bg", "#111418"),
+        background: cssVar("--panel", "#111418"),
         foreground: cssVar("--comp-ink", "#e6e6e6"),
         cursor: cssVar("--comp-ink", "#e6e6e6"),
       },

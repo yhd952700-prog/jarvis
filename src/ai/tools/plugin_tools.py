@@ -39,7 +39,7 @@
 
 开关：这些工具由 ``make_tools()`` 注册进聊天提示词；网关
 ``POST /v1/skills/{id}/run`` 是另一条线——那是人手动跑“已安装技能包”
-的执行面，见 ``docs/skills-knowledge-memory.md`` 的分工说明。
+的执行面，与本模块的聊天工具分工不同。
 """
 
 from __future__ import annotations

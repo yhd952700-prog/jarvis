@@ -21,7 +21,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from src.common.xml_parse import parse_xml
+from src.common.xml_parse import parse_xml, local_name
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
@@ -43,20 +43,18 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
 def _row(raw: bytes) -> Dict[str, str]:
     if len(raw) > MAX_BYTES:
         raise ValueError("too large")
     root = parse_xml(raw)
-    if _local(root.tag) != "mxfile":
+    if local_name(root.tag) != "mxfile":
         raise ValueError("not drawio")
     counts = {k: 0 for k in FIELDS[1:]}
     counts["has_host"] = 1 if root.get("host") else 0
     for elem in root.iter():
-        name = _local(elem.tag)
+        name = local_name(elem.tag)
         if name == "diagram":
             counts["diagram_count"] += 1
             if (elem.text or "").strip() and len(elem) == 0:

@@ -61,7 +61,7 @@ def ms_id_or_raise(value: Any, what: str = "event_id") -> str:
 
 def ms_text_or_raise(value: Any, what: str, limit: int = _MAX_ITEM,
                      allow_empty: bool = False) -> str:
-    if allow_empty and (value is None or value == ""):
+    if allow_empty and (value is None or (type(value) is str and value == "")):
         return ""
     if not isinstance(value, str) or _bad_chars(value):
         raise ValueError(f"invalid microsoft {what}")

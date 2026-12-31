@@ -22,12 +22,7 @@ from src.ai.model_config import (
     migrate_env_config_to_store,
     vendor_for,
 )
-from src.ai.providers import (
-    AIProviderConfigError,
-    ai_provider_status,
-    get_provider,
-    resolve_provider,
-)
+from src.ai.providers import ai_provider_status, get_provider, resolve_provider
 
 
 @pytest.fixture

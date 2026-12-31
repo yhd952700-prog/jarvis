@@ -67,6 +67,15 @@ def _labelled_bad(text: str) -> bool:
     # prose and bare email keep.
     from .mascot_value import _labelled_bad_text
 
+    # Labelled assignment (ci-cluster-backend-a4):
+    # ``token_count=5`` rode entity/audit text while count
+    # prose (``token count 5``) keeps; a sensitive-stem
+    # ``name=value`` shape is labelled, not a name.
+    if re.fullmatch(
+            r"(?i)(?=[a-z])[a-z0-9_]*?"
+            r"(?:token|pin|password|passwd|secret|credential"
+            r"|code|key)[a-z0-9_]*\s*=\s*\S+", text):
+        return True
     return _labelled_bad_text(text)
 
 
@@ -480,7 +489,10 @@ def connection_state_or_unknown(value: Any) -> str:
     c.onnected) read phantom unknown beside the shadow-word
     faces that already read them true (device-check-f);
     shadow word delegates to retention, garbage unknown."""
-    if type(value) is str:
+    if type(value) is str and not _shadow_glyph(value):
+        # PUA/enclosing glyphs are a shadow spelling, not a
+        # wrapped label: shadow_word strips them and read
+        # PUA-connected as connected (pairing-check-d).
         from .retention_value import shadow_word
 
         folded = shadow_word(value.strip())

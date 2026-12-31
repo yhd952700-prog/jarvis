@@ -20,5 +20,5 @@ def test_b9_print_empty_guard():
     assert "至少要有两位员工才能打印对比" in PRINT
 def test_b9_offline_print_local():
     host=(ROOT/"ui2-clean/index.html").read_text(encoding="utf-8")
-    assert "beauty6-b9 offline print local chat" in host
+    assert "已导出本机会话（未连接后端）" in host
     assert "本机会话（未连接后端）" in host

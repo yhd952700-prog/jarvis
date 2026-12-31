@@ -2,11 +2,7 @@
 namespace stock identity, labelled PII identity/text,
 PII/bank/pin details keys, labelled category report."""
 
-from src.common.compliance_value import (
-    compliance_category_key, compliance_details,
-    compliance_exact_id, compliance_exact_text_dict,
-    compliance_exact_text_or_none, compliance_identity_or_none,
-    compliance_scope_key, compliance_stored_identity_key)
+from src.common.compliance_value import compliance_category_key, compliance_details, compliance_exact_id, compliance_exact_text_dict, compliance_exact_text_or_none, compliance_identity_or_none, compliance_scope_key
 
 SYNONYMS = ("account", "person", "identity", "contact",
             "operator", "sender", "author", "creator",

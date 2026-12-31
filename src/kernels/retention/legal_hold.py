@@ -41,6 +41,7 @@ decision — this docstring records the obligation so it cannot be lost.
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from dataclasses import dataclass, field, replace
@@ -178,7 +179,11 @@ class LegalHoldRegistry:
         hold_id = None
         for _ in range(100):
             candidate = f"hold-{uuid.uuid4().hex[:12]}"
+            # A long digit run reads phone/secret-shaped to
+            # identity judgement even though record_id keeps
+            # it; regenerate instead of placing such an id.
             if record_id_or_none(candidate) == candidate \
+                    and not re.search(r"\d{7,}", candidate) \
                     and candidate not in self._holds:
                 hold_id = candidate
                 break

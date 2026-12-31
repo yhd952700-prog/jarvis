@@ -12,6 +12,10 @@ on:
   pull_request:
     branches: [ '**' ]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   merge-gate:
     # 配套硬门调用方 (Hughes 2026-12-30 backlog): ci-watch 推公开 /
@@ -260,11 +264,12 @@ jobs:
           python -c "from src.ai.providers import get_provider; provider = get_provider(); print(f'Provider initialized: {provider.name}')" 
 
       - name: Archive Artifacts
-        if: matrix.shard == 0
+        if: ${{ always() && matrix.shard == 0 }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ci-artifacts
           path: gate-contract.junit.xml
+          if-no-files-found: error
           retention-days: 7
 
   # Lockfile freshness gate (Phase 3: `uv lock --check` on every push/PR).
@@ -343,10 +348,11 @@ jobs:
   security:
     name: Security Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: test
     # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly instead
     # of being silently SKIPPED (a red test must not mask a green gate).
-    if: always()
+    if: ${{ always() && !cancelled() }}
     permissions:
       contents: read
       security-events: write
@@ -402,6 +408,7 @@ jobs:
           name: bandit-results
           path: bandit-results.json
           if-no-files-found: ignore
+          retention-days: 7
 
       # 依赖 CVE 扫描（2026-09-13 新增）。Trivy 扫文件系统/容器层，Bandit 扫自研
       # 代码 —— 两者都看不到「第三方依赖自身的已知漏洞」，这是此前唯一的空白面。
@@ -422,6 +429,7 @@ jobs:
       - name: Run pip-audit (dependency CVE scan, locked set)
         if: always()  # ci38: one scanner red must not skip the rest
         run: |
+          set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
           # 审计对象 = uv.lock 锁版集合（即发行版），不再浮动 pip install -e .
           # 现装一套最新版来审——审的不是发行的那套，结论没有意义。export 出
           # 全传递闭包的钉版清单，pip-audit --no-deps 只审清单本身、不再解析。
@@ -449,6 +457,7 @@ jobs:
           name: pip-audit-results
           path: pip-audit-results.txt
           if-no-files-found: ignore
+          retention-days: 7
 
       # Gitleaks 密钥扫描（2026-12-20 安全门转硬门）：钉版二进制，硬门阻断；
       # 既有 90 处误报（测试夹具/占位符，src 零处；含公开仓独有 w4-tools 3 处）登记 .gitleaks-baseline.json
@@ -456,6 +465,7 @@ jobs:
       - name: Install Gitleaks (pinned)
         if: always()  # ci38: one scanner red must not skip the rest
         run: |
+          set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz gitleaks
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
           gitleaks version
@@ -474,6 +484,7 @@ jobs:
           name: gitleaks-results
           path: gitleaks-results.json
           if-no-files-found: ignore
+          retention-days: 7
 
       # 统一安全门报告进合并记录（硬门：三扫描任一命中/缺工具/自检未抓假钥即失败）。
       - name: Security gate summary (blocking)
@@ -487,6 +498,7 @@ jobs:
           name: security-gate-report
           path: security-gate-report/
           if-no-files-found: ignore
+          retention-days: 7
 
       # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
       # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
@@ -502,6 +514,7 @@ jobs:
   observability:
     name: Observability Validation
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: security
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
     # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
@@ -509,7 +522,7 @@ jobs:
     # 现在无条件运行：任何分支、任何 PR 都要受这道门保护。
     # CRITICAL-5: run even if an upstream job failed, so this gate FAILS loudly
     # instead of being silently SKIPPED (a red upstream must not mask a green gate).
-    if: always()
+    if: ${{ always() && !cancelled() }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -577,7 +590,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly.
-    if: always()
+    if: ${{ always() && !cancelled() }}
     timeout-minutes: 15
 
     steps:
@@ -1157,7 +1170,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly.
-    if: always()
+    if: ${{ always() && !cancelled() }}
     # Budget headroom: this job now runs 27 verify_* gates. The four added when
     # closing the meta-guard gap measure ~223s together on this box (the
     # dependency-declaration surface gate alone is ~206s), on top of 23 existing
@@ -1469,7 +1482,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     # CRITICAL-5: run even if 'test' failed, so this gate FAILS loudly.
-    if: always()
+    if: ${{ always() && !cancelled() }}
     timeout-minutes: 15
 
     steps:
@@ -1522,7 +1535,15 @@ jobs:
       # 供人工审查 MEDIUM/LOW，与 security job 的 HIGH 门禁互补。
       - name: Run Bandit
         # bandit 不在 uv.lock：钉版隔离运行（与 security 门禁同版）。
-        run: uv tool run --from "bandit==1.9.4" bandit -r src/ -f json -o bandit-results.json || true
+        run: |
+          set +e
+          uv tool run --from "bandit==1.9.4" bandit -r src/ -f json -o bandit-results.json
+          rc=$?
+          set -e
+          # rc=1 是有 findings（采集非门禁）；rc>1 是扫描器本身崩了，必须红，
+          # 不许再用 || true 把崩溃和 findings 一起吞掉。
+          if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+          test -s bandit-results.json
 
       # ⚠️ artifact 名必须与 security job 的不同：upload-artifact@v7 不允许同一
       # workflow run 内出现两个同名 artifact，两个 job 并发上传同名会 409 冲突，
@@ -1533,7 +1554,8 @@ jobs:
         with:
           name: bandit-results-lint
           path: bandit-results.json
-          if-no-files-found: ignore
+          if-no-files-found: error
+          retention-days: 7
 
       # Keep the ops audit scripts lint-clean so the readability gate itself
       # cannot silently break on a syntax/style regression.
@@ -1564,7 +1586,7 @@ jobs:
     # 现在无条件运行：任何分支、任何 PR 都要受这道门保护。
     # CRITICAL-5: run even if 'build' failed, so this gate FAILS loudly instead
     # of being silently SKIPPED (a red upstream must not mask a green gate).
-    if: always()
+    if: ${{ always() && !cancelled() }}
     timeout-minutes: 60
 
     steps:
@@ -1616,7 +1638,7 @@ jobs:
     # 现在无条件运行：任何分支、任何 PR 都要受这道门保护。
     # CRITICAL-5: run even if 'integration' failed, so this gate FAILS loudly instead
     # of being silently SKIPPED (a red upstream must not mask a green gate).
-    if: always()
+    if: ${{ always() && !cancelled() }}
     timeout-minutes: 15
 
     steps:
@@ -1773,6 +1795,7 @@ jobs:
           name: semgrep-results
           path: semgrep-results.sarif
           if-no-files-found: ignore
+          retention-days: 7
 
   # Console readability / contrast audit — WCAG 2.1 AA regression gate.
   # Builds the Vite SPA, then starts the REAL gateway (uvicorn
@@ -1924,6 +1947,7 @@ jobs:
           name: console-readability-screenshots
           path: /tmp/audit-out
           if-no-files-found: ignore
+          retention-days: 7
 
   # 前端常驻门（fe-suggest-d 分片A，2026-12-19）：性能预算 + 视觉回归。
   # 唯一权威 scripts/frontend_gates.py + frontend/gates/perf-budget.json +
@@ -1943,11 +1967,14 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24.24.0'
-      - name: Build islands (canonical, fresh bundle for budget + shots)
+      - name: Build islands + shipped chunks (fresh bundle for budget + shots)
         working-directory: frontend
         run: |
           npm ci
           npm run build:islands
+          npm run build:sw
+          npm run build:monaco
+          npm run build:file-preview
           npm run typecheck
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -1973,6 +2000,7 @@ jobs:
           name: frontend-gate-screenshots
           path: /tmp/frontend-gate-shots
           if-no-files-found: ignore
+          retention-days: 7
 
 # Go/No-go gate: Only deploy when P0 gates pass.
 # Actual image build + deploy is owned by ci-cd.yml (the CD pipeline),
@@ -1981,6 +2009,7 @@ jobs:
   gate-check:
     name: P0 Gate Check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: [test, security, observability, lockfile, frontend-gates]
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
     # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
@@ -1988,7 +2017,7 @@ jobs:
     # 现在无条件运行：任何分支、任何 PR 都要受这道门保护。
     # CRITICAL-5: run even if an upstream job failed, so a red 'test'/'security'/
     # 'observability' cannot silently SKIP this final gate.
-    if: always()
+    if: ${{ always() && !cancelled() }}
     # Hughes 2026-12-18 裁定 P0 Gate 改本机临时库: 不租云数据库、不填假
     # secret。CI 临时起一个真 PostgreSQL service container, job 结束自动
     # 销毁; STAGING_DATABASE_URL 指向该临时实例, 下面真跑迁移 + 指标

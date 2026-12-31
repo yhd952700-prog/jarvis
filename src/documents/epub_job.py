@@ -25,7 +25,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
 
-from src.common.xml_parse import parse_xml
+from src.common.xml_parse import parse_xml, local_name
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
@@ -38,13 +38,11 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _local(tag: Any) -> str:
-    return str(tag).rsplit("}", 1)[-1]
 
 
 def _texts(root: Any, name: str) -> List[str]:
     return [(el.text or "").strip() for el in root.iter()
-            if _local(el.tag) == name and (el.text or "").strip()]
+            if local_name(el.tag) == name and (el.text or "").strip()]
 
 
 def _book(raw: bytes) -> Dict[str, Any]:
@@ -55,7 +53,7 @@ def _book(raw: bytes) -> Dict[str, Any]:
         container = parse_xml(zf.read("META-INF/container.xml"))
         opf_path = ""
         for el in container.iter():
-            if _local(el.tag) == "rootfile" and el.get("full-path"):
+            if local_name(el.tag) == "rootfile" and el.get("full-path"):
                 opf_path = el.get("full-path")
                 break
         if not opf_path or opf_path not in names:
@@ -64,7 +62,7 @@ def _book(raw: bytes) -> Dict[str, Any]:
     titles = _texts(opf, "title")
     if not titles:
         raise ValueError("epub OPF has no title")
-    chapters = sum(1 for el in opf.iter() if _local(el.tag) == "itemref")
+    chapters = sum(1 for el in opf.iter() if local_name(el.tag) == "itemref")
 
     def first(name):
         return (_texts(opf, name) or [""])[0]

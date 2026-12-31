@@ -15,8 +15,7 @@ import sys
 import json
 import tempfile
 import unittest
-from unittest.mock import patch, MagicMock
-from typing import Any, Dict
+from unittest.mock import patch
 
 # Add SDK and solutions paths
 SDK_PATH = os.path.join(os.path.dirname(__file__), "..", "sdk", "python")

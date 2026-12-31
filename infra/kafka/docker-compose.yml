@@ -17,4 +17,3 @@
 # Phase 0 Deliverable: Configuration files only
 # - infra/kafka/docker-compose.yml ( commented out / documentation )
 # - infra/kafka/topic-creation.sh
-# - docs/infrastructure/kafka-configuration.md

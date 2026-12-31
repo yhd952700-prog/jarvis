@@ -30,7 +30,7 @@ with sync_playwright() as pw:
     t0=time.time();pg.goto(f"http://127.0.0.1:{PORT}/ui2-workbench/index.html?live=0");pg.wait_for_timeout(500)
     pg.evaluate("()=>show('space')")
     try:pg.wait_for_function("()=>document.querySelectorAll('.stage-emp.rig-on').length>=140",timeout=90000)
-    except Exception as e:print("wait rigOn timeout",flush=True)
+    except Exception:print("wait rigOn timeout",flush=True)
     mount=time.time()-t0;pg.wait_for_timeout(2500);s=pg.evaluate(SNAP)
     print("iso settled",json.dumps(s),f"mount={mount:.1f}s",flush=True)
     check(1,"Space A 舞台只含 A+JARVIS",s["a"]==150 and s["b"]==0 and s["btns"]==151,s)

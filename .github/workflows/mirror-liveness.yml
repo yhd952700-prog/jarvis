@@ -27,10 +27,15 @@ on:
     # 04:17 UTC daily -- off the top of the hour, when registries are busiest.
     - cron: '17 4 * * *'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   mirror-liveness:
     name: Every pinned image still resolves
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
@@ -99,3 +104,4 @@ jobs:
           name: mirror-liveness
           path: mirror-liveness.json
           if-no-files-found: ignore
+          retention-days: 7

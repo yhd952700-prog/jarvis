@@ -9,7 +9,9 @@ import sys
 import types
 
 try:
-    import requests_toolbelt  # noqa: F401
+    import importlib
+
+    importlib.import_module("requests_toolbelt")
 except ImportError:
     _m = types.ModuleType("requests_toolbelt")
     _m.MultipartEncoder = object

@@ -1,6 +1,6 @@
 """备份恢复硬化（2026-12-17 演练分片）：穿越/篡改/错口令/损坏/排除。"""
 from __future__ import annotations
-import base64, gzip, hashlib, json
+import base64, hashlib, json
 from pathlib import Path
 import pytest
 from src.backup.backup_manager import BackupManager, BackupSource, safe_join

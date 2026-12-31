@@ -1,7 +1,6 @@
 """连接引擎子集测试：引擎数据面 + stub OAuth 全链 + 技能包立项。
 旧 /v1/connection-center HTTP 面已删，网关部分走 connect-apps 账号面。"""
 import json
-import os
 import pathlib
 
 import pytest

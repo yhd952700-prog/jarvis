@@ -140,7 +140,7 @@ def test_refresh_access_token_rotates_refresh():
     pair = handler.create_token_pair(
         subject="henry", metadata={"kind": "human", "client": "web"}
     )
-    old_refresh_payload = handler.validate_refresh_token(pair["refresh_token"])
+    handler.validate_refresh_token(pair["refresh_token"])
 
     new_pair = handler.refresh_access_token(pair["refresh_token"])
     assert new_pair["access_token"] != pair["access_token"]

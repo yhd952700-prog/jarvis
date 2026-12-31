@@ -20,20 +20,16 @@ Probes:
   4. CRITICAL + working Evidence  -> an "intent" record is written BEFORE the body
                                     runs (the real pre-execution liveness probe).
 """
-import importlib
 import pathlib
 import sqlite3
 import sys
-import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-import pytest
 
 from src.kernels import audit as kernel_audit  # noqa: E402
 from src.kernels._crosscutting import (  # noqa: E402
     PolicyDeniedError,
-    _adjudicate,
     _service_actor_policy_shape,
     kernel_action,
 )

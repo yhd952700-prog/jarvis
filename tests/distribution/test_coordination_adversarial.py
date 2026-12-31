@@ -258,7 +258,10 @@ def test_p0_1_backend_fault_is_fail_closed(
     fence_mod.set_executor_fence(fence)
 
     # 先真实地获取一个上下文，保证未被注入的方法能正常返回。
-    executor_id = f"p01-{inj}-{exc_type.__name__}"
+    # "consume_token-OperationalError" is secret-shaped to the
+    # fence identity judgement (token label + long value); the
+    # executor name is arbitrary here, keep it non-secret-shaped.
+    executor_id = f"p01-{inj.replace('_token', '')}-{exc_type.__name__}"
     ctx = fence.acquire_for(executor_id, "owner", ("act",), ttl_sec=30.0)
 
     inner = INNER_METHOD[inj]

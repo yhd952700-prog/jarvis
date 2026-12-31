@@ -2,7 +2,6 @@
 
 Subset mechanically adapted into sidecar, agent.step switch OFF.
 """
-import os
 import shutil
 import sys
 from pathlib import Path

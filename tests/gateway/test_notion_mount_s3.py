@@ -121,7 +121,7 @@ def _owner_headers(_env):
 
     _seed_full(_env)
     assert rotate_credential("root1", PASSWORD) is True
-    with TestClient(get_app()) as client:
+    with TestClient(get_app()):
         login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         return {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -235,7 +235,7 @@ def test_notion_connect_bad_token_returns_400(_env, monkeypatch, tmp_path):
     from src.gateway.main import get_app
 
     headers = _owner_headers(_env)
-    center = _inject_center(monkeypatch, tmp_path, "n400", verifier=False)
+    _inject_center(monkeypatch, tmp_path, "n400", verifier=False)
     with TestClient(get_app()) as client:
         aid = _create_notion_account(client, headers)
         resp = client.post(

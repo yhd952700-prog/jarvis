@@ -154,8 +154,8 @@ def test_sqlite_fencing_splits_old_writer():
 
 def test_sqlite_cross_connection_fencing():
     """Two separate connections (true cross-process analog) see the same fence."""
-    conn_a = sqlite3.connect(":memory:")
-    conn_b = sqlite3.connect(":memory:")
+    sqlite3.connect(":memory:")
+    sqlite3.connect(":memory:")
     # Share the lease table state: in reality both point at the SAME file.
     # Here we emulate by copying the schema + row via a shared in-memory db.
     shared = sqlite3.connect(":memory:")

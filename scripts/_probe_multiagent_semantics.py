@@ -92,12 +92,12 @@ def main():
     engine.set_capability_executor(counting_executor)
 
     before = READS["assigned_agent"]
-    ctx = engine.execute_goal(Goal(id="g_x", natural_language=goal_text,
+    engine.execute_goal(Goal(id="g_x", natural_language=goal_text,
                               scope="L1"))
     after = READS["assigned_agent"]
 
     print(f"   assigned_agent READS during a full engine.execute_goal(): {after - before}")
-    print(f"   (note: this run used the engine's OWN decomposer, whose")
+    print("   (note: this run used the engine's OWN decomposer, whose")
     print(f"    agent_ids = {getattr(engine.decomposer, 'agent_ids', None)!r})")
     print(f"   capability invocations actually observed: {len(seen)}")
     for cid, inp in seen:
@@ -114,7 +114,7 @@ def main():
     strip = lambda ts: [(t.name, t.capability_id, sorted(t.inputs.keys()),
                          t.dependencies[:]) for t in ts]
     print(f"   plan shape (name/capability/inputs/deps) identical: {strip(a) == strip(b)}")
-    print(f"   the ONLY difference is the assigned_agent STRING:")
+    print("   the ONLY difference is the assigned_agent STRING:")
     print(f"     no pool : {[t.assigned_agent for t in a]}")
     print(f"     4 agents: {[t.assigned_agent for t in b]}")
 

@@ -37,7 +37,6 @@ NOTE (natural-language compute):
 from __future__ import annotations
 
 import os
-import re
 import tempfile
 
 import pytest

@@ -16,11 +16,7 @@ import json
 import pytest
 
 from src.ai import channels
-from src.ai.channels import (
-    ChannelNoWhitelistError,
-    ChannelNotConfiguredError,
-    InboundMessage,
-)
+from src.ai.channels import ChannelNoWhitelistError, InboundMessage
 
 _ENV_KEYS = (
     "JARVIS_TELEGRAM_BOT_TOKEN",

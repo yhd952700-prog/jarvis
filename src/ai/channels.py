@@ -927,6 +927,13 @@ def _dedupe_identity(message: InboundMessage) -> tuple:
     """
     message.rejudge()
     conversation = message.reply_target
+    # Canonical sender identities are already channel-prefixed
+    # (whatsapp:+86...); prepending the channel again made a
+    # double-namespace store key the inbox id judgement refuses
+    # as shadow/secret, so WhatsApp inbound never persisted.
+    prefix = f"{message.channel}:"
+    if conversation.startswith(prefix):
+        conversation = conversation[len(prefix):]
     external_id = message.message_id
     if external_id:
         composite = f"{conversation}:{external_id}"
@@ -936,7 +943,9 @@ def _dedupe_identity(message: InboundMessage) -> tuple:
             f"{message.channel}:{composite}",
             [
                 f"{message.channel}:{external_id}",
-                f"{message.channel}:{message.external_sender_id}:{external_id}",
+                f"{message.channel}:"
+                f"{message.external_sender_id[len(prefix):] if message.external_sender_id.startswith(prefix) else message.external_sender_id}"
+                f":{external_id}",
             ],
         )
     if message.approval_action is not None:
@@ -990,6 +999,11 @@ def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
             return None
         session_id = _channel_envelope_session_id()
         if not session_id:
+            return None
+        if not str(message.external_sender_id or ""):
+            # Sender judged empty (e.g. non-phone WhatsApp id): no
+            # route identity to bind; fail-open to persisted claim
+            # instead of crashing deliver_inbound (no-throw contract).
             return None
         composite_id, ttl, _store_key, _legacy = _dedupe_identity(message)
         if message.approval_action is not None:

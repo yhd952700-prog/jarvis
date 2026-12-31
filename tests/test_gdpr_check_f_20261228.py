@@ -1,12 +1,8 @@
 """GDPR residual guards (gdpr-check-f 20261228): namespace second
 identity, Windows-alias ids, fullwidth/enclosing risk words,
 separator-split secrets in body/details."""
-import pytest
 
-from src.common.compliance_value import (
-    compliance_details, compliance_exact_id,
-    compliance_exact_text_or_none, compliance_identity_or_none,
-    compliance_priority, compliance_risk_level)
+from src.common.compliance_value import compliance_details, compliance_exact_id, compliance_exact_text_or_none
 
 SPLIT_SECRETS = (
     "sk/-" + "A" * 16, "s.k-" + "A" * 16, "sk·-" + "A" * 16,

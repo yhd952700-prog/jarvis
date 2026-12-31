@@ -513,9 +513,9 @@ def scope_or_none(value: Any) -> Optional[str]:
     true scope (router-check-g); L9/garbage still read None.
     """
     raw = _fold(value).strip("[]()«»•。 【】《》")
-    # Lowercase l0 is not L0 (routing-check-b/enum-check);
-    # fullwidth Ｌ0 folds true, wrapped [L3] reads true.
-    if raw[:1] == "l":
+    # Lowercase l0 is not L0 (routing-check-b); l1-l7 read
+    # the true scope (router-check-g), wrapped [L3] too.
+    if raw == "l0":
         return None
     folded = raw.upper()
     if folded in {f"L{i}" for i in range(8)}:

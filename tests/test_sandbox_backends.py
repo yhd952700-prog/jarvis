@@ -10,7 +10,6 @@ Tests all sandbox backend implementations:
 
 import os
 import sys
-import time
 import uuid
 import pytest
 

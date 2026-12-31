@@ -11,19 +11,8 @@ Covers:
 """
 
 import time
-import pytest
-from typing import Any
 
-from src.health.health_check import (
-    HealthStatus,
-    CheckType,
-    HealthCheckResult,
-    HealthCheck,
-    FunctionHealthCheck,
-    HealthCheckRegistry,
-    AggregatedHealthResult,
-    HealthCheckHistoryEntry,
-)
+from src.health.health_check import HealthStatus, CheckType, HealthCheckResult, FunctionHealthCheck, HealthCheckRegistry, AggregatedHealthResult, HealthCheckHistoryEntry
 
 
 # ======================================================================

@@ -25,35 +25,13 @@ Adapters tested:
 import sys
 import os
 import unittest
-from unittest.mock import patch, MagicMock
 
 # Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from integrations.base_adapter import (
-    AuthType,
-    BaseIntegrationAdapter,
-    ConnectionStatus,
-    IntegrationConfig,
-    IntegrationError,
-    IntegrationStatus,
-    RateLimitError,
-)
-from integrations.medium_adapter import (
-    MediumAdapter,
-    MediumPost,
-    MediumPostFormat,
-    MediumPublishStatus,
-    MediumUser,
-    MediumPublication,
-)
-from integrations.figma_adapter import (
-    FigmaAdapter,
-    FigmaFile,
-    FigmaImageFormat,
-    FigmaWebhookEvent,
-    FigmaComponent,
-)
+from integrations.base_adapter import AuthType, BaseIntegrationAdapter, ConnectionStatus, IntegrationConfig, IntegrationStatus
+from integrations.medium_adapter import MediumAdapter, MediumPost, MediumPostFormat, MediumPublishStatus
+from integrations.figma_adapter import FigmaAdapter, FigmaFile
 from integrations.linear_adapter import (
     LinearAdapter,
     LinearIssue,
@@ -68,50 +46,12 @@ from integrations.clickup_adapter import (
     ClickUpList,
     ClickUpFolder,
 )
-from integrations.asana_adapter import (
-    AsanaAdapter,
-    AsanaTask,
-    AsanaTaskStatus,
-    AsanaResourceType,
-    AsanaProject,
-    AsanaWorkspace,
-)
-from integrations.monday_adapter import (
-    MondayAdapter,
-    MondayItem,
-    MondayColumnType,
-    MondayBoard,
-    MondayGroup,
-)
-from integrations.airtable_adapter import (
-    AirtableAdapter,
-    AirtableRecord,
-    AirtableFieldType,
-    AirtableBase,
-    AirtableView,
-)
-from integrations.stripe_adapter import (
-    StripeAdapter,
-    StripeCustomer,
-    StripeCurrency,
-    StripePaymentIntentStatus,
-    StripeSubscriptionStatus,
-    StripeInvoice,
-)
-from integrations.brevo_adapter import (
-    BrevoAdapter,
-    BrevoContact,
-    BrevoEmailEventType,
-    BrevoSendEmailRequest,
-    BrevoEmailRecipient,
-)
-from integrations.dropbox_adapter import (
-    DropboxAdapter,
-    DropboxFileMetadata,
-    DropboxWriteMode,
-    DropboxSharedLink,
-    DropboxAccessLevel,
-)
+from integrations.asana_adapter import AsanaAdapter, AsanaTask, AsanaTaskStatus, AsanaResourceType
+from integrations.monday_adapter import MondayAdapter, MondayItem, MondayColumnType
+from integrations.airtable_adapter import AirtableAdapter, AirtableRecord
+from integrations.stripe_adapter import StripeAdapter, StripeCustomer, StripeCurrency
+from integrations.brevo_adapter import BrevoAdapter, BrevoContact, BrevoSendEmailRequest, BrevoEmailRecipient
+from integrations.dropbox_adapter import DropboxAdapter, DropboxFileMetadata, DropboxWriteMode
 from integrations.box_adapter import (
     BoxAdapter,
     BoxFile,

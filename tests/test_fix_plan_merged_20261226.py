@@ -1,5 +1,4 @@
 from pathlib import Path
-import re
 ROOT = Path(__file__).resolve().parents[1]
 def coverage(doc, tag):
     line = next(l for l in doc.splitlines() if l.startswith(tag))

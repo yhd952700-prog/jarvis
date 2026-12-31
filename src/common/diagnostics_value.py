@@ -210,6 +210,18 @@ def _segment_refused(segment: str, *, first: bool = False,
     if first and more and _namespace_segment(segment):
         return True
     stem = segment.rsplit(".", 1)[0]
+    # Reserved stem (ci-cluster-backend-a4): ``nu11.txt`` /
+    # ``global_legacy.txt`` rode as member names beside the
+    # identity faces that refuse the bare reserved spelling;
+    # shadow word delegates to retention, exact reserved and
+    # leet respellings both refuse as a filename stem.
+    from src.common.principal_names import (
+        RESERVED_PRINCIPAL_IDENTITIES)
+    from src.common.retention_value import shadow_word
+    if shadow_word(stem) in {
+            shadow_word(word)
+            for word in RESERVED_PRINCIPAL_IDENTITIES}:
+        return True
     return judged_text(segment, _NAME_MAX) is None \
         or judged_text(stem, _NAME_MAX) is None
 

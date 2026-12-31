@@ -12,31 +12,8 @@ Covers:
 from __future__ import annotations
 
 import pytest
-import time
 
-from src.ai.reasoning import (
-    ChainOfThought,
-    ChainOfThoughtResult,
-    ReasoningStep,
-    ReasoningStrategy,
-    StepType,
-    Contradiction,
-    ReflectionEngine,
-    ReflectionResult,
-    ReflectionEntry,
-    ReflectionPhase,
-    SelfCritique,
-    CritiqueScore,
-    CritiqueDimension,
-    IterationDelta,
-    ReActAgent,
-    ReActResult,
-    ReActStep,
-    ReActStepType,
-    ReActDecision,
-    ReactToolResult,
-    StopReason,
-)
+from src.ai.reasoning import ChainOfThought, ChainOfThoughtResult, ReasoningStrategy, StepType, Contradiction, ReflectionEngine, ReflectionResult, ReflectionEntry, ReflectionPhase, SelfCritique, CritiqueScore, CritiqueDimension, IterationDelta, ReActAgent, ReActResult, ReActStep, ReActStepType, ReActDecision, ReactToolResult, StopReason
 
 
 # ======================================================================
@@ -114,7 +91,7 @@ class TestChainOfThoughtCore:
     def test_finalize_produces_result(self):
         """Test that finalize produces a ChainOfThoughtResult."""
         cot = ChainOfThought(strategy=ReasoningStrategy.ANALYTICAL)
-        p1 = cot.add_premise("2 + 2 = 4")
+        cot.add_premise("2 + 2 = 4")
         result = cot.finalize("The answer is 4")
         assert isinstance(result, ChainOfThoughtResult)
         assert result.final_conclusion is not None
@@ -875,7 +852,7 @@ class TestReasoningIntegration:
         cot = ChainOfThought(strategy=ReasoningStrategy.ANALYTICAL)
         p1 = cot.add_premise("X is 10")
         p2 = cot.add_premise("Y is 20")
-        inf = cot.add_inference(
+        cot.add_inference(
             "X + Y = 30",
             premises=[p1.step_id, p2.step_id],
             confidence=0.9,
@@ -1033,7 +1010,7 @@ class TestReasoningIntegration:
     def test_reflection_improves_react_plan(self):
         """Test that reflection improves a ReAct plan quality."""
         initial_score = 0.5
-        improved_score = 0.8
+        0.8
 
         engine = ReflectionEngine(max_iterations=3, target_score=0.75)
         n = {"i": 0}

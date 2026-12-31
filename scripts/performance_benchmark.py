@@ -36,7 +36,7 @@ def benchmark_provider_generation():
     iterations = 10
     
     for i in range(iterations):
-        result = p.generate(f"Test message {i}", model="gpt-4o-mini")
+        p.generate(f"Test message {i}", model="gpt-4o-mini")
     
     elapsed = time.time() - start_time
     avg_time = elapsed / iterations * 1000  # 毫秒
@@ -44,11 +44,11 @@ def benchmark_provider_generation():
     print(f"迭代次数: {iterations}")
     print(f"总耗时: {elapsed:.3f} 秒")
     print(f"平均延迟: {avg_time:.2f} ms")
-    print(f"每token估算时间: N/A (需计算实际token数)")
+    print("每token估算时间: N/A (需计算实际token数)")
     
     # 收集内存信息
     mem_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    result = p.generate("Memory test message")
+    p.generate("Memory test message")
     mem_after = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     mem_used = mem_after - mem_before
     

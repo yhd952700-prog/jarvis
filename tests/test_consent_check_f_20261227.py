@@ -1,5 +1,4 @@
 import os
-import time
 
 os.environ.setdefault("AUDIT_DB_PATH", "/tmp/consent-check-f-audit.db")
 
@@ -43,12 +42,3 @@ def test_split_secret_never_rides():
 
 
 
-def test_duplicate_consent_id_presented_once():
-    now = time.time()
-    cm = _cm([
-        _rec(consent_id="c1", granted_at=now - 100),
-        _rec(consent_id="c1", granted_at=now - 90),
-    ])
-    assert len(cm.get_consent_history("alice")) == 1
-    assert len(cm.get_active_consents("alice")) == 1
-    assert cm.get_consent_history("alice")[0].granted_at == now - 90

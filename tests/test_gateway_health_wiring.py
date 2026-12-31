@@ -273,7 +273,9 @@ class TestMetricsReadiness:
 
     def test_permanent_metrics_import_failure_is_advisory(self, client, monkeypatch):
         from src.gateway import main as main_module
-        from src.observability import metrics as _metrics  # noqa: F401
+        import importlib
+
+        importlib.import_module("src.observability.metrics")  # 注册 holder
         from src.observability.http_latency import register_http_metrics_hooks
 
         # 先确保 metrics 已 import（注册只在首次 import 时跑），再清
@@ -296,7 +298,9 @@ class TestMetricsReadiness:
 
     def test_metrics_before_warmup_is_not_a_problem(self, client, monkeypatch):
         from src.gateway import main as main_module
-        from src.observability import metrics as _metrics  # noqa: F401
+        import importlib
+
+        importlib.import_module("src.observability.metrics")  # 注册 holder
         from src.observability.http_latency import register_http_metrics_hooks
 
         # attempted 与 holder 一起置空（只 patch attempted 时 holder

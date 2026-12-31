@@ -6,7 +6,6 @@ FastMCP streamable HTTP 服务，不 mock 协议层。
 
 from __future__ import annotations
 
-import asyncio
 import json
 import sys
 import threading
@@ -22,14 +21,7 @@ from fastmcp.server import FastMCP
 from src.gateway.ai_management import GoalViewer
 from src.gateway.mcp import build_router
 from src.mcp_client import store
-from src.mcp_client.bridge import (
-    build_skill_manifest,
-    build_tools,
-    chat_tools_from_discovered,
-    classify_tool,
-    discover_server,
-    register_into_registry,
-)
+from src.mcp_client.bridge import build_skill_manifest, chat_tools_from_discovered, classify_tool, discover_server, register_into_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

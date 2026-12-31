@@ -171,7 +171,7 @@ def test_termination_removes_partial(env):
 
 
 def test_expiration_cleanup_and_410(env):
-    c, ws = env["client"], env["ws"]
+    c, _ = env["client"], env["ws"]
     loc = _create(c, 10, filename="old.txt").headers["Location"]
     assert _patch(c, loc, 0, b"123").status_code == 204
     # 过期后 HEAD 410 且分片被清；清理函数幂等

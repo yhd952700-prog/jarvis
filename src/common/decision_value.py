@@ -106,6 +106,8 @@ def judged_decision_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
     if value is not None and type(value) not in (dict, MappingProxyType):
         return None
+    if value is not None and not _params_clean(value):
+        return None
     cleaned = failure_params_or_none(value)
     if cleaned is None or not _params_clean(cleaned):
         return None
@@ -470,6 +472,8 @@ def judged_intel_decision_params(value: Any) -> Optional[dict]:
     from src.common.failure_value import failure_params_or_none
     if value is not None and type(value) not in (dict,
                                                  MappingProxyType):
+        return None
+    if value is not None and not _params_clean(value):
         return None
     cleaned = failure_params_or_none(
         value, max_items=_MAX_INTEL_ROWS)

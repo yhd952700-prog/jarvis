@@ -109,7 +109,6 @@
       "wired_into": [
         "src/providers/registry.py",
         "src/model_gateway/provider_adapter.py",
-        "src/model_gateway/cost_optimizer.py",
         "src/model_gateway/__init__.py"
       ],
       "wiring_status": "wired default-on for provider-id normalization/resolution in model_gateway + providers; Model Hub adapter-type normalization remains B-13 surface and is to consume this core at B-13 merge (not touched here to avoid collision)",

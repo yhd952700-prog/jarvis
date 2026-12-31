@@ -82,7 +82,9 @@ def test_middleware_counts_404_without_warmup(monkeypatch):
 
     from src.gateway import main as main_module
     from src.gateway.main import get_app
-    from src.observability import metrics as _metrics  # noqa: F401  (注册 holder)
+    import importlib
+
+    importlib.import_module("src.observability.metrics")  # 注册 holder
 
     monkeypatch.setattr(main_module, "_metrics_import_attempted", False)
     headers = {"Authorization": "Bearer ci-test-scrape-token"}

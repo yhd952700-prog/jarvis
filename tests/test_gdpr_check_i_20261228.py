@@ -4,13 +4,7 @@ leet/synonym/QP secrets, details shadow/sensitive keys,
 filler body text."""
 import pytest
 
-from src.common.compliance_value import (
-    compliance_category_key, compliance_details,
-    compliance_exact_enum, compliance_exact_id,
-    compliance_exact_scope_list, compliance_exact_text_dict,
-    compliance_exact_text_or_none, compliance_identity_or_none,
-    compliance_priority, compliance_risk_level, compliance_scope_key,
-    compliance_stored_identity_key)
+from src.common.compliance_value import compliance_details, compliance_exact_text_dict, compliance_exact_text_or_none
 
 
 

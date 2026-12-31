@@ -10,8 +10,6 @@ import os
 import shutil
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 
 @pytest.fixture(autouse=True)

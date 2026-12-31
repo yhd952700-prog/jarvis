@@ -13,13 +13,13 @@ from __future__ import annotations
 from html.parser import HTMLParser
 from typing import Any, Optional
 
-__all__ = ["summarize_textile"]
+__all__ = ["summarize_textile", "TextileCounter"]
 
 MAX_CHARS = 1_000_000
 _MARKERS = ("h1.", "h2.", "h3.", "h4.", "h5.", "h6.", "p.", "bq.", "bc.")
 
 
-class _Counter(HTMLParser):
+class TextileCounter(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.tags: list[str] = []
@@ -58,7 +58,7 @@ def summarize_textile(value: object) -> Optional[dict[str, Any]]:
         return None
     import textile
 
-    counter = _Counter()
+    counter = TextileCounter()
     counter.feed(textile.textile(value))
     t = counter.tags
     return {

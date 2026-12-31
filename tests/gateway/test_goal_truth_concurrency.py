@@ -134,7 +134,7 @@ def test_p0_2_goal_persist_failure_is_visible(manager, tmp_path, monkeypatch):
 
 def test_p0_2_http_endpoint_does_not_report_running(client, tmp_path, auth_headers):
     """真实 HTTP：持久化失败时端点必须给出非 2xx 与明确 code。"""
-    manager = AIStateManager()
+    AIStateManager()
     (tmp_path / "jarvis_goals.json").mkdir()
 
     resp = client.post(

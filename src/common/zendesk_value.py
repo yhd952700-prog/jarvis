@@ -76,7 +76,7 @@ def zendesk_text_or_raise(value: Any, what: str, limit: int = 255,
 def zendesk_optional_text_or_raise(value: Any, what: str,
                                    limit: int = 255,
                                    multiline: bool = False) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return zendesk_text_or_raise(value, what, limit, multiline)
 
@@ -111,7 +111,7 @@ def zendesk_id_or_raise(value: Any, what: str = "id") -> int:
 
 def zendesk_optional_id_or_raise(value: Any,
                                  what: str = "id") -> Optional[int]:
-    if value is None or value == "" or value == 0:
+    if value is None or (type(value) is str and value == "") or (type(value) in (int, float) and value == 0):
         return None
     return zendesk_id_or_raise(value, what)
 

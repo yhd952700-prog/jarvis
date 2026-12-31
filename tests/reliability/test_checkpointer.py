@@ -9,7 +9,6 @@ All audit work happens in temp DBs (the frozen evidence store is never used).
 """
 from __future__ import annotations
 
-import threading
 import time
 
 import pytest

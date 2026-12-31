@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import Any, Union
 
-__all__ = ["XmlParseError", "parse_xml"]
+__all__ = ["XmlParseError", "parse_xml", "local_name"]
 
 
 class XmlParseError(ValueError):
@@ -86,3 +86,12 @@ def parse_xml(data: Union[bytes, str]) -> Any:
             # 实体节点（注释/PI 已在解析期移除）：不展开、不静默丢弃。
             raise XmlParseError("XML 含实体引用，已按安全策略拒绝")
     return root
+
+
+def local_name(tag: Any) -> str:
+    """Namespace-free local part of an element tag ("" for non-str tags).
+
+    Sole authority for the ``{ns}name`` -> ``name`` strip that summary
+    and document-job modules each copied as a private ``_local``.
+    """
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""

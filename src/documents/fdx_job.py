@@ -18,7 +18,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
-from src.common.xml_parse import parse_xml
+from src.common.xml_parse import parse_xml, local_name
 
 MAX_FILES = 500
 MAX_BYTES = 50 * 1024 * 1024
@@ -50,8 +50,6 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
 
 
 def _row(raw: bytes) -> Dict[str, str]:
@@ -60,21 +58,21 @@ def _row(raw: bytes) -> Dict[str, str]:
     if b"<!DOCTYPE" in raw[:4096].upper():
         raise ValueError("doctype refused")
     root = parse_xml(raw)
-    if _local(root.tag) != "FinalDraft":
+    if local_name(root.tag) != "FinalDraft":
         raise ValueError("not fdx")
     counts = {k: 0 for k in FIELDS[1:]}
     for child in root:
-        name = _local(child.tag)
+        name = local_name(child.tag)
         if name == "Content":
             for para in child.iter():
-                if _local(para.tag) != "Paragraph":
+                if local_name(para.tag) != "Paragraph":
                     continue
                 counts["paragraph_count"] += 1
                 field = _TYPE_FIELD.get(para.get("Type") or "", "other_count")
                 counts[field] += 1
         elif name == "TitlePage":
             for para in child.iter():
-                if _local(para.tag) == "Paragraph":
+                if local_name(para.tag) == "Paragraph":
                     counts["titlepage_count"] += 1
     if not counts["paragraph_count"]:
         raise ValueError("not fdx")

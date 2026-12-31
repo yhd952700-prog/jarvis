@@ -18,7 +18,6 @@ import pytest
 
 from src.ai import conversation_store as conv_module
 from src.ai.conversation_store import ConversationStore, _default_db_path
-from src.common.env_compat import platform_data_dir
 
 
 @pytest.fixture

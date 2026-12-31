@@ -405,5 +405,4 @@ def main():
 
 
 if __name__ == "__main__":
-    import base64
     main()

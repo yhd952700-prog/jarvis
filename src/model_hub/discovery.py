@@ -387,6 +387,28 @@ def discover_models(
     # CRLF keys never reach the wire (discovery-check b).
     clean_base = base_url_or_none(base_url)
     if not clean_base:
+        # Octal private literal (030052000001) reads phone-like
+        # to base-URL PII judgement; classify SSRF first when the
+        # numeric host is a real private inet_aton address.
+        from urllib.parse import urlparse as _urlparse
+
+        from src.common.discovery_value import numeric_host_ok
+
+        _host = ""
+        if type(base_url) is str:
+            try:
+                _host = _urlparse(base_url).hostname or ""
+            except ValueError:
+                _host = ""
+        if _host and numeric_host_ok(_host) \
+                and host_class_or_none(base_url) == "private":
+            return {
+                "discovery_supported": True,
+                "models": [],
+                "error": _error(
+                    "ssrf_blocked",
+                    "该地址指向私网，仅 Ollama / LM Studio / vLLM 本地类型允许，已拒绝请求。"),
+            }
         return {
             "discovery_supported": True,
             "models": [],

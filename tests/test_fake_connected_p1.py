@@ -8,7 +8,6 @@ upstream probe 成功才升格。
 C2 账号面：目录/账号列表未真连接不报 connected（旧聚合
 configured_unverified/enabled_unverified 投影已随旧面删除）。
 """
-import json
 
 import pytest
 from fastapi import FastAPI

@@ -9,14 +9,9 @@ from __future__ import annotations
 
 import time
 
-import pytest
 
 from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, GraphTaskStatus
-from src.ai.orchestration import (
-    MemberCapReached,
-    TeamOrchestrator,
-    select_assignments,
-)
+from src.ai.orchestration import TeamOrchestrator, select_assignments
 
 
 def _graph(goal_text="把新品发布会办了", tasks=()):

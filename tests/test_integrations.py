@@ -10,7 +10,6 @@ without requiring actual API connections.
 import sys
 import os
 import unittest
-from unittest.mock import patch, MagicMock
 
 # Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
@@ -25,12 +24,7 @@ from integrations.base_adapter import (
     RateLimitError,
     RateLimitState,
 )
-from integrations.registry import (
-    AdapterEntry,
-    IntegrationRegistry,
-    RegistryHealthReport,
-    get_global_registry,
-)
+from integrations.registry import IntegrationRegistry
 from integrations.slack_adapter import (
     SlackAdapter,
     SlackMessage,
@@ -38,99 +32,17 @@ from integrations.slack_adapter import (
     SlackMessageType,
     SlackChannelType,
 )
-from integrations.discord_adapter import (
-    DiscordAdapter,
-    DiscordMessage,
-    DiscordEmbed,
-    DiscordEmbedField,
-    DiscordEmbedType,
-    DiscordSlashCommand,
-    DiscordInteraction,
-)
-from integrations.github_adapter import (
-    GitHubAdapter,
-    GitHubIssue,
-    GitHubPullRequest,
-    GitHubRepository,
-    GitHubWorkflowRun,
-    PullRequestState,
-    IssueState,
-)
-from integrations.gitlab_adapter import (
-    GitlabAdapter,
-    GitlabIssue,
-    GitlabMergeRequest,
-    GitlabProject,
-    GitlabPipeline,
-    GitlabIssueState,
-    GitlabMRState,
-)
-from integrations.notion_adapter import (
-    NotionAdapter,
-    NotionPage,
-    NotionDatabase,
-    NotionBlock,
-    RichText,
-    BlockType,
-)
-from integrations.jira_adapter import (
-    JiraAdapter,
-    JiraIssue,
-    JiraProject,
-    JiraUser,
-    JiraSearchResult,
-    JiraIssueState,
-    JiraPriority,
-    JiraCaseStatus,
-)
-from integrations.salesforce_adapter import (
-    SalesforceAdapter,
-    SObjectRecord,
-    SalesforceUser,
-    SOQLQueryResult,
-    BulkJob,
-    SObjectType,
-)
-from integrations.shopify_adapter import (
-    ShopifyAdapter,
-    ShopifyProduct,
-    ShopifyOrder,
-    ShopifyCustomer,
-    ShopifyCollection,
-    OrderStatus as ShopifyOrderStatus,
-)
-from integrations.wordpress_adapter import (
-    WordPressAdapter,
-    WPPost,
-    WPPage,
-    WPMedia,
-    WPUser,
-    PostStatus,
-)
-from integrations.trello_adapter import (
-    TrelloAdapter,
-    TrelloBoard,
-    TrelloCard,
-    TrelloList,
-    TrelloChecklist,
-    CardStatus,
-)
-from integrations.zendesk_adapter import (
-    ZendeskAdapter,
-    ZendeskTicket,
-    ZendeskUser,
-    ZendeskOrganization,
-    ZendeskComment,
-    TicketStatus,
-)
-from integrations.hubspot_adapter import (
-    HubSpotAdapter,
-    HubSpotContact,
-    HubSpotCompany,
-    HubSpotDeal,
-    HubSpotTicket,
-    DealStage,
-)
+from integrations.discord_adapter import DiscordAdapter, DiscordMessage, DiscordEmbed, DiscordEmbedField
+from integrations.github_adapter import GitHubAdapter, GitHubIssue, GitHubRepository, PullRequestState
+from integrations.gitlab_adapter import GitlabAdapter, GitlabMergeRequest, GitlabProject, GitlabIssueState
+from integrations.notion_adapter import NotionAdapter, NotionPage, RichText, BlockType
+from integrations.jira_adapter import JiraAdapter, JiraIssue, JiraProject, JiraPriority
+from integrations.salesforce_adapter import SalesforceAdapter, SObjectRecord, SOQLQueryResult, SObjectType
+from integrations.shopify_adapter import ShopifyAdapter, ShopifyProduct, ShopifyOrder, OrderStatus as ShopifyOrderStatus
+from integrations.wordpress_adapter import WordPressAdapter, WPPost, WPUser, PostStatus
+from integrations.trello_adapter import TrelloAdapter, TrelloBoard, TrelloCard, CardStatus
+from integrations.zendesk_adapter import ZendeskAdapter, ZendeskTicket, ZendeskOrganization, TicketStatus
+from integrations.hubspot_adapter import HubSpotAdapter, HubSpotContact, HubSpotDeal, DealStage
 
 
 # =====================================================================

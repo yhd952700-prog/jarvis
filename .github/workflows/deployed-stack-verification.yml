@@ -18,6 +18,10 @@ on:
   schedule:
     - cron: '0 5 * * *'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   observability-loop:
     name: Observability closed loop (exporter -> Prometheus -> Alertmanager)

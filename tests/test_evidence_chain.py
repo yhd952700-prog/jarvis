@@ -6,7 +6,6 @@ OpenAlex/Crossref 失败诚实降级；非成员中立 404、viewer 只读。
 """
 from __future__ import annotations
 
-import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 

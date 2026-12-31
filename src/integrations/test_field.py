@@ -147,7 +147,7 @@ def run_account_test_field(svc: Any, *, account_id: str,
     if team_store is not None:
         try:
             task = team_store.create_task(
-                f"[测试场] {service_id} {operation} 只读验证", actor)
+                f"测试场 {service_id} {operation} 只读验证", actor)
             run["task_id"] = str(task.get("task_id") or "")
         except Exception as exc:  # noqa: BLE001
             run["summary"]["task_error"] = str(exc)[:200]

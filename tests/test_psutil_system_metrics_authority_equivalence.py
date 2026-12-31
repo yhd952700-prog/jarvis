@@ -11,7 +11,6 @@ src/common/system_metrics 全委托 psutil（已直接声明、锁在册），
 """
 from __future__ import annotations
 
-import math
 import sys
 import types
 from pathlib import Path

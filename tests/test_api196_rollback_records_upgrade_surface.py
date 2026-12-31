@@ -13,10 +13,13 @@ NEW_PATH = "/v1/upgrade/rollback-records"
 
 
 def test_rollback_records_old_surface_deleted_new_sole():
-    from src.gateway.a3s import http_rollback_records, router
+    from src.gateway.a3s import http_rollback_records
     from src.gateway.a3s import upgrade_records_router
 
-    assert not [r for r in router.routes if getattr(r, "path", None) == OLD_PATH]
+    assert not [
+        r for r in upgrade_records_router.routes
+        if getattr(r, "path", None) == OLD_PATH
+    ]
     matches = [
         r for r in upgrade_records_router.routes
         if getattr(r, "path", None) == NEW_PATH

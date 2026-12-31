@@ -138,7 +138,7 @@ _VENDOR_BY_PROVIDER = {
 
 #: base_url 主机名 -> 厂商。只收确定性映射，未知主机原样返回主机名。
 #: 与 net_guard.TRUSTED_VENDOR_HOSTS 保持同步（见
-#: tests/ai/test_net_guard_smart.py::test_vendor_host_lists_in_sync）：
+#: tests/test_ci_orphan_cluster2_guard.py）：
 #: 可信厂商域名必须在这里有厂商映射，否则日志/审计会把厂商显示成裸主机名。
 #: 下半段 6 家（7-4 候选厂商）只有展示映射：它们还没经过真 Key 实测，
 #: 未进预设、未进 TRUSTED_VENDOR_HOSTS、未进 egress 登记表——这三处

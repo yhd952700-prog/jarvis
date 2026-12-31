@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 
-import pytest
 
 from src.ai import bot_patrol
 from src.ai.bot_patrol import assess_pump, run_patrol_once

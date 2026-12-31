@@ -18,8 +18,7 @@ import json
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Callable, TypeVar
-from unittest.mock import Mock, AsyncMock, MagicMock
-from dataclasses import dataclass
+from unittest.mock import Mock
 from datetime import datetime
 
 T = TypeVar('T')
@@ -454,8 +453,8 @@ class TestRunner:
     ) -> int:
         """Run tests with coverage reporting."""
         args = [
-            f"--cov=src",
-            f"--cov-report=term-missing",
+            "--cov=src",
+            "--cov-report=term-missing",
             f"--cov-fail-under={coverage_threshold}",
             "-v",
             test_path,

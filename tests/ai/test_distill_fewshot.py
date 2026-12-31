@@ -15,8 +15,6 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from src.ai import distill as d
 

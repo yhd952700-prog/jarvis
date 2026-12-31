@@ -37,7 +37,7 @@ from datetime import timedelta
 
 import pytest
 
-from src.kernels.trust import TrustLevel, TrustManager, TrustScope
+from src.kernels.trust import TrustManager, TrustScope
 
 
 @pytest.fixture

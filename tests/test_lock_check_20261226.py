@@ -32,7 +32,7 @@ def _dep_names(deps):
     names = set()
     for dep in deps:
         match = re.match(r"^([A-Za-z0-9_.-]+)", dep)
-        names.add(match.group(1).lower().replace("_", "-"))
+        names.add(re.sub(r"[-_.]+", "-", match.group(1).lower()))
     return names
 
 
@@ -68,7 +68,10 @@ def test_uv_lock_matches_pyproject():
     project = tomllib.load(
         open(os.path.join(ROOT, "pyproject.toml"), "rb"))["project"]
     packages = {pkg["name"]: pkg for pkg in lock["package"]}
-    assert len(packages) == len(lock["package"])  # no duplicate names
+    # uv forked resolution legitimately pins one name at two
+    # versions (typer marker split); exact name+version dup is drift.
+    seen = [(pkg["name"], pkg["version"]) for pkg in lock["package"]]
+    assert len(set(seen)) == len(seen)
     root_pkg = packages[project["name"]]
     assert root_pkg["version"] == project["version"]
     assert root_pkg["source"] == {"editable": "."}

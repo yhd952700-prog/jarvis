@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import sqlite3
 import types
-from datetime import datetime, timezone
 
 import pytest
 from fastapi import FastAPI

@@ -116,7 +116,7 @@ class TestToolRouter:
 
     def test_route_skips_inactive_tool(self):
         reg = ToolRegistry()
-        tid = reg.register(_tool(tool_id="a", capability="execution_pipeline"))
+        reg.register(_tool(tool_id="a", capability="execution_pipeline"))
         # Registered but never activated -> not routed.
         router = ToolRouter(reg)
         assert router.route("execution_pipeline") is None

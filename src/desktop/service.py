@@ -242,7 +242,7 @@ RUNNER_FILE_CHAIN: tuple[str, ...] = (
 #: 启用隔离模式，隔离模式下 ``python -m`` 不把工作目录放进 sys.path、
 #: PYTHONPATH 也被忽略——所以 ``-m src.desktop._runner`` 在真机上永远报
 #: ``No module named 'src'``（v9 真机 code=1 的根因；沙箱用 ``-I`` 逐字
-#: 复现过，见 tests/desktop/test_gateway_code1.py）。
+#: 复现过，见 tests/test_ci_orphan_cluster3_guard.py）。
 #: 这里先把程序根（由 ``JARVIS_APP_ROOT`` 传入）插进 sys.path 再跑模块，
 #: 不依赖 cwd、不依赖 PYTHONPATH。``sys.argv[0]`` 会是 ``-c``，_runner
 #: 只用 ``argv[1:]`` 解析 ``--host``/``--port``，不受影响。

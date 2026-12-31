@@ -374,6 +374,15 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
             r"|ssh[._\-]?key|access[._\-]?key[._\-]?id"
             r"|pin[._\-]?code)[-_.][A-Za-z0-9]{4,}", text):
         return True
+    # Spaced squashed label + digit-bearing value
+    # (whatsapp-check): ``magiclink abc123xyz`` rode outbound
+    # beside the joined spelling; prose tails (``magic link
+    # expired``) keep via the digit requirement.
+    if re.search(
+            r"(?i)(?:^|[\s/])(?:magic[._\-]?link"
+            r"|invite[._\-]?code|reset[._\-]?code)"
+            r"\s+(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}", text):
+        return True
     # ci-cluster-shard27: identity labels with all-alpha
     # values (voter id: ABCDEFGH / passport/ABCDEFG) rode
     # preview/label while digit values already refused; an
@@ -1681,7 +1690,7 @@ def judged_avatar_space(value):
     # Exact sentinel keeps (k): the failure token layer
     # refuses ``global_legacy`` as a reserved spelling, but
     # the envelope contract names it the global Space.
-    if value == "global_legacy":
+    if type(value) is str and value == "global_legacy":
         return value
     from src.common.failure_value import failure_space_or_none
     judged = failure_space_or_none(value)

@@ -540,7 +540,34 @@ def auth_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
         if type(item) is tuple:
             return tuple(_strip_sensitive(v, depth + 1) for v in item)
         return item
-    params = session_params_or_none(_strip_sensitive(value))
+    # Shadow duplicate keys (author/4uthor) are one identity
+    # first-wins (auth-check-k); fold before session params
+    # judgement refuses the pair whole.
+    def _fold_dupes(item: Any, depth: int = 0) -> Any:
+        if depth > 16:
+            return item
+        if type(item) is dict:
+            out, seen = {}, set()
+            for k, v in item.items():
+                if type(k) is str and k.isascii() and all(
+                        ch.isalnum() or ch == "_" for ch in k):
+                    # Only leet/case shadow keys fold; variant
+                    # punctuation keys refuse whole below
+                    # (auth-check-i), never silently dropped.
+                    identity = _shadow_key_identity(
+                        _canonical_key(k))
+                    if identity in seen:
+                        continue
+                    seen.add(identity)
+                out[k] = _fold_dupes(v, depth + 1)
+            return out
+        if type(item) is list:
+            return [_fold_dupes(v, depth + 1) for v in item]
+        if type(item) is tuple:
+            return tuple(_fold_dupes(v, depth + 1) for v in item)
+        return item
+    params = session_params_or_none(
+        _fold_dupes(_strip_sensitive(value)))
     if params is None:
         return None
     # Variant slash/colon/backslash metadata keys are a second

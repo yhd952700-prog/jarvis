@@ -721,9 +721,26 @@ def judged_cmd_path(value: Any) -> Optional[str]:
         return None
     if any(ord(ch) in (0x2028, 0x2029, 0x202A, 0x202B, 0x202C, 0x202D,
                        0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF)
-           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text) \
-            or _secret_shaped(text):
+           or 0xD800 <= ord(ch) <= 0xDFFF for ch in text):
         return None
+    # ci-other-cluster-b2: a directory name is a topic, not a
+    # credential -- whole-path secret judgement refused legit
+    # install dirs whose name merely mentions policy/secret
+    # (pytest tmp dirs).  Judge per segment: a segment that
+    # itself is a secret value or a label=value assignment
+    # still refuses; topic segments keep.
+    from src.common.redaction import contains_secret
+    for segment in text.replace("\\", "/").split("/"):
+        if not segment:
+            continue
+        if contains_secret(segment):
+            return None
+        head, sep, tail = segment.partition("=")
+        if sep and tail and head.strip("._-").casefold() in (
+                "password", "passwd", "secret", "token",
+                "api-key", "apikey", "api_key", "credential",
+                "private-key", "private_key"):
+            return None
     if text != text.strip() or text.endswith(("\\", "/")):
         return None
     return text

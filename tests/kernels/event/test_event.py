@@ -7,14 +7,7 @@ queries, correlation chaining, and bus statistics.
 """
 import pytest
 
-from src.kernels.event import (
-    DeadLetterEntry,
-    Event,
-    EventBus,
-    EventPriority,
-    EventScope,
-    Subscription,
-)
+from src.kernels.event import DeadLetterEntry, Event, EventBus, EventScope, Subscription
 
 
 @pytest.fixture

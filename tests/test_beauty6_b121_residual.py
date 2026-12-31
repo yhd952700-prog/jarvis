@@ -25,7 +25,7 @@ def test_b121_no_double_scroll():
         assert 'html,body{height:100dvh;overflow:hidden}' in g, rel
 def test_b121_mobile_empty():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
-        g=seg(rel)
+        seg(rel)
         assert 'body.mobile .empty-create .empty-brand{width:calc(var(--sp-10)*5);height:calc(var(--sp-10)*5)}' in (ROOT/rel).read_text(encoding='utf-8'), rel
 def test_b121_dual_doc():
     import hashlib

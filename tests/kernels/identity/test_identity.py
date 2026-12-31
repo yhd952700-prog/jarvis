@@ -10,14 +10,7 @@ defect.
 """
 import pytest
 
-from src.kernels.identity import (
-    AgentIdentity,
-    AuditEntry,
-    IdentityManager,
-    IdentityScope,
-    IdentityStatus,
-    get_identity_manager,
-)
+from src.kernels.identity import IdentityManager, IdentityScope, IdentityStatus, get_identity_manager
 from src._time import utc_now
 
 

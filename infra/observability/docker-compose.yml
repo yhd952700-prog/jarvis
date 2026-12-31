@@ -29,8 +29,8 @@
 #   authored (`docker info` -> "failed to connect to the docker API"), so these
 #   definitions are shipped as ready-but-unexecuted config. The same chain was
 #   proven with native binaries via `--mode local`; see
-#   docs/autonomous/G8-observability-closed-loop.md for the real evidence and
-#   for what remains unverified in this compose file.
+#   the native-binary run for the real evidence and for what remains
+#   unverified in this compose file.
 # =============================================================================
 
 services:

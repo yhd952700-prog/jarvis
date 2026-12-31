@@ -125,7 +125,7 @@ def judged_forecast_space(value: Any) -> Optional[str]:
     # forecast-check-e: exact global_legacy sentinel was
     # refused by the tightened upstream space judgement,
     # breaking the check-d contract; sentinel keeps.
-    if value == "global_legacy":
+    if type(value) is str and value == "global_legacy":
         return "global_legacy"
     if space is None or _secret_or_bidi(space) \
             or _second_identity_text(space):

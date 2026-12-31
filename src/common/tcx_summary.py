@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from src.common.xml_parse import XmlParseError, parse_xml
+from src.common.xml_parse import XmlParseError, parse_xml, local_name
 
 __all__ = ["summarize_tcx"]
 
@@ -23,8 +23,6 @@ MAX_TRACKPOINTS = 1_000_000
 SPORTS = {"Running", "Biking", "Swimming", "Walking", "Other"}
 
 
-def _local(tag: object) -> str:
-    return str(tag).rsplit("}", 1)[-1]
 
 
 def summarize_tcx(value: object) -> Optional[dict[str, Any]]:
@@ -37,13 +35,13 @@ def summarize_tcx(value: object) -> Optional[dict[str, Any]]:
         root = parse_xml(value)
     except XmlParseError:
         return None
-    if _local(root.tag) != "TrainingCenterDatabase":
+    if local_name(root.tag) != "TrainingCenterDatabase":
         return None
     activities = laps = points = 0
     has_hr = has_pos = False
     sport = ""
     for el in root.iter():
-        name = _local(el.tag)
+        name = local_name(el.tag)
         if name == "Activity":
             activities += 1
             if not sport:

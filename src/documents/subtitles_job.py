@@ -1,9 +1,9 @@
 """Real job: export a folder of subtitle files to one CSV.
 
 Wiring, not a new parser: subtitle files on disk (.srt/.vtt/.ass/.ssa)
-are parsed directly with pysubs2 (MIT, already declared in pyproject
-and NOTICE as the SRT/VTT subtitle authority; no code copied, no new
-dependency). Each cue becomes one CSV row (start_ms, end_ms, start,
+are parsed through the single subtitle authority
+(voice/subtitles.parse_subtitle_cues; pysubs2 MIT, already declared
+in pyproject and NOTICE; no code copied, no new dependency). Each cue becomes one CSV row (start_ms, end_ms, start,
 end, text, style, source file); comment cues are skipped and counted,
 never silently dropped. ``manifest.json`` beside the output records
 per-file cues and SHA-256. A file with no cues is recorded failed; it
@@ -40,7 +40,8 @@ def _stamp(ms: int) -> str:
 
 def export_subtitles_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
     """Export every subtitle file in ``src_dir`` to ``out_file`` (CSV)."""
-    import pysubs2
+    from src.common.engines import EngineUnavailableError
+    from src.voice.subtitles import parse_subtitle_cues
 
     src = Path(src_dir).resolve()
     out = Path(out_file).resolve()
@@ -66,11 +67,11 @@ def export_subtitles_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         raw = path.read_bytes()
         try:
             text = raw.decode("utf-8-sig")
-            subs = pysubs2.SSAFile.from_string(text, format_=fmt)
-            cues = [e for e in subs.events if not e.is_comment]
-            file_comments = len(subs.events) - len(cues)
+            cues, file_comments = parse_subtitle_cues(text, fmt)
             if not cues:
                 raise ValueError("no subtitle cues")
+        except EngineUnavailableError:
+            raise  # engine missing fails the job, not each file
         except Exception as exc:
             failed += 1
             entries.append({"source": rel, "status": "failed",
@@ -83,12 +84,12 @@ def export_subtitles_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             if len(rows) >= MAX_CUES:
                 break
             rows.append({
-                "start_ms": str(int(event.start)),
-                "end_ms": str(int(event.end)),
-                "start": _stamp(event.start),
-                "end": _stamp(event.end),
-                "text": event.plaintext.replace("\n", " ").strip(),
-                "style": str(event.style or ""),
+                "start_ms": str(event["start"]),
+                "end_ms": str(event["end"]),
+                "start": _stamp(event["start"]),
+                "end": _stamp(event["end"]),
+                "text": event["text"].replace("\n", " ").strip(),
+                "style": event["style"],
                 "source": rel,
             })
             kept += 1

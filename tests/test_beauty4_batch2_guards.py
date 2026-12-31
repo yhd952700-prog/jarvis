@@ -84,8 +84,8 @@ def test_state_component_adoption_counts():
     # Exact adoption counts (batch2 floors, then beauty6 b6 merged
     # the files unconnected placeholder into the task card: 6->5;
     # exact dict is stricter than the old floors in both directions)
-    assert counts == {"EmptyState": 50, "LoadingSkeleton": 20,  # ci16: +1 EmptyState
-                      "ErrorRetry": 12, "NotConnectedState": 5}, counts
+    assert counts == {"EmptyState": 58, "LoadingSkeleton": 24,  # ci16: +1 EmptyState
+                      "ErrorRetry": 16, "NotConnectedState": 5}, counts
     assert "if (!snap.live) return null;" in _src("files-island.tsx")
     # data-table + apps empty lines migrated off bare <p>
     assert "<EmptyState" in _src("data-table.tsx")

@@ -513,7 +513,9 @@ def _import_gateway_and_measure() -> Tuple[Dict[str, str], List[str]]:
     """Import the gateway here and report what it actually needs."""
     sys.path.insert(0, str(REPO_ROOT))
     before = set(sys.modules)
-    import src.gateway.main  # noqa: F401  (imported for its side effect)
+    import importlib
+
+    importlib.import_module("src.gateway.main")  # imported for its side effect
     del before
     return _distributions_for(_third_party_top_level())
 

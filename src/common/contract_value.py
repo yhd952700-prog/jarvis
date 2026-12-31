@@ -204,7 +204,7 @@ def contract_row_field(row: Any, field: str) -> Any:
                 and shadow_word(key) == wanted:
             value = dict.get(row, key)
             if value is None or (type(value) is str
-                                 and value == ""):
+                                 and (type(value) is str and value == "")):
                 continue
             try:
                 duplicate = any(

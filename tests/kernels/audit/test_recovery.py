@@ -89,7 +89,7 @@ def _build_forked_db() -> sqlite3.Connection:
         prev = _insert(conn, f"e{s}", s, prev)
     # Fork at seq 6: two rows, both referencing prev (seq 5 hash).
     h6a = _insert(conn, "e6a", 6, prev)
-    h6b = _insert(conn, "e6b", 6, prev)
+    _insert(conn, "e6b", 6, prev)
     # Continuation from branch a.
     h7 = _insert(conn, "e7", 7, h6a)
     conn.execute(

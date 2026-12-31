@@ -71,7 +71,7 @@ def judged_stored_name(value: Any) -> Optional[str]:
 def judged_trash_area(value: Any, *, space: bool) -> Optional[str]:
     """回收站条目 area 白名单；垃圾读 None（调用方 fail-closed
     不可见，绝不默认共享区）。旧条目空 area 读 legacy。"""
-    if not space and (value is None or value == ""):
+    if not space and (value is None or (type(value) is str and value == "")):
         return "legacy"
     text = _clean_text(value, cap=32)
     if text is None:
@@ -90,7 +90,7 @@ def judged_principal(value: Any) -> Optional[str]:
 
 
 def judged_reason(value: Any) -> Optional[str]:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return _clean_text(value, cap=512)
 

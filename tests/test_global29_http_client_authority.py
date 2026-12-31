@@ -20,7 +20,6 @@ import ast
 from pathlib import Path
 
 import httpx
-import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 MIGRATED = [

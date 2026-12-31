@@ -18,9 +18,16 @@ on:
     # 停留在 NOT VERIFIED（见 2026-11-12 C 组：release_ready=false 的
     # 部分原因就是这条 workflow 在发版分支上从未触发）。不要另建 workflow：
     # 同一份 verify_readiness.py --full 只应有一处接线，否则两处会漂移。
-    branches: ['p36', 'release-0.3.0', 'jarvis-0.4.0']
+    # main 是现行默认/落地分支：只挂旧分支时这道门在 main 上永不触发、
+    # 静默假绿（workflow cluster11）。旧分支保留不删。
+    branches: ['main', 'p36', 'release-0.3.0', 'jarvis-0.4.0']
   pull_request:
-    branches: ['p36', 'release-0.3.0', 'jarvis-0.4.0']
+    branches: ['main', 'p36', 'release-0.3.0', 'jarvis-0.4.0']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   readiness:
@@ -126,7 +133,7 @@ jobs:
     needs: readiness
     # CRITICAL-5: run even if 'readiness' failed, so this gate FAILS loudly
     # instead of being silently SKIPPED.
-    if: always()
+    if: ${{ always() && !cancelled() }}
     timeout-minutes: 30
 
     services:
@@ -206,8 +213,10 @@ jobs:
         run: python scripts/independent_verification.py --emit verification_record.json
 
       - name: Upload verification record
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: independent-verification-record
           path: verification_record.json
-          if-no-files-found: warn
+          if-no-files-found: error
+          retention-days: 7

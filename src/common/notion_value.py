@@ -71,7 +71,7 @@ def ntn_text_or_raise(value: Any, what: str, limit: int = 2000,
 def ntn_query_or_raise(value: Any) -> str:
     """搜索词可空（空词列全部已分享），容器/控制符拒绝
     （此前 list query 照发）。"""
-    if value == "":
+    if (type(value) is str and value == ""):
         return ""
     return ntn_text_or_raise(value, "query", 500)
 

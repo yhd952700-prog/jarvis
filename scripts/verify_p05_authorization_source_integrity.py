@@ -98,7 +98,7 @@ def main() -> int:
     reg.retire("p05_cap_a", "core")
     evt_a = _latest_event()
     d_a = evt_a["details"]
-    corr_a = evt_a["correlation_id"]
+    evt_a["correlation_id"]
     _record(
         evt_a["principal_id"] == KERNEL_PRINCIPAL,
         f"service-default: principal_id == {KERNEL_PRINCIPAL!r} (not human, not kernel)",
@@ -170,7 +170,7 @@ def main() -> int:
         reg.retire("p05_cap_d", "core")
     evt_d = _latest_event()
     d_d = evt_d["details"]
-    corr_d = evt_d["correlation_id"]
+    evt_d["correlation_id"]
     _record(
         d_d.get("actor_kind") == "service"
         and d_d.get("sovereignty_claim") == "claim-human-not-verified",

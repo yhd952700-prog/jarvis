@@ -6,12 +6,11 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from src.tasks import briefing
 from src.tasks.briefing import (
     build_morning_briefing,
     list_template_states,

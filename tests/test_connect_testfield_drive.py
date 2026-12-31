@@ -1,9 +1,7 @@
 """连接应用测试场 + Google Drive 只读闭环（假上游，不碰真网/真凭证）。"""
 import json
-import time
 
 import httpx
-import pytest
 
 from src.integrations.connect_apps import ConnectAppsService
 from src.integrations.connection_center import (

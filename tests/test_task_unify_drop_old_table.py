@@ -171,9 +171,8 @@ def test_conflict_with_other_source_blocks_drop(tmp_path):
     from src.gateway.task_ledger import TaskLedger
     _seed_ledger_entity(ledger_db, source="manual", title="别人的",
                         status="running")
-    from src.gateway.task_ledger import TaskLedger
     ledger = TaskLedger(str(ledger_db))
-    store = TeamStore(str(path), ledger_path=str(ledger_db))
+    TeamStore(str(path), ledger_path=str(ledger_db))
     assert "team_tasks" in _tables(path)
     assert ledger.get_task("team_task_legacy")["source"] == "manual"
 
@@ -216,7 +215,6 @@ def test_backup_failure_keeps_table_then_retry_drops(tmp_path, monkeypatch):
     path = tmp_path / "team.db"
     _seed_legacy(path)
     ledger_db = tmp_path / "jarvis_tasks.db"
-    from src.gateway.task_ledger import TaskLedger
     _seed_ledger_entity(ledger_db, source="manual", title="别人的",
                         status="running")
     store = TeamStore(str(path), ledger_path=str(ledger_db))
@@ -323,7 +321,7 @@ def test_corrupt_existing_backup_quarantined_and_retry_drops(tmp_path):
     path = tmp_path / "team.db"
     _seed_legacy(path)
     (tmp_path / backup_name).write_bytes(b"garbage")
-    store = TeamStore(str(path))
+    TeamStore(str(path))
     assert "team_tasks" not in _tables(path)  # 隔离坏备份后重建并删
     quarantined = list(tmp_path.glob(backup_name + ".corrupt-*"))
     assert len(quarantined) == 1

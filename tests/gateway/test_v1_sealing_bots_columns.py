@@ -173,7 +173,7 @@ def test_member_export_does_not_carry_root_bot(_env):
     manager = get_identity_manager()
     manager.register_root_account("root1", permissions={"*"})
     manager.register_self_service_account("member1")
-    result = import_bundle_for_account(
+    import_bundle_for_account(
         bundle=exported["bundle"], passphrase=PASSPHRASE, actor="member1",
     )
     assert _bot_row(bot_id) == {}, "成员包不得带根的 Bot"

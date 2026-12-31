@@ -432,7 +432,7 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
 
 def run_flow(gateway: IsolatedGateway) -> None:
     base = gateway.base
-    origin = base
+    base
 
     status, payload = call(base + "/v1/health")
     check("启动：/v1/health 200", status == 200, f"HTTP {status}")

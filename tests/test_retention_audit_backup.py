@@ -11,7 +11,6 @@ backfill tag、symlink 跳过、dry_run、双实例不双计、env
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import threading
 import time

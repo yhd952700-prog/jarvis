@@ -1,6 +1,5 @@
 """approval / reasoning 包真实实现测试（十源 packages 层深化）。"""
 
-import pytest
 
 from src.ai.approval import ApprovalWorkflow, ApprovalRequest, ApprovalStatus
 from src.ai.reasoning import Reasoner, ReasoningStep

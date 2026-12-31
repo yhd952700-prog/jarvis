@@ -206,7 +206,7 @@ def test_migrate_snapshot_cannot_overwrite_others(gw):
     from src.workbench.store import WorkbenchStore
     import os
     store = WorkbenchStore(os.environ["JARVIS_WORKBENCH_DB"])
-    counts = store.migrate_snapshot("mallory", {
+    store.migrate_snapshot("mallory", {
         "bots": [{"id": bot_a["id"], "name": "被覆写",
                   "system_prompt": "evil", "company_id": a["company_id"],
                   "space_id": a["space_id"],

@@ -6,6 +6,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def test_gdpr_face_deleted():
     assert not (ROOT / "src/compliance/gdpr.py").exists()
+    # consent-check-c only tested the deleted GDPR ConsentManager;
+    # shard11 left its helpers deleted but 2 orphan tests behind.
+    assert not (ROOT / "tests/test_consent_check_c_20261227.py").exists()
 
 
 def test_no_gdpr_imports_remain():

@@ -72,10 +72,7 @@ def _StubCenter(entry=None, token="__stub_unset__"):
     if token is not None and (_explicit or (entry is not None and entry.get("status") == "connected")):
         if not _explicit:
             token = "ntn_center-token"
-        if "notion" == "notion":
-            center.connect_notion(token=token, validator=lambda t: True)
-        else:
-            _connect_github(center, {"access_token": token})
+        center.connect_notion(token=token, validator=lambda t: True)
     return center
 
 def test_notion_provider_registered(center):

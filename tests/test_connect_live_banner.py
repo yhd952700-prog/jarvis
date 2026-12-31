@@ -10,7 +10,6 @@ save_banner_not_stale FAIL，刷新页面后才正确）。
 from __future__ import annotations
 
 import pathlib
-import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")

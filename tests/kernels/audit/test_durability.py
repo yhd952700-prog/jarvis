@@ -9,11 +9,7 @@ import os
 import sqlite3
 import tempfile
 
-from src.kernels.audit.durability import (
-    configure_audit_durability,
-    snapshot_audit_db,
-    _VALID_LEVELS,
-)
+from src.kernels.audit.durability import configure_audit_durability, snapshot_audit_db
 
 
 def _secure_tmp_db() -> str:

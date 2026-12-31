@@ -15,14 +15,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
 
 from src.tasks import local_scheduler as local_scheduler_module
 from src.tasks.local_scheduler import LocalScheduler, default_scheduler_db

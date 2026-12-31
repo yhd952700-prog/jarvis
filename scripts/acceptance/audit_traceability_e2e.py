@@ -357,7 +357,7 @@ def tamper_experiment(
     name = str(target.get("target") or "")
     db_path = str(inst.env["AUDIT_DB_PATH"])
 
-    before = fetch_events(inst, tokens["root1"])["events"]
+    fetch_events(inst, tokens["root1"])["events"]
     report.check(item, "篡改前全量校验通过", _verify(inst, tokens["root1"], full=True)["ok"], True)
 
     inst.stop(cleanup=False)

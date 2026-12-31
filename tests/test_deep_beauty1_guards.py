@@ -6,7 +6,6 @@
 规格与日历暖色、任务看板/列表/表单、文件/成果空态与验证结论。
 真实逻辑/审批/Space 隔离不变。
 """
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]

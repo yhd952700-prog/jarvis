@@ -27,15 +27,15 @@ SRC_PATH = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
 
-from src.cli.agent_commands import AgentManager, CliAgentStatus
-from src.cli.memory_commands import MemoryCommandManager, CliMemoryType
-from src.cli.health_commands import HealthChecker, CliHealthStatus
+from src.cli.agent_commands import AgentManager
+from src.cli.memory_commands import MemoryCommandManager
+from src.cli.health_commands import HealthChecker
 from src.cli.cost_commands import CostReportManager
-from src.cli.backup_commands import BackupCommandManager, CliBackupType
+from src.cli.backup_commands import BackupCommandManager
 from src.backup.backup_manager import BackupSource
-from src.cli.org_commands import OrgManager, OrgRole
-from src.cli.solution_commands import SolutionManager, SolutionStatus
-from src.cli.benchmark_commands import BenchmarkManager, BenchmarkType
+from src.cli.org_commands import OrgManager
+from src.cli.solution_commands import SolutionManager
+from src.cli.benchmark_commands import BenchmarkManager
 from src.cli.shell_commands import ShellSession
 
 

@@ -513,7 +513,7 @@ def can_borrow_key(nodes: Dict[str, AccountNode], actor: str, owner: str) -> boo
     """谁能使用 ``owner`` 的 Key。
 
     新规矩（Hughes 2026-11-14 亲口定，取代旧的“主账号可借用子账号 Key”
-    口径，见 ``docs/account-master-sub.md``）：**Key 不共用，任何账号
+    口径）：**Key 不共用，任何账号
     只能用自己的 Key**。主账号也不能用子账号的 Key，子账号也不能用主
     账号的 Key。旧的 ``allow_superior_key_use`` 开关已彻底移除
     （2026-11-15），历史库里的旧值是惰性字段，不再被读取。

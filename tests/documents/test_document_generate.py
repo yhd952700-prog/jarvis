@@ -131,3 +131,18 @@ def test_single_authority_no_handwritten_formats():
         if pattern.search(path.read_text(encoding="utf-8", errors="ignore")):
             offenders.append(str(path.relative_to(root)))
     assert offenders == []
+
+
+def test_job_workbook_authorities_roundtrip():
+    """真活合并面走单权威：generate 写、extractors 读，值不转换。"""
+    from src.documents.generate import write_xlsx_workbook
+    from src.knowledge.extractors import read_xlsx_sheets
+
+    body = write_xlsx_workbook([
+        ("sales", [["name", "qty"], ["apple", 3]]),
+        ("notes", [["city"], ["Taipei"]]),
+    ])
+    data = read_xlsx_sheets(body)
+    assert [title for title, _ in data["sheets"]] == ["sales", "notes"]
+    assert data["sheets"][0][1] == [["name", "qty"], ["apple", 3]]
+    assert data["sheets"][data["active_index"]][0] == "sales"

@@ -9,7 +9,7 @@ def test_b332_mobile_apps_panel_edge_both_index():
         assert 'beauty6-b332' in s, rel
         assert 'jc-mobileapps' in s, rel
         assert 'body.mobile #jcAppsPop{width:calc(100vw - 24px)}' in s, rel
-        assert 'appsPop.style.left="12px"' in s, rel
+        assert 'appsPop.style.left=Math.max(12,r.right-appsPop.offsetWidth)+"px"' in s, rel
 
 def test_b332_no_new_manager_186_kept():
     chk = (ROOT / 'docs/MASTER-186-CHECKLIST-20261227.md').read_text(encoding='utf-8')

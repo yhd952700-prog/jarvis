@@ -156,7 +156,8 @@ def token_or_none(value: Any, cap: int = MAX_TOKEN) -> Optional[str]:
             or unicodedata.category(ch).startswith("S")
             for ch in text):
         return None
-    if _shadow_spelling(text) or _secret(text):
+    if _shadow_spelling(text) or (
+            text != "global_legacy" and _secret(text)):
         return None
     squashed = _squashed(text)
     if squashed == "__unassigned__" or squashed.startswith(
@@ -472,7 +473,7 @@ def params_or_none(params: Any):
                 raise ValueError
             return 0.0 if value == 0 else value
         if type(value) is str:
-            if value == "":
+            if (type(value) is str and value == ""):
                 return value
             judged = text_or_none(value, MAX_TEXT)
             if judged is None:

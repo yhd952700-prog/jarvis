@@ -197,7 +197,7 @@ def test_pushhub_notice_bot_status_audience_gated(env):
 
 
 def test_remaining_task_ledger_legs_removed_owner_gated(env):
-    c = env["client"]
+    env["client"]
     # 成员时：搁置/导出/晚间小结含乙 Space 任务与 legacy 任务。
     _as(env, DAVE)
     from src.gateway.task_ledger import TaskLedger
@@ -227,7 +227,7 @@ def test_remaining_task_ledger_legs_removed_owner_gated(env):
 
 
 def test_participants_human_waits_owner_space_gated(env):
-    c = env["client"]
+    env["client"]
     _as(env, ALICE)
     a2b.record_turn("sess-a", "甲公司机密员工", "甲机密发言",
                     responsible=["甲机密负责项"], owner="alice")
@@ -256,7 +256,7 @@ def test_participants_human_waits_owner_space_gated(env):
 
 
 def test_notices_audit_ops_log_global_gated(env):
-    c = env["client"]
+    env["client"]
     state = a2a.load_state()
     state.setdefault("notifications", []).append({
         "id": "n-a", "kind": "process", "title": "甲违规通知标题",

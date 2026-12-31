@@ -251,7 +251,7 @@ def run_verify(expected: dict, out: Path, verify_script: Path) -> int:
             "--sha256", expected["sha256"],
             "--size", str(expected["size"]),
         ]
-    print(f"复核命令：" + " ".join(command))
+    print("复核命令：" + " ".join(command))
     sys.stdout.flush()
     return subprocess.call(command)
 

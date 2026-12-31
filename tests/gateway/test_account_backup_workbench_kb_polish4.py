@@ -113,7 +113,6 @@ def _seed_workbench():
 
 def _seed_enterprise(tmp_path):
     """根：自建分类+文档（带原件）+分块+长期记忆；成员：一篇文档+一条记忆。"""
-    from pathlib import Path
 
     from src.ai.knowledge import store as kb_store
 

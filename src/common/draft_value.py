@@ -120,7 +120,7 @@ _SECRET_KEY_PARTS = ("key", "token", "secret", "password", "credential")
 
 def draft_grade_or_none(value: Any) -> Optional[str]:
     """Only exact A/B/D grades are real; anything else is None."""
-    return value if value in ("A", "B", "D") else None
+    return value if type(value) is str and value in ("A", "B", "D") else None
 
 
 def record_metadata(record: Any) -> dict:

@@ -22,11 +22,7 @@ import json
 
 import pytest
 
-from src.integrations.connection_center import (
-    ConnectionCenter,
-    InMemoryCredentialVault,
-    TokenRefreshError,
-)
+from src.integrations.connection_center import ConnectionCenter, InMemoryCredentialVault
 from src.integrations.slack_status import (
     _default_client,
     is_slack_configured,

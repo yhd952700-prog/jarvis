@@ -1,8 +1,6 @@
 """Backend-five batch 3 shard B negative tests: ComputerLease
 (Rakazo model), sandbox policy (OpenClaw pure algorithms), per-Space
 desktop switch default-off, unified guard always-ask registry."""
-import shutil
-from pathlib import Path
 
 import pytest
 

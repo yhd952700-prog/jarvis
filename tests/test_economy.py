@@ -42,7 +42,7 @@ class TestBudgetEngine:
     def test_consume_only_charges_the_reserved_amount(self):
         b = BudgetEngine(total=10.0)
         r1 = b.reserve(4.0)
-        r2 = b.reserve(3.0)
+        b.reserve(3.0)
         assert b.remaining() == pytest.approx(10.0)  # nothing charged yet
         assert b.consume(r1) is True
         assert b.remaining() == pytest.approx(6.0)  # only the 4 charged

@@ -71,7 +71,8 @@ def _judged_label_text(
         keep_sentinel: bool = False) -> Optional[str]:
     # Exact global_legacy sentinel keeps (space parity); the
     # generic label judge refuses it and broke sidecar ops.
-    if keep_sentinel and value == "global_legacy":
+    if keep_sentinel and type(value) is str \
+            and value == "global_legacy":
         return "global_legacy"
     text = required_text_or_none(value, cap)
     if text is None or _label_refused(
@@ -259,9 +260,17 @@ PLAN_VERSION_MAX = 1000000
 
 
 def plan_title_text_or_none(value: Any) -> Optional[str]:
-    """Required single-line plan title (newline never rides)."""
-    text = required_text_or_none(value, MAX_TITLE)
-    if text is None or _body_refused(text):
+    """Required single-line plan title (newline never rides).
+
+    Display text, not an identity label: the label authority
+    NFKC-folds fullwidth punctuation (``计划（改过）`` stored
+    as ``计划(改过)``), rewriting the user's title.  Judge via
+    the NFC body face instead (control/secret still refused);
+    fullwidth spelling in a title is typography, not a second
+    identity beside an ASCII one.
+    """
+    text = optional_text_or_none(value, MAX_TITLE)
+    if not text or _body_refused(text):
         return None
     return text
 
@@ -450,6 +459,12 @@ def audit_event_view_or_none(event: Any) -> Optional[Dict[str, Any]]:
         from .report_value import judged_report_params
 
         cleaned = judged_report_params(cleaned) or {}
+        # Labelled/secret detail values judge to None in
+        # judged_jsonable; keeping the key as note: None
+        # still rides the audit face beside dropped secret
+        # keys (planner-check-e). Explicit None keeps.
+        cleaned = {k: v for k, v in cleaned.items()
+                   if v is not None or details.get(k) is None}
     outcome = _vocab_or_empty(
         event.get("outcome"),
         ("ok", "success", "succeeded", "failed", "failure",

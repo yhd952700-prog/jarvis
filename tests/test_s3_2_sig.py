@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph
+from src.ai.goal_task_graph import GoalTaskGraph
 from src.tasks.routines import (
     RoutineError,
     RoutineRunner,
@@ -108,7 +108,7 @@ def test_pump_gate_blocks_probation_and_executor_runs_promoted(tmp_path, monkeyp
     from src.gateway.task_ledger import TaskLedger
 
     consulted = []
-    real_check = pump_binding.__dict__.get("check_dispatch")  # may not exist; gate imports lazily
+    pump_binding.__dict__.get("check_dispatch")  # may not exist; gate imports lazily
 
     from src.ai import probation as probation_mod
 

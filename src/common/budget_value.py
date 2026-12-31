@@ -227,7 +227,7 @@ def _fact(value: Any) -> dict:
     if type(value) is bool:
         return {"kind": "bool", "int": None, "float": None}
     if type(value) is str:
-        if value == "":
+        if (type(value) is str and value == ""):
             return {"kind": "empty", "int": None, "float": None}
         if len(value) > MAX_FACT_TEXT_CHARS:
             return {"kind": "str", "int": None, "float": None}

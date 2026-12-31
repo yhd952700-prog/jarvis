@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from src.common.xml_parse import XmlParseError, parse_xml
+from src.common.xml_parse import XmlParseError, parse_xml, local_name
 
 __all__ = ["summarize_gpx"]
 
@@ -21,8 +21,6 @@ MAX_CHARS = 1_000_000
 MAX_POINTS = 100_000
 
 
-def _local(tag: object) -> str:
-    return str(tag).rsplit("}", 1)[-1]
 
 
 def summarize_gpx(value: object) -> Optional[dict[str, Any]]:
@@ -35,12 +33,12 @@ def summarize_gpx(value: object) -> Optional[dict[str, Any]]:
         root = parse_xml(value)
     except XmlParseError:
         return None
-    if _local(root.tag) != "gpx":
+    if local_name(root.tag) != "gpx":
         return None
     counts = {"wpt": 0, "trk": 0, "trkpt": 0, "rte": 0, "rtept": 0}
     has_elevation = False
     for el in root.iter():
-        name = _local(el.tag)
+        name = local_name(el.tag)
         if name in counts:
             counts[name] += 1
         elif name == "ele" and (el.text or "").strip():

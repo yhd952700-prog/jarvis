@@ -930,7 +930,9 @@ def check_tray_resident(data_dir: Path, *, tray_planned: bool) -> CheckResult:
             code="not_planned",
         )
     try:
-        from src.desktop.tray import SystemTray  # noqa: F401 - 只验证组件可加载
+        import importlib
+
+        getattr(importlib.import_module("src.desktop.tray"), "SystemTray")  # 只验证组件可加载
     except Exception as exc:  # noqa: BLE001 - 缺组件要变成可读提示
         return CheckResult(
             key="tray",

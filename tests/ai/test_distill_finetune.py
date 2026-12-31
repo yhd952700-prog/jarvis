@@ -13,8 +13,6 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from src.ai import distill as d
 from src.ai import distill_finetune as ft
@@ -168,7 +166,7 @@ def test_evaluator_not_implemented_without_runners(store):
 def test_exam_gate_pass_and_fail(store):
     items = _exam_items(store)
     assert items
-    good = _runner({})  # placeholder replaced below
+    _runner({})  # placeholder replaced below
 
     def student_fn(q):
         # 按题面编号回出含要点的答案

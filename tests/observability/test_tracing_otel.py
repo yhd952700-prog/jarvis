@@ -43,7 +43,6 @@ def in_memory_exporter(monkeypatch):
 
 def test_otel_available_when_installed():
     """真装包时降级门必须打开（_logging 坏导入回归）。"""
-    import opentelemetry  # noqa: F401 - 装包前提
 
     assert tracing._OTEL_AVAILABLE is True
     assert tracing._OTEL_IMPORT_ERROR is None

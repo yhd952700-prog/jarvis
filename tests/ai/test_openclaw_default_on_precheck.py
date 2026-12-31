@@ -9,7 +9,6 @@ LRU、重启落盘去重、失败重试）、Space/会话锁、审批不绕过�
 from __future__ import annotations
 
 import json
-import time
 
 import pytest
 
@@ -306,10 +305,24 @@ def test_same_id_different_sender_and_channel_both_delivered():
     sink = lambda m: seen.append((m.channel, m.external_sender_id)) or "ok"  # noqa: E731
     channels.deliver_inbound(_msg(sender="111"), chat_sink=sink)
     channels.deliver_inbound(_msg(sender="222"), chat_sink=sink)
+    # WhatsApp sender identity is a canonical phone (whatsapp-check);
+    # a bare "111" is judged empty, so use a real phone shape here.
     channels.deliver_inbound(
-        _msg(sender="111", channel="whatsapp"), chat_sink=sink)
+        _msg(sender="+14155550123", channel="whatsapp"), chat_sink=sink)
     assert seen == [
-        ("telegram", "111"), ("telegram", "222"), ("whatsapp", "111")]
+        ("telegram", "111"), ("telegram", "222"),
+        ("whatsapp", "whatsapp:+14155550123")]
+
+
+def test_empty_sender_does_not_crash_delivery():
+    # Non-phone WhatsApp id is judged empty; delivery must not throw
+    # (bind_route would raise on the empty route identity).
+    seen = []
+    sink = lambda m: seen.append(m.channel) or "ok"  # noqa: E731
+    result = channels.deliver_inbound(
+        _msg(sender="111", channel="whatsapp"), chat_sink=sink)
+    assert result["handled"] is True
+    assert seen == ["whatsapp"]
 
 
 def test_session_lock_stamped_on_message():

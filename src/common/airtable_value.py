@@ -61,7 +61,7 @@ def airtable_text_or_raise(value: Any, what: str, limit: int = 255,
 
 def airtable_optional_text(value: Any, what: str, limit: int = 255,
                            multiline: bool = False) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return airtable_text_or_raise(value, what, limit, multiline)
 

@@ -175,7 +175,6 @@ def test_b23_new_store_has_no_credential_column(tmp_path):
 def test_b14_migrate_legacy_entries_to_accounts(tmp_path, monkeypatch):
     """旧单条目迁多账号：凭证材料复制校验、归属/可见名单等价、
     幂等、撤销/未连接不冒充、跨 Space 负测。"""
-    import json
     from src.integrations.connection_center import (
         ConnectionCenter, InMemoryCredentialVault)
     from src.integrations.connect_apps import ConnectAppsService

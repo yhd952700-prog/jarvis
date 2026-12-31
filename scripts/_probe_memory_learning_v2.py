@@ -39,7 +39,6 @@ os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit.db")
 os.environ["JARVIS_MEMORY_DB_PATH"] = os.path.join(_TMP, "memory.db")
 
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402
-from src.kernels.execution import Goal  # noqa: E402
 from src.kernels.memory import MemoryKernel, MemoryTier, MemoryScope  # noqa: E402
 
 CALLS = []
@@ -82,7 +81,7 @@ def plan_of(res):
 
 def main():
     spy_seen_invocations = []
-    router = None
+    None
     real_mem = None
     spy = None
     rt = None

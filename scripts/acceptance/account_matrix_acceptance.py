@@ -665,7 +665,6 @@ def setup_tree(ev: Evidence, instance: Instance) -> Dict[str, Any]:
 
 
 def run_item2(ev: Evidence, instance: Instance, state: Dict[str, Any]) -> None:
-    boss_token = state["boss_token"]
     worker_a = state["workerA_token"]
     worker_b = state["workerB_token"]
     worker_a1 = state["workerA1_token"]
@@ -1600,7 +1599,7 @@ def run_ui_suite(ev: Evidence, data_root: Path, state: Dict[str, Any], port: int
         visible = page.locator("body").inner_text()
         dom = page.content()
         storage = _storage_snapshot(page)
-        storage_text = json.dumps(storage, ensure_ascii=False)
+        json.dumps(storage, ensure_ascii=False)
 
         term_hits = [term for term in UI_FORBIDDEN_TERMS if term in visible]
         ev.check(

@@ -24,6 +24,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     strategy:
       matrix:
         python-version: ["3.12"]
@@ -69,6 +70,7 @@ jobs:
 
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       security-events: write
@@ -112,11 +114,13 @@ jobs:
           name: bandit-results
           path: bandit-results.json
           if-no-files-found: ignore
+          retention-days: 7
       # ignore 登记与 ci.yml / scripts/security_gate.py
       # PIP_AUDIT_IGNORE 同一批五条（无修复版存量），四处一致性由
       # tests/test_security_gate.py 守住；上游出修复版升级时同批删除。
       - name: Run pip-audit (dependency CVE scan, locked set)
         run: |
+          set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
           uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/audit-requirements.txt
           uv tool run --from "pip-audit==2.10.1" pip-audit -r /tmp/audit-requirements.txt \
             --no-deps --disable-pip --progress-spinner off \
@@ -131,8 +135,10 @@ jobs:
           name: pip-audit-results
           path: pip-audit-results.txt
           if-no-files-found: ignore
+          retention-days: 7
       - name: Install Gitleaks (pinned)
         run: |
+          set -o pipefail  # cluster8: | tee/tar must not mask scanner rc
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz gitleaks
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
           gitleaks version
@@ -148,10 +154,12 @@ jobs:
           name: gitleaks-results
           path: gitleaks-results.json
           if-no-files-found: ignore
+          retention-days: 7
 
   build:
     needs: [test, security]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -164,7 +172,7 @@ jobs:
     # `github.ref == 'refs/heads/main'`, which made this job UNREACHABLE for our
     # work (default branch != main, work lands on p36). Those pins are dropped
     # now — that is why the release gates below were declared but never executed.
-    if: always()
+    if: ${{ always() && !cancelled() }}
     env:
       # C1 HOLD — DEFAULT ARMED, and deliberately NOT hardcoded to "1".
       # scripts/check_hold_gate.py reads JARVIS_HOLD: UNSET => exit 0 (HOLD
@@ -258,7 +266,8 @@ jobs:
   signing-pipeline:
     needs: [test, security]
     runs-on: ubuntu-latest
-    if: always()
+    timeout-minutes: 30
+    if: ${{ always() && !cancelled() }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -348,11 +357,12 @@ jobs:
   deploy-staging:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: staging
     # CRITICAL-5: run even if 'build' failed, so the deploy gate FAILS loudly
     # instead of being silently SKIPPED (a red build must not mask a green deploy).
     # Must stay a literal `always()` for that watchdog.
-    if: always()
+    if: ${{ always() && !cancelled() }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -378,11 +388,12 @@ jobs:
   deploy-production:
     needs: deploy-staging
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: production
     # CRITICAL-5: run even if 'deploy-staging' failed, so the deploy gate FAILS
     # loudly instead of being silently SKIPPED.
     # Must stay a literal `always()` for that watchdog.
-    if: always()
+    if: ${{ always() && !cancelled() }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

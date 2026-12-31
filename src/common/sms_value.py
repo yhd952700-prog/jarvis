@@ -59,13 +59,13 @@ def sms_tag_or_raise(value: Any) -> str:
 
 
 def sms_web_url_or_raise(value: Any) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return mail_url_or_raise(value, "web_url")
 
 
 def sms_scheduled_or_raise(value: Any) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     text = mail_text_or_raise(value, "scheduled_at", 64)
     try:

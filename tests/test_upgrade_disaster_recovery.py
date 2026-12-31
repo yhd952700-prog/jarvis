@@ -30,17 +30,7 @@ import pytest
 import src.upgrade.archive as archive_module
 import src.upgrade.backups as backups_module
 import src.upgrade.manager as manager_module
-from src.upgrade import (
-    ApplyError,
-    BackupCorrupt,
-    BackupNotFound,
-    DiskSpaceError,
-    LocalDirectorySource,
-    RollbackError,
-    UpgradeConfig,
-    UpgradeManager,
-    read_current_version,
-)
+from src.upgrade import ApplyError, BackupCorrupt, BackupNotFound, LocalDirectorySource, RollbackError, UpgradeConfig, UpgradeManager, read_current_version
 from src.upgrade.backups import backup_code, restore_code
 from src.upgrade.dataversion import DATA_SCHEMA_VERSION
 from src.upgrade.filemanifest import build_file_manifest_for_zip

@@ -18,7 +18,11 @@ MIXED = {
         "test_exact_shapes_no_evil_hooks",
         "test_ai_emit_reason_redacted",
     ],
-    "tests/test_be_suggest_b.py": ["test_scan_clean_and_eicar", "test_provenance"],
+    "tests/test_be_suggest_b.py": [
+        "test_scan_clean_and_eicar",
+        "test_scan_macro_and_traversal",
+        "test_version_registry_rollback",
+    ],  # test_provenance deleted shard43 (orphan spec), guard follows
     "tests/test_legalhold_check_20261226.py": [
         "test_global_scope_case_variants_protect_everything",
         "test_audit_policy_legal_hold_actually_blocks_apply_retention",

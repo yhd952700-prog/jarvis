@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.ai.goal_task_graph import GoalTaskGraph, TaskNode, GoalDefinition
+from src.ai.goal_task_graph import GoalTaskGraph, GoalDefinition
 
 
 class TestGoalTaskGraph:

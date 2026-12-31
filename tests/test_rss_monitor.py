@@ -174,8 +174,8 @@ def test_conditional_get_etag_roundtrip(tmp_path):
 
 def test_poll_due_interval_and_disabled(tmp_path):
     store = tmp_path / "rss.json"
-    a = _sub(store, interval_seconds=3600)
-    b = _sub(store, url="https://example.com/off.xml", enabled=False)
+    _sub(store, interval_seconds=3600)
+    _sub(store, url="https://example.com/off.xml", enabled=False)
     sent = []
     out = rss.poll_due(path=store, fetcher=_fetcher(RSS_XML),
                        notifier=lambda *x, **k: sent.append((x, k)),

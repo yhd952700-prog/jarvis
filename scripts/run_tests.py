@@ -64,11 +64,11 @@ def run_tests(
     # Coverage
     if coverage:
         cmd.extend([
-            f"--cov=src",
-            f"--cov-report=term-missing",
-            f"--cov-report=html:tests/output/coverage_html",
-            f"--cov-report=xml:tests/output/coverage.xml",
-            f"--cov-fail-under=80",
+            "--cov=src",
+            "--cov-report=term-missing",
+            "--cov-report=html:tests/output/coverage_html",
+            "--cov-report=xml:tests/output/coverage.xml",
+            "--cov-fail-under=80",
         ])
     
     # Parallel execution

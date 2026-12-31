@@ -79,7 +79,9 @@ def test_argos_shape_and_unavailable():
     assert translate_argos("")["success"] is False
     assert translate_argos("hi", from_code="zh;rm")["success"] is False
     try:
-        import argostranslate  # noqa: F401
+        import importlib
+
+        importlib.import_module("argostranslate")
     except Exception:
         out = translate_argos("hello", "en", "zh")
         assert out["success"] is False and out["status"] == "unavailable"

@@ -27,7 +27,6 @@ from src.tasks.teach import (
     migrate_redact_legacy_events,
     redact_event,
     summarize_events,
-    validate_event,
 )
 
 OWNER = "boss"

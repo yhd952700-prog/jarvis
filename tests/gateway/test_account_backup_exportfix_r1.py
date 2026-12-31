@@ -340,7 +340,6 @@ def test_seal_streaming_decrypts_via_decrypt_bundle(tmp_path):
 
 def test_seal_streaming_roundtrip_via_encrypt_bundle_file(tmp_path):
     """流式加密的文件包能用 ``decrypt_bundle`` 完整打开（8MB 级 payload）。"""
-    import os as _os
 
     from src.kernels.identity import _backup
 

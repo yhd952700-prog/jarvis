@@ -1831,7 +1831,7 @@ pydantic-ai = [
 # langgraph-checkpoint extra 已随 B-15 shadow 删除。
 # 0.4.6 F 组（语音 / OCR / 日历记账）：全部**可选 extra**，不进运行期依赖。
 # 基础包不拉模型、不拉重框架；缺了时各端点返回 503 + 安装提示，不编结果。
-# 许可证（已核实，见 docs/voice-ocr-calendar-mobile.md）：
+# 许可证（已核实，逐项如下）：
 #   faster-whisper MIT（模型权重也是 MIT）；kokoro-onnx Apache-2.0
 #   （Kokoro-82M 权重 Apache-2.0）；rapidocr-onnxruntime Apache-2.0；
 #   sherpa-onnx Apache-2.0（含 onnxruntime MIT）；3D-Speaker ERes2Net-Base

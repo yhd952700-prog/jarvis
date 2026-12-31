@@ -1,7 +1,6 @@
 """mascot-check 2026-12-27 guard: residual mascot surfaces fail closed."""
 import pytest
 
-import src.avatar_state.engine as eng
 from src.avatar_state import presentation as pres
 from src.avatar_state.engine import AvatarEvent, AvatarState, AvatarStateEngine
 from src.common.mascot_value import detail_or_empty, payload_or_none

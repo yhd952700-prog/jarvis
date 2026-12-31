@@ -199,7 +199,7 @@ def job_status_or_none(value: Any, *,
     its terminal protection and a second record downgraded it;
     case/fullwidth spellings are the one status (channel parity).
     """
-    if allow_empty and value == "":
+    if allow_empty and (type(value) is str and value == ""):
         return ""
     text = _folded_job_word(value)
     return text if text in _JOB_STATUSES and text else None
@@ -250,7 +250,7 @@ def job_sha256_or_none(value: Any, *,
     """Dataset hash is a real sha256 (job-check-c): ``abc`` /
     ``nothex`` rode as training_data_hash, so rollback/trace
     pointed at nothing. Uppercase folds to canonical lower."""
-    if allow_empty and value == "":
+    if allow_empty and (type(value) is str and value == ""):
         return ""
     if type(value) is not str or not re.fullmatch(
             r"[0-9a-fA-F]{64}", value):

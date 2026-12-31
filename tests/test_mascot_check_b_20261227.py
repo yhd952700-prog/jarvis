@@ -12,8 +12,6 @@ import sqlite3
 
 import pytest
 
-import src.avatar_state.engine as eng
-import src.avatar_state.persistence as per
 from src.avatar_state import presentation as pres
 from src.avatar_state.engine import (
     ApplyReason, AvatarApplyResult, AvatarEvent, AvatarState,

@@ -87,4 +87,5 @@ jobs:
             .acceptance/multiuser-ci/report.json
             .acceptance/multiuser-ci/**/server.log
             .acceptance/readable_export/report.json
+          if-no-files-found: error
           retention-days: 14

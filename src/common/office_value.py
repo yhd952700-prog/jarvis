@@ -132,7 +132,7 @@ def esign_row_or_none(row):
     for field, limit in bounds.items():
         value = row.get(field)
         if field in ("requested_by", "approver", "approval_ref",
-                     "evidence_ref") and value == "":
+                     "evidence_ref") and (type(value) is str and value == ""):
             out[field] = ""
             continue
         text = exact_text(value, limit)
@@ -205,7 +205,7 @@ def doc_comment_row_or_none(row):
               "author": 100, "resolved_by": 100, "created_at": 64}
     for field, limit in bounds.items():
         value = row.get(field)
-        if field == "resolved_by" and value == "":
+        if field == "resolved_by" and (type(value) is str and value == ""):
             out[field] = ""
             continue
         text = exact_text(value, limit)

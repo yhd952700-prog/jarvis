@@ -20,7 +20,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from src.common.xml_parse import parse_xml
+from src.common.xml_parse import parse_xml, local_name
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
@@ -33,13 +33,11 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _local(tag: Any) -> str:
-    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
 def _child_text(elem: Any, name: str) -> str:
     for child in elem:
-        if _local(child.tag) == name:
+        if local_name(child.tag) == name:
             return (child.text or "").strip()
     return ""
 
@@ -47,7 +45,7 @@ def _child_text(elem: Any, name: str) -> str:
 def _track_name(elem: Any, parents: Dict[int, Any]) -> str:
     node: Optional[Any] = parents.get(id(elem))
     while node is not None:
-        if _local(node.tag) in ("trk", "rte"):
+        if local_name(node.tag) in ("trk", "rte"):
             return _child_text(node, "name")
         node = parents.get(id(node))
     return ""
@@ -78,10 +76,10 @@ def export_gpx_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
         raw = path.read_bytes()
         try:
             root = parse_xml(raw)
-            if _local(root.tag) != "gpx":
+            if local_name(root.tag) != "gpx":
                 raise ValueError("root element is not gpx")
             parents = {id(c): p for p in root.iter() for c in p}
-            points = [e for e in root.iter() if _local(e.tag) in _POINT_KINDS]
+            points = [e for e in root.iter() if local_name(e.tag) in _POINT_KINDS]
             if not points:
                 raise ValueError("no gpx points")
             file_rows = []
@@ -92,7 +90,7 @@ def export_gpx_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
                 float(lat)
                 float(lon)
                 file_rows.append({
-                    "kind": _local(elem.tag),
+                    "kind": local_name(elem.tag),
                     "track": _track_name(elem, parents),
                     "name": _child_text(elem, "name"),
                     "lat": lat, "lon": lon,

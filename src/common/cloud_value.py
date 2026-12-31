@@ -54,7 +54,7 @@ def judged_passphrase(value: Any) -> Optional[str]:
 
 
 def judged_label(value: Any) -> Optional[str]:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     text = judged_required_text(value)
     return text.strip()[:80] if text else None

@@ -290,7 +290,7 @@ def test_weekly_check_up_to_date_does_not_notify(tmp_path: Path) -> None:
 def test_weekly_check_failure_is_recorded_and_never_faked_as_up_to_date(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    app_root = _make_app(tmp_path / "app")
+    _make_app(tmp_path / "app")
     state_dir = tmp_path / "state"
     monkeypatch.setenv("JARVIS_UPGRADE_STATE_DIR", str(state_dir))
 

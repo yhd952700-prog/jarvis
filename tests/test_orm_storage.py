@@ -7,22 +7,9 @@ All tests use the existing SQLite database (jarvis_ai_os.db) with data cleanup.
 """
 
 import pytest
-import os
-from datetime import datetime
 
-from src.integrations.orm_models import (
-    Base, get_engine, get_session, ALL_MODELS, gen_uuid,
-    OrmAPIKey, JWTToken, OrmRBACRole, RBACPermission,
-    RBACUser, RBACRolePermission, RBACUserRole,
-    AuditLog, OrmSpan, OrmMetric, OrmAlert,
-    OrmPlugin, PluginVersion, SandboxExecution, OrmSandboxResult,
-    PluginDependency, PluginConflict,
-    OrmGoal, OrmTask, WorkflowExecution,
-    OrmMemoryItem, OrmStorageEntry, DeploymentConfig, DeploymentRelease,
-    AIModel, CostTracking, DeviceAdapter, ConfigSnapshot,
-    Deployment, OrmBudget,
-)
-from src.integrations.storage import get_storage, StorageManager, OrmRepository, reset_storage
+from src.integrations.orm_models import Base, get_engine, get_session, ALL_MODELS, gen_uuid, OrmAPIKey, OrmRBACRole, RBACUser, RBACRolePermission, RBACUserRole, AuditLog, OrmSpan, OrmPlugin, OrmGoal, AIModel
+from src.integrations.storage import get_storage, reset_storage
 
 
 @pytest.fixture(autouse=True)
@@ -380,7 +367,7 @@ class TestCRUDOperations:
 
     def test_audit_log_crud(self, storage):
         """Audit log CRUD."""
-        log = storage._session.query(AuditLog).get  # Just verify model works
+        storage._session.query(AuditLog).get  # Just verify model works
         entry = storage.get_repository(AuditLog).create(
             event_type="test_event", source="test_source",
             severity="low", status="success", message="Test message",

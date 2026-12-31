@@ -177,6 +177,31 @@ def _to_ssa(segments: Iterable[TranscriptSegment]):
     return subs
 
 
+def parse_subtitle_cues(text: str, format_: str) -> tuple[list[dict], int]:
+    """Parse subtitle file text into cues (single pysubs2 authority).
+
+    Returns ``(cues, comment_count)``; each cue is
+    ``{"start", "end", "text", "style"}`` with millisecond bounds and
+    plain text. Comment cues are counted, never returned as cues.
+    Parse errors propagate for the caller to record per file.
+    """
+    pysubs2 = _require_pysubs2()
+    subs = pysubs2.SSAFile.from_string(text, format_=format_)
+    cues: list[dict] = []
+    comments = 0
+    for event in subs.events:
+        if event.is_comment:
+            comments += 1
+            continue
+        cues.append({
+            "start": int(event.start),
+            "end": int(event.end),
+            "text": event.plaintext,
+            "style": str(event.style or ""),
+        })
+    return cues, comments
+
+
 def segments_to_srt(segments: Iterable[TranscriptSegment]) -> str:
     """分段 -> SRT 文本（pysubs2 序列化）。"""
     return _to_ssa(segments).to_string("srt")

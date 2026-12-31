@@ -232,7 +232,7 @@ def _run(args, root, proc, log, log_path, cli, port, t0):
         spaces[tag] = (cid, sid)
         check(f"create_space_{tag}", st == 201 and bool(cid) and bool(sid),
               f"company_status={st} space_status={st2} company={cid} space={sid}")
-    (cid_a, sid_a), (cid_b, sid_b) = spaces["A"], spaces["B"]
+    (cid_a, sid_a), (_, sid_b) = spaces["A"], spaces["B"]
 
     st, bot = cli.req("POST", "/v1/workbench/bots",
                       {"name": "JARVIS CEO", "job": "总负责人",

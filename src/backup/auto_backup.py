@@ -8,7 +8,7 @@
 * 保留最近 7 天（条数与天数双重上限，先到先删）；
 * 归档经 age 加密（先 gzip 再加密，与 ``BackupManager`` 一致；旧 LHBAK 归档只读解密）。
 
-加密思路（写进 ``docs/backup-and-restore.md`` 的同一份说明）：
+加密思路：
 
 * 归档密钥是每台机器首次备份时随机生成的 32 字节，存在数据目录下的
   ``backup.key`` 里，文件本身经 ``wrap_machine_bound`` 包过 ——

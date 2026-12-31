@@ -200,8 +200,18 @@ def _reserved_identity(text: str) -> bool:
     # identities beside the reserved ones (f; principal-check-j
     # shape). ``null corp`` is a real name and stays.
     squashed = "".join(text.casefold().split())
-    return text.casefold() in _RESERVED_IDENTITIES \
-        or squashed.startswith(("role:", "principal:"))
+    if text.casefold() in _RESERVED_IDENTITIES \
+            or squashed.startswith(
+                ("role:", "principal:", "human:")):
+        return True
+    # Leet reserved placeholders (nu11/gl0bal_legacy) rode
+    # display/identity/account-row faces beside the bare
+    # reserved word while token/auth faces already refused
+    # them (vault-security cluster4/5); judgement delegates
+    # to the catalog leet authority, no second table.
+    # ``null corp`` / ``a1ice`` keep.
+    from src.common.catalog_value import _leet_reserved_refused
+    return _leet_reserved_refused(text)
 
 
 def _judged_folded(value: Any, max_chars: int) -> Optional[str]:
@@ -215,6 +225,14 @@ def _judged_folded(value: Any, max_chars: int) -> Optional[str]:
             or _filler_glyph(folded) or _secret_shaped(folded):
         return None
     return folded
+
+
+def _leet_permission_refused(text: str) -> bool:
+    # Leet reserved placeholder as a permission name beside
+    # the bare reserved word permission already refused;
+    # namespace scopes (account:read) keep (ci49).
+    from src.common.catalog_value import _leet_reserved_refused
+    return _leet_reserved_refused(text)
 
 
 def permission_or_none(value: Any) -> Optional[str]:
@@ -239,7 +257,8 @@ def permission_or_none(value: Any) -> Optional[str]:
             or _fold_shadow(judged) != judged \
             or _enclosing_mark(judged) or _permission_secret(judged) \
             or _identity_shape_bad(judged, namespace=False) \
-            or judged.casefold() in _RESERVED_IDENTITIES:
+            or judged.casefold() in _RESERVED_IDENTITIES \
+            or _leet_permission_refused(judged):
         return None
     return judged
 

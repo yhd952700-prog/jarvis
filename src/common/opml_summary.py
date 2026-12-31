@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from src.common.xml_parse import XmlParseError, parse_xml
+from src.common.xml_parse import XmlParseError, parse_xml, local_name
 
 __all__ = ["summarize_opml"]
 
@@ -21,8 +21,6 @@ MAX_CHARS = 1_000_000
 MAX_OUTLINES = 100_000
 
 
-def _local(tag: object) -> str:
-    return str(tag).rsplit("}", 1)[-1]
 
 
 def summarize_opml(value: object) -> Optional[dict[str, Any]]:
@@ -35,12 +33,12 @@ def summarize_opml(value: object) -> Optional[dict[str, Any]]:
         root = parse_xml(value)
     except XmlParseError:
         return None
-    if _local(root.tag) != "opml":
+    if local_name(root.tag) != "opml":
         return None
     outlines = feeds = folders = 0
     has_title = False
     for el in root.iter():
-        name = _local(el.tag)
+        name = local_name(el.tag)
         if name == "title" and (el.text or "").strip():
             has_title = True
         elif name == "outline":

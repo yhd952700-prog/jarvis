@@ -25,14 +25,12 @@ import json
 import sqlite3
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 import src.kernels.identity as identity_module
 from src.company_space import _reset_company_space_store, get_company_space_store
 from src.gateway import account_backup as ab
-from src.gateway import cost_metering_api, data_portability as dp
-from src.gateway.account_context import AccountContext, require_account_principal
+from src.gateway import data_portability as dp
+from src.gateway.account_context import AccountContext
 from src.kernels.identity import get_identity_manager
 from src.workbench.store import _reset_workbench_store, get_workbench_store
 

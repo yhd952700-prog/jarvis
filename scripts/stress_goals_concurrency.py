@@ -111,7 +111,6 @@ def main() -> int:
                 tokens[acct] = do_login(*creds[acct])
             st, b = req(base, method, path, body)
         return st, b
-    token = root_token  # 兼容下方单号引用（一致性核对按账号分别做）
 
     codes: Counter = Counter()
     errors: Counter = Counter()
@@ -121,7 +120,6 @@ def main() -> int:
 
     def worker(wid: int) -> None:
         acct = wid % len(tokens)
-        token = tokens[acct]  # 兼容占位；实际请求走 areq（401 自动重登）
         for rnd in range(args.rounds):
             for i in range(per_round):
                 kind = i % 5

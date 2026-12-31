@@ -4,8 +4,7 @@
 ----------------
 一键安装包是 zip 解压即用，没有安装器，所以快捷方式不能靠安装器建，
 只能由程序自己在第一次启动成功时建。图标用小铁桌宠本人的样子
-（``src/desktop/assets/xiaotie.ico``，由桌宠原图帧转来，见
-``scripts/make_xiaotie_ico.py``），不是品牌线那张扁平机器人头
+（``src/desktop/assets/xiaotie.ico``，由桌宠原图帧转来），不是品牌线那张扁平机器人头
 （``assets/jarvis.ico``，那是安装器/应用图标）。
 
 触发点（两个真实启动入口都接，缺一不可）：

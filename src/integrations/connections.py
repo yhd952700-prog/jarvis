@@ -87,7 +87,7 @@ _MEET_CONSTANTS = {
     "bot_joins_note": (
         "Google Meet 没有官方 Bot 进会聊天的接口：Bot 进不了会、"
         "不能在会里发言。替代路：会前给 Hughes 提醒 + 进会链接 + 议程；"
-        "会后按他给的记录/纪要整理决策、落跟进任务。详见 docs/meeting-platform-limits.md。"
+        "会后按他给的记录/纪要整理决策、落跟进任务。"
     ),
 }
 

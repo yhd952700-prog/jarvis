@@ -1,9 +1,8 @@
 """S3-1 resident pump: three stops, reroute-then-report, wake, budget, steward."""
 import asyncio
 
-import pytest
 
-from src.ai.resident_pump import ResidentPump, SovereignRequired, steward_pressure
+from src.ai.resident_pump import ResidentPump, steward_pressure
 from src.gateway.a2a import DispatchQueue
 from src.gateway.task_ledger import TaskLedger
 

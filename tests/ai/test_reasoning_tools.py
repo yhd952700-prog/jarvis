@@ -10,48 +10,10 @@ Covers:
 from __future__ import annotations
 
 import pytest
-import tempfile
-import os
-from pathlib import Path
 
-from src.ai.reasoning import (
-    ChainOfThought,
-    ChainOfThoughtResult,
-    ReasoningStep,
-    ReasoningStrategy,
-    StepType,
-    Contradiction,
-    ReflectionEngine,
-    ReflectionResult,
-    ReflectionEntry,
-    ReflectionPhase,
-    SelfCritique,
-    CritiqueScore,
-    CritiqueDimension,
-    IterationDelta,
-    ReActAgent,
-    ReActResult,
-    ReActStep,
-    ReActStepType,
-    ReActDecision,
-    ReactToolResult,
-    StopReason,
-)
+from src.ai.reasoning import ChainOfThought, ChainOfThoughtResult, ReasoningStrategy, StepType, Contradiction, ReflectionEngine, ReflectionResult, ReflectionPhase, SelfCritique, CritiqueScore, CritiqueDimension, ReActAgent, ReActResult, ReActDecision, ReactToolResult, StopReason
 
-from src.ai.tools import (
-    BaseTool,
-    ToolResult,
-    ParameterSchema,
-    ToolCategory,
-    BaseToolStatus,
-    ResultStatus,
-    CalculatorTool,
-    WebResearchTool,
-    CodeRunnerTool,
-    MemoryTool,
-    DateTimeTool,
-    FileTool,
-)
+from src.ai.tools import ParameterSchema, CalculatorTool, WebResearchTool, CodeRunnerTool, MemoryTool, DateTimeTool, FileTool
 
 
 # ======================================================================
@@ -140,8 +102,8 @@ class TestChainOfThought:
     def test_finalize_with_conclusion(self):
         """Test finalizing the chain with a final conclusion."""
         cot = ChainOfThought()
-        p1 = cot.add_premise("All birds have wings")
-        p2 = cot.add_premise("Penguins are birds")
+        cot.add_premise("All birds have wings")
+        cot.add_premise("Penguins are birds")
 
         result = cot.finalize(
             conclusion="Penguins have wings",

@@ -16,4 +16,6 @@ _TESTS_DIR = Path(__file__).resolve().parents[1]
 if str(_TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(_TESTS_DIR))
 
-from _tk_thread_guard import pytest_runtest_teardown  # noqa: E402,F401 - pytest 按名字发现 hook
+from _tk_thread_guard import pytest_runtest_teardown  # noqa: E402 - pytest 按名字发现 hook
+
+__all__ = ["pytest_runtest_teardown"]

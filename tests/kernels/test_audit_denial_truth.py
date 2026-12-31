@@ -22,11 +22,7 @@ authoritative chain must never assert a false success for a refused action.
 
 from src.kernels.audit import audit_query
 from src.kernels import security, plugin, resource, network, memory
-from src.kernels._crosscutting import (
-    kernel_action,
-    mark_action_denied,
-    mark_action_failed,
-)
+from src.kernels._crosscutting import kernel_action, mark_action_failed
 
 
 def _latest_event(action_name: str):

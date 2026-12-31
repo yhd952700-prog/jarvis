@@ -22,7 +22,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from src.common.xml_parse import parse_xml
+from src.common.xml_parse import parse_xml, local_name
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
 
 MAX_FILES = 500
@@ -34,15 +34,12 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _local(tag: Any) -> str:
-    text = tag if isinstance(tag, str) else ""
-    return text.rsplit("}", 1)[-1]
 
 
 def _walk(elem: Any, folder: List[str], rel: str,
           rows: List[Dict[str, str]]) -> None:
     for child in elem:
-        if _local(child.tag) != "outline":
+        if local_name(child.tag) != "outline":
             _walk(child, folder, rel, rows)
             continue
         title = (child.get("title") or child.get("text") or "").strip()
@@ -63,7 +60,7 @@ def _walk(elem: Any, folder: List[str], rel: str,
 
 def _rows(raw: bytes, rel: str) -> List[Dict[str, str]]:
     root = parse_xml(raw)
-    if _local(root.tag) != "opml":
+    if local_name(root.tag) != "opml":
         raise ValueError("root is not OPML")
     rows: List[Dict[str, str]] = []
     _walk(root, [], rel, rows)

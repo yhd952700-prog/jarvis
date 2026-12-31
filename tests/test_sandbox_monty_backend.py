@@ -20,7 +20,7 @@ from src.plugins.sandbox.backends import (
     SandboxBackendManager,
     probe_monty,
 )
-from src.plugins.sandbox.backends.monty_backend import MontyBackend, probe_monty as _probe
+from src.plugins.sandbox.backends.monty_backend import MontyBackend
 
 
 # --------------------------------------------------------------------------

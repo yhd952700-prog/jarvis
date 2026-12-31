@@ -22,7 +22,6 @@ import pytest
 # 与 tests/desktop/conftest.py 共用同一套护栏实现：autouse fixture 在全部
 # fixture teardown 之后、pytest 主线程里检查 Tk 是否已回收，避免「Tk 落进引用环、
 # 由后台线程的循环 GC 回收」触发 Tcl_AsyncDelete -> int3 的进程级 abort。
-from _tk_thread_guard import tk_lifecycle_guard  # noqa: F401 - autouse fixture
 
 from scripts import first_run_gui as gui
 from scripts import first_run_wizard as frw

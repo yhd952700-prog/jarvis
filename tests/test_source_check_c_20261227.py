@@ -9,7 +9,6 @@ shapes.  Judgement stays in pipeline_value / rss_value.
 """
 import json
 import math
-import time
 
 from src.common import rss_value as rv
 

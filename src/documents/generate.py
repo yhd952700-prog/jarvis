@@ -336,6 +336,28 @@ def generate_xlsx(sheets: Sequence[dict]) -> bytes:
     return buf.getvalue()
 
 
+def write_xlsx_workbook(sheets: Sequence[tuple]) -> bytes:
+    """Job-scale XLSX writer under the same openpyxl authority.
+
+    ``sheets`` is ``[(name, rows), ...]`` with cell values written
+    unconverted; unlike :func:`generate_xlsx` there are no document
+    limits here -- the calling job caps file count and sheet names
+    (folder merge legitimately exceeds the 20-sheet document cap).
+    """
+    _require("openpyxl")
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    for name, rows in sheets:
+        ws = wb.create_sheet(name)
+        for row in rows:
+            ws.append(list(row))
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 def generate_pptx(title: str, slides: Sequence[dict] = ()) -> bytes:
     """标题 + 幻灯片列表 -> PPTX 字节（python-pptx 唯一权威）。
 

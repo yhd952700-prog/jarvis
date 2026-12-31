@@ -1,12 +1,8 @@
 """
 Tests for MCP Adapter
 """
-import asyncio
 import json
-import logging
-import os
 import sys
-import tempfile
 import textwrap
 import threading
 import time

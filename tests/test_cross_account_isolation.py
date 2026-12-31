@@ -535,7 +535,7 @@ class TestArtifactAccountIsolation:
         """
         from src.artifacts.index import ArtifactIndex
 
-        boss = _headers("boss")
+        _headers("boss")
         bob = _headers("bob")
 
         artifact = tmp_path / "accounts" / "boss" / "secret.txt"

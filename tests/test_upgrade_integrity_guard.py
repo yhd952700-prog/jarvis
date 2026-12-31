@@ -21,12 +21,7 @@ import pytest
 
 from src.upgrade import LocalDirectorySource, PreflightError, UpgradeConfig, UpgradeManager
 from src.upgrade.manager import INSTALLED_FILES_FILENAME, INSTALLED_FILES_SCHEMA
-from src.upgrade.dataversion import (
-    DATA_SCHEMA_FILENAME,
-    DATA_SCHEMA_VERSION,
-    read_data_schema,
-    stamp_data_schema,
-)
+from src.upgrade.dataversion import DATA_SCHEMA_VERSION, read_data_schema, stamp_data_schema
 from src.upgrade.filemanifest import (
     build_file_manifest_for_zip,
     normalize_entries,

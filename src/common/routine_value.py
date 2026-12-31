@@ -665,7 +665,7 @@ def cost_shape_ok(value: Any) -> bool:
     ``float()`` accepted fullwidth digits, ``1_000`` and ``+5``;
     a giant int crashed float() instead of reading invalid.
     """
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return True
     if type(value) is bool:
         return True  # TS core owns the bad_bool verdict

@@ -766,7 +766,7 @@ def _gateway_run(args, cli, port, t0, proc, log_path):
         spaces[tag] = (cid, sid)
         check("harness", f"create_space_{tag}",
               st == 201 and bool(cid) and bool(sid), f"space={sid}")
-    (_ca, sid_a), (_cb, sid_b) = spaces["A"], spaces["B"]
+    (_, sid_a), (_, sid_b) = spaces["A"], spaces["B"]
 
     # 权限负例 401/404/422
     st1, _ = cli.req("GET",

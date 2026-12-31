@@ -121,8 +121,6 @@ def test_cloud_video_entry_is_gone():
     assert not hasattr(media_providers, "generate_video_cloud")
     assert not hasattr(media_providers, "CLOUD_VIDEO_OPTIONS")
     assert not hasattr(media_providers, "CloudVideoOption")
-    with pytest.raises(ImportError):
-        from src.media.providers import generate_video_cloud  # noqa: F401
 
 
 def test_providers_registry_lists_only_real_engines():

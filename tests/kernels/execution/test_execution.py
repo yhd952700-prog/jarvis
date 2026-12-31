@@ -13,25 +13,8 @@ import uuid
 
 import pytest
 
-from src.kernels.capability import CapabilityScope
 from src.kernels.event import get_event_bus
-from src.kernels.execution import (
-    Action,
-    ActionResult,
-    ExecutionContext,
-    ExecutionEngine,
-    ExecutionPlan,
-    Goal,
-    GoalDecomposer,
-    PlanBuilder,
-    PlanStatus,
-    Task,
-    TaskStatus,
-    Verifier,
-    VerifyResult,
-    create_execution_engine,
-    execute_goal as execute_goal_convenience,
-)
+from src.kernels.execution import Action, ActionResult, ExecutionContext, ExecutionPlan, Goal, GoalDecomposer, PlanBuilder, PlanStatus, Task, TaskStatus, Verifier, VerifyResult, create_execution_engine, execute_goal as execute_goal_convenience
 
 
 @pytest.fixture(autouse=True)
@@ -232,7 +215,7 @@ class TestPlanBuilder:
         goal = Goal(id="g1", natural_language="x")
         producer = make_task("Producer", expected_outputs={"data": None})
         consumer = make_task("Consumer", inputs={"data": None})
-        plan = planner.build(goal, [producer, consumer], mode="auto")
+        planner.build(goal, [producer, consumer], mode="auto")
         assert producer.id in consumer.dependencies
 
     def test_auto_mode_no_link_without_shared_keys(self, planner):

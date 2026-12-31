@@ -93,7 +93,7 @@ def crm_text_or_raise(value: Any, what: str, limit: int = 255) -> str:
 
 def crm_optional_text_or_raise(value: Any, what: str,
                                limit: int = 255) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return crm_text_or_raise(value, what, limit)
 
@@ -178,7 +178,7 @@ def crm_named_properties_or_raise(named: dict, kwargs: dict) -> dict:
 
 def crm_amount_or_raise(value: Any) -> str:
     """交易金额：空或有限数（文字/数值），归一文字。"""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     if isinstance(value, bool):
         raise ValueError("invalid crm amount")
@@ -198,7 +198,7 @@ def crm_amount_or_raise(value: Any) -> str:
 
 def crm_date_or_raise(value: Any, what: str = "date") -> str:
     """日期：空或真 ISO 日期/日期时间。"""
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     text = _clean_text(value, 64)
     if text is None:

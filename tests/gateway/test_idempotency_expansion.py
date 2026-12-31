@@ -284,7 +284,7 @@ def test_files_upload_mkdir_replay(client, env):
     r2 = client.post("/v1/files/upload", files=files, headers=hk)
     assert r2.status_code == 201, r2.text
     assert r2.json() == r1.json()  # mtime 不变 = 未重写
-    assert r2.headers.get("idempotency-replayed") == "true", (url, r1.status_code, r1.text, r2.headers)
+    assert r2.headers.get("idempotency-replayed") == "true", ("/v1/files/upload", r1.status_code, r1.text, r2.headers)
     # 同键异内容 409
     files = {"file": ("note.txt", b"different", "text/plain")}
     r3 = client.post("/v1/files/upload", files=files, headers=hk)

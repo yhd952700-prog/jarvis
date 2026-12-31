@@ -225,7 +225,7 @@ def _render_markdown(
             for evidence_line in gap.evidence.splitlines()[:4]:
                 lines.append(f"  - {evidence_line}")
             if len(gap.evidence.splitlines()) > 4:
-                lines.append(f"  - …（完整证据见 JSON）")
+                lines.append("  - …（完整证据见 JSON）")
             lines.append(f"  - 方向：{gap.suggested_direction}")
             lines.append(f"  - 自动可修：{'是' if gap.auto_eligible else '否'}；理由：{gap.reason}")
         lines.append("")
@@ -260,7 +260,7 @@ def _render_markdown(
     lines.append("")
     if todo:
         lines.append(f"- 全仓命中：**{todo.get('total',0)}** 处；标记分布：{todo.get('markers')}")
-        lines.append(f"- 命中文件数（按计数）：" + "、".join(f"`{p}` {n}" for p, n in todo.get("top_files", [])[:10]))
+        lines.append("- 命中文件数（按计数）：" + "、".join(f"`{p}` {n}" for p, n in todo.get("top_files", [])[:10]))
         lines.append(f"- 报告中逐条展开前 {todo.get('top_n_reported',0)} 条（其余保留在 JSON 的计数里）。")
     lines.append("")
 

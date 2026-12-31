@@ -15,7 +15,7 @@ def test_b110_left_step_refresh():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
         assert '.roster-empty-note.roster-empty-note{min-height:480px' in g, rel
-        assert '.empty-step-wait{opacity:.55' in g, rel
+        assert '.empty-step-wait{opacity:var(--op-disabled);border-style:dashed;cursor:not-allowed}' in g, rel
         assert 'cursor:not-allowed' in g, rel
 def test_b110_dual_identical():
     import hashlib

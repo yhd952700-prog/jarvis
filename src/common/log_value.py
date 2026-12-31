@@ -322,7 +322,10 @@ def judged_jsonable(
         # and params (redact_text does not catch them); short
         # values only, long documents judge whole elsewhere.
         if len(text) <= 4096 and _labelled_or_space_token(text):
-            return None
+            # A caller whose redact empties secret-shaped text
+            # (plugin/context metadata) owns that contract:
+            # honour "" instead of overriding it with None.
+            return "" if text and redact(text) == "" else None
         if len(text) > _budget[1]:
             text = text[:max(0, _budget[1])]
         _budget[1] -= len(text)
@@ -451,6 +454,10 @@ def judged_space_id_or_none(value: Any) -> Optional[str]:
             and text[-1] in _WRAP_CLOSE:
         return None
     if _labelled_or_space_token(text):
+        return None
+    from src.common.mascot_value import (
+        _leet_reserved, _synonym_namespace_refused)
+    if _leet_reserved(text) or _synonym_namespace_refused(text):
         return None
     return text
 

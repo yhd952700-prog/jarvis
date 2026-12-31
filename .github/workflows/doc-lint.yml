@@ -33,6 +33,7 @@ on:
       - 'ui2-clean/index.html'
       - 'frontend/src/**'
       - 'installer/assets/BEFORE-INSTALL.txt'
+      - '.github/workflows/doc-lint.yml'
       - 'apps/**/*.md'
       - 'oss-ecosystem/**/*.md'
       - 'skills/**/*.md'
@@ -69,10 +70,16 @@ on:
       - 'ui2-clean/index.html'
       - 'frontend/src/**'
       - 'installer/assets/BEFORE-INSTALL.txt'
+      - '.github/workflows/doc-lint.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint-audit-claims:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

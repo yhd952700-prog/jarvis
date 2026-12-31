@@ -12,12 +12,8 @@ Covers:
 """
 
 import time
-import json
-import gzip
 import pytest
-import tempfile
 from pathlib import Path
-from typing import Any
 
 from src.backup.backup_manager import (
     BackupType,

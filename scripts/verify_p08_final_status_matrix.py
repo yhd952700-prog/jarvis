@@ -145,7 +145,7 @@ def probe_hc01() -> None:
     store = AuditStore(db_path=db)
     if hasattr(store, "initialize"):
         store.initialize()
-    ev1 = store.log_event(etype, "p-1", scope, "ok", details={"n": 1})
+    store.log_event(etype, "p-1", scope, "ok", details={"n": 1})
     ev2 = store.log_event(etype, "p-2", scope, "ok", details={"n": 2})
 
     with sqlite3.connect(db) as cx:

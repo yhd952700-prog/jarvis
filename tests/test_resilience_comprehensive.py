@@ -14,37 +14,8 @@ Covers:
 import time
 import threading
 import pytest
-from typing import Any
 
-from src.resilience import (
-    CircuitBreaker,
-    CircuitState,
-    CircuitOpenError,
-    CircuitBreakerConfig,
-    CircuitBreakerMetrics,
-    Retry,
-    BackoffStrategy,
-    MaxRetriesExceededError,
-    RetryConfig,
-    RetryStats,
-    with_retry,
-    TokenBucketRateLimiter,
-    RateLimitUnit,
-    RateLimitExceededError,
-    RateLimiterConfig,
-    RateLimiterMetrics,
-    rate_limited,
-    Bulkhead,
-    BulkheadRegistry,
-    BulkheadFullError,
-    BulkheadConfig,
-    BulkheadMetrics,
-    FallbackHandler,
-    DegradationChain,
-    FallbackStrategy,
-    FallbackResult,
-    FallbackMetrics,
-)
+from src.resilience import CircuitBreaker, CircuitState, CircuitOpenError, CircuitBreakerMetrics, Retry, BackoffStrategy, MaxRetriesExceededError, with_retry, TokenBucketRateLimiter, RateLimitUnit, RateLimitExceededError, RateLimiterMetrics, Bulkhead, BulkheadRegistry, BulkheadFullError, BulkheadMetrics, FallbackHandler, DegradationChain, FallbackResult
 
 
 # ======================================================================

@@ -35,7 +35,9 @@ def _reject(schema, value, path="$"):
 
 
 def test_jsonschema_is_the_sole_contract_validator():
-    import jsonschema  # noqa: F401  已在锁的成熟库必须可真 import
+    import importlib
+
+    importlib.import_module("jsonschema")  # 已在锁的成熟库必须可真 import
 
     text = (REPO_ROOT / "src/dual_engine/protocol.py").read_text(
         encoding="utf-8"

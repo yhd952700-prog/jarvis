@@ -61,7 +61,7 @@ sidecar lifecycle/health/rollback belong to the dual-engine foundation
 1. Upstream vitest suites vendored with the code (agent-core 23 test files,
    llm-core, normalization-core) run green under the sidecar Node version.
 2. `smoke.mjs` subpath imports + validateToolCall/compaction behavior.
-3. Python contract negative tests (`tests/integrations/test_ts_runtime_contract.py`, 33).
+3. Python contract negative tests (`tests/governance/test_ts_runtime_contract.py`, 33).
 4. Space/approval negative tests after the Space layer lands (Hughes order:
    core first, Space after; no merge/default-on before this).
 5. Credential-reference-only audit: no plaintext key crosses IPC or logs.

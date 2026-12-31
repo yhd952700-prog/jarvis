@@ -1,8 +1,5 @@
 """Consent check h: alias/path identity, split secret, PUA, epoch."""
-from src.common.grant_value import (
-    consent_epoch_or_none, consent_evidence_or_none,
-    consent_map_or_empty, consent_scope_or_none, grant_id_or_none,
-    grant_reason_or_none, stored_grant_ids)
+from src.common.grant_value import consent_evidence_or_none, consent_map_or_empty, consent_scope_or_none, grant_id_or_none, grant_reason_or_none, stored_grant_ids
 
 SECRET_TAIL = "A" * 24
 

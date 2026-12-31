@@ -8,18 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.ai.memory import (
-    EpisodicMemory,
-    Episode,
-    EpisodeOutcome,
-    ReplayResult,
-    WorkingMemory,
-    WorkingMemoryItem,
-    MemoryPriority,
-    MetaMemory,
-    MemoryConfidence,
-    KnowledgeGap,
-)
+from src.ai.memory import EpisodicMemory, EpisodeOutcome, ReplayResult, WorkingMemory, MemoryPriority, MetaMemory, MemoryConfidence
 
 
 class TestEpisodicMemory:
@@ -181,7 +170,7 @@ class TestWorkingMemory:
 
         # Add 3 items with different priorities
         low = wm.add("Low priority", priority=MemoryPriority.LOW)
-        med = wm.add("Medium priority", priority=MemoryPriority.MEDIUM)
+        wm.add("Medium priority", priority=MemoryPriority.MEDIUM)
         high = wm.add("High priority", priority=MemoryPriority.HIGH)
 
         # Add a 4th high-priority item — should evict the low one

@@ -158,7 +158,7 @@ class TestCrossAccountInvisibility:
         )
 
         bob = _headers("bob")
-        ghost = _headers("ghost")  # 从未存在的账号（同样走 404 路径）
+        _headers("ghost")  # 从未存在的账号（同样走 404 路径）
 
         # 别人的列表里连数量都不该出现
         resp = client.get("/v1/goals", headers=bob)

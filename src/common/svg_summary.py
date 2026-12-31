@@ -16,15 +16,13 @@ from __future__ import annotations
 import io
 from typing import Any, Optional
 
-from src.common.xml_parse import XmlParseError, parse_xml
+from src.common.xml_parse import XmlParseError, parse_xml, local_name
 
 __all__ = ["summarize_svg"]
 
 MAX_CHARS = 1_000_000
 
 
-def _local(tag: object) -> str:
-    return str(tag).rsplit("}", 1)[-1]
 
 
 def summarize_svg(value: object) -> Optional[dict[str, Any]]:
@@ -37,7 +35,7 @@ def summarize_svg(value: object) -> Optional[dict[str, Any]]:
         root = parse_xml(value)
     except XmlParseError:
         return None
-    if _local(root.tag) != "svg":
+    if local_name(root.tag) != "svg":
         return None
     from svgelements import SVG, Image, Shape, Text
 

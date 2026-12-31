@@ -1,7 +1,6 @@
 """beauty6-b78: nine pages no header box/big title, one-line crumb;
 breadcrumb single-source from visible view, chat home no crumb/top blank."""
 from pathlib import Path
-import re
 ROOT=Path(__file__).resolve().parents[1]
 HOST=ROOT/"ui2-clean/index.html"
 def _h(): return HOST.read_text(encoding="utf-8")

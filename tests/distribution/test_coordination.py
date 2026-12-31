@@ -1774,7 +1774,9 @@ def _redis_available() -> bool:
 
 
 try:  # pragma: no cover - 取决于本机装没装
-    import fakeredis as _fakeredis  # noqa: F401
+    import importlib
+
+    importlib.import_module("fakeredis")
 
     _HAS_FAKEREDIS = True
 except Exception:  # noqa: BLE001

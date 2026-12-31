@@ -224,7 +224,6 @@ def test_include_files_false_is_recorded(seeded):
 
 def test_workspace_skip_reasons_are_recorded(monkeypatch, tmp_path):
     """跳过文件只列路径不列原因 → 现记 {path, reason}；他人文件路径不进清单。"""
-    import unittest.mock as mock
 
     from src.gateway import data_portability as portability
 

@@ -11,9 +11,8 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
-from src.ai.employee import Employee, AgentPool
-from src.ai.providers import get_provider, ProviderType
-from src.ai.providers import OpenAIProvider, AnthropicProvider, OllamaProvider
+from src.ai.employee import Employee
+from src.ai.providers import get_provider
 
 
 class TestMultiAgentCoordination:

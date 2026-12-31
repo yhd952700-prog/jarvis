@@ -350,7 +350,7 @@ def judged_model_space(value: Any) -> Optional[str]:
     rode beside the bare Space (model-check-l); judgement
     delegates the space authority. The global_legacy
     sentinel and a bare-email Space keep (space-check-f)."""
-    if value == "global_legacy":
+    if type(value) is str and value == "global_legacy":
         return "global_legacy"
     from src.common.space_value import space_id_or_none
     judged = space_id_or_none(value)
@@ -471,6 +471,23 @@ def judged_model_params(value: Any) -> Optional[dict]:
     cleaned = failure_params_or_none(value)
     if cleaned is None:
         return None
+    # Leet sensitive keys (passw0rd) survive failure_params and
+    # then read secret-shaped in the scan below; drop sensitive
+    # subtrees before scanning (same authority as the tail).
+    def _drop_early(node: Any) -> Any:
+        if type(node) is dict:
+            return {k: _drop_early(val)
+                    for k, val in node.items()
+                    if not (type(k) is str
+                            and _is_plaintext_field(k)
+                            and not (k.casefold() == "value"
+                                     and type(val) in (int, float)
+                                     and type(val) is not bool))}
+        if type(node) is list:
+            return [_drop_early(val) for val in node]
+        return node
+
+    cleaned = _drop_early(cleaned)
     stack = [cleaned]
     while stack:
         node = stack.pop()

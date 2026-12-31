@@ -439,14 +439,6 @@ def test_restart_during_slow_respawn_no_orphan():
         sup.stop()
 
 
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
-
-
 def test_start_refuses_failed_no_silent_retry_true_cause():
     """FAILED recovers only via explicit restart(): plain start()
     (e.g. a parallel ensure caller) must not silently retry/clear
@@ -55896,7 +55888,7 @@ def test_spawn_abort_landing_known_check_spawning_held_stands(
     # hook on dead_child; the spawning tree then
     # registers during the confirm verdict on
     # confirm_child.
-    stage: dict = {"n": 0}
+    {"n": 0}
 
     def register_confirm():
         with sup._lock:

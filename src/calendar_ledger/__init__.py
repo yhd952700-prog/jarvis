@@ -2,8 +2,7 @@
 
 日历：本机 SQLite 存日程；``.ics`` 导入导出走 icalendar 7.3.0
 （BSD-2-Clause）；接外部日历走 caldav（双许可 GPL-3.0 / Apache-2.0，
-**本项目按 Apache-2.0 使用**，书面记录见
-docs/voice-ocr-calendar-mobile.md 与 THIRD-PARTY-NOTICES 模板）。
+**本项目按 Apache-2.0 使用**，书面记录见 THIRD-PARTY-NOTICES 模板）。
 Google / Apple 云日历**不作默认**：接它们要把日程送上云、要 OAuth，
 只作用户自己选开的可选项，本轮不接线。
 

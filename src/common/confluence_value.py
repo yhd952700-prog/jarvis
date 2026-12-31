@@ -78,7 +78,7 @@ def confluence_text_or_raise(value: Any, what: str, limit: int = 255,
 def confluence_optional_text_or_raise(value: Any, what: str,
                                       limit: int = 255,
                                       multiline: bool = False) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     return confluence_text_or_raise(value, what, limit, multiline)
 
@@ -140,7 +140,7 @@ def confluence_id_or_raise(value: Any, what: str = "id") -> str:
 
 def confluence_optional_id_or_raise(value: Any,
                                     what: str = "id") -> str:
-    if value is None or value == "" or value == 0:
+    if value is None or (type(value) is str and value == "") or (type(value) in (int, float) and value == 0):
         return ""
     return confluence_id_or_raise(value, what)
 
@@ -157,7 +157,7 @@ def confluence_space_key_or_raise(value: Any) -> str:
 
 
 def confluence_expand_or_raise(value: Any) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     text = _clean(value, 512)
     if text is None or not _EXPAND.match(text):

@@ -111,7 +111,6 @@ def test_openai_proxy_judged_anthropic_proxy_wired(monkeypatch):
     assert anthropic.proxy == "http://proxy.example:8080"
     import inspect
 
-    from src.ai import providers as providers_mod
     src = inspect.getsource(AnthropicProvider._get_client)
     assert "proxy=_pv.proxy_or_none(self.proxy)" in src
 

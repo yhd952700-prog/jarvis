@@ -13741,7 +13741,7 @@ function rd({
       fontSize: 12,
       scrollback: 2e3,
       theme: {
-        background: vl("--comp-bg", "#111418"),
+        background: vl("--panel", "#111418"),
         foreground: vl("--comp-ink", "#e6e6e6"),
         cursor: vl("--comp-ink", "#e6e6e6")
       }

@@ -5,7 +5,6 @@ import enum
 import os
 import sqlite3
 
-import pytest
 
 os.environ.setdefault("AUDIT_DB_PATH", "/tmp/grant-check-e-audit.db")
 

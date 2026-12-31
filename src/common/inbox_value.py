@@ -129,7 +129,7 @@ def inbox_flag(value: Any) -> bool:
 
 def _label_or_raise(value: Any, what: str, limit: int = _LABEL_MAX,
                     default: str = "") -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return default
     text = _exact(value)
     if text is None or len(text.strip()) > limit or _bad_chars(text) \
@@ -139,7 +139,7 @@ def _label_or_raise(value: Any, what: str, limit: int = _LABEL_MAX,
 
 
 def _text_or_raise(value: Any, what: str, limit: int) -> str:
-    if value is None or value == "":
+    if value is None or (type(value) is str and value == ""):
         return ""
     text = _exact(value)
     if text is None or len(text) > limit \

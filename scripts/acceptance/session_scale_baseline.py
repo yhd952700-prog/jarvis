@@ -221,7 +221,7 @@ def run(args: argparse.Namespace) -> int:
             return request("GET", inst.base + path, headers=auth)
 
         # ── 首屏：会话列表只取一页 ────────────────────────────────
-        page1 = _timed(lambda: get(f"/v1/chat/sessions?limit=50&offset=0"))
+        page1 = _timed(lambda: get("/v1/chat/sessions?limit=50&offset=0"))
         page2 = _timed(lambda: get("/v1/chat/sessions?limit=50&offset=50"))
         _, body1 = page1["value"]
         _, body2 = page2["value"]

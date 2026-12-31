@@ -118,7 +118,9 @@ def _second_identity_or_labelled(text: str) -> bool:
             or _space_token_identity_refused(text)
             or (any(ch.isdigit() for ch in text)
                 and _leet_reserved(text))
-            or _labelled_bad_text(text))
+            or _labelled_bad_text(text)
+            or ("_" in text
+                and _labelled_bad_text(text.replace("_", " "))))
 
 
 # metric-check-d: labelled/namespace hints for long text.

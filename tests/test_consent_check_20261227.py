@@ -5,7 +5,6 @@ faces: a3m absorption opt-out stored/write shapes, GDPR tampered
 record fields, gateway consent/confirm bodies coercing 1/"true".
 """
 import os
-import time
 
 os.environ.setdefault("AUDIT_DB_PATH", "/tmp/consent-check-audit.db")
 

@@ -390,8 +390,18 @@ def _judged_attachment(item: Any) -> Optional[Dict[str, Any]]:
     # segment+stem judgement delegates to the mascot authority.
     from .mascot_value import (
         _labelled_bad_text, _space_token_identity_refused)
+    from .retention_value import shadow_word as _shadow
     for part in parts:
         stem = part.rsplit(".", 1)[0] if "." in part else part
+        # Leet reserved stem (nu11.txt) refuses; exact
+        # null.txt keeps (archive/backup-check pattern).
+        _folded = {_shadow(stem),
+                   _shadow(stem.replace("1", "i"))}
+        if stem.casefold() not in (
+                "null", "none", "undefined", "global_legacy") \
+                and _folded & {"null", "none", "undefined",
+                               "global_legacy"}:
+            return None
         if any(char in part for char in "【】[](){}") \
                 or _labelled_bad_text(part) \
                 or _labelled_bad_text(stem) \

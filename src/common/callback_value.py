@@ -506,7 +506,7 @@ def delivery_secret_or_none(value: Any) -> Optional[str]:
     """
     if type(value) is not str:
         return None
-    if value == "":
+    if (type(value) is str and value == ""):
         return ""
     if not value.strip() or len(value) > _MAX_DELIVERY_SECRET:
         return None

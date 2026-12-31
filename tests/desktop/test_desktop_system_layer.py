@@ -1163,14 +1163,17 @@ def test_port_conflict_dialog_is_idempotent_and_deferrable(
 def test_port_choice_dialog_has_exactly_two_clickable_actions() -> None:
     """真实窗口里只有两个按钮，且都能点（不出现第三个选项）。"""
     tk = pytest.importorskip("tkinter")
+    root = None
     try:
         root = tk.Tk()
     except Exception:  # noqa: BLE001 - 无图形桌面
+        root = None
+    if root is None:
         pytest.skip("当前环境没有可用的图形桌面")
     root.withdraw()
     seen: list[str] = []
 
-    def click_retry() -> None:
+    def click_retry(root=root) -> None:
         retry_button = None
 
         def walk(widget) -> None:

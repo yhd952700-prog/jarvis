@@ -21,7 +21,6 @@ import pathlib
 import sqlite3
 import time
 
-import pytest
 
 from src.kernels import audit as audit_mod
 from src.kernels.audit import AuditEventType, AuditScope, AuditStore

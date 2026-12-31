@@ -14,9 +14,7 @@ os.environ["VAULT_DEV_ROOT_TOKEN"] = "dev-only-secret-token"
 os.environ["VAULT_DEV_ADDR"] = "http://127.0.0.1:8200"
 os.environ["VAULT_ADDR"] = "http://127.0.0.1:8200"
 
-from src.integrations.vault import (
-    get_vault_client, get_secret_manager, reset_singletons,
-)
+from src.integrations.vault import reset_singletons
 from src.integrations.vault.client import VaultClient, VaultConfig
 from src.integrations.vault.secret_manager import SecretManager
 
