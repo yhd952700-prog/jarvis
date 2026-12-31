@@ -34,11 +34,9 @@ def test_ui_callers_zero_for_delete_batch():
 
 def test_release_lock_blockers_only_export_recovery():
     counts = {p: _grep_count(p, "release-lock") for p in OLD6}
-    assert counts["/v1/accounts/backup/export"] == 1, counts
-    assert counts["/v1/accounts/recovery/local"] == 3, counts
-    for p in OLD6:
-        if "backup/export" not in p and "recovery" not in p:
-            assert counts[p] == 0, counts
+    # Restamped since: every blocker count is now zero and must
+    # stay zero (ratchet only tightens).
+    assert counts == {p: 0 for p in OLD6}, counts
 
 
 def test_delete_list_registers_r18_batch():

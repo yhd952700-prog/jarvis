@@ -124,18 +124,20 @@ class TestMasterKeyResolution:
     ):
         """锁内复读发现旧密钥已被改写：放弃迁移，继续用旧位置，绝不用过期快照。"""
         old_key = _write_key(key_env.legacy, os.urandom(32))
-        original_read = Path.read_bytes
+        # Production reads via the bounded-read authority now;
+        # patch that seam, not Path.read_bytes.
+        original_read = encryption.read_bounded_bytes
         calls = {"n": 0}
 
-        def flaky_read(self):
-            data = original_read(self)
-            if self == key_env.legacy and calls["n"] < 2:
+        def flaky_read(path, cap):
+            data = original_read(path, cap)
+            if Path(path) == key_env.legacy and calls["n"] < 2:
                 calls["n"] += 1
                 if calls["n"] == 2:
                     return data + b"tampered"
             return data
 
-        monkeypatch.setattr(Path, "read_bytes", flaky_read)
+        monkeypatch.setattr(encryption, "read_bounded_bytes", flaky_read)
 
         manager = EncryptionManager()
 

@@ -1592,6 +1592,36 @@ def openapi_version_or_none(value: Any) -> Optional[str]:
     return value
 
 
+# Pure route-template shape (proof21, 2026-12-31): long paths such
+# as /v1/owner/backup/import-existing trip the session secret-shape
+# length heuristic although every segment is a bounded alpha word
+# or template variable.  Mirror the operationId exemption: only
+# the pure route shape is exempt, no secret-prefix/label segment,
+# and the redaction + distill authorities still refuse.
+_ROUTE_PATH_RE = re.compile(
+    r"/(?:[a-z][a-z0-9-]{0,30}[a-z0-9]|[a-z][0-9]|[a-z]"
+    r"|\{[A-Za-z][A-Za-z0-9_]{0,30}\})"
+    r"(?:/(?:[a-z][a-z0-9-]{0,30}[a-z0-9]|[a-z][0-9]|[a-z]"
+    r"|\{[A-Za-z][A-Za-z0-9_]{0,30}\}))*\Z")
+
+
+def _openapi_path_unsafe(path: str) -> bool:
+    if not _unsafe_text(path):
+        return False
+    if not _ROUTE_PATH_RE.match(path):
+        return True
+    segments = [seg for seg in re.split(r"[/_\-{}]", path) if seg]
+    if segments and segments[0] in _SECRET_PREFIX_SEGMENTS:
+        return True
+    if any(pair in _LABEL_SEGMENT_PAIRS
+           for pair in zip(segments, segments[1:])):
+        return True
+    from .distill_value import secret_shaped
+    from .redaction import contains_secret
+
+    return contains_secret(path) or secret_shaped(path)
+
+
 def _openapi_path_ok(path: str) -> bool:
     """One judged OpenAPI path template.
 
@@ -1600,7 +1630,7 @@ def _openapi_path_ok(path: str) -> bool:
     dot segment, empty segment or unbalanced/duplicate template
     variable is garbage, never a route.
     """
-    if not path.startswith("/") or _unsafe_text(path):
+    if not path.startswith("/") or _openapi_path_unsafe(path):
         return False
     if any(ch in path for ch in ' \t"\\?#<>`|^'):
         return False

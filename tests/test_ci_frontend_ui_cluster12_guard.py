@@ -27,7 +27,9 @@ def test_frontend_gates_checks_committed_asset_drift_after_build():
     build = job.index("npm run build:file-preview")
     drift = job.index("git status --porcelain -- ui2-clean ui2-workbench")
     assert drift > build, "drift check must run after all shipped builds"
-    assert 'test -z "$(git status --porcelain -- ui2-clean ui2-workbench)"' in job
+    # Drift step spelling: if-form with ::error diagnostics (same
+    # fail-closed gate as the earlier test -z form).
+    assert 'if [ -n "$(git status --porcelain -- ui2-clean ui2-workbench)" ]' in job
 
 
 def test_drift_check_covers_both_shipped_trees():

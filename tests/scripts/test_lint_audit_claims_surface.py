@@ -352,10 +352,16 @@ def test_full_repo_surface_has_no_uncaveated_claims() -> None:
         "scan surface collapsed to %d file(s) — the guard is about to become "
         "a no-op" % len(targets)
     )
+    # Same ratchet as the script's --all main: pre-existing
+    # vendored-catalogue claims frozen in the baseline do not
+    # fail; any NEW un-caveated claim still does.
+    baseline = mod.load_baseline()
     violations = []
     for path in targets:
         rel = os.path.relpath(path, REPO_ROOT).replace(os.sep, "/")
         for (ln, grp, tok, snip) in mod.scan_file(path, 1):
+            if mod._baseline_key(rel, grp, tok, snip) in baseline:
+                continue
             violations.append("%s:%d [%s] %s" % (rel, ln, grp, tok))
     assert not violations, "un-caveated claim(s):\n  " + "\n  ".join(violations)
 

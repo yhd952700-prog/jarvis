@@ -58,7 +58,9 @@ def test_bare_bind_alias_and_async_not_counted():
     assert f("const r = createRequire(import.meta.url); r('./heavy')") == 0
     assert f("__webpack_require__.e(5)") == 0
     assert f("__webpack_require__.t('./heavy')") == 0
-    assert f("__non_webpack_require__('./heavy')") == 0
+    # cluster70 superseded: webpack's escape hatch loads the
+    # module, so __non_webpack_require__ counts as an entry pull.
+    assert f("__non_webpack_require__('./heavy')") == 1
     entry = ROOT / "frontend/src/workbench/entry.ts"
     if entry.exists():
         assert f(entry.read_text(encoding="utf-8")) == 19

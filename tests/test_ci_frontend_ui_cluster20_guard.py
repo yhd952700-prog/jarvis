@@ -47,6 +47,14 @@ def _synthetic_root(tmp_path):
         b"x" * 50)
     (tmp_path / "ui2-workbench" / "rig" / "rig-00" / "base.png").write_bytes(
         b"x" * 900)
+    # cluster26/43: measure_budget fail-closes on missing PWA
+    # manifests / workbench twin index; synthetic root carries them.
+    (tmp_path / "ui2-clean" / "manifest.webmanifest").write_text(
+        "{}", encoding="utf-8")
+    (tmp_path / "ui2-workbench" / "manifest.webmanifest").write_text(
+        "{}", encoding="utf-8")
+    (tmp_path / "ui2-workbench" / "index.html").write_text(
+        "<html>twin</html>", encoding="utf-8")
     return tmp_path
 
 

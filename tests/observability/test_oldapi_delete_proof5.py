@@ -23,7 +23,7 @@ SCRIPTS_RETAIN = {
     "/v1/a2a/notifications": 0,
     "/v1/auth/device": 2,
     "/v1/auth/local-session": 27,
-    "/v1/auth/logout": 8,
+    "/v1/auth/logout": 5,
     "/v1/auth/me": 38,
 }
 UI_ONLY = [

@@ -73,7 +73,10 @@ def _store(tmp_path: Path) -> ReminderStore:
 def _scheduler(tmp_path: Path, clock, *, tick_seconds: float = 0.01) -> LocalScheduler:
     return LocalScheduler(
         str(tmp_path / "sched.db"),
-        max_concurrency=1,
+        # Production default: seeded daily jobs (morning brief)
+        # become due on fake-clock jumps and must not starve the
+        # reminder fire/digest jobs behind a single slot.
+        max_concurrency=4,
         tick_seconds=tick_seconds,
         now_fn=clock,
         audit_sink=lambda action, outcome, details: None,
@@ -104,8 +107,14 @@ def _settled(scheduler: LocalScheduler, predicate):
     def check() -> bool:
         if not predicate():
             return False
+        # Only reminder handlers gate settling: register_local_jobs
+        # also seeds unrelated daily jobs (morning brief etc.) that
+        # become due when the fake clock jumps days and may run
+        # long; they are not part of the reminder state machine.
         return not any(
-            job["status"] == RUNNING for job in scheduler.list_jobs(None, 50)
+            job["status"] == RUNNING
+            and job["job_name"].startswith("jarvis.reminder.")
+            for job in scheduler.list_jobs(None, 50)
         )
 
     return check

@@ -451,11 +451,16 @@ class GoalWorkError(Exception):
     中文说明——两者都不允许笼统成"操作失败"。
     """
 
-    def __init__(self, status_code: int, code: str, detail: str) -> None:
+    def __init__(self, status_code: int, code: str, detail: str,
+                 extra: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.code = code
         self.detail = detail
+        # Structured public handles (e.g. approval_id) ride as
+        # extra fields: embedding them in prose gets the whole
+        # message masked as secret-shaped by the error authority.
+        self.extra = extra or {}
 
 
 class GoalPersistError(GoalWorkError):
@@ -476,10 +481,9 @@ class GoalCorruptError(GoalPersistError):
 
 def _http_from_goal_error(exc: GoalWorkError) -> HTTPException:
     """把 ``GoalWorkError`` 转成稳定的线路格式（code + message）。"""
-    return HTTPException(
-        status_code=exc.status_code,
-        detail={"code": exc.code, "message": exc.detail},
-    )
+    detail = {"code": exc.code, "message": exc.detail}
+    detail.update(getattr(exc, "extra", None) or {})
+    return HTTPException(status_code=exc.status_code, detail=detail)
 
 
 # ─── 账号归属（任务 / 子任务 / 产物 / 审计） ─────────────────────
@@ -1108,9 +1112,10 @@ class AIStateManager(SingletonMixin):
             raise GoalWorkError(
                 409,
                 "probation_approval_required",
-                f"员工「{employee.name}」还在试用期，这件活需要先经你批准"
-                f"（审批号：{verdict.get('approval_id') or approval_id or '无'}）。"
+                f"员工「{employee.name}」还在试用期，这件活需要先经你批准。"
                 "批准后带审批号重新派活即可；也可以在员工管理里直接转正。",
+                extra={"approval_id":
+                       verdict.get("approval_id") or approval_id or ""},
             )
 
     def _employee_takeover_gate(

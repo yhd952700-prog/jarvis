@@ -84,5 +84,9 @@ def test_manifests_are_scanned(tmp_path):
     (root / "ui2-clean/manifest.webmanifest").write_text(
         '{"icons":[{"src":"https://cdn.example/i.png"}]}',
         encoding="utf-8")
+    (root / "ui2-workbench/manifest.webmanifest").write_text(
+        "{}", encoding="utf-8")
+    (root / "ui2-workbench/index.html").write_text(
+        "<html>twin</html>", encoding="utf-8")
     measured = fg.measure_budget(root)
     assert measured["external_script_or_style_refs_max"] == 1

@@ -17,6 +17,7 @@ from src.common.policy_value import FORMAT_SEPARATOR_CATEGORIES
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import UNASSIGNED_PRIVATE_CATEGORIES
 
+import functools
 import itertools
 import re
 import unicodedata
@@ -125,7 +126,7 @@ _HOMOGLYPHS.update({
     chr(0x1F1E6 + i): chr(ord("a") + i) for i in range(26)})
 
 
-def shadow_fold_text(text: str) -> str:
+def _shadow_fold_text_uncached(text: str) -> str:
     """Judgement spelling: NFKD, homoglyphs, no marks/invisibles.
 
     A fullwidth/homoglyph/combining spelling of a reserved or
@@ -151,6 +152,19 @@ def shadow_fold_text(text: str) -> str:
         else:
             out.append(ch)
     return "".join(out)
+
+
+_shadow_fold_cached = functools.lru_cache(maxsize=8192)(
+    _shadow_fold_text_uncached)
+
+
+def shadow_fold_text(text: str) -> str:
+    # Pure fold, judged repeatedly on the same short identity
+    # spellings in hot paths (CI 53033426177 casbin p95);
+    # memoise bounded inputs only, semantics unchanged.
+    if type(text) is str and len(text) <= 256:
+        return _shadow_fold_cached(text)
+    return _shadow_fold_text_uncached(text)
 
 
 def strip_shadow_glyphs(text: str) -> str:
@@ -437,7 +451,7 @@ def normalize_principal(principal: object) -> str:
         value = value[colon + 1:].strip()
 
 
-def principal_or_none(value: Any) -> Optional[str]:
+def _principal_or_none_uncached(value: Any) -> Optional[str]:
     """Strict principal judgement for write surfaces, or None.
 
     Strings only (never str()-ified), ``human:`` spellings and NFC
@@ -647,6 +661,19 @@ def principal_or_none(value: Any) -> Optional[str]:
             secret_shaped_text(variant) for variant in variants):
         return None
     return canonical
+
+
+_principal_cached = functools.lru_cache(maxsize=8192)(
+    _principal_or_none_uncached)
+
+
+def principal_or_none(value: Any) -> Optional[str]:
+    # Pure judgement; hot paths re-judge the same principal many
+    # times per request (CI 53033426177 casbin p95).  Memoise
+    # bounded exact-str inputs only.
+    if type(value) is str and len(value) <= 256:
+        return _principal_cached(value)
+    return _principal_or_none_uncached(value)
 
 
 def principals_or_empty(value: Any) -> FrozenSet[str]:

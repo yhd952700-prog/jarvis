@@ -34,8 +34,12 @@ def test_folder_jobs_stat_check_before_every_read():
         assert "MAX_BYTES = 50 * 1024 * 1024" in text, name
         checks = [i for i in range(len(text))
                   if text.startswith("path.stat().st_size > MAX_BYTES", i)]
+        # Bounded-read authority spelling (stronger than the old
+        # stat+read_bytes pair: the cap is enforced in the read).
         reads = [i for i in range(len(text))
-                 if text.startswith("path.read_bytes()", i)]
+                 if text.startswith(
+                     "_read_bounded_bytes(path, MAX_BYTES)", i)]
+        assert "path.read_bytes()" not in text, name
         assert len(checks) == len(reads) >= 1, name
         assert all(c < r for c, r in zip(checks, reads)), name
 
@@ -44,24 +48,28 @@ def test_qr_and_archive_caps():
     qr = _text("qr")
     assert "MAX_BYTES = 50 * 1024 * 1024" in qr
     assert qr.index("src.stat().st_size > MAX_BYTES") < qr.index(
-        "src.read_text(")
+        "read_bounded_text(src, MAX_BYTES")
+    assert "src.read_text(" not in qr
     archive = _text("archive")
     assert "MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024" in archive
     assert archive.index(
         "total + size > MAX_TOTAL_BYTES") < archive.index(
-            "path.read_bytes()")
+            "_read_bounded_bytes(path, MAX_TOTAL_BYTES - total)")
+    assert "path.read_bytes()" not in archive
     assert "out.read_bytes()" not in archive
 
 
 def test_no_unbounded_documents_job_remains():
-    # A19 definition: no MAX_BYTES yet a whole-file read.  Archive is
-    # the sole remainder and is bounded by its total cap above.
+    # A19 definition: no MAX_BYTES yet a whole-file read.  Archive
+    # carries MAX_TOTAL_BYTES, so no uncapped job remains.
     uncapped = sorted(
         p.name for p in DOCS.glob("*_job.py")
         if "MAX_BYTES" not in p.read_text(encoding="utf-8",
+                                          errors="replace")
+        and "MAX_TOTAL_BYTES" not in p.read_text(encoding="utf-8",
                                           errors="replace")
         and ("read_bytes()" in p.read_text(encoding="utf-8",
                                            errors="replace")
              or "read_text(" in p.read_text(encoding="utf-8",
                                             errors="replace")))
-    assert uncapped == ["archive_job.py"], uncapped
+    assert uncapped == [], uncapped

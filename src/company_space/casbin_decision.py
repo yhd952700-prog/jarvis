@@ -29,6 +29,7 @@ policy 派生（不另存权威关系）：
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 import threading
@@ -40,6 +41,19 @@ from ..common.principal_names import principal_or_none
 from ..common.rbac_value import required_roles_or_none, roles_or_none
 
 log = logging.getLogger("jarvis.casbin_decision")
+
+# Judgement memoisation (CI 53033426177 perf spot-check): the
+# value judges are pure functions of bounded immutable inputs,
+# but each resolve re-ran the full shadow-fold/secret-shape
+# stack ~11x (grant/roles/required/principal), pushing hot-path
+# p95 past 5ms.  Cache the verdicts; semantics unchanged.
+_grant_id_cached = functools.lru_cache(maxsize=4096)(grant_id_or_none)
+_roles_cached = functools.lru_cache(maxsize=256)(
+    lambda roles: roles_or_none(list(roles)))
+_required_cached = functools.lru_cache(maxsize=1024)(
+    lambda required, roles: required_roles_or_none(
+        list(required) if required is not None else None, list(roles)))
+_principal_cached = functools.lru_cache(maxsize=4096)(principal_or_none)
 
 _MODEL_TEXT = """
 [request_definition]
@@ -121,15 +135,25 @@ def casbin_decide(memberships: List[Dict[str, Any]], space_id: str,
     widen -- a required-role list naming only unknown roles is a
     refusal, not "any member".
     """
-    space_id = grant_id_or_none(space_id)
-    vocab = roles_or_none(roles)
-    required = required_roles_or_none(required_roles, roles)
+    space_id = _grant_id_cached(space_id) \
+        if type(space_id) is str else grant_id_or_none(space_id)
+    vocab = _roles_cached(tuple(roles)) \
+        if isinstance(roles, (list, tuple)) else roles_or_none(roles)
+    if required_roles is None or isinstance(required_roles, (list, tuple)):
+        required = _required_cached(
+            tuple(required_roles) if required_roles is not None else None,
+            tuple(roles) if isinstance(roles, (list, tuple)) else ())
+    else:
+        required = required_roles_or_none(required_roles, roles)
     if space_id is None or vocab is None or required is None \
             or not isinstance(memberships, (list, tuple)) \
             or len(memberships) > 100000:
         return False
     enforcer = _build_enforcer(list(memberships), space_id, vocab)
-    subject = _principal_subject(principal_or_none(principal_id) or "")
+    subject = _principal_subject(
+        (_principal_cached(principal_id)
+         if type(principal_id) is str
+         else principal_or_none(principal_id)) or "")
     if not required:
         return bool(enforcer.enforce(subject, space_id,
                                      "space", "access"))

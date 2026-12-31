@@ -47,15 +47,9 @@ def test_delete_list_registers_r24_rehearsal_act2():
 
 # 生成客户端重生既有阻塞（2026-12-29 彩排第二幕真发现）：
 # generate_ts_client 对 HEAD openapi.yaml 即 fail-closed——以下 5 条
-# 与旧 6 面无关的路径被 schema_value 路径判定拒（secret 形状误拒）。
-# 批删同批重生生成客户端前须先修判定或生成器；本钉只许降不许增。
-GEN_CLIENT_BLOCKERS = {
-    "/v1/cross-device/devices/{device_id}/employee-bindings/{agent_id}",
-    "/v1/ops/token-efficiency/ranking",
-    "/v1/ops/token-efficiency/weekly",
-    "/v1/policy/host-command-confirmation",
-    "/v1/voice/voiceprint/model/download",
-}
+# 与旧 6 面无关的路径曾被 schema_value 路径判定拒（secret 形状误拒）；
+# 2026-12-31 路径判定纯路由形状豁免后阻塞归零，本钉只许降不许增。
+GEN_CLIENT_BLOCKERS = set()
 
 
 def test_gen_client_blockers_pinned_only_decrease():

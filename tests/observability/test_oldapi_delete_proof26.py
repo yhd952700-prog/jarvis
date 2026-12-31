@@ -33,7 +33,7 @@ def _epoch6_registry(monkeypatch):
     monkeypatch.setattr(_api_usage, "CANDIDATE_OP_EPOCHS",
                         {op: 1798578660.0 for op in EPOCH6})
     monkeypatch.setattr(_api_usage, "CANDIDATE_PREFIXES",
-                        ("/v1/accounts",))
+                        ("/v1/accounts", "/v1/a2a"))
 
 
 def test_candidate_gate_invalid_when_epoch_ops_unregistered(tmp_path):

@@ -429,7 +429,7 @@ def local_scheduler_enabled() -> bool:
     if raw in _FALSY:
         return False
     raise ValueError(
-        f"JARVIS_LOCAL_SCHEDULER must be one of {sorted(_TRUTHY | _FALSY)}"
+        f"JARVIS_LOCAL_SCHEDULER must be one of {sorted(_TRUTHY | set(_FALSY))}"
     )
 
 

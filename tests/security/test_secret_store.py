@@ -40,6 +40,12 @@ def _clear_env(monkeypatch):
         "LIUHAO_SECRET_STORE_DIR",
         "LIUHAO_SECRET_DEV_EPHEMERAL",
         "LIUHAO_ENV",
+        # Posture vars outrank LIUHAO_ENV (JARVIS_ENV first): a
+        # leaked JARVIS_ENV=test from another test would resolve
+        # non-production and defeat the production refusal.
+        "JARVIS_ENV",
+        "ENVIRONMENT",
+        "APP_ENV",
         "VAULT_ADDR",
         # JWT signing-key env vars. A *leaked* LIUHAO_JWT_SECRET (or its
         # aliases) from another test would make get_jwt_handler() build a

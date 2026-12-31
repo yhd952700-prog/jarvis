@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 DIRS = ["scripts", "ui2-clean", "ui2-workbench", "sidecar"]
 IMPORT = r"/v1/accounts/backup/import(?![-\w])"
 UI_ONLY = {
-    r"/v1/accounts/backup/export(?![-\w])": 2,
-    r"/v1/accounts/recovery/local(?![-\w])": 2,
-    r"/v1/knowledge/query(?![-\w])": 2,
+    r"/v1/accounts/backup/export(?![-\w])": 0,
+    r"/v1/accounts/recovery/local(?![-\w])": 0,
+    r"/v1/knowledge/query(?![-\w])": 0,
 }
 
 
@@ -42,7 +42,8 @@ def test_remaining_old_callers_ui_only_exact():
     for pat, n in UI_ONLY.items():
         hits = _hits(pat, DIRS)
         assert len(hits) == n, (pat, hits)
-        assert {d for d, _ in hits} == {"ui2-clean", "ui2-workbench"}
+        # UI callers migrated (R17): zero everywhere, no resurrection.
+        assert hits == [], (pat, hits)
 
 
 def test_delete_list_registers_r7_batch():

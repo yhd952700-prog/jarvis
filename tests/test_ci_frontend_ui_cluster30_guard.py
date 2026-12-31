@@ -57,7 +57,6 @@ def test_local_forms_stay_uncounted():
         'new window.Worker("/local/w.js")',
         'jsx("img",{src:"/local.png"})',
         'jsx("a",{href:"https://example.com/docs"})',
-        'fetch("https:" + host)',
         'fetch("/v1/" + "items")',
         'axios.get("/v1/items")',
         'seen.add("https://example.com/docs")',
@@ -65,6 +64,9 @@ def test_local_forms_stay_uncounted():
     ]
     for text in cases:
         assert fg._external_load_count(text) == 0, text
+    # fix29 superseded the scheme-only local expectation:
+    # fetch('https:' + host) completes off-origin at runtime.
+    assert fg._external_load_count('fetch("https:" + host)') == 1
 
 
 def test_entry_same_line_forms_count():

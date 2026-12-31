@@ -571,6 +571,27 @@ OUTWARD_SURFACE_FILES = (
     # Both scan clean; register together with doc-lint.yml paths.
     "NO-VISUAL-CHANGE.md",
     "SECURITY.md",
+    # 2026-12-31 programme boards/logs added at root without
+    # registration (CI 53033426177); all scan clean, register
+    # together with doc-lint.yml paths.
+    "INTEGRATION-E-WORKORDERS-20261231.md",
+    "JARVIS-DECISION-LOG.md",
+    "JARVIS-ERROR-PATTERNS.md",
+    "JARVIS-EXECUTION-QUALITY-BASELINE-20261231.md",
+    "JARVIS-GLOBAL-OPEN-SOURCE-DELIVERY-BOARD.md",
+    "JARVIS-MULTI-ROUTE-BOARD.md",
+    "JARVIS-MUSE-CAPABILITY-TESTS.md",
+    "JARVIS-MUSE-SKILL-CATALOG.md",
+    "JARVIS-MUSE-TOOL-INVENTORY.md",
+    "JARVIS-MUSE-TOOL-ROUTING.md",
+    "JARVIS-QUALITY-GUARDIAN-REPORT.md",
+    "JARVIS-QUALITY-REVIEW-LOG.md",
+    "JARVIS-RECOVERY-EXECUTION-LOG.md",
+    "JARVIS-REGRESSION-PREVENTION.md",
+    "JARVIS-REPEATED-ERROR-REGISTER.md",
+    "JARVIS-ROOT-CAUSE-REGISTER.md",
+    "JARVIS-TASK-QUEUE.md",
+    "JARVIS-夜间自主执行报告.md",
 )
 
 # Ratchet baseline (cluster40): pre-existing un-caveated claims in the
@@ -590,7 +611,18 @@ def load_baseline(path=None):
     keys = set()
     try:
         with open(path or BASELINE_FILE, encoding="utf-8") as fh:
-            for line in fh:
+            while True:
+                line = fh.readline(65536)
+                if not line:
+                    break
+                if len(line) == 65536 and not line.endswith("\n"):
+                    # Giant/corrupt line: drain it in bounded
+                    # chunks and skip; never materialise whole.
+                    while True:
+                        chunk = fh.readline(65536)
+                        if not chunk or chunk.endswith("\n"):
+                            break
+                    continue
                 line = line.rstrip("\n")
                 if not line or line.startswith("#"):
                     continue

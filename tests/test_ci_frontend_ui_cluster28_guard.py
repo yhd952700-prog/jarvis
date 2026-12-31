@@ -62,10 +62,14 @@ def test_local_forms_stay_uncounted():
         'import x from /*c*/ "./local.js";',
         'export * from /*c*/ "./local.js";',
         '<a href="https://example.com/">nav</a>',
-        '<meta property="og:image" content="https://cdn.example/og.png">',
     ]
     for text in cases:
         assert fg._external_load_count(text) == 0, text
+    # cluster38 superseded the og:image local expectation: share
+    # images are fetched by crawlers/previewers, so they count.
+    assert fg._external_load_count(
+        '<meta property="og:image" content="https://cdn.example/og.png">'
+    ) == 1
 
 
 def test_combined_forms_sum():

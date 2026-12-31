@@ -180,6 +180,7 @@ from __future__ import annotations
 from src.common.principal_names import (RESERVED_SPACE_IDS,
                                         RESERVED_SPACE_PREFIXES)
 
+import functools
 import math
 import re
 import time
@@ -494,7 +495,7 @@ def _glued_label(text: str) -> bool:
     return False
 
 
-def _label_judged(value: Any, high: int) -> Optional[str]:
+def _label_judged_uncached(value: Any, high: int) -> Optional[str]:
     if isinstance(value, str):
         value = str.__str__(value)
     text = label_or_none(value, high)
@@ -536,6 +537,18 @@ def _label_judged(value: Any, high: int) -> Optional[str]:
         # the placeholder vocabulary every other face refuses.
         return None
     return text
+
+
+_label_judged_cached = functools.lru_cache(maxsize=8192)(
+    _label_judged_uncached)
+
+
+def _label_judged(value: Any, high: int) -> Optional[str]:
+    # Pure label judgement re-run per row read in hot paths
+    # (CI 53033426177 casbin p95); memoise bounded exact inputs.
+    if type(value) is str and len(value) <= 512 and type(high) is int:
+        return _label_judged_cached(value, high)
+    return _label_judged_uncached(value, high)
 
 
 def company_owner_or_none(value: Any) -> Optional[str]:

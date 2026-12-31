@@ -42,7 +42,7 @@ def _epoch6_registry(monkeypatch):
     monkeypatch.setattr(_api_usage, "CANDIDATE_OP_EPOCHS",
                         {op: EPOCH for op in MIGRATED6})
     monkeypatch.setattr(_api_usage, "CANDIDATE_PREFIXES",
-                        ("/v1/accounts",))
+                        ("/v1/accounts", "/v1/a2a"))
 
 
 def test_migrated6_epochs_registered():

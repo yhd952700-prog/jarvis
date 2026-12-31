@@ -56,10 +56,10 @@ def test_small_file_faces_no_whole_read_bytes():
                 bounded += 1
     # Registered exclusions: stamped/source verify faces and
     # encrypt_file take arbitrary-size user files by API contract.
+    # manifest.py faces migrated to bounded reads since; only the
+    # encrypt_file arbitrary-size face remains.
     assert sorted(f.rsplit(":", 1)[0] for f in found) == [
         "src/security/encryption.py",
-        "src/selfupgrade/manifest.py",
-        "src/selfupgrade/manifest.py",
     ], found
     assert bounded >= 36, bounded
 

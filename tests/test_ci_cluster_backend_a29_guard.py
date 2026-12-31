@@ -6,6 +6,8 @@ common/documents: plugin source, skill manifest, RoT/TSA/key PEMs,
 identity registry, desktop/startup/audit log tails, artifact verify
 hashing.  Every remaining bare read in src/ (outside dual_engine and
 common) is allowlisted below with its bound; a new one fails here.
+Census shrunk 2026-12-31: the other faces migrated to bounded
+reads, so their allowlist entries are deleted, not kept as slack.
 """
 import ast
 import pathlib
@@ -14,20 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 # file -> (count, bound)
 ALLOW = {
-    "src/workbench/agent_identity.py": (1, "atomic_write_bytes authority; streaming needs authority expansion"),
-    "src/upgrade/startup_probe.py": (3, "_LogCapture tail-seek bounded + its API"),
-    "src/selfupgrade/state.py": (1, "tail seek 64KiB"),
-    "src/selfmod/sandbox.py": (1, "tail seek clamped max_bytes"),
-    "src/security/upload_scan.py": (1, "tar member size <= budget pre-check"),
-    "src/observability/death_report.py": (1, "tail seek LOG_TAIL_MAX_BYTES"),
-    "src/logging_config.py": (1, "stat size cap pre-check"),
-    "src/knowledge/extractors.py": (2, "ole get_size cap pre-check"),
-    "src/kernels/audit/__init__.py": (2, "tail seek bounded"),
-    "src/gateway/files.py": (3, "stat size cap pre-check"),
-    "src/gateway/data_portability.py": (1, "stat size cap pre-check"),
-    "src/gateway/account_backup.py": (1, "stat size cap pre-check"),
-    "src/desktop/service.py": (1, "tail cap 4MiB"),
-    "src/config_manager.py": (2, "stat size cap pre-check"),
+    "src/upgrade/startup_probe.py": (2, "_LogCapture tail-seek bounded + its API"),
     "src/computer/backends/browser.py": (1, "browser session API, not a file"),
     "src/ai/deep_research.py": (1, "browser session API, not a file"),
 }

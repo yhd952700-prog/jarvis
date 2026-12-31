@@ -15,7 +15,8 @@ the shape bootstrap_log/atomic_write/diagnostics_value already had.
 
 Registered bare-``read()`` exclusions (not file tails): http_client
 caller-stream contract, browser/deep-research session reads,
-restricted-python stdin, startup-probe StringIO capture.
+startup-probe StringIO capture (restricted-python stdin
+face migrated to a capped read and left the census).
 """
 import ast
 from pathlib import Path
@@ -33,7 +34,6 @@ ALLOWLIST = {
     "src/ai/deep_research.py": 1,
     "src/common/http_client.py": 5,
     "src/computer/backends/browser.py": 1,
-    "src/plugins/sandbox/backends/restricted_python_backend.py": 1,
     "src/upgrade/startup_probe.py": 2,
 }
 

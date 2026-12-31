@@ -836,9 +836,22 @@ def _etcd_header_ok(value: dict) -> bool:
         return False
     from src.common.version_value import judged_counter_version
 
-    return all(judged_counter_version(
-        item, allow_text=True) is not None
-        for item in header.values())
+    # cluster_id/member_id are proto3 uint64 (real etcd values
+    # exceed the int64 counter cap, CI 53033426177); judge them
+    # as canonical uint64 text/int, revision/raft_term as counters.
+    def _uint64_ok(item) -> bool:
+        if type(item) is int:
+            return 0 <= item <= 2**64 - 1
+        return (type(item) is str and item.isdigit()
+                and len(item) <= 20
+                and (len(item) == 1 or not item.startswith("0"))
+                and int(item) <= 2**64 - 1)
+
+    return all(
+        _uint64_ok(item)
+        if field in ("cluster_id", "member_id")
+        else judged_counter_version(item, allow_text=True) is not None
+        for field, item in header.items())
 
 
 def _etcd_envelope_ok(value: dict, rows: int) -> bool:
