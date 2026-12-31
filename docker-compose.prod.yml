@@ -295,6 +295,19 @@ services:
       # 无弱默认：未设 POSTGRES_PASSWORD 时为空，postgres 官方镜像拒绝
       # 初始化（fail-closed）；启用 infra profile 前必须显式设置。
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
+    # Entrypoint must run as postgres: cap_drop ALL leaves root
+    # without DAC_OVERRIDE, so on restart its find/chmod over the
+    # 0700 postgres-owned data dir dies Permission denied and the
+    # container crash-loops (run 53051644307 infra job). Same form
+    # as the replica service. Top-level chown keeps a fresh
+    # root-owned volume usable; contents are already postgres-owned
+    # after first init.
+    command:
+      - sh
+      - -c
+      - >-
+        chown postgres:postgres /var/lib/postgresql/data;
+        exec gosu postgres docker-entrypoint.sh postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -346,9 +359,10 @@ services:
       - sh
       - -c
       - >-
+        chown redis:redis /data;
         if [ -z "$$REDIS_PASSWORD" ]; then
         echo 'REDIS_PASSWORD must be set (no default)' >&2; exit 1; fi;
-        printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec docker-entrypoint.sh redis-server - --appendonly yes
+        printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec gosu redis docker-entrypoint.sh redis-server - --appendonly yes
     volumes:
       - redis_data:/data
     healthcheck:

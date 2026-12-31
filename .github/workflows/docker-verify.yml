@@ -172,8 +172,10 @@ jobs:
           [ "$($C exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --no-auth-warning GET ci:probe')" = "persist-me" ]
           curl -fsS -X POST http://127.0.0.1:6333/collections/ci_probe/points/search \
             -H "api-key: $QDRANT_API_KEY" -H 'Content-Type: application/json' \
-            -d '{"vector":[0.1,0.2,0.3,0.4],"limit":1}' | grep -q persist-me
-          $C exec -T etcd etcdctl get ci/probe | grep -q persist-me
+            -d '{"vector":[0.1,0.2,0.3,0.4],"limit":1}' -o /tmp/qdrant-search.json
+          grep -q persist-me /tmp/qdrant-search.json
+          $C exec -T etcd etcdctl get ci/probe > /tmp/etcd-probe.txt
+          grep -q persist-me /tmp/etcd-probe.txt
           echo "persistence + recovery verified for postgres/redis/qdrant/etcd"
       - name: Collect failure logs
         if: failure()
@@ -330,7 +332,8 @@ jobs:
           curl -fsS http://127.0.0.1:18080/v1/health
           curl -fsS http://127.0.0.1:18080/v1/ready
           # Frontend shell served by the same process (ui2 workbench).
-          curl -fsS http://127.0.0.1:18080/ | grep -qi '<html'
+          curl -fsS -o /tmp/frontend.html http://127.0.0.1:18080/
+          grep -qi '<html' /tmp/frontend.html
           curl -fsS -o /dev/null http://127.0.0.1:18080/ui2/
           # nginx -> api reverse proxy path.
           curl -fsS http://127.0.0.1:18081/v1/health
@@ -338,7 +341,8 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/v1/metrics/prometheus)
           echo "metrics without token: $code"; [ "$code" = "403" ] || [ "$code" = "401" ]
           curl -fsS -H "Authorization: Bearer $JARVIS_METRICS_TOKEN" \
-            http://127.0.0.1:18080/v1/metrics/prometheus | grep -q '^# HELP'
+            -o /tmp/metrics.txt http://127.0.0.1:18080/v1/metrics/prometheus
+          grep -q '^# HELP' /tmp/metrics.txt
           # Business API must answer (auth challenge is fine, 5xx is not).
           code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/v1/dashboard/summary)
           echo "dashboard/summary: $code"; [ "$code" -lt 500 ]

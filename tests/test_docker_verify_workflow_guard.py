@@ -118,8 +118,13 @@ def test_redis_starts_via_entrypoint_for_data_ownership():
                 continue
             checked += 1
             text = " ".join(svc["command"])
-            assert "exec docker-entrypoint.sh redis-server -" in text, (
-                rel, name)
+            # Run 53051644307: entrypoint as root crash-looped on
+            # restart -- cap_drop ALL (no DAC_OVERRIDE) cannot traverse
+            # the 0700 redis-owned appendonlydir in its find/chown.
+            # Drop to redis first (gosu), top-level chown /data only.
+            assert ("exec gosu redis docker-entrypoint.sh redis-server -"
+                    in text), (rel, name)
+            assert "chown redis:redis /data" in text, (rel, name)
             assert svc.get("cap_drop") == ["ALL"], (rel, name)
     assert checked == 8, checked
 
@@ -154,3 +159,35 @@ def test_postgres_replica_entrypoint_runs_as_postgres():
     assert text.index("chmod 0600 /tmp/.pgpass") < text.index(
         "chown postgres:postgres /tmp/.pgpass")
     assert "chmod 0700 /var/lib/postgresql/data" not in text
+
+
+def test_postgres_entrypoint_runs_as_postgres():
+    # Run 53051644307 infra job: postgres + redis crash-looped on
+    # down/up persistence restart -- entrypoint as root without
+    # DAC_OVERRIDE (cap_drop: ALL) died in find/chmod over the 0700
+    # postgres-owned data dir (chmod Operation not permitted, find
+    # Permission denied). Every postgres service must drop to the
+    # postgres user before the entrypoint, like the replica already
+    # did; a top-level chown keeps fresh volumes usable.
+    checked = 0
+    for rel in ("docker-compose.infra.yml", "docker-compose.prod.yml",
+                "infra/postgres/docker-compose.yml"):
+        for name, svc in (_compose(rel).get("services") or {}).items():
+            if "postgres:15" not in str((svc or {}).get("image", "")):
+                continue
+            checked += 1
+            text = " ".join(svc.get("command") or [])
+            assert "exec gosu postgres docker-entrypoint.sh postgres" \
+                in text, (rel, name, text)
+            assert svc.get("cap_drop") == ["ALL"], (rel, name)
+    assert checked == 4, checked
+
+
+def test_docker_verify_no_curl_pipe_grep_sigpipe():
+    # Run 53051644307 production job: health/ready were ok, then
+    # `curl .../ | grep -qi '<html'` died curl (23) Failure writing
+    # output -- grep -q closes the pipe on first match, curl takes
+    # SIGPIPE, pipefail fails the step. Probes must download to a
+    # file and grep the file, never pipe curl into grep -q.
+    for line in WORKFLOW.splitlines():
+        assert not ("curl" in line and "| grep" in line), line

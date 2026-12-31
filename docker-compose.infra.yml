@@ -44,6 +44,19 @@ services:
       POSTGRES_DB: jarvis_ai_os
       POSTGRES_USER: jarvis
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env - no default for security}
+    # Entrypoint must run as postgres: cap_drop ALL leaves root
+    # without DAC_OVERRIDE, so on restart its find/chmod over the
+    # 0700 postgres-owned data dir dies Permission denied and the
+    # container crash-loops (run 53051644307 infra job). Same form
+    # as the replica service. Top-level chown keeps a fresh
+    # root-owned volume usable; contents are already postgres-owned
+    # after first init.
+    command:
+      - sh
+      - -c
+      - >-
+        chown postgres:postgres /var/lib/postgresql/data;
+        exec gosu postgres docker-entrypoint.sh postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init-extensions.sql:/docker-entrypoint-initdb.d/init-extensions.sql:ro
@@ -97,7 +110,7 @@ services:
       - sh
       - -c
       - >-
-        printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
+        chown redis:redis /data; printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec gosu redis docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
     ports:
