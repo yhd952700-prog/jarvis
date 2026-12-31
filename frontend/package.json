@@ -48,6 +48,7 @@
   },
   "description": "Jarvis workbench islands (roster/chat/create) built and injected into ui2-clean/index.html; sole frontend component layer",
   "devDependencies": {
+    "@types/node": "26.6.12",
     "@types/papaparse": "^5.5.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
@@ -75,7 +76,7 @@
     "build:xterm": "vite build --config vite.xterm.config.ts",
     "gate:budget": "python3 ../scripts/frontend_gates.py budget",
     "gate:visual": "python3 ../scripts/frontend_gates.py visual",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json && tsc --noEmit -p tsconfig.node.json",
     "build:en-dict": "vite build --config vite.en-dict.config.ts",
     "build:pinyin": "vite build --config vite.pinyin.config.ts",
     "build:secondary": "vite build --config vite.secondary.config.ts",

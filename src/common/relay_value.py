@@ -402,8 +402,10 @@ def clean_device_id(value: Any) -> Optional[str]:
         return None
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import reserved_principal_identity
+    from src.common.catalog_value import _leet_reserved_refused
     if _windows_alias_stem(value) \
-            or reserved_principal_identity(value):
+            or reserved_principal_identity(value) \
+            or _leet_reserved_refused(value):
         return None
     return value
 

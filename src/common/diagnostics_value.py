@@ -222,6 +222,9 @@ def _segment_refused(segment: str, *, first: bool = False,
             shadow_word(word)
             for word in RESERVED_PRINCIPAL_IDENTITIES}:
         return True
+    from src.common.catalog_value import _leet_reserved_refused
+    if _leet_reserved_refused(stem):
+        return True
     return judged_text(segment, _NAME_MAX) is None \
         or judged_text(stem, _NAME_MAX) is None
 

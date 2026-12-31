@@ -219,7 +219,9 @@ def mcp_name_or_none(value: Any) -> Optional[str]:
         return None
     from .path_value import _windows_alias_stem
 
-    if reserved_principal_identity(text) or _windows_alias_stem(text):
+    from .catalog_value import _leet_reserved_refused
+    if reserved_principal_identity(text) or _windows_alias_stem(text) \
+            or _leet_reserved_refused(text):
         return None
     return text
 

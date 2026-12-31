@@ -52,7 +52,9 @@ def judged_member_id(value: Any) -> str:
     if not text:
         return ""
     text = normalize_principal(text)
-    if not text or reserved_principal_identity(text):
+    from .catalog_value import _leet_reserved_refused
+    if not text or reserved_principal_identity(text) \
+            or _leet_reserved_refused(text):
         return ""
     if _windows_alias_stem(text) or text.endswith("."):
         return ""

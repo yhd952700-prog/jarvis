@@ -677,9 +677,11 @@ def provider_type_or_none(value: Any) -> Optional[str]:
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import reserved_principal_identity
 
+    from src.common.catalog_value import _leet_reserved_refused
     if token in _RESERVED_IDENTITIES \
             or reserved_principal_identity(token) \
-            or _windows_alias_stem(token):
+            or _windows_alias_stem(token) \
+            or _leet_reserved_refused(token):
         return None
     return token
 

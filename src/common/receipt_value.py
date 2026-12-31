@@ -83,7 +83,9 @@ def receipt_email_or_empty(value: Any) -> str:
 def receipt_number_or_empty(value: Any) -> str:
     """Trimmed receipt number, or "" when absent/invalid."""
     number = _canonical(value)
-    if not number or number.casefold() in _RESERVED_NUMBERS:
+    from src.common.catalog_value import _leet_reserved_refused
+    if not number or number.casefold() in _RESERVED_NUMBERS \
+            or _leet_reserved_refused(number):
         return ""
     if len(number) > MAX_RECEIPT_NUMBER_CHARS:
         return ""

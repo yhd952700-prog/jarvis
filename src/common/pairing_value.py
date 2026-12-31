@@ -47,8 +47,10 @@ def device_id_or_none(value: Any) -> Optional[str]:
     from .path_value import _windows_alias_stem
     from .principal_names import reserved_principal_identity
 
+    from .catalog_value import _leet_reserved_refused
     if _windows_alias_stem(text) \
-            or reserved_principal_identity(text):
+            or reserved_principal_identity(text) \
+            or _leet_reserved_refused(text):
         return None
     return text
 

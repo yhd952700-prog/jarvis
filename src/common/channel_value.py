@@ -224,8 +224,10 @@ def credential_or_none(value: Any) -> Optional[str]:
             or _shadow_blank(value):
         return None
     text = value.strip(" \t")
+    from src.common.catalog_value import _leet_reserved_refused
     if not text or len(text) > 512 or _unsafe(text) \
-            or reserved_principal_identity(text):
+            or reserved_principal_identity(text) \
+            or _leet_reserved_refused(text):
         return None
     if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F
            for ch in text):
