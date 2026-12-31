@@ -78,6 +78,7 @@ from src.common.anchor_value import (
     signature_text_or_none,
     token_text_or_none,
 )
+from src.common.atomic_write import atomic_write_bytes
 from src.common.base64_codec import b64_decode
 
 der_generalized_time = encode_generalized_time  # der_* 薄别名面（__all_der__）
@@ -159,10 +160,10 @@ def _mint_via_openssl(
         cert = pathlib.Path(d) / "signer.pem"
         key = pathlib.Path(d) / "signer.key"
         chain = pathlib.Path(d) / "chain.pem"
-        q.write_bytes(query_der)
-        cert.write_bytes(signer_cert_pem)
-        key.write_bytes(signer_key_pem)
-        chain.write_bytes(chain_cert_pem)
+        atomic_write_bytes(q, query_der)
+        atomic_write_bytes(cert, signer_cert_pem)
+        atomic_write_bytes(key, signer_key_pem)
+        atomic_write_bytes(chain, chain_cert_pem)
         r = subprocess.run(
             [
                 exe,
