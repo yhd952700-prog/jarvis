@@ -74,6 +74,7 @@ from src.common.credential_value import (
     salt_or_none, secret_or_empty,
 )
 from src.common.atomic_write import (
+    atomic_write_bytes,
     atomic_write_text,
     exclusive_file_lock,
     read_text_with_retry,
@@ -719,10 +720,8 @@ def resolve_secret_store() -> CredentialFileStore:
         if DEFAULT_SECRETS_PATH.is_file():
             # 一次性迁移：仓库旧文件复制到数据目录新位置，原文件保留。
             try:
-                import shutil
-
                 new_path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(DEFAULT_SECRETS_PATH, new_path)
+                atomic_write_bytes(new_path, DEFAULT_SECRETS_PATH.read_bytes())
                 logger.info(
                     "凭据文件已从仓库 config/ 迁移到数据目录：%s（原文件保留）",
                     new_path,
