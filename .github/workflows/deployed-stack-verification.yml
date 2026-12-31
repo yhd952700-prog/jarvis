@@ -89,7 +89,9 @@ jobs:
             sleep 1
           done
           curl -fsS -H "Authorization: Bearer ci-observability-scrape-token" \
-              http://127.0.0.1:8010/v1/metrics/prometheus | grep -q "^# HELP" \
+              -o /tmp/metrics.txt http://127.0.0.1:8010/v1/metrics/prometheus \
+            || { echo "::error ::gateway did not export metrics on :8010"; exit 1; }
+          grep -q "^# HELP" /tmp/metrics.txt \
             || { echo "::error ::gateway did not export metrics on :8010"; exit 1; }
 
       # --mode docker starts the Prometheus/Alertmanager stack itself, forces a

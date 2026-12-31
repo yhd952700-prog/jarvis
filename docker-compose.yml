@@ -139,6 +139,17 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-jarvis}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env — no default for security}
       POSTGRES_DB: ${POSTGRES_DB:-jarvis}
+    # Entrypoint must run as postgres: cap_drop ALL leaves root
+    # without DAC_OVERRIDE, so on restart its find/chmod over the
+    # 0700 postgres-owned data dir dies Permission denied and the
+    # container crash-loops (run 53051644307 infra job). Top-level
+    # chown keeps a fresh empty/named volume usable.
+    command:
+      - sh
+      - -c
+      - >-
+        chown postgres:postgres /var/lib/postgresql/data;
+        exec gosu postgres docker-entrypoint.sh postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
     # 不暴露到主机 —— 仅容器网络内可达，通过 app 服务中转

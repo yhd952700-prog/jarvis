@@ -125,6 +125,8 @@ def test_redis_starts_via_entrypoint_for_data_ownership():
             assert ("exec gosu redis docker-entrypoint.sh redis-server -"
                     in text), (rel, name)
             assert "chown redis:redis /data" in text, (rel, name)
+            assert {"CHOWN", "SETGID", "SETUID"} <= set(
+                svc.get("cap_add") or []), (rel, name)
             assert svc.get("cap_drop") == ["ALL"], (rel, name)
     assert checked == 8, checked
 
@@ -170,7 +172,8 @@ def test_postgres_entrypoint_runs_as_postgres():
     # postgres user before the entrypoint, like the replica already
     # did; a top-level chown keeps fresh volumes usable.
     checked = 0
-    for rel in ("docker-compose.infra.yml", "docker-compose.prod.yml",
+    for rel in ("docker-compose.yml", "docker-compose.infra.yml",
+                "docker-compose.prod.yml",
                 "infra/postgres/docker-compose.yml"):
         for name, svc in (_compose(rel).get("services") or {}).items():
             if "postgres:15" not in str((svc or {}).get("image", "")):
@@ -180,7 +183,14 @@ def test_postgres_entrypoint_runs_as_postgres():
             assert "exec gosu postgres docker-entrypoint.sh postgres" \
                 in text, (rel, name, text)
             assert svc.get("cap_drop") == ["ALL"], (rel, name)
-    assert checked == 4, checked
+            # gosu + top-level chown need these caps; without them
+            # the wrapper dies before the entrypoint.
+            assert {"CHOWN", "SETGID", "SETUID"} <= set(
+                svc.get("cap_add") or []), (rel, name)
+            if "hot_standby" not in text:  # replica chowns its own way
+                assert ("chown postgres:postgres "
+                        "/var/lib/postgresql/data") in text, (rel, name)
+    assert checked == 5, checked
 
 
 def test_docker_verify_no_curl_pipe_grep_sigpipe():
@@ -189,5 +199,9 @@ def test_docker_verify_no_curl_pipe_grep_sigpipe():
     # output -- grep -q closes the pipe on first match, curl takes
     # SIGPIPE, pipefail fails the step. Probes must download to a
     # file and grep the file, never pipe curl into grep -q.
-    for line in WORKFLOW.splitlines():
+    deployed = (ROOT / ".github/workflows/"
+                "deployed-stack-verification.yml").read_text(
+                    encoding="utf-8")
+    for line in (WORKFLOW + deployed).splitlines():
         assert not ("curl" in line and "| grep" in line), line
+        assert not ("metrics/prometheus | grep" in line), line
