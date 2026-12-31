@@ -98,8 +98,14 @@ def _strip_redacted_placeholders(text: str) -> str:
     not a labelled secret, and must not mask the surrounding
     command (authority G5). A placeholder glued to a real
     value is not stripped."""
+    # Exact gate: cannot match without a redacted marker; the
+    # scan hung >300s on long tokens (ci53033426177 feed/
+    # deadletter timeouts).
+    lowered = text.lower()
+    if "redacted" not in lowered and "***" not in text:
+        return text
     return re.sub(
-        r"(?i)[A-Za-z0-9_-]*(?:password|passwd|token|secret|api-?key"
+        r"(?i)(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,64}?(?:password|passwd|token|secret|api-?key"
         r"|otp|pin|cookie|dsn|credential|session|private-?key"
         r"|access-?key)\s*[=:]\s*"
         r"(?:\*\*\*REDACTED\*\*\*|\*\*\*|<redacted>|\[redacted\])"

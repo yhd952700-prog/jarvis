@@ -407,7 +407,7 @@ def _secret_shaped(text: str) -> bool:
     _lowered = text.lower()
     if "redacted" in _lowered or "***" in text:
         text = re.sub(
-            r"(?i)[A-Za-z0-9_-]*(?:password|passwd|token|secret|api-?key"
+            r"(?i)(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,64}?(?:password|passwd|token|secret|api-?key"
             r"|otp|pin|cookie|dsn|credential|session|private-?key"
             r"|access-?key)\s*[=:]\s*"
             r"(?:\*\*\*REDACTED\*\*\*|\*\*\*|<redacted>|\[redacted\])"
