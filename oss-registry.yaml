@@ -5991,6 +5991,13 @@ non_python_components:
     shipped: false
     source: https://github.com/Thysrael/Horizon
     evidence: Thysrael/Horizon 24564 stars MIT and about 20MB repository read 2026-12-30, personal AI news radar aggregating and filtering news into a daily signal briefing; pinned dev preset single exit src/common/horizon_status.py, status entry horizon-check only, never imports horizon or fetches news or calls a model, not bundled, install and any run need Hughes approval.
+  - name: deno
+    version: preset
+    license: MIT
+    category: js-runtime
+    shipped: false
+    source: https://github.com/denoland/deno
+    evidence: denoland/deno 109137 stars MIT read 2026-12-30, latest release v2.9.10 linux x64 zip 43006120 bytes, hot JavaScript/TypeScript runtime; pinned dev preset single exit src/common/deno_status.py, status entry deno-check only, never installs or runs Deno or executes code, not bundled, install and any run need Hughes approval.
   - name: ortools
     version: preset
     license: Apache-2.0

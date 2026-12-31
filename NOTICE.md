@@ -704,6 +704,11 @@ briefing), status entry only; not bundled, installed
 or redistributed, fetching and model calls stay off,
 installing and any run need Hughes approval.
 
+Deno (denoland/deno, MIT): optional dev-time JS/TS
+runtime part preset, status entry only; not bundled,
+installed or redistributed, code execution stays off,
+installing and any run need Hughes approval.
+
 OR-Tools (google/or-tools, Apache-2.0): optional dev-time
 optimization part preset (CP-SAT/routing/scheduling),
 status entry only; not bundled, installed or

@@ -447,6 +447,9 @@ _CATALOG = [
     ("horizon-check", "新闻雷达状态（Horizon 预置、"
      "只查状态不安装不运行不抓新闻不调模型，热门零件运行须批准）",
      "horizon", "MIT"),
+    ("deno-check", "JS/TS 运行时状态（Deno 预置、"
+     "只查状态不安装不运行不执行代码，热门零件运行须批准）",
+     "deno", "MIT"),
     ("openmausbot-check", "整机智能体状态（OpenMausBot 预置、"
      "只查状态不安装不运行不起机器人/虚拟机，整机对手只学"
      "设计抽零件，运行须批准）",
@@ -906,6 +909,8 @@ _EXAMPLES: Dict[str, Any] = {
                             "预置状态", "status", {}),
     "horizon-check": ("输入 status 查 Horizon 新闻雷达"
                         "预置状态", "status", {}),
+    "deno-check": ("输入 status 查 Deno JS/TS 运行时"
+                     "预置状态", "status", {}),
     "openmausbot-check": ("输入 status 查 OpenMausBot 整机"
                             "智能体预置状态", "status", {}),
     "kafka-bootstrap-check": ("粘贴 Kafka 代理列表",
@@ -4111,6 +4116,18 @@ def _run_horizon_check(text: str,
     return horizon_status()
 
 
+def _run_deno_check(text: str,
+                    options: Dict[str, Any]
+                    ) -> Dict[str, Any]:
+    from src.common.deno_status import deno_status
+
+    if options:
+        raise _bad("deno-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("deno-check text must be: status")
+    return deno_status()
+
+
 def _run_biome_check(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.biome_status import biome_status
@@ -4790,6 +4807,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "ty-check": _run_ty_check,
     "agent-reach-check": _run_agent_reach_check,
     "horizon-check": _run_horizon_check,
+    "deno-check": _run_deno_check,
     "openmausbot-check": _run_openmausbot_check,
     "kafka-bootstrap-check": _run_kafka_bootstrap_check,
     "nats-url-check": _run_nats_url_check,
