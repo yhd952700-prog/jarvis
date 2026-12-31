@@ -555,6 +555,32 @@ for _pre in ("importlib._bootstrap_external",
                     "SourcelessFileLoader", "NamespaceLoader"):
         _ast_register([f"{_pre}.{_loader}"],
                       "module", 0, ("name", "fullname"))
+# 模块属性别名链按名面（registry89）：zipimport 暴露
+# _bootstrap/_bootstrap_external/_imp、importlib 暴露
+# _imp、importlib.util 暴露 _imp、importlib.abc 暴露
+# _bootstrap_external（实查 zipimport._bootstrap is
+# _frozen_importlib），经这些别名链的 _gcd_import/外部
+# loader 构造/_imp 按名探活与 registry88 frozen 链同一
+# 本体，只登记 frozen/_bootstrap 链漏认假绿。实跑
+# zipimport._bootstrap._gcd_import('json.decoder') 后
+# sys.modules 有该模块。普通对象与变量参数不认。
+for _fn in ("_gcd_import", "_find_and_load",
+            "_find_and_load_unlocked", "_builtin_from_name",
+            "_find_spec", "_resolve_name", "_new_module",
+            "ModuleSpec", "spec_from_loader"):
+    _ast_register([f"zipimport._bootstrap.{_fn}"],
+                  "module", 0, ("name",))
+for _pre in ("zipimport._bootstrap_external",
+             "importlib.abc._bootstrap_external"):
+    for _loader in ("SourceFileLoader", "ExtensionFileLoader",
+                    "SourcelessFileLoader", "NamespaceLoader"):
+        _ast_register([f"{_pre}.{_loader}"],
+                      "module", 0, ("name", "fullname"))
+for _pre in ("zipimport._imp", "importlib._imp",
+             "importlib.util._imp"):
+    for _fn in ("is_builtin", "is_frozen", "is_frozen_package",
+                "find_frozen", "get_frozen_object", "init_frozen"):
+        _ast_register([f"{_pre}.{_fn}"], "module", 0, ("name",))
 _ast_register(["spec_from_file_location", "importlib.util.spec_from_file_location",
                "SourceFileLoader", "ExtensionFileLoader", "SourcelessFileLoader",
                "importlib.machinery.SourceFileLoader",
@@ -1046,7 +1072,9 @@ def _roots_from_ast(text):
                          "importlib._bootstrap._resolve_name",
                          "_bootstrap._resolve_name",
                          "_frozen_importlib._gcd_import",
-                         "_frozen_importlib._resolve_name"):
+                         "_frozen_importlib._resolve_name",
+                         "zipimport._bootstrap._gcd_import",
+                         "zipimport._bootstrap._resolve_name"):
                 pkg_arg = node.args[1] if len(node.args) > 1 else None
                 if pkg_arg is None:
                     for kw in node.keywords:
@@ -3126,6 +3154,31 @@ def test_scanner_detects_frozen_alias_name_imports():
         "g = _frozen_importlib._gcd_import('.sub', package='seventhpkg')\n"
         "h = cache._gcd_import('not_a_pkg')\n"
         "i = _frozen_importlib._gcd_import(modname)\n"
+    )
+    assert _roots_from_text(text) == {
+        "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
+        "fifthpkg", "sixthpkg", "seventhpkg",
+    }
+
+def test_scanner_detects_module_attribute_alias_name_imports():
+    # 模块属性别名链按名面（registry89）：zipimport 暴露
+    # _bootstrap/_bootstrap_external/_imp、importlib/util
+    # 暴露 _imp、importlib.abc 暴露 _bootstrap_external，
+    # 经别名链的 _gcd_import/loader 构造/_imp 探活按名
+    # 字面量真导入/加载，是 registry88 frozen 链同族，
+    # 只登记 frozen 链漏认假绿。实跑 zipimport._bootstrap.
+    # _gcd_import('json.decoder') 后 sys.modules 有该模块。
+    # 普通对象与变量参数不认。src/scripts 内此形零命中。
+    text = (
+        "a = zipimport._bootstrap._gcd_import('probepkg.sub')\n"
+        "b = zipimport._bootstrap_external.SourceFileLoader('secondpkg', path)\n"
+        "c = zipimport._imp.is_builtin('thirdpkg')\n"
+        "d = importlib._imp.init_frozen('fourthpkg')\n"
+        "e = importlib.util._imp.is_frozen('fifthpkg')\n"
+        "f = importlib.abc._bootstrap_external.NamespaceLoader('sixthpkg', [], None)\n"
+        "g = zipimport._bootstrap._gcd_import('.sub', package='seventhpkg')\n"
+        "h = cache._gcd_import('not_a_pkg')\n"
+        "i = zipimport._bootstrap._gcd_import(modname)\n"
     )
     assert _roots_from_text(text) == {
         "probepkg", "secondpkg", "thirdpkg", "fourthpkg",
