@@ -11,6 +11,7 @@ def test_temp_sweep_stamp_uses_atomic_write_authority():
     text = SRC.read_text(encoding="utf-8")
     assert "atomic_write_json" in text
     body = text.split("def _write_stamp")[1].split("\ndef ")[0]
+    body = "\n".join(l for l in body.splitlines() if not l.strip().startswith("#"))
     assert "mkstemp" not in body
     assert "os.replace" not in body
     assert "json.dump" not in body

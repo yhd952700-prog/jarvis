@@ -9,5 +9,6 @@ def test_hipaa_face_deleted():
 
 
 def test_compliance_package_no_hipaa_exports():
-    text = (ROOT / "src/compliance/__init__.py").read_text()
-    assert "hipaa" not in text.lower()
+    init = ROOT / "src/compliance/__init__.py"
+    # compliance package itself deleted in a later batch; absent = no exports
+    assert not init.exists() or "hipaa" not in init.read_text().lower()
