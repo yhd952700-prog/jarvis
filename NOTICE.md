@@ -727,6 +727,12 @@ checker part preset, status entry only; not bundled,
 installed or redistributed (wheel about 18MB),
 installing and type-check runs need Hughes approval.
 
+vLLM (vllm-project/vllm, Apache-2.0): optional dev-time
+local LLM serving engine part preset, status entry only;
+not bundled, installed or redistributed (wheel about
+217MB), installing and model serving runs need Hughes
+approval.
+
 OpenMausBot (milind-soni/OpenMausBot, Apache-2.0 core;
 enterprise/ under a separate enterprise licence, never
 taken): optional dev-time whole-machine Grok Bot

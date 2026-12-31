@@ -6019,6 +6019,13 @@ non_python_components:
     shipped: false
     source: https://github.com/astral-sh/ty
     evidence: astral-sh/ty 20791 stars MIT read 2026-12-30, PyPI ty 1.5.0 manylinux x86_64 wheel 17705492 bytes; pinned dev preset single exit src/common/ty_status.py, status entry ty-check only, never imports installs or runs ty, never type-checks files, not bundled, install and type-check runs need Hughes approval.
+  - name: vllm
+    version: preset
+    license: Apache-2.0
+    category: python-tooling
+    shipped: false
+    source: https://github.com/vllm-project/vllm
+    evidence: vllm-project/vllm 99915 stars Apache-2.0 read 2026-12-30, PyPI vllm 0.36.0 manylinux x86_64 wheel 217277719 bytes; pinned dev preset single exit src/common/vllm_status.py, status entry vllm-check only, never imports installs or runs vLLM, never serves models, not bundled, install and model serving runs need Hughes approval.
   - name: openmausbot
     version: preset
     license: Apache-2.0
