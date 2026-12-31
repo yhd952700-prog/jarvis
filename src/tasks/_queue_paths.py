@@ -55,12 +55,13 @@ import logging
 import os
 import re
 import secrets
-import sqlite3
 import time
 from pathlib import Path
 from typing import Dict, Optional
 
 from src.common.env_compat import get_env
+from src.common.sqlite_connection import (
+    connect_sqlite_backup_target, connect_sqlite_readonly)
 
 from src.common.atomic_write import _replace_with_retry, exclusive_file_lock, fsync_directory
 from src.common.data_paths import PathLike, data_root, resolve_store_path
@@ -360,8 +361,10 @@ def _copy_and_verify(source: Path, target: Path, *, kind: str) -> None:
 
 def _copy_sqlite(source: Path, staging: Path) -> None:
     """用备份 API 复制，保证 WAL 里未 checkpoint 的行也进副本。"""
-    src = sqlite3.connect(str(source), timeout=15.0, isolation_level=None)
-    dst = sqlite3.connect(str(staging), timeout=15.0, isolation_level=None)
+    src = connect_sqlite_readonly(
+        source, timeout=15.0, busy_timeout_ms=15000)
+    dst = connect_sqlite_backup_target(
+        staging, timeout=15.0, busy_timeout_ms=15000, isolation_level=None)
     try:
         src.backup(dst)
     finally:
@@ -371,7 +374,8 @@ def _copy_sqlite(source: Path, staging: Path) -> None:
 
 def _sqlite_signature(path: Path) -> tuple[str, Dict[str, int]]:
     """(integrity_check 结果, 逐表行数)。表集合即键集合，可同时比对结构。"""
-    conn = sqlite3.connect(str(path), timeout=15.0)
+    conn = connect_sqlite_readonly(
+        path, timeout=15.0, busy_timeout_ms=15000)
     try:
         integrity = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
         tables = [

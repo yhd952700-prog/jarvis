@@ -17,6 +17,8 @@ import threading
 from typing import Any, Dict, Iterable, List, Optional
 
 from ..common.data_paths import data_store_path
+from ..common.sqlite_connection import (
+    connect_sqlite, connect_sqlite_backup_target, connect_sqlite_readonly)
 from ..common.principal_names import normalize_principal
 from ..common.usage_value import (
     MAX_USAGE_ID_CHARS,
@@ -186,7 +188,7 @@ def _connect() -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10)
+    connection = connect_sqlite(path, timeout=10)
     connection.row_factory = sqlite3.Row
     if not _initialised.get(path):
         connection.execute(_SCHEMA)
@@ -1053,7 +1055,7 @@ def migrate_usage_to_space(resolver=None, *, backup: bool = True) -> Dict[str, A
         "tokens_cache_read": 0, "tokens_cache_write": 0}
     with _lock:
         if os.path.exists(path):
-            with sqlite3.connect(path) as raw:
+            with connect_sqlite_readonly(path) as raw:
                 if raw.execute(
                         "SELECT 1 FROM sqlite_master WHERE type='table' "
                         "AND name='account_usage_events'").fetchone():
@@ -1061,7 +1063,7 @@ def migrate_usage_to_space(resolver=None, *, backup: bool = True) -> Dict[str, A
                 if backup:
                     stamp = utc_now().strftime("%Y%m%dT%H%M%S%f")
                     backup_path = f"{path}.bak-space-migration-{stamp}"
-                    with sqlite3.connect(backup_path) as dest:
+                    with connect_sqlite_backup_target(backup_path) as dest:
                         raw.backup(dest)
         connection = _connect()
         try:
@@ -1117,9 +1119,9 @@ def rollback_usage_space_migration(backup_path: str) -> Dict[str, Any]:
     if os.path.dirname(backup) != os.path.dirname(path):
         raise ValueError("usage migration backup must sit beside the ledger")
     with _lock:
-        with sqlite3.connect(backup) as source:
+        with connect_sqlite_readonly(backup) as source:
             totals = _usage_totals(source)
-            with sqlite3.connect(path) as dest:
+            with connect_sqlite_backup_target(path) as dest:
                 source.backup(dest)
         _initialised.pop(path, None)
         _initialised.pop(db_path(), None)

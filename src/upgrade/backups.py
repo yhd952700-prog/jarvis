@@ -37,6 +37,8 @@ from src.common.snapshot_value import (
 )
 from src.common.upgrade_value import judged_flag
 from src.kernels.audit.durability import vacuum_into
+from src.common.sqlite_connection import (
+    connect_sqlite_backup_target, connect_sqlite_readonly)
 
 from .archive import _atomic_stream_copy, atomic_copy_file, safe_relpath, validate_release_zip
 from .dataguard import check_sqlite, is_sqlite_file, iter_files
@@ -727,11 +729,12 @@ def _restore_locked_sqlite(source: Path, target: Path, busy_timeout_ms: int = 50
     failure leaves the previous database intact.
     """
     try:
-        src = sqlite3.connect(str(source))
+        src = connect_sqlite_readonly(
+            source, busy_timeout_ms=busy_timeout_ms)
         try:
-            dst = sqlite3.connect(str(target))
+            dst = connect_sqlite_backup_target(
+                target, busy_timeout_ms=busy_timeout_ms)
             try:
-                dst.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
                 src.backup(dst)
             finally:
                 dst.close()

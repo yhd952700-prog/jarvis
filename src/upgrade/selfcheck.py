@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from ..common.redaction import sanitize_text
+from ..common.sqlite_connection import connect_sqlite_readonly
 from ..common.upgrade_value import (
     clean_mapping,
     judged_attr_name,
@@ -247,9 +248,9 @@ def run_self_check(
             continue
         report.databases_checked += 1
         try:
-            conn = sqlite3.connect(str(path))
+            conn = connect_sqlite_readonly(
+                    path, busy_timeout_ms=config.busy_timeout_ms)
             try:
-                conn.execute(f"PRAGMA busy_timeout={config.busy_timeout_ms}")
                 # ``SELECT 1`` is a constant expression: some SQLite builds
                 # never touch the file while preparing it, so a corrupt
                 # database passed the gate as healthy. Read the schema instead

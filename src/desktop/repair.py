@@ -46,6 +46,7 @@ from ..common.restart_value import (
     judged_timeout,
 )
 from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
+from ..common.sqlite_connection import connect_sqlite, connect_sqlite_readonly
 from ..logging_config import resolve_data_dir
 from . import LOG_DIR, REPO_ROOT
 from .diagnostics import _read_providers, probe_directory_writable
@@ -741,11 +742,10 @@ def quick_check(path: Path) -> str:
     "malformed"），所以异常也要按错误原文归类，不能一律当作"没检查成"。
     """
     try:
-        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        conn = connect_sqlite_readonly(path, busy_timeout_ms=2000)
     except sqlite3.Error as exc:
         return "failed" if _is_corruption_error(exc) else "error"
     try:
-        conn.execute("PRAGMA busy_timeout=2000")
         rows = conn.execute("PRAGMA quick_check").fetchall()
         messages = [str(row[0]) for row in rows if row]
         if messages and all(item.lower() == "ok" for item in messages):
@@ -851,7 +851,7 @@ def recover_database(
                 restored.append(f"{relative.as_posix()} ← {backup.name}")
             else:
                 with contextlib.suppress(sqlite3.Error):
-                    sqlite3.connect(str(path)).close()
+                    connect_sqlite(str(path)).close()
                 if not path.exists():
                     path.touch()
                 rebuilt.append(relative.as_posix())

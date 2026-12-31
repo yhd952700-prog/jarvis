@@ -1,6 +1,6 @@
 """路线H守卫：连接纪律单权威普查棘轮 + db_only 26表登记。
 
-存量裸连接文件清单锁定于2026-12-31实测81文件，首批8+第二批37自有store+第三批15只读探针+第四批读写混合4文件只读站点已迁单入口（connect_sqlite_readonly），余15（单入口本体2+备份/升级/演练类13），逐类迁移见 docs/H-READONLY-PROBE-DESIGN-20261231.md 不盲迁：新增裸连接
+存量裸连接文件清单锁定于2026-12-31实测81文件，首批8+第二批37自有store+第三批15只读探针+第四批读写混合4文件只读站点+第五批备份/快照11文件逐站点分源只读/目标读写已迁单入口，余4（单入口本体2+基准/演练登记不迁2），逐类迁移见 docs/H-READONLY-PROBE-DESIGN-20261231.md 不盲迁：新增裸连接
 文件即红，迁入 src.common.sqlite_connection 后从清单删行。
 登记表与 alembic 006 CREATE TABLE 集合逐字对账。
 """
@@ -11,21 +11,10 @@ import sqlite3
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 LEGACY_BARE_CONNECT = frozenset({
-    "src/backup/path_rewrite.py",
     "src/benchmarks/sizing.py",
     "src/common/sqlite_connection.py",
     "src/common/sqlite_no_mmap.py",
-    "src/desktop/repair.py",
-    "src/gateway/account_backup.py",
-    "src/gateway/account_memory.py",
-    "src/gateway/account_usage.py",
-    "src/kernels/identity/shadow_migrate.py",
     "src/reliability/chaos_drill.py",
-    "src/tasks/_queue_paths.py",
-    "src/team/store.py",
-    "src/upgrade/backups.py",
-    "src/upgrade/dataguard.py",
-    "src/upgrade/selfcheck.py",
 })
 
 
@@ -188,7 +177,28 @@ def test_migrated_batch3_ro_probes_use_readonly_entry():
         assert "sqlite3.connect" not in text, rel
         assert "connect_sqlite_readonly" in text, rel
         assert rel not in LEGACY_BARE_CONNECT, rel
-    assert len(LEGACY_BARE_CONNECT) == 15
+    assert len(LEGACY_BARE_CONNECT) == 4
+
+MIGRATED_BATCH5_BACKUP = (
+    "src/backup/path_rewrite.py",
+    "src/desktop/repair.py",
+    "src/gateway/account_backup.py",
+    "src/gateway/account_memory.py",
+    "src/gateway/account_usage.py",
+    "src/kernels/identity/shadow_migrate.py",
+    "src/tasks/_queue_paths.py",
+    "src/team/store.py",
+    "src/upgrade/backups.py",
+    "src/upgrade/dataguard.py",
+    "src/upgrade/selfcheck.py",
+)
+
+def test_migrated_batch5_backup_uses_single_entry():
+    for rel in MIGRATED_BATCH5_BACKUP:
+        text = (ROOT / rel).read_text()
+        assert "sqlite3.connect" not in text, rel
+        assert "connect_sqlite" in text, rel
+        assert rel not in LEGACY_BARE_CONNECT, rel
 
 
 def _seed_db(path, wal=False):
@@ -291,3 +301,35 @@ def test_readonly_vacuum_into_needs_query_only_off(tmp_path):
         assert check.execute("SELECT x FROM t").fetchone()[0] == 7
     finally:
         check.close()
+
+
+def test_backup_target_restores_live_wal_db(tmp_path):
+    # Upgrade rollback target may be a live WAL db held open by the
+    # service: connect_sqlite journal switch fails locked (verified),
+    # backup target must not switch journal, backup API overwrites.
+    from src.common.sqlite_connection import (
+        connect_sqlite_backup_target, connect_sqlite_readonly)
+    src_db = tmp_path / "src.db"
+    _seed_db(src_db)
+    live = tmp_path / "live.db"
+    holder = sqlite3.connect(str(live))
+    try:
+        assert holder.execute(
+            "PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        holder.execute("CREATE TABLE t (x INTEGER)")
+        holder.execute("INSERT INTO t VALUES (1)")
+        holder.commit()
+        source = connect_sqlite_readonly(src_db)
+        try:
+            dest = connect_sqlite_backup_target(live, busy_timeout_ms=5000)
+            try:
+                assert dest.execute(
+                    "PRAGMA busy_timeout").fetchone()[0] == 5000
+                source.backup(dest)
+            finally:
+                dest.close()
+        finally:
+            source.close()
+        assert holder.execute("SELECT x FROM t").fetchone()[0] == 7
+    finally:
+        holder.close()

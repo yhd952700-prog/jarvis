@@ -21,6 +21,7 @@ from typing import Dict, Iterable, List
 
 from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # - 旧名保留
 from src.common.sqlite_store import is_sqlite_file
+from src.common.sqlite_connection import connect_sqlite_readonly
 from src.common.tally_value import judged_busy_timeout_ms, judged_expected, judged_paths
 
 from .models import DataGuardIssue, DataGuardReport
@@ -52,11 +53,11 @@ def iter_files(paths: Iterable[Path]) -> Iterable[Path]:
 def check_sqlite(path: Path, busy_timeout_ms: int = 5000) -> List[str]:
     errors: List[str] = []
     try:
-        conn = sqlite3.connect(str(path))
+        conn = connect_sqlite_readonly(
+            path, busy_timeout_ms=judged_busy_timeout_ms(busy_timeout_ms))
     except sqlite3.Error as exc:
         return [f"无法打开 SQLite：{exc}"]
     try:
-        conn.execute(f"PRAGMA busy_timeout={judged_busy_timeout_ms(busy_timeout_ms)}")
         rows = conn.execute("PRAGMA integrity_check").fetchall()
         messages = [str(row[0]) for row in rows if row]
         if not messages or any(message.lower() != "ok" for message in messages):
@@ -123,9 +124,9 @@ def _path_key(path: Path) -> str:
 
 def sqlite_tables(path: Path, busy_timeout_ms: int = 5000) -> List[str]:
     """User tables present in a SQLite file (internal ``sqlite_*`` excluded)."""
-    conn = sqlite3.connect(str(path))
+    conn = connect_sqlite_readonly(
+        path, busy_timeout_ms=judged_busy_timeout_ms(busy_timeout_ms))
     try:
-        conn.execute(f"PRAGMA busy_timeout={judged_busy_timeout_ms(busy_timeout_ms)}")
         rows = conn.execute(
             "SELECT name FROM sqlite_master "
             "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -187,10 +188,11 @@ def verify_expected_tables(
         for table in tables:
             quoted = '"' + table.replace('"', '""') + '"'
             try:
-                conn = sqlite3.connect(str(path))
+                conn = connect_sqlite_readonly(
+                    path,
+                    busy_timeout_ms=judged_busy_timeout_ms(busy_timeout_ms))
                 try:
-                    conn.execute(f"PRAGMA busy_timeout={judged_busy_timeout_ms(busy_timeout_ms)}")
-                    conn.execute(f"SELECT 1 FROM {quoted} LIMIT 1")
+                                conn.execute(f"SELECT 1 FROM {quoted} LIMIT 1")
                 finally:
                     conn.close()
             except sqlite3.Error as exc:

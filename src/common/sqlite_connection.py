@@ -19,7 +19,8 @@ from urllib.request import pathname2url
 from src.common.database_value import busy_timeout_ms_or_raise
 from src.common.sqlite_no_mmap import connect_no_mmap
 
-__all__ = ["connect_sqlite", "connect_sqlite_readonly"]
+__all__ = ["connect_sqlite", "connect_sqlite_backup_target",
+           "connect_sqlite_readonly"]
 
 
 def connect_sqlite(path: str, *, row_factory: bool = False,
@@ -80,4 +81,32 @@ def connect_sqlite_readonly(
         raise
     if row_factory:
         conn.row_factory = sqlite3.Row
+    return conn
+
+
+def connect_sqlite_backup_target(
+        path: str | Path, *, timeout: float = 5.0,
+        busy_timeout_ms: int = 10000,
+        isolation_level: str | None = "") -> sqlite3.Connection:
+    """Open a ``Connection.backup()`` destination (restore target).
+
+    Deliberately does NOT switch journal_mode: the destination may be
+    a live WAL database held open by the running service (upgrade
+    rollback), where a journal switch fails "database is locked"
+    (verified) and the backup API overwrites content -- including the
+    journal mode -- from the source anyway. Only connection-level
+    discipline: busy_timeout + mmap_size=0, read back loud on failure.
+    """
+    busy_timeout_ms = busy_timeout_ms_or_raise(busy_timeout_ms)
+    conn = sqlite3.connect(str(path), timeout=timeout,
+                           isolation_level=isolation_level)
+    try:
+        conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+        conn.execute("PRAGMA mmap_size=0")
+        row = conn.execute("PRAGMA busy_timeout").fetchone()
+        if not row or int(row[0]) != busy_timeout_ms:
+            raise RuntimeError("busy_timeout pragma did not take effect")
+    except BaseException:
+        conn.close()
+        raise
     return conn

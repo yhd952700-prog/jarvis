@@ -52,6 +52,8 @@ from .account_context import (
     require_account_principal as _require_account_principal,
 )
 from src.common.atomic_write import load_json_file, read_bounded_bytes
+from src.common.sqlite_connection import (
+    connect_sqlite, connect_sqlite_backup_target, connect_sqlite_readonly)
 from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src._time import utc_now_iso as _now_iso
 
@@ -353,7 +355,7 @@ def _attempt_connection() -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10)
+    connection = connect_sqlite(path, timeout=10)
     connection.execute(
         "CREATE TABLE IF NOT EXISTS backup_attempts ("
         " bundle_id TEXT PRIMARY KEY,"
@@ -719,7 +721,7 @@ def _existing_columns(db_path: str, table: str) -> set:
     if not db_path or not os.path.exists(db_path):
         return set()
     try:
-        connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        connection = connect_sqlite_readonly(db_path)
     except sqlite3.Error:
         return set()
     try:
@@ -813,17 +815,16 @@ def _snapshot_tables(
         return empty
     with tempfile.TemporaryDirectory() as tmp:
         snapshot = os.path.join(tmp, "snapshot.sqlite3")
-        source = sqlite3.connect(db_path, timeout=10)
+        source = connect_sqlite_readonly(db_path, timeout=10)
         try:
-            target = sqlite3.connect(snapshot)
+            target = connect_sqlite_backup_target(snapshot)
             try:
                 source.backup(target)
             finally:
                 target.close()
         finally:
             source.close()
-        connection = sqlite3.connect(snapshot)
-        connection.row_factory = sqlite3.Row
+        connection = connect_sqlite_readonly(snapshot, row_factory=True)
         try:
             result: Dict[str, List[Dict[str, Any]]] = {}
             for name, columns in tables.items():
@@ -853,17 +854,16 @@ def _iter_snapshot_rows(
         return
     with tempfile.TemporaryDirectory() as tmp:
         snapshot = os.path.join(tmp, "snapshot.sqlite3")
-        source = sqlite3.connect(db_path, timeout=10)
+        source = connect_sqlite_readonly(db_path, timeout=10)
         try:
-            target = sqlite3.connect(snapshot)
+            target = connect_sqlite_backup_target(snapshot)
             try:
                 source.backup(target)
             finally:
                 target.close()
         finally:
             source.close()
-        connection = sqlite3.connect(snapshot)
-        connection.row_factory = sqlite3.Row
+        connection = connect_sqlite_readonly(snapshot, row_factory=True)
         try:
             try:
                 cursor = connection.execute(
@@ -1737,7 +1737,7 @@ def _export_state_connection() -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10)
+    connection = connect_sqlite(path, timeout=10)
     connection.executescript(
         "CREATE TABLE IF NOT EXISTS export_state ("
         " actor TEXT NOT NULL, scope TEXT NOT NULL,"
@@ -1823,9 +1823,8 @@ class _DiffFilter:
         self.is_full = is_full
         self._state = _export_state_connection()
         self._tmpdir = tempfile.TemporaryDirectory(prefix="jarvis_backup_diff_")
-        self._seen = sqlite3.connect(
-            os.path.join(self._tmpdir.name, "seen.sqlite3")
-        )
+        self._seen = connect_sqlite(
+            os.path.join(self._tmpdir.name, "seen.sqlite3"))
         self._seen.execute(
             "CREATE TABLE seen_hashes (section TEXT, tbl TEXT, row_hash TEXT)"
         )
@@ -3374,7 +3373,7 @@ def _restore_knowledge(
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10)
+    connection = connect_sqlite(path, timeout=10)
     kept_document_ids: set = set()
     try:
         connection.executescript(
@@ -3575,7 +3574,7 @@ def _restore_workbench(payload: Any) -> Dict[str, int]:
 
     # 构造一次 store 是为了让目标库先完成建表/补列迁移，再用裸连接批量写。
     store = WorkbenchStore(_workbench_db_path())
-    connection = sqlite3.connect(store._db_path, timeout=10)  # noqa: SLF001
+    connection = connect_sqlite(store._db_path, timeout=10)  # noqa: SLF001
     try:
         for key, table, count_key in (
             ("groups", "bot_groups", "groups"),
@@ -4147,7 +4146,7 @@ def _restore_conversations(conversations: Any) -> Dict[str, int]:
         return report
     turns = conversations.get("turns") or []
     store = get_conversation_store()
-    connection = sqlite3.connect(store.db_path, timeout=10)
+    connection = connect_sqlite(store.db_path, timeout=10)
     try:
         connection.execute(
             "CREATE TABLE IF NOT EXISTS conversation_turns ("
@@ -4209,7 +4208,7 @@ def _restore_kernel_memory(kernel_memory: Any) -> Dict[str, int]:
     if not isinstance(rows, list):
         return report
     path = _kernel_memory_db_path()
-    connection = sqlite3.connect(path, timeout=10)
+    connection = connect_sqlite(path, timeout=10)
     try:
         connection.executescript(
             """
@@ -4287,7 +4286,7 @@ def _restore_personal_context(personal_context: Any) -> Dict[str, int]:
     if not isinstance(personal_context, dict):
         return report
     path = _personal_context_db_path()
-    connection = sqlite3.connect(path, timeout=10)
+    connection = connect_sqlite(path, timeout=10)
     try:
         connection.executescript(
             """

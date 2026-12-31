@@ -1,8 +1,13 @@
 # H 只读探针单入口设计（2026-12-31，不盲迁）
 
 > 落地状态：connect_sqlite_readonly 已实现，迁移顺序第1类15文件+
-> 第2类读写混合4文件8只读站点已迁，裸连接余15（单入口本体2+
-> 备份/升级/演练13）。
+> 第2类读写混合4文件8只读站点+第3类备份/快照11文件逐站点
+> 分源只读/目标读写已迁，裸连接余4（单入口本体2+基准/演练
+> 登记不迁2）。备份目标新增 connect_sqlite_backup_target：
+> 不切 journal（活 WAL 目标切 journal 实测 locked 失败，
+> backup API 本就以源覆盖含 journal 模式），只设 busy_timeout
+> +mmap_size=0。account_memory 内核源 _refresh_expired 写源库
+> 故走 connect_sqlite 非只读。
 > 偏差两处：①新增 query_only 参数（默认True），VACUUM INTO 快照源传
 > False——query_only 会拦目标文件写入（实测 OperationalError），源仍 mode=ro；
 > ②新增 busy_timeout_ms 参数（默认10000），audit 快照原等锁30秒传
@@ -44,10 +49,8 @@ pragma。对只读探针（mode=ro URI 打开他人/快照/待检库）：
 2. 读写混合4文件的只读站点（已迁：key_limits 旧库迁入源、
    team_store 备份校验、company_space bots 只读查、audit 5站点
    含 immutable 探针与30秒快照）。
-3. 备份/快照类（account_backup/account_memory/account_usage/team-store/
-   shadow_migrate/_queue_paths/upgrade-backups/dataguard/selfcheck/
-   path_rewrite/desktop-repair）：逐站点分源（只读）/目标（读写）再迁，
-   目标连接走 connect_sqlite，源走 readonly。
+3. 备份/快照类（已迁11文件）：源走 readonly、backup() 目标走
+   backup_target、工作写连接走 connect_sqlite、探针走 readonly。
 4. 不迁并登记理由：benchmarks/sizing（裸连接基准本体）、
    reliability/chaos_drill（故意持锁/短超时语义，busy_timeout 会改演练）。
 

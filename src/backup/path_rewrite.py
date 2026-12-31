@@ -32,6 +32,7 @@ import json
 import os
 import sqlite3
 from typing import Any
+from src.common.sqlite_connection import connect_sqlite
 
 __all__ = ["rewrite_json_text", "rewrite_sqlite_json_column"]
 
@@ -170,7 +171,7 @@ def rewrite_sqlite_json_column(
     })
     if not gate.get("proceed"):
         return 0
-    connection = sqlite3.connect(db_path, timeout=10)
+    connection = connect_sqlite(db_path, timeout=10)
     changed = 0
     try:
         try:

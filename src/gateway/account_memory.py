@@ -35,6 +35,8 @@ from ..common.global_legacy import (
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from src.common.iso_time import parse_iso_utc_or_none as _parse_time
 from ..common.data_paths import data_store_path
+from ..common.sqlite_connection import (
+    connect_sqlite, connect_sqlite_backup_target, connect_sqlite_readonly)
 from ..common.pagination import clamp_offset
 from ..common.filter_value import exact_tag_like_pattern
 from ..common.query_text import like_escape
@@ -344,7 +346,7 @@ def _raw_connect() -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10)
+    connection = connect_sqlite(path, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.executescript(_SCHEMA)
     _ensure_space_columns(connection)
@@ -613,7 +615,7 @@ def _default_bot_space_map() -> Dict[str, str]:
             env_var="JARVIS_WORKBENCH_DB",
         )
         if os.path.isfile(path):
-            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+            conn = connect_sqlite_readonly(path, timeout=5.0)
             try:
                 cols = {r[1] for r in conn.execute("PRAGMA table_info(bots)")}
                 if "space_id" in cols:
@@ -697,7 +699,7 @@ def backfill_memory_space_ids(
         while os.path.exists(backup_path):
             seq += 1
             backup_path = f"{path}.bak-memory-space-{stamp}-{seq}"
-        dest = sqlite3.connect(backup_path)
+        dest = connect_sqlite_backup_target(backup_path)
         try:
             connection.backup(dest)
         finally:
@@ -889,7 +891,7 @@ def backfill_employee_tags(*, employees=(), bots=()) -> Dict[str, Any]:
         while os.path.exists(backup_path):
             seq += 1
             backup_path = f"{path}.bak-identity-backfill-{stamp}-{seq}"
-        dest = sqlite3.connect(backup_path)
+        dest = connect_sqlite_backup_target(backup_path)
         try:
             connection.backup(dest)
         finally:
@@ -3026,7 +3028,7 @@ def ensure_legacy_memory_migrated(*, force: bool = False) -> Dict[str, Any]:
             kernel_rows = None
             if has_kernel:
                 try:
-                    probe = sqlite3.connect(kernel_path, timeout=10)
+                    probe = connect_sqlite_readonly(kernel_path, timeout=10)
                     try:
                         if _has_table(probe, "memory_entries"):
                             kernel_rows = int(
@@ -3056,7 +3058,7 @@ def ensure_legacy_memory_migrated(*, force: bool = False) -> Dict[str, Any]:
         target = _raw_connect()
         try:
             if has_kernel:
-                source = sqlite3.connect(kernel_path, timeout=10)
+                source = connect_sqlite(kernel_path, timeout=10)
                 try:
                     if _has_table(source, "memory_entries"):
                         report["ttl_refreshed"] = _refresh_expired(
@@ -3076,7 +3078,7 @@ def ensure_legacy_memory_migrated(*, force: bool = False) -> Dict[str, Any]:
                 finally:
                     source.close()
             if has_profile:
-                profile = sqlite3.connect(profile_path, timeout=10)
+                profile = connect_sqlite_readonly(profile_path, timeout=10)
                 try:
                     profile_result = _copy_personal_context(profile, target)
                     result.merge(profile_result)

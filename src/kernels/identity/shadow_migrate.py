@@ -42,9 +42,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.common.migration_value import (
     backend_or_none, backup_flag, flag, judged_time, path_or_none,
-    sqlite_ro_uri, superior_flag)
+    superior_flag)
 from src.common.principal_names import (
     MAX_PRINCIPAL_CHARS, is_reserved_role_principal, normalize_principal)
+from src.common.sqlite_connection import (
+    connect_sqlite, connect_sqlite_backup_target, connect_sqlite_readonly)
 from src.common.member_value import member_space_id_or_none
 from src.company_space.roles import SPACE_ROLES, parse_space_role
 from src.kernels.identity import _persistence as P
@@ -102,9 +104,9 @@ def _backup_path(path: str) -> str:
 
 def _backup_sqlite(path: str) -> str:
     dest = _backup_path(path)
-    src = sqlite3.connect(sqlite_ro_uri(path), uri=True)
+    src = connect_sqlite_readonly(path)
     try:
-        dst = sqlite3.connect(dest)
+        dst = connect_sqlite_backup_target(dest)
         try:
             src.backup(dst)
         finally:
@@ -319,7 +321,7 @@ def _run_sqlite_surface(path: Optional[str], planner, apply: bool,
     if not os.path.isfile(path):
         return _unreadable("sqlite_surface")
     try:
-        conn = sqlite3.connect(sqlite_ro_uri(path), uri=True)
+        conn = connect_sqlite_readonly(path)
         try:
             report, _statements = planner(conn)
         finally:
@@ -332,7 +334,7 @@ def _run_sqlite_surface(path: Optional[str], planner, apply: bool,
         backup_path = _backup_sqlite(path) if backup else None
     except (sqlite3.Error, OSError):
         return _unreadable("sqlite_surface")
-    conn = sqlite3.connect(path, timeout=5.0)
+    conn = connect_sqlite(path, timeout=5.0)
     try:
         conn.execute("BEGIN IMMEDIATE")
         # 事务内重计划, 防 dry 扫描与写之间的数据变化.
@@ -562,8 +564,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
 def _identity_sqlite_load(path: str):
     humans: List[Dict[str, Any]] = []
     accounts: Dict[str, Dict[str, Any]] = {}
-    conn = sqlite3.connect(sqlite_ro_uri(path), uri=True)
-    conn.row_factory = sqlite3.Row
+    conn = connect_sqlite_readonly(path, row_factory=True)
     try:
         tables = _tables(conn)
         if "human_identities" in tables:
@@ -629,7 +630,7 @@ def _run_identity_sqlite(path: str, apply: bool, backup: bool):
     if not apply or report["planned"] == 0:
         return report
     backup_path = _backup_sqlite(path) if backup else None
-    conn = sqlite3.connect(path, timeout=5.0)
+    conn = connect_sqlite(path, timeout=5.0)
     try:
         conn.execute("BEGIN IMMEDIATE")
         # 事务内以最新数据重计划后落写.

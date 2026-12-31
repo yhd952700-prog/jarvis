@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 import threading
 import time
 import uuid
@@ -40,6 +39,7 @@ from src.common.squad_value import (
     squad_title_or_none,
 )
 from src.common.sqlite_store import SqlitePathConnectMixin
+from src.common.sqlite_connection import connect_sqlite_backup_target
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS team_tasks (
@@ -530,7 +530,7 @@ class SquadTaskStore(SqlitePathConnectMixin):
             while os.path.exists(backup_path):
                 seq += 1
                 backup_path = f"{self.path}.bak-identity-backfill-{stamp}-{seq}"
-            dest = sqlite3.connect(backup_path)
+            dest = connect_sqlite_backup_target(backup_path)
             try:
                 conn.backup(dest)
             finally:
