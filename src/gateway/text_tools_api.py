@@ -474,6 +474,9 @@ _CATALOG = [
     ("oxc-check", "JS/TS 检查状态（oxc 预置、"
      "只查状态不安装不运行不查不改文件，热门零件运行须批准）",
      "oxc", "MIT"),
+    ("rolldown-check", "JS/TS 打包状态（rolldown 预置、"
+     "只查状态不安装不运行不打包文件，热门零件运行须批准）",
+     "rolldown", "MIT"),
     ("openmausbot-check", "整机智能体状态（OpenMausBot 预置、"
      "只查状态不安装不运行不起机器人/虚拟机，整机对手只学"
      "设计抽零件，运行须批准）",
@@ -982,6 +985,8 @@ _EXAMPLES: Dict[str, Any] = {
                    "预置状态", "status", {}),
     "oxc-check": ("输入 status 查 oxc JS/TS 检查"
                    "预置状态", "status", {}),
+    "rolldown-check": ("输入 status 查 rolldown JS/TS 打包"
+                        "预置状态", "status", {}),
     "openmausbot-check": ("输入 status 查 OpenMausBot 整机"
                             "智能体预置状态", "status", {}),
     "kafka-bootstrap-check": ("粘贴 Kafka 代理列表",
@@ -4290,6 +4295,18 @@ def _run_oxc_check(text: str,
     return oxc_status()
 
 
+def _run_rolldown_check(text: str,
+                        options: Dict[str, Any]
+                        ) -> Dict[str, Any]:
+    from src.common.rolldown_status import rolldown_status
+
+    if options:
+        raise _bad("rolldown-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("rolldown-check text must be: status")
+    return rolldown_status()
+
+
 def _run_biome_check(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.biome_status import biome_status
@@ -5174,6 +5191,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "ruff-check": _run_ruff_check,
     "uv-check": _run_uv_check,
     "oxc-check": _run_oxc_check,
+    "rolldown-check": _run_rolldown_check,
     "openmausbot-check": _run_openmausbot_check,
     "kafka-bootstrap-check": _run_kafka_bootstrap_check,
     "nats-url-check": _run_nats_url_check,

@@ -6084,6 +6084,13 @@ non_python_components:
     shipped: false
     source: https://github.com/oxc-project/oxc
     evidence: oxc-project/oxc 24098 stars MIT read 2026-12-30, repository about 251MB, npm oxlint 1.100.0 unpacked 2451924 bytes, hot JavaScript/TypeScript linter/parser/formatter; pinned dev preset single exit src/common/oxc_status.py, status entry oxc-check only, never installs or runs oxc or lints/parses/formats files, not bundled, install and any run need Hughes approval.
+  - name: rolldown
+    version: preset
+    license: MIT
+    category: js-bundler
+    shipped: false
+    source: https://github.com/rolldown/rolldown
+    evidence: rolldown/rolldown 14202 stars MIT read 2026-12-30, repository about 95MB, npm rolldown 1.6.0 unpacked 1088244 bytes plus native binding, hot Rust JavaScript/TypeScript bundler with Rollup-compatible API; pinned dev preset single exit src/common/rolldown_status.py, status entry rolldown-check only, never installs or runs rolldown or bundles files, not bundled, install and any run need Hughes approval.
   - name: ruff
     version: preset
     license: MIT

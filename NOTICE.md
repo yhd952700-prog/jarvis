@@ -726,6 +726,11 @@ preset, status entry only; not bundled, installed or
 redistributed, lint/parse/format stay off, installing
 and any run need Hughes approval.
 
+rolldown (rolldown/rolldown, MIT): optional dev-time
+JavaScript/TypeScript bundler part preset, status entry
+only; not bundled, installed or redistributed, bundling
+stays off, installing and any run need Hughes approval.
+
 OR-Tools (google/or-tools, Apache-2.0): optional dev-time
 optimization part preset (CP-SAT/routing/scheduling),
 status entry only; not bundled, installed or
