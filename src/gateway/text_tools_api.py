@@ -471,9 +471,6 @@ _CATALOG = [
     ("uv-check", "Python 包管理状态（uv 预置、"
      "只查状态不安装不运行不装包不同步，热门零件运行须批准）",
      "uv", "Apache-2.0"),
-    ("oxc-check", "JS/TS 工具链状态（Oxc 预置、"
-     "只查状态不安装不运行不检查不转换文件，热门零件运行须批准）",
-     "oxc", "MIT"),
     ("oxc-check", "JS/TS 检查状态（oxc 预置、"
      "只查状态不安装不运行不查不改文件，热门零件运行须批准）",
      "oxc", "MIT"),
@@ -585,6 +582,9 @@ _CATALOG = [
     ("adoc-check", "AsciiDoc 文档检查（粘贴 .adoc 内容，"
      "查标题/章节/列表/表格/链接个数，只回计数，标题正文不回显）",
      "all2md", "MIT"),
+    ("rst-check", "reStructuredText 文档检查（粘贴 .rst 内容，"
+     "查标题/章节/指令/列表/表格/链接个数，只回计数，标题正文不回显）",
+     "docutils", "public domain / BSD-0-Clause"),
 ]
 
 
@@ -977,8 +977,6 @@ _EXAMPLES: Dict[str, Any] = {
                      "预置状态", "status", {}),
     "uv-check": ("输入 status 查 uv Python 包管理"
                    "预置状态", "status", {}),
-    "oxc-check": ("输入 status 查 Oxc JS/TS 工具链"
-                    "预置状态", "status", {}),
     "oxc-check": ("输入 status 查 oxc JS/TS 检查"
                    "预置状态", "status", {}),
     "openmausbot-check": ("输入 status 查 OpenMausBot 整机"
@@ -1128,6 +1126,10 @@ _EXAMPLES: Dict[str, Any] = {
                    "= Example\n\n== Section\n\n"
                    "Para with link:https://example.com[link]\n\n"
                    "* item", {}),
+    "rst-check": ("粘贴 .rst 内容，如标题下划等号线",
+                  "Example\n=======\n\nSection\n-------\n\n"
+                  "Para with `link <https://example.com>`_\n\n"
+                  "- item", {}),
 }
 
 
@@ -4281,18 +4283,6 @@ def _run_oxc_check(text: str,
     return oxc_status()
 
 
-def _run_oxc_check(text: str,
-                   options: Dict[str, Any]
-                   ) -> Dict[str, Any]:
-    from src.common.oxc_status import oxc_status
-
-    if options:
-        raise _bad("oxc-check takes no options")
-    if text.strip().lower() != "status":
-        raise _bad("oxc-check text must be: status")
-    return oxc_status()
-
-
 def _run_biome_check(text: str,
                      options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.biome_status import biome_status
@@ -4976,6 +4966,26 @@ def _run_adoc_check(text: str,
     return result
 
 
+def _run_rst_check(text: str,
+                   options: Dict[str, Any]) -> Dict[str, Any]:
+    """RST structure counts only (wiring92, docutils).
+
+    docutils is the declared RST parsing authority (rst_job)
+    with no daily entry; single exit src.common.rst_summary
+    counts title/sections/directives/lists/tables/code/links/
+    images, heading text, targets and body never echo.
+    """
+    from src.common.rst_summary import summarize_rst
+
+    if options:
+        raise _bad("rst-check takes no options")
+    import docutils  # noqa: F401  (absent -> honest 503)
+    result = summarize_rst(text)
+    if result is None:
+        raise _bad("not valid reStructuredText document")
+    return result
+
+
 _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "language-detect": _run_language_detect,
     "emoji-list": _run_emoji_list,
@@ -5137,7 +5147,6 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "ruff-check": _run_ruff_check,
     "uv-check": _run_uv_check,
     "oxc-check": _run_oxc_check,
-    "oxc-check": _run_oxc_check,
     "openmausbot-check": _run_openmausbot_check,
     "kafka-bootstrap-check": _run_kafka_bootstrap_check,
     "nats-url-check": _run_nats_url_check,
@@ -5177,6 +5186,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "tex-check": _run_tex_check,
     "svg-check": _run_svg_check,
     "adoc-check": _run_adoc_check,
+    "rst-check": _run_rst_check,
 }
 
 
