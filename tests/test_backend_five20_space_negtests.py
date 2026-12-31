@@ -136,7 +136,7 @@ def env(tmp_path, monkeypatch):
 
     holder = {"viewer": BOSS}
     app = FastAPI()
-    for router in (team.router, a2a.router, a2b.router,
+    for router in (team.router, a2a.settings_router,
                    cost_metering_api.router, connect_apps.router):
         app.include_router(router)
     app.dependency_overrides[require_account_principal] = (

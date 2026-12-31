@@ -187,7 +187,7 @@ def _ws_client(monkeypatch):
 
     monkeypatch.setattr(policy, "require_bearer_payload", fake_validate)
     app = FastAPI()
-    app.include_router(a2a.router)
+    app.include_router(a2a.settings_router)
     return TestClient(app, raise_server_exceptions=False)
 
 
