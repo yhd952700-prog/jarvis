@@ -33,7 +33,8 @@ on:
       - 'apps/**/*.md'
       - 'oss-ecosystem/**/*.md'
       - 'skills/**/*.md'
-      - 'LiuHao-O/**/*.md'
+      - 'libs/**/*.md'
+      - 'Jarvis-O/**/*.md'
   push:
     branches:
       - p36
@@ -55,7 +56,8 @@ on:
       - 'apps/**/*.md'
       - 'oss-ecosystem/**/*.md'
       - 'skills/**/*.md'
-      - 'LiuHao-O/**/*.md'
+      - 'libs/**/*.md'
+      - 'Jarvis-O/**/*.md'
       - 'scripts/lint_audit_claims.py'
       - 'scripts/lint_control_claims.py'
       - 'scripts/control_claim_baseline.txt'
