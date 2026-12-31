@@ -29,7 +29,7 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=128m
-    image: qdrant/qdrant:v1.8.0@sha256:a59114018d26f49b64cfbca4b9cb1632327e6f2104bc371d77b4f06aff58a97b
+    image: qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23
     container_name: jarvis-qdrant
     ports:
       - "127.0.0.1:6333:6333"      # HTTP API
