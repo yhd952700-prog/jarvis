@@ -34,10 +34,8 @@ on:
       - 'frontend/src/**'
       - 'installer/assets/BEFORE-INSTALL.txt'
       - '.github/workflows/doc-lint.yml'
-      - 'apps/**/*.md'
       - 'oss-ecosystem/**/*.md'
       - 'skills/**/*.md'
-      - 'libs/**/*.md'
       - 'Jarvis-O/**/*.md'
   push:
     branches:
@@ -57,10 +55,8 @@ on:
       - 'NOTICE.md'
       - 'NO-VISUAL-CHANGE.md'
       - 'SECURITY.md'
-      - 'apps/**/*.md'
       - 'oss-ecosystem/**/*.md'
       - 'skills/**/*.md'
-      - 'libs/**/*.md'
       - 'Jarvis-O/**/*.md'
       - 'scripts/lint_audit_claims.py'
       - 'scripts/lint_control_claims.py'
