@@ -1,9 +1,13 @@
 # H 只读探针单入口设计（2026-12-31，不盲迁）
 
-> 落地状态：connect_sqlite_readonly 已实现，迁移顺序第1类15文件已迁，
-> 裸连接余19（单入口本体2+备份/升级/演练13+读写混合4只读站点）。
-> 偏差一处：新增 query_only 参数（默认True），VACUUM INTO 快照源传
-> False——query_only 会拦目标文件写入（实测 OperationalError），源仍 mode=ro。
+> 落地状态：connect_sqlite_readonly 已实现，迁移顺序第1类15文件+
+> 第2类读写混合4文件8只读站点已迁，裸连接余15（单入口本体2+
+> 备份/升级/演练13）。
+> 偏差两处：①新增 query_only 参数（默认True），VACUUM INTO 快照源传
+> False——query_only 会拦目标文件写入（实测 OperationalError），源仍 mode=ro；
+> ②新增 busy_timeout_ms 参数（默认10000），audit 快照原等锁30秒传
+> 30000 保原语义，不静默缩短。company_space 原 URI 未转义路径
+> （含 #/? 即错位），迁入口后由 pathname2url 单权威转义修复。
 
 ## 现状实测
 第二批37自有读写store迁 `connect_sqlite` 后，裸 `sqlite3.connect` 余33文件：
@@ -37,7 +41,9 @@ pragma。对只读探针（mode=ro URI 打开他人/快照/待检库）：
 1. 纯只读探针：cli/backend_suggest_a/diagnostics/documents-sqlite_job/
    employees_ext/task_unify_residual/durability/spaces-adapter/db_guard/
    upgrade-compat/startup_migration/agent_registry/oss_tools/boot_report/a2a。
-2. 读写混合4文件的只读站点。
+2. 读写混合4文件的只读站点（已迁：key_limits 旧库迁入源、
+   team_store 备份校验、company_space bots 只读查、audit 5站点
+   含 immutable 探针与30秒快照）。
 3. 备份/快照类（account_backup/account_memory/account_usage/team-store/
    shadow_migrate/_queue_paths/upgrade-backups/dataguard/selfcheck/
    path_rewrite/desktop-repair）：逐站点分源（只读）/目标（读写）再迁，

@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import Any, Union
+from typing import Any
 from urllib.request import pathname2url
 
+from src.common.database_value import busy_timeout_ms_or_raise
 from src.common.sqlite_no_mmap import connect_no_mmap
 
 __all__ = ["connect_sqlite", "connect_sqlite_readonly"]
@@ -39,10 +40,11 @@ def connect_sqlite(path: str, *, row_factory: bool = False,
 
 
 def connect_sqlite_readonly(
-        path: Union[str, Path], *, timeout: float = 5.0,
+        path: str | Path, *, timeout: float = 5.0,
         immutable: bool = False, row_factory: bool = False,
         query_only: bool = True,
-        check_same_thread: bool = True) -> sqlite3.Connection:
+        check_same_thread: bool = True,
+        busy_timeout_ms: int = 10000) -> sqlite3.Connection:
     """Open an existing SQLite DB read-only (mode=ro probe entry).
 
     Design: docs/H-READONLY-PROBE-DESIGN-20261231.md. Never creates a
@@ -52,7 +54,11 @@ def connect_sqlite_readonly(
     ``query_only=False`` exists solely for VACUUM INTO snapshot sources:
     the source stays mode=ro, but query_only would block writing the
     destination file (verified: OperationalError).
+    ``busy_timeout_ms`` defaults to the house 10s; callers whose
+    pre-migration connect timeout was longer (audit snapshot, 30s)
+    pass it explicitly so lock patience never silently shrinks.
     """
+    busy_timeout_ms = busy_timeout_ms_or_raise(busy_timeout_ms)
     uri = "file:" + pathname2url(str(Path(path).expanduser())) + "?mode=ro"
     if immutable:
         uri += "&immutable=1"
@@ -64,7 +70,7 @@ def connect_sqlite_readonly(
             row = conn.execute("PRAGMA query_only").fetchone()
             if not row or int(row[0]) != 1:
                 raise RuntimeError("query_only pragma did not take effect")
-        conn.execute("PRAGMA busy_timeout=10000")
+        conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
         conn.execute("PRAGMA foreign_keys=ON")
         row = conn.execute("PRAGMA foreign_keys").fetchone()
         if not row or int(row[0]) != 1:

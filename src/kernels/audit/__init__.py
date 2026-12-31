@@ -12,7 +12,8 @@ correlation-aware querying, and full event lifecycle management.
 - Scope enforcement L0-L7 for audit entries
 """
 from __future__ import annotations
-from src.common.sqlite_connection import connect_sqlite
+from src.common.sqlite_connection import (
+    connect_sqlite, connect_sqlite_readonly)
 from src.kernels._base import Kernel, KernelLifecycle
 from functools import partial
 from src.common.env_parse import env_flag, env_int
@@ -43,7 +44,6 @@ import sys
 import time
 import sqlite3
 import os
-import pathlib
 import threading
 import concurrent.futures
 from src._time import stable_now_epoch
@@ -358,11 +358,9 @@ def _verify_backup_snapshot(path: str) -> Dict[str, Any]:
             f"error={probe.get('error')!r}")
         return probe
     tail_seq = probe.get("tail_seq")
-    uri = pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
     conn = None
     try:
-        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-        conn.execute("PRAGMA query_only = ON")
+        conn = connect_sqlite_readonly(path, timeout=5.0)
         row = conn.execute(
             "SELECT seq, event_hash, link_hash FROM audit_events "
             "ORDER BY seq DESC LIMIT 1").fetchone()
@@ -468,11 +466,9 @@ def _snapshot_contains(path: str, seq, event_hash) -> Optional[bool]:
     if not isinstance(seq, int) or isinstance(seq, bool) or seq <= 0 \
             or not isinstance(event_hash, str) or not event_hash:
         return None
-    uri = pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
     conn = None
     try:
-        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-        conn.execute("PRAGMA query_only = ON")
+        conn = connect_sqlite_readonly(path, timeout=5.0)
         try:
             frow = conn.execute(
                 "SELECT pruned_through_seq, pruned_through_hash "
@@ -586,13 +582,10 @@ def _probe_db_file(path: str, *, immutable: bool = False) -> Dict[str, Any]:
     }
     if not os.path.exists(path):
         return info
-    uri = pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
-    if immutable:
-        uri += "&immutable=1"
     conn = None
     try:
-        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-        conn.execute("PRAGMA query_only = ON")
+        conn = connect_sqlite_readonly(
+            path, timeout=5.0, immutable=immutable)
         # Bound the probe itself: integrity_check on a huge/torn file
         # must not hang recovery forever. A deadline abort is
         # inconclusive -> transient (never quarantine, never ok).
@@ -3466,16 +3459,13 @@ class AuditStore(Kernel):
         backup_tail = probe.get("tail_seq")
         if not isinstance(backup_tail, int) or backup_tail <= 0:
             return True
-        uri = pathlib.Path(os.path.abspath(self._db_path)).as_uri() \
-            + "?mode=ro"
         conn = None
         # 结辩：except 分支的 True 只表示「未证明分叉」（docstring 明示
         # unprovable anchors do not block），已证明的分叉在上方显式
         # return False；探针读不出不冒充连续性已验证，调用方另有
         # backup_status 暴露探针状态。不是谎报成功。
         try:  # nosemgrep: jarvis-swallow-exception-return-success
-            conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-            conn.execute("PRAGMA query_only = ON")
+            conn = connect_sqlite_readonly(self._db_path, timeout=5.0)
             state = conn.execute(
                 "SELECT last_seq, last_hash FROM chain_state "
                 "WHERE id = 1").fetchone()
@@ -4409,9 +4399,9 @@ class AuditStore(Kernel):
         """
         self._rebind_to_env_if_changed()
         try:
-            uri = pathlib.Path(os.path.abspath(self._db_path)).as_uri() + "?mode=ro"
-            conn = sqlite3.connect(uri, uri=True, timeout=_SQLITE_BUSY_TIMEOUT_SEC)
-            conn.execute("PRAGMA query_only = ON")
+            conn = connect_sqlite_readonly(
+                self._db_path, timeout=_SQLITE_BUSY_TIMEOUT_SEC,
+                busy_timeout_ms=int(_SQLITE_BUSY_TIMEOUT_SEC * 1000))
             try:
                 conn.execute("BEGIN DEFERRED")
             except sqlite3.Error:

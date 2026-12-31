@@ -1,6 +1,6 @@
 """路线H守卫：连接纪律单权威普查棘轮 + db_only 26表登记。
 
-存量裸连接文件清单锁定于2026-12-31实测81文件，首批8+第二批37自有store+第三批15只读探针已迁单入口（connect_sqlite_readonly），余19（单入口本体2+备份/升级/演练类13+读写混合4的只读站点），逐类迁移见 docs/H-READONLY-PROBE-DESIGN-20261231.md 不盲迁：新增裸连接
+存量裸连接文件清单锁定于2026-12-31实测81文件，首批8+第二批37自有store+第三批15只读探针+第四批读写混合4文件只读站点已迁单入口（connect_sqlite_readonly），余15（单入口本体2+备份/升级/演练类13），逐类迁移见 docs/H-READONLY-PROBE-DESIGN-20261231.md 不盲迁：新增裸连接
 文件即红，迁入 src.common.sqlite_connection 后从清单删行。
 登记表与 alembic 006 CREATE TABLE 集合逐字对账。
 """
@@ -11,18 +11,14 @@ import sqlite3
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 LEGACY_BARE_CONNECT = frozenset({
-    "src/ai/key_limits.py",
-    "src/ai/team_store.py",
     "src/backup/path_rewrite.py",
     "src/benchmarks/sizing.py",
     "src/common/sqlite_connection.py",
     "src/common/sqlite_no_mmap.py",
-    "src/company_space/store.py",
     "src/desktop/repair.py",
     "src/gateway/account_backup.py",
     "src/gateway/account_memory.py",
     "src/gateway/account_usage.py",
-    "src/kernels/audit/__init__.py",
     "src/kernels/identity/shadow_migrate.py",
     "src/reliability/chaos_drill.py",
     "src/tasks/_queue_paths.py",
@@ -72,8 +68,7 @@ def test_db_only_tables_registered():
 
 
 def test_db_only_table_owners_annotated():
-    from src.integrations.db_only_tables import (
-        DB_ONLY_TABLE_OWNERS, DB_ONLY_TABLES)
+    from src.integrations.db_only_tables import DB_ONLY_TABLE_OWNERS, DB_ONLY_TABLES
     assert set(DB_ONLY_TABLE_OWNERS) == set(DB_ONLY_TABLES)
     assert len(DB_ONLY_TABLE_OWNERS) == 26
     for table, owner in DB_ONLY_TABLE_OWNERS.items():
@@ -141,7 +136,7 @@ MIGRATED_BATCH2 = (
     "src/workbench/store.py",
     "src/workflow/store.py",
 )
-MIXED_RO_REMAINING = (
+MIGRATED_BATCH4_MIXED = (
     "src/ai/key_limits.py",
     "src/ai/team_store.py",
     "src/company_space/store.py",
@@ -155,11 +150,12 @@ def test_migrated_batch2_uses_single_entry():
         assert "connect_sqlite" in text, rel
         assert rel not in LEGACY_BARE_CONNECT, rel
 
-def test_mixed_files_rw_migrated_ro_probe_pending():
-    for rel in MIXED_RO_REMAINING:
+def test_migrated_batch4_mixed_ro_sites_use_readonly_entry():
+    for rel in MIGRATED_BATCH4_MIXED:
         text = (ROOT / rel).read_text()
-        assert "connect_sqlite" in text, rel
-        assert rel in LEGACY_BARE_CONNECT, rel
+        assert "sqlite3.connect" not in text, rel
+        assert "connect_sqlite_readonly" in text, rel
+        assert rel not in LEGACY_BARE_CONNECT, rel
 
 def test_wal_stores_de_wal():
     for rel in ("src/avatar_state/persistence.py", "src/model_hub/store.py"):
@@ -192,7 +188,7 @@ def test_migrated_batch3_ro_probes_use_readonly_entry():
         assert "sqlite3.connect" not in text, rel
         assert "connect_sqlite_readonly" in text, rel
         assert rel not in LEGACY_BARE_CONNECT, rel
-    assert len(LEGACY_BARE_CONNECT) == 19
+    assert len(LEGACY_BARE_CONNECT) == 15
 
 
 def _seed_db(path, wal=False):
@@ -210,6 +206,7 @@ def _seed_db(path, wal=False):
 
 def test_readonly_entry_discipline(tmp_path):
     import pytest
+
     from src.common.sqlite_connection import connect_sqlite_readonly
     db = tmp_path / "a b#c.db"
     _seed_db(db)
@@ -230,6 +227,7 @@ def test_readonly_entry_discipline(tmp_path):
 
 def test_readonly_entry_missing_fails_loud_creates_nothing(tmp_path):
     import pytest
+
     from src.common.sqlite_connection import connect_sqlite_readonly
     missing = tmp_path / "nope.db"
     with pytest.raises(sqlite3.OperationalError):
@@ -255,6 +253,25 @@ def test_readonly_entry_wal_and_immutable(tmp_path):
         assert conn.execute("SELECT x FROM t").fetchone()[0] == 7
     finally:
         conn.close()
+
+
+def test_readonly_busy_timeout_ms_param(tmp_path):
+    # audit _open_snapshot pre-migration lock patience was 30s; the
+    # entry must not silently shrink it to the house 10s default.
+    import pytest
+
+    from src.common.sqlite_connection import connect_sqlite_readonly
+    db = tmp_path / "busy.db"
+    _seed_db(db)
+    conn = connect_sqlite_readonly(db, busy_timeout_ms=30000)
+    try:
+        assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+    finally:
+        conn.close()
+    with pytest.raises(ValueError, match="busy timeout"):
+        connect_sqlite_readonly(db, busy_timeout_ms=-1)
+    with pytest.raises(ValueError, match="busy timeout"):
+        connect_sqlite_readonly(db, busy_timeout_ms=True)
 
 
 def test_readonly_vacuum_into_needs_query_only_off(tmp_path):

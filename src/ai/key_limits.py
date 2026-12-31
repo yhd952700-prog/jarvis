@@ -31,7 +31,8 @@ import sqlite3
 import threading
 from typing import Any, Dict, List, Optional
 
-from src.common.sqlite_connection import connect_sqlite
+from src.common.sqlite_connection import (
+    connect_sqlite, connect_sqlite_readonly)
 from src.common.data_paths import data_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src._time import utc_now_iso as _now_iso
@@ -168,9 +169,7 @@ class KeyLimitStore:
                 self._db_path) or not os.path.isfile(legacy):
             return
         try:
-            from urllib.parse import quote as _q
-            src = sqlite3.connect(
-                f"file:{_q(legacy)}?mode=ro", uri=True)
+            src = connect_sqlite_readonly(legacy)
             try:
                 rows = src.execute(
                     "SELECT config_id, allowed_models, period_days,"

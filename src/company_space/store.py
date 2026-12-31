@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from src.common.sqlite_connection import connect_sqlite
+from src.common.sqlite_connection import (
+    connect_sqlite, connect_sqlite_readonly)
 from ..common.pagination import clamp_limit
 from ..common.record_value import (
     record_id_or_none, record_kind_or_none, record_payload_or_none,
@@ -1500,7 +1501,7 @@ def _workbench_bot_space(agent_id):
     if not os.path.isfile(path):
         return False, ""
     try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+        conn = connect_sqlite_readonly(path, timeout=5.0)
         try:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(bots)")}
             if not cols:

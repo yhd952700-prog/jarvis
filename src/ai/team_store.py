@@ -38,9 +38,9 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
-from urllib.request import pathname2url
 
-from src.common.sqlite_connection import connect_sqlite
+from src.common.sqlite_connection import (
+    connect_sqlite, connect_sqlite_readonly)
 from src.common.ids import prefixed_id as _new_id
 from src.common.data_paths import resolve_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
@@ -586,9 +586,7 @@ class TeamStore(SqliteCloseMixin):
                 return False
             if not stat.S_ISREG(info.st_mode):
                 return False
-            conn = sqlite3.connect(
-                f"file:{pathname2url(path)}?mode=ro", uri=True)
-            conn.row_factory = sqlite3.Row
+            conn = connect_sqlite_readonly(path, row_factory=True)
             try:
                 integrity = [row[0] for row in conn.execute(
                     "PRAGMA integrity_check")]
