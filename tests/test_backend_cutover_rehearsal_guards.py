@@ -5592,3 +5592,69 @@ def test_preflight_refuses_embedding_web_timeout_shadow_env():
             modules=(), port=port, min_free_mb=0,
             env={**recipe,
                  "JARVIS_WEB_RESEARCH_TIMEOUT_SECONDS": ok}) == []
+
+
+def test_preflight_refuses_notify_timeout_shadow_env():
+    import socket
+    # Notify/alert-webhook timeout shadow env probed
+    # armed [] (next145): JARVIS_NOTIFY_TIMEOUT=60
+    # (observability/alerts/notify_channels default
+    # 5.0, delivery_timeout_or_default clamp (0,60])
+    # stretches every alert channel delivery 12x;
+    # legacy JARVIS_ALERT_WEBHOOK_TIMEOUT is the
+    # fallback only when the primary is unset/empty
+    # (reader: primary or legacy), so a raised legacy
+    # value shadowed by a set primary never takes
+    # effect and is never false-refused. Reader is
+    # loose float() (+6/06/6_0/6e0 spellings count),
+    # inf/nan/garbage/overflow-to-inf read the
+    # default; at-or-below default only tightens.
+    # No echo.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    recipe = {"JARVIS_LAZY_ROUTES": "1", "HOST": "127.0.0.1",
+              "PORT": str(port), "JARVIS_PORT_AUTO_SWITCH": "0",
+              "JARVIS_REMOTE_MODE": "off",
+              "JARVIS_TRUSTED_LAUNCH": "1",
+              "JARVIS_KERNEL_POLICY_ENFORCE": "CRITICAL",
+              "JARVIS_EXECUTOR_FENCE": "on",
+              "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
+              "JARVIS_POSTURE_STRICT": "1"}
+    assert MOD.assess_preflight(
+        modules=(), port=port, env=recipe, min_free_mb=0) == []
+    for value in ("6", "5.5", "60", "600", " 30 ",
+                  "+6", "06", "6_0", "6e0"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_NOTIFY_TIMEOUT": value})
+        assert any("JARVIS_NOTIFY_TIMEOUT" in r
+                   for r in reasons), (value, reasons)
+    for ok in ("", "   ", "5", "5.0", "2", "0", "-3",
+               "garbage", "inf", "-inf", "nan",
+               "9999999999999999999e999"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_NOTIFY_TIMEOUT": ok}) == []
+    for value in ("6", "60", "+6", "06"):
+        reasons = MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe,
+                 "JARVIS_ALERT_WEBHOOK_TIMEOUT": value})
+        assert any("JARVIS_ALERT_WEBHOOK_TIMEOUT" in r
+                   for r in reasons), (value, reasons)
+    # Primary set (even tightening/garbage) shadows the
+    # legacy fallback in the reader: no false refusal.
+    for primary in ("2", "5", "garbage"):
+        assert MOD.assess_preflight(
+            modules=(), port=port, min_free_mb=0,
+            env={**recipe, "JARVIS_NOTIFY_TIMEOUT": primary,
+                 "JARVIS_ALERT_WEBHOOK_TIMEOUT": "60"}) == []
+    # Empty primary falls through to the legacy value.
+    reasons = MOD.assess_preflight(
+        modules=(), port=port, min_free_mb=0,
+        env={**recipe, "JARVIS_NOTIFY_TIMEOUT": "",
+             "JARVIS_ALERT_WEBHOOK_TIMEOUT": "60"})
+    assert any("JARVIS_ALERT_WEBHOOK_TIMEOUT" in r
+               for r in reasons), reasons

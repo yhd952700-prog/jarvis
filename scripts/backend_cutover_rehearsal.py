@@ -3392,6 +3392,35 @@ def assess_preflight(modules=REQUIRED_MODULES, port: int = 19052,
                 f"{_default:g} default for cutover "
                 f"(ambient {_what} raised rides the "
                 "cutover unpinned)")
+    # Notify/alert-webhook timeout shadow env probed
+    # armed [] (next145): JARVIS_NOTIFY_TIMEOUT=60
+    # (observability/alerts/notify_channels default
+    # 5.0, delivery_timeout_or_default clamp (0,60])
+    # stretches every alert channel delivery 12x;
+    # legacy JARVIS_ALERT_WEBHOOK_TIMEOUT is the
+    # fallback only when the primary is unset/empty
+    # (reader: primary or legacy), so a raised legacy
+    # value shadowed by a set primary never takes
+    # effect and is never false-refused here. Reader
+    # is loose float() spellings, inf/nan/garbage/
+    # overflow-to-inf read the default; at-or-below
+    # default only tightens. No echo.
+    _raw = env.get("JARVIS_NOTIFY_TIMEOUT")
+    _name = "JARVIS_NOTIFY_TIMEOUT"
+    if not _raw:
+        _raw = env.get("JARVIS_ALERT_WEBHOOK_TIMEOUT")
+        _name = "JARVIS_ALERT_WEBHOOK_TIMEOUT"
+    if _raw:
+        try:
+            _val = float(str(_raw).strip())
+        except ValueError:
+            _val = 5.0
+        if 5.0 < _val != float("inf"):
+            reasons.append(
+                f"{_name} must not exceed the 5 default "
+                "for cutover (ambient alert channel "
+                "delivery timeout raised rides the "
+                "cutover unpinned)")
     port_raw = str(env.get("PORT") or "").strip()
     if not port_raw:
         reasons.append(
