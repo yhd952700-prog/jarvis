@@ -134,15 +134,25 @@ def _scrub_sensitive(text: str, inputs: Optional[Mapping[str, Any]],
                      sensitive_keys: Optional[Any]) -> str:
     """把敏感参数明文从错误/审计文本中抹掉（工具异常可能回显入参）。"""
     out = text if isinstance(text, str) else ""
-    if not isinstance(inputs, Mapping):
-        return out
-    sensitive = set(tool_sensitive_keys(sensitive_keys))
-    for raw_key, value in inputs.items():
-        # Shadow input keys match their canonical sensitive name
-        # (tool-check-d); exact lookup missed them and leaked.
-        if tool_sensitive_key_or_none(raw_key) in sensitive \
-                and isinstance(value, str) and value:
-            out = out.replace(value, "••••••••")
+    if isinstance(inputs, Mapping):
+        sensitive = set(tool_sensitive_keys(sensitive_keys))
+        for raw_key, value in inputs.items():
+            # Shadow input keys match their canonical sensitive name
+            # (tool-check-d); exact lookup missed them and leaked.
+            if tool_sensitive_key_or_none(raw_key) in sensitive \
+                    and isinstance(value, str) and value:
+                out = out.replace(value, "••••••••")
+    # Tool exceptions can echo secrets that never were inputs (upstream
+    # API errors). Route I v4 found such text reaching ActionResult
+    # verbatim; redact secret-shaped spans via the single authority in
+    # src.common.redaction, only when its independent predicate fires so
+    # benign error text stays verbatim.
+    try:
+        from src.common.redaction import contains_secret, redact_text
+        if out and contains_secret(out):
+            out = redact_text(out)
+    except Exception:  # noqa: BLE001 - 脱敏不可用时不放大故障面
+        pass
     return out
 
 
