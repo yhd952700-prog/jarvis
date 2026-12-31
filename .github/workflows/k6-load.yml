@@ -11,6 +11,14 @@ on:
     paths:
       - ".github/workflows/k6-load.yml"
       - "scripts/load/k6-health-smoke.js"
+  # ci-watch batch pushes the recovery branch; that push is the
+  # final-verification trigger, so the load run rides the batch.
+  push:
+    branches:
+      - "recovery/**"
+    paths:
+      - ".github/workflows/k6-load.yml"
+      - "scripts/load/k6-health-smoke.js"
   workflow_dispatch:
 
 permissions:
@@ -54,8 +62,19 @@ jobs:
         run: |
           docker run --rm --network host \
             -e JARVIS_BASE_URL=http://127.0.0.1:18080 \
-            -v "$PWD/scripts/load:/scripts:ro" \
-            grafana/k6:0.57.0 run /scripts/k6-health-smoke.js
+            -v "$PWD/scripts/load:/scripts" \
+            grafana/k6:0.57.0 run \
+              --summary-export=/scripts/k6-summary.json \
+              /scripts/k6-health-smoke.js
+
+      - name: Upload k6 summary (evidence)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: k6-summary-${{ github.sha }}
+          path: scripts/load/k6-summary.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Gateway log on failure
         if: failure()
