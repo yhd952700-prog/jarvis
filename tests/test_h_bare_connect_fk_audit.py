@@ -5,7 +5,10 @@ body x2 + chaos-drill exemption). This guard extends the census to all
 production code (src + alembic + scripts; tests/ excluded as fixture
 seeders) and registers every remaining bare ``sqlite3.connect`` call
 with a per-file authority category. Measured 2027-01-01: src 3 files /
-5 calls, alembic 0, scripts 35 files / 82 calls. Any new file, new
+5 calls, alembic 0, scripts 35 files / 82 calls; after
+database-ac7affb01753 migrated the last operator-writer
+(backfill_knowledge_space) to the connection entry: scripts 34 files /
+80 calls, operator-writer category zero. Any new file, new
 call, or alias import turns red; migrating a file to
 ``src.common.sqlite_connection`` shrinks the registry in the same diff.
 
@@ -17,8 +20,10 @@ Categories (authority for staying bare):
   the script itself; no live-store dual-write.
 - forensic-probe: read-only/immutable/copy-first inspection of a live
   DB; never writes the source.
-- operator-writer: backfill_knowledge_space, the one script writing
-  live store DBs bare -- registered, next migration candidate.
+- operator-writer: none left -- backfill_knowledge_space migrated to
+  src.common.sqlite_connection in database-ac7affb01753 (enterprise
+  source readonly entry; vector mirror readonly on dry-run, writer
+  entry on --apply). A new operator-writer bare connect turns red.
 
 FK ondelete audit (policy set by migration 010, now checked over ORM
 + raw-SQL DDL together, 37 FKs): NOT NULL owned-child -> CASCADE;
@@ -43,7 +48,6 @@ BARE_CONNECT_REGISTRY = {
     "src/common/sqlite_no_mmap.py": (1, "entry-body"),
     "src/reliability/chaos_drill.py": (2, "drill-exemption"),
     "scripts/autonomous_scheduler.py": (1, "entry-body"),
-    "scripts/backfill_knowledge_space.py": (2, "operator-writer"),
     "scripts/acceptance/audit_chain_key_e2e.py": (3, "acceptance"),
     "scripts/acceptance/audit_traceability_e2e.py": (1, "acceptance"),
     "scripts/acceptance/backup_cross_version_e2e.py": (3, "acceptance"),
@@ -108,13 +112,16 @@ def test_bare_connect_census_exactly_registered():
     # Alias imports bypass the census shape; only the registered
     # monkeypatch harness in backup_migration_e2e may use one.
     assert aliases == {"scripts/acceptance/backup_migration_e2e.py"}
-    assert sum(expected.values()) == 87
+    assert sum(expected.values()) == 85
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
     assert cats == {"entry-body": 3, "drill-exemption": 1,
-                    "operator-writer": 1, "acceptance": 7, "bench": 6,
+                    "acceptance": 7, "bench": 6,
                     "forensic-probe": 6, "drill": 6, "verify": 8}, cats
+    # Acceptance (database-ac7affb01753): operator-writer zero.
+    assert "operator-writer" not in cats
+    assert "scripts/backfill_knowledge_space.py" not in found
 
 
 def test_census_regex_catches_new_bare_connect_shapes():
@@ -139,6 +146,78 @@ def test_scheduler_entry_body_discipline(tmp_path):
         assert str(mode).lower() == "delete"
     finally:
         conn.close()
+
+
+def test_backfill_vector_mirror_via_connection_entry(tmp_path):
+    # Real DBs: dry-run must not mutate either file (readonly entry,
+    # WAL journal untouched); --apply writes through the writer entry
+    # (journal disciplined to DELETE), syncs metadata, idempotent.
+    import hashlib
+    import json
+
+    from src.common.sqlite_connection import (
+        connect_sqlite,
+        connect_sqlite_readonly,
+    )
+
+    spec = importlib.util.spec_from_file_location(
+        "backfill_knowledge_space",
+        ROOT / "scripts/backfill_knowledge_space.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    enterprise_db = tmp_path / "enterprise.db"
+    conn = connect_sqlite(str(enterprise_db))
+    try:
+        conn.execute(
+            "CREATE TABLE kb_documents (id TEXT PRIMARY KEY, space_id TEXT)")
+        conn.execute("INSERT INTO kb_documents VALUES ('doc-1', 'sp-a')")
+        conn.commit()
+    finally:
+        conn.close()
+
+    vector_db = tmp_path / "vectors.db"
+    conn = connect_sqlite(str(vector_db))
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute(
+            "CREATE TABLE knowledge_vectors"
+            " (doc_id TEXT PRIMARY KEY, metadata TEXT)")
+        conn.execute(
+            "INSERT INTO knowledge_vectors VALUES ('mirror#0', ?)",
+            (json.dumps({"enterprise_document_id": "doc-1",
+                         "space_id": ""}),))
+        conn.commit()
+    finally:
+        conn.close()
+
+    def digest(p):
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
+    before = (digest(enterprise_db), digest(vector_db))
+    dry = mod._sync_vector_mirror(enterprise_db, vector_db, apply=False)
+    assert dry == {"scanned": 1, "updated": 1}
+    assert (digest(enterprise_db), digest(vector_db)) == before
+
+    applied = mod._sync_vector_mirror(enterprise_db, vector_db, apply=True)
+    assert applied == {"scanned": 1, "updated": 1}
+    again = mod._sync_vector_mirror(enterprise_db, vector_db, apply=True)
+    assert again == {"scanned": 1, "updated": 0}  # idempotent
+
+    conn = connect_sqlite_readonly(vector_db, row_factory=True)
+    try:
+        metadata = json.loads(conn.execute(
+            "SELECT metadata FROM knowledge_vectors"
+            " WHERE doc_id='mirror#0'").fetchone()["metadata"])
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+    finally:
+        conn.close()
+    assert metadata["space_id"] == "sp-a"
+    assert str(mode).lower() == "delete"  # writer entry discipline
+    assert digest(enterprise_db) == before[0]  # source never written
+    assert mod._sync_vector_mirror(
+        tmp_path / "missing.db", vector_db, apply=True) == {
+            "scanned": 0, "updated": 0}
 
 
 def _orm_fks():

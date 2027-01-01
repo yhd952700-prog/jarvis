@@ -24,7 +24,6 @@ import argparse
 import json
 import os
 import shutil
-import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,11 +72,21 @@ def _backup(path: Path) -> Optional[Path]:
 def _sync_vector_mirror(
     enterprise_db: Path, vector_db: Path, *, apply: bool
 ) -> Dict[str, int]:
-    """企业库 space_id -> 向量镜像 metadata.space_id（派生副本同步）。"""
+    """企业库 space_id -> 向量镜像 metadata.space_id（派生副本同步）。
+
+    连接只走单入口（database-ac7affb01753，census 最后一个
+    operator-writer 裸连接迁入）：企业库是只读权威源，走只读入口；
+    向量镜像 dry-run 只读入口（不切 journal、不落盘），``--apply``
+    才走写入口（no-mmap/FK/busy_timeout 纪律）。
+    """
     if not enterprise_db.exists() or not vector_db.exists():
         return {"scanned": 0, "updated": 0}
-    enterprise = sqlite3.connect(str(enterprise_db))
-    enterprise.row_factory = sqlite3.Row
+    from src.common.sqlite_connection import (
+        connect_sqlite,
+        connect_sqlite_readonly,
+    )
+
+    enterprise = connect_sqlite_readonly(enterprise_db, row_factory=True)
     try:
         spaces = {
             str(row["id"]): str(row["space_id"] or "")
@@ -89,8 +98,11 @@ def _sync_vector_mirror(
         enterprise.close()
     if not spaces:
         return {"scanned": 0, "updated": 0}
-    vector = sqlite3.connect(str(vector_db))
-    vector.row_factory = sqlite3.Row
+    vector = (
+        connect_sqlite(str(vector_db), row_factory=True)
+        if apply
+        else connect_sqlite_readonly(vector_db, row_factory=True)
+    )
     scanned = 0
     updated = 0
     try:
