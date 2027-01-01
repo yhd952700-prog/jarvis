@@ -96,10 +96,14 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
+    # Choose-one (H database-81273415): migrations are SQLAlchemy's
+    # job, connections still open through the single discipline entry.
+    from src.common.sqlite_connection import sqlalchemy_sqlite_engine_kwargs
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        **sqlalchemy_sqlite_engine_kwargs(get_database_url()),
     )
 
     with connectable.connect() as connection:

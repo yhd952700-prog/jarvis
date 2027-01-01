@@ -255,7 +255,12 @@ class SqlAlchemyBackend:
             if self._url.lower().startswith("sqlite"):
                 # 本后端每次操作用一条新连接（engine.begin()/connect()），因此纯内存
                 # SQLite 必须共用同一个物理连接，否则建的表在下一个操作里就"消失"了。
-                engine_kwargs["connect_args"] = {"check_same_thread": False}
+                # Choose-one (H database-81273415): sqlite connections
+                # open through the single discipline entry, SQLAlchemy
+                # is only the Core/PG layer here.
+                from src.common.sqlite_connection import sqlalchemy_sqlite_engine_kwargs
+                engine_kwargs.update(
+                    sqlalchemy_sqlite_engine_kwargs(self._url))
                 if ":memory:" in self._url or self._url.rstrip("/") == "sqlite:":
                     from sqlalchemy.pool import StaticPool
 
@@ -493,7 +498,9 @@ def postgres_available(url: Optional[str] = None) -> Tuple[bool, str]:
         return False, f"sqlalchemy 不可导入：{exc}"
 
     try:
-        engine = sqlalchemy.create_engine(resolved)
+        from src.common.sqlite_connection import sqlalchemy_sqlite_engine_kwargs
+        engine = sqlalchemy.create_engine(
+            resolved, **sqlalchemy_sqlite_engine_kwargs(resolved))
     except ModuleNotFoundError as exc:
         return False, f"缺少 DBAPI 驱动：{exc}；DSN={_redact(resolved)}"
     except Exception as exc:

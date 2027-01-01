@@ -20,7 +20,7 @@ from src.common.database_value import busy_timeout_ms_or_raise
 from src.common.sqlite_no_mmap import connect_no_mmap
 
 __all__ = ["connect_sqlite", "connect_sqlite_backup_target",
-           "connect_sqlite_readonly"]
+           "connect_sqlite_readonly", "sqlalchemy_sqlite_engine_kwargs"]
 
 
 def connect_sqlite(path: str, *, row_factory: bool = False,
@@ -110,3 +110,35 @@ def connect_sqlite_backup_target(
         conn.close()
         raise
     return conn
+
+
+def sqlalchemy_sqlite_engine_kwargs(url: str) -> dict[str, Any]:
+    """Engine kwargs making SQLAlchemy use the single connection entry.
+
+    Choose-one ruling (H, database-81273415): local SQLite connections
+    have exactly one authority -- this module (no-mmap/FK/busy_timeout
+    discipline). SQLAlchemy stays the ORM/migration/PostgreSQL layer,
+    never a second connection authority bypassing that discipline on
+    the same file. For ``sqlite://`` URLs return a ``creator`` that
+    opens through :func:`connect_sqlite`; other dialects return ``{}``
+    (PostgreSQL keeps SQLAlchemy's own driver path).
+    """
+    raw = (url or "").strip()
+    if not raw.lower().startswith("sqlite"):
+        return {}
+    rest = raw.split(":", 1)[1]
+    if rest.startswith("///"):
+        path = rest[3:] or ":memory:"
+    elif rest in ("", "//", "://"):
+        path = ":memory:"
+    else:
+        raise ValueError(f"unsupported sqlite URL shape: {raw!r}")
+    if path.startswith("file:"):
+        raise ValueError(
+            "sqlite URI URLs bypass the single connection entry; "
+            f"pass a plain path URL instead: {raw!r}")
+
+    def _creator() -> sqlite3.Connection:
+        return connect_sqlite(path, check_same_thread=False)
+
+    return {"creator": _creator}

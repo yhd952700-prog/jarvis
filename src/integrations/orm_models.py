@@ -968,7 +968,12 @@ def get_engine(db_url: Optional[str] = None):
     """Get or create the SQLAlchemy engine."""
     db_url = db_url or default_database_url()
     _ensure_sqlite_parent(db_url)
-    return _create_engine(db_url, connect_args={"check_same_thread": False} if "sqlite" in db_url else {})
+    # Choose-one (H database-81273415): SQLAlchemy is the ORM layer,
+    # never a second connection authority -- sqlite engines open
+    # through src.common.sqlite_connection discipline via creator.
+    from src.common.sqlite_connection import sqlalchemy_sqlite_engine_kwargs
+    return _create_engine(
+        db_url, **sqlalchemy_sqlite_engine_kwargs(db_url))
 
 
 # Engine singleton

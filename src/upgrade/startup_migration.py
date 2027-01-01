@@ -482,7 +482,9 @@ def _reconcile_legacy_orm_schema(db: Path, log: list) -> bool:
     url = sqlite_url_for_path(str(db))
     if url is None:
         return False
-    engine = create_engine(url)
+    from src.common.sqlite_connection import sqlalchemy_sqlite_engine_kwargs
+    engine = create_engine(
+        url, **sqlalchemy_sqlite_engine_kwargs(url))
     try:
         before = set(inspect(engine).get_table_names())
         Base.metadata.create_all(engine, checkfirst=True)
