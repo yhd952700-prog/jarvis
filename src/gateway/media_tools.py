@@ -17,7 +17,6 @@ effective_space_scope 单权威，非成员中性 404）；不带 space_id
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
@@ -36,6 +35,7 @@ from src.common.pdf_render import (
     pdf_page_info,
     render_pdf_page,
 )
+from src.gateway.engine_blocking import run_engine_blocking
 
 router = APIRouter(prefix="/v1", tags=["media-tools"])
 
@@ -86,7 +86,9 @@ async def barcode_decode(
     _gate(request, space_id)
     data = await _read_capped(file, MAX_IMAGE_BYTES, "图片")
     try:
-        results = await asyncio.to_thread(decode_barcodes, data)
+        results = await run_engine_blocking(
+            "media_busy", "媒体处理繁忙，稍后再试。",
+            decode_barcodes, data)
     except BarcodeUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -112,7 +114,8 @@ async def pdf_render(
     _gate(request, space_id)
     data = await _read_capped(file, MAX_PDF_BYTES, "PDF")
     try:
-        rendered = await asyncio.to_thread(
+        rendered = await run_engine_blocking(
+            "media_busy", "媒体处理繁忙，稍后再试。",
             render_pdf_page, data, page, scale)
     except PdfRenderUnavailableError as exc:
         raise HTTPException(
@@ -142,7 +145,9 @@ async def pdf_info(
     _gate(request, space_id)
     data = await _read_capped(file, MAX_PDF_BYTES, "PDF")
     try:
-        info = await asyncio.to_thread(pdf_page_info, data)
+        info = await run_engine_blocking(
+            "media_busy", "媒体处理繁忙，稍后再试。",
+            pdf_page_info, data)
     except PdfRenderUnavailableError as exc:
         raise HTTPException(
             status_code=503,

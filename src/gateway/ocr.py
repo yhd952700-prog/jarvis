@@ -10,12 +10,12 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, Dict
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from src.common.engines import EngineUnavailableError
+from src.gateway.engine_blocking import run_engine_blocking
 from src.ocr import MAX_IMAGE_BYTES, ocr_image_bytes, ocr_status
 
 router = APIRouter(prefix="/v1/ocr", tags=["ocr"])
@@ -37,9 +37,9 @@ async def ocr_recognize(file: UploadFile = File(...)) -> Dict[str, Any]:
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="图片太大，单张上限 20MB。")
     try:
-        result = await asyncio.to_thread(
-            ocr_image_bytes, data, file.filename or "image.png"
-        )
+        result = await run_engine_blocking(
+            "ocr_busy", "文字识别繁忙，稍后再试。",
+            ocr_image_bytes, data, file.filename or "image.png")
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,

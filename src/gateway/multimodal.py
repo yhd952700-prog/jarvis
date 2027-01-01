@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -20,6 +19,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from src.ai.perception import multimodal_status, perceive_many
 from src.common.perception_value import MAX_NOTE_CHARS, error_text
 from src.common.vision_value import filename_or_default, modality_or_none
+from src.gateway.engine_blocking import run_engine_blocking
 
 router = APIRouter(prefix="/v1/multimodal", tags=["multimodal"])
 
@@ -71,7 +71,9 @@ async def multimodal_perceive(
     if note.strip():
         items.append({"modality": "text", "data": note.strip()})
     try:
-        return await asyncio.to_thread(perceive_many, items)
+        return await run_engine_blocking(
+            "multimodal_busy", "多模态理解繁忙，稍后再试。",
+            perceive_many, items)
     except ValueError as exc:
         raise HTTPException(status_code=400,
                             detail=error_text(str(exc))) from exc

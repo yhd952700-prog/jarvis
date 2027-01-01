@@ -13,7 +13,6 @@ python-pptx 成熟核心）。写操作走 ``require_write_account_principal``�
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from typing import Annotated, Any, Dict, List
@@ -26,6 +25,7 @@ from src.common.engines import EngineUnavailableError
 from src.documents.generate import generate_pdf, generate_pptx, generate_xlsx
 
 from .account_context import AccountContext, require_write_account_principal
+from .engine_blocking import run_engine_blocking
 from .space_guard import require_space_context
 
 router = APIRouter(prefix="/v1/documents", tags=["documents"])
@@ -132,7 +132,8 @@ class PptxRequest(BaseModel):
 
 async def _generate(func, *args) -> bytes:
     try:
-        return await asyncio.to_thread(func, *args)
+        return await run_engine_blocking(
+            "documents_busy", "文档生成繁忙，稍后再试。", func, *args)
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
