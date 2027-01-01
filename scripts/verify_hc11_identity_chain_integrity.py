@@ -50,7 +50,6 @@ unverifiable row was admitted in some posture (regression / bypass).
 import os
 import sys
 import json
-import sqlite3
 import tempfile
 
 sys.path.insert(0, os.path.abspath("."))
@@ -87,7 +86,9 @@ def probe_sqlite(key, tamper, null_tag=False):
     st = SqliteHumanIdentityStore(location=db)
     st.upsert(dict(ENTRY))
     if tamper:
-        cx = sqlite3.connect(db)
+        from src.common.sqlite_connection import connect_sqlite
+
+        cx = connect_sqlite(db)
         cx.execute(
             "UPDATE human_identities SET display_name='MALLORY' "
             "WHERE principal='boss'"
@@ -95,7 +96,9 @@ def probe_sqlite(key, tamper, null_tag=False):
         cx.commit()
         cx.close()
     if null_tag:
-        cx = sqlite3.connect(db)
+        from src.common.sqlite_connection import connect_sqlite
+
+        cx = connect_sqlite(db)
         cx.execute(
             "UPDATE human_identities SET integrity=NULL WHERE principal='boss'"
         )

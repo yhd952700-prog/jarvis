@@ -11,7 +11,11 @@ database-ac7affb01753 migrated the last operator-writer
 80 calls, operator-writer category zero; after
 database-b696517ebb52 migrated six 1-call scripts (verify x4,
 forensic-probe log_leak_scan, acceptance usage_ledger) to the
-connection entry: scripts 28 files / 74 calls, total 79. Any new file, new
+connection entry: scripts 28 files / 74 calls, total 79; after
+database-96c25808668c migrated six more scripts (local_attack_surface
++ bench_audit_append/scale readonly faces, audit_traceability +
+verify_hc11 tamper + candidate_stock16 fixture via writer entry):
+scripts 22 files / 66 calls, total 71. Any new file, new
 call, or alias import turns red; migrating a file to
 ``src.common.sqlite_connection`` shrinks the registry in the same diff.
 
@@ -52,18 +56,13 @@ BARE_CONNECT_REGISTRY = {
     "src/reliability/chaos_drill.py": (2, "drill-exemption"),
     "scripts/autonomous_scheduler.py": (1, "entry-body"),
     "scripts/acceptance/audit_chain_key_e2e.py": (3, "acceptance"),
-    "scripts/acceptance/audit_traceability_e2e.py": (1, "acceptance"),
     "scripts/acceptance/backup_cross_version_e2e.py": (3, "acceptance"),
     "scripts/acceptance/backup_migration_e2e.py": (1, "acceptance"),
     "scripts/acceptance/backup_routes_diff_e2e.py": (3, "acceptance"),
     "scripts/acceptance/backup_scale_bench.py": (1, "bench"),
-    "scripts/acceptance/local_attack_surface_e2e.py": (1, "acceptance"),
     "scripts/acceptance/multiuser_concurrency_e2e.py": (3, "forensic-probe"),
     "scripts/acceptance/session_scale_baseline.py": (2, "bench"),
-    "scripts/bench_audit_append.py": (1, "bench"),
     "scripts/bench_audit_chain.py": (1, "bench"),
-    "scripts/bench_audit_scale.py": (1, "bench"),
-    "scripts/candidate_stock16_e2e.py": (2, "drill"),
     "scripts/candidate_tech_e2e.py": (1, "drill"),
     "scripts/derive_audit_view.py": (3, "forensic-probe"),
     "scripts/derive_decision_basis_view.py": (3, "forensic-probe"),
@@ -75,7 +74,6 @@ BARE_CONNECT_REGISTRY = {
     "scripts/ops/db_migration_drill.py": (9, "drill"),
     "scripts/upgrade_drill.py": (3, "drill"),
     "scripts/verify_audit_chain_no_fork.py": (2, "verify"),
-    "scripts/verify_hc11_identity_chain_integrity.py": (2, "verify"),
     "scripts/verify_p08_final_status_matrix.py": (10, "verify"),
     "scripts/verify_p08b_chain_matrix.py": (6, "verify"),
 }
@@ -109,13 +107,13 @@ def test_bare_connect_census_exactly_registered():
     # Alias imports bypass the census shape; only the registered
     # monkeypatch harness in backup_migration_e2e may use one.
     assert aliases == {"scripts/acceptance/backup_migration_e2e.py"}
-    assert sum(expected.values()) == 79
+    assert sum(expected.values()) == 71
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
     assert cats == {"entry-body": 3, "drill-exemption": 1,
-                    "acceptance": 6, "bench": 6,
-                    "forensic-probe": 5, "drill": 6, "verify": 4}, cats
+                    "acceptance": 4, "bench": 4,
+                    "forensic-probe": 5, "drill": 5, "verify": 3}, cats
     # Acceptance (database-ac7affb01753): operator-writer zero.
     assert "operator-writer" not in cats
     assert "scripts/backfill_knowledge_space.py" not in found
@@ -350,3 +348,46 @@ def test_migrated_scripts_readonly_faces_real_db(tmp_path):
             conn.execute(
                 "INSERT INTO account_usage_events VALUES (2, 1)")
     assert hashlib.sha256(db.read_bytes()).hexdigest() == before
+
+
+def test_batch2_migrated_readonly_face_real_db(tmp_path):
+    # database-96c25808668c: local_attack_surface read_key_audit via
+    # readonly entry -- real DB read back, hash untouched, missing DB
+    # never created (polling face previously created empty files).
+    import hashlib
+    import json as _json
+
+    from src.common.sqlite_connection import connect_sqlite
+
+    spec = importlib.util.spec_from_file_location(
+        "local_attack_surface_e2e",
+        ROOT / "scripts/acceptance/local_attack_surface_e2e.py")
+    mod = importlib.util.module_from_spec(spec)
+    import sys
+    sys.modules["local_attack_surface_e2e"] = mod
+    spec.loader.exec_module(mod)
+
+    db = tmp_path / "audit.db"
+    conn = connect_sqlite(str(db))
+    try:
+        conn.execute(
+            "CREATE TABLE audit_events (seq INTEGER, principal_id TEXT,"
+            " outcome TEXT, details TEXT)")
+        conn.execute(
+            "INSERT INTO audit_events VALUES (1, 'p1', 'ok', ?)",
+            (_json.dumps({"action": "key.base_url_changed",
+                          "previous_target": "a", "new_target": "b",
+                          "stored_key_resent": False,
+                          "key_reentered": True}),))
+        conn.commit()
+    finally:
+        conn.close()
+    before = hashlib.sha256(db.read_bytes()).hexdigest()
+    events = mod.read_key_audit(str(db), timeout=2.0)
+    assert events == [{"seq": 1, "principal_id": "p1", "outcome": "ok",
+                       "previous_target": "a", "new_target": "b",
+                       "stored_key_resent": False, "key_reentered": True}]
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == before
+    missing = tmp_path / "missing.db"
+    assert mod.read_key_audit(str(missing), timeout=0.7) == []
+    assert not missing.exists()

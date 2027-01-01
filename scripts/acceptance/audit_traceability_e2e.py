@@ -371,7 +371,9 @@ def tamper_experiment(
     changed = ""
     for attempt in range(10):
         try:
-            with sqlite3.connect(db_path, timeout=5) as conn:
+            from src.common.sqlite_connection import connect_sqlite
+
+            with connect_sqlite(db_path, timeout=5) as conn:
                 conn.execute(
                     "UPDATE audit_events SET details = REPLACE(details, ?, ?) WHERE seq = ?",
                     (_json_inner(name), _json_inner("被篡改"), seq),

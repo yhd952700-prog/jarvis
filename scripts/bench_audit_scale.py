@@ -74,7 +74,6 @@ import json
 import os
 import platform
 import random
-import sqlite3
 import subprocess
 import sys
 import time
@@ -562,7 +561,9 @@ def do_multiprocess(state: dict, processes=4, per_process=250_000, batch=SCALE_B
                 pass
     wall = time.time() - wall0
     expected = processes * per_process
-    conn = sqlite3.connect(db)
+    from src.common.sqlite_connection import connect_sqlite_readonly
+
+    conn = connect_sqlite_readonly(db)
     rows = conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
     seqs = [r[0] for r in conn.execute("SELECT seq FROM audit_events ORDER BY seq")]
     conn.close()

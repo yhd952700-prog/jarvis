@@ -388,7 +388,9 @@ def read_key_audit(db_path: str, *, timeout: float = 10.0) -> List[Dict[str, Any
     rows: List[Tuple[Any, ...]] = []
     while time.time() < deadline:
         try:
-            with sqlite3.connect(db_path, timeout=5.0) as conn:
+            from src.common.sqlite_connection import connect_sqlite_readonly
+
+            with connect_sqlite_readonly(db_path, timeout=5.0) as conn:
                 rows = conn.execute(
                     "SELECT seq, principal_id, outcome, details FROM audit_events "
                     "WHERE details LIKE ? ORDER BY seq",

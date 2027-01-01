@@ -35,7 +35,6 @@ import secrets
 import shutil
 import signal
 import socket
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -91,7 +90,9 @@ def lib_dr(root):
     data.mkdir(parents=True)
     (data / "note.txt").write_text("灾备演练样本\n" * 50,
                                    encoding="utf-8")
-    conn = sqlite3.connect(str(data / "jarvis_ai_os.db"))
+    from src.common.sqlite_connection import connect_sqlite
+
+    conn = connect_sqlite(str(data / "jarvis_ai_os.db"))
     conn.execute("CREATE TABLE t (name TEXT)")
     conn.execute("INSERT INTO t VALUES ('alpha')")
     conn.commit()
@@ -301,7 +302,9 @@ def lib_migration(root):
     def make_db(dirname, revision):
         d = root / dirname
         d.mkdir(parents=True)
-        conn = sqlite3.connect(str(d / "jarvis_ai_os.db"))
+        from src.common.sqlite_connection import connect_sqlite
+
+        conn = connect_sqlite(str(d / "jarvis_ai_os.db"))
         conn.execute("CREATE TABLE alembic_version "
                      "(version_num VARCHAR(32) NOT NULL)")
         if revision:

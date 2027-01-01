@@ -45,7 +45,6 @@ import os
 import pathlib
 import platform
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -240,7 +239,9 @@ def bench_multiprocess(db, processes, per_process, batch):
     if errs:
         raise SystemExit("multi-process benchmark failed:\n" + "\n".join(errs))
 
-    conn = sqlite3.connect(db)
+    from src.common.sqlite_connection import connect_sqlite_readonly
+
+    conn = connect_sqlite_readonly(db)
     rows = conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
     seqs = [r[0] for r in conn.execute("SELECT seq FROM audit_events ORDER BY seq")]
     conn.close()
