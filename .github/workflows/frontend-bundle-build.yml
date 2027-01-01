@@ -1,0 +1,45 @@
+name: frontend-bundle-build
+# Hughes 2027-01-01 released frontend build: rebuild shipped bundle on
+# Actions (local 1.5-core host OOMs on npm ci) and upload ui2 trees as
+# artifact for committing back to the recovery branch. Shape unchanged:
+# same build commands as ci.yml frontend-gates.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, recovery/ci-root-cause-20261231]
+    paths:
+      - '.github/workflows/frontend-bundle-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Build islands + shipped chunks
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build:islands
+          npm run build:sw
+          npm run build:monaco
+          npm run build:file-preview
+          npm run typecheck
+      - name: Sync workbench mirror
+        run: python3 ui2-clean/sync-workbench.py
+      - name: Show bundle diff stat
+        run: git status --porcelain -- ui2-clean ui2-workbench; git diff --stat -- ui2-clean ui2-workbench | tail -5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui2-bundle
+          path: |
+            ui2-clean
+            ui2-workbench
+          retention-days: 3
