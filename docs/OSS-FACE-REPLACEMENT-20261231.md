@@ -622,3 +622,12 @@
   调用方）配套✓ CI△。剩余：Actions POC 绿、生产调用方接
   审批流、server 部署形态（Hughes 宿主决策）、QG 独立验收。
   不销账。
+- CI 终态：garak-verify run 53107144980 success（SHA 325837f80）：
+  197 包哈希闭包整套装绿、--list_probes 269 行/225 探针类、
+  test.Blank/always.Pass PASS 1/1、encoding.InjectBase64 对
+  test.Repeat DecodeApprox+DecodeMatch 均 PASS 256/256、报告
+  attempt=514 eval=3。前两轮红根因：探针列表 ANSI 码/格式解析
+  （装与测试扫描当时已绿），已修。五条件：真装✓ 真跑✓ 入口✓
+  （garak_status 状态面）配套✓ CI✓（本 workflow 绿；整仓 CI
+  终态另计）。不销账待 QG 独立验收；真模型目标扫描仍
+  NOT_VERIFIED（无 Key/模型，本面只证官方整套真跑）。
