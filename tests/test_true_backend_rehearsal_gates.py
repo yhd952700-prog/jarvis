@@ -46,6 +46,9 @@ def test_recipe_env_drops_ambient_shadow(tmp_path):
     assert env["JARVIS_PORT_AUTO_SWITCH"] == "off"
     assert env["JARVIS_REMOTE_MODE"] == "off"
     assert env["JARVIS_DATA_DIR"] == str(tmp_path)
+    # Strict posture + no declared posture = boot refusal.
+    assert env["JARVIS_POSTURE_STRICT"] == "1"
+    assert env["JARVIS_ENV"] == "production"
 
 
 def test_verdict_needs_every_gate_passing():

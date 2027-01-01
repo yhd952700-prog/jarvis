@@ -96,6 +96,11 @@ def recipe_env(base_env: dict, data_dir: Path, host: str,
         "JARVIS_EXECUTOR_FENCE": "on",
         "JARVIS_REQUIRE_EXECUTOR_FENCE": "1",
         "JARVIS_POSTURE_STRICT": "1",
+        # Strict posture refuses to boot when no posture alias
+        # is set (PostureUndeterminable, first rehearsal run
+        # rc=1 at 8s): the recipe must declare production
+        # explicitly, which preflight's alias check allows.
+        "JARVIS_ENV": "production",
         "AUDIT_DB_PATH": str(data_dir / "audit_store.db"),
     })
     return env
