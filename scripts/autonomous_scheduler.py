@@ -179,6 +179,16 @@ SEED = [
      "Backup round-trip and bad-version recovery lose no rows",
      "Drill counts + hash equality evidence, guards pass",
      "replenish"),
+    # Replenished 2027-01-01 database queue empty after
+    # database-164e1338ac8c QG pass: debts named in prior H commits.
+    ("database", "Operator-writer backfill script migrate to connection entry", 1, "light",
+     "Last operator-writer bare-connect (census candidate) uses sole entry",
+     "Census operator-writer zero, guards pass, no dual-write",
+     "replenish"),
+    ("database", "CLI backup full-manager path Actions verification", 2, "heavy",
+     "Close NOT_VERIFIED: Go hash engine CLI backup/restore on Actions",
+     "Actions run evidence counts/hash, or blocker named honestly",
+     "replenish"),
 ]
 
 
