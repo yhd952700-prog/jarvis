@@ -49,7 +49,7 @@ disable_existing_loggers: false
 
 formatters:
   text:
-    format: "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+    format: "%(asctime)s | %(levelname)-8s | %(name)s | [cid=%(correlation_id)s] %(message)s"
     datefmt: "%Y-%m-%d %H:%M:%S"
 
   # FULLMARKS Phase 4：结构化 JSON 行（每条一行，见
@@ -62,17 +62,22 @@ formatters:
 filters:
   console_visibility:
     (): src.logging_config.ConsoleVisibilityFilter
+  # correlation 注入：每个 handler 都挂，src.* 记录冒泡到 root 也不丢
+  # correlation_id（显式 extra 优先于上下文，见 CorrelationFilter）。
+  correlation:
+    (): src.logging_config.CorrelationFilter
 
 handlers:
   console:
     class: logging.StreamHandler
     level: INFO
-    filters: [console_visibility]
+    filters: [console_visibility, correlation]
     formatter: text
     stream: ext://sys.stdout
 
   app_file:
     class: src.logging_config.MultiProcessRotatingFileHandler
+    filters: [correlation]
     level: INFO
     formatter: text
     filename: logs/jarvis.log   # 相对路径 → 用户数据目录/logs（见文件头）
@@ -83,6 +88,7 @@ handlers:
 
   structured_file:
     class: src.logging_config.MultiProcessRotatingFileHandler
+    filters: [correlation]
     level: INFO
     formatter: json
     filename: logs/jarvis.jsonl
@@ -93,6 +99,7 @@ handlers:
 
   error_file:
     class: src.logging_config.MultiProcessRotatingFileHandler
+    filters: [correlation]
     level: ERROR
     formatter: text
     filename: logs/error.log

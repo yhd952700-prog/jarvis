@@ -98,9 +98,15 @@ class _TraceFilter(logging.Filter):
     """在每条记录上挂 trace_id / correlation_id，供 Formatter 引用。"""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        # 显式传入的合法 id 优先于上下文，绝不静默覆盖（I/J v19 实测：
+        # log_event(correlation_id=...) 曾被上下文 cid 顶掉，串联误导）；
+        # 垃圾 id 回落上下文/"-"，与 logging_config.CorrelationFilter 同口径。
         ctx = TraceContext.current()
-        record.trace_id = ctx.trace_id or "-"
-        record.correlation_id = ctx.correlation_id or "-"
+        record.trace_id = (_tv.trace_id_or_none(
+            getattr(record, "trace_id", None)) or ctx.trace_id or "-")
+        record.correlation_id = (_tv.trace_id_or_none(
+            getattr(record, "correlation_id", None))
+            or ctx.correlation_id or "-")
         return True
 
 

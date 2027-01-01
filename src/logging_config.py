@@ -244,6 +244,24 @@ def _normalize_runtime_config(config: dict[str, Any]) -> dict[str, Any]:
                     {"()": f"{__name__}.ConsoleVisibilityFilter"})
                 console["level"] = "INFO"
                 console["filters"] = ["console_visibility"]
+    # correlation 注入（I/J v19）：旧安装版配置副本没有 correlation
+    # filter，src.* 记录进结构化通道丢 correlation_id。给每个 handler
+    # 追加（已有不重复、用户自定 filters 保留顺序在前）；新配置已声明
+    # 时此步无操作。filters 形态异常的 handler 不动，dictConfig 自行报错。
+    if isinstance(handlers, dict):
+        filters = config.setdefault("filters", {})
+        if isinstance(filters, dict):
+            filters.setdefault(
+                "correlation", {"()": f"{__name__}.CorrelationFilter"})
+            for handler in handlers.values():
+                if not isinstance(handler, dict):
+                    continue
+                current = handler.get("filters")
+                if current is None:
+                    handler["filters"] = ["correlation"]
+                elif isinstance(current, list) \
+                        and "correlation" not in current:
+                    handler["filters"] = [*current, "correlation"]
     return config
 
 
@@ -258,6 +276,44 @@ _CONSOLE_INFO_ALLOWLIST = (
     ("src.workbench.identity_startup", "backfill backup retention purged="),
     ("src.gateway.skill_draft_auto", "skill_draft shingle backfill updated="),
 )
+
+
+class CorrelationFilter(logging.Filter):
+    """给每条记录挂 trace_id / correlation_id（生产通道唯一注入点）。
+
+    此前只有 ``jarvis.*`` logger 自带注入 filter，``src.*`` 记录冒泡到
+    root 的轮转/结构化通道时没有 correlation，排障无法按一次请求串联。
+    本 filter 挂在每个 handler 上（见 config/logging.yaml，旧配置副本由
+    ``_normalize_runtime_config`` 注入），覆盖全部 logger。
+
+    显式传入的合法 id（``extra={"correlation_id": ...}`` / log_event 字段）
+    优先于上下文，绝不静默覆盖；垃圾 id（CRLF/容器/超长）不入记录，
+    回落上下文或 ``-``，防日志伪造。上下文真相在
+    ``src.ai.observability.TraceContext``，惰性 import 避免循环与启动成本；
+    可观测性不可用时只填 ``-``，绝不打断业务日志。
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        ctx_trace = ctx_corr = None
+        try:
+            from .ai.observability import TraceContext
+
+            ctx = TraceContext.current()
+            ctx_trace, ctx_corr = ctx.trace_id, ctx.correlation_id
+        except Exception:  # noqa: BLE001 - 可观测性不得打断业务
+            pass
+        try:
+            from .common.tracing_value import trace_id_or_none
+
+            explicit_trace = trace_id_or_none(
+                getattr(record, "trace_id", None))
+            explicit_corr = trace_id_or_none(
+                getattr(record, "correlation_id", None))
+        except Exception:  # noqa: BLE001
+            explicit_trace = explicit_corr = None
+        record.trace_id = explicit_trace or ctx_trace or "-"
+        record.correlation_id = explicit_corr or ctx_corr or "-"
+        return True
 
 
 class ConsoleVisibilityFilter(logging.Filter):
@@ -367,6 +423,25 @@ class StructuredJsonFormatter(logging.Formatter):
                     or key in ("event", "component") or key.startswith("_"):
                 continue
             extras[key] = value
+        # correlation/trace 是冻结字段而非自由 extra：显式 extra 优先，
+        # 其次上下文（formatter 自兜底，无 filter 的直用场景也不丢），
+        # 都没有填 "-"。垃圾 id 不入 JSON，防伪造串联。
+        ctx_trace = ctx_corr = None
+        try:
+            from .ai.observability import TraceContext
+            from .common.tracing_value import trace_id_or_none
+
+            ctx = TraceContext.current()
+            ctx_trace, ctx_corr = ctx.trace_id, ctx.correlation_id
+            explicit_trace = trace_id_or_none(extras.pop("trace_id", None))
+            explicit_corr = trace_id_or_none(
+                extras.pop("correlation_id", None))
+        except Exception:  # noqa: BLE001 - formatter 绝不抛错丢日志
+            explicit_trace = explicit_corr = None
+            extras.pop("trace_id", None)
+            extras.pop("correlation_id", None)
+        payload["trace_id"] = explicit_trace or ctx_trace or "-"
+        payload["correlation_id"] = explicit_corr or ctx_corr or "-"
         payload.update(judged_jsonable(
             extras, lambda s: capped_redact(s, redact_log_text),
             stringify=True))
