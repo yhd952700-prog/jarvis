@@ -154,9 +154,9 @@ def chat(
 
 def usage_db(inst: Instance) -> sqlite3.Connection:
     path = inst.env["JARVIS_ACCOUNT_USAGE_DB"]
-    conn = sqlite3.connect(path, timeout=10)
-    conn.row_factory = sqlite3.Row
-    return conn
+    from src.common.sqlite_connection import connect_sqlite_readonly
+
+    return connect_sqlite_readonly(path, timeout=10, row_factory=True)
 
 
 def db_rows(inst: Instance, where: str = "", params: tuple = ()) -> List[sqlite3.Row]:

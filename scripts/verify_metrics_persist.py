@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,7 +32,9 @@ def _persist_sqlite_sample(database_url: str) -> list[dict[str, object]]:
             sqlite_path = sqlite_path.lstrip("/")
             db_path = str((Path.cwd() / sqlite_path).resolve()) if not Path(sqlite_path).is_absolute() else sqlite_path
 
-        connection = sqlite3.connect(db_path)
+        from src.common.sqlite_connection import connect_sqlite
+
+        connection = connect_sqlite(db_path, row_factory=True)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS provider_metric_samples (

@@ -228,8 +228,10 @@ def _zip_text(path: Path) -> tuple[str, list[str], str]:
 
 def _sqlite_text(path: Path) -> tuple[str, str]:
     """读审计库的 ``details`` 列；返回 (文本, 备注/错误)。"""
+    from src.common.sqlite_connection import connect_sqlite_readonly
+
     try:
-        connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        connection = connect_sqlite_readonly(path)
     except sqlite3.Error as exc:
         return "", f"打开失败：{exc}"
     try:

@@ -362,8 +362,8 @@ def check_alembic_rollback(tmp_db: Path) -> Check:
     # drop it, so it is NOT an application table -- the assertion below is
     # "no app table survived", which is what the rollback contract means.
     try:
-        import sqlite3
-        con = sqlite3.connect(str(tmp_db))
+        from src.common.sqlite_connection import connect_sqlite_readonly
+        con = connect_sqlite_readonly(tmp_db)
         tables = sorted(r[0] for r in con.execute(
             "select name from sqlite_master where type='table'"))
         con.close()

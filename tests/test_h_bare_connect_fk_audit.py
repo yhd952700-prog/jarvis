@@ -8,7 +8,10 @@ with a per-file authority category. Measured 2027-01-01: src 3 files /
 5 calls, alembic 0, scripts 35 files / 82 calls; after
 database-ac7affb01753 migrated the last operator-writer
 (backfill_knowledge_space) to the connection entry: scripts 34 files /
-80 calls, operator-writer category zero. Any new file, new
+80 calls, operator-writer category zero; after
+database-b696517ebb52 migrated six 1-call scripts (verify x4,
+forensic-probe log_leak_scan, acceptance usage_ledger) to the
+connection entry: scripts 28 files / 74 calls, total 79. Any new file, new
 call, or alias import turns red; migrating a file to
 ``src.common.sqlite_connection`` shrinks the registry in the same diff.
 
@@ -55,10 +58,8 @@ BARE_CONNECT_REGISTRY = {
     "scripts/acceptance/backup_routes_diff_e2e.py": (3, "acceptance"),
     "scripts/acceptance/backup_scale_bench.py": (1, "bench"),
     "scripts/acceptance/local_attack_surface_e2e.py": (1, "acceptance"),
-    "scripts/acceptance/log_leak_scan.py": (1, "forensic-probe"),
     "scripts/acceptance/multiuser_concurrency_e2e.py": (3, "forensic-probe"),
     "scripts/acceptance/session_scale_baseline.py": (2, "bench"),
-    "scripts/acceptance/usage_ledger_reconciliation.py": (1, "acceptance"),
     "scripts/bench_audit_append.py": (1, "bench"),
     "scripts/bench_audit_chain.py": (1, "bench"),
     "scripts/bench_audit_scale.py": (1, "bench"),
@@ -74,11 +75,7 @@ BARE_CONNECT_REGISTRY = {
     "scripts/ops/db_migration_drill.py": (9, "drill"),
     "scripts/upgrade_drill.py": (3, "drill"),
     "scripts/verify_audit_chain_no_fork.py": (2, "verify"),
-    "scripts/verify_audit_user_surface.py": (1, "verify"),
-    "scripts/verify_deploy_readiness.py": (1, "verify"),
     "scripts/verify_hc11_identity_chain_integrity.py": (2, "verify"),
-    "scripts/verify_http_full_closure.py": (1, "verify"),
-    "scripts/verify_metrics_persist.py": (1, "verify"),
     "scripts/verify_p08_final_status_matrix.py": (10, "verify"),
     "scripts/verify_p08b_chain_matrix.py": (6, "verify"),
 }
@@ -112,13 +109,13 @@ def test_bare_connect_census_exactly_registered():
     # Alias imports bypass the census shape; only the registered
     # monkeypatch harness in backup_migration_e2e may use one.
     assert aliases == {"scripts/acceptance/backup_migration_e2e.py"}
-    assert sum(expected.values()) == 85
+    assert sum(expected.values()) == 79
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
     assert cats == {"entry-body": 3, "drill-exemption": 1,
-                    "acceptance": 7, "bench": 6,
-                    "forensic-probe": 6, "drill": 6, "verify": 8}, cats
+                    "acceptance": 6, "bench": 6,
+                    "forensic-probe": 5, "drill": 6, "verify": 4}, cats
     # Acceptance (database-ac7affb01753): operator-writer zero.
     assert "operator-writer" not in cats
     assert "scripts/backfill_knowledge_space.py" not in found
@@ -301,3 +298,55 @@ def test_company_space_no_action_is_fail_loud_safety_net(tmp_path):
             "SELECT count(*) FROM companies").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_migrated_scripts_readonly_faces_real_db(tmp_path):
+    # database-b696517ebb52: log_leak_scan + usage_ledger migrated to
+    # the readonly entry -- real DB read back, source hash untouched,
+    # missing DB never created, writes refused loud.
+    import hashlib
+    import types
+
+    from src.common.sqlite_connection import connect_sqlite
+
+    def load(name, rel):
+        spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+        mod = importlib.util.module_from_spec(spec)
+        import sys
+        sys.modules[name] = mod  # dataclasses resolve via sys.modules
+        spec.loader.exec_module(mod)
+        return mod
+
+    db = tmp_path / "audit.db"
+    conn = connect_sqlite(str(db))
+    try:
+        conn.execute("CREATE TABLE audit_events (details TEXT)")
+        conn.execute("INSERT INTO audit_events VALUES ('hello'), (NULL)")
+        conn.execute(
+            "CREATE TABLE account_usage_events (id INTEGER, tokens_in INT)")
+        conn.execute("INSERT INTO account_usage_events VALUES (1, 42)")
+        conn.commit()
+    finally:
+        conn.close()
+    before = hashlib.sha256(db.read_bytes()).hexdigest()
+
+    leak = load("log_leak_scan", "scripts/acceptance/log_leak_scan.py")
+    text, note = leak._sqlite_text(db)
+    assert text == "hello\n" and note == "events=2"
+    missing = tmp_path / "missing.db"
+    text, note = leak._sqlite_text(missing)
+    assert text == "" and note  # error surfaced, not silent empty
+    assert not missing.exists()  # readonly entry never creates
+
+    usage = load("usage_ledger_reconciliation",
+                 "scripts/acceptance/usage_ledger_reconciliation.py")
+    inst = types.SimpleNamespace(
+        env={"JARVIS_ACCOUNT_USAGE_DB": str(db)})
+    with usage.usage_db(inst) as conn:
+        row = conn.execute(
+            "SELECT tokens_in FROM account_usage_events").fetchone()
+        assert row["tokens_in"] == 42
+        with pytest.raises(sqlite3.OperationalError):
+            conn.execute(
+                "INSERT INTO account_usage_events VALUES (2, 1)")
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == before

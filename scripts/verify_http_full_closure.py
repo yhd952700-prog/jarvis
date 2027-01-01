@@ -50,7 +50,6 @@ import json
 import os
 import secrets
 import socket
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -240,10 +239,10 @@ def query_audit(correlation_id: str) -> List[Dict[str, Any]]:
     """Read the temp audit SQLite directly -- independent of the app's ORM."""
     if not os.path.exists(AUDIT_DB):
         return []
-    uri = "file:" + AUDIT_DB.replace("\\", "/") + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True, timeout=10.0)
+    from src.common.sqlite_connection import connect_sqlite_readonly
+
+    conn = connect_sqlite_readonly(AUDIT_DB, timeout=10.0, row_factory=True)
     try:
-        conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT event_type, outcome, correlation_id, details "
             "FROM audit_events WHERE correlation_id = ? ORDER BY seq",

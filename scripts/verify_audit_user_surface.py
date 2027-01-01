@@ -43,7 +43,6 @@ import os
 import re
 import secrets
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -439,7 +438,9 @@ def tamper_and_verify():
             shutil.copy2(src, throwaway + suffix)
 
     # --- raw SQL tamper: rewrite the content of one real row ---
-    conn = sqlite3.connect(throwaway)
+    from src.common.sqlite_connection import connect_sqlite
+
+    conn = connect_sqlite(throwaway)
     try:
         row = conn.execute(
             "SELECT seq, event_id, outcome FROM audit_events "
