@@ -246,3 +246,6 @@ packaging/agent-desktop-runtime/
 /.external-requests.json
 /.contract-expiry.json
 /.redteam-status.json
+
+# Autonomous scheduler runtime state (sqlite task store)
+.jarvis-autonomous/

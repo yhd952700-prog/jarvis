@@ -169,6 +169,23 @@ def _errno_fields(exc: Optional[BaseException]) -> Tuple[Optional[int], Optional
             int(errno_v) if isinstance(errno_v, int) else None)
 
 
+# 探针准入有界（I/J v75 探针：20 次挂死探测留 20 条遗弃线程，
+# 反复调用无界累积；late watcher 随挂死 worker 同数）。槽位只在
+# worker 真正结束时释放，超时放弃等待不放槽，满员快速失败不
+# 新起线程。env 垃圾回默认。
+_PROBE_GUARD = threading.Lock()
+_PROBE_IN_FLIGHT = 0
+
+
+def _probe_max_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_BOOT_PROBE_MAX_IN_FLIGHT") or "").strip()
+    try:
+        value = int(raw) if raw else 8
+    except ValueError:
+        value = 8
+    return max(1, min(64, value))
+
+
 def _bounded(fn, seconds: float = 2.0, step: Optional[Dict[str, Any]] = None):
     """在守护线程里执行一次探测，超时就放弃。
 
@@ -179,16 +196,32 @@ def _bounded(fn, seconds: float = 2.0, step: Optional[Dict[str, Any]] = None):
     但"超时"不能变成一句没有信息量的 ``probe did not finish``：``step`` 由探测
     函数逐阶段更新，超时时把**最后一步**和**最后拿到的异常**一起带出去。
     """
+    global _PROBE_IN_FLIGHT
+    with _PROBE_GUARD:
+        if _probe_max_in_flight() <= _PROBE_IN_FLIGHT:
+            raise TimeoutError(
+                "boot probe busy: too many hung probes in flight, "
+                "retry later")
+        _PROBE_IN_FLIGHT += 1
     box: Dict[str, Any] = {}
 
     def _run() -> None:
+        global _PROBE_IN_FLIGHT
         try:
             box["value"] = fn()
         except BaseException as exc:  # noqa: BLE001 - 交给调用方判断
             box["error"] = exc
+        finally:
+            with _PROBE_GUARD:
+                _PROBE_IN_FLIGHT -= 1
 
     worker = threading.Thread(target=_run, name="boot-probe", daemon=True)
-    worker.start()
+    try:
+        worker.start()
+    except BaseException:
+        with _PROBE_GUARD:
+            _PROBE_IN_FLIGHT -= 1
+        raise
     worker.join(seconds)
     if worker.is_alive():
         # 线程可能恰在 join 返回后、这里判断前结束并留下真实异常：有异常就报异常，

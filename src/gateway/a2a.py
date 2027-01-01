@@ -989,6 +989,35 @@ def ack_all_notices(owner: str = "", *, is_root: bool = False) -> int:
 PUSH_QUEUE_MAXSIZE = 100
 
 
+class PushHubBusyError(RuntimeError):
+    """订阅者已满：快速失败可重试，不向总线注册新订阅者。"""
+
+    retryable = True
+    code = "push_subscribers_busy"
+
+
+def _push_max_subscribers() -> int:
+    # I/J v75 探针：200 个订阅者全准入，每条发布扇出走全部
+    # handler 且各占一条有界队列，订阅面本身无界。env 垃圾回默认。
+    raw = (os.environ.get("JARVIS_PUSH_MAX_SUBSCRIBERS") or "").strip()
+    try:
+        value = int(raw) if raw else 256
+    except ValueError:
+        value = 256
+    return max(1, min(8192, value))
+
+
+def _file_write_max_waiters() -> int:
+    # I/J v75 探针：同文件 20 个写等待者全准入各占一线程等满
+    # 超时。全局等待者有界，满员快速失败不执行 writer。
+    raw = (os.environ.get("JARVIS_FILE_WRITE_MAX_WAITERS") or "").strip()
+    try:
+        value = int(raw) if raw else 64
+    except ValueError:
+        value = 64
+    return max(1, min(4096, value))
+
+
 class PushHub:
     """推送门面（B22 单传输）：发布/订阅/快照全走内核 EventBus，
     本类不再自持订阅注册表与快照槽——事件以 ``push.<type>`` 进
@@ -1149,9 +1178,29 @@ class PushHub:
                     pass
 
         bus = self._bus
-        sub_id = bus.subscribe("*", _handler)
+        # 准入先于向总线注册：锁内预留槽位防并发订阅竞过上限，
+        # 满员快速失败且总线不留半截订阅；注册失败回滚预留。
         with self._lock:
-            self._subs[id(q)] = (q, sub_id, bus)
+            if _push_max_subscribers() <= len(self._subs):
+                raise PushHubBusyError(
+                    "推送订阅者已满，稍后再连。")
+            self._subs[id(q)] = (q, "", bus)
+        try:
+            sub_id = bus.subscribe("*", _handler)
+        except BaseException:
+            with self._lock:
+                self._subs.pop(id(q), None)
+            raise
+        with self._lock:
+            if id(q) in self._subs:
+                self._subs[id(q)] = (q, sub_id, bus)
+            else:
+                # 预留期间被退订：不复活订阅，立即向总线注销。
+                import contextlib
+
+                with contextlib.suppress(Exception):
+                    bus.unsubscribe(sub_id)
+                raise PushHubBusyError("推送订阅已取消，稍后再连。")
         # 只重放快照（overview/team snapshot）：刚连上要先知道当前状态。
         # notice / updated 是瞬时事件，重放旧的会让客户端看到过时的提醒。
         # 重放按订阅者受众过滤且每类只给最新可见一份（与轮询同
@@ -1327,6 +1376,7 @@ class FileWriteQueue:
         # dies only when the last reference leaves.
         self._locks: Dict[str, list] = {}
         self._waiting: Dict[str, int] = {}
+        self._waiting_total = 0
 
     def _lock_for(self, path: str) -> threading.Lock:
         judged = mutex_path_key_or_none(path)
@@ -1373,8 +1423,22 @@ class FileWriteQueue:
             return {"ok": False, "waited_seconds": 0.0,
                     "message": "文件路径或写入动作不合法，没有写入。"}
         lock = self._lock_for(judged_path)
+        admitted = False
         try:
             with self._guard:
+                if _file_write_max_waiters() <= self._waiting_total:
+                    return {
+                        "ok": False,
+                        "waited_seconds": 0.0,
+                        "code": "file_write_busy",
+                        "retryable": True,
+                        "message": (
+                            "同时改文件的人太多了，先别改，稍后再试"
+                            "——你的改动没有被覆盖，也没有丢。"
+                        ),
+                    }
+                self._waiting_total += 1
+                admitted = True
                 self._waiting[judged_path] = \
                     self._waiting.get(judged_path, 0) + 1
             started = time.monotonic()
@@ -1407,6 +1471,12 @@ class FileWriteQueue:
             finally:
                 lock.release()
         finally:
+            # 槽位只在 writer 真结束（或等待超时）后释放：
+            # 持锁写者同样占槽，挂死 writer 不能被新写者绕过上限。
+            if admitted:
+                with self._guard:
+                    self._waiting_total = max(
+                        0, self._waiting_total - 1)
             self._release_ref(judged_path, lock)
 
 
