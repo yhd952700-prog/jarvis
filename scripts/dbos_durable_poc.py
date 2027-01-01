@@ -18,9 +18,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 HARNESS = """
-import os, sys
+import importlib.util, os, sys
 sys.path.insert(0, os.environ["REPO_ROOT"])
-from src.workflow.durable import run_durable_steps
+# Load durable.py by path: package __init__ pulls the whole app
+# dependency tree (jsonpointer etc.) which the POC runner env
+# does not install; durable top-level is stdlib-only by design.
+spec = importlib.util.spec_from_file_location(
+    "jarvis_durable", os.path.join(os.environ["REPO_ROOT"], "src/workflow/durable.py"))
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+run_durable_steps = mod.run_durable_steps
 db_dir, log_path, kill_at = sys.argv[1], sys.argv[2], sys.argv[3]
 def execute(name):
     if name == kill_at:
