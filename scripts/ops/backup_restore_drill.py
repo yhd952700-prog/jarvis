@@ -30,12 +30,13 @@ def check(name, ok, detail=""):
     print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}", flush=True)
     return bool(ok)
 
-def http(port, method, path, body=None, token=None):
+def http(port, method, path, body=None, token=None, headers=None):
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}{path}", method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Content-Type": "application/json",
-                 **({"Authorization": f"Bearer {token}"} if token else {})})
+                 **({"Authorization": f"Bearer {token}"} if token else {}),
+                 **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read() or b"{}")
@@ -137,13 +138,16 @@ def main() -> int:
         t = time.perf_counter()
         data.mkdir(parents=True, exist_ok=True)
         proc = start_gateway(data, args.port, root / "gateway-seed.log")
-        code, _ = http(args.port, "POST", "/v1/accounts/register",
-                       {"principal": "boss", "password": "Drill-Boss-123!"})
-        check("register", code == 200, code)
-        code, body = http(args.port, "POST", "/v1/auth/login",
-                          {"principal": "boss", "secret": "Drill-Boss-123!"})
+        # Current contract (legacy12): no register/password-login
+        # routes; loopback local-session is the only entry and
+        # provisions the owner. Actions run 53182121994 proved the
+        # old register/login seeding 404s against today's gateway.
+        code, body = http(args.port, "POST", "/v1/auth/local-session",
+                          {"client": "web"},
+                          headers={"Origin": f"http://127.0.0.1:{args.port}"})
         token = body.get("access_token", "")
-        check("login", code == 200 and bool(token), code)
+        check("local_session_owner", code == 200 and bool(token)
+              and body.get("principal") == "owner", (code, body.get("principal")))
         companies = []
         for name in ("演练公司A", "演练公司B"):
             code, body = http(args.port, "POST", "/v1/companies", {"name": name}, token)
@@ -293,10 +297,12 @@ def main() -> int:
         # ---- 7. 恢复后启动网关核隔离/审批历史 ----
         t = time.perf_counter()
         proc = start_gateway(restored, args.port, root / "gateway-restored.log")
-        code, body = http(args.port, "POST", "/v1/auth/login",
-                          {"principal": "boss", "secret": "Drill-Boss-123!"})
+        code, body = http(args.port, "POST", "/v1/auth/local-session",
+                          {"client": "web"},
+                          headers={"Origin": f"http://127.0.0.1:{args.port}"})
         token2 = body.get("access_token", "")
-        check("restored_login", code == 200 and bool(token2), code)
+        check("restored_local_session", code == 200 and bool(token2)
+              and body.get("principal") == "owner", code)
         code, body = http(args.port, "GET", "/v1/companies", token=token2)
         names = sorted(c["name"] for c in body.get("companies", []))
         check("restored_companies", names == ["演练公司A", "演练公司B"], names)

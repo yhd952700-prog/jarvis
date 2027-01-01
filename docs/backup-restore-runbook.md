@@ -38,13 +38,14 @@ python -m src.cli backup restore <backup_id> --target <新数据目录>
 
 ## 演练（每季度 / 大版本前）
 GitHub Actions `backup-restore-e2e` 工作流（push 相关路径 / 手动
-`workflow_dispatch`）在隔离临时目录真跑四面：本节 ops 演练、
-`db_migration_drill`（alembic 矩阵+恢复哈希）、
-`backup_migration_e2e`（导出/导入/换机）、
-`backup_routes_diff_e2e`（界面导出 vs CLI 备份差分），日志含
+`workflow_dispatch`）在隔离临时目录真跑现行契约三面：本节 ops 演练
+（回环 local-session 主人入口）、`db_migration_drill`
+（alembic 矩阵+恢复哈希）、CLI full-manager Go 哈希演练，日志含
 `RESTORE_HASH_EVIDENCE` 行（归档 checksum+附件 sha256+恢复前后计数）。
-跨版本面 `backup_cross_version_e2e` 需 0.1.0 dist 归档（不在仓内），
-仍为 NOT_VERIFIED，归档入 CI 后再接。
+仍为 NOT_VERIFIED：`backup_migration_e2e`/`backup_routes_diff_e2e`
+驱动已删账号树契约（注册/登录 404，run 53182121994 实证），待按
+单人主人契约重瞄；`backup_cross_version_e2e` 需 0.1.0 dist 归档
+（不在仓内），归档入 CI 后再接。
 本地手动跑：
 ```bash
 TMPDIR=/tmp python scripts/ops/backup_restore_drill.py --port 18773 --evidence drill.json

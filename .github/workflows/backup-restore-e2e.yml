@@ -10,15 +10,17 @@ name: backup-restore-e2e
 #      refusal -> restore -> gateway counts/hash/isolation)
 #   2. scripts/ops/db_migration_drill.py    (alembic matrix +
 #      online backup + encrypted roundtrip + restore hash)
-#   3. scripts/acceptance/backup_migration_e2e.py (owner export/
-#      import, scope, tamper refusal, machine-move)
-#   4. scripts/acceptance/backup_routes_diff_e2e.py (UI export vs
-#      CLI backup differential, restore target rules, path scan)
-# NOT covered, named honestly: backup_cross_version_e2e.py needs
-# the 0.1.0 dist archive (dist/installer/_archive/.../jarvis-
-# 0.1.0.zip) which is not in the repo, so it stays NOT_VERIFIED
-# until that archive is available to CI. The CLI full-manager
-# Go-hash drill already has its own step in dual-engine-contract.
+#   3. tests/test_cli_backup_full_manager_actions.py (CLI manager
+#      create/seal/fresh list+info+verify/restore, Go hash)
+# NOT covered, named honestly (all stay NOT_VERIFIED):
+# - backup_migration_e2e.py + backup_routes_diff_e2e.py drive the
+#   deleted account-tree contract (register/login/member scope);
+#   Actions run 53182121994 proved register/login 404 against
+#   today's gateway. They need a legacy12-style re-aim to the
+#   single-user owner contract before they can run again; their
+#   interpreter/taskkill portability fix landed with this batch.
+# - backup_cross_version_e2e.py needs the 0.1.0 dist archive
+#   (dist/installer/_archive/.../jarvis-0.1.0.zip), not in repo.
 # No production data, no secrets: every script seeds its own
 # isolated temp dirs and drill passphrases.
 
@@ -29,8 +31,7 @@ on:
       - ".github/workflows/backup-restore-e2e.yml"
       - "scripts/ops/backup_restore_drill.py"
       - "scripts/ops/db_migration_drill.py"
-      - "scripts/acceptance/backup_migration_e2e.py"
-      - "scripts/acceptance/backup_routes_diff_e2e.py"
+      - "tests/test_cli_backup_full_manager_actions.py"
       - "src/cli/backup_commands.py"
       - "src/common/file_hash.py"
       - "tests/test_backup_restore_e2e_workflow_guard.py"
@@ -39,8 +40,7 @@ on:
       - ".github/workflows/backup-restore-e2e.yml"
       - "scripts/ops/backup_restore_drill.py"
       - "scripts/ops/db_migration_drill.py"
-      - "scripts/acceptance/backup_migration_e2e.py"
-      - "scripts/acceptance/backup_routes_diff_e2e.py"
+      - "tests/test_cli_backup_full_manager_actions.py"
       - "src/cli/backup_commands.py"
       - "src/common/file_hash.py"
       - "tests/test_backup_restore_e2e_workflow_guard.py"
@@ -148,17 +148,20 @@ jobs:
           grep -E "backup bytes=|RESULT" \
             /tmp/backup-e2e-evidence/db-migration-drill.log
 
-      - name: Acceptance backup migration e2e (export/import/move)
+      # Same drill dual-engine-contract runs; repeated here so one
+      # run carries the whole backup/restore evidence set.
+      # REQUIRE=1: missing Go binary fails, never silent-skips.
+      - name: CLI backup full-manager path (Go hash engine)
+        env:
+          JARVIS_REQUIRE_GO_ENGINE: "1"
         run: |
           set -o pipefail
-          python scripts/acceptance/backup_migration_e2e.py \
-            2>&1 | tee /tmp/backup-e2e-evidence/backup-migration-e2e.log
-
-      - name: Acceptance backup routes diff e2e (UI vs CLI)
-        run: |
-          set -o pipefail
-          python scripts/acceptance/backup_routes_diff_e2e.py \
-            2>&1 | tee /tmp/backup-e2e-evidence/backup-routes-diff-e2e.log
+          test -x go-engine/bin/jarvis-go-engine
+          python -m pytest -q -s -p no:cacheprovider \
+            tests/test_cli_backup_full_manager_actions.py \
+            2>&1 | tee /tmp/backup-e2e-evidence/cli-full-manager.log
+          grep -E "CLI_BACKUP_(FULL_MANAGER|PLAINTEXT)_EVIDENCE" \
+            /tmp/backup-e2e-evidence/cli-full-manager.log
 
       - name: Archive e2e evidence
         if: always()
