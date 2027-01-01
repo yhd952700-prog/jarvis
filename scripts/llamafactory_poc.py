@@ -42,7 +42,7 @@ do_train: true
 finetuning_type: lora
 lora_rank: 4
 lora_target: all
-gradient_checkpointing: false
+disable_gradient_checkpointing: true
 dataset: jarvis_tiny
 dataset_dir: {dataset_dir}
 template: default
