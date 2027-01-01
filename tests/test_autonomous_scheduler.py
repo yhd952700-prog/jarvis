@@ -207,3 +207,72 @@ def test_15_demo_isolated_from_live_queue(tmp_path):
     after = conn.execute(
         "SELECT status, COUNT(*) FROM tasks GROUP BY status").fetchall()
     assert [tuple(r) for r in before] == [tuple(r) for r in after]
+
+
+def test_16_route_five_states_honest(tmp_path):
+    conn = fresh(tmp_path)
+    states = sched.route_states(conn)
+    assert set(states) == set(sched.ROUTES)
+    assert all(v["state"] in sched.ROUTE_STATES for v in states.values())
+    # Nothing claimed yet: no route may claim to be executing.
+    assert all(v["state"] != "executing" for v in states.values())
+    t = sched.claim(conn, "ci", "w1")
+    assert sched.route_states(conn)["ci"]["state"] == "executing"
+    sched.complete(conn, t["id"], "w1", "abc1234", "evidence: ci done")
+    assert sched.route_states(conn)["ci"]["state"] == "awaiting_review"
+
+
+def test_17_buffer_current_next_upcoming_prepared(tmp_path):
+    conn = fresh(tmp_path)
+    buf = sched.buffer(conn, "database")
+    assert buf["next"] is not None  # next prepared before any delivery
+    t = sched.claim(conn, "database", "w1")
+    buf = sched.buffer(conn, "database")
+    assert buf["current"]["id"] == t["id"]
+    assert buf["next"] is not None and buf["next"]["id"] != t["id"]
+
+
+def test_18_dynamic_concurrency_three_priority(tmp_path):
+    conn = fresh(tmp_path)
+    claimed = []
+    for i in range(5):
+        route, task = sched.dispatch_next(conn, f"w{i}")
+        if task:
+            claimed.append(route)
+    assert claimed == ["ci", "sbom", "database"]  # cap 3, priority order
+    states = sched.route_states(conn)
+    assert states["reliability"]["state"] == "resource_waiting"
+    # Freeing a slot lets the next priority route claim immediately.
+    t = conn.execute("SELECT id, owner FROM tasks WHERE route='ci' "
+                     "AND status='running'").fetchone()
+    sched.complete(conn, t["id"], t["owner"], "abc1234", "evidence: freed")
+    sched.review(conn, t["id"], "qg", True, "ok", next_owner="parked")
+    # review auto-claimed ci next; park it, then dispatch fills by priority
+    nxt = conn.execute("SELECT id, owner FROM tasks WHERE route='ci' "
+                       "AND status='running'").fetchone()
+    if nxt:
+        sched.block(conn, nxt["id"], nxt["owner"], "test18 park")
+    route, task = sched.dispatch_next(conn, "w-next")
+    assert task is not None and route == "ci"  # highest priority refills first
+
+
+def test_19_delivery_replenishes_before_review(tmp_path):
+    conn = fresh(tmp_path)
+    # Drain sbom to one pending, deliver running, buffer must refill.
+    t = sched.claim(conn, "sbom", "w1")
+    sched.complete(conn, t["id"], "w1", "abc1234", "evidence: sbom done")
+    buf = sched.buffer(conn, "sbom")
+    assert buf["next"] is not None  # prepared while awaiting QG
+    r = sched.review(conn, t["id"], "qg", True, "ok")
+    assert r["next"] is not None and r["next"]["status"] == "running"
+
+
+def test_20_qg_audit_flags_unreplenished(tmp_path):
+    conn = fresh(tmp_path)
+    assert sched.audit(conn) == []
+    # Age a ready task beyond threshold while slots are free.
+    buf = sched.buffer(conn, "sbom")
+    conn.execute("UPDATE tasks SET updated_at=? WHERE id=?",
+                 (time.time() - 7200, buf["next"]["id"]))
+    kinds = {(f["route"], f["kind"]) for f in sched.audit(conn)}
+    assert ("sbom", "unclaimed_ready") in kinds

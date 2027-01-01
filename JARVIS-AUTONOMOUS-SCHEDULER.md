@@ -67,3 +67,10 @@ review closes/dispatches exactly once), complete validates commit SHA +
 substantive evidence (placeholders rejected, task stays running), review
 pass always auto-dispatches (defaults to the delivering worker), demo
 runs in an isolated temp DB and never touches the live queue.
+
+## 持续派工补货（Hughes 2027-01-01）
+- 路线五状态 `route_states()`：executing/ready_to_claim/resource_waiting/blocked/awaiting_review，无 running 绝不报 executing。
+- 交付即补货：`complete()` 立即 `replenish()` 备下一项（QG 审查前），QG pass 自动领取不变。
+- 任务缓冲 `buffer(route)`：current/next/upcoming；`replenish()` 维持 2 项 pending-ready，不等队列空。
+- 动态并发：全局最多 3 条真实执行，`dispatch_next()` 按 CI>SBOM>database>reliability>voice>vector 领取；满额路线标 resource_waiting。
+- QG 巡查 `audit()`：unclaimed_ready/starved_after_delivery/review_stale/lease_expired；`tick` 输出 states+audit。

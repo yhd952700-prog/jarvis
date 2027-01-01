@@ -34,6 +34,15 @@ STATUSES = ("pending", "running", "awaiting_test", "awaiting_review",
             "blocked", "done")
 HEAVY_LOCAL_LIMIT = 1
 DEFAULT_LEASE_SECONDS = 3600
+# Hughes 2027-01-01 continuous-dispatch order: 1.5-core host runs at
+# most 3 real routes; priority CI > SBOM > database > rest. Other
+# routes stay ready_to_claim / resource_waiting, never fake-running.
+MAX_CONCURRENT_ROUTES = 3
+ROUTE_PRIORITY = {"ci": 0, "sbom": 1, "database": 2,
+                  "reliability": 3, "voice": 4, "vector": 5}
+BUFFER_TARGET = 2  # pending-ready tasks kept prepared per route
+ROUTE_STATES = ("executing", "ready_to_claim", "resource_waiting",
+                "blocked", "awaiting_review")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -293,17 +302,20 @@ def recover_expired(conn, now=None) -> list:
 
 
 def replenish(conn, route) -> int:
-    """Promote replenishment-pool tasks when the route queue is empty."""
-    open_count = conn.execute(
+    """Keep the route buffer prepared: promote backlog tasks until
+    BUFFER_TARGET pending tasks are ready (current + next + upcoming),
+    so delivery never waits for someone to go looking for work."""
+    pending = conn.execute(
         "SELECT COUNT(*) c FROM tasks WHERE route=? AND pool='route' "
-        "AND status IN ('pending','running','awaiting_test',"
-        "'awaiting_review','blocked')", (route,)).fetchone()["c"]
-    if open_count:
+        "AND status='pending'", (route,)).fetchone()["c"]
+    need = BUFFER_TARGET - pending
+    if need <= 0:
         return 0
     cur = conn.execute(
         "UPDATE tasks SET pool='route', updated_at=? WHERE id IN "
         "(SELECT id FROM tasks WHERE route=? AND pool='replenish' "
-        "ORDER BY priority, created_at LIMIT 2)", (time.time(), route))
+        "AND status='pending' ORDER BY priority, created_at LIMIT ?)",
+        (time.time(), route, need))
     if cur.rowcount:
         _event(conn, None, "replenish",
                f"route {route}: {cur.rowcount} tasks promoted from backlog")
@@ -333,6 +345,14 @@ def _claim_locked(conn, route, owner, lease_seconds, now):
             "SELECT * FROM tasks WHERE route=? AND pool='route' "
             "AND status='pending' ORDER BY priority, created_at",
             (route,)).fetchall()
+        running = conn.execute(
+            "SELECT COUNT(*) c FROM tasks WHERE status='running'"
+        ).fetchone()["c"]
+        if running >= MAX_CONCURRENT_ROUTES:
+            _event(conn, None, "resource_waiting",
+                   f"route {route}: {running} routes executing "
+                   f"(limit {MAX_CONCURRENT_ROUTES}); task stays ready")
+            return None
         heavy_running = conn.execute(
             "SELECT COUNT(*) c FROM tasks WHERE status='running' "
             "AND resource='heavy'").fetchone()["c"]
@@ -387,6 +407,12 @@ def complete(conn, task_id, owner, commit_sha, evidence):
     if cur.rowcount == 1:
         _event(conn, task_id, "complete",
                f"commit={commit_sha} evidence={evidence}")
+        # Delivery immediately prepares the next task (buffer), before
+        # QG review, so pass can auto-claim without a search gap.
+        row = conn.execute("SELECT route FROM tasks WHERE id=?",
+                           (task_id,)).fetchone()
+        if row:
+            replenish(conn, row["route"])
     return cur.rowcount == 1
 
 
@@ -452,6 +478,118 @@ def block(conn, task_id, owner, reason):
     if cur.rowcount == 1:
         _event(conn, task_id, "blocked", reason)
     return cur.rowcount == 1
+
+
+def _ready_pending(conn, route):
+    rows = conn.execute(
+        "SELECT * FROM tasks WHERE route=? AND pool='route' "
+        "AND status='pending' ORDER BY priority, created_at",
+        (route,)).fetchall()
+    return [r for r in rows if _deps_done(conn, r)]
+
+
+def buffer(conn, route):
+    """Current / next / upcoming for one route (task buffer)."""
+    replenish(conn, route)
+    current = conn.execute(
+        "SELECT * FROM tasks WHERE route=? AND status='running' "
+        "ORDER BY updated_at LIMIT 1", (route,)).fetchone()
+    ready = _ready_pending(conn, route)
+    upcoming = conn.execute(
+        "SELECT * FROM tasks WHERE route=? AND status='pending' "
+        "AND id NOT IN (%s) ORDER BY pool DESC, priority, created_at"
+        % (",".join("?" * len(ready)) or "''"),
+        (route, *[r["id"] for r in ready])).fetchall() if True else []
+    return {
+        "current": dict(current) if current else None,
+        "next": dict(ready[0]) if ready else None,
+        "upcoming": [dict(r) for r in upcoming],
+    }
+
+
+def route_states(conn):
+    """Exactly one of the five honest states per route. A route with
+    no running task is never reported executing."""
+    running_total = conn.execute(
+        "SELECT COUNT(*) c FROM tasks WHERE status='running'"
+    ).fetchone()["c"]
+    heavy_running = conn.execute(
+        "SELECT COUNT(*) c FROM tasks WHERE status='running' "
+        "AND resource='heavy'").fetchone()["c"]
+    out = {}
+    for route in ROUTES:
+        buf = buffer(conn, route)
+        counts = {r["status"]: r["c"] for r in conn.execute(
+            "SELECT status, COUNT(*) c FROM tasks WHERE route=? "
+            "GROUP BY status", (route,)).fetchall()}
+        nxt = buf["next"]
+        if buf["current"]:
+            state, reason = "executing", f"owner={buf['current']['owner']}"
+        elif counts.get("awaiting_review"):
+            state, reason = "awaiting_review", "delivered, QG review owed"
+        elif nxt and (running_total >= MAX_CONCURRENT_ROUTES or
+                      (nxt["resource"] == "heavy" and
+                       heavy_running >= HEAVY_LOCAL_LIMIT)):
+            state, reason = "resource_waiting", (
+                f"{running_total}/{MAX_CONCURRENT_ROUTES} routes executing")
+        elif nxt:
+            state, reason = "ready_to_claim", "next task prepared"
+        elif counts.get("blocked"):
+            state, reason = "blocked", "blocked task, no ready next"
+        else:
+            state, reason = "blocked", "queue empty, no backlog task"
+        out[route] = {"state": state, "reason": reason, "counts": counts,
+                      "current": buf["current"]["id"] if buf["current"] else None,
+                      "next": nxt["id"] if nxt else None,
+                      "upcoming": [t["id"] for t in buf["upcoming"]]}
+    return out
+
+
+def dispatch_next(conn, owner):
+    """Claim for the highest-priority route with a ready task
+    (CI > SBOM > database > rest), respecting the concurrency cap.
+    Returns (route, task) or (None, None) when full / nothing ready."""
+    states = route_states(conn)
+    for route in sorted(ROUTES, key=lambda r: ROUTE_PRIORITY[r]):
+        if states[route]["state"] == "ready_to_claim":
+            task = claim(conn, route, owner)
+            if task:
+                return route, task
+    return None, None
+
+
+def audit(conn, now=None, stale_seconds=3600):
+    """QG patrol: flag delivery without replenishment / stale states.
+    Findings are facts for the controller, never auto-closed."""
+    now = time.time() if now is None else now
+    findings = []
+    states = route_states(conn)
+    for route, info in states.items():
+        if info["state"] == "ready_to_claim" and info["next"]:
+            row = conn.execute("SELECT updated_at FROM tasks WHERE id=?",
+                               (info["next"],)).fetchone()
+            if row and now - row["updated_at"] > stale_seconds:
+                findings.append({"route": route, "kind": "unclaimed_ready",
+                                 "task": info["next"],
+                                 "age_seconds": int(now - row["updated_at"])})
+        if info["state"] == "blocked" and info["reason"].startswith("queue empty") \
+                and info["counts"].get("done"):
+            findings.append({"route": route, "kind": "starved_after_delivery",
+                             "task": None, "age_seconds": None})
+        for row in conn.execute(
+                "SELECT id, updated_at FROM tasks WHERE route=? "
+                "AND status='awaiting_review'", (route,)).fetchall():
+            if now - row["updated_at"] > stale_seconds:
+                findings.append({"route": route, "kind": "review_stale",
+                                 "task": row["id"],
+                                 "age_seconds": int(now - row["updated_at"])})
+        for row in conn.execute(
+                "SELECT id, lease_expires FROM tasks WHERE route=? "
+                "AND status='running' AND lease_expires IS NOT NULL "
+                "AND lease_expires < ?", (route, now)).fetchall():
+            findings.append({"route": route, "kind": "lease_expired",
+                             "task": row["id"], "age_seconds": None})
+    return findings
 
 
 def status(conn):
@@ -524,6 +662,10 @@ def main(argv=None):
     p.add_argument("--next-owner")
     sub.add_parser("tick")   # patrol: recover leases, replenish, report
     sub.add_parser("status")
+    sub.add_parser("states")
+    sub.add_parser("audit")
+    p = sub.add_parser("buffer"); p.add_argument("route")
+    p = sub.add_parser("dispatch-next"); p.add_argument("owner")
     sub.add_parser("demo")
     args = parser.parse_args(argv)
     if args.cmd == "demo":
@@ -547,9 +689,21 @@ def main(argv=None):
         recovered = recover_expired(conn)
         promoted = {r: replenish(conn, r) for r in ROUTES}
         print(json.dumps({"recovered": recovered, "promoted": promoted,
-                          "status": status(conn)}, ensure_ascii=False))
+                          "states": route_states(conn),
+                          "audit": audit(conn)}, ensure_ascii=False))
     elif args.cmd == "status":
         print(json.dumps(status(conn), ensure_ascii=False))
+    elif args.cmd == "states":
+        print(json.dumps(route_states(conn), ensure_ascii=False))
+    elif args.cmd == "audit":
+        print(json.dumps(audit(conn), ensure_ascii=False))
+    elif args.cmd == "buffer":
+        print(json.dumps(buffer(conn, args.route), ensure_ascii=False,
+                         default=str))
+    elif args.cmd == "dispatch-next":
+        route, task = dispatch_next(conn, args.owner)
+        print(json.dumps({"route": route, "task": task},
+                         ensure_ascii=False, default=str))
     return 0
 
 
