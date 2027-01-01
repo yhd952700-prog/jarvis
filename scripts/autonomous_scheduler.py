@@ -270,6 +270,12 @@ SEED = [
      "restic-rclone choose-one + polars whole official set +配套 same batch",
      "Five conditions + QG pass per project, zero-deletion honest",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch2 QG pass claimed batch3,
+    # buffer empty: next 714 winner faces, buffer 1 deep.
+    ("sbom", "179/714 OSS ledger winner batch 4: document faces", 2, "heavy",
+     "docling-markitdown choose-one whole official set +配套 same batch",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",
