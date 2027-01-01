@@ -26,6 +26,7 @@ import asyncio
 import concurrent.futures
 import copy
 import hashlib
+import os
 import re
 import threading
 from itertools import islice
@@ -378,6 +379,26 @@ def _judge_call(server_cfg: Any, tool_name: Any, arguments: Any,
     return name, tool, args, agent, space or None
 
 
+class MCPServerBusyError(RuntimeError):
+    """同名 server 串行队列已满：工具确定未执行，调用方稍后重试。
+
+    写类网关路径须把它列入 pause_exceptions 释放 claim（同
+    MCPVaultError 口径），否则批准写单被烧而工具没跑。
+    """
+
+    retryable = True
+
+
+def _max_queued_per_server() -> int:
+    raw = (os.environ.get("JARVIS_MCP_MAX_QUEUED_PER_SERVER")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 16
+    except ValueError:
+        value = 16
+    return max(0, min(256, value))
+
+
 # ------------------------------------------------------------ 同步调用桥
 class _LoopRunner:
     """一条常驻事件循环线程：stdio/http 会话在里面保活，同步工具 fn 从这里调。"""
@@ -391,6 +412,12 @@ class _LoopRunner:
         # 绝不能打断在途调用；不同 server 仍并行。锁只在 loop
         # 线程内创建/使用（_call 在 loop 里跑）。
         self._server_locks: Dict[str, asyncio.Lock] = {}
+        # 同名 server 在途计数（运行中+排队，I/J v27）：串行锁的
+        # 等待队列此前无界——实测 50 个同名调用全排队零拒绝，
+        # 每名等待者占一条调用线程最长等满 timeout（600s），且
+        # 授权新鲜复核在排队前做，排队越久撤销失效窗口越大。
+        # 计数只在 loop 线程内增减，准入检查与递增之间无 await。
+        self._server_inflight: Dict[str, int] = {}
 
     def run(self, coro_factory: Callable[[], Any], timeout: float = 60.0) -> Any:
         judged = mcp_timeout_or_none(timeout)
@@ -414,6 +441,8 @@ class _LoopRunner:
                         agent_id, space_id)
         if type(getattr(self, "_server_locks", None)) is not dict:
             self._server_locks = {}
+        if type(getattr(self, "_server_inflight", None)) is not dict:
+            self._server_inflight = {}
         lock = self._server_locks.get(name)
         if type(lock) is not asyncio.Lock:
             # mutex-check: table grew unbounded per server name; evict
@@ -424,13 +453,34 @@ class _LoopRunner:
                     if len(self._server_locks) < 512:
                         break
                     old = self._server_locks[key]
-                    if type(old) is not asyncio.Lock or not old.locked():
+                    if (type(old) is not asyncio.Lock
+                            or not old.locked()) and \
+                            not self._server_inflight.get(key):
                         del self._server_locks[key]
             lock = self._server_locks[name] = asyncio.Lock()
-        async with lock:
-            return await self._call_locked(
-                server_cfg, tool_name, arguments,
-                agent_id=agent_id, space_id=space_id)
+        # 有界准入（v27）：1 运行 + N 排队，满员 fail-fast busy，
+        # 不再无界排队占线程。检查→递增→acquire 首个 await 之前
+        # 全在 loop 线程同步完成，准入原子；排队中被取消/超时
+        # 走 finally 递减，不漏槽、不误删他人计数。
+        inflight = self._server_inflight.get(name, 0)
+        if type(inflight) is not int or inflight < 0:
+            inflight = 0
+        if inflight >= 1 + _max_queued_per_server():
+            raise MCPServerBusyError(
+                f"MCP server「{name}」调用队列已满"
+                f"（运行+排队 {inflight}），稍后再试")
+        self._server_inflight[name] = inflight + 1
+        try:
+            async with lock:
+                return await self._call_locked(
+                    server_cfg, tool_name, arguments,
+                    agent_id=agent_id, space_id=space_id)
+        finally:
+            remaining = self._server_inflight.get(name, 1) - 1
+            if remaining > 0:
+                self._server_inflight[name] = remaining
+            else:
+                self._server_inflight.pop(name, None)
 
     async def _call_locked(self, server_cfg: Dict[str, Any], tool_name: str,
                            arguments: Dict[str, Any], *,

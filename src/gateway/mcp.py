@@ -847,9 +847,25 @@ def build_router(
                 # 调用前解析保险库）：工具确定未执行，claim 释放，
                 # 预检与执行之间保险库被锁/批准被别处消费/过期也
                 # 不丢写单，暂停解除后同一 approval_id 恢复。
+                from src.mcp_client.bridge import MCPServerBusyError
+
                 outcome = approval_flow.execute_write_call(
                     payload.approval_id, executor=_exec, actor=owner,
-                    pause_exceptions=(MCPVaultError,))
+                    # 队列满 busy 与保险库暂停同口径：工具确定未
+                    # 执行，释放 claim，同一写单稍后可重试不烧单。
+                    pause_exceptions=(MCPVaultError,
+                                      MCPServerBusyError))
+            except MCPServerBusyError as exc:
+                _tool_finished(exec_bot, tool_name, False)
+                _audit("mcp.external_call_busy", principal_id=owner,
+                       outcome="deny",
+                       details={"server": name, "tool": tool_name,
+                                "approval_id": payload.approval_id},
+                       correlation_id="")
+                raise HTTPException(status_code=503, detail={
+                    "code": "mcp_server_busy", "retryable": True,
+                    "message": f"{exc}；审批单未消费，可稍后重试。"}) \
+                    from exc
             except MCPVaultError as exc:
                 _tool_finished(exec_bot, tool_name, False)
                 _audit("mcp.external_call_vault_paused",
