@@ -1,5 +1,14 @@
 # Crawl4AI audit 2026-12-29
 
+> **SUPERSEDED 2026-12-31** by OSS face 7 in
+> `docs/OSS-FACE-REPLACEMENT-20261231.md`: Crawl4AI lost the
+> crawl face to Scrapling 0.5.4 (54 deps, own Playwright stack
+> = second browser authority, markdown duplicate). The
+> crawl4ai-check status entry and `src/common/crawl4ai_status.py`
+> are deleted; Crawl4AI is not installed and no code was
+> copied. This file is kept as the historical audit record
+> only — do not re-add the entry from it.
+
 Object: unclecode/crawl4ai, ~8.9万星 (queue snapshot), async browser
 crawler turning pages into clean/fit Markdown and structured JSON.
 LICENSE original verified: Apache-2.0 text plus an added Attribution

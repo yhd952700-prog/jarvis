@@ -5943,7 +5943,7 @@ non_python_components:
     category: web-crawl
     shipped: false
     source: https://github.com/unclecode/crawl4ai
-    evidence: PyPI crawl4ai 0.9.7 wheel 512334 bytes 54 declared deps incl unclecode-litellm and Playwright stack, LICENSE Apache-2.0 read from wheel, no telemetry code in shipped Python sources; pinned dev preset single exit src/common/crawl4ai_status.py, status entry crawl4ai-check only, never imports crawl4ai, not bundled, crawl runs need Hughes approval own/authorised targets.
+    evidence: PyPI crawl4ai 0.9.7 wheel 512334 bytes 54 declared deps incl unclecode-litellm and Playwright stack, LICENSE Apache-2.0 plus attribution requirement read from wheel; face-7 loser over Scrapling 0.5.4 (second browser authority, markdown duplicate), status entry crawl4ai-check and src/common/crawl4ai_status.py deleted 2026-12-31, not installed, not bundled, no code copied; audit docs/CRAWL4AI-AUDIT-20261229.md superseded by OSS face 7 record.
   - name: scrapling
     version: 0.5.4
     license: BSD-3-Clause

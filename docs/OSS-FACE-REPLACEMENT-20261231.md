@@ -290,6 +290,13 @@
   crawl4ai-check 落选入口并存、旧审计 doc 待标
   superseded）CI△（本面步绿、整 run 红在 echarts）。
   仍不销账。
+- 落选清理 2026-12-31：crawl4ai-check 入口四处接线+
+  src/common/crawl4ai_status.py+其守卫测整删，NOTICE/
+  oss-registry 改落选登记，旧审计
+  docs/CRAWL4AI-AUDIT-20261229.md 标 superseded；
+  Scrapling 唯一爬取面，守卫防落选入口复活。配套△
+  剩整 run CI 绿（SBOM 已含 scrapling excluded 组件）。
+  仍不销账。
 
 ### 面 8：工作流持久化 → DBOS 3.9.0（MIT）选一 Temporal 落选 2026-12-31
 - 选一证据：Temporal 须常驻 server 集群+第二工作流权威，

@@ -613,10 +613,11 @@ LGPL-3.0-only (dynamic linking, extra not in default payload;
 fulfil LGPL duties before shipping it). Temporal not
 installed (second workflow authority, server cluster).
 
-Crawl4AI (crawl4ai 0.9.7, Apache-2.0, unclecode): optional
-dev-time web crawl preset, pinned, status entry only; not
-bundled or redistributed, running a crawl needs Hughes
-approval and own/authorised targets only.
+Crawl4AI (crawl4ai 0.9.7, Apache-2.0 plus attribution
+requirement, unclecode): face-7 loser, not installed, no
+status entry, no code copied; Scrapling is the sole crawl
+face. Audit record docs/CRAWL4AI-AUDIT-20261229.md is
+superseded by docs/OSS-FACE-REPLACEMENT-20261231.md face 7.
 
 PaddleOCR (paddleocr 3.8.0, Apache-2.0, PaddlePaddle):
 optional dev-time OCR preset, pinned, status entry only; not

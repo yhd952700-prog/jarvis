@@ -2,7 +2,7 @@
 each (ci-guard-value-cluster28).
 
 Ten whole-machine opponent faces, six pinned CLI faces and
-five dev preset faces each copied the same status dict (plus
+four dev preset faces each copied the same status dict (plus
 PATH probe) with only names/pins/notes differing; they must
 delegate to the ``policy_value`` authorities only and never
 re-copy the dict or the probe.
@@ -32,7 +32,6 @@ FACES = {
     "rolldown_status": ("cli_tool_status", "rolldown"),
     "ruff_status": ("cli_tool_status", "ruff"),
     "uv_status": ("cli_tool_status", "uv"),
-    "crawl4ai_status": ("preset_status", "crawl4ai"),
     "funasr_status": ("preset_status", "funasr"),
     "lightrag_status": ("preset_status", "lightrag"),
     "litellm_status": ("preset_status", "litellm"),

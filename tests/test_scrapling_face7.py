@@ -56,3 +56,12 @@ def test_entry_notice_registry_workflow_same_batch():
     assert "scrapling_crawl_poc.py" in wf
     assert ("scrapling[fetchers]==0.5.4" in wf
             or "ci-scrapling-poc-requirements" in wf)
+
+
+def test_loser_entry_deleted_audit_superseded():
+    gw = (ROOT / "src/gateway/text_tools_api.py").read_text()
+    assert "crawl4ai-check" not in gw
+    assert not (ROOT / "src/common/crawl4ai_status.py").exists()
+    audit = (ROOT / "docs/CRAWL4AI-AUDIT-20261229.md").read_text()
+    assert "SUPERSEDED 2026-12-31" in audit
+    assert "face-7 loser" in (ROOT / "oss-registry.yaml").read_text()
