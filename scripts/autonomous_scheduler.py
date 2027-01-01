@@ -187,6 +187,11 @@ def connect(db_path: str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=DELETE")  # WAL forbidden: SIGBUS lesson
     conn.execute("PRAGMA busy_timeout=30000")
+    # Registered entry body for its own DB (database-b0bff93a01df census):
+    # stdlib-only by design, so it cannot import src.common entry; it
+    # mirrors the same discipline inline instead of a second authority.
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA mmap_size=0")
     conn.executescript(SCHEMA)
     return conn
 

@@ -1,0 +1,224 @@
+"""H remaining census disposition + FK ondelete audit (database-b0bff93a01df).
+
+Bare-connect census previously guarded only src/ (3 files: single-entry
+body x2 + chaos-drill exemption). This guard extends the census to all
+production code (src + alembic + scripts; tests/ excluded as fixture
+seeders) and registers every remaining bare ``sqlite3.connect`` call
+with a per-file authority category. Measured 2027-01-01: src 3 files /
+5 calls, alembic 0, scripts 35 files / 82 calls. Any new file, new
+call, or alias import turns red; migrating a file to
+``src.common.sqlite_connection`` shrinks the registry in the same diff.
+
+Categories (authority for staying bare):
+- entry-body: the single connection entry itself / scheduler own-DB
+  stdlib entry mirroring the same pragmas inline.
+- drill-exemption: deliberate short-timeout lock contention (chaos).
+- acceptance/bench/verify/drill: throwaway or snapshot DBs created by
+  the script itself; no live-store dual-write.
+- forensic-probe: read-only/immutable/copy-first inspection of a live
+  DB; never writes the source.
+- operator-writer: backfill_knowledge_space, the one script writing
+  live store DBs bare -- registered, next migration candidate.
+
+FK ondelete audit (policy set by migration 010, now checked over ORM
++ raw-SQL DDL together, 37 FKs): NOT NULL owned-child -> CASCADE;
+nullable reference -> NO ACTION / SET NULL / RESTRICT; SET NULL only
+on nullable columns. Documented exceptions: workflow_execution_logs
+.workflow_definition_id retention (010) and company_space 8 NOT NULL
+NO ACTION FKs acting as a fail-loud safety net under delete_company's
+explicit child-first deletes (proven on a real DB below).
+"""
+import importlib.util
+import pathlib
+import re
+import sqlite3
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+# path -> (bare sqlite3.connect( call count, authority category)
+BARE_CONNECT_REGISTRY = {
+    "src/common/sqlite_connection.py": (2, "entry-body"),
+    "src/common/sqlite_no_mmap.py": (1, "entry-body"),
+    "src/reliability/chaos_drill.py": (2, "drill-exemption"),
+    "scripts/autonomous_scheduler.py": (1, "entry-body"),
+    "scripts/backfill_knowledge_space.py": (2, "operator-writer"),
+    "scripts/acceptance/audit_chain_key_e2e.py": (3, "acceptance"),
+    "scripts/acceptance/audit_traceability_e2e.py": (1, "acceptance"),
+    "scripts/acceptance/backup_cross_version_e2e.py": (3, "acceptance"),
+    "scripts/acceptance/backup_migration_e2e.py": (1, "acceptance"),
+    "scripts/acceptance/backup_routes_diff_e2e.py": (3, "acceptance"),
+    "scripts/acceptance/backup_scale_bench.py": (1, "bench"),
+    "scripts/acceptance/local_attack_surface_e2e.py": (1, "acceptance"),
+    "scripts/acceptance/log_leak_scan.py": (1, "forensic-probe"),
+    "scripts/acceptance/multiuser_concurrency_e2e.py": (3, "forensic-probe"),
+    "scripts/acceptance/session_scale_baseline.py": (2, "bench"),
+    "scripts/acceptance/usage_ledger_reconciliation.py": (1, "acceptance"),
+    "scripts/bench_audit_append.py": (1, "bench"),
+    "scripts/bench_audit_chain.py": (1, "bench"),
+    "scripts/bench_audit_scale.py": (1, "bench"),
+    "scripts/candidate_stock16_e2e.py": (2, "drill"),
+    "scripts/candidate_tech_e2e.py": (1, "drill"),
+    "scripts/derive_audit_view.py": (3, "forensic-probe"),
+    "scripts/derive_decision_basis_view.py": (3, "forensic-probe"),
+    "scripts/e6b_check.py": (1, "forensic-probe"),
+    "scripts/forensics_evidence_store_pollution.py": (1, "forensic-probe"),
+    "scripts/lifespan_live_smoke.py": (3, "drill"),
+    "scripts/measure_coldstart_fsync.py": (1, "bench"),
+    "scripts/ops/backup_restore_drill.py": (5, "drill"),
+    "scripts/ops/db_migration_drill.py": (9, "drill"),
+    "scripts/upgrade_drill.py": (3, "drill"),
+    "scripts/verify_audit_chain_no_fork.py": (2, "verify"),
+    "scripts/verify_audit_user_surface.py": (1, "verify"),
+    "scripts/verify_deploy_readiness.py": (1, "verify"),
+    "scripts/verify_hc11_identity_chain_integrity.py": (2, "verify"),
+    "scripts/verify_http_full_closure.py": (1, "verify"),
+    "scripts/verify_metrics_persist.py": (1, "verify"),
+    "scripts/verify_p08_final_status_matrix.py": (10, "verify"),
+    "scripts/verify_p08b_chain_matrix.py": (6, "verify"),
+}
+
+_CONNECT_RE = re.compile(r"\bsqlite3\.connect\s*\(")
+_ALIAS_RE = re.compile(
+    r"import sqlite3 as \w+|from sqlite3 import[^\n]*\bconnect\b")
+
+
+def _census():
+    found = {}
+    aliases = set()
+    for base in ("src", "alembic", "scripts"):
+        for p in (ROOT / base).rglob("*.py"):
+            text = p.read_text(errors="ignore")
+            n = len(_CONNECT_RE.findall(text))
+            if n:
+                found[str(p.relative_to(ROOT))] = n
+            if _ALIAS_RE.search(text):
+                aliases.add(str(p.relative_to(ROOT)))
+    return found, aliases
+
+
+def test_bare_connect_census_exactly_registered():
+    found, aliases = _census()
+    expected = {k: v[0] for k, v in BARE_CONNECT_REGISTRY.items()}
+    assert found == expected, (
+        f"unregistered: {sorted(set(found) - set(expected))}, "
+        f"stale: {sorted(set(expected) - set(found))}, "
+        f"count drift: {[(k, found[k], expected[k]) for k in found.keys() & expected.keys() if found[k] != expected[k]]}")
+    # Alias imports bypass the census shape; only the registered
+    # monkeypatch harness in backup_migration_e2e may use one.
+    assert aliases == {"scripts/acceptance/backup_migration_e2e.py"}
+    assert sum(expected.values()) == 87
+    cats = {}
+    for _, cat in BARE_CONNECT_REGISTRY.values():
+        cats[cat] = cats.get(cat, 0) + 1
+    assert cats == {"entry-body": 3, "drill-exemption": 1,
+                    "operator-writer": 1, "acceptance": 7, "bench": 6,
+                    "forensic-probe": 6, "drill": 6, "verify": 8}, cats
+
+
+def test_census_regex_catches_new_bare_connect_shapes():
+    # Negative control: the guard shapes really fire on new code.
+    assert _CONNECT_RE.search("c = sqlite3.connect(db)")
+    assert _ALIAS_RE.search("import sqlite3 as _s")
+    assert _ALIAS_RE.search("from sqlite3 import connect")
+    assert not _CONNECT_RE.search("c = connect_sqlite(db)")
+
+
+def test_scheduler_entry_body_discipline(tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "autonomous_scheduler", ROOT / "scripts/autonomous_scheduler.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    conn = mod.connect(str(tmp_path / "sched.db"))
+    try:
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert conn.execute("PRAGMA mmap_size").fetchone()[0] == 0
+        assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        assert str(mode).lower() == "delete"
+    finally:
+        conn.close()
+
+
+def _orm_fks():
+    text = (ROOT / "src/integrations/orm_models.py").read_text()
+    out = []
+    for line in text.splitlines():
+        m = re.search(r'ForeignKey\("([^"]+)"(?:, ondelete="([^"]+)")?\)',
+                      line)
+        if m:
+            out.append((m.group(1), m.group(2) or "NO ACTION",
+                        "nullable=True" in line,
+                        "primary_key=True" in line))
+    return out
+
+
+def _raw_fks():
+    out = []
+    for p in sorted((ROOT / "src").rglob("*.py")):
+        for line in p.read_text(errors="ignore").splitlines():
+            m = re.search(
+                r"(\w+)\s+TEXT( NOT NULL)?(?: UNIQUE)? REFERENCES "
+                r"(\w+)\((\w+)\)(?: ON DELETE (\w+(?: \w+)?))?", line)
+            if m:
+                out.append((str(p.relative_to(ROOT)), m.group(1),
+                            f"{m.group(3)}.{m.group(4)}",
+                            m.group(5) or "NO ACTION",
+                            m.group(2) is None))
+    return out
+
+
+def test_fk_ondelete_policy_orm_and_raw():
+    orm = _orm_fks()
+    raw = _raw_fks()
+    assert len(orm) == 20 and len(raw) == 17
+    from collections import Counter
+    assert Counter(a for _, a, _, _ in orm) == {
+        "CASCADE": 13, "SET NULL": 1, "NO ACTION": 6}
+    assert Counter(r[3] for r in raw) == {
+        "CASCADE": 6, "SET NULL": 2, "RESTRICT": 1, "NO ACTION": 8}
+    # SET NULL only where the column can actually become NULL.
+    assert all(nullable for _, a, nullable, _ in orm if a == "SET NULL")
+    assert all(r[4] for r in raw if r[3] == "SET NULL")
+    # NOT NULL / PK FKs cascade, except the two documented exceptions.
+    orm_exceptions = [(t, a) for t, a, nullable, pk in orm
+                      if not nullable and a == "NO ACTION"]
+    assert orm_exceptions == [("workflow_definitions.id", "NO ACTION")]
+    raw_exceptions = [r for r in raw if not r[4] and r[3] != "CASCADE"]
+    assert len(raw_exceptions) == 8
+    assert {r[0] for r in raw_exceptions} == {
+        "src/company_space/store.py"}
+    assert {r[2] for r in raw_exceptions} == {
+        "companies.company_id", "company_spaces.space_id"}
+
+
+def test_company_space_no_action_is_fail_loud_safety_net(tmp_path):
+    # Real DB from the owner's own DDL: parent delete with a live
+    # child must fail loud (NO ACTION), child-first delete succeeds.
+    from src.common.sqlite_connection import connect_sqlite
+    text = (ROOT / "src/company_space/store.py").read_text()
+    schema = re.search(r'_SCHEMA = """(.*?)"""', text, re.S).group(1)
+    conn = connect_sqlite(str(tmp_path / "cs.db"))
+    try:
+        conn.executescript(schema)
+        fk_actions = set()
+        for (table,) in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"):
+            for row in conn.execute(f"PRAGMA foreign_key_list({table})"):
+                fk_actions.add(row[6])  # on_delete
+        assert fk_actions == {"NO ACTION"}, fk_actions
+        conn.execute("INSERT INTO companies VALUES ('c1','n','o',0)")
+        conn.execute(
+            "INSERT INTO company_spaces VALUES ('s1','c1','n',0)")
+        conn.commit()
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("DELETE FROM companies WHERE company_id='c1'")
+        conn.rollback()
+        conn.execute("DELETE FROM company_spaces WHERE space_id='s1'")
+        conn.execute("DELETE FROM companies WHERE company_id='c1'")
+        conn.commit()
+        assert conn.execute(
+            "SELECT count(*) FROM companies").fetchone()[0] == 0
+    finally:
+        conn.close()
