@@ -78,6 +78,8 @@ best-effort 边界：单个 Bot 的判定/拉起失败只记进本轮报告，�
 
 from __future__ import annotations
 from src.common.atomic_write import load_json_file
+from src.common.background_blocking import (
+    BackgroundBlockingBusy, run_background_blocking)
 from src.common.monitor_value import (
     GOAL_VERDICTS,
     PUMP_VERDICTS,
@@ -172,6 +174,18 @@ class _PatrolStateLock:
     def __init__(self, state_path: Optional[Path] = None):
         self._target = state_path or _state_path()
         self._ctx = None
+        import threading
+
+        self._abandoned = threading.Event()
+
+    def _enter_sync(self):
+        self._ctx.__enter__()
+        if self._abandoned.is_set():
+            # Awaiter was cancelled while this thread waited for the
+            # lock: release immediately instead of holding the patrol
+            # lock with nobody left to exit it.
+            self._ctx.__exit__(None, None, None)
+            raise RuntimeError("patrol lock enter abandoned")
 
     async def __aenter__(self):
         from src.common.atomic_write import exclusive_file_lock
@@ -179,11 +193,20 @@ class _PatrolStateLock:
         self._ctx = exclusive_file_lock(
             f"{self._target}.lock", timeout=120.0,
             description="Bot 巡检状态")
-        await asyncio.to_thread(self._ctx.__enter__)
+        try:
+            await run_background_blocking(self._enter_sync)
+        except asyncio.CancelledError:
+            self._abandoned.set()
+            raise
         return self
 
     async def __aexit__(self, *exc):
-        await asyncio.to_thread(self._ctx.__exit__, *exc)
+        try:
+            await run_background_blocking(self._ctx.__exit__, *exc)
+        except BackgroundBlockingBusy:
+            # Releasing must never fail fast and leak the lock; the
+            # unlock/close itself is bounded and quick, run it inline.
+            self._ctx.__exit__(*exc)
         return False
 
 
@@ -417,7 +440,7 @@ async def _call_maybe_async(fn, *args, **kwargs):
     """
     if asyncio.iscoroutinefunction(fn):
         return await fn(*args, **kwargs)
-    return await asyncio.to_thread(fn, *args, **kwargs)
+    return await run_background_blocking(fn, *args, **kwargs)
 
 
 async def run_patrol_once(
@@ -522,7 +545,7 @@ async def run_patrol_once(
                 status = pump.status()
                 bot_state = bots_state.setdefault(patrol_id(bot_id), {})
                 space_id = getattr(pump, "space_id", None)
-                verdict = await asyncio.to_thread(
+                verdict = await run_background_blocking(
                     assess_pump,
                     status,
                     queue_status,
@@ -559,7 +582,7 @@ async def run_patrol_once(
 
                 # ── 护栏判定（TS 核心） ──
                 probation = probation_lookup(patrol_id(bot_id))
-                guard = await asyncio.to_thread(
+                guard = await run_background_blocking(
                     _restart_guard,
                     probation=probation,
                     bot_state=bot_state,
@@ -641,7 +664,7 @@ async def run_patrol_once(
     for goal in patrol_goals(goals if goals is not None else _collect_goals()):
         entry = {"goal_id": patrol_id(goal.get("goal_id") or goal.get("id"))}
         try:
-            verdict = await asyncio.to_thread(
+            verdict = await run_background_blocking(
                 assess_goal, goal, now=ts,
                 stall_seconds=goal_stall_seconds, client=client)
             entry.update(verdict)

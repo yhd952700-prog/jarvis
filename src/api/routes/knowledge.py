@@ -74,6 +74,8 @@ from fastapi import (
 )
 from pydantic import BaseModel, Field, field_validator
 
+from src.common.background_blocking import (
+    BackgroundBlockingBusy, run_background_blocking)
 from src.common.query_value import query_offset
 from src.common import semaphore_value as _sv
 from src.common.input_guard import (
@@ -643,7 +645,7 @@ async def knowledge_upload_document(
             try:
                 # 解析按路径读盘；提取与嵌入都是同步阻塞操作，放到工作线程，
                 # 避免大文件上传期间把事件循环堵死。
-                extracted = await asyncio.to_thread(
+                extracted = await run_background_blocking(
                     extract_document,
                     temp_path,
                     filename,
@@ -654,6 +656,10 @@ async def knowledge_upload_document(
                 _cleanup_temp_upload(temp_path)
         except ExtractionError as exc:
             raise HTTPException(status_code=exc.http_status, detail=str(exc))
+        except BackgroundBlockingBusy as exc:
+            raise HTTPException(status_code=503, detail={
+                "code": "knowledge_busy", "retryable": True,
+                "message": "知识库处理繁忙，请稍后重试"}) from exc
 
         metadata: Dict[str, Any] = {
             "source": filename,
@@ -665,7 +671,7 @@ async def knowledge_upload_document(
             metadata["title"] = extracted.title
 
         try:
-            result = await asyncio.to_thread(
+            result = await run_background_blocking(
                 get_knowledge_service().ingest,
                 extracted.text,
                 doc_id=doc_id or filename,
@@ -674,6 +680,10 @@ async def knowledge_upload_document(
                 owner_account_id=scope.write_owner,
                 space_id=scope.space_id,
             )
+        except BackgroundBlockingBusy as exc:
+            raise HTTPException(status_code=503, detail={
+                "code": "knowledge_busy", "retryable": True,
+                "message": "知识库处理繁忙，请稍后重试"}) from exc
         except EmbeddingUnavailableError as exc:
             raise _unavailable(exc)
         except (OSError, sqlite3.Error) as exc:

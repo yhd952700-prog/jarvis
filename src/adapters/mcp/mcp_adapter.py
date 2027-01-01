@@ -42,6 +42,8 @@ from fastmcp.tools import FunctionTool
 from mcp.types import CallToolResult, Tool
 
 from ...brand import BRAND_LOCKUP
+from ...common.background_blocking import (
+    BackgroundBlockingBusy, run_background_blocking)
 from ...common.mcp_value import (
     mcp_args_or_none, mcp_mapping_or_none, mcp_name_or_none,
     mcp_timeout_or_none, mcp_tool_name_or_none, mcp_transport_or_none,
@@ -527,7 +529,14 @@ class MCPAdapter:
         if (config.transport or "stdio").strip().lower() in (
             "http", "streamable-http", "streamable_http",
         ):
-            probe = await asyncio.to_thread(self._probe_http_status, config)
+            try:
+                probe = await run_background_blocking(
+                    self._probe_http_status, config)
+            except BackgroundBlockingBusy:
+                # Probe pool full: fall back to classifying from the
+                # original exception instead of queueing another
+                # hung-target probe thread.
+                probe = None
             if probe is not None:
                 reason, probe_detail = probe
                 return MCPConnectionError(config.name, reason, probe_detail or detail)

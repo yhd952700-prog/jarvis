@@ -44,6 +44,8 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.background_blocking import (
+    BackgroundBlockingBusy, run_background_blocking)
 from src.common.duration_value import clamped_duration
 from src.common.timeout_value import timeout_seconds_or_default
 from src.common.bool_value import parse_bool
@@ -538,7 +540,14 @@ class ResidentPump:
                 # resident_pump.run -> steward_pressure ->
                 # supervisor._call_client_bounded -> Thread.start,
                 # loop stalled 137s+, every request HTTP 0).
-                level = await asyncio.to_thread(self._pressure_level)
+                try:
+                    level = await run_background_blocking(
+                        self._pressure_level)
+                except BackgroundBlockingBusy:
+                    # Pool full of hung background work: fail closed
+                    # strained (pause heavy work, retry next interval)
+                    # instead of queueing another pressure thread.
+                    level = "strained"
                 if self._deferred and level != "strained":
                     # deferred 恢复同样按调度序（有效优先级含
                     # aging、同档 FIFO），不按 defer 先后硬排。
