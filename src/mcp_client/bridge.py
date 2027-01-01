@@ -742,6 +742,52 @@ def _discover_release(name: str) -> None:
         _DISCOVER_INFLIGHT.pop(name, None)
 
 
+# discover 秘钥解析隔离（I/J v33）：resolve_server_secrets
+# 读保险库是阻塞同步调用，此前在 gateway loop 线程内直接
+# 执行——探针慢秘钥 1.2s 让整个 loop 心跳停摆 1.31s，
+# 全部请求陪堵，且秘钥阶段在 v31 总时限之外，0.2s 时限
+# 下仍 1.29s 成功返回、挂死保险库即无界等待。移专用有界
+# 线程池（同 v29 口径）：在途满员 fail-fast busy 不碰外部
+# server，槽位只在线程真正结束时释放，调用方超时/取消不
+# 提前放槽、挂死线程不无界堆积。
+_DISCOVER_SECRET_POOL: concurrent.futures.ThreadPoolExecutor | None = None
+_DISCOVER_SECRET_INFLIGHT = 0
+
+
+async def _resolve_discover_secrets(
+        server_cfg: dict[str, Any]) -> dict[str, Any]:
+    global _DISCOVER_SECRET_POOL, _DISCOVER_SECRET_INFLIGHT
+    from .store import resolve_server_secrets
+
+    with _DISCOVER_LOCK:
+        inflight = _DISCOVER_SECRET_INFLIGHT
+        if inflight >= _max_blocking_in_flight():
+            raise MCPServerBusyError(
+                "MCP 秘钥解析在途已满"
+                f"（{inflight}），稍后再试")
+        if _DISCOVER_SECRET_POOL is None:
+            _DISCOVER_SECRET_POOL = \
+                concurrent.futures.ThreadPoolExecutor(
+                    max_workers=8,
+                    thread_name_prefix="mcp-discover-secret")
+        pool = _DISCOVER_SECRET_POOL
+        _DISCOVER_SECRET_INFLIGHT += 1
+
+    def _release(_fut: Any) -> None:
+        global _DISCOVER_SECRET_INFLIGHT
+        with _DISCOVER_LOCK:
+            _DISCOVER_SECRET_INFLIGHT = max(
+                0, _DISCOVER_SECRET_INFLIGHT - 1)
+
+    # 回调挂 concurrent future 本体：await 侧超时/取消只
+    # 放弃等待，线程未结束槽位不释放（挂 asyncio 包装
+    # future 会在取消瞬间误放槽）。
+    concurrent_future = pool.submit(
+        resolve_server_secrets, server_cfg)
+    concurrent_future.add_done_callback(_release)
+    return await asyncio.wrap_future(concurrent_future)
+
+
 async def discover_server(server_cfg: dict[str, Any]) -> list[dict[str, Any]]:
     """连上一个 server 跑 tools/list，返回可 JSON 化的工具字典列表。"""
     name = rpc_server_name(
@@ -760,16 +806,24 @@ async def _discover_admitted(server_cfg: dict[str, Any],
                              name: str) -> list[dict[str, Any]]:
     from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
 
-    from .store import resolve_server_secrets
-
-    cfg = resolve_server_secrets(server_cfg)
+    # 秘钥解析+connect+list 共用一个总时限（v31/v33）：
+    # 分段各给满 timeout 会让总等待翻倍，秘钥阶段在时限
+    # 外则挂死保险库无界等待。外层真取消仍以
+    # CancelledError 传播，不折成超时；秘钥超时 adapter
+    # 未建、外部 server 未碰。
+    budget = _discover_timeout_s()
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + budget
+    try:
+        cfg = await asyncio.wait_for(
+            _resolve_discover_secrets(server_cfg), timeout=budget)
+    except TimeoutError as exc:
+        raise RuntimeError(
+            f"MCP server「{name}」工具发现超时"
+            f"（秘钥解析/connect/list 总时限 {budget:g}s），"
+            "已放弃等待。") from exc
     adapter = MCPAdapter({name: MCPServerConfig.from_store_cfg(cfg)})
     try:
-        # connect+list 共用一个总时限（v31）：分段各给满
-        # timeout 会让总等待翻倍，挂死 server 拖住请求。
-        # 外层真取消仍以 CancelledError 传播，不折成超时。
-        budget = _discover_timeout_s()
-
         async def _connect_and_list() -> Any:
             ok = await adapter.connect_server(name)
             if not ok:
@@ -782,11 +836,12 @@ async def _discover_admitted(server_cfg: dict[str, Any],
 
         try:
             listed = await asyncio.wait_for(
-                _connect_and_list(), timeout=budget)
+                _connect_and_list(),
+                timeout=max(0.0, deadline - loop.time()))
         except TimeoutError as exc:
             raise RuntimeError(
                 f"MCP server「{name}」工具发现超时"
-                f"（connect/list 总时限 {budget:g}s），"
+                f"（秘钥解析/connect/list 总时限 {budget:g}s），"
                 "已放弃等待并断开。") from exc
         entries = listed.get(name, []) \
             if isinstance(listed, dict) else []
