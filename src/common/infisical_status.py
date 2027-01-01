@@ -3,7 +3,7 @@
 Winner: Infisical v0.167.32 (Infisical/infisical, MIT Expat
 outside ee/; ee/ enterprise licence never enabled, no
 LICENSE_KEY) whole official set: official Docker image
-infisical/infisical exact tag pin + PostgreSQL + Redis per
+infisical/infisical digest pin + PostgreSQL + Redis per
 the official docker-compose.prod.yml form. Actions POC
 (scripts/infisical_poc.py) runs that stack on the runner
 with generated ENCRYPTION_KEY/AUTH_SECRET and asserts the
@@ -25,7 +25,8 @@ from src.common.policy_value import path_tool_status
 __all__ = ["IMAGE", "PINNED_VERSION", "infisical_status"]
 
 PINNED_VERSION = "v0.167.32"
-IMAGE = "infisical/infisical:v0.167.32"
+IMAGE = ("infisical/infisical:v0.167.32@sha256:"
+         "d557edb65d346e072f7ce5e75692a60482438dd9d11b9398c3d6be6c5c470336")
 
 
 def infisical_status() -> dict[str, Any]:
@@ -34,7 +35,7 @@ def infisical_status() -> dict[str, Any]:
         'infisical', 'MIT', ('docker',),
         'runs_infisical',
         'status only; MIT core whole official image '
-        'v0.167.32 exact tag pin + PostgreSQL + Redis, ee/ '
+        'v0.167.32 digest pin + PostgreSQL + Redis, ee/ '
         'never enabled, Actions stack POC only, no account '
         'or secret connected, real injection NOT_VERIFIED, '
         'zero self-built deleted',

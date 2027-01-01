@@ -14,7 +14,7 @@ import subprocess
 import time
 import urllib.request
 
-IMAGE = "infisical/infisical:v0.167.32"
+IMAGE = "infisical/infisical:v0.167.32@sha256:d557edb65d346e072f7ce5e75692a60482438dd9d11b9398c3d6be6c5c470336"
 POSTGRES = ("postgres:16-alpine@sha256:e7642ac3e515e24afb33f"
             "63eb6a21f3326e4c0ae6110129f5ef206ee48502c93")
 REDIS = ("redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f"

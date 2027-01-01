@@ -1078,7 +1078,10 @@
   入口 Hughes 点得到（只查状态不启动不读账号密钥）。
 - 配套同批：NOTICE/oss-registry/SBOM/守卫
   tests/test_identity_secrets_face.py/面台账。
-- 真跑：identity-secrets-verify Actions POC 待终态；
+- 真跑：identity-secrets-verify run 53170718969 success
+  首轮绿，Keycloak OIDC discovery PASS + Infisical
+  /api/status 200 PASS，digest 已回填钉版；
   真 realm 登录、真账号密钥注入 NOT_VERIFIED。
-- 五条件：真装△ 真跑△ 入口✓ 配套✓ CI△。不销账，
-  QG 独立验收欠；镜像 digest 钉版待 POC 证据回填。
+- 五条件：真装✓ 真跑✓（服务面）入口✓ 配套✓ CI△
+  （本 workflow 绿，整仓终态另计）。不销账，
+  QG 独立验收欠。
