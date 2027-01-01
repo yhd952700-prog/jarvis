@@ -695,6 +695,30 @@ OSS_FACE_COMPONENTS = (
      "single exit); not bundled, no real account",
      "https://github.com/larksuite/cli",
      "chat-channel", "excluded"),
+    ("discord.py", "2.7.1", "MIT",
+     "pkg:pypi/discord.py@2.7.1",
+     "OSS Discord channel face whole official set optional "
+     "[channels] extra exact pin (chat-channels-verify Actions "
+     "account-free POC, status single exit); not bundled, "
+     "no real account",
+     "https://github.com/Rapptz/discord.py",
+     "chat-channel", "optional"),
+    ("slack_sdk", "3.53.0", "MIT",
+     "pkg:pypi/slack_sdk@3.53.0",
+     "OSS Slack official SDK face whole official set optional "
+     "[channels] extra exact pin (chat-channels-verify Actions "
+     "account-free POC, status single exit); not bundled, "
+     "no real account",
+     "https://github.com/slackapi/python-slack-sdk",
+     "chat-channel", "optional"),
+    ("aiogram", "3.34.0", "MIT",
+     "pkg:pypi/aiogram@3.34.0",
+     "OSS Telegram channel face whole official set optional "
+     "[channels] extra exact pin (chat-channels-verify Actions "
+     "account-free POC, status single exit); not bundled, "
+     "no real account",
+     "https://github.com/aiogram/aiogram",
+     "chat-channel", "optional"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

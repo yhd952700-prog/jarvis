@@ -44,6 +44,9 @@ EXPECTED = {
     "securesystemslib": ("1.6.0", "optional"),
     "pi-coding-agent": ("1.11.0", "excluded"),
     "lark-cli": ("1.0.102", "excluded"),
+    "discord.py": ("2.7.1", "optional"),
+    "slack_sdk": ("3.53.0", "optional"),
+    "aiogram": ("3.34.0", "optional"),
 }
 
 

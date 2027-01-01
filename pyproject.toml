@@ -1892,6 +1892,17 @@ tuf = [
 sandbox = [
     "opensandbox==1.3.2",
 ]
+# Discord/Slack/Telegram 渠道 SDK 整套官方用法（逐面换开源渠道面，
+# 可选增强）：discord.py / slack_sdk（Slack 官方）/ aiogram 全 MIT，
+# 钉死为 Actions 无账号 POC 实测版，升级须重跑
+# scripts/chat_channels_poc.py。python-telegram-bot LGPL-3.0 落选。
+# 不进运行期依赖：无真账号不接线，shipped 权威仍 src/ai/channels.py，
+# Hughes 亲连 bot + 审批/Space 门 + 权威裁定前不背整套。
+channels = [
+    "discord.py==2.7.1",
+    "slack_sdk==3.53.0",
+    "aiogram==3.34.0",
+]
 # Pydantic AI 结构化输出（**可选增强**，2026-12-19 分片C 试点转正）：
 # 校验唯一真相是 src/ai/structured_output.py 的 PlanTaskSpec/TaskPlan
 # （pydantic 本体已是运行期依赖，默认计划校验路径不依赖本 extra）；

@@ -6278,3 +6278,46 @@ non_python_components:
       account connected, acts-under-user-identity risk keeps
       wiring behind approval + Space gates, real-account
       send/read NOT_VERIFIED.
+  - name: discord.py
+    version: 2.7.1
+    license: MIT
+    category: chat-channel
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/Rapptz/discord.py
+    action: >-
+      Discord channel face winner over discord.js (JS runtime):
+      whole official set optional [channels] extra exact pin,
+      status single exit src/common/chat_channels_status.py,
+      Actions account-free POC scripts/chat_channels_poc.py;
+      no real account connected, real send/read NOT_VERIFIED.
+  - name: slack_sdk
+    version: 3.53.0
+    license: MIT
+    category: chat-channel
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/slackapi/python-slack-sdk
+    action: >-
+      Slack official SDK face winner over Bolt JS (JS runtime):
+      whole official set optional [channels] extra exact pin,
+      status single exit src/common/chat_channels_status.py,
+      Actions account-free POC scripts/chat_channels_poc.py;
+      no real account connected, real send/read NOT_VERIFIED.
+  - name: aiogram
+    version: 3.34.0
+    license: MIT
+    category: chat-channel
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/aiogram/aiogram
+    action: >-
+      Telegram channel face winner over python-telegram-bot
+      (LGPL-3.0-only loser) and grammY (JS runtime): whole
+      official set optional [channels] extra exact pin, status
+      single exit src/common/chat_channels_status.py, Actions
+      account-free POC scripts/chat_channels_poc.py; no real
+      account connected, real send/read NOT_VERIFIED.

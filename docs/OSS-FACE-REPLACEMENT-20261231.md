@@ -967,3 +967,31 @@
   Hughes 连账号时一并裁清保留哪面）。P3 POC 断言偏弱
   （auth 子串放行、help 只查两词），下批加强。剩余：
   Hughes 连账号裁定、前端真入口、真账号验证。
+
+## Discord/Slack/Telegram 官方渠道面（2027-01-01 夜）
+- 选一（Python 整套官方用法）：Discord 用 discord.py 2.7.1
+  （MIT，胜 discord.js 的 JS 第二运行时）；Slack 用官方
+  slack_sdk 3.53.0（MIT，含 SignatureVerifier/WebClient/
+  Block Kit，胜 Bolt JS）；Telegram 用 aiogram 3.34.0
+  （MIT，胜 python-telegram-bot LGPL-3.0-only 受限与
+  grammY 的 JS 运行时）。可选 [channels] extra 精确钉版。
+- 现状实查：shipped 权威仍 src/ai/channels.py（Telegram
+  webhook/发送/白名单/审批 1624 行）+ chat_adapters 登记
+  标签（grammY/Bolt/discord.js 旧标签与 Python 胜者关系
+  待权威裁定，无第二运行权威）；Discord/Slack 无自研
+  适配代码。无真账号、无 bot token。
+- 重活预检：三 SDK 整装只在 chat-channels-verify Actions
+  （Python 3.12，15 分钟超时）真跑
+  scripts/chat_channels_poc.py：钉版核对 + discord
+  intents/embed/命令树 + slack 官方签名验签与篡改拒绝 +
+  aiogram Update 解析/键盘序列化，全离线无真账号调用。
+  真发真读 NOT_VERIFIED，不假绿。
+- 删自研：0 行（如实）。接线须 Hughes 亲连自己的 bot +
+  Jarvis 审批门 + Space 隔离 + 与 shipped 发送面权威裁定，
+  未连不进运行期，仅状态单出口
+  src/common/chat_channels_status.py + NOTICE/
+  oss-registry/SBOM 登记。
+- 五条件：真装△（Actions 整装待终态）真跑△（同左，真
+  账号 NOT_VERIFIED）入口△（status 字段，无生产调用方）
+  配套✓ CI△。剩余：chat-channels-verify 终态、Hughes
+  连 bot 裁定、前端真入口、QG 独立验收。不销账。

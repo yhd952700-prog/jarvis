@@ -58903,6 +58903,90 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:pypi/discord.py@2.7.1",
+      "name": "discord.py",
+      "version": "2.7.1",
+      "description": "OSS Discord channel face whole official set optional [channels] extra exact pin (chat-channels-verify Actions account-free POC, status single exit); not bundled, no real account",
+      "scope": "optional",
+      "purl": "pkg:pypi/discord.py@2.7.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/Rapptz/discord.py"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/slack_sdk@3.53.0",
+      "name": "slack_sdk",
+      "version": "3.53.0",
+      "description": "OSS Slack official SDK face whole official set optional [channels] extra exact pin (chat-channels-verify Actions account-free POC, status single exit); not bundled, no real account",
+      "scope": "optional",
+      "purl": "pkg:pypi/slack_sdk@3.53.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/slackapi/python-slack-sdk"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/aiogram@3.34.0",
+      "name": "aiogram",
+      "version": "3.34.0",
+      "description": "OSS Telegram channel face whole official set optional [channels] extra exact pin (chat-channels-verify Actions account-free POC, status single exit); not bundled, no real account",
+      "scope": "optional",
+      "purl": "pkg:pypi/aiogram@3.34.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/aiogram/aiogram"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:pypi/securesystemslib@1.6.0",
       "name": "securesystemslib",
       "version": "1.6.0",
