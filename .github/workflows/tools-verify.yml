@@ -36,6 +36,10 @@ on:
       - "scripts/sherpa_voice_poc.py"
       - "packaging/ci-sherpa-poc-requirements.txt"
       - "tests/test_sherpa_funasr_face11.py"
+      - "scripts/qdrant_vector_poc.py"
+      - "packaging/ci-qdrant-poc-requirements.txt"
+      - "src/common/qdrant_status.py"
+      - "tests/test_qdrant_face12.py"
   workflow_dispatch:
 
 permissions:
@@ -127,6 +131,11 @@ jobs:
         run: |
           python -m pip install --require-hashes -r packaging/ci-sherpa-poc-requirements.txt
           python scripts/sherpa_voice_poc.py
+
+      - name: qdrant whole-package embedded vector POC (face 12)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-qdrant-poc-requirements.txt
+          python scripts/qdrant_vector_poc.py
 
       - name: echarts whole-package SSR chart POC (face 6)
         run: |

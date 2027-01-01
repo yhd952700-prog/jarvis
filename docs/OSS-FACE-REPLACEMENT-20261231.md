@@ -434,3 +434,30 @@
   version-used-action 已修、守卫加查本体行；P3 文档
   两处/计数口径已改。销账还差 CI 对应 SHA 终态绿+
   带模型真推理或明确降格口径。
+
+
+## 面12 向量余面 qdrant 整套官方核销（2026-12-31）
+- 实查：qdrant-client 1.20.0（Apache-2.0）已是运行期依赖，
+  pyproject/requirements hash/uv.lock/NOTICE/SBOM 在册；mem0
+  可选向量后端默认 qdrant，Docker infra 官方 server 镜像
+  持久化已真验。知识向量索引按 B-12 定版唯一后端本地
+  SQLite，显式 JARVIS_VECTOR_BACKEND=qdrant fail-closed，
+  本面不冒充知识索引已换 qdrant、不建第二权威。
+- 本批：scripts/qdrant_vector_poc.py 官方嵌入式整套用法
+  QdrantClient(path=) create_collection/upsert/query_points
+  must space_id payload 过滤/delete/关后重开持久化（CI
+  runner hash 钉装 packaging/ci-qdrant-poc-requirements.txt
+  17 包闭包，tools-verify 步在 echarts 前）；qdrant_status
+  单出口 + qdrant-check 前端入口（只查状态不连接）；
+  守卫 tests/test_qdrant_face12.py。
+- 删自研：vector_value judged_payload_filter +
+  payload_filter_may_search 判定整块删 60 行（零生产调用方，
+  仅守卫测引用，同步更新 a16/a10 守卫、旧 qdrant audit
+  守卫换面12守卫）；payload 过滤真相归官方 Filter/
+  FieldCondition，POC 真跑证跨 Space 不漏。
+- 五条件：真装✓（锁/hash/SBOM/NOTICE 齐）真跑△（CI POC
+  终态待验，本机未装 qdrant-client 配额）入口✓
+  （qdrant-check）配套✓ CI 对应 SHA 待推公开终态。
+  未齐不销账。
+- 还剩：298 队列赢家63/不重复103/落选110/受限22
+  （补扫扩账以最新台账为准）；大自研面逐面换续。

@@ -140,66 +140,6 @@ def token_limit_or_raise(value: Any) -> int:
     return int_in_range_or_raise(value, 0, 1000, "limit must be a non-negative integer")
 
 
-# Qdrant audit (20261229, Apache-2.0 design): payload filtering is
-# part of search, not a post-filter -- and tenant isolation only
-# counts as an exact must clause on space_id. A space mentioned in
-# should/must_not, a missing space, or garbage clause shapes never
-# authorise a search that could cross Spaces.
-
-
-MAX_FILTER_CONDITIONS = 64
-_FILTER_CLAUSES = ("must", "should", "must_not")
-
-
-def judged_payload_filter(value: Any, space_id: Any) -> Optional[dict]:
-    if type(space_id) is not str or not space_id:
-        return None
-    if type(value) is not dict or not value:
-        return None
-    if any(key not in _FILTER_CLAUSES for key in value):
-        return None
-    total = 0
-    out: dict = {}
-    space_pinned = False
-    for clause in _FILTER_CLAUSES:
-        if clause not in value:
-            continue
-        conditions = value[clause]
-        if type(conditions) is not list or not conditions:
-            return None
-        total += len(conditions)
-        if total > MAX_FILTER_CONDITIONS:
-            return None
-        judged = []
-        for condition in conditions:
-            if type(condition) is not dict \
-                    or set(condition) != {"key", "match"}:
-                return None
-            key, match = condition["key"], condition["match"]
-            if type(key) is not str or not _META_KEY_RE.match(key):
-                return None
-            if type(match) is bool or type(match) is str:
-                if type(match) is str and len(match) > MAX_META_VALUE:
-                    return None
-            elif isinstance(match, int):
-                pass
-            elif isinstance(match, float) and math.isfinite(match):
-                pass
-            else:
-                return None
-            if clause == "must" and key == "space_id" and match == space_id:
-                space_pinned = True
-            judged.append({"key": key, "match": match})
-        out[clause] = judged
-    if not space_pinned:
-        return None
-    return out
-
-
-def payload_filter_may_search(value: Any, space_id: Any) -> bool:
-    return judged_payload_filter(value, space_id) is not None
-
-
 # Milvus audit (20261229, Apache-2.0 design): consistency is a
 # per-search choice with four exact levels -- strong reads the
 # latest write, bounded/session/eventual may lag. Only strong may

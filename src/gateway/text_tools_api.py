@@ -252,6 +252,9 @@ _CATALOG = [
     ("scrapling-check", "网页抓取状态（Scrapling 钉版预置、"
      "自适应元素重定位，只查状态不抓取不联网，运行抓取须批准）",
      "scrapling", "BSD-3-Clause"),
+    ("qdrant-check", "向量检索状态（Qdrant 官方客户端钉版、"
+     "mem0 可选后端与 Docker 基础设施，只查状态不连接不检索，"
+     "知识向量索引仍本地 SQLite）", "qdrant-client", "Apache-2.0"),
     ("crawl4ai-check", "网页抓取状态（Crawl4AI 钉版预置、"
      "只查状态不抓取不联网，运行抓取须批准）",
      "crawl4ai", "Apache-2.0"),
@@ -825,6 +828,8 @@ _EXAMPLES: Dict[str, Any] = {
     "deepeval-check": ("输入 status 查 DeepEval 评测预置状态",
                        "status", {}),
     "scrapling-check": ("输入 status 查 Scrapling 抓取预置状态",
+                        "status", {}),
+    "qdrant-check": ("输入 status 查 Qdrant 向量检索状态",
                         "status", {}),
     "crawl4ai-check": ("输入 status 查 Crawl4AI 抓取预置状态",
                        "status", {}),
@@ -3340,6 +3345,17 @@ def _run_scrapling_check(text: str,
     return scrapling_status()
 
 
+def _run_qdrant_check(text: str,
+                      options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.qdrant_status import qdrant_status
+
+    if options:
+        raise _bad("qdrant-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("qdrant-check text must be: status")
+    return qdrant_status()
+
+
 def _run_crawl4ai_check(text: str,
                         options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.crawl4ai_status import crawl4ai_status
@@ -5195,6 +5211,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "promptfoo-check": _run_promptfoo_check,
     "deepeval-check": _run_deepeval_check,
     "scrapling-check": _run_scrapling_check,
+    "qdrant-check": _run_qdrant_check,
     "crawl4ai-check": _run_crawl4ai_check,
     "paddleocr-check": _run_paddleocr_check,
     "funasr-check": _run_funasr_check,

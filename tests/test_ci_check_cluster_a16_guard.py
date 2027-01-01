@@ -36,8 +36,6 @@ from src.common.salesforce_value import (
 from src.common.sandbox_value import sandbox_may_resume
 from src.common.timbre_value import cloud_voice_or_default
 from src.common.trello_value import trello_choice_or_raise
-from src.common.vector_value import (
-    judged_payload_filter, payload_filter_may_search)
 from src.common.budget_value import shadow_fields_or_none
 from src.common.pagerduty_value import pagerduty_choice_or_raise
 from src.common.upload_value import upload_error_parts
@@ -120,8 +118,6 @@ def test_second_arg_evil_fails_closed():
             True, evil, "ok", True, True, "write", True, True,
             "local", True) is None
         assert sandbox_may_resume({}, evil) is False
-        assert payload_filter_may_search({}, evil) is False
-        assert judged_payload_filter({}, evil) is None
         assert abac_compare(5, evil, 3) is False
         assert condition_holds(5, evil, 3) is False
         with pytest.raises(ValueError):
@@ -193,6 +189,3 @@ def test_second_arg_benign_preserved():
         {"name": "n", "test_count": 3},
         ("name", "test_count")) == {"name": "n", "test_count": 3}
     assert alert_tag("pre-", "ident") == "pre-ident"
-    assert judged_payload_filter(
-        {"must": [{"key": "space_id", "match": "s1"}]}, "s1") \
-        == {"must": [{"key": "space_id", "match": "s1"}]}

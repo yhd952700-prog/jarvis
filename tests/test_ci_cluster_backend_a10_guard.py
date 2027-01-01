@@ -117,7 +117,6 @@ def test_evil_second_arg_fails_closed():
     from src.common.poll_value import clean_poll_result
     from src.common.report_value import judged_report_vocab
     from src.common.sandbox_value import sandbox_may_resume
-    from src.common.vector_value import judged_payload_filter
 
     assert judged_report_vocab("pending", _EvilList(["pending"])) == ""
     assert event_kwargs_or_none({"a": 1}, _EvilList(["a"])) is None
@@ -130,8 +129,6 @@ def test_evil_second_arg_fails_closed():
     assert clean_poll_result({"status": "done"},
                              _EvilStr("job1"))["job_id"] is None
     assert sandbox_may_resume({}, _EvilStr("paused")) is False
-    assert judged_payload_filter({"must": []},
-                                 _EvilStr("space")) is None
     with pytest.raises(ValueError):
         status_or_raise("ok", _EvilList([_Status]))
     with pytest.raises(ValueError):
