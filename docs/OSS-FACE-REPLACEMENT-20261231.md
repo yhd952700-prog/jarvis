@@ -494,3 +494,12 @@
   e26 派生计数同批更新。面4-10 配套 SBOM 项关闭，
   各面其余欠项（CI 终态/入口跑套件/打包包含）不变，
   仍不销账待 QG 验收 + CI 对应 SHA 绿。
+- CI 终态：tools-verify run 53100833227 @9a414a62b
+  sherpa 步 success（hash 钉装 2.0.4+POC manager
+  add/search/verify 真跑 PASS；两轮 API 名根因
+  contains/all_speaker_names 不存在，2.0.4 官方名
+  all_speakers，已修）；整 run failure 因 echarts
+  face6 步（已知欠账，非本面）。五条件更新：真装✓
+  真跑△（manager 真跑✓、四引擎模型推理未证）
+  入口✓配套✓CI△（本面步绿、整 run 红 echarts）。
+  仍不销账。
