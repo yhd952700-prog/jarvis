@@ -155,6 +155,9 @@ class ClaimSweeper:
                             else _MAX_ROUNDS)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._stopping = False
+        self._restart_pending = False
+        self._on_exit: Any = None
         self._lock = threading.Lock()
         self.last_result: Dict[str, Any] = {}
         self.sweep_count = 0
@@ -274,53 +277,132 @@ class ClaimSweeper:
             self._last_logged_audit_over_cap = audit_over_cap
         return result
 
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            try:
-                self.sweep_once()
-            except Exception as exc:  # noqa: BLE001 - 下一轮重试
-                logger.warning(
-                    "approval claim sweep failed: %s",
-                    type(exc).__name__)
-            self._stop.wait(self._interval)
+    def _run(self, stop: threading.Event) -> None:
+        try:
+            while not stop.is_set():
+                try:
+                    self.sweep_once()
+                except Exception as exc:  # noqa: BLE001 - 下一轮重试
+                    logger.warning(
+                        "approval claim sweep failed: %s",
+                        type(exc).__name__)
+                stop.wait(self._interval)
+        finally:
+            callback = None
+            with self._lock:
+                if self._thread is threading.current_thread():
+                    self._thread = None
+                    self._stopping = False
+                    pending = self._restart_pending
+                    self._restart_pending = False
+                    if pending and sweeper_enabled():
+                        self._spawn_locked()
+                    else:
+                        callback = self._on_exit
+            if callback is not None:
+                try:
+                    callback(self)
+                except Exception:  # noqa: BLE001 - 回调不拖垮线程退出
+                    logger.warning(
+                        "approval claim sweeper exit callback failed")
+
+    def _spawn_locked(self) -> bool:
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=self._run, args=(stop,),
+            name="jarvis-claim-sweeper", daemon=True)
+        self._stop = stop
+        self._thread = thread
+        self._stopping = False
+        try:
+            thread.start()
+        except Exception as exc:  # noqa: BLE001 - 启动失败可重试
+            self._thread = None
+            logger.warning(
+                "approval claim sweeper start failed: %s",
+                type(exc).__name__)
+            return False
+        logger.info(
+            "approval claim sweeper started interval_s=%.1f",
+            self._interval)
+        return True
 
     def start(self) -> bool:
-        """启动后台线程（已启动或 env 关闭时返回 False）。"""
+        """启动后台线程（已启动或 env 关闭时返回 False）。
+
+        停中重起不双扫：旧线程扫一轮挂住超过 stop join 时，
+        句柄保留标记 stopping，重起只挂起 pending，旧线程真
+        退出后才起新代（I/J v70 探针：旧实现峰值 2 路并发扫
+        同一 DB 的回收/保留清理）。
+        """
         if not sweeper_enabled():
             return False
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
+                if self._stopping:
+                    self._restart_pending = True
                 return False
-            self._stop.clear()
-            self._thread = threading.Thread(
-                target=self._run, name="jarvis-claim-sweeper",
-                daemon=True)
-            self._thread.start()
-            logger.info(
-                "approval claim sweeper started interval_s=%.1f",
-                self._interval)
-            return True
+            return self._spawn_locked()
 
     def stop(self, timeout: float = 5.0) -> None:
         with self._lock:
+            self._restart_pending = False
             thread = self._thread
-            self._thread = None
-        self._stop.set()
+            if thread is not None and thread.is_alive():
+                self._stopping = True
+            stop = self._stop
+        stop.set()
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=timeout)
+        with self._lock:
+            if self._thread is thread and (
+                    thread is None or not thread.is_alive()):
+                self._thread = None
+                self._stopping = False
 
     @property
     def running(self) -> bool:
+        return (self._thread is not None
+                and self._thread.is_alive() and not self._stopping)
+
+    @property
+    def thread_alive(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
 
 _sweeper: Optional[ClaimSweeper] = None
 _sweeper_db_path: Optional[str] = None
+_pending_service: Any = None
+_pending_db_path: str | None = None
 _sweeper_lock = threading.Lock()
 
 
 def _service_db_path(service: Any) -> Optional[str]:
     return getattr(getattr(service, "store", None), "db_path", None)
+
+
+def _spawn_global_locked(service: Any,
+                         path: str | None) -> ClaimSweeper | None:
+    global _sweeper, _sweeper_db_path
+    sweeper = ClaimSweeper(service)
+    sweeper._on_exit = _sweeper_exited
+    _sweeper, _sweeper_db_path = sweeper, path
+    if not sweeper.start():
+        _sweeper, _sweeper_db_path = None, None
+        return None
+    return sweeper
+
+
+def _sweeper_exited(sweeper: ClaimSweeper) -> None:
+    global _sweeper, _sweeper_db_path, _pending_service, _pending_db_path
+    with _sweeper_lock:
+        if _sweeper is not sweeper:
+            return
+        _sweeper, _sweeper_db_path = None, None
+        service, path = _pending_service, _pending_db_path
+        _pending_service, _pending_db_path = None, None
+        if service is not None and sweeper_enabled():
+            _spawn_global_locked(service, path)
 
 
 def start_claim_sweeper(service: Any) -> Optional[ClaimSweeper]:
@@ -330,28 +412,38 @@ def start_claim_sweeper(service: Any) -> Optional[ClaimSweeper]:
     get_gate_service / gateway lifespan 启动）都调本函数装配：
     多个 service 实例指向同一 DB 时首个胜出即可——回收口径是
     DB 级状态机，重复 sweeper 只会空扫。DB 路径变化（env 切
-    数据目录）时停旧绑新，绝不让 sweeper 钉死旧库。env 关闭
-    返回 None。
+    数据目录）时停旧绑新，绝不让 sweeper 钉死旧库。旧线程
+    挂住未真退出时新装配只挂起 pending，绝不双扫（v70）。
+    env 关闭返回 None。
     """
-    global _sweeper, _sweeper_db_path
+    global _pending_service, _pending_db_path
     if not sweeper_enabled():
         return None
     path = _service_db_path(service)
     with _sweeper_lock:
-        if _sweeper is not None and _sweeper.running:
+        if _sweeper is not None and _sweeper.thread_alive:
             if path is None or _sweeper_db_path in (None, path):
+                _pending_service, _pending_db_path = None, None
+                _sweeper.start()
                 return _sweeper
-            old, _sweeper, _sweeper_db_path = _sweeper, None, None
+            old = _sweeper
+            _pending_service, _pending_db_path = service, path
             old.stop()
-        _sweeper = ClaimSweeper(service)
-        _sweeper_db_path = path
-        _sweeper.start()
-        return _sweeper
+            if old.thread_alive:
+                return None
+            # old 真退出但回调可能尚未抢到锁：本处直接接管，
+            # 回调随后见 _sweeper 已换人即无-op。
+            _pending_service, _pending_db_path = None, None
+            return _spawn_global_locked(service, path)
+        return _spawn_global_locked(service, path)
 
 
 def stop_claim_sweeper() -> None:
-    global _sweeper, _sweeper_db_path
+    global _pending_service, _pending_db_path
     with _sweeper_lock:
-        sweeper, _sweeper, _sweeper_db_path = _sweeper, None, None
+        sweeper = _sweeper
+        _pending_service, _pending_db_path = None, None
     if sweeper is not None:
         sweeper.stop()
+        if not sweeper.thread_alive:
+            _sweeper_exited(sweeper)
