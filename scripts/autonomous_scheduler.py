@@ -161,6 +161,10 @@ SEED = [
      "ORM metadata and migration head schema agree, no silent drift",
      "Drift census zero or registered exceptions, guard tests pass",
      "replenish"),
+    ("database", "Declare 98 migration-only indexes into ORM metadata", 1, "light",
+     "Close drift-gate registered exception: indexes declared in ORM, registry shrinks",
+     "Registry count down with evidence, drift gate + guards pass",
+     "replenish"),
 ]
 
 
