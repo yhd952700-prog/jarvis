@@ -109,3 +109,26 @@
   frontend devDependency + package-lock 再生 + biome.json +
   lint:biome 脚本，biome_status 口径同批更新。真跑/CI 终态
   待验（本机 86MB 二进制不落盘，CI 装），五条件未齐不销账。
+
+### 面 3：模型网关 → litellm（MIT）审计裁定保留自研 2026-12-31
+- 换哪面：src/ai/providers.py 模型供应商路由核心（5489 行，
+  含守卫传输/故障转移/健康/取消/错误分类产品契约）。
+- 实查证据（wheel 本体下载核）：litellm 1.116.0 MIT core
+  （enterprise/ 分开授权永不拿），wheel 约 56MB、4965 文件；
+  核心依赖 27 项含 cachetools<8（与面1 已锁 cachetools==8.0.5
+  唯一 TTL 权威硬冲突）、boto3、tokenizers、huggingface-hub、
+  aiohttp；completion() 签名无 httpx client/transport 注入点
+  （仅 aiohttp shared_session），接为路由核心即绕过守卫传输
+  （DNS 钉住/禁重定向/凭据隔离/私网拒绝），安全降级不可接受。
+  旧版 1.100.5 虽无 cachetools 冲突，transport 注入缺失同在，
+  且降版引入未审计面，不取。
+- 裁定：确无合适成熟实现可无损替换（审计证据如上），保留
+  自研路由唯一权威；litellm 维持钉版预置状态面
+  （litellm-check 前端工具入口已在、只查状态不路由不读密钥、
+  NOTICE 在册），不装核心、不双权威。删自研 0 行——不为换
+  而换降安全。防复发守卫 tests/test_litellm_face3_audit.py。
+- 五条件：不销账（未真装核心/未删自研）；本面以审计证据
+  登记保留，待上游提供 transport 注入且依赖冲突解除再评。
+- 还剩：大自研面 8 项（评测/浏览器/持久化/图表/向量余面/
+  语音余面/可观测/安全扫描）；298 队列赢家63/不重复103/
+  落选110/受限22 逐家装载另线推进。
