@@ -153,6 +153,10 @@ SEED = [
      "Multi-process writers lose no rows; FK/Space isolation holds under load",
      "Drill counts + hash/row equality evidence, guards pass",
      "replenish"),
+    ("database", "Alembic chain integrity + downgrade round-trip regression", 1, "light",
+     "Migration chain single head, upgrade/downgrade round-trip loses no rows",
+     "Chain proof + round-trip counts/hash evidence, guards pass",
+     "replenish"),
 ]
 
 
