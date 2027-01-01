@@ -968,12 +968,12 @@ def space_id_or_none(value: Any) -> Optional[str]:
     if not isinstance(value, str) \
             or str.__len__(value) > _RAW_ID_MAX:
         return None
-    # ci57: store-generated sp-/co- hex16 ids are canonical and
+    # ci57: store-generated sp-/co-/of- hex16 ids are canonical and
     # hot (every Space resolve re-judges them); the full shadow/
     # secret battery cost ~70ms/id and broke the 5ms decision
     # budget. Exact generated shape only, no widening.
     if type(value) is str and re.fullmatch(
-            r"(?:sp|co)-[0-9a-f]{16}|(?:space|stask)-[0-9a-f]{12}",
+            r"(?:sp|co|of)-[0-9a-f]{16}|(?:space|stask)-[0-9a-f]{12}",
             value):
         # Legacy SpaceStore-generated space-/stask- hex12 ids are
         # the same exact generated shape; the full battery

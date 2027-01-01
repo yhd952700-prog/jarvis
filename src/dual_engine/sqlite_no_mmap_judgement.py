@@ -195,7 +195,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine.computer import ensure_default_supervisor
 
-    return sidecar_transport(ensure_default_supervisor())(request)
+    # A sqlite connect cannot degrade without a no-mmap verdict
+    # (fail-closed), and lifespan's first connect (JWT revocation
+    # store) raced the lazy-routes sidecar warmup and killed
+    # startup (CI WCAG gate). Wait bounded for warmup like the
+    # kernel initialize face; verdict still never fabricated.
+    return sidecar_transport(
+        ensure_default_supervisor(wait_for_warmup=True))(request)
 
 
 _default_client: SqliteNoMmapClient | None = None

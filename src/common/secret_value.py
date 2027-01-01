@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from src.common.principal_names import RESERVED_SPACE_PREFIXES
 
+import re
 import unicodedata
 from typing import Optional
 
@@ -214,6 +215,15 @@ def secret_name(value) -> Optional[str]:
     ownership-record suffix (key collision with the binding record
     in the same namespace).
     """
+    # Store-generated credential_ref keys are canonical: the full
+    # identity battery randomly refused ~1.7% of UUID suffixes as
+    # secret/PII-shaped (measured 5/300), so create_provider
+    # intermittently died on its own generated key (CI shard 4).
+    # Exact generated shape only, no widening (ci57 twin).
+    if type(value) is str and re.fullmatch(
+            r"model_hub:account:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}"
+            r"-[0-9a-f]{4}-[0-9a-f]{12}", value):
+        return value
     value = _identity_text(value, _MAX_NAME)
     if value is None:
         return None

@@ -212,7 +212,8 @@ def _result_secret_text(text: str) -> bool:
     """
     if not mcp_secret_text(text):
         return False
-    try:
+    # True means secret-shaped (fail-closed refusal), not success.
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         payload = json.loads(text)
     except (ValueError, RecursionError):
         return True
