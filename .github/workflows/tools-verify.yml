@@ -130,5 +130,5 @@ jobs:
 
       - name: echarts whole-package SSR chart POC (face 6)
         run: |
-          python -m pip install prometheus-client==0.26.0
+          python -m pip install --require-hashes -r packaging/ci-prometheus-poc-requirements.txt
           python scripts/echarts_chart_poc.py
