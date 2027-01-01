@@ -486,7 +486,11 @@ class Table:
 # --------------------------------------------------------------------------- #
 
 def main() -> int:
-    tmp = Path(tempfile.mkdtemp(prefix="jarvis-backup-migration-"))
+    # 确定性目录名：mkdtemp 随机后缀偶发 invalid data directory
+    # 形状拒绝（Actions 实证），与 routes-diff 同类。
+    tmp = Path(tempfile.gettempdir()) / "jarvis-backup-migration"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
     table = Table()
     failures: List[str] = []
     checks: Dict[str, bool] = {}
