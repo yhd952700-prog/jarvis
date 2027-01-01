@@ -9,7 +9,8 @@ DB 文件的就地建表，同名表（如 meta）可在不同 DB 并存，不�
 
 from __future__ import annotations
 
-__all__ = ["OWNER_CREATE_TABLES"]
+__all__ = ["OWNER_CREATE_TABLES", "OWNER_DB_LITERALS", "OWNER_PRIMARY_DB",
+           "TABLE_DB_GROUP_OVERRIDES", "table_db_group"]
 
 OWNER_CREATE_TABLES: dict[str, tuple[str, ...]] = {
     "account_import_receipts": ("src/kernels/identity/_persistence.py",),
@@ -187,3 +188,174 @@ OWNER_CREATE_TABLES: dict[str, tuple[str, ...]] = {
     "workflow_triggers": ("src/workflow/store.py",),
     "writer_lease": ("src/kernels/audit/__init__.py", "src/kernels/audit/fencing.py",),
 }
+
+
+# --- DB 文件归属分组（路线H 自动领取，2026-12-31）---
+# OWNER_DB_LITERALS: owner 文件内全部 .db/.sqlite3 字面量普查（守卫重算，
+# 新增字面量必须重新裁定主库）。OWNER_PRIMARY_DB: 裁定主库，None=路径由
+# 调用方注入（无字面量，22 表）。多字面量 owner 的其余字面量为旧库迁移/
+# 备份源引用（workbench.db、jarvis_tasks.db 等），非主库。
+# TABLE_DB_GROUP_OVERRIDES: 主库裁定不适用之表（知识记忆库、备份导出/seen
+# 临时库、备份恢复写回原库）。同名多库表（audit_events/meta/schema_meta/
+# team_members/writer_lease）分组为 multi:，不合并。
+# 对账：174 = 147 具名 DB 文件 + 22 调用方注入 + 5 同名多库。
+
+OWNER_DB_LITERALS: dict[str, tuple[str, ...]] = {
+    'src/ai/conversation_store.py': ('conversation_store.db',),
+    'src/ai/distill.py': ('distill.db',),
+    'src/ai/distill_finetune.py': ('distill_finetune.db',),
+    'src/ai/key_limits.py': ('key_limits.sqlite3',),
+    'src/ai/knowledge/store.py': ('knowledge_enterprise.sqlite3', 'knowledge_memory.sqlite3'),
+    'src/ai/model_config.py': ('model_registry.sqlite3',),
+    'src/ai/personal_context.py': ('personal_context.db',),
+    'src/ai/team_store.py': ('jarvis_tasks.db', 'jarvis_team.db'),
+    'src/api/providers_metrics.py': ('verify_metrics.db',),
+    'src/artifacts/index.py': ('jarvis_artifacts.db',),
+    'src/automation/confirm.py': (),
+    'src/avatar_state/persistence.py': (),
+    'src/benchmarks/sizing.py': (),
+    'src/calendar_ledger/calendar_store.py': ('calendar.db',),
+    'src/calendar_ledger/ledger.py': ('ledger.db',),
+    'src/common/analytics_query.py': (),
+    'src/company_space/store.py': ('company_space.db', 'workbench.db'),
+    'src/computer/lease.py': ('computer_leases.db',),
+    'src/distribution/coordination.py': ('leases.db',),
+    'src/evaluation/llm_eval.py': (),
+    'src/gateway/account_backup.py': ('account_backup.sqlite3', 'account_backup_export_state.sqlite3', 'account_memory.sqlite3', 'conversation_store.db', 'memory_store.db', 'personal_context.db', 'seen.sqlite3', 'snapshot.db', 'snapshot.sqlite3'),
+    'src/gateway/account_memory.py': ('account_memory.sqlite3', 'workbench.db'),
+    'src/gateway/account_usage.py': ('account_usage.sqlite3',),
+    'src/gateway/auth.py': ('login_throttle.sqlite3',),
+    'src/gateway/be_suggest_c.py': (),
+    'src/gateway/export_authorization.py': ('export_authorization.sqlite3',),
+    'src/gateway/idempotency.py': ('idempotency.db',),
+    'src/gateway/meetings.py': ('meeting_wrapups.db',),
+    'src/gateway/org.py': ('org_store.db',),
+    'src/gateway/task_ledger.py': ('jarvis_tasks.db',),
+    'src/integrations/connect_apps.py': (),
+    'src/integrations/connection_center.py': ('connection_center.db',),
+    'src/integrations/paperclip/task_dispatch.py': ('jarvis_task_dispatch.db',),
+    'src/integrations/task_drafts.py': ('task_drafts.db',),
+    'src/integrations/test_field.py': (),
+    'src/intel/store.py': ('osi_intel.db',),
+    'src/kernels/audit/__init__.py': ('audit_store.db',),
+    'src/kernels/audit/dual_signature.py': ('dual_signature_evidence.db',),
+    'src/kernels/audit/fencing.py': (),
+    'src/kernels/audit/verification.py': (),
+    'src/kernels/execution/_journal.py': ('./execution-journal.db',),
+    'src/kernels/execution/fence.py': (),
+    'src/kernels/identity/_persistence.py': ('human_identities.sqlite3',),
+    'src/kernels/memory/store.py': ('memory_store.db',),
+    'src/knowledge/vector_store.py': ('knowledge_vectors.sqlite3',),
+    'src/model_hub/store.py': ('model_hub.db',),
+    'src/music/playlists.py': (),
+    'src/observability/api_usage.py': ('api_usage_observation.db',),
+    'src/office/doc_comments.py': ('office-doc-comments.db',),
+    'src/office/esign.py': ('office-esign.db',),
+    'src/permission_center/store.py': ('permission_center.db',),
+    'src/security/jwt_handler.py': ('.jarvis_jwt_revocation.db', 'jarvis_jwt_revocation.db'),
+    'src/selfmod/ledger.py': (),
+    'src/spaces/store.py': ('spaces.db',),
+    'src/tasks/local_scheduler.py': ('local_scheduler.db',),
+    'src/tasks/reminders.py': ('reminders.db',),
+    'src/tasks/routines.py': ('routines.db',),
+    'src/tasks/teach.py': ('teach.db',),
+    'src/team/store.py': ('team_tasks.db',),
+    'src/upgrade/ledger.py': (),
+    'src/workbench/store.py': ('workbench.db',),
+    'src/workflow/store.py': ('jarvis_workflows.db',),
+}
+
+OWNER_PRIMARY_DB: dict[str, str | None] = {
+    'src/ai/knowledge/store.py': 'knowledge_enterprise.sqlite3',
+    'src/ai/team_store.py': 'jarvis_team.db',
+    'src/company_space/store.py': 'company_space.db',
+    'src/gateway/account_backup.py': 'account_backup.sqlite3',
+    'src/gateway/account_memory.py': 'account_memory.sqlite3',
+    'src/security/jwt_handler.py': 'jarvis_jwt_revocation.db',
+    'src/kernels/execution/_journal.py': 'execution-journal.db',
+    'src/ai/conversation_store.py': 'conversation_store.db',
+    'src/ai/distill.py': 'distill.db',
+    'src/ai/distill_finetune.py': 'distill_finetune.db',
+    'src/ai/key_limits.py': 'key_limits.sqlite3',
+    'src/ai/model_config.py': 'model_registry.sqlite3',
+    'src/ai/personal_context.py': 'personal_context.db',
+    'src/api/providers_metrics.py': 'verify_metrics.db',
+    'src/artifacts/index.py': 'jarvis_artifacts.db',
+    'src/automation/confirm.py': None,
+    'src/avatar_state/persistence.py': None,
+    'src/benchmarks/sizing.py': None,
+    'src/calendar_ledger/calendar_store.py': 'calendar.db',
+    'src/calendar_ledger/ledger.py': 'ledger.db',
+    'src/common/analytics_query.py': None,
+    'src/computer/lease.py': 'computer_leases.db',
+    'src/distribution/coordination.py': 'leases.db',
+    'src/evaluation/llm_eval.py': None,
+    'src/gateway/account_usage.py': 'account_usage.sqlite3',
+    'src/gateway/auth.py': 'login_throttle.sqlite3',
+    'src/gateway/be_suggest_c.py': None,
+    'src/gateway/export_authorization.py': 'export_authorization.sqlite3',
+    'src/gateway/idempotency.py': 'idempotency.db',
+    'src/gateway/meetings.py': 'meeting_wrapups.db',
+    'src/gateway/org.py': 'org_store.db',
+    'src/gateway/task_ledger.py': 'jarvis_tasks.db',
+    'src/integrations/connect_apps.py': None,
+    'src/integrations/connection_center.py': 'connection_center.db',
+    'src/integrations/paperclip/task_dispatch.py': 'jarvis_task_dispatch.db',
+    'src/integrations/task_drafts.py': 'task_drafts.db',
+    'src/integrations/test_field.py': None,
+    'src/intel/store.py': 'osi_intel.db',
+    'src/kernels/audit/__init__.py': 'audit_store.db',
+    'src/kernels/audit/dual_signature.py': 'dual_signature_evidence.db',
+    'src/kernels/audit/fencing.py': None,
+    'src/kernels/audit/verification.py': None,
+    'src/kernels/execution/fence.py': None,
+    'src/kernels/identity/_persistence.py': 'human_identities.sqlite3',
+    'src/kernels/memory/store.py': 'memory_store.db',
+    'src/knowledge/vector_store.py': 'knowledge_vectors.sqlite3',
+    'src/model_hub/store.py': 'model_hub.db',
+    'src/music/playlists.py': None,
+    'src/observability/api_usage.py': 'api_usage_observation.db',
+    'src/office/doc_comments.py': 'office-doc-comments.db',
+    'src/office/esign.py': 'office-esign.db',
+    'src/permission_center/store.py': 'permission_center.db',
+    'src/selfmod/ledger.py': None,
+    'src/spaces/store.py': 'spaces.db',
+    'src/tasks/local_scheduler.py': 'local_scheduler.db',
+    'src/tasks/reminders.py': 'reminders.db',
+    'src/tasks/routines.py': 'routines.db',
+    'src/tasks/teach.py': 'teach.db',
+    'src/team/store.py': 'team_tasks.db',
+    'src/upgrade/ledger.py': None,
+    'src/workbench/store.py': 'workbench.db',
+    'src/workflow/store.py': 'jarvis_workflows.db',
+}
+
+TABLE_DB_GROUP_OVERRIDES: dict[str, str] = {
+    'lt_memories': 'knowledge_memory.sqlite3',
+    'lt_memory_revisions': 'knowledge_memory.sqlite3',
+    'export_state': 'account_backup_export_state.sqlite3',
+    'export_row_hashes': 'account_backup_export_state.sqlite3',
+    'export_file_state': 'account_backup_export_state.sqlite3',
+    'seen_hashes': 'seen.sqlite3',
+    'seen_files': 'seen.sqlite3',
+    'conversation_turns': 'conversation_store.db',
+    'knowledge_vectors': 'knowledge_vectors.sqlite3',
+    'knowledge_document_hashes': 'knowledge_vectors.sqlite3',
+    'memory_entries': 'memory_store.db',
+    'profile_facts': 'personal_context.db',
+    'profile_lists': 'personal_context.db',
+    'profile_meta': 'personal_context.db',
+    'profile_preferences': 'personal_context.db',
+    'profile_relationships': 'personal_context.db',
+}
+
+
+def table_db_group(table: str) -> str:
+    """174 表按 DB 文件归属分组：具名库 / dynamic:<owner> / multi:<库+...>。"""
+    if table in TABLE_DB_GROUP_OVERRIDES:
+        return TABLE_DB_GROUP_OVERRIDES[table]
+    groups = sorted({
+        OWNER_PRIMARY_DB[owner] or f"dynamic:{owner}"
+        for owner in OWNER_CREATE_TABLES[table]
+    })
+    return groups[0] if len(groups) == 1 else "multi:" + "+".join(groups)
