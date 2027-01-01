@@ -61,6 +61,28 @@ USER_DOC_FILES = [
     ROOT / "NOTICE.md",
     ROOT / "NO-VISUAL-CHANGE.md",
     ROOT / "SECURITY.md",
+    # 2026-12-31 programme boards/logs joined
+    # OUTWARD_SURFACE_FILES (lint_audit_claims) without
+    # joining this checker -- same false-green drift as
+    # above (CI 53051640266); register both surfaces.
+    ROOT / "INTEGRATION-E-WORKORDERS-20261231.md",
+    ROOT / "JARVIS-DECISION-LOG.md",
+    ROOT / "JARVIS-ERROR-PATTERNS.md",
+    ROOT / "JARVIS-EXECUTION-QUALITY-BASELINE-20261231.md",
+    ROOT / "JARVIS-GLOBAL-OPEN-SOURCE-DELIVERY-BOARD.md",
+    ROOT / "JARVIS-MULTI-ROUTE-BOARD.md",
+    ROOT / "JARVIS-MUSE-CAPABILITY-TESTS.md",
+    ROOT / "JARVIS-MUSE-SKILL-CATALOG.md",
+    ROOT / "JARVIS-MUSE-TOOL-INVENTORY.md",
+    ROOT / "JARVIS-MUSE-TOOL-ROUTING.md",
+    ROOT / "JARVIS-QUALITY-GUARDIAN-REPORT.md",
+    ROOT / "JARVIS-QUALITY-REVIEW-LOG.md",
+    ROOT / "JARVIS-RECOVERY-EXECUTION-LOG.md",
+    ROOT / "JARVIS-REGRESSION-PREVENTION.md",
+    ROOT / "JARVIS-REPEATED-ERROR-REGISTER.md",
+    ROOT / "JARVIS-ROOT-CAUSE-REGISTER.md",
+    ROOT / "JARVIS-TASK-QUEUE.md",
+    ROOT / "JARVIS-夜间自主执行报告.md",
 ]
 
 #: 全量覆盖：docs/ 下所有 Markdown 都扫。审计/归档类历史命令必须逐条列进

@@ -54,6 +54,13 @@ def _clear_env(monkeypatch):
         "LIUHAO_JWT_SECRET",
         "JWT_SECRET_KEY",
         "JWT_SECRET",
+        # Primary name + key-pair vars: CI injects
+        # JARVIS_JWT_SECRET, which would build a handler and
+        # defeat the production ephemeral refusal.
+        "JARVIS_JWT_SECRET",
+        "JARVIS_JWT_PRIVATE_KEY",
+        "JARVIS_JWT_PUBLIC_KEY",
+        "JARVIS_JWT_ALGORITHM",
     ):
         monkeypatch.delenv(var, raising=False)
 

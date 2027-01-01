@@ -28,8 +28,11 @@ if HERE not in sys.path:
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
-from account_tree_e2e import (  # noqa: E402,F401  (configure_harness re-exported for run_multiuser_acceptance)
+from account_tree_e2e import (
     Instance, Report, configure_harness, request)
+
+# configure_harness is re-exported for run_multiuser_acceptance.
+__all__ = ["Instance", "Report", "configure_harness", "request"]
 
 #: 验收分组（run_multiuser_acceptance 入口按此出表）。
 REQUIREMENT_ITEMS: Dict[str, List[str]] = {

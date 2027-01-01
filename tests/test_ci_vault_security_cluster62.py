@@ -17,7 +17,7 @@ tables), ``session_value.py`` (session identity/shape judgement,
 secret-shaped text) and ``installer_value.py`` (installer-gate
 shape: stamp/version/manifest-URL/backup-root judgement).  None of
 it was registered anywhere; exact-text comparison shows zero of
-their 31 literal compile patterns shared with the
+their 32 literal compile patterns shared with the
 redaction/leak_scan/scan_value mirrors -- divergent copies:
 redaction gaining a shape never reaches these authorities, and
 pasting a mirror pattern in is invisible.  One pattern text is
@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
-    "src/common/schema_value.py": (15, 12, 3, 32),
+    "src/common/schema_value.py": (16, 13, 3, 33),
     "src/common/sbom_value.py": (9, 8, 1, 18),
     "src/common/session_value.py": (6, 5, 1, 25),
     "src/common/installer_value.py": (6, 6, 0, 0),
@@ -178,7 +178,7 @@ def test_duplicates_and_mirror_overlap():
     texts = []
     for rel in TARGETS:
         texts += _literals(_tree(ROOT / rel))
-    assert len(texts) == 31
+    assert len(texts) == 32
     duplicates = {t for t, n in collections.Counter(texts).items()
                   if n > 1}
     assert duplicates == REGISTERED_DUPLICATES

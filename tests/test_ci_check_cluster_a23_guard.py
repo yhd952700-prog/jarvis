@@ -22,16 +22,28 @@ def _scan():
     wrappers = []
     for path in sorted(COMMON.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        # lint5 form: private import + assignment re-export
+        # keeps identity; count it with the direct alias form.
+        private = set()
         for node in tree.body:
             if isinstance(node, ast.ImportFrom) and node.module in (
                 "src.common.failure_value",
                 "failure_value",
             ):
                 for alias in node.names:
-                    if alias.name == "failure_params_judged" and (
-                        alias.asname or ""
-                    ).startswith("judged_"):
-                        aliases += 1
+                    if alias.name == "failure_params_judged":
+                        private.add(alias.asname or alias.name)
+                        if (alias.asname or "").startswith("judged_"):
+                            aliases += 1
+            if (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id.startswith("judged_")
+                and isinstance(node.value, ast.Name)
+                and node.value.id in private
+            ):
+                aliases += 1
             if (
                 isinstance(node, ast.FunctionDef)
                 and node.name.startswith("judged_")

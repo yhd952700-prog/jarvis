@@ -9,22 +9,22 @@
     },
     {
       "mode": "exact",
-      "sha256": "d486bc227d224d3f435ccf9df7c85460d7407532a888e58efc70d8e7d90fd128",
-      "size": 41800,
+      "sha256": "3c89eba1ba59a78246437b94b35048e413fbbb01434442a2e0d75e1cd24edbfe",
+      "size": 41822,
       "source": "scripts/release/freeze_checks.py",
       "target": "scripts/release/freeze_checks.py"
     },
     {
       "mode": "exact",
-      "sha256": "74209b4770f197f8f0642d7a2bf98a13635757ea97bfeec3a9770e5e3d95d2a3",
-      "size": 31288,
+      "sha256": "9a5322335cc0500f8124ac80c5c1a4a6391d303b8cd30d86dbb21ec7cb47e05b",
+      "size": 31337,
       "source": "scripts/release/preflight.py",
       "target": "scripts/release/preflight.py"
     },
     {
       "mode": "exact",
-      "sha256": "e07a0746b69f59287e28477a1a62170a25f26ab24cbc0fb81354f11d27a1e30c",
-      "size": 21078,
+      "sha256": "2f5b01246417470d24e4a1b045b12688f5401b946c39d0a149a125f01f28403b",
+      "size": 21091,
       "source": "scripts/release/verify_publish_source.py",
       "target": "scripts/release/verify_publish_source.py"
     },
@@ -93,22 +93,22 @@
     },
     {
       "mode": "exact",
-      "sha256": "99ce0dccf7d5fbea140ed14a8a43f0c7842377ce9f906d86a61b0a500eeb0c8a",
-      "size": 17167,
+      "sha256": "12c636bf43fa8dfca366953bb89fcd0542b44750d8ee00926942e28e0a96ef81",
+      "size": 17180,
       "source": "scripts/verify_doc_count_claims.py",
       "target": "scripts/verify_doc_count_claims.py"
     },
     {
       "mode": "exact",
-      "sha256": "88784e7f14f3b34fd83c25bac457098b5fb997cd6a93d6b55124635d7d091f86",
-      "size": 45810,
+      "sha256": "5e253db22399eb1db0a8278c28c4c320262cb145b202f05b5d40d21f1681f7a4",
+      "size": 46844,
       "source": "scripts/check_docs_commands.py",
       "target": "scripts/check_docs_commands.py"
     },
     {
       "mode": "exact",
-      "sha256": "eddb293af74750879eb3e93c8d5bd374c365782682016ba057c441c24ddb922e",
-      "size": 45808,
+      "sha256": "99e7e6eeaf3ac345e84909b33d5429134eb45456a875b2fff7c9ff800f2bd5ab",
+      "size": 48684,
       "source": "scripts/lint_audit_claims.py",
       "target": "scripts/lint_audit_claims.py"
     },
@@ -121,8 +121,8 @@
     },
     {
       "mode": "exact",
-      "sha256": "0cf2352f7277acfc0424299b57ce8b800d32145deddb2a5debe68035c65675dd",
-      "size": 70728,
+      "sha256": "6618b386a67de5536c08423eea8140aee5308c4b424bd4f80d838c984863753e",
+      "size": 70762,
       "source": "scripts/acceptance/local_attack_surface_e2e.py",
       "target": "scripts/acceptance/local_attack_surface_e2e.py"
     },
@@ -135,8 +135,8 @@
     },
     {
       "mode": "exact",
-      "sha256": "5286232e1090ad8b446f254aa056e467dc341732f983999be49cf6d569ff5288",
-      "size": 151483,
+      "sha256": "d1590876629f703965c82a5b5945f5100d69cec7858e7bb78b391940d931c4eb",
+      "size": 152203,
       "source": "packaging/stage_payload.py",
       "target": "packaging/stage_payload.py"
     },
@@ -226,8 +226,8 @@
     },
     {
       "mode": "exact",
-      "sha256": "57a0f06ba219be5197e7126b91dadba0a4e8b5c821b45f5af87c0c981547862b",
-      "size": 64356,
+      "sha256": "c40427d7372c2e35398af1b78b47f0485f1bec37f96dd9e0b2da7da8dcade5c0",
+      "size": 64327,
       "source": "release-lock/release-gate/sbom_audit.py",
       "target": "release-gate/sbom_audit.py"
     },
@@ -282,23 +282,23 @@
     },
     {
       "mode": "derived",
-      "sha256": "53664cf26c60a51568e115fbfaf7e3f7cb6986e18f71c111c7e553794c975a2a",
-      "size": 9150,
+      "sha256": "9f31a631b2f840418b4b5135991b0c9f3f032c05d2d3cfd6f1c21ae611281bf6",
+      "size": 9147,
       "source": "tests/test_version_consistency.py",
       "target": "tests/test_version_consistency.py"
     },
     {
       "mode": "exact",
-      "sha256": "ab89798640bc16f600e3ba9e747ca7b1a8be90bb86665d3c4dfd3d719991ae69",
-      "size": 26041,
+      "sha256": "fc17ec379151206f153c2edf1cb3dc66d1348c056d69b9c3798a7b3d7e4f9a75",
+      "size": 26031,
       "source": "release-lock/release-gate/lgpl_materials.py",
       "target": "release-gate/lgpl_materials.py"
     }
   ],
   "git_author": "Jarvis",
-  "reason": "Hughes 16:44 backlog修红: 同步3份exact锁定副本漂移配套重盖章",
+  "reason": "CI 53051640266 18-34: 同步exact锁定副本漂移配套重盖章",
   "schema": "liuhao.release-lock/1",
-  "seq": 4,
-  "source_commit": "c17854cd4f676e4e6d1ace506b8c37a4428c977d",
-  "stamped_at": "2026-12-31T01:16:53+00:00"
+  "seq": 5,
+  "source_commit": "dc15088944d9eee568f59f9d0144e4fd84502886",
+  "stamped_at": "2027-01-01T00:35:28+00:00"
 }

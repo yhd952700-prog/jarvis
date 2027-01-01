@@ -58,26 +58,40 @@ def test_no_literal_copies_outside_authorities():
             assert vals != PREFIXES, path.name
 
 
+def _face_aliases_authority(tree, module_suffix, auth_name, face):
+    # Direct import alias, or lint5 private-import + assignment
+    # re-export (face = _private) -- both keep object identity.
+    private = set()
+    for n in tree.body:
+        if isinstance(n, ast.ImportFrom) and n.module \
+                and n.module.endswith(module_suffix):
+            for a in n.names:
+                if a.name == auth_name:
+                    if a.asname == face:
+                        return True
+                    private.add(a.asname or a.name)
+    return any(
+        isinstance(n, ast.Assign) and len(n.targets) == 1
+        and isinstance(n.targets[0], ast.Name)
+        and n.targets[0].id == face
+        and isinstance(n.value, ast.Name)
+        and n.value.id in private
+        for n in tree.body)
+
+
 def test_named_faces_alias_authorities():
     for module in UNSAFE_FACES:
         tree = ast.parse(
             (COMMON / f"{module}.py").read_text(encoding="utf-8"))
-        assert any(
-            isinstance(n, ast.ImportFrom) and n.module
-            and n.module.endswith("policy_value")
-            and any(a.name == "UNSAFE_TEXT_CATEGORIES"
-                    and a.asname == "_UNSAFE_CATEGORIES"
-                    for a in n.names)
-            for n in tree.body), module
+        assert _face_aliases_authority(
+            tree, "policy_value", "UNSAFE_TEXT_CATEGORIES",
+            "_UNSAFE_CATEGORIES"), module
     for module, alias in PREFIX_FACES.items():
         tree = ast.parse(
             (COMMON / f"{module}.py").read_text(encoding="utf-8"))
-        assert any(
-            isinstance(n, ast.ImportFrom) and n.module
-            and n.module.endswith("principal_names")
-            and any(a.name == "RESERVED_IDENTITY_PREFIXES"
-                    and a.asname == alias for a in n.names)
-            for n in tree.body), module
+        assert _face_aliases_authority(
+            tree, "principal_names", "RESERVED_IDENTITY_PREFIXES",
+            alias), module
 
 
 def test_authority_values():

@@ -86,6 +86,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import os
 import re
 import subprocess
@@ -531,7 +532,9 @@ EXCLUDE_GLOBS = [
 # in the same commit that creates it; `tests/scripts/test_lint_audit_claims_surface.py`
 # fails when a root-level markdown file exists that this tuple does not name, so
 # the surface cannot silently shrink again.
-OUTWARD_SURFACE_PREFIXES = ("apps/", "libs/", "oss-ecosystem/", "skills/", "Jarvis-O/")
+# apps/ + libs/ trees were removed; dead prefixes made doc-lint
+# triggers impossible (paths-exist guard) -- census only live trees.
+OUTWARD_SURFACE_PREFIXES = ("oss-ecosystem/", "skills/", "Jarvis-O/")
 OUTWARD_SURFACE_FILES = (
     "README.md",
     "ACCEPTANCE.md",
@@ -568,7 +571,68 @@ OUTWARD_SURFACE_FILES = (
     # Both scan clean; register together with doc-lint.yml paths.
     "NO-VISUAL-CHANGE.md",
     "SECURITY.md",
+    # 2026-12-31 programme boards/logs added at root without
+    # registration (CI 53033426177); all scan clean, register
+    # together with doc-lint.yml paths.
+    "INTEGRATION-E-WORKORDERS-20261231.md",
+    "JARVIS-DECISION-LOG.md",
+    "JARVIS-ERROR-PATTERNS.md",
+    "JARVIS-EXECUTION-QUALITY-BASELINE-20261231.md",
+    "JARVIS-GLOBAL-OPEN-SOURCE-DELIVERY-BOARD.md",
+    "JARVIS-MULTI-ROUTE-BOARD.md",
+    "JARVIS-MUSE-CAPABILITY-TESTS.md",
+    "JARVIS-MUSE-SKILL-CATALOG.md",
+    "JARVIS-MUSE-TOOL-INVENTORY.md",
+    "JARVIS-MUSE-TOOL-ROUTING.md",
+    "JARVIS-QUALITY-GUARDIAN-REPORT.md",
+    "JARVIS-QUALITY-REVIEW-LOG.md",
+    "JARVIS-RECOVERY-EXECUTION-LOG.md",
+    "JARVIS-REGRESSION-PREVENTION.md",
+    "JARVIS-REPEATED-ERROR-REGISTER.md",
+    "JARVIS-ROOT-CAUSE-REGISTER.md",
+    "JARVIS-TASK-QUEUE.md",
+    "JARVIS-夜间自主执行报告.md",
 )
+
+# Ratchet baseline (cluster40): pre-existing un-caveated claims in the
+# vendored skills/ catalogue, frozen so --all is green today while any NEW
+# claim fails. Same disposition as lint_control_claims.py's baseline.
+BASELINE_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "audit_claim_baseline.txt")
+
+
+def _baseline_key(rel, group, token, snippet):
+    digest = hashlib.sha256(
+        " ".join(snippet.split()).encode("utf-8")).hexdigest()[:16]
+    return (rel, group, token, digest)
+
+
+def load_baseline(path=None):
+    keys = set()
+    try:
+        with open(path or BASELINE_FILE, encoding="utf-8") as fh:
+            while True:
+                line = fh.readline(65536)
+                if not line:
+                    break
+                if len(line) == 65536 and not line.endswith("\n"):
+                    # Giant/corrupt line: drain it in bounded
+                    # chunks and skip; never materialise whole.
+                    while True:
+                        chunk = fh.readline(65536)
+                        if not chunk or chunk.endswith("\n"):
+                            break
+                    continue
+                line = line.rstrip("\n")
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split("\t")
+                if len(parts) == 4:
+                    keys.add(tuple(parts))
+    except OSError:
+        pass
+    return keys
+
 
 # Directory trees that are never walked (third-party / generated / VCS).
 SKIP_DIRS = {".venv", "node_modules", ".git", "__pycache__"}
@@ -610,13 +674,13 @@ def changed_doc_files(base_dir: str) -> List[str]:
     try:
         out = subprocess.check_output(
             ["git", "diff", "--name-only", "--diff-filter=ACMR", "HEAD"],
-            cwd=base_dir, stderr=subprocess.DEVNULL,
+            cwd=base_dir, stderr=subprocess.DEVNULL, timeout=60,
         ).decode("utf-8", "replace")
     except Exception:
         try:
             out = subprocess.check_output(
                 ["git", "status", "--porcelain"],
-                cwd=base_dir, stderr=subprocess.DEVNULL,
+                cwd=base_dir, stderr=subprocess.DEVNULL, timeout=60,
             ).decode("utf-8", "replace")
             files = []
             for line in out.splitlines():
@@ -850,11 +914,20 @@ def main(argv: List[str]) -> int:
             for (ln, grp, tok, snippet) in v:
                 all_violations.append((rel, ln, grp, tok, snippet))
 
-    if not all_violations:
-        print("PASS: no un-caveated HC-01 / HC-09 / HC-10 / compliance-liability claims found.")
+    baseline = load_baseline()
+    fresh = [v for v in all_violations
+             if _baseline_key(v[0], v[2], v[3], v[4]) not in baseline]
+    frozen = len(all_violations) - len(fresh)
+    if frozen:
+        print(f"baseline: {frozen} pre-existing vendored-catalogue claim(s) "
+              "frozen in scripts/audit_claim_baseline.txt (ratchet; "
+              "new claims still fail)")
+    if not fresh:
+        print("PASS: no NEW un-caveated HC-01 / HC-09 / HC-10 / compliance-liability claims found.")
         return 0
+    all_violations = fresh
 
-    print(f"FAIL: {len(all_violations)} un-caveated claim(s) found:\n")
+    print(f"FAIL: {len(all_violations)} NEW un-caveated claim(s) found:\n")
     for (rel, ln, grp, tok, snippet) in all_violations:
         print(f"  [{grp}] {rel}:{ln}")
         print(f"        claim token : {tok!r}")

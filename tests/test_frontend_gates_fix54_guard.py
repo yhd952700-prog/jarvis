@@ -9,7 +9,7 @@ gltf-model/obj-model/material url() forms, academic
 citation/eprints/bepress/prism meta urls and
 yandex-tableau-widget logo all used to pass silently.
 abcjs score strings, sigma/graphology objects,
-soundfont instrument names, ion.sound directory forms
+soundfont instrument names
 and BlobReader objects stay unjudged.
 """
 from __future__ import annotations
@@ -97,9 +97,11 @@ def test_named_file_loaders_round12_are_collected():
     assert GUARD._js_literal_refs(
         "Soundfont.instrument(ctx,"
         "'acoustic_grand_piano');") == []
+    # fix66 collects the ion.sound directory path (it must
+    # exist); fix53/fix66 already pin this, fix54 was stale.
     assert GUARD._js_literal_refs(
         "ion.sound({sounds:[{name:'bell'}],"
-        "path:'gone/sounds/'});") == []
+        "path:'gone/sounds/'});") == ["gone/sounds/"]
     assert GUARD._js_literal_refs(
         "new zip.BlobReader(blob);") == []
     assert GUARD._js_literal_refs(

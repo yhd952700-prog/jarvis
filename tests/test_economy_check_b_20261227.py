@@ -18,7 +18,16 @@ from src.common.economy_value import (
     plan_action_or_none, price_verdict_or_none,
     reservation_table_or_none)
 
-logging.disable(logging.CRITICAL)
+@pytest.fixture(autouse=True)
+def _silence_logging():
+    # Module-scope logging.disable() leaked process-wide
+    # and silenced later tests in the shard (desktop
+    # logging guard); scope it to this module's tests.
+    logging.disable(logging.CRITICAL)
+    yield
+    logging.disable(logging.NOTSET)
+
+
 SECRET = "api_key=SECRETVALUE"
 
 

@@ -293,6 +293,8 @@ CONFIG_EXCLUDES: Tuple[str, ...] = (
     "crontab",
     "supervisor.conf",
     "nginx.conf",
+    # 已从仓库删除的运维死副本（旧安装目录可能残留）：打包排除 +
+    # purge 清扫 + verify 禁忌三处同批登记，缺一处升级就带回来。
     "prometheus.yml",
     "grafana-dashboard.json",
     "alert-rules.yaml",
@@ -303,7 +305,23 @@ CONFIG_EXCLUDES: Tuple[str, ...] = (
 #: 匹配 ``config/`` 里的真实文件/目录，否则视为失效（见
 #: ``tests/test_stage_payload_config_excludes.py``）。
 CONFIG_EXCLUDES_DEFENSIVE = frozenset(
-    {"auth_secrets.json", "human_identities.json", "*.pem", "*.key", "*.lock"}
+    {
+        "auth_secrets.json",
+        "human_identities.json",
+        "*.pem",
+        "*.key",
+        "*.lock",
+        # config/docker.env 与 config/nginx.conf 已真删（活权威
+        # .env.example / nginx.conf/jarvis.conf）；条目保留防构建机
+        # 本地残留副本随包，故登记防御性而非删除排除项。
+        "docker.env",
+        "nginx.conf",
+        # 上三份运维死副本已真删，条目保留防构建机本地残留随包，
+        # 与 purge_installed_config 清扫清单同批（A43）。
+        "prometheus.yml",
+        "grafana-dashboard.json",
+        "alert-rules.yaml",
+    }
 )
 
 #: 仓库根需要随包的文件（roster 从包根读取；内核顶层模块被 src 直接 import）。

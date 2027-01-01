@@ -52,9 +52,26 @@ def test_no_copy_defs_aliases_point_at_authority():
         defs = [n.name for n in tree.body
                 if isinstance(n, ast.FunctionDef)]
         assert face not in defs, (fname, face)
-        want = "from src.common.%s import %s as %s" % (
-            auth_mod, auth_name, face)
-        assert want in src, (fname, face, want)
+        # Direct import alias, or lint5 private-import +
+        # assignment re-export -- both keep object identity.
+        private = set()
+        direct = False
+        for n in tree.body:
+            if isinstance(n, ast.ImportFrom) and n.module in (
+                    "src.common." + auth_mod, auth_mod):
+                for a in n.names:
+                    if a.name == auth_name:
+                        if a.asname == face:
+                            direct = True
+                        private.add(a.asname or a.name)
+        assigned = any(
+            isinstance(n, ast.Assign) and len(n.targets) == 1
+            and isinstance(n.targets[0], ast.Name)
+            and n.targets[0].id == face
+            and isinstance(n.value, ast.Name)
+            and n.value.id in private
+            for n in tree.body)
+        assert direct or assigned, (fname, face, auth_mod, auth_name)
 
 
 def test_authority_behaviour_kept():
