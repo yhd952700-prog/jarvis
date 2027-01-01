@@ -1230,7 +1230,8 @@ class BackupCommandManager:
             for _stage, final in staged:
                 key = os.path.abspath(str(final)).casefold()
                 if key in seen_names or \
-                        alias_component_or_none(final.name) is None:
+                        alias_component_or_none(final.name) is None or \
+                        judged_commit_pairs([(_stage, final)]) is None:
                     offender = final.name
                     break
                 seen_names.add(key)
