@@ -771,3 +771,11 @@
   入口△（status 字段，无生产调用方）配套✓ CI△。
   剩余：tts-verify 终态、权威裁定、前端真入口、QG 独立
   验收。不销账。
+- CI 终态：tts-verify run 53119717567 success（首轮
+  53119233974 红：voxcpm 传递 CUDA torchaudio 缺
+  libcudart.so.13，已 CPU wheel 对齐修复不降门）。
+  voxcpm=2.0.3 torch=2.15.0+cpu，0.5B 权重加载 15.8s，
+  PASS sr=16000 duration=1.12s rms=0.1014 synth=4.0s。
+  五条件更新：真装✓ 真跑✓ 入口△ 配套✓ CI△（本
+  workflow 绿，整仓 CI 终态另计）。不销账待权威裁定+
+  前端真入口+QG 独立验收。
