@@ -271,6 +271,15 @@ def _open_archive(path: Path, *, password: str) -> bytes:
             "现有数据未被改动。请回源机重新导出。"
         ) from exc
     if not isinstance(document, dict) or document.get("format") != _ENCRYPTED_FORMAT:
+        fmt = document.get("format") if isinstance(document, dict) else None
+        # 本程序的格式但版本不认识（如 .../2）：报版本不支持，与
+        # "不是本程序的文件"、错口令分开，现有数据未被改动。
+        if isinstance(fmt, str) and fmt.startswith(
+                "jarvis.cli-backup.encrypted/"):
+            raise ValueError(
+                f"备份格式版本不受支持（{fmt}，本程序支持 "
+                f"{_ENCRYPTED_FORMAT}）；请升级 Jarvis 或回源机用受支持"
+                "版本重新导出，现有数据未被改动。")
         raise ValueError("不是受支持的加密备份格式（不是本程序导出的 .lhbak 文件）")
     try:
         payload = b64_decode(document["payload"])

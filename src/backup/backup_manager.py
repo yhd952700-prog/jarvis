@@ -152,6 +152,17 @@ def derive_backup_key(
 _ENCRYPTED_MAGIC = b"LHBAK2"
 _LEGACY_ENCRYPTED_MAGIC = b"LHBAK1"
 _ENCRYPTED_NONCE_LEN = 12
+#: 本程序能读的加密归档魔数全集（新写 LHAGE1，旧 LHBAK1/2 只读）。
+SUPPORTED_BACKUP_MAGICS = (b"LHAGE1", _LEGACY_ENCRYPTED_MAGIC, _ENCRYPTED_MAGIC)
+
+
+class UnsupportedBackupVersionError(ValueError):
+    """归档是本程序的备份、但格式版本不受支持（未来/未知版本）。
+
+    与错钥/损坏分开：操作者看到这条应升级程序或回源机用受支持版本
+    重新导出，而不是去查密钥。仍是 ValueError，旧调用方的 except
+    ValueError 行为不变。
+    """
 
 
 def encrypt_backup_bytes(plaintext: bytes, key: bytes) -> bytes:
@@ -198,6 +209,20 @@ def decrypt_backup_bytes(blob: bytes, key: bytes) -> bytes:
 
     if is_age_blob(blob):
         return decrypt_age_bytes(blob, identity_from_seed(key))
+    # 坏版本先于长度/密钥判定：LHAGE2/LHBAK9 这类"本程序的备份但
+    # 版本不认识"必须报版本不支持，绝不误报成错钥（database-
+    # 164e1338ac8c 演练实测：旧口径把未来版本说成 encryption_key
+    # missing or wrong，操作者会被误导去查钥匙）。
+    magic6 = blob[:6] if isinstance(blob, (bytes, bytearray)) else b""
+    if (len(magic6) == 6 and magic6[:5] in (b"LHAGE", b"LHBAK")
+            and magic6[5:6].isdigit()
+            and bytes(magic6) not in SUPPORTED_BACKUP_MAGICS):
+        raise UnsupportedBackupVersionError(
+            "unsupported backup format version "
+            f"{bytes(magic6).decode('ascii')!r} (supported: "
+            + ", ".join(m.decode("ascii") for m in SUPPORTED_BACKUP_MAGICS)
+            + "); upgrade Jarvis or re-export with a supported version, "
+            "existing data was not modified")
     if len(blob) < len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN + 16:
         raise ValueError("not an encrypted backup blob (too short or bad magic)")
     magic = blob[: len(_ENCRYPTED_MAGIC)]
@@ -1883,6 +1908,16 @@ class BackupManager:
             raw = read_bounded_bytes(filepath, MAX_ARCHIVE_BYTES)
             try:
                 raw = self._decrypt_blob(raw, meta)
+            except UnsupportedBackupVersionError as exc:
+                # 坏版本原样透传，绝不改写成错钥口径；此时尚未写
+                # 任何文件，目标保持原样（演练哨兵行数/哈希不变）。
+                return RestoreResult(
+                    success=False,
+                    backup_id=backup_id,
+                    error_message=str(exc),
+                    duration_seconds=time.time() - start_time,
+                    status=RestoreStatus.FAILED,
+                )
             except ValueError:
                 return RestoreResult(
                     success=False,
