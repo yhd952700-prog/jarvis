@@ -144,6 +144,24 @@ def test_restored_sqlite_removes_stale_wal_sidecar(tmp_path: Path) -> None:
     assert (restored_ok, restored_count) == (True, 3)
 
 
+def test_generated_backup_filename_all_digit_suffix_keeps() -> None:
+    """生成文件名后缀全数字（约 2.3%，CI 53200894096 shard18
+    backup_1798838906_15404991）：timestamp_digits 读成
+    secret-shaped，restore 把自家 file_path 判 invalid metadata。
+    精确生成段须过，非生成 labelled secret 路径仍拒。"""
+    from src.common.backup_value import judged_optional_path_text
+
+    for name in ("backup_1798838906_15404991.tar.gz",
+                 "backup_1798838906_15404991.tar",
+                 "backup_1798838906_15404991.enc",
+                 "backup_1798838906_15404991.meta.json",
+                 "backup_1798838906_15404991.manifest.json"):
+        path = f"/tmp/x/backups/{name}"
+        assert judged_optional_path_text(path) == path, name
+    assert judged_optional_path_text(
+        "/tmp/x/bank_account-1234567890123456.txt") is False
+
+
 def test_directory_source_excludes_sqlite_sidecars(tmp_path: Path) -> None:
     """Directory backups snapshot the DB once and never archive its WAL."""
     data_dir = tmp_path / "data"

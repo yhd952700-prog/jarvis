@@ -219,6 +219,19 @@ def principal_or_empty(value: Any) -> str:
 
 def vault_name_or_empty(value: Any) -> str:
     """保险库条目名：单行有界文本，容器/换行/超长读空。"""
+    # Store-generated connctr refs are canonical: the identity
+    # battery randomly refuses ~1/1000 uuid4-hex account suffixes
+    # whose digit subsequence is bank-card-shaped, so connect
+    # intermittently died on its own generated ref (CI
+    # 53200894096 shard 31; measured counterexample
+    # ab15679c50c743d6a476ab550feb04e8). Exact generated shapes
+    # only (connect_apps account ref / oauth pkce key), no
+    # widening -- secret_value.secret_name twin.
+    if type(value) is str and _re.fullmatch(
+            r"connctr/[a-z0-9][a-z0-9-]{0,63}/[0-9a-f]{32}"
+            r"|connctr/oauth-pkce/[0-9a-f]{16}",
+            value):
+        return value
     return _identity_line(value, _MAX_VAULT_NAME)
 
 

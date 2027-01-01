@@ -99,6 +99,18 @@ def clean_model_row(row: Any) -> Optional[Dict[str, Any]]:
     name = _text(row.get("name"), 256)
     if not (model_id and version and model_type and name):
         return None
+    # training_data_hash is a dataset sha256, judged by the sha
+    # authority, not generic secret text: a real digest starting
+    # "00" (1/256 of exports) read as secret-shaped in _text, was
+    # cleaned to "", and register_model then refused the whole
+    # student registration (CI 53200894096 shard 5).  Only the
+    # exact 64-hex shape keeps, verbatim; anything else is "".
+    from src.common.job_value import job_sha256_or_none
+
+    training_hash = row.get("training_data_hash")
+    if not (type(training_hash) is str
+            and job_sha256_or_none(training_hash) is not None):
+        training_hash = ""
     cost = _finite(row.get("estimated_cost_per_1k", 0.01))
     temp = _finite(row.get("temperature", 0.0))
     created = _finite(row.get("created_at"))
@@ -115,7 +127,7 @@ def clean_model_row(row: Any) -> Optional[Dict[str, Any]]:
         "temperature": max(0.0, min(2.0, temp)) if temp is not None else 0.0,
         "capabilities": _text_list(row.get("capabilities")),
         "source": _text(row.get("source"), 64) or "local",
-        "training_data_hash": _text_or_empty(row.get("training_data_hash"), 256),
+        "training_data_hash": training_hash,
         "created_at": created if created and 0 < created < 4102444800
         else time.time(),
         "created_by": _text_or_empty(row.get("created_by"), 256),

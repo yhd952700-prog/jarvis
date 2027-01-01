@@ -437,6 +437,7 @@ on:
       - "src/common/principal_names.py"
       - "src/computer/guard.py"
       - "scripts/jarvis_desktop.py"
+      - "src/plugins/sandbox/backends/subprocess_backend.py"
   pull_request:
     paths:
       - "sidecar/**"
@@ -863,6 +864,7 @@ on:
       - "src/common/principal_names.py"
       - "src/computer/guard.py"
       - "scripts/jarvis_desktop.py"
+      - "src/plugins/sandbox/backends/subprocess_backend.py"
   workflow_dispatch:
 
 permissions:

@@ -484,6 +484,22 @@ def _clean_path_text(value: Any) -> Optional[str]:
         return None
     from src.common.path_value import topic_probe_path
     probe = topic_probe_path(text)
+    # Store-generated backup filenames are canonical
+    # (backup_manager: backup_<unix-seconds>_<uuid4hex[:8]>
+    # plus .tar.gz/.tar/.enc/.meta.json/.manifest.json): an
+    # all-digit hex suffix (~2.3% of creates) makes the
+    # timestamp_digits run read secret-shaped, so restore
+    # refused its own generated file_path as invalid metadata
+    # (CI 53200894096 shard 18, backup_1798838906_15404991).
+    # Probe that exact segment as a neutral word, like topic
+    # segments above; contains_secret still scans the
+    # original text and every other segment judges as before.
+    import re as _re
+    probe = _re.sub(
+        r"(^|[/\\])backup_[0-9]{10}_[0-9a-f]{8}"
+        r"(\.(?:tar\.gz|tar|enc|meta\.json|manifest\.json))?"
+        r"(?=[/\\]|$)",
+        r"\1backup_generated\2", probe)
     if not text.strip() or "\x00" in text \
             or text != text.strip() or _shadow_text(text) \
             or _cs(text) or _gs(probe) or _secret_text(probe) or any(

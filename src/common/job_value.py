@@ -124,7 +124,20 @@ def job_identity_or_none(value: Any, *, max_len: int = _MAX_TEXT,
     the principal/path authorities. ``llama3:8b`` keeps."""
     text = job_text_or_none(value, max_len=max_len,
                             allow_empty=allow_empty)
-    if text is None or not text:
+    if text is None:
+        # Producer hex identities (dataset version ds-<digest12>,
+        # stub job/model ids) are derived, never caller text: an
+        # all-digit hex suffix read as labelled PII and the
+        # snapshot/job the producer just made refused itself
+        # (CI 53200894096 shard 5 class).  Only the exact shapes
+        # are allowed back.
+        if type(value) is str and len(value) <= max_len \
+                and re.fullmatch(
+                    r"(?:ds|stub-job|stub-student(?:-ds)?)"
+                    r"-[0-9a-f]{12}", value):
+            return value
+        return None
+    if not text:
         return text
     from src.common.path_value import _windows_alias_stem
     from src.common.principal_names import reserved_principal_identity
@@ -348,9 +361,6 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
         if len(set(lines)) != len(lines):
             return None
         for line in lines:
-            if contains_secret(line) or _contains_secret_joined(line) \
-                    or pii_violations(line):
-                return None
             try:
                 item = json.loads(
                     line,
@@ -385,6 +395,24 @@ def job_snapshot_or_none(snapshot: Any) -> Optional[dict]:
                     or any(type(v) is not str or not v.strip()
                            or len(v) > 200
                            for v in meta.values())):
+                return None
+            # Whole-line secret/PII rescan, with one producer
+            # exemption: metadata.example_id is a system id
+            # (ex-<16hex>, ingest_example), and a random hex id
+            # whose digit runs read as a bank card refused the
+            # exporter's own snapshot (CI 53200894096 shard 5
+            # class).  Redact only that exact shape before the
+            # scan; secret/PII anywhere else in the line --
+            # content, category, classification, a non-producer
+            # example_id -- still refuses.
+            scan_line = line
+            if meta is not None and re.fullmatch(
+                    r"ex-[0-9a-f]{16}", meta["example_id"]):
+                scan_line = line.replace(
+                    meta["example_id"], "ex-redacted", 1)
+            if contains_secret(scan_line) \
+                    or _contains_secret_joined(scan_line) \
+                    or pii_violations(scan_line):
                 return None
             roles = []
             for message in item["messages"]:

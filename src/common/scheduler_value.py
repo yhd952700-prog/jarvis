@@ -1235,6 +1235,32 @@ def _dotted_system_job(value: Any, maximum: int) -> Optional[str]:
     return None
 
 
+def _reminder_system_job(value: Any, maximum: int) -> Optional[str]:
+    """Reminder producer keys are job identities, not labelled
+    PII: ``reminder:<12hex>`` is the concurrency group and
+    ``reminder:<12hex>:v<n>:<occurrence>`` the idempotency key
+    (src/tasks/reminders.py, uuid4 hex[:12]).  A random hex id
+    that happens to be all digits (or leet-folds to a labelled
+    shape) read as bank/pin text in label_or_empty, so create()
+    persisted the reminder then enqueue refused its own key
+    (CI 53200894096 shard 13, ~8% of 292-reminder runs).  Only
+    the exact producer shape is allowed back, secret spellings
+    still refuse; suffix segments stay single safe tokens."""
+    if type(value) is not str or len(value) > maximum:
+        return None
+    import re
+
+    if _secret_shaped(value):
+        return None
+    if re.fullmatch(
+            r"reminder:[0-9a-f]{12}"
+            r"(?::[A-Za-z0-9][A-Za-z0-9._%+\-@]*)*", value) \
+            and ".." not in value \
+            and not value.endswith((".", "-", "_", "+", "@")):
+        return value
+    return None
+
+
 def judged_job_identity(value: Any, maximum: int) -> Optional[str]:
     """Job name/key/group identity: exact bounded text,
     canonical shadow spelling is one identity; invisible/
@@ -1245,7 +1271,8 @@ def judged_job_identity(value: Any, maximum: int) -> Optional[str]:
         return None
     label = label_or_empty(value)
     if not label:
-        return _dotted_system_job(value, maximum)
+        return _dotted_system_job(value, maximum) \
+            or _reminder_system_job(value, maximum)
     if len(label) > maximum:
         return None
     # schedule-check-i: wrapped/edge/injection spellings posed

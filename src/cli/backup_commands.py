@@ -1208,7 +1208,10 @@ class BackupCommandManager:
                     and stage_path.is_file() \
                     and stage_path.stat().st_size <= 16 * 1024 * 1024:
                 try:
-                    text = stage_path.read_text(encoding="utf-8")
+                    # stat cap above is only a TOCTOU check; the read
+                    # itself goes through the bounded authority (A40).
+                    text = read_bounded_text(
+                        stage_path, 16 * 1024 * 1024)
                 except (OSError, UnicodeDecodeError):
                     continue
                 rewritten = text.replace(old, new).replace(

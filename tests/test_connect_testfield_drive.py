@@ -60,6 +60,24 @@ def test_drive_client_readonly_list_and_read():
     assert not hasattr(client, "share_file")
 
 
+def test_generated_connctr_ref_bank_card_shaped_suffix_keeps():
+    """生成 ref 的 uuid 后缀数字子序列偶呈银行卡形（约 1/1000，
+    CI 53200894096 shard31 allocation 红）：两面 vault 名判定
+    （内存保险库 + 生产 SecretStore）都须认精确生成形状，
+    非生成形状的 labelled secret 仍拒。"""
+    from src.common.credential_value import vault_name_or_empty
+    from src.common.secret_value import secret_name
+
+    ref = "connctr/google-drive/ab15679c50c743d6a476ab550feb04e8"
+    assert vault_name_or_empty(ref) == ref
+    assert secret_name(ref) == ref
+    pkce = "connctr/oauth-pkce/ab15679c50c743d6"
+    assert vault_name_or_empty(pkce) == pkce
+    assert secret_name(pkce) == pkce
+    assert vault_name_or_empty("magic_link-123456789012") == ""
+    assert secret_name("magic_link-123456789012") is None
+
+
 def test_testfield_blocked_when_not_connected(tmp_path):
     center = _center(tmp_path)
     svc = _svc(center)

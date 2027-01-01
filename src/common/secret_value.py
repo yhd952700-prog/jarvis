@@ -223,7 +223,9 @@ def secret_name(value) -> Optional[str]:
     if type(value) is str and re.fullmatch(
             r"model_hub:account:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}"
             r"-[0-9a-f]{4}-[0-9a-f]{12}|vault/entry/[0-9a-f]{32}"
-            r"|model/[0-9a-f]{12}",
+            r"|model/[0-9a-f]{12}"
+            r"|connctr/[a-z0-9][a-z0-9-]{0,63}/[0-9a-f]{32}"
+            r"|connctr/oauth-pkce/[0-9a-f]{16}",
             value):
         # vault/entry/<uuid4hex> is the same generated shape
         # (gateway vault _store_key; CI shard19 setup died on it).
@@ -231,6 +233,12 @@ def secret_name(value) -> Optional[str]:
         # all-digit suffix reads as PII-shaped and create died on
         # its own generated ref (CI 53191591048 shard 23,
         # measured 1/2000 refused locally).
+        # connctr/<service>/<uuid4hex> is ConnectAppsService's
+        # account credential ref and connctr/oauth-pkce/<16hex>
+        # its pending-PKCE key: a bank-card-shaped digit
+        # subsequence in the suffix refused ~1/1000 connects on
+        # their own generated ref (CI 53200894096 shard 31;
+        # credential_value.vault_name_or_empty twin).
         return value
     value = _identity_text(value, _MAX_NAME)
     if value is None:

@@ -77,6 +77,12 @@ def test_registry_lifecycle_never_allows_non_active():
 
 
 def test_sovereignty_grant_shape_fail_closed():
+    # Global grant registry: earlier shard tests issue real grants
+    # (e.g. security-hardening L0 approval, 300s TTL) and do not
+    # revoke them, so list_grants()==[] below needs the same
+    # clear_grants() isolation every sibling sovereignty test uses
+    # (CI 53200894096 shard 21).
+    sov.clear_grants()
     with pytest.raises(ValueError):
         sov._validated_target("*", allow_wildcard="false")
     assert sov._validated_target("*", allow_wildcard=True) == "*"

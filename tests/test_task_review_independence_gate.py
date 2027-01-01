@@ -157,15 +157,23 @@ def test_is_space_member_membership_and_bot_binding(tmp_path, monkeypatch):
     """成员判定唯一实现：membership 行 / bot_bindings / 跨 Space 拒。"""
     from src.company_space import store as cs
 
-    store = cs.CompanySpaceStore(str(tmp_path / "company.db"))
-    company = store.create_company("Acme", "human-1")
-    space_id = company["space_id"]
-    store.bind_bot("bot-b", company["company_id"])
-    monkeypatch.setattr(cs, "_store", store)
-    monkeypatch.setattr(cs, "_workbench_bot_space",
-                        lambda agent_id: (False, ""))
-    assert cs.is_space_member(space_id, "human-1") is True
-    assert cs.is_space_member(space_id, "bot-b") is True
-    assert cs.is_space_member(space_id, "bot-outsider") is False
-    assert cs.is_space_member("space-nope", "bot-b") is False
-    assert cs.is_space_member(space_id, "") is False
+    # 单例按 _default_db_path 同步（88d13a1）：直接塞 _store 会被
+    # 路径核对关掉换回默认库，成员判定全 False。走既有 fixture
+    # 口径：env 指 tmp 库 + reset + get_company_space_store。
+    monkeypatch.setenv("JARVIS_COMPANY_SPACE_DB",
+                       str(tmp_path / "company.db"))
+    cs._reset_company_space_store()
+    try:
+        store = cs.get_company_space_store()
+        company = store.create_company("Acme", "human-1")
+        space_id = company["space_id"]
+        store.bind_bot("bot-b", company["company_id"])
+        monkeypatch.setattr(cs, "_workbench_bot_space",
+                            lambda agent_id: (False, ""))
+        assert cs.is_space_member(space_id, "human-1") is True
+        assert cs.is_space_member(space_id, "bot-b") is True
+        assert cs.is_space_member(space_id, "bot-outsider") is False
+        assert cs.is_space_member("space-nope", "bot-b") is False
+        assert cs.is_space_member(space_id, "") is False
+    finally:
+        cs._reset_company_space_store()

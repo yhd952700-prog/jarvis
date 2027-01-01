@@ -154,8 +154,13 @@ def test_collaboration_delegate_emits_real_activity(monkeypatch, tmp_path):
     result = service.dispatch("principal-1", "researcher", "调研")
     assert result["status"] == "accepted"
     import time as _time
+    # 结束通知双向顺序发出（先 worker 后 manager，两次独立 emit）：
+    # 只等 worker 清空会在 manager 清除前撞中断言（CI shard17 实证）。
+    # 等双方都清空；manager 若真不清除，超时后下方断言仍失败。
     for _ in range(100):
-        if seen and not get_avatar_engine().snapshot(worker_id).activity:
+        if (seen
+                and not get_avatar_engine().snapshot(worker_id).activity
+                and not get_avatar_engine().snapshot(manager_id).activity):
             break
         _time.sleep(0.05)
     assert seen and seen[0]["type"] == "collaborating"
