@@ -21,7 +21,11 @@ _no_fork, lifespan_live_smoke, audit_chain_key_e2e, candidate_tech
 _e2e): total 62; after database-abf407fa497e migrated both verify
 matrix scripts (verify_p08_final_status_matrix +
 verify_p08b_chain_matrix, readonly probes + tamper writers +
-snapshot backup faces): total 46, verify category zero. Any new
+snapshot backup faces): total 46, verify category zero; after
+database-f35addaac233 migrated the three acceptance backup e2e
+scripts (cross_version readonly probes, migration readonly poll,
+routes_diff immutable archive count + checkpoint writer + readonly
+path scan): total 39, acceptance category zero. Any new
 file, new
 call, or alias import turns red; migrating a file to
 ``src.common.sqlite_connection`` shrinks the registry in the same diff.
@@ -62,9 +66,6 @@ BARE_CONNECT_REGISTRY = {
     "src/common/sqlite_no_mmap.py": (1, "entry-body"),
     "src/reliability/chaos_drill.py": (2, "drill-exemption"),
     "scripts/autonomous_scheduler.py": (1, "entry-body"),
-    "scripts/acceptance/backup_cross_version_e2e.py": (3, "acceptance"),
-    "scripts/acceptance/backup_migration_e2e.py": (1, "acceptance"),
-    "scripts/acceptance/backup_routes_diff_e2e.py": (3, "acceptance"),
     "scripts/acceptance/backup_scale_bench.py": (1, "bench"),
     "scripts/acceptance/multiuser_concurrency_e2e.py": (3, "forensic-probe"),
     "scripts/acceptance/session_scale_baseline.py": (2, "bench"),
@@ -105,10 +106,17 @@ def test_bare_connect_census_exactly_registered():
         f"unregistered: {sorted(set(found) - set(expected))}, "
         f"stale: {sorted(set(expected) - set(found))}, "
         f"count drift: {[(k, found[k], expected[k]) for k in found.keys() & expected.keys() if found[k] != expected[k]]}")
-    # Alias imports bypass the census shape; only the registered
-    # monkeypatch harness in backup_migration_e2e may use one.
+    # Alias imports bypass the census shape; only the fault-injection
+    # harness in backup_migration_e2e may use one, and only inside
+    # the sitecustomize.py string it writes for the disk-full child
+    # gateway (monkeypatching sqlite3.connect there is the harness
+    # semantics itself, not a bare connect in this process; the
+    # script's own poll migrated to the readonly entry in batch 5).
     assert aliases == {"scripts/acceptance/backup_migration_e2e.py"}
-    assert sum(expected.values()) == 46
+    harness = (ROOT / "scripts/acceptance/backup_migration_e2e.py").read_text()
+    assert '"sitecustomize.py"' in harness
+    assert "_sqlite3.connect = connect" in harness
+    assert sum(expected.values()) == 39
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
@@ -124,10 +132,21 @@ def test_bare_connect_census_exactly_registered():
     # readonly stored-row/persisted/snapshot probes, writer tamper
     # UPDATEs, readonly backup source (query_only off) + backup
     # target; 16 calls migrated, 62 -> 46, verify category zero.
+    # Batch 5 (database-f35addaac233): acceptance backup e2e trio --
+    # cross_version readonly facts/kernel/marker probes (killed WAL
+    # non-immutable, live marker), migration readonly memory poll
+    # (alias only in disk-full sitecustomize harness string),
+    # routes_diff immutable archive-byte count + checkpoint writer
+    # (seed DBs already DELETE via sole entry) + readonly live
+    # path scan; 7 calls migrated, 46 -> 39, acceptance zero.
+    # Deliberately not migrated: session_scale WAL/synchronous,
+    # upgrade_drill cross-tree, forensic-probe never-imports-src,
+    # bench raw ceilings, backup_scale WAL-recovery.
     assert cats == {"entry-body": 3, "drill-exemption": 1,
-                    "acceptance": 3, "bench": 4,
-                    "forensic-probe": 5, "drill": 3}, cats
+                    "bench": 4, "forensic-probe": 5,
+                    "drill": 3}, cats
     assert "verify" not in cats
+    assert "acceptance" not in cats
     # Acceptance (database-ac7affb01753): operator-writer zero.
     assert "operator-writer" not in cats
     assert "scripts/backfill_knowledge_space.py" not in found
@@ -533,3 +552,132 @@ def test_batch4_verify_matrix_faces_real_db(tmp_path):
     assert "is_ok=True on 2 rows" in facts["runtime_artifact"], facts
     # Persisted source opened readonly + readonly backup source only.
     assert hashlib.sha256(persisted.read_bytes()).hexdigest() == before
+
+
+def test_batch5_acceptance_backup_faces_real_db(tmp_path):
+    # database-f35addaac233: acceptance backup e2e trio on real DBs --
+    # cross_version readonly facts/kernel/marker (hash untouched),
+    # migration readonly memory poll (missing never created),
+    # routes_diff immutable archive count, checkpoint writer on a
+    # WAL seed (data preserved, journal disciplined), readonly
+    # path scan (missing never created).
+    import hashlib
+    import json as _json
+    import sys
+    import types
+
+    from src.common.sqlite_connection import connect_sqlite
+
+    sys.path.insert(0, str(ROOT / "scripts" / "acceptance"))
+
+    def load(name, rel):
+        spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    def digest(p):
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
+    data_dir = tmp_path / "data"
+    (data_dir / "workspace").mkdir(parents=True)
+    account_db = data_dir / "workspace" / "account_memory.sqlite3"
+    conn = connect_sqlite(str(account_db))
+    try:
+        conn.execute(
+            "CREATE TABLE account_memory_migrations"
+            " (name TEXT, completed_at TEXT, details TEXT)")
+        conn.execute(
+            "INSERT INTO account_memory_migrations VALUES"
+            " ('legacy_kernel_memory_v1', 't0', ?)",
+            (_json.dumps({"entries": 1, "skipped": 2}),))
+        conn.execute("CREATE TABLE account_memory_entries (id TEXT)")
+        conn.execute("INSERT INTO account_memory_entries VALUES ('m1')")
+        conn.commit()
+    finally:
+        conn.close()
+    memory_db = data_dir / "memory_store.db"
+    conn = connect_sqlite(str(memory_db))
+    try:
+        conn.execute("CREATE TABLE memory_entries (tags TEXT)")
+        conn.executemany(
+            "INSERT INTO memory_entries VALUES (?)",
+            [(_json.dumps(["agent:jarvis-root1"]),),
+             (_json.dumps(["conversation"]),),
+             (_json.dumps([]),)])
+        conn.commit()
+    finally:
+        conn.close()
+    before = (digest(account_db), digest(memory_db))
+
+    cross = load("backup_cross_version_e2e",
+                 "scripts/acceptance/backup_cross_version_e2e.py")
+    facts = cross._db_facts(data_dir)
+    assert facts["workspace/account_memory.sqlite3"]["counts"] == {
+        "account_memory_entries": 1, "account_memory_migrations": 1}
+    assert facts["memory_store.db"]["counts"] == {"memory_entries": 3}
+    assert facts["conversation_store.db"] == {"exists": False}
+    assert cross._legacy_kernel_rows(data_dir) == {
+        "total": 3, "attributable": 1, "conversation": 1, "unowned": 1}
+    marker = cross._migration_marker(data_dir)
+    assert marker["details"] == {"entries": 1, "skipped": 2}
+    assert (digest(account_db), digest(memory_db)) == before
+
+    migration = load("backup_migration_e2e",
+                     "scripts/acceptance/backup_migration_e2e.py")
+    inst = types.SimpleNamespace(data_dir=data_dir)
+    assert migration._wait_kernel_memory(inst, timeout=10) == 3
+    missing_dir = tmp_path / "missing-data"
+    missing_dir.mkdir()
+    inst = types.SimpleNamespace(data_dir=missing_dir)
+    assert migration._wait_kernel_memory(inst, timeout=0.5) == -1
+    assert not (missing_dir / "memory_store.db").exists()
+    assert digest(memory_db) == before[1]
+
+    routes = load("backup_routes_diff_e2e",
+                  "scripts/acceptance/backup_routes_diff_e2e.py")
+    raw = account_db.read_bytes()
+    assert routes._count(
+        raw, "SELECT COUNT(*) FROM account_memory_entries") == 1
+    vectors_db = tmp_path / "vectors.db"
+    conn = connect_sqlite(str(vectors_db))
+    try:
+        conn.execute(
+            "CREATE TABLE knowledge_vectors"
+            " (document_id TEXT, note TEXT)")
+        conn.executemany(
+            "INSERT INTO knowledge_vectors VALUES (?, ?)",
+            [("d1", "SRC-PATH-LEAK"), ("d1", "ok"), ("d2", "ok")])
+        conn.commit()
+    finally:
+        conn.close()
+    assert routes._knowledge_counts(vectors_db.read_bytes()) == (3, 2)
+    vec_before = digest(vectors_db)
+    hits = routes._sqlite_text_hits(vectors_db, ["SRC-PATH-LEAK"])
+    assert hits == ["vectors.db:knowledge_vectors.note"]
+    assert digest(vectors_db) == vec_before
+    missing = tmp_path / "missing.db"
+    assert routes._sqlite_text_hits(missing, ["x"]) == []
+    assert not missing.exists()
+
+    wal_db = tmp_path / "seed.db"
+    conn = sqlite3.connect(str(wal_db))
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE t (a INTEGER)")
+        conn.execute("INSERT INTO t VALUES (7)")
+        conn.commit()
+    finally:
+        conn.close()
+    routes._checkpoint(wal_db)
+    conn = connect_sqlite(str(wal_db))
+    try:
+        assert conn.execute("SELECT a FROM t").fetchall() == [(7,)]
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        assert str(mode).lower() == "delete"
+    finally:
+        conn.close()
+    corrupt = tmp_path / "corrupt.db"
+    corrupt.write_bytes(b"SQLite format 3\x00garbagegarbage")
+    routes._checkpoint(corrupt)  # DatabaseError swallowed, as before

@@ -36,6 +36,8 @@ REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
 sys.path.insert(0, str(REPO))
 
+from src.common.sqlite_connection import connect_sqlite_readonly  # noqa: E402
+
 PASSPHRASE = "migration-passphrase-123"
 WRONG = "wrong-passphrase-456"
 ROOT_KEY = "sk-root-migration-0001"
@@ -355,7 +357,9 @@ def _wait_kernel_memory(inst: Instance, timeout: float = 30.0) -> int:
     stable = 0.0
     while time.time() < deadline:
         try:
-            connection = sqlite3.connect(str(path), timeout=5)
+            # Readonly poll of the live gateway DB; a missing DB
+            # raises (count=-1) instead of being created empty.
+            connection = connect_sqlite_readonly(path, timeout=5)
             try:
                 count = int(
                     connection.execute(

@@ -45,6 +45,11 @@ REPO = Path(__file__).resolve().parents[2]
 PY = REPO / ".venv" / "Scripts" / "python.exe"
 sys.path.insert(0, str(REPO))
 
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite,
+    connect_sqlite_readonly,
+)
+
 PASSWORD = "换机路线差分-2026"
 _failures: List[str] = []
 
@@ -129,7 +134,9 @@ def _sqlite_temp(raw: bytes):
         os.close(fd)
         Path(name).write_bytes(raw)
         try:
-            connection = sqlite3.connect(name)
+            # Static archive bytes in a private temp file:
+            # immutable readonly, zero sidecars.
+            connection = connect_sqlite_readonly(name, immutable=True)
             try:
                 yield connection
             finally:
@@ -280,7 +287,10 @@ def seed_execution_journal(workspace: Path, rel: str) -> None:
 
 def _checkpoint(db_path: Path) -> None:
     try:
-        connection = sqlite3.connect(str(db_path), timeout=10)
+        # Writer entry: seed DBs are already journal DELETE via
+        # the sole entry, so wal_checkpoint stays a no-op flush
+        # safeguard with identical shape.
+        connection = connect_sqlite(str(db_path), timeout=10)
         try:
             connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             connection.commit()
@@ -356,7 +366,8 @@ def _is_sqlite(path: Path) -> bool:
 def _sqlite_text_hits(path: Path, needles: List[str], limit: int = 8) -> List[str]:
     hits: List[str] = []
     try:
-        connection = sqlite3.connect(str(path), timeout=10)
+        # Live restored-tree scan: readonly, never writer.
+        connection = connect_sqlite_readonly(path, timeout=10)
     except sqlite3.DatabaseError:
         return hits
     try:

@@ -22,6 +22,9 @@ from typing import Any, Dict, List, Optional
 
 import backup_migration_e2e as e2e
 
+# e2e inserts REPO into sys.path; sole connection entry for probes.
+from src.common.sqlite_connection import connect_sqlite_readonly  # noqa: E402
+
 REPO = e2e.REPO
 ARCHIVE = (
     REPO
@@ -58,7 +61,9 @@ def _db_facts(data_dir: Path) -> Dict[str, Any]:
         last_error: Optional[Exception] = None
         for attempt in range(5):
             try:
-                connection = sqlite3.connect(str(path), timeout=10)
+                # Readonly probe: killed-gateway WAL still recovers
+                # for reading (non-immutable), never opened writer.
+                connection = connect_sqlite_readonly(path, timeout=10)
                 try:
                     tables = [
                         str(row[0])
@@ -103,7 +108,7 @@ def _legacy_kernel_rows(data_dir: Path) -> Dict[str, int]:
     stats = {"total": 0, "attributable": 0, "conversation": 0, "unowned": 0}
     if not path.is_file():
         return stats
-    connection = sqlite3.connect(str(path), timeout=10)
+    connection = connect_sqlite_readonly(path, timeout=10)
     try:
         rows = connection.execute("SELECT tags FROM memory_entries").fetchall()
     except sqlite3.Error:
@@ -130,7 +135,8 @@ def _migration_marker(data_dir: Path) -> Optional[Dict[str, Any]]:
     path = data_dir / "workspace" / "account_memory.sqlite3"
     if not path.is_file():
         return None
-    connection = sqlite3.connect(str(path), timeout=10)
+    # Live current-gateway DB: readonly probe, never writer.
+    connection = connect_sqlite_readonly(path, timeout=10)
     try:
         row = connection.execute(
             "SELECT name, completed_at, details FROM account_memory_migrations "
