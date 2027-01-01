@@ -147,6 +147,23 @@
   7.1.1 跑 scripts/litellm_guard_poc.py（tools-verify 步），
   实测各 provider 路径是否经注入守卫传输；本地磁盘配额
   Errno122 装不下，POC 终态以 CI run 为准，未绿不销账。
+- POC 终态逐 provider 裁定（reliability-c607d7aff51e，2026-12-31）：
+  tools-verify run 53087489924 success（head 9038ad816），CI runner
+  整套装 litellm==1.116.0+cachetools==7.1.1 共装成功（解析冲突
+  可解、但须降 cachetools 8.0.5→7.1.1，与面1 TTL 唯一权威降版
+  冲突），scripts/litellm_guard_poc.py 注入模块级 client_session
+  MockTransport 实测：openai/gpt-4o-mini ok=true 经注入守卫
+  （hits 仅 api.openai.com/v1/chat/completions）；deepseek/
+  deepseek-chat ok=false 未经注入 AuthenticationError；
+  anthropic/claude-3-5-sonnet ok=false 未经注入
+  AuthenticationError；ollama/llama3 ok=false 未经注入
+  APIConnectionError。后三家绕过注入守卫走自有传输真实出网，
+  接为路由核心即绕 DNS 钉住/禁重定向/凭据隔离/私网拒绝，
+  安全降级不可接受。裁定：不整套采用，保留自研路由唯一权威，
+  litellm 维持钉版预置状态面（enterprise/ 永不拿）；仅 OpenAI
+  面可守卫不足以换面，双权威更不可。删自研 0 行，不销账；
+  待上游全 provider 统一经注入传输且 cachetools 冲突解除再评。
+  质量预检：守卫 tests/test_litellm_face3_audit.py 真跑见 commit。
 
 ### 面 4：浏览器 DevTools → chrome-devtools-mcp（BSD-3-Clause）2026-12-31
 - 换哪面：Chrome DevTools 检查面（console/network/performance/
