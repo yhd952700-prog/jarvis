@@ -1,14 +1,22 @@
 """备份 / 迁移端到端验收（真实网关进程 + 真实临时数据目录）。
 
+现行契约（legacy12 单人主人，database-82e01f067e4a 重瞄）：无注册/
+密码登录面，主人经回环 ``POST /v1/auth/local-session`` 直达
+（principal=owner 且为 root 节点）；旧账号树造数（root1/member1
+注册/激活/登录）已删，删除面在本脚本内以 404 负测钉住，不复活。
+
 覆盖：
 
-1. 造一个有内容的账号树（两层、员工、目标、记忆、会话、知识库、两条模型 Key），
-   导出加密包 → 在**全新数据目录**导入 → 逐项核对。
-2. 权限边界：成员 ``scope=self`` 只含本人子树；根 ``scope=all`` 含全部，
-   成员 Key 只以口令保险箱密文随包，换机后可直接使用。
+1. 造一份有内容的主人数据（两名员工、两目标、三记忆、两会话、
+   两知识文档、两条模型配置），导出加密包 → 在**全新数据目录**
+   导入 → 逐项核对。
+2. 权限边界：``scope=self`` 与 ``scope=all`` 两包都只含主人本人；
+   模型 Key 按现行契约**不随包**（无明文、无 api_key_enc、无
+   口令保险箱、回执 member_keys_included=False），导入后配置行
+   保留但 Key 状态 missing，须在新机重填。
 3. 加密：错误口令、篡改一个字节、损坏包都必须被拒。
 4. 换机：整目录拷到新路径，按安装器 ``data-dir.txt`` marker 解析后启动，
-   账号可登录、记忆/知识库/员工/目标可读。
+   主人 local-session 直达、记忆/知识库/员工/目标可读。
 5. 失败路径：导入到已有数据的实例、导入损坏包、导入时磁盘满（SQLite 层注入
    ``database or disk is full``）。
 
@@ -18,6 +26,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import shutil
@@ -47,9 +56,9 @@ WRONG = "wrong-passphrase-456"
 ROOT_KEY = "sk-root-migration-0001"
 MEMBER_KEY = "sk-member-migration-0002"
 
-PASSWORDS = {"root1": "rootpass123", "member1": "memberpass123"}
-ROOT_DOC = "根账号知识库：贾维斯备份迁移验证，包含唯一的检索锚点 ALPHA-ROOT-9527。"
-MEMBER_DOC = "成员知识库：换机迁移验证，包含唯一的检索锚点 BETA-MEMBER-8642。"
+OWNER = "owner"
+ROOT_DOC = "主人知识库甲：贾维斯备份迁移验证，包含唯一的检索锚点 ALPHA-ROOT-9527。"
+MEMBER_DOC = "主人知识库乙：换机迁移验证，包含唯一的检索锚点 BETA-MEMBER-8642。"
 
 
 # --------------------------------------------------------------------------- #
@@ -64,10 +73,10 @@ def free_port() -> int:
 
 def request(
     method: str, url: str, payload: Any = None, token: str = "",
-    timeout: float = 120.0,
+    timeout: float = 120.0, headers: Optional[Dict[str, str]] = None,
 ) -> Tuple[int, Any]:
     data = None
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **(headers or {})}
     if payload is not None:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -223,15 +232,26 @@ class Instance:
             return ""
 
 
-def login(inst: Instance, principal: str) -> str:
+def local_session(inst: Instance) -> str:
+    """现行唯一入口：回环 local-session 直达主人（同 ops drill
+    3687119d2）。Origin 必须与网关同源端口。"""
     status, body = request(
         "POST",
-        inst.base + "/v1/auth/login",
-        {"principal": principal, "secret": PASSWORDS[principal]},
+        inst.base + "/v1/auth/local-session",
+        {"client": "web"},
+        headers={"Origin": inst.base},
     )
-    if status != 200 or not body.get("access_token"):
-        raise RuntimeError(f"login {principal} failed: {status} {body}")
+    if status != 200 or not body.get("access_token") \
+            or body.get("principal") != OWNER:
+        raise RuntimeError(f"local-session failed: {status} {body}")
     return str(body["access_token"])
+
+
+# 兼容旧消费者（cli/cross-version/scale 仍 import 本模块）：旧
+# login(inst, principal) 签名保留，但语义已是主人 local-session，
+# principal 参数只作调用点标注，不再有密码登录面。
+def login(inst: Instance, principal: str = OWNER) -> str:
+    return local_session(inst)
 
 
 # --------------------------------------------------------------------------- #
@@ -239,39 +259,28 @@ def login(inst: Instance, principal: str) -> str:
 # --------------------------------------------------------------------------- #
 
 def seed(inst: Instance) -> Dict[str, Any]:
-    status, body = request(
-        "POST",
-        inst.base + "/v1/accounts/register",
-        {"principal": "root1", "password": PASSWORDS["root1"], "display_name": "主账号"},
-    )
-    assert status == 200, (status, body)
-    root = login(inst, "root1")
+    # 删除面负测：注册/密码登录路由已随 legacy12 删除，必须保持
+    # 404（同 readable_export_e2e），不许靠复活旧面造数。
+    for path, payload in (
+        ("/v1/accounts/register",
+         {"principal": "root1", "password": "x", "display_name": "x"}),
+        ("/v1/auth/login", {"principal": OWNER, "secret": "x"}),
+    ):
+        status, _ = request("POST", inst.base + path, payload)
+        assert status == 404, (path, status)
+    root = local_session(inst)
+    # 单人契约下 root/member 两视角合一为主人；保留双键返回形
+    # 供 cli/cross-version/scale 旧消费者 import 不断，值同为主人
+    # 令牌，造数计数与旧两层树等量（2 员工/2 模型/2 会话/
+    # 3 记忆/2 知识/2 目标），不靠减量过关。
+    member = root
 
-    status, created = request(
-        "POST",
-        inst.base + "/v1/accounts",
-        {"principal": "member1", "role": "manager"},
-        token=root,
-    )
-    assert status == 200, (status, created)
-    status, activated = request(
-        "POST",
-        inst.base + "/v1/accounts/activate",
-        {
-            "principal": "member1",
-            "code": created.get("activation_code") or "",
-            "password": PASSWORDS["member1"],
-        },
-    )
-    assert status == 200, (status, activated)
-    member = login(inst, "member1")
-
-    for token, name in ((root, "root-staff"), (member, "member-staff")):
+    for name in ("root-staff", "member-staff"):
         status, body = request(
             "POST",
             inst.base + "/v1/employees",
             {"name": name, "agent_count": 1, "agent_types": ["planner"]},
-            token=token,
+            token=root,
         )
         assert status == 201, (status, body)
 
@@ -294,13 +303,13 @@ def seed(inst: Instance) -> Dict[str, Any]:
             "name": "member-migration-key", "provider": "mock", "model": "mock-1",
             "api_key": MEMBER_KEY,
         },
-        token=member,
+        token=root,
     )
     assert status == 200, (status, member_model)
 
-    for token, session, model_id in (
-        (root, "root-session", root_model.get("id")),
-        (member, "member-session", member_model.get("id")),
+    for session, model_id in (
+        ("root-session", root_model.get("id")),
+        ("member-session", member_model.get("id")),
     ):
         status, body = request(
             "POST",
@@ -311,36 +320,36 @@ def seed(inst: Instance) -> Dict[str, Any]:
                 "model_id": model_id,
                 "use_knowledge": False,
             },
-            token=token,
+            token=root,
         )
         assert status == 200, (status, body)
 
-    for token, text in (
-        (root, "根账号记忆：偏好深色主题。"),
-        (root, "根账号记忆：项目代号贾维斯。"),
-        (member, "成员记忆：每周五提交周报。"),
+    for text in (
+        "主人记忆：偏好深色主题。",
+        "主人记忆：项目代号贾维斯。",
+        "主人记忆：每周五提交周报。",
     ):
         status, body = request(
-            "POST", inst.base + "/v1/memory/entries", {"text": text}, token=token
+            "POST", inst.base + "/v1/memory/entries", {"text": text}, token=root
         )
         assert status == 201, (status, body)
 
-    for token, text in ((root, ROOT_DOC), (member, MEMBER_DOC)):
+    for text in (ROOT_DOC, MEMBER_DOC):
         status, body = request(
-            "POST", inst.base + "/v1/knowledge/documents", {"text": text}, token=token
+            "POST", inst.base + "/v1/knowledge/documents", {"text": text}, token=root
         )
         assert status == 200, (status, body)
 
     goal_ids: Dict[str, str] = {}
-    for token, principal, text in (
-        (root, "root1", "整理根账号迁移验证清单"),
-        (member, "member1", "整理成员迁移验证清单"),
+    for principal, text in (
+        ("root1", "整理主人迁移验证清单甲"),
+        ("member1", "整理主人迁移验证清单乙"),
     ):
         status, body = request(
             "POST",
             inst.base + "/v1/goals",
             {"natural_language": text, "background": True},
-            token=token,
+            token=root,
         )
         assert status == 200, (status, body)
         goal = body.get("goal") or body
@@ -404,15 +413,12 @@ def _flatten_tree(node: Any) -> List[str]:
 
 def snapshot(inst: Instance, token: str) -> Dict[str, Any]:
     statuses: Dict[str, Any] = {}
-    status, body = request("GET", inst.base + "/v1/accounts/tree", token=token)
-    if status == 200:
-        statuses["accounts"] = sorted(_flatten_tree(body.get("tree")))
-    else:
-        _, members = request("GET", inst.base + "/v1/accounts", token=token)
-        statuses["accounts"] = sorted(
-            str(item.get("account_id") or item.get("principal"))
-            for item in members.get("members") or []
-        )
+    # 单人契约：无账号树列表面，主人身份以 /v1/auth/me 为准。
+    status, body = request("GET", inst.base + "/v1/auth/me", token=token)
+    statuses["accounts"] = (
+        [str(body.get("principal"))] if status == 200 else []
+    )
+    statuses["is_root"] = bool(body.get("is_root")) if status == 200 else False
     status, body = request("GET", inst.base + "/v1/employees", token=token)
     statuses["employees"] = sorted(
         item.get("name") for item in body.get("employees") or []
@@ -432,18 +438,20 @@ def snapshot(inst: Instance, token: str) -> Dict[str, Any]:
         str(item.get("document_id")) for item in body.get("documents") or []
     )
     status, body = request("GET", inst.base + "/api/v2/model-hub/catalog", token=token)
+    # 只比配置行名：Key 不随包，导入后 status 由 ok 变 missing
+    # 是现行契约，status 本身在主流程单独强断言，不进快照等式。
     statuses["models"] = sorted(
-        f"{item.get('name')}:{item.get('api_key_status')}"
-        for item in body.get("models") or []
+        str(item.get("name")) for item in body.get("models") or []
     )
     return statuses
 
 
 def tree_principals(inst: Instance, token: str) -> List[str]:
-    status, body = request("GET", inst.base + "/v1/accounts/tree", token=token)
-    if status != 200:
+    """单人契约下「树」只剩主人一人；以 auth/me 实查，不靠旧路由。"""
+    status, body = request("GET", inst.base + "/v1/auth/me", token=token)
+    if status != 200 or not body.get("is_root"):
         return []
-    return sorted(_flatten_tree(body.get("tree")))
+    return [str(body.get("principal") or "")]
 
 
 # --------------------------------------------------------------------------- #
@@ -496,22 +504,24 @@ def main() -> int:
         a.start()
         tokens_a = seed(a)
         before_root = snapshot(a, tokens_a["root"])
-        before_member = snapshot(a, tokens_a["member"])
-        check("A 账号树两层", tree_principals(a, tokens_a["root"]) == ["member1", "root1"],
+        check("A 单人主人（root 节点）", tree_principals(a, tokens_a["root"]) == [OWNER],
               str(tree_principals(a, tokens_a["root"])))
 
         status, exported_all = request(
             "POST", a.base + "/v1/owner/backup/export",
             {"scope": "all", "passphrase": PASSPHRASE}, token=tokens_a["root"],
         )
-        check("根 scope=all 导出 200", status == 200, str(exported_all)[:300])
+        check("主人 scope=all 导出 200", status == 200, str(exported_all)[:300])
         status, exported_self = request(
             "POST", a.base + "/v1/owner/backup/export",
-            {"scope": "self", "passphrase": PASSPHRASE}, token=tokens_a["member"],
+            {"scope": "self", "passphrase": PASSPHRASE}, token=tokens_a["root"],
         )
-        check("成员 scope=self 导出 200", status == 200, str(exported_self)[:300])
+        check("主人 scope=self 导出 200", status == 200, str(exported_self)[:300])
         bundle_all = exported_all.get("bundle") or {}
         bundle_self = exported_self.get("bundle") or {}
+        print("ACCEPTANCE_RESTORE_HASH_EVIDENCE bundle_sha256="
+              + hashlib.sha256(str(bundle_all.get("payload") or "")
+                               .encode("ascii")).hexdigest())
 
         # ---------------- 2. 权限边界（解包核对） ----------------
         from src.kernels.identity._backup import decrypt_bundle
@@ -522,35 +532,36 @@ def main() -> int:
         self_accounts = sorted(
             str(item.get("principal")) for item in payload_self.get("identity", {}).get("accounts", [])
         )
-        check("成员包只含本人账号", self_accounts == ["member1"], str(self_accounts))
-        check("成员包不含根 Key 明文", ROOT_KEY not in text_self)
-        check("成员包只含本人 Key 密文", MEMBER_KEY not in text_self and "api_key_enc" in text_self)
+        check("self 包只含主人账号", self_accounts == [OWNER], str(self_accounts))
+        check("self 包不含任何 Key 明文", ROOT_KEY not in text_self and MEMBER_KEY not in text_self)
+        check("self 包无 Key 密文（Key 不随包）", "api_key_enc" not in text_self)
         self_employee_owners = {
             str(item.get("owner_account_id") or "") for item in payload_self.get("employees") or []
         }
-        check("成员包员工只含本人", self_employee_owners <= {"member1"},
+        check("self 包员工只含主人", self_employee_owners <= {OWNER, ""},
               str(self_employee_owners))
         self_goal_owners = {
             str(item.get("owner_account_id") or "") for item in (payload_self.get("goals") or {}).values()
         }
-        check("成员包目标只含本人", self_goal_owners <= {"member1"}, str(self_goal_owners))
+        check("self 包目标只含主人", self_goal_owners <= {OWNER, ""}, str(self_goal_owners))
         self_knowledge_owners = set()
         for row in (payload_self.get("knowledge") or {}).get("vectors") or []:
             metadata = json.loads(row.get("metadata") or "{}")
             self_knowledge_owners.add(str(metadata.get("owner_account_id") or ""))
-        check("成员包知识库只含本人", self_knowledge_owners <= {"member1"},
+        check("self 包知识库只含主人", self_knowledge_owners <= {OWNER, ""},
               str(self_knowledge_owners))
 
         text_all = json.dumps(payload_all, ensure_ascii=False)
-        check("根包含全部成员", sorted(
+        check("all 包只含主人（单人契约）", sorted(
             str(item.get("principal")) for item in payload_all.get("identity", {}).get("accounts", [])
-        ) == ["member1", "root1"])
-        check("根包含整棵子树 Key 密文（主密钥不随包）",
-              "api_key_enc" in text_all
-              and bool((payload_all.get("models") or {}).get("key_vault")))
-        check("根包不含任何 Key 明文（根/成员都只在保险箱密文里）",
+        ) == [OWNER])
+        check("all 包无 Key 密文/保险箱（Key 不随包）",
+              "api_key_enc" not in text_all
+              and not (payload_all.get("models") or {}).get("key_vault"))
+        check("all 包不含任何 Key 明文",
               ROOT_KEY not in text_all and MEMBER_KEY not in text_all)
-        check("回执：成员 Key 随包（密文）", exported_all.get("member_keys_included") is True)
+        check("回执：Key 不随包", exported_all.get("member_keys_included") is False
+              and (exported_all.get("manifest") or {}).get("model_keys_exported") == 0)
         check("回执：模型主密钥未导出", exported_all.get("key_material_included") is False)
 
         # ---------------- 失败路径：已有数据 ----------------
@@ -559,7 +570,7 @@ def main() -> int:
             {"bundle": bundle_all, "passphrase": PASSPHRASE},
         )
         check("导入已有数据实例被拒 409", status == 409, f"{status} {body}")
-        check("已有数据实例状态未变", tree_principals(a, tokens_a["root"]) == ["member1", "root1"])
+        check("已有数据实例状态未变", tree_principals(a, tokens_a["root"]) == [OWNER])
 
         # ---------------- B: 全新目录导入 ----------------
         b = Instance(tmp / "b")
@@ -606,71 +617,46 @@ def main() -> int:
 
         b.stop()
         b.start()  # 重启：证明不是内存态
-        tokens_b_root = login(b, "root1")
-        tokens_b_member = login(b, "member1")  # 凭据跨机可用
+        tokens_b_root = local_session(b)  # 主人身份跨机直达
         after_root = snapshot(b, tokens_b_root)
-        after_member = snapshot(b, tokens_b_member)
 
-        table.add("账号（根视角树）", before_root["accounts"], after_root["accounts"],
+        table.add("账号（主人）", before_root["accounts"], after_root["accounts"],
                   before_root["accounts"] == after_root["accounts"])
-        table.add("员工（根视角）", before_root["employees"], after_root["employees"],
+        table.add("员工（主人）", before_root["employees"], after_root["employees"],
                   before_root["employees"] == after_root["employees"])
-        table.add("目标（根视角）", len(before_root["goals"]), len(after_root["goals"]),
+        table.add("目标（主人）", len(before_root["goals"]), len(after_root["goals"]),
                   len(after_root["goals"]) == 2)
-        table.add("记忆（根 self）", len(before_root["memory"]), len(after_root["memory"]),
+        table.add("记忆（主人 self）", len(before_root["memory"]), len(after_root["memory"]),
                   before_root["memory"] == after_root["memory"])
-        table.add("会话（根）", before_root["sessions"], after_root["sessions"],
+        table.add("会话（主人）", before_root["sessions"], after_root["sessions"],
                   before_root["sessions"] == after_root["sessions"])
-        table.add("知识库（根）", len(before_root["knowledge"]), len(after_root["knowledge"]),
-                  len(after_root["knowledge"]) == 1)
-        table.add("知识库（成员）", len(before_member["knowledge"]),
-                  len(after_member["knowledge"]), len(after_member["knowledge"]) == 1)
-        table.add("员工（成员）", before_member["employees"], after_member["employees"],
-                  before_member["employees"] == after_member["employees"])
-        table.add("目标（成员）", len(before_member["goals"]), len(after_member["goals"]),
-                  len(after_member["goals"]) == 1)
-        table.add("记忆（成员）", len(before_member["memory"]),
-                  len(after_member["memory"]), len(after_member["memory"]) == 1)
-        table.add("会话（成员）", before_member["sessions"], after_member["sessions"],
-                  before_member["sessions"] == after_member["sessions"])
+        table.add("知识库（主人）", len(before_root["knowledge"]), len(after_root["knowledge"]),
+                  len(after_root["knowledge"]) == 2)
 
         status, root_models = request("GET", b.base + "/api/v2/model-hub/catalog", token=tokens_b_root)
-        status2, member_models = request("GET", b.base + "/api/v2/model-hub/catalog", token=tokens_b_member)
         root_model_count = len(root_models.get("models") or [])
-        member_model_count = len(member_models.get("models") or [])
-        table.add("模型 Key（根视角，含子树）", len(before_root["models"]),
+        table.add("模型配置（主人）", len(before_root["models"]),
                   root_model_count, before_root["models"] == after_root["models"])
-        table.add("模型 Key（成员视角）", len(before_member["models"]),
-                  member_model_count, before_member["models"] == after_member["models"])
-        member_model_rows = member_models.get("models") or []
-        check("成员 Key 随包迁移且开箱可用",
-              member_model_count == 1
-              and member_model_rows[0].get("name") == "member-migration-key"
-              and member_model_rows[0].get("api_key_status") == "ok"
-              and str(member_model_rows[0].get("api_key_masked") or "").endswith("0002"),
-              str(member_model_rows[:1]))
         root_model_rows = root_models.get("models") or []
-        check("根视角同时看到根与成员 Key",
+        check("导入后两条模型配置行保留、Key 须重填（不随包）",
               {row.get("name") for row in root_model_rows}
-              == {"root-migration-key", "member-migration-key"},
+              == {"root-migration-key", "member-migration-key"}
+              and all(row.get("api_key_status") == "missing"
+                      and not row.get("api_key_set")
+                      for row in root_model_rows),
               str(root_model_rows))
 
         b_root_key_path = Path(data_path_env(b.data_dir)["JARVIS_MODEL_CONFIG_KEY_FILE"])
         a_root_key_path = Path(data_path_env(a.data_dir)["JARVIS_MODEL_CONFIG_KEY_FILE"])
-        check("新机使用自己的模型主密钥",
+        check("新机模型主密钥与源机不同（未随包）",
               b_root_key_path.read_bytes() != a_root_key_path.read_bytes())
-        # 根自己的 Key：包内是「口令保险箱」里的密文，导入时用同一口令解封、
-        # 再用新机主密钥重加密 → 新机可直接使用；包内没有明文 Key。
-        root_model_rows = root_models.get("models") or []
         root_row = next(
             (row for row in root_model_rows if row.get("name") == "root-migration-key"), {}
         )
-        check("导入后根 Key 配置行保留", bool(root_row), str(root_model_rows[:2]))
-        check("导入后根 Key 可直接使用（新机重加密成功）",
-              bool(root_row.get("api_key_set")) and root_row.get("api_key_status") == "ok",
-              str(root_row))
-        check("导入后根 Key 尾号与源端一致",
-              str(root_row.get("api_key_masked") or "").endswith("0001"),
+        check("导入后模型配置行保留", bool(root_row), str(root_model_rows[:2]))
+        check("导入后 Key 状态 missing（须重填，不假装可用）",
+              not root_row.get("api_key_set")
+              and root_row.get("api_key_status") == "missing",
               str(root_row))
         status, health_emps = request("GET", b.base + "/v1/employees", token=tokens_b_root)
         check("导入后员工页不再 500", status == 200, f"{status} {str(health_emps)[:120]}")
@@ -678,7 +664,7 @@ def main() -> int:
         status, history = request(
             "GET", b.base + "/v1/chat/history?session_id=root-session", token=tokens_b_root
         )
-        check("导入后根会话历史可读", status == 200 and len(history.get("history") or []) >= 2,
+        check("导入后主人会话历史可读", status == 200 and len(history.get("history") or []) >= 2,
               f"{status} count={len(history.get('history') or [])}")
 
         # 知识库检索真的命中（向量 + FTS 都恢复）
@@ -687,7 +673,7 @@ def main() -> int:
             {"query": "ALPHA-ROOT-9527", "top_k": 3}, token=tokens_b_root,
         )
         hits = search.get("hits") or (search.get("retrieval") or {}).get("hits") or []
-        check("导入后根知识库可检索", status == 200 and bool(hits),
+        check("导入后主人知识库可检索", status == 200 and bool(hits),
               f"{status} hits={len(hits)}")
 
         for item, before, after in (
@@ -743,13 +729,19 @@ _sqlite3.connect = connect
             {"bundle": bundle_all, "passphrase": PASSPHRASE},
         )
         check("磁盘满导入返回 507", status == 507, f"{status} {body}")
-        status, _ = request("GET", d.base + "/v1/accounts/tree", token="")
-        root_after_fault = request(
-            "POST", d.base + "/v1/auth/login",
-            {"principal": "root1", "secret": PASSWORDS["root1"]},
-        )[0]
-        check("磁盘满后未认领账号树（可重试）", root_after_fault != 200,
-              f"login={root_after_fault}")
+        # 未认领证据：身份文件里没有主人账号落盘（local-session
+        # 会预建主人，故此处绝不能先调它再重试导入）。
+        identities_path = Path(
+            data_path_env(d.data_dir)["JARVIS_HUMAN_IDENTITIES_FILE"])
+        claimed = False
+        if identities_path.is_file():
+            try:
+                doc = json.loads(identities_path.read_text(encoding="utf-8"))
+                claimed = bool(doc.get("accounts"))
+            except ValueError:
+                claimed = True
+        check("磁盘满后未认领主人身份（可重试）", not claimed,
+              f"claimed={claimed}")
         (fault_dir / "active").unlink()
         status, retried = request(
             "POST", d.base + "/v1/owner/backup/import",
@@ -792,22 +784,21 @@ _sqlite3.connect = connect
 
         e = Instance(tmp / "e", data_dir=resolved)
         e.start()
-        tokens_e_root = login(e, "root1")
-        tokens_e_member = login(e, "member1")
+        tokens_e_root = local_session(e)
         tree_e = tree_principals(e, tokens_e_root)
         mem_e = request("GET", e.base + "/v1/memory/entries?scope=self", token=tokens_e_root)[1]
         know_e = request("GET", e.base + "/v1/knowledge/documents", token=tokens_e_root)[1]
         goals_e = request("GET", e.base + "/v1/goals", token=tokens_e_root)[1]
         emp_e = request("GET", e.base + "/v1/employees", token=tokens_e_root)[1]
-        table.add("换机：账号登录", "root1/member1", f"{bool(tokens_e_root)}/{bool(tokens_e_member)}",
-                  bool(tokens_e_root) and bool(tokens_e_member))
-        table.add("换机：账号树", before_root["accounts"], tree_e,
+        table.add("换机：主人直达", OWNER, bool(tokens_e_root),
+                  bool(tokens_e_root))
+        table.add("换机：主人身份", before_root["accounts"], tree_e,
                   tree_e == before_root["accounts"])
         table.add("换机：记忆", len(before_root["memory"]),
                   len(mem_e.get("entries") or []),
                   len(mem_e.get("entries") or []) == len(before_root["memory"]))
-        table.add("换机：知识库", 1, len(know_e.get("documents") or []),
-                  len(know_e.get("documents") or []) == 1)
+        table.add("换机：知识库", 2, len(know_e.get("documents") or []),
+                  len(know_e.get("documents") or []) == 2)
         table.add("换机：目标", 2, len(goals_e.get("goals") or []),
                   len(goals_e.get("goals") or []) == 2)
         table.add("换机：员工", len(before_root["employees"]),

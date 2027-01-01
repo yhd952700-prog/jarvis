@@ -1,6 +1,6 @@
 """换机四件事端到端验收：两条路线差分 / 目标目录 / 路径可移植 / 附件归属。
 
-同一份造数（账号树、员工、目标、记忆、会话、知识库、模型 Key、工作区附件）
+同一份造数（单人主人 local-session、员工、目标、记忆、会话、知识库、模型配置、工作区附件）
 上分别走：
 
 * **界面导出**：``POST /v1/owner/backup/export``（scope=all）→ 新机导入；
@@ -212,12 +212,12 @@ def _cli_file_bytes(payload: Dict[str, Any], rel: str) -> Optional[bytes]:
 
 SMALL_ATTACHMENTS = (
     ("uploads/root-manual.pdf", b"%PDF-1.4 jarvis root manual\n" * 64),
-    ("artifacts/root1/chart.svg", b"<svg><text>JARVIS-CHART</text></svg>\n" * 32),
-    ("artifacts/root1/summary.md", "根账号生成的换机摘要\n".encode("utf-8") * 32),
-    ("artifacts/member1/member-note.txt", "成员上传的说明\n".encode("utf-8") * 32),
+    ("artifacts/owner/chart.svg", b"<svg><text>JARVIS-CHART</text></svg>\n" * 32),
+    ("artifacts/owner/summary.md", "主人生成的换机摘要\n".encode("utf-8") * 32),
+    ("artifacts/owner/owner-note.txt", "主人上传的说明\n".encode("utf-8") * 32),
 )
-UNDER_LIMIT = "artifacts/root1/large-under-limit.bin"
-OVERSIZE = "artifacts/root1/large-oversize.bin"
+UNDER_LIMIT = "artifacts/owner/large-under-limit.bin"
+OVERSIZE = "artifacts/owner/large-oversize.bin"
 
 
 def seed_attachments(workspace: Path, oversize_mb: int) -> Dict[str, str]:
@@ -521,12 +521,11 @@ def main() -> int:
         attachment_hashes = seed_attachments(workspace, oversize_mb)
         small_rels = [rel for rel, _ in SMALL_ATTACHMENTS] + [UNDER_LIMIT]
         seed_artifact_index(workspace, small_rels)
-        seed_execution_journal(workspace, "artifacts/root1/chart.svg")
+        seed_execution_journal(workspace, "artifacts/owner/chart.svg")
         seed_runtime_traces(a.data_dir)
         a.start()
         tokens = base.seed(a)
         before_root = base.snapshot(a, tokens["root"])
-        before_member = base.snapshot(a, tokens["member"])
         time.sleep(2)
 
         # ---------------- 界面导出 ----------------
@@ -611,10 +610,8 @@ def main() -> int:
               str(imported.get("files")))
         ui_machine.stop()
         ui_machine.start()
-        ui_root = base.login(ui_machine, "root1")
-        ui_member = base.login(ui_machine, "member1")
+        ui_root = base.local_session(ui_machine)
         ui_after_root = base.snapshot(ui_machine, ui_root)
-        ui_after_member = base.snapshot(ui_machine, ui_member)
 
         # ---------------- CLI 恢复到空目录 ----------------
         section("CLI 恢复到空目录")
@@ -635,10 +632,8 @@ def main() -> int:
         cli_machine = base.Instance(target_root / "cli-machine", data_dir=cli_target)
         instances["CLI"] = cli_machine
         cli_machine.start()
-        cli_root = base.login(cli_machine, "root1")
-        cli_member = base.login(cli_machine, "member1")
+        cli_root = base.local_session(cli_machine)
         cli_after_root = base.snapshot(cli_machine, cli_root)
-        cli_after_member = base.snapshot(cli_machine, cli_member)
 
         # ---------------- 差分表 ----------------
         section("两条路线差分（实测）")
@@ -728,7 +723,7 @@ def main() -> int:
         ui_oversize_skipped = OVERSIZE in ui_skipped
 
         rows = [
-            ("账号树", _fmt_ok(f"{ui_accounts} 个"), _fmt_ok(f"{cli_accounts} 个")),
+            ("主人身份", _fmt_ok(f"{ui_accounts} 个"), _fmt_ok(f"{cli_accounts} 个")),
             ("登录凭据（PBKDF2）", _fmt_ok(f"{ui_credentials} 条"), _fmt_ok(f"{cli_credentials} 条")),
             ("员工", _fmt_ok(f"{ui_employees} 个"), _fmt_ok(f"{cli_employees} 个")),
             ("目标", _fmt_ok(f"{ui_goals} 个"), _fmt_ok(f"{cli_goals} 个")),
@@ -739,7 +734,9 @@ def main() -> int:
             ("知识库", _fmt_ok(f"{ui_vectors} 向量 / {ui_docs} 文档"),
              _fmt_ok(f"{cli_vectors} 向量 / {cli_docs} 文档")),
             ("模型配置", _fmt_ok(f"{ui_models} 条"), _fmt_ok(f"{cli_models} 条")),
-            ("模型 Key（可用）", _fmt_ok(f"{ui_keys} 个密文" + ("，含成员" if ui_member_keys else "")),
+            ("模型 Key（可用）",
+             _fmt_no("不随包（配置元数据 only，须重填）")
+             if ui_keys == 0 and not ui_member_keys else _fmt_ok(f"{ui_keys} 个密文"),
              _fmt_ok(f"{cli_keys} 个密文 + 主密钥")),
             ("模型主密钥 model_config.key",
              _fmt_no("不随包（导入端本机重新加密）"), _fmt_ok("随包（加密信封内）")),
@@ -774,9 +771,9 @@ def main() -> int:
 
         # 数量核对：两条路线恢复后与源机一致
         section("恢复后数据核对")
-        for label, before, after, member_after in (
-            ("界面导入", before_root, ui_after_root, ui_after_member),
-            ("CLI 恢复", before_root, cli_after_root, cli_after_member),
+        for label, before, after in (
+            ("界面导入", before_root, ui_after_root),
+            ("CLI 恢复", before_root, cli_after_root),
         ):
             for item in ("accounts", "employees", "goals", "memory", "sessions", "knowledge"):
                 if item == "memory":
@@ -786,39 +783,24 @@ def main() -> int:
                 else:
                     ok = before[item] == after[item]
                 check(
-                    f"{label} 根视角 {item} 与源机一致",
+                    f"{label} 主人视角 {item} 与源机一致",
                     ok,
                     f"{before[item]} -> {after[item]}",
                 )
-            for item in ("employees", "goals", "memory", "sessions", "knowledge"):
-                if item == "memory":
-                    ok = set(before_member[item]) <= set(member_after[item])
-                else:
-                    ok = before_member[item] == member_after[item]
-                check(
-                    f"{label} 成员视角 {item} 与源机一致",
-                    ok,
-                    f"{before_member[item]} -> {member_after[item]}",
-                )
-        for label, instance, token in (
-            ("界面导入", ui_machine, ui_root),
-            ("CLI 恢复", cli_machine, cli_root),
+        # 现行契约差分：界面 bundle 不带 Key（配置行在、status
+        # missing、须重填）；CLI 整机包带 Key 密文+主密钥（可用）。
+        for label, instance, token, expect_status in (
+            ("界面导入", ui_machine, ui_root, "missing"),
+            ("CLI 恢复", cli_machine, cli_root, "ok"),
         ):
             status, models = base.request("GET", instance.base + "/api/v2/model-hub/catalog", token=token)
+            rows = models.get("models") or []
             check(
-                f"{label} 模型 Key 开箱可用",
-                status == 200 and bool(models.get("models")),
+                f"{label} 模型配置行与 Key 状态（{expect_status}）",
+                status == 200 and len(rows) == 2
+                and all(row.get("api_key_status") == expect_status
+                        for row in rows),
                 f"{status} {str(models)[:200]}",
-            )
-            member_status, member_models = base.request(
-                "GET", instance.base + "/api/v2/model-hub/catalog", token=(
-                    ui_member if label == "界面导入" else cli_member
-                ),
-            )
-            check(
-                f"{label} 成员模型 Key 也在",
-                member_status == 200 and len(member_models.get("models") or []) == 1,
-                f"{member_status} {str(member_models)[:200]}",
             )
 
         # 附件字节一致
@@ -941,6 +923,10 @@ def main() -> int:
         print(f"界面 skipped：{ui_skipped}")
         print(f"CLI 回执 attachments：{cli_attachments}")
 
+        print("ROUTES_DIFF_HASH_EVIDENCE attachments="
+              f"{len(attachment_hashes)} "
+              + " ".join(f"{rel}={digest[:16]}"
+                         for rel, digest in sorted(attachment_hashes.items())))
         section("结论")
         print(table)
         if _failures:

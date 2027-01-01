@@ -12,13 +12,16 @@ name: backup-restore-e2e
 #      online backup + encrypted roundtrip + restore hash)
 #   3. tests/test_cli_backup_full_manager_actions.py (CLI manager
 #      create/seal/fresh list+info+verify/restore, Go hash)
-# NOT covered, named honestly (all stay NOT_VERIFIED):
-# - backup_migration_e2e.py + backup_routes_diff_e2e.py drive the
-#   deleted account-tree contract (register/login/member scope);
-#   Actions run 53182121994 proved register/login 404 against
-#   today's gateway. They need a legacy12-style re-aim to the
-#   single-user owner contract before they can run again; their
-#   interpreter/taskkill portability fix landed with this batch.
+#   4. scripts/acceptance/backup_migration_e2e.py (owner bundle
+#      export scope all/self -> fresh import, wrong-pass/tamper/
+#      corrupt refusal, disk-full retry, data-dir marker move)
+#   5. scripts/acceptance/backup_routes_diff_e2e.py (UI bundle vs
+#      CLI archive differential, target-dir cases, path scan,
+#      attachment sha256 evidence)
+# Faces 4-5 re-aimed database-82e01f067e4a to the loopback
+# local-session owner contract (legacy12; register/login deleted,
+# pinned 404 in-script; model keys do not travel in UI bundle).
+# NOT covered, named honestly (stays NOT_VERIFIED):
 # - backup_cross_version_e2e.py needs the 0.1.0 dist archive
 #   (dist/installer/_archive/.../jarvis-0.1.0.zip), not in repo.
 # No production data, no secrets: every script seeds its own
@@ -32,6 +35,10 @@ on:
       - "scripts/ops/backup_restore_drill.py"
       - "scripts/ops/db_migration_drill.py"
       - "tests/test_cli_backup_full_manager_actions.py"
+      - "scripts/acceptance/backup_migration_e2e.py"
+      - "scripts/acceptance/backup_routes_diff_e2e.py"
+      - "scripts/acceptance/backup_migration_e2e.py"
+      - "scripts/acceptance/backup_routes_diff_e2e.py"
       - "src/cli/backup_commands.py"
       - "src/common/file_hash.py"
       - "tests/test_backup_restore_e2e_workflow_guard.py"
@@ -162,6 +169,22 @@ jobs:
             2>&1 | tee /tmp/backup-e2e-evidence/cli-full-manager.log
           grep -E "CLI_BACKUP_(FULL_MANAGER|PLAINTEXT)_EVIDENCE" \
             /tmp/backup-e2e-evidence/cli-full-manager.log
+
+      - name: Acceptance backup migration e2e (owner contract)
+        run: |
+          set -o pipefail
+          TMPDIR=/tmp python scripts/acceptance/backup_migration_e2e.py \
+            2>&1 | tee /tmp/backup-e2e-evidence/backup-migration-e2e.log
+          grep -E "ACCEPTANCE_RESTORE_HASH_EVIDENCE|全部通过" \
+            /tmp/backup-e2e-evidence/backup-migration-e2e.log
+
+      - name: Acceptance backup routes-diff e2e (UI vs CLI)
+        run: |
+          set -o pipefail
+          TMPDIR=/tmp python scripts/acceptance/backup_routes_diff_e2e.py \
+            2>&1 | tee /tmp/backup-e2e-evidence/backup-routes-diff-e2e.log
+          grep -E "ROUTES_DIFF_HASH_EVIDENCE|全部通过" \
+            /tmp/backup-e2e-evidence/backup-routes-diff-e2e.log
 
       - name: Archive e2e evidence
         if: always()

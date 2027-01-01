@@ -10,15 +10,17 @@ everywhere (no gateway, no Go) and fails locally if a step, a
 trigger path, or the hash-evidence line is deleted, so coverage
 cannot silently stop again.
 
-Honesty boundaries pinned here too, all NOT_VERIFIED:
-- backup_migration_e2e.py / backup_routes_diff_e2e.py drive the
-  deleted account-tree contract (register/login/member scope);
-  Actions run 53182121994 proved register/login 404 today. They
-  stay out until re-aimed legacy12-style to single-user owner.
+database-82e01f067e4a re-aimed backup_migration_e2e.py /
+backup_routes_diff_e2e.py legacy12-style to the single-user
+loopback local-session owner contract and wired both into the
+workflow with restore-hash evidence lines; this guard pins that
+wiring and the deleted-route negative checks in-script.
+
+Honesty boundary still pinned NOT_VERIFIED:
 - backup_cross_version_e2e.py needs the 0.1.0 dist archive,
-  which is not in the repo. Adding either without its re-aim /
-  archive would turn the workflow red for a stale fixture, not
-  a backup defect; removing a pin requires landing that work.
+  which is not in the repo. Adding it without the archive would
+  turn the workflow red for a stale fixture, not a backup
+  defect; removing the pin requires landing that work.
 """
 from __future__ import annotations
 
@@ -30,6 +32,8 @@ WORKFLOW = ROOT / ".github" / "workflows" / "backup-restore-e2e.yml"
 SCRIPTS = (
     "scripts/ops/backup_restore_drill.py",
     "scripts/ops/db_migration_drill.py",
+    "scripts/acceptance/backup_migration_e2e.py",
+    "scripts/acceptance/backup_routes_diff_e2e.py",
 )
 
 
@@ -58,6 +62,8 @@ def test_workflow_runs_current_contract_faces_with_hash_evidence():
     assert "RESTORE_HASH_EVIDENCE" in workflow
     assert "archive_checksum=" in workflow
     assert "attachment_sha256=" in workflow
+    assert "ACCEPTANCE_RESTORE_HASH_EVIDENCE" in workflow
+    assert "ROUTES_DIFF_HASH_EVIDENCE" in workflow
     # No silent-green escapes.
     assert "continue-on-error" not in workflow
     assert "|| true" not in workflow
@@ -65,12 +71,10 @@ def test_workflow_runs_current_contract_faces_with_hash_evidence():
 
 def test_stale_faces_stay_named_not_verified():
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    # Named in the header as uncovered, never run as steps.
-    for name in ("backup_cross_version_e2e.py",
-                 "backup_migration_e2e.py",
-                 "backup_routes_diff_e2e.py"):
-        assert name in workflow, name
-        assert f"python scripts/acceptance/{name}" not in workflow, name
+    # Cross-version named in the header as uncovered, never run.
+    assert "backup_cross_version_e2e.py" in workflow
+    assert ("python scripts/acceptance/backup_cross_version_e2e.py"
+            not in workflow)
     # Ops drill seeds via the current local-session contract,
     # never the deleted register/login routes.
     drill = (ROOT / "scripts" / "ops"
@@ -78,6 +82,18 @@ def test_stale_faces_stay_named_not_verified():
     assert "/v1/auth/local-session" in drill
     assert "/v1/accounts/register" not in drill
     assert "/v1/auth/login" not in drill
+    # Acceptance faces seed via local-session owner; deleted
+    # register/login appear only as 404 negative checks in the
+    # migration seed, never as seeding calls.
+    migration = (ROOT / "scripts" / "acceptance"
+                 / "backup_migration_e2e.py").read_text(encoding="utf-8")
+    assert "/v1/auth/local-session" in migration
+    assert 'status == 404' in migration
+    assert "PASSWORDS" not in migration
+    routes = (ROOT / "scripts" / "acceptance"
+              / "backup_routes_diff_e2e.py").read_text(encoding="utf-8")
+    assert "base.local_session" in routes
+    assert "base.login" not in routes
     assert not (ROOT / "dist" / "installer" / "_archive").exists(), (
         "0.1.0 archive landed: wire backup_cross_version_e2e into "
         "backup-restore-e2e and drop this NOT_VERIFIED pin")
