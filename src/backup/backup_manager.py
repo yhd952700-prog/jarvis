@@ -1216,7 +1216,8 @@ class BackupManager:
                 # 模型 Key 材料永不入包（2026-11-15 起的规矩「备份不带 Key，
                 # 换电脑重新填」）：直接跳过并计数，不进
                 # ``extract_machine_bound_material``。
-                if fpath.name in _NEVER_ARCHIVE_BASENAMES:
+                if fpath.name in _NEVER_ARCHIVE_BASENAMES or \
+                        ".bak-identity-backfill-" in fpath.name:
                     self._excluded_key_files += 1
                     continue
                 file_info = self._read_source_file(fpath)
@@ -1480,7 +1481,8 @@ class BackupManager:
                 rel = fpath.relative_to(source_path).as_posix()
                 if rel.split("/")[0] in self.exclude_names:
                     continue
-                if fpath.name in _NEVER_ARCHIVE_BASENAMES:
+                if fpath.name in _NEVER_ARCHIVE_BASENAMES or \
+                        ".bak-identity-backfill-" in fpath.name:
                     self._excluded_key_files += 1
                     continue
                 # 子类净化钩子（运行时痕迹 / 明文凭据）：旧路

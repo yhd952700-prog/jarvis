@@ -811,7 +811,7 @@ def main() -> int:
                 status == 200 and len(rows) == 2
                 and all(row.get("api_key_status") == expect_status
                         for row in rows),
-                f"{status} {str(models)[:200]}",
+                f"{status} {[(r.get('name'), r.get('api_key_status'), r.get('api_key_set')) for r in rows]}",
             )
 
         # 附件字节一致

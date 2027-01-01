@@ -1165,6 +1165,9 @@ class BackupCommandManager:
             os.path.normcase(
                 os.path.abspath(str(target_root / "workspace" / "account_memory.sqlite3"))
             ): ("account_memory_migrations", "details"),
+            os.path.normcase(
+                os.path.abspath(str(target_root / "execution.journal"))
+            ): ("journal_events", "payload"),
         }
         from ..backup.path_rewrite import rewrite_sqlite_json_column
 
@@ -1182,6 +1185,37 @@ class BackupCommandManager:
                     f"恢复后的路径字段无法修正（{exc}）；"
                     "目标目录尚未写入，请换一个空目录重试。"
                 ) from exc
+        # jarvis_tasks.db migration_runs.source_path 纯路径列 +
+        # 文本文件（audit 备份 json 等）里的源机根：前缀改写。
+        for stage_path, final in staged:
+            if final.name == "jarvis_tasks.db":
+                try:
+                    from src.common.sqlite_connection import connect_sqlite
+                    connection = connect_sqlite(str(stage_path), timeout=10)
+                    try:
+                        cursor = connection.execute(
+                            "UPDATE migration_runs SET source_path = "
+                            "? || substr(source_path, ?) "
+                            "WHERE substr(source_path, 1, ?) = ?",
+                            (new, len(old) + 1, len(old), old))
+                        changed += cursor.rowcount if cursor.rowcount > 0 else 0
+                        connection.commit()
+                    finally:
+                        connection.close()
+                except sqlite3.Error:
+                    pass
+            elif final.suffix.lower() in (".json", ".jsonl") \
+                    and stage_path.is_file() \
+                    and stage_path.stat().st_size <= 16 * 1024 * 1024:
+                try:
+                    text = stage_path.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    continue
+                rewritten = text.replace(old, new).replace(
+                    old.replace("\\", "/"), new.replace("\\", "/"))
+                if rewritten != text:
+                    stage_path.write_text(rewritten, encoding="utf-8")
+                    changed += 1
         return changed
 
     def _stage_restore(
