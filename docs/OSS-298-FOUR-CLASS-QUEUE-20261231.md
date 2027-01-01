@@ -21,3 +21,8 @@ agent-browser, agent-reach, agent-s, agent-zero, agentscope, agno, airflow, anti
 bun, cherry-studio, comfyui, companyos, context-mode, cua, dramatiq, dsh-go, elasticsearch, firecrawl, gitnexus, karpathy-skills, lightpanda, meilisearch, mineru, openviking, phoenix, rtk, skyvern, syncthing, typesense, world-monitor
 
 口径：2类含巡逻真装小库与功能面不重复者；未知/待核家装前先核许可证与贴合，核不过转3/4类并登记，不报假数。
+
+## 补扫扩账（2026-12-31，详见 OSS-补扫漏家-20261231.md）
+
+外部新漏148家（1类30/2类40/3类46/4类32）+ 已声明未入台账268包名，台账扩为714条；
+许可证允许直接入装载队列整套用，受限32家找替代/学设计；锁内传递191家只登记。
