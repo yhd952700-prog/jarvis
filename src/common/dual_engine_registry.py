@@ -237,6 +237,10 @@ EXISTING_NODE_SURFACES = {
         "evidence": "src/common/hyperframes_status.py 以 node 子进程跑 @hyperframes/parsers 0.10.83 validateCompositionHtml（Hughes 2026-12-30 热门接入，Apache-2.0），HTML 经 stdin，未装诚实报 unavailable",
         "disposition": "无状态校验子进程，非引擎职责；不渲染/不启浏览器/不联网，状态权威仍 Python；随包 node_modules 暂存未装时诚实不可用，不冒充已校验",
     },
+    "echarts_render": {
+        "evidence": "src/ai/tools/oss_tools.py 以 node 子进程跑 frontend/scripts/echarts-render.mjs（Apache ECharts 6.1.0 SSR SVG，face6 整包接入），payload 经 stdin，未装诚实报 unavailable",
+        "disposition": "无状态渲染子进程，非引擎职责；不启浏览器/不联网，图表数据权威仍 Python；node 或脚本未就绪时诚实不可用，不冒充已渲染",
+    },
     "ui2_foundation": {
         "evidence": "ui2-clean/foundation.inline.js（五家前端纯函数移植落点）",
         "disposition": "前端内嵌 JS，非 Node 运行时；外观/形态锁定不变",

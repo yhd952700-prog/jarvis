@@ -119,6 +119,7 @@ def test_no_unregistered_node_subprocess_surfaces():
         "src/common/dual_engine_registry.py",
         "src/dual_engine/supervisor.py",
         "src/common/hyperframes_status.py",
+        "src/ai/tools/oss_tools.py",
     }
     pattern = re.compile(r"""which\(\s*["']node["']|node_bin\s*[:=]""")
     found = set()
