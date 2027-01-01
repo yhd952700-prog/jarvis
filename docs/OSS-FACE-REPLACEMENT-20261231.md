@@ -846,3 +846,33 @@
   真跑✓（平台服务面）入口△ 配套✓ CI△（本 workflow 绿，
   整仓 CI 终态另计）。不销账待权威裁定 + 前端真入口 +
   QG 独立验收。
+
+## 微调面 LLaMA-Factory / Unsloth 选一（2027-01-01 夜）
+- 选一：LLaMA-Factory 0.9.5 胜出（hiyouga/LlamaFactory，
+  Apache-2.0 全仓含 LlamaBoard WebUI，PyPI 整套官方包，
+  Python >=3.11）。Unsloth 落选：双许可证，核心 Apache-2.0
+  但 Studio/CLI 部分 AGPL-3.0、unsloth-zoo LGPL/AGPL 混杂，
+  受限只学设计不拿代码（补扫台账已定替代 unsloth→
+  llamafactory）。
+- 现状实查：shipped 微调面 src/ai/distill_finetune.py 只有
+  治理层（通道登记、50 美元成本上限、作业台账），真通道
+  一律拒绝提交、仅 stub，无真训练；付费蒸馏二期 Hughes
+  已停放。llamafactory/unsloth 均未装未声明。
+- 重活预检：torch CPU backend 避 CUDA 多 GB 载荷，tiny
+  random Llama 模型（MB 级）+ 8 行 alpaca 数据 CPU LoRA
+  真训 2 步证官方训练环（数据集登记/模板/adapter 落盘）；
+  真微调须 GPU + 模型权重（各有许可证），NOT_VERIFIED。
+  LlamaBoard 默认宽绑定无登录，POC 不起 WebUI，将来用须
+  钉 127.0.0.1。专用 finetune-verify workflow（60 分钟
+  超时）整装真跑 scripts/llamafactory_poc.py。本机 1.5 核
+  不装不跑。
+- 删自研：0 行（如实）。LLaMA-Factory 是第二训练权威
+  （自带 CLI/WebUI/数据集登记），接线须权威裁定（与
+  distill_finetune 治理层如何分工、付费蒸馏是否重启），
+  未裁定不进运行期依赖，仅 [llamafactory] extra 钉版 +
+  状态单出口 src/common/llamafactory_status.py + NOTICE
+  登记。
+- 五条件：真装△（Actions 整装待终态）真跑△（同左，真
+  GPU 微调 NOT_VERIFIED）入口△（status 字段，无生产
+  调用方）配套✓ CI△。剩余：finetune-verify 终态、权威
+  裁定、前端真入口、QG 独立验收。不销账。

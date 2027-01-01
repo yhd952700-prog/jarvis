@@ -1861,6 +1861,17 @@ voxcpm = [
 invokeai = [
     "invokeai==7.0.1",
 ]
+# LLaMA-Factory 微调整套官方用法（逐面换开源微调面，可选增强）：
+# pip install llamafactory + llamafactory-cli train <yaml>，
+# 单出口状态 src/common/llamafactory_status.py。Apache-2.0
+# （hiyouga/LlamaFactory 全仓含 LlamaBoard；模型权重各有
+# 许可证）；钉死 ==0.9.5（Python >=3.11），升级须重跑
+# scripts/llamafactory_poc.py。重模型/GPU 不进运行期依赖，
+# shipped 微调权威仍 distill_finetune 治理层，权威裁定前
+# 不接线，Actions 整套真跑（本机 1.5 核不装不跑）。
+llamafactory = [
+    "llamafactory==0.9.5",
+]
 # python-tuf 安全更新元数据整套官方用法（逐面换开源 python-tuf 面，
 # 可选增强）：ngclient.Updater 单出口 src/upgrade/tuf_client.py，
 # root/timestamp/snapshot/targets 验签+过期+防回滚+target 哈希

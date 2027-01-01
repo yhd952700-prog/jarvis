@@ -1,0 +1,56 @@
+name: finetune-verify
+
+on:
+  push:
+    branches: ["recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/finetune-verify.yml"
+      - "scripts/llamafactory_poc.py"
+      - "src/common/llamafactory_status.py"
+      - "tests/test_llamafactory_finetune_face.py"
+  pull_request:
+    paths:
+      - ".github/workflows/finetune-verify.yml"
+      - "scripts/llamafactory_poc.py"
+      - "src/common/llamafactory_status.py"
+      - "tests/test_llamafactory_finetune_face.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  llamafactory:
+    name: llamafactory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Heavy precheck (disk, python, memory)
+        run: |
+          df -h .
+          python --version
+          free -h
+
+      - name: Install LLaMA-Factory whole official set (uv, CPU torch backend)
+        run: |
+          python -m pip install --upgrade pip uv
+          uv venv --relocatable --prompt llamafactory --python 3.12 --python-preference only-managed .venv-llamafactory
+          uv pip install --python .venv-llamafactory/bin/python "llamafactory==0.9.5" --torch-backend=cpu --force-reinstall
+          .venv-llamafactory/bin/python -c "import llamafactory, torch; print(torch.__version__)"
+
+      - name: LLaMA-Factory official train POC (tiny model, CPU LoRA)
+        run: .venv-llamafactory/bin/python scripts/llamafactory_poc.py
