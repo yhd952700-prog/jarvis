@@ -49,6 +49,12 @@ from ..common.attachment_value import (
     attachment_display_name, attachment_name_or_none,
     attachment_path_or_none, chat_attachment_paths)
 from ..common.limit_value import clamped_limit
+from ..common.stream_admission import (
+    DeferredLeaseRelease,
+    ManagedStream,
+    StreamAdmissionBusy,
+    acquire_stream_lease,
+)
 from ..common.query_value import query_offset
 from ..common.search_value import (
     search_count,
@@ -173,8 +179,16 @@ def _accepts_kwarg(fn, name: str) -> bool:
     )
 
 
-async def _stream_with_cancel(iterator, cancel_token):
-    """把同步生成器搬进异步流；消费端取消时置位令牌并让生产端继续收口。"""
+async def _stream_with_cancel(iterator, cancel_token,
+                              on_worker_started=None,
+                              on_worker_done=None):
+    """把同步生成器搬进异步流；消费端取消时置位令牌并让生产端继续收口。
+
+    ``on_worker_started`` / ``on_worker_done`` bracket the producer
+    thread's true lifetime (I/J v48): admission lease release is
+    deferred to ``on_worker_done`` so a disconnect cannot free the
+    slot while the producer is still pinned closing out.
+    """
     loop = asyncio.get_running_loop()
     # 有界队列背压：消费端慢/断开时生产线程不得把整段生成攒进内存。
     queue: "asyncio.Queue[object]" = asyncio.Queue(maxsize=64)
@@ -206,9 +220,21 @@ async def _stream_with_cancel(iterator, cancel_token):
         except BaseException as exc:  # noqa: BLE001 - 由消费端决定如何收口
             deliver(_StreamStepError(exc))
         finally:
-            deliver(_STREAM_END)
+            try:
+                deliver(_STREAM_END)
+            finally:
+                if on_worker_done is not None:
+                    on_worker_done()
 
-    threading.Thread(target=pump, name="jarvis-sse-pump", daemon=True).start()
+    if on_worker_started is not None:
+        on_worker_started()
+    try:
+        threading.Thread(
+            target=pump, name="jarvis-sse-pump", daemon=True).start()
+    except BaseException:
+        if on_worker_done is not None:
+            on_worker_done()
+        raise
     completed = False
     try:
         while True:
@@ -2418,13 +2444,36 @@ def chat_stream(
     重复提交（连点/重发）同样走幂等：后来者不会第二次调用模型，而是等首个
     流结束后重放同一份内容（结束帧带 ``deduplicated: true``）。
     """
-    dedup_key, dedup_ttl = _dedup_token(
-        principal, req, idempotency_key,
-        space_id=_clean_space_id(space_id))
-    dedup_entry, cached = _dedup_claim(dedup_key, dedup_ttl)
+    # Bounded stream admission (I/J v48): each chat stream pins a
+    # producer thread, a 64-frame queue, the session turn lock and
+    # a live model generation, with no concurrency bound.  Acquire
+    # after authz asserts but before dedup/model work, so a full
+    # pool fails fast 503 retryable without consuming the dedup
+    # claim (a later retry can still execute exactly once) and
+    # without touching the model.
+    try:
+        lease = acquire_stream_lease()
+    except StreamAdmissionBusy:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "chat_stream_busy", "retryable": True,
+                    "message": "对话流连接已满，请稍后再试。"},
+            headers={"Retry-After": "5"}) from None
+    try:
+        dedup_key, dedup_ttl = _dedup_token(
+            principal, req, idempotency_key,
+            space_id=_clean_space_id(space_id))
+        dedup_entry, cached = _dedup_claim(dedup_key, dedup_ttl)
+    except BaseException:
+        lease.release()
+        raise
     if cached is not None:
+        async def _replay():
+            for item in _replay_cached_stream(req, cached):
+                yield item
+
         return EventSourceResponse(
-            _replay_cached_stream(req, cached), sep="\n"
+            ManagedStream(_replay(), lease.release), sep="\n"
         )
     turn_prepared = False
     try:
@@ -2471,21 +2520,28 @@ def chat_stream(
                 assistant.adopt_presaved_turn(int(presaved_turn))
     except Exception as exc:
         _dedup_fail(dedup_entry)
+        lease.release()
         mapped = _storage_http_error(exc) or _binding_http_error(exc)
         if mapped is not None:
             raise mapped from exc
         raise
     except BaseException:
         _dedup_fail(dedup_entry)
+        lease.release()
         raise
 
     # 首个请求的最终结果；只有 completed 才会被缓存供重发复用。
     outcome: Dict[str, object] = {"payload": None}
 
     # 客户端断开时由消费端置位：生成线程据此停止消费、按「用户中断」收口。
-    from ..ai.providers import TurnCancelToken
+    try:
+        from ..ai.providers import TurnCancelToken
 
-    cancel_token = TurnCancelToken()
+        cancel_token = TurnCancelToken()
+    except BaseException:
+        _dedup_fail(dedup_entry)
+        lease.release()
+        raise
 
     def event_stream():
         # 提示词注入必须覆盖整个惰性生成周期；生成器关闭时 finally 恢复原值。
@@ -2744,10 +2800,32 @@ def chat_stream(
     # 帧层 sse-starlette（BSD-3）：sep="\n" 保旧帧字节形状
     # ``data: {json}\n\n``；断连由其 task group 取消消费端，
     # _stream_with_cancel 的 finally 置位 cancel_token 收口。
-    return EventSourceResponse(
-        _stream_with_cancel(serialized_stream(), cancel_token),
-        sep="\n",
-    )
+    # Admission lease (v48): ManagedStream cleanup fires on
+    # disconnect/end/unstarted-close, but DeferredLeaseRelease
+    # holds the slot until the producer thread truly ends, so
+    # abandoned producers cannot accumulate past the cap; a stream
+    # closed before its first frame (producer never started)
+    # releases immediately instead of leaking.
+    # Never-started close must also fail the dedup claim: the
+    # serialized generator's finally will never run, and a
+    # duplicate would otherwise wait out the full dedup deadline
+    # for a stream that never executed.
+    guard = DeferredLeaseRelease(
+        lease, on_never_started=lambda: _dedup_fail(dedup_entry))
+    try:
+        return EventSourceResponse(
+            ManagedStream(
+                _stream_with_cancel(
+                    serialized_stream(), cancel_token,
+                    on_worker_started=guard.worker_started,
+                    on_worker_done=guard.worker_done),
+                guard.cleanup),
+            sep="\n",
+        )
+    except BaseException:
+        _dedup_fail(dedup_entry)
+        lease.release()
+        raise
 
 
 def _readable_session_owners(context: AccountContext) -> Tuple[str, ...]:

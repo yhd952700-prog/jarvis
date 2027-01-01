@@ -44,6 +44,11 @@ from src.common.sse_value import (
     frame_reason_or_default,
     screenshot_bytes_or_none,
 )
+from src.common.stream_admission import (
+    ManagedStream,
+    StreamAdmissionBusy,
+    acquire_stream_lease,
+)
 
 # Bounded admission for sync screenshot fetch in the SSE frame
 # streams: bare to_thread admitted unbounded streams, each frame
@@ -504,6 +509,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             if seq + 1 < frames:
                 await asyncio.sleep(interval)
 
+    def _acquire_screen_lease_or_503():
+        # Bounded stream admission (I/J v48): the capture pool bounds
+        # per-frame fetch concurrency, but stream count itself was
+        # unbounded -- each stream pins a generator for up to 600
+        # frames and keeps contending the capture pool.  Full fails
+        # fast before any capture is touched.
+        try:
+            return acquire_stream_lease()
+        except StreamAdmissionBusy:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "desktop_stream_busy", "retryable": True,
+                        "message": "画面流连接已满，请稍后再试。"},
+                headers={"Retry-After": "5"}) from None
+
     @router.get("/sessions/{session_id}/screen/stream")
     def session_screen_stream(session_id: str,
                               interval_ms: int = Query(default=1000),
@@ -511,13 +531,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                               viewer: Any = Depends(dependency)) -> EventSourceResponse:
         """桌面真帧 SSE 流；无真画面首帧即 409（Linux/fake 明示）。"""
         _require_owner(viewer)
+        lease = _acquire_screen_lease_or_503()
         try:
-            first = _svc().screen_frame(session_id)
-        except Exception as exc:  # noqa: BLE001
-            raise _map_error(exc)
-        if frame_parts_or_none(first) is None:
-            raise _http(409, "screen_unavailable",
-                        frame_reason_or_default(first, "无真画面"))
+            try:
+                first = _svc().screen_frame(session_id)
+            except Exception as exc:  # noqa: BLE001
+                raise _map_error(exc)
+            if frame_parts_or_none(first) is None:
+                raise _http(409, "screen_unavailable",
+                            frame_reason_or_default(first, "无真画面"))
+        except BaseException:
+            lease.release()
+            raise
 
         def fetch():
             parts = frame_parts_or_none(_svc().screen_frame(session_id))
@@ -525,8 +550,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                 raise RuntimeError("screen_unavailable")
             return parts
 
+        # ManagedStream releases the lease even if the client
+        # disconnects before the first frame (unstarted generator).
+        # A fetch already in flight keeps its own bounded capture
+        # slot until the worker thread truly ends.
         return EventSourceResponse(
-            _sse_frames(fetch, interval_ms, max_frames), sep="\n",
+            ManagedStream(
+                _sse_frames(fetch, interval_ms, max_frames),
+                lease.release),
+            sep="\n",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @router.get("/bots/{bot_key}/browser/screen/stream")
@@ -536,16 +568,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                                   viewer: Any = Depends(dependency)) -> EventSourceResponse:
         """该 Bot 浏览器真截图 SSE 流；未启动首帧即 409 明示。"""
         _require_owner(viewer)
-        from src.ai.tools.browser_tools import BrowserError, get_bot_session
-
+        lease = _acquire_screen_lease_or_503()
         try:
-            first = get_bot_session(
-                bot_key, space_id=space_id).screenshot_png()
-        except BrowserError as exc:
-            raise _http(409, "browser_screen_unavailable",
-                        type(exc).__name__)
-        if screenshot_bytes_or_none(first) is None:
-            raise _http(409, "browser_screen_unavailable", "无真截图")
+            from src.ai.tools.browser_tools import BrowserError, get_bot_session
+
+            try:
+                first = get_bot_session(
+                    bot_key, space_id=space_id).screenshot_png()
+            except BrowserError as exc:
+                raise _http(409, "browser_screen_unavailable",
+                            type(exc).__name__)
+            if screenshot_bytes_or_none(first) is None:
+                raise _http(409, "browser_screen_unavailable", "无真截图")
+        except BaseException:
+            lease.release()
+            raise
 
         def fetch():
             import hashlib
@@ -557,7 +594,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             return "image/png", data, hashlib.sha256(data).hexdigest()
 
         return EventSourceResponse(
-            _sse_frames(fetch, interval_ms, max_frames), sep="\n",
+            ManagedStream(
+                _sse_frames(fetch, interval_ms, max_frames),
+                lease.release),
+            sep="\n",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     # -- per-bot 终端：flag 默认关 + 每命令逐条审批（computer/terminal）--
