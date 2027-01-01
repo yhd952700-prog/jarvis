@@ -573,3 +573,6 @@
   tests/test_garak_actions_face.py 同批；NOTICE 未登记因 dev-only
   不随包（registry shipped:false 为据）。
 - 五条件：真装/真跑待 Actions 终态；不销账待 QG。
+- CI 终态：tools-verify run 53104481043 @40bff8dde，Presidio 步
+  success（整套安装+analyzer/anonymizer 真跑过），整 run 红在
+  echarts face6 步（既有欠账，非本面）；五条件未齐，不销账。
