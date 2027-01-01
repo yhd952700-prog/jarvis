@@ -156,6 +156,45 @@ def default_generate(prompt: str, *, requester: Optional[str] = None) -> str:
     return text
 
 
+#: I/J v55: process-wide admission for model-call worker threads.
+#: Every call used to spawn a fresh daemon thread and a timeout only
+#: abandoned the wait, so repeated timeouts against a hung provider
+#: accumulated hung threads without limit (probe: 6 timed-out calls
+#: = 6 hung ``jarvis-llm-call`` threads).  A slot is taken before the
+#: thread starts and released only when the worker truly ends, so a
+#: timed-out call keeps occupying its slot until the provider call
+#: actually returns; full admission fails fast retryable instead of
+#: spawning another thread.
+_llm_inflight_count = 0
+_LLM_INFLIGHT_LOCK = threading.Lock()
+_LLM_MAX_IN_FLIGHT_DEFAULT = 32
+
+
+def _llm_max_in_flight() -> int:
+    raw = os.environ.get("JARVIS_LLM_MAX_IN_FLIGHT", "")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return _LLM_MAX_IN_FLIGHT_DEFAULT
+    return max(1, min(1024, value))
+
+
+def _acquire_llm_slot() -> bool:
+    global _llm_inflight_count
+    cap = _llm_max_in_flight()
+    with _LLM_INFLIGHT_LOCK:
+        if _llm_inflight_count >= cap:
+            return False
+        _llm_inflight_count += 1
+        return True
+
+
+def _release_llm_slot() -> None:
+    global _llm_inflight_count
+    with _LLM_INFLIGHT_LOCK:
+        _llm_inflight_count = max(0, _llm_inflight_count - 1)
+
+
 def generate_with_timeout(
     generator: Callable[[str], str],
     prompt: str,
@@ -172,6 +211,13 @@ def generate_with_timeout(
     budget = timeout_seconds_or_default(
         timeout, DEFAULT_TIMEOUT_SECONDS, high=3600.0) \
         if timeout is not None else model_timeout_seconds()
+    if not _acquire_llm_slot():
+        busy = ModelUnavailable(
+            "模型调用并发已满（在途调用含已超时未返回的），请稍后重试。",
+            retryable=True,
+        )
+        busy.code = "model_busy"
+        raise busy
     box: Dict[str, Any] = {}
 
     def _worker() -> None:
@@ -182,11 +228,19 @@ def generate_with_timeout(
             box["value"] = ctx.run(generator, prompt)
         except BaseException as exc:  # noqa: BLE001 - transported to caller
             box["error"] = exc
+        finally:
+            # Slot frees only when the worker truly ends: a caller
+            # timeout abandons the wait, not the provider call.
+            _release_llm_slot()
 
     thread = threading.Thread(
         target=_worker, name="jarvis-llm-call", daemon=True
     )
-    thread.start()
+    try:
+        thread.start()
+    except BaseException:
+        _release_llm_slot()
+        raise
     thread.join(budget)
     if thread.is_alive():
         raise TimeoutError(f"模型调用超过 {budget:g} 秒未返回")
