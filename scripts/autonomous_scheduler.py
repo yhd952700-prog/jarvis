@@ -351,6 +351,12 @@ SEED = [
      "pika-kafka-python choose-one whole official set +配套 same batch",
      "Five conditions + QG pass per project, loser not installed",
      "replenish"),
+    # Replenished 2027-01-01 sbom batch6 QG pass claimed batch7,
+    # buffer upcoming empty: next 714 class-2 faces.
+    ("sbom", "179/714 OSS ledger winner batch 8: notify/cache faces", 2, "heavy",
+     "ntfy + valkey whole official set +配套 same batch, licence first",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",
