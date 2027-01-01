@@ -279,7 +279,7 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
     expected = dict(_requirements_pins())
     for registry in (gen.NATIVE_COMPONENTS, gen.FRONTEND_COMPONENTS,
                      gen.DEV_GATE_COMPONENTS,
-                     gen.TRIMMED_COMPONENTS):
+                     gen.TRIMMED_COMPONENTS, gen.OSS_FACE_COMPONENTS):
         for entry in registry:
             expected[_normalize(entry[0])] = entry[1]
     for family in ("hermes", "paperclip", "openclaw", "rakazo",

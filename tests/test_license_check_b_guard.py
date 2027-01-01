@@ -133,7 +133,7 @@ def test_inventory_registered_requires_a_license(tmp_path):
     }
     drift = inventory.check_drift(
         {"foo": "1"}, {"foo": "1", **inventory.NATIVE_COMPONENTS},
-        committed, ported={}, dual={}, frontend={}, dev_gate={}, trimmed={},
+        committed, ported={}, dual={}, frontend={}, dev_gate={}, trimmed={}, oss_face={},
         registry={"foo": {"name": "foo", "license": "AGPL-3.0",
                           "risk": "high"}},
     )

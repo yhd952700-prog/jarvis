@@ -192,14 +192,18 @@ def test_license_inventory_frontend_caliber():
     # 必须进 license_inventory 口径，守卫才绿。
     assert mod.check_drift(pins, sbom, committed) == []
     frontend = mod.frontend_components()
-    assert len(frontend) == 13
+    assert len(frontend) == 24  # FRONTEND_COMPONENTS 现表（曾 13，扩表后同步）
     assert len(sbom) == (
         len(pins) + len(mod.NATIVE_COMPONENTS)
         + len(mod.ported_components())
-        + len(mod.dual_engine_components()) + len(frontend))
+        + len(mod.dual_engine_components()) + len(frontend)
+        + len(mod.DEV_GATE_COMPONENTS) + len(mod.trimmed_components())
+        + len(mod.oss_face_components()))
     # 合成漂移：frontend 缺项/版本漂移/未登记多出都报。
     base = {**pins, **mod.NATIVE_COMPONENTS, **mod.ported_components(),
-            **mod.dual_engine_components(), **frontend}
+            **mod.dual_engine_components(), **frontend,
+            **mod.DEV_GATE_COMPONENTS, **mod.trimmed_components(),
+            **mod.oss_face_components()}
     assert mod.check_drift(pins, base, committed) == []
     missing = dict(base)
     missing.pop(next(iter(frontend)))
