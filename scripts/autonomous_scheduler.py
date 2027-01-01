@@ -132,6 +132,21 @@ SEED = [
     ("reliability", "True-backend rehearsal gates (no formal switch)", 3, "light",
      "Rehearsal only; formal gateway switch needs Hughes acceptance",
      "Gate evidence list, switch NOT performed", "replenish"),
+    # Replenished 2026-12-31 reliability queue empty: real debts from
+    # 179 face ledger (face5 QG residue, face1 entry) + G audit garak.
+    ("reliability", "Face5 remaining eval judgements disposition", 1, "light",
+     "Delete zero-production-caller eval judgement pile in eval_value; "
+     "promptfoo whole official set stays sole assertion authority",
+     "Symbols gone, guard tests assert absence, promptfoo suite shape kept",
+     "replenish"),
+    ("reliability", "Face1 cachetools frontend entry Hughes can click", 2, "light",
+     "Close face-1 entry debt: clickable status/run surface, no fake green",
+     "Entry true-run evidence or honest unavailable, guard tests pass",
+     "replenish"),
+    ("reliability", "garak red-team eval Actions true-run", 3, "heavy",
+     "Close G-audit NOT_VERIFIED: garak truly runs on Actions runner",
+     "Actions run evidence with counts, no local model bloat",
+     "replenish"),
 ]
 
 

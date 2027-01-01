@@ -6,6 +6,10 @@ This file is the human-readable snapshot; the store is the truth. Refresh
 with `python3 scripts/autonomous_scheduler.py status`.
 
 Seeded 2026-12-31: 20 tasks (12 route queue + 8 replenishment).
+Replenished 2026-12-31 (reliability queue empty, done 4): +3 real debts
+from 179 face ledger / G audit — face5 remaining eval judgements
+disposition (P1 light), face1 cachetools frontend entry (P2 light),
+garak Actions true-run NOT_VERIFIED debt (P3 heavy).
 
 ## Route 1 ci — CI修红线
 - CI 26 unique FAILED terminal adjudication (heavy/Actions)

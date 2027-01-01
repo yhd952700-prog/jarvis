@@ -36,7 +36,6 @@ def test_evil_membership_faces_fail_closed():
     from src.common.compat_value import judged_action
     from src.common.diagnostics_value import safe_mapping
     from src.common.distill_value import category_or_none
-    from src.common.eval_value import judged_metric_verdict
     from src.common.github_value import opt_text
     from src.common.gitlab_value import gitlab_state_value
     from src.common.invite_value import invite_row_field_or_none
@@ -64,7 +63,6 @@ def test_evil_membership_faces_fail_closed():
     assert safe_mapping({"ok": True}, ["ok"], bool_fields=NESTED) == {"ok": True}
     assert category_or_none("summary", NESTED) is None
     assert category_or_none("x", {"a": EVIL}) is None
-    assert judged_metric_verdict(0.5, 0.5, EVIL, "ok") is None
     with pytest.raises(ValueError):
         opt_text("x", "field", EvilDate(2026, 1, 1))
     assert gitlab_state_value("opened", EVIL) == ""
@@ -91,7 +89,6 @@ def test_benign_exact_values_keep():
     from src.common.compat_value import judged_action
     from src.common.diagnostics_value import safe_mapping
     from src.common.distill_value import category_or_none
-    from src.common.eval_value import judged_metric_verdict
     from src.common.github_value import opt_text
     from src.common.gitlab_value import gitlab_state_value
     from src.common.invite_value import invite_row_field_or_none
@@ -116,7 +113,6 @@ def test_benign_exact_values_keep():
     assert judged_action("downgrade", {"downgrade"}) == "downgrade"
     assert safe_mapping({"ok": True}, ["ok"], bool_fields=["ok"]) == {"ok": True}
     assert category_or_none("summary", ["summary"]) == "summary"
-    assert judged_metric_verdict(0.9, 0.5, "higher_is_better", "ok") == "pass"
     assert opt_text("x", "field", 10) == "x"
     assert gitlab_state_value("opened", {"opened"}) == "opened"
     assert invite_row_field_or_none("principal", ["principal"]) == "principal"

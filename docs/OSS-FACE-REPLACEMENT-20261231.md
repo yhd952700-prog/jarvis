@@ -214,6 +214,15 @@
   真装✓（CI runner）真跑✓ 入口✓（status 先例，点不到跑
   套件明示）配套△（SBOM npm 未在册）CI✓。仍不销账，
   欠 SBOM npm 类目+剩余评测判定去留+入口跑套件。
+- 剩余评测判定去留已处置（2026-12-31 reliability 补队列
+  reliability-bda71ac2c651）：judged_online_sample/
+  online_sample_may_score/judged_metric_verdict/
+  metric_case_may_pass/judged_experiment_run/
+  experiments_may_compare 零生产调用方判定堆整删
+  （eval_value 531→403 行），三审计守卫改删符号断言，
+  cluster19 同步去引用；promptfoo 整套仍唯一断言权威。
+  在线采样/指标方向/实验比较须真调用方+成熟上游整套
+  才回，不留判定。面5 仍欠 SBOM npm+入口跑套件，不销账。
 
 ### 面 6：图表 → Apache ECharts 6.1.0（Apache-2.0）2026-12-31
 - 换哪面：chart_echarts_spec 只出规格 JSON 的假面（自研手拼
