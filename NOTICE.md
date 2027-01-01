@@ -1659,3 +1659,4 @@ OpenSandbox (opensandbox 1.3.2, Apache-2.0, The OpenSandbox Authors / AAIF): opt
 
 VoxCPM (voxcpm 2.0.3, Apache-2.0, Copyright OpenBMB) + VoxCPM-0.5B weights (Apache-2.0): optional [voxcpm] extra, TTS status single exit src/common/voxcpm_tts_status.py; whole official set proven on Actions, weights not bundled.
 InvokeAI (invokeai 7.0.1, Apache-2.0, Copyright invoke-ai/InvokeAI contributors): optional [invokeai] extra, image status single exit src/common/invokeai_status.py; whole official set proven on Actions, model weights not bundled and carry their own licences.
+Activepieces CE (ghcr.io/activepieces/activepieces:0.95.0, MIT core outside ee dirs, Copyright Activepieces contributors): automation platform status single exit src/common/activepieces_platform_status.py; whole official image proven on Actions only, not bundled, ee never enabled.

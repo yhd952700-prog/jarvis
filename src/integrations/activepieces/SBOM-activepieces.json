@@ -11,6 +11,15 @@
       "upstream": "github.com/activepieces/activepieces@848823f packages/pieces/core/http",
       "usage": "executed unmodified as Node subprocess (runtime/runner.cjs) via connect_apps account channel; not vendored in git",
       "dependencies": []
+    },
+    {
+      "name": "activepieces CE platform image",
+      "version": "0.95.0",
+      "license": "MIT (core outside ee dirs)",
+      "source": "ghcr.io/activepieces/activepieces:0.95.0",
+      "upstream": "github.com/activepieces/activepieces release 0.95.0",
+      "usage": "whole official Docker image evaluated on Actions automation-verify only; not bundled, AP_EDITION=ce, ee never enabled",
+      "dependencies": []
     }
   ],
   "excluded": [

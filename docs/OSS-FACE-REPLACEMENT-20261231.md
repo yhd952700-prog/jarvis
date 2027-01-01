@@ -811,3 +811,31 @@
   真装✓ 真跑✓（服务面）入口△ 配套✓ CI△（本 workflow
   绿，整仓 CI 终态另计）。不销账待权威裁定 + 前端真入口
   + QG 独立验收。
+
+## 自动化面 Activepieces CE / n8n 选一（2027-01-01 夜）
+- 选一：Activepieces CE 0.95.0 胜出（activepieces/activepieces，
+  MIT core，ee 目录商业许可永不启用，官方整套 Docker 镜像
+  ghcr.io/activepieces/activepieces:0.95.0 钉版不用 latest——
+  上游 latest 标签 2026 年曾数月停滞）。n8n 落选：Sustainable
+  Use License 受限，只学设计不拿代码（补扫台账已定替代）。
+- 现状实查：shipped 仅 @activepieces/piece-http 0.13.8 经
+  connect_apps 执行（src/integrations/activepieces，SBOM/
+  NOTICE/锁齐），平台整套未装；工作流权威 src/workflow。
+- 重活预检：官方单容器 hobbyist 路线 AP_DB_TYPE=PGLITE +
+  AP_REDIS_TYPE=MEMORY + AP_EDITION=ce（官方一键安装器写
+  AP_EDITION=ee 故不用）+ AP_TELEMETRY_ENABLED=false +
+  SANDBOX_CODE_ONLY，密钥 runner 内现生成不入仓；生产路线
+  官方 Compose app+worker+Postgres pgvector+Redis
+  （>=2 vCPU/4GB）NOT_VERIFIED。专用 automation-verify
+  workflow（30 分钟超时）整装真跑 scripts/activepieces_poc.py，
+  断言 /api/v1/health 200 + 前端 root 200；flow 创建/执行
+  NOT_VERIFIED。本机 1.5 核不装不跑（GB 级镜像）。
+- 删自研：0 行（如实）。CE 平台是第二工作流/自动化权威
+  （自带服务/DB/队列），接线须权威裁定（与 src/workflow、
+  piece-http 执行面如何分工），未裁定不进运行期，仅状态
+  单出口 src/common/activepieces_platform_status.py +
+  NOTICE/SBOM 登记。
+- 五条件：真装△（Actions 整装待终态）真跑△（同左，flow
+  执行 NOT_VERIFIED）入口△（status 字段，无生产调用方）
+  配套✓ CI△。剩余：automation-verify 终态、权威裁定、
+  前端真入口、QG 独立验收。不销账。
