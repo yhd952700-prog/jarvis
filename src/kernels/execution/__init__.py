@@ -107,6 +107,51 @@ __all__ = ["ContextInput", "ContextInputType", "get_resource_manager", "Resource
 
 logger = logging.getLogger("jarvis.kernel.execution")
 
+# Bounded admission for capability worker threads (I/J v54).
+# ``ActionExecutor.execute`` runs the capability on a fresh
+# one-worker pool and abandons the wait at ``timeout_seconds``;
+# the worker thread itself keeps running.  Admission was
+# unbounded, so repeated timeouts accumulated abandoned threads
+# without limit (probe: 6 timed-out actions = 6 hung threads,
+# growing linearly).  One process-wide slot count (shared across
+# executor instances, so constructing more executors cannot
+# multiply it): full fails fast retryable BEFORE the idempotency
+# claim, so a busy rejection never burns the claim, and the slot
+# is released only when the worker future truly ends, so a
+# timeout cannot free it early.
+_ACTION_SLOT_LOCK = threading.Lock()
+_ACTION_INFLIGHT = 0
+
+
+def _action_max_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_ACTION_MAX_IN_FLIGHT") or "").strip()
+    try:
+        value = int(raw) if raw else 64
+    except ValueError:
+        value = 64
+    return max(1, min(1024, value))
+
+
+def _try_acquire_action_slot():
+    """Take one worker slot; return an idempotent release or None."""
+    global _ACTION_INFLIGHT
+    with _ACTION_SLOT_LOCK:
+        if _action_max_in_flight() <= _ACTION_INFLIGHT:
+            return None
+        _ACTION_INFLIGHT += 1
+    released = False
+
+    def _release(_future=None) -> None:
+        nonlocal released
+        global _ACTION_INFLIGHT
+        with _ACTION_SLOT_LOCK:
+            if released:
+                return
+            released = True
+            _ACTION_INFLIGHT = max(0, _ACTION_INFLIGHT - 1)
+
+    return _release
+
 #: 执行器接线错误（resolver 返回了非 callable，如员工名字符串）时，任务结果里
 #: 只给人能照着做的提示；Python 异常原文只写日志，不写进用户可见的任务结果。
 EXECUTOR_NOT_WIRED_MESSAGE = (
@@ -1768,6 +1813,14 @@ class ActionExecutor:
                 )
                 if not gate.allowed:
                     return self._ledger_missing_refusal(action, start_time, gate)
+                # Bounded worker admission (v54) BEFORE the
+                # idempotency claim: a busy rejection must not burn
+                # the claim, and the slot frees only when the
+                # worker thread truly ends (done callback below),
+                # never at timeout.
+                release_slot = _try_acquire_action_slot()
+                if release_slot is None:
+                    return self._action_busy_result(action, start_time)
                 # ACTION-01: 不可重入工具的稳定幂等键在此生效。先原子占坑再执行，
                 # 重试/重启命中同一 action id 时直接返回首次结果，绝不再执行一次。
                 idem_key = self._action_idempotency_key(action)
@@ -1779,13 +1832,16 @@ class ActionExecutor:
                     except Exception as exc:
                         # 账本存在但写不进去（磁盘只读/权限不足）：无法证明
                         # "只执行一次"，不可重入动作一律 fail-closed 拒绝执行。
+                        release_slot()
                         return self._ledger_unavailable_result(action, exc, start_time)
                     if claimed is None:
+                        release_slot()
                         return self._ledger_unavailable_result(
                             action,
                             RuntimeError("journal claim verdict garbage"),
                             start_time)
                     if not claimed:
+                        release_slot()
                         return self._replay_action(action, idem_key, start_time)
                 # Real timeout enforcement: ``timeout_seconds`` used to be
                 # metadata only, so a hung tool kept the whole goal hostage and
@@ -1803,14 +1859,21 @@ class ActionExecutor:
                     # parallel-wave pool already does. Without this a
                     # goal bound to a Space loses its attribution at
                     # exactly the tool-execution hop.
-                    future = pool.submit(
-                        contextvars.copy_context().run,
-                        invoke_capability_executor,
-                        executor,
-                        action.capability_id,
-                        action.inputs,
-                        action.id,
-                    )
+                    try:
+                        future = pool.submit(
+                            contextvars.copy_context().run,
+                            invoke_capability_executor,
+                            executor,
+                            action.capability_id,
+                            action.inputs,
+                            action.id,
+                        )
+                    except BaseException:
+                        release_slot()
+                        raise
+                    # Slot frees when the worker truly ends; a
+                    # timeout below only abandons the wait.
+                    future.add_done_callback(release_slot)
                     try:
                         raw = future.result(timeout=timeout_seconds)
                     except FuturesTimeout:
@@ -1991,6 +2054,45 @@ class ActionExecutor:
         if capability_is_reentrant(action.capability_id):
             return None
         return action.id
+
+    def _action_busy_result(
+        self, action: Action, start_time: datetime
+    ) -> ActionResult:
+        """Worker slots full: fail fast retryable, work untouched.
+
+        Returned before the idempotency claim, so retrying the
+        same action later executes normally (v54).
+        """
+        duration_ms = int((utc_now() - start_time).total_seconds() * 1000)
+        error = "执行线程已满（挂死动作占满槽位），本次未执行，请稍后重试"
+        publish_event(
+            type="action_failed",
+            source="execution_kernel",
+            data=_with_agent({
+                "action_id": action.id,
+                "task_id": action.task_id,
+                "capability_id": action.capability_id,
+                "status": "action_busy",
+                "error": error,
+            }, _event_agent_id(action=action), action.correlation_id),
+            correlation_id=action.correlation_id,
+            scope=EventScope(action.scope),
+            priority=EventPriority.HIGH,
+        )
+        return ActionResult(
+            action_id=action.id,
+            success=False,
+            output={
+                "success": False,
+                "status": "busy",
+                "executed": False,
+                "capability": action.capability_id,
+            },
+            error=error,
+            duration_ms=duration_ms,
+            error_code="action_busy",
+            retryable=True,
+        )
 
     def _ledger_missing_refusal(
         self,
