@@ -447,6 +447,49 @@ def _clean_task_entry(record: Dict[str, Any]) -> Dict[str, Any]:
     return entry
 
 
+#: ci732626: _Store._write re-cleans EVERY row on every
+#: write, and cleaning one row runs ~8 TS judgement calls
+#: (policy limits/period/warn ratio). Settlement is
+#: read-modify-write of the whole document, so N settlements
+#: over an N-row table cost O(N^2) judgement IPC calls
+#: serialised behind the process write lock -- the
+#: 20-concurrent x 10-round closure test timed out at 300s
+#: with every worker queued on that lock. Cleaning is a
+#: pure function of the row, so memoise it by canonical row
+#: JSON (bounded; a changed row is a different key and is
+#: re-judged in full, stored garbage still never rides).
+_CLEAN_ROW_CACHE: Dict[str, Dict[str, Any]] = {}
+_CLEAN_ROW_CACHE_LOCK = threading.Lock()
+
+
+def _clean_row_cached(kind: str, row: Dict[str, Any]) -> Dict[str, Any]:
+    import copy
+    import hashlib
+
+    try:
+        canonical = json.dumps(
+            row, ensure_ascii=False, sort_keys=True,
+            allow_nan=False, separators=(",", ":"))
+    except (TypeError, ValueError, RecursionError):
+        canonical = None
+    if canonical is None or len(canonical) > 65536:
+        return _clean_entry(row) if kind == "employee" \
+            else _clean_task_entry(row)
+    key = kind + ":" + hashlib.sha256(
+        canonical.encode("utf-8")).hexdigest()
+    with _CLEAN_ROW_CACHE_LOCK:
+        hit = _CLEAN_ROW_CACHE.get(key)
+    if hit is not None:
+        return copy.deepcopy(hit)
+    cleaned = _clean_entry(row) if kind == "employee" \
+        else _clean_task_entry(row)
+    with _CLEAN_ROW_CACHE_LOCK:
+        if len(_CLEAN_ROW_CACHE) >= 4096:
+            _CLEAN_ROW_CACHE.clear()
+        _CLEAN_ROW_CACHE[key] = copy.deepcopy(cleaned)
+    return cleaned
+
+
 def _locked(fn):
     """Whole read-modify-write under the process write lock.
 
@@ -551,14 +594,15 @@ class _Store:
         # through every write (budget-check-k).
         clean = {"version": _VERSION,
                  "employees": {
-                     key: _clean_entry(row) if type(row) is dict
-                     else _clean_entry({})
+                     key: _clean_row_cached(
+                         "employee",
+                         row if type(row) is dict else {})
                      for key, row in document["employees"].items()},
                  "updated_at": _iso(datetime.now())}
         if document.get("tasks") is not None:
             clean["tasks"] = {
-                key: _clean_task_entry(row) if type(row) is dict
-                else _clean_task_entry({})
+                key: _clean_row_cached(
+                    "task", row if type(row) is dict else {})
                 for key, row in document["tasks"].items()}
         try:
             payload = json.dumps(clean, ensure_ascii=False,

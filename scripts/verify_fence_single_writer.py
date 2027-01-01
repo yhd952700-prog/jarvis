@@ -109,6 +109,18 @@ def run_fence_check(db_path: str) -> None:
                 "FENCE NOT ENFORCED: require_writer_lease accepted a stale token "
                 "-- the single-writer fence primitive has regressed")
     finally:
+        # ci732626: appends schedule background retention/
+        # backup maintenance; closing the conn and letting
+        # TemporaryDirectory rmtree race that pass deleted the
+        # backup tmp mid-install (FileNotFound) and the pass
+        # then recreated sidecar files under the rmtree
+        # ("Directory not empty"). Drain the background pass
+        # before teardown so the gate verdict is about the
+        # fence, not a teardown race.
+        try:
+            store.wait_for_background_prune(timeout=60.0)
+        except Exception:  # noqa: BLE001
+            pass
         try:
             store._conn.close()
         except Exception:  # noqa: BLE001

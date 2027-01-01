@@ -6189,7 +6189,14 @@ def get_audit_store() -> AuditStore:
     """
     global _audit_store, _audit_unconfigured_error
     if _audit_store is None and _audit_unconfigured_error is not None:
-        if not (os.environ.get("AUDIT_DB_PATH") or "").strip():
+        # ci732626: configuration can also arrive via
+        # JARVIS_DATA_DIR (AuditStore falls back to
+        # <data root>/audit_store.db); the negative cache must
+        # clear when either declaration appears, and must not
+        # be entered when a data root was configured but the
+        # open failed for another reason.
+        if not (os.environ.get("AUDIT_DB_PATH") or "").strip() \
+                and not default_data_file("audit_store.db"):
             raise RuntimeError(_audit_unconfigured_error)
         _audit_unconfigured_error = None
     if _audit_store is not None:
@@ -6221,7 +6228,8 @@ def get_audit_store() -> AuditStore:
                     )
                 except Exception:  # noqa: BLE001 - 日志失败不能掩盖原始异常
                     pass
-                if not (os.environ.get("AUDIT_DB_PATH") or "").strip():
+                if not (os.environ.get("AUDIT_DB_PATH") or "").strip() \
+                        and not default_data_file("audit_store.db"):
                     _audit_unconfigured_error = str(exc)
                 raise
             _audit_store = store

@@ -22,6 +22,15 @@ from src.observability import boot_report
 @pytest.fixture()
 def unconfigured_audit(monkeypatch, _isolate_audit_store_per_test):
     monkeypatch.delenv("AUDIT_DB_PATH", raising=False)
+    # ci732626: AuditStore also falls back to
+    # <JARVIS_DATA_DIR>/audit_store.db, and conftest points
+    # JARVIS_DATA_DIR at a per-test tmp dir -- deleting only
+    # AUDIT_DB_PATH no longer makes the store unconfigured,
+    # so emit() succeeded and all three cases read True.
+    # Clear both data-root spellings to restore the intended
+    # fail-closed unconfigured condition (assertions unchanged).
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
+    monkeypatch.delenv("LIUHAO_DATA_DIR", raising=False)
     saved_store = audit_module._audit_store
     saved_err = audit_module._audit_unconfigured_error
     audit_module._audit_store = None

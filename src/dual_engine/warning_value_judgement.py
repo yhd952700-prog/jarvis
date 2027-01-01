@@ -219,14 +219,35 @@ def resident_test_client() -> WarningValueClient:
         "}"
     )
     node = os.environ.get("JARVIS_NODE_BIN") or "node"
-    proc = subprocess.Popen(
-        [node, "--input-type=module", "-e", driver],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    atexit.register(proc.terminate)
-    lock = threading.Lock()
+    # ci732626 fork safety (expiry_judgement precedent): a
+    # forked child inherits this client (conftest injects it
+    # as the default) and the parent's driver pipes; several
+    # children sharing one JSON-lines pipe interleave
+    # requests/responses and every verdict fails closed
+    # (SLO multiprocess alert store: all 4 workers
+    # "alert shape invalid" via epoch_or_none). The driver
+    # is per-Python-process, so a pid change respawns a
+    # fresh driver and never touches the parent's.
+    state: dict[str, Any] = {"pid": None, "proc": None,
+                             "lock": threading.Lock()}
+
+    def _driver() -> Any:
+        if state["pid"] != os.getpid():
+            proc = subprocess.Popen(
+                [node, "--input-type=module", "-e", driver],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace")
+            owner = os.getpid()
+            atexit.register(
+                lambda: proc.terminate()
+                if os.getpid() == owner else None)
+            state.update(pid=owner, proc=proc,
+                         lock=threading.Lock())
+        return state["proc"]
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        with lock:
+        proc = _driver()
+        with state["lock"]:
             if proc.poll() is not None or proc.stdin is None \
                     or proc.stdout is None:
                 raise SidecarUnavailableError(

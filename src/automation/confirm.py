@@ -13,6 +13,7 @@ import threading
 import time
 from typing import Callable
 
+from src.common.action_value import MAX_REF, action_label_or_none
 from src.common.clock_value import wall_reading_or_none
 from src.common.confirm_value import db_path_or_none, expiry_ok
 from src.common.automation_value import fingerprint_or_none, identity_or_none, kind_or_unknown, preview_or_none, step_or_none
@@ -122,7 +123,22 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         now = wall_reading_or_none(self._clock)
         if now is None:
             raise AutomationError("clock_invalid")
+        # ci732626: a minted token can read secret-shaped to
+        # ConfirmationTicket's label judgement (e.g. the
+        # "00<38+ chars>" vendor-token pattern matches ~1/4096
+        # token_urlsafe(32) values), so issue() intermittently
+        # raised invalid_confirmation_ticket_shape on its own
+        # token -- same disease sessions.py already re-mints
+        # for session ids. Re-mint until the producer's own
+        # token passes the contract judgement; the DB row is
+        # only written for the accepted token.
         token = secrets.token_urlsafe(32)
+        for _ in range(16):
+            if action_label_or_none(token, MAX_REF) == token:
+                break
+            token = secrets.token_urlsafe(32)
+        if action_label_or_none(token, MAX_REF) != token:
+            raise AutomationError("ticket_mint_failed")
         ticket_id = _sha256(token)
 
         with self._lock, self._conn:

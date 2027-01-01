@@ -679,12 +679,42 @@ def _policy_fact_keeps(folded: str, value: Any) -> bool:
         return type(value) is bool
     if folded in _POLICY_RULE_KEYS:
         rows = value if type(value) is list else [value]
-        return len(rows) <= 64 and all(
-            type(row) is str and 0 < len(row) <= 64
-            and row[0].islower()
-            and all(c.islower() or c.isdigit() or c == "_"
-                    for c in row)
-            for row in rows)
+        if len(rows) > 64:
+            return False
+        # ci732626: the real producer (kernels/policy
+        # _record_decision) emits traceability rows as
+        # "RULE:<rule_id>:<allow|deny|abstain>" and unresolved
+        # operands as dotted context paths ("action.name");
+        # the ci46 keep-shape only accepted bare lowercase ids,
+        # so every real DENY trace was masked in the chain and
+        # the decisive rule was unreadable. Accept exactly the
+        # producer shapes (plus the bare-id legacy spelling);
+        # prose/garbage under these keys still masks.
+        def _rule_id(row: Any) -> bool:
+            return type(row) is str and 0 < len(row) <= 64 \
+                and row[0].islower() \
+                and all(c.islower() or c.isdigit() or c in "_.-"
+                        for c in row)
+
+        def _trace_row(row: Any) -> bool:
+            if _rule_id(row):
+                return True
+            if type(row) is not str:
+                return False
+            parts = row.split(":")
+            return len(parts) == 3 and parts[0] == "RULE" \
+                and _rule_id(parts[1]) \
+                and parts[2] in ("allow", "deny", "abstain")
+
+        def _operand(row: Any) -> bool:
+            return type(row) is str and 0 < len(row) <= 128 \
+                and all(_rule_id(seg) for seg in row.split("."))
+
+        if folded == "policy_traceability":
+            return all(_trace_row(row) for row in rows)
+        if folded == "policy_unresolved_operands":
+            return all(_operand(row) for row in rows)
+        return all(_rule_id(row) for row in rows)
     return False
 
 

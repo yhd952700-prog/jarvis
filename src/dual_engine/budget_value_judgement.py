@@ -157,15 +157,30 @@ def resident_test_client() -> BudgetValueClient:
         "}"
     )
     node = os.environ.get("JARVIS_NODE_BIN") or "node"
-    proc = subprocess.Popen(
-        [node, "--input-type=module", "-e", driver],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        text=True, encoding="utf-8", errors="replace")
-    atexit.register(proc.terminate)
-    lock = threading.Lock()
+    # ci732626 fork safety: same resident-pipe inheritance
+    # hazard as warning_value_judgement -- a forked child
+    # must respawn its own driver, never share the parent's
+    # JSON-lines pipe (interleaved verdicts fail closed).
+    state: dict[str, Any] = {"pid": None, "proc": None,
+                             "lock": threading.Lock()}
+
+    def _driver() -> Any:
+        if state["pid"] != os.getpid():
+            proc = subprocess.Popen(
+                [node, "--input-type=module", "-e", driver],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace")
+            owner = os.getpid()
+            atexit.register(
+                lambda: proc.terminate()
+                if os.getpid() == owner else None)
+            state.update(pid=owner, proc=proc,
+                         lock=threading.Lock())
+        return state["proc"]
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        with lock:
+        proc = _driver()
+        with state["lock"]:
             if proc.poll() is not None or proc.stdin is None \
                     or proc.stdout is None:
                 raise SidecarUnavailableError(

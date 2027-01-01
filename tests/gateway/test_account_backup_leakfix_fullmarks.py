@@ -304,9 +304,18 @@ def test_stream_export_peak_bounded(_env, tmp_path):
     from src.ai.conversation_store import get_conversation_store
 
     store = get_conversation_store()
+    # ci732626: seed the identical 20,000 turns / 40,000 rows
+    # through the production append_turn path (one transaction
+    # + one audit per user/assistant pair) instead of two
+    # append() calls per turn. The old seeding spent the whole
+    # 300s pytest-timeout budget in per-append conversation +
+    # audit commits before the export peak was ever measured;
+    # fixture contents, row count and assertions are unchanged.
     for i in range(20000):
-        store.append("jarvis-member1-sess", 1, "user", f"长问题 {i} " + "x" * 120)
-        store.append("jarvis-member1-sess", 1, "assistant", f"长回答 {i} " + "y" * 120)
+        store.append_turn(
+            "jarvis-member1-sess", 1,
+            f"长问题 {i} " + "x" * 120,
+            f"长回答 {i} " + "y" * 120)
     out_path = str(tmp_path / "resp.json")
 
     def _run():
