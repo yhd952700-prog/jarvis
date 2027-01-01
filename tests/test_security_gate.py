@@ -419,3 +419,25 @@ def test_fake_secret_plant_detected_or_tool_missing():
         assert "AKIA" not in json.dumps(result)
     else:
         assert result["status"] == "missing"
+
+
+def test_gitleaks_trivy_official_pins_consistent():
+    # Face: security scanning uses upstream gitleaks/trivy whole
+    # official usage, one pin across every surface (no stale second
+    # version hiding in a workflow).
+    assert gate.GITLEAKS_PIN == "8.30.1"
+    sha = "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    trivy = ("aquasec/trivy:0.77.0@sha256:"
+             "6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36")
+    for rel in (".github/workflows/ci.yml", ".github/workflows/ci-cd.yml",
+                ".github/workflows/tools-verify.yml"):
+        text = (REPO_ROOT / rel).read_text()
+        assert "8.24.3" not in text and "trivy:0.42.0" not in text, rel
+    for rel in (".github/workflows/ci.yml", ".github/workflows/ci-cd.yml"):
+        text = (REPO_ROOT / rel).read_text()
+        assert trivy in text, rel
+        assert sha in text, rel
+    assert sha in (REPO_ROOT / ".github/workflows/tools-verify.yml").read_text()
+    pre = (REPO_ROOT / ".pre-commit-config.yaml").read_text()
+    assert "https://github.com/gitleaks/gitleaks" in pre
+    assert "rev: v8.30.1" in pre

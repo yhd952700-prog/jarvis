@@ -5,7 +5,7 @@
 # Every tool is pinned: pip tools via the hashed
 # packaging/ci-tools-verify-requirements.txt, release binaries via
 # versioned tarball + sha256sum -c before extraction (cluster18).
-# gitleaks v8.24.3 + checksum are the same pin ci.yml/ci-cd.yml
+# gitleaks v8.30.1 + checksum are the same pin ci.yml/ci-cd.yml
 # already run; syft/grype/actionlint checksums are the release
 # asset digests (gh api, verified by local download 2026-12-31).
 name: tools-verify
@@ -86,8 +86,8 @@ jobs:
 
       - name: gitleaks syft grype (pinned tarballs)
         run: |
-          curl -sSfL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz
-          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          curl -sSfL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           /tmp/gitleaks version
           curl -sSfL -o /tmp/syft.tar.gz https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz

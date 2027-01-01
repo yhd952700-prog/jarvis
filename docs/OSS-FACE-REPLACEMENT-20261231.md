@@ -364,3 +364,28 @@
   脚本删 HC-03 段（12/12 checks passed）、文档口径更新；
   dedup+face9 守卫 8 passed。销账还差 CI 对应 SHA 终态绿
   （含 SDK 真跑 shard）。
+
+## 面10 安全扫描 gitleaks/trivy 整套官方用法（2026-12-31）
+- 实查：CI 已有 gitleaks 硬门 + trivy HIGH/CRITICAL 硬门，
+  但钉版过期（gitleaks 8.24.3、trivy 0.42.0），本地
+  pre-commit 无官方 gitleaks hook。整套换新钉版：
+  gitleaks 8.30.1（MIT，官方 tarball sha256 校验，
+  ci/ci-cd/tools-verify/security_gate 四面同钉）+
+  trivy 0.77.0（Apache-2.0，官方镜像 digest 钉死，
+  ci/ci-cd 同钉）+ 官方 pre-commit hook
+  （gitleaks/gitleaks rev v8.30.1，git --pre-commit
+  --redact --staged）。删自研 0 行如实报：本地 diff
+  密钥面 leak_scan 是运行期单出口（诊断包/发布闸共用），
+  非扫描器第二实现，不删；本面是过期钉版整套升级 +
+  本地官方入口补齐。
+- 证据：gitleaks 8.30.1 官方包 sha256 OK、全仓
+  detect --no-git + baseline 真跑只剩本地 .tmp 垃圾
+  1 处（未跟踪、CI 无此文件），新规则 8 处假夹具
+  精确值 allowlist 登记；trivy 本地 DB 150MB 超配额
+  装不下，真跑以 CI runner 终态为准不冒充；
+  tests/test_security_gate.py 24 passed（含新钉版
+  一致守卫）。
+- 五条件：真装✓（官方包/镜像 digest 钉死）真跑△
+  （gitleaks 本地全仓真跑✓、trivy 待 CI）入口✓
+  （CI 硬门 + pre-commit 本地门）配套✓（守卫测试
+  同批）CI 对应 SHA 待推公开终态。未齐不销账。

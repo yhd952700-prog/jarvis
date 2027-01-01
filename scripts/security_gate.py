@@ -43,7 +43,7 @@
   一律 exit 2 —— 没扫成不等于干净，report-only 也不掩盖。
 
 密钥扫描双面（2026-12-20 第二轮语义合并定版）：本地合并门用 leak_scan
-单出口扫新增行（规则不复制第二份）；CI 另跑钉版 Gitleaks 8.24.3 硬门
+单出口扫新增行（规则不复制第二份）；CI 另跑钉版 Gitleaks 8.30.1 硬门
 （.gitleaks.toml + .gitleaks-baseline.json 登记既有误报、--redact 不回显），
 补熵检测面。两面同为硬挡，口径互补不重复：本地 diff 面挡新引入字面量，
 CI 全量面挡存量外新泄漏。--hard 入口为 CI 统一报告（bandit/pip-audit/
@@ -96,7 +96,7 @@ BANDIT_TARGETS = (
 )
 PIP_AUDIT_PIN = "pip-audit==2.10.1"
 ZIZMOR_PIN = "zizmor==1.33.1"
-GITLEAKS_PIN = "8.24.3"  # MIT, Go binary; CI installs this pinned release.
+GITLEAKS_PIN = "8.30.1"  # MIT, Go binary; CI installs this pinned release.
 # pip-audit baseline: orjson 3.13.0's four PYSEC advisories were
 # registered here until 2026-12-31, when orjson was REMOVED (no fix
 # version; CRITICAL CVE-2026-120506 failed the grype critical gate,
