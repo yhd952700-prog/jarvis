@@ -2007,6 +2007,16 @@ local-model = [
 analytics = [
     "duckdb>=2.0.0,<3.0.0",
 ]
+# 数据框/查询引擎（SBOM winner batch 3）：polars 2.2.0 MIT
+# 整套官方 PyPI 包精确钉版，**可选 extra** 不进默认包
+# （原生 runtime 轮子体积大，同 duckdb 分档）；单出口
+# src/common/polars_status.py 只查状态，官方 lazy/SQL/
+# parquet 真跑在 backup-data-verify Actions POC
+# （scripts/polars_poc.py）。付费分布式层 Polars Nanook
+# 是独立产品永不拿。SQLite 账本仍唯一真相。
+dataframe = [
+    "polars==2.2.0",
+]
 
 [project.scripts]
 # 安装后入口：`jarvis` 即网关（`python -m src.gateway` 的等价物）。

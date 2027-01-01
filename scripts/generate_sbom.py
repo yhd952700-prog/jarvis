@@ -749,6 +749,14 @@ OSS_FACE_COMPONENTS = (
      "exit); not bundled, no account or secret",
      "https://github.com/Infisical/infisical",
      "secrets", "excluded"),
+    ("polars", "2.2.0", "MIT",
+     "pkg:pypi/polars@2.2.0",
+     "OSS data winner whole official PyPI package exact "
+     "pin in optional dataframe extra (backup-data-verify "
+     "Actions lazy/SQL/parquet POC, status single exit); "
+     "not in default bundle, no user data",
+     "https://github.com/pola-rs/polars",
+     "data", "optional"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

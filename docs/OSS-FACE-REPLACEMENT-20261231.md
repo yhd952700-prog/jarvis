@@ -1085,3 +1085,34 @@
 - 五条件：真装✓ 真跑✓（服务面）入口✓ 配套✓ CI△
   （本 workflow 绿，整仓终态另计）。不销账，
   QG 独立验收欠。
+
+## 备份/数据面（2027-01-01，SBOM赢家批次3，不销账）
+- 备份选一：restic 0.20.0（BSD-2-Clause 整仓）胜 rclone
+  （MIT 落选不装：云同步工具，装即第二同步/备份权威 +
+  明文远端凭证，docs/RCLONE-AUDIT-20261229.md，只学
+  校验和/bisync 纪律）。restic 此前已胜 Kopia 实测选一、
+  适配层 src/backup/restic_engine.py 在位（Jarvis 管清单
+  保留、密码 backup.key 种子派生、恢复逐文件哈希对账）；
+  整套官方单二进制，归档 sha256 钉
+  packaging/restic-manifest.json，随包 runtime-restic/。
+  本批补状态单出口 src/common/restic_status.py +
+  Actions 官方归档下载验 sha256 后 init/backup/
+  snapshots/check/restore 往返 POC。
+- 数据面：Polars 2.2.0（MIT 整仓，付费分布式层 Nanook
+  独立产品永不拿）整套官方 PyPI 包精确钉版进可选
+  dataframe extra（原生轮子大不进默认包，同 duckdb
+  分档）；单出口 src/common/polars_status.py，Actions
+  lazy filter/group_by + SQL + parquet 往返 POC。
+  DuckDB 仍用量账本聚合出口，SQLite 仍唯一真相。
+- 删自研 0 行（如实）：age 全量归档与 restic 增量去重
+  分工不同保留；无自研数据框引擎可删。
+- 入口：text-tools restic-check/polars-check 状态入口
+  Hughes 点得到（只查状态不执行不碰仓库/数据）。
+- 配套同批：NOTICE/oss-registry（polars 赢家 + rclone
+  落选登记）/SBOM/守卫 tests/test_backup_data_face.py/
+  面台账。
+- 真跑：backup-data-verify Actions POC 待终态回填；
+  真远端仓库/真账号、Windows 随包二进制、真用户
+  数据集 NOT_VERIFIED。
+- 五条件：真装△ 真跑△（待 run 终态）入口✓ 配套✓
+  CI△。不销账，QG 独立验收欠。

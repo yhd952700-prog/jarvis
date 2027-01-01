@@ -6384,3 +6384,31 @@ non_python_components:
       Actions POC scripts/otel_collector_poc.py prepared not
       yet run; not bundled, no backend connected, production
       wiring NOT_VERIFIED.
+  - name: polars
+    version: 2.2.0
+    license: MIT
+    category: data
+    used: "guarded"
+    risk: low
+    shipped: false
+    source: https://github.com/pola-rs/polars
+    action: >-
+      data face winner whole official PyPI package exact
+      pin in optional dataframe extra (paid Nanook layer
+      never taken), status single exit
+      src/common/polars_status.py, Actions lazy/SQL/
+      parquet POC scripts/polars_poc.py; no user data
+      read, real datasets NOT_VERIFIED.
+  - name: rclone
+    license: MIT
+    category: backup
+    used: "no"
+    risk: medium
+    shipped: false
+    source: https://github.com/rclone/rclone
+    action: >-
+      backup choose-one loser to restic 0.20.0
+      (BSD-2-Clause): cloud sync tool, installing would
+      create second sync/backup authority with plaintext
+      remote credentials; not installed, design learned
+      only (docs/RCLONE-AUDIT-20261229.md).

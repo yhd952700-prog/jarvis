@@ -51053,6 +51053,34 @@
       "version": "1.7.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/polars@2.2.0",
+      "name": "polars",
+      "version": "2.2.0",
+      "description": "OSS data winner whole official PyPI package exact pin in optional dataframe extra (backup-data-verify Actions lazy/SQL/parquet POC, status single exit); not in default bundle, no user data",
+      "scope": "optional",
+      "purl": "pkg:pypi/polars@2.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/pola-rs/polars"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L4349",
       "description": "requirements line 4349: portalocker==4.4.2",
       "externalReferences": [

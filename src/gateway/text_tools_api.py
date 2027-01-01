@@ -323,6 +323,12 @@ _CATALOG = [
      "与 ee 关闭结论，只查状态不启动 Docker、不连账号、"
      "不读密钥）",
      "infisical", "MIT"),
+    ("restic-check", "Restic 备份状态（BSD-2 官方二进制钉版"
+     "与 rclone 落选结论，只查状态不执行备份、不碰仓库）",
+     "restic", "BSD-2-Clause"),
+    ("polars-check", "Polars 数据状态（MIT 官方包钉版与"
+     "可选 extra 结论，只查状态不跑查询、不读数据）",
+     "polars", "MIT"),
     ("voxcpm-check", "VoxCPM 语音状态（双轨裁定：日常 Kokoro、克隆/设计声音 VoxCPM，只查状态不合成）",
      "voxcpm", "Apache-2.0"),
     ("presidio-check", "Presidio 隐私状态（隔离运行裁定：版本兼容前不进正式包，只查状态）",
@@ -933,6 +939,8 @@ _EXAMPLES: Dict[str, Any] = {
     "github-mcp-check": ("输入 status 查 GitHub MCP 钉版与只读开关", "status", {}),
     "keycloak-check": ("输入 status 查 Keycloak 钉版与选一结论", "status", {}),
     "infisical-check": ("输入 status 查 Infisical 钉版与 ee 关闭结论", "status", {}),
+    "restic-check": ("输入 status 查 Restic 钉版与 rclone 落选结论", "status", {}),
+    "polars-check": ("输入 status 查 Polars 钉版与 extra 结论", "status", {}),
     "voxcpm-check": ("输入 status 查voxcpm-check状态与裁定", "status", {}),
     "presidio-check": ("输入 status 查presidio-check状态与裁定", "status", {}),
     "opensandbox-check": ("输入 status 查opensandbox-check状态与裁定", "status", {}),
@@ -3526,6 +3534,30 @@ def _run_infisical_check(text: str,
     return infisical_status()
 
 
+def _run_restic_check(text: str,
+                        options: Dict[str, Any]
+                        ) -> Dict[str, Any]:
+    from src.common.restic_status import restic_status
+
+    if options:
+        raise _bad("restic-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("restic-check text must be: status")
+    return restic_status()
+
+
+def _run_polars_check(text: str,
+                        options: Dict[str, Any]
+                        ) -> Dict[str, Any]:
+    from src.common.polars_status import polars_status
+
+    if options:
+        raise _bad("polars-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("polars-check text must be: status")
+    return polars_status()
+
+
 def _run_voxcpm_check(text: str,
                           options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.voxcpm_tts_status import voxcpm_tts_status
@@ -5415,6 +5447,8 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "github-mcp-check": _run_github_mcp_check,
     "keycloak-check": _run_keycloak_check,
     "infisical-check": _run_infisical_check,
+    "restic-check": _run_restic_check,
+    "polars-check": _run_polars_check,
     "voxcpm-check": _run_voxcpm_check,
     "presidio-check": _run_presidio_check,
     "opensandbox-check": _run_opensandbox_check,

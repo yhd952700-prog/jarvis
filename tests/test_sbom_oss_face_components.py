@@ -51,6 +51,7 @@ EXPECTED = {
     "github-mcp-server": ("2.4.2", "excluded"),
     "keycloak": ("26.8.4", "excluded"),
     "infisical": ("v0.167.32", "excluded"),
+    "polars": ("2.2.0", "optional"),
 }
 
 

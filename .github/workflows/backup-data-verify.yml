@@ -1,0 +1,55 @@
+name: backup-data-verify
+
+on:
+  push:
+    branches: ["main", "recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/backup-data-verify.yml"
+      - "scripts/restic_poc.py"
+      - "scripts/polars_poc.py"
+      - "src/common/restic_status.py"
+      - "src/common/polars_status.py"
+      - "tests/test_backup_data_face.py"
+      - "packaging/restic-manifest.json"
+  pull_request:
+    paths:
+      - ".github/workflows/backup-data-verify.yml"
+      - "scripts/restic_poc.py"
+      - "scripts/polars_poc.py"
+      - "src/common/restic_status.py"
+      - "src/common/polars_status.py"
+      - "tests/test_backup_data_face.py"
+      - "packaging/restic-manifest.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backup-data:
+    name: backup-data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Heavy precheck (disk, python, memory)
+        run: |
+          df -h .
+          python3 --version
+          free -h
+
+      - name: Restic POC (official archive sha256 pin, roundtrip)
+        run: python3 scripts/restic_poc.py
+
+      - name: Polars POC (official PyPI exact pin, lazy/SQL/parquet)
+        run: |
+          python3 -m pip install --quiet "polars==2.2.0"
+          python3 scripts/polars_poc.py

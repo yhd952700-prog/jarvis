@@ -582,6 +582,20 @@ the user's own machine; status single exit
 src/common/infisical_status.py; not bundled or
 redistributed, no account or secret connected.
 
+Restic (restic/restic 0.20.0, BSD 2-Clause): backup face
+winner over rclone (MIT, loser not installed, would be a
+second sync/backup authority); official single binary,
+archive sha256 pinned in packaging/restic-manifest.json,
+staged into runtime-restic/ with BSD-2 full text at
+package build; status single exit
+src/common/restic_status.py; no remote repo connected.
+
+Polars (pola-rs/polars 2.2.0, MIT; paid distributed layer
+Polars Nanook is a separate product, never taken): data
+face winner; official PyPI package exact pin in optional
+dataframe extra, not in default bundle; status single
+exit src/common/polars_status.py; no user data read.
+
 Cua computer-use interface (cua-computer 0.5.19, MIT, TryCua;
 transitive cua-core MIT, mslex Apache-2.0, websocket-client
 Apache-2.0): optional extra, status entry only, telemetry
