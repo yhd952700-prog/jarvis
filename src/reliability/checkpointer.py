@@ -269,6 +269,10 @@ class BackgroundVerifier:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
+        # True once _run has decided to exit (under _lock), so a
+        # concurrent start() cannot cancel the stop of a thread that
+        # is already leaving and report a verifier that then dies.
+        self._exiting = False
 
     # -- one pass ------------------------------------------------------- #
     def tick(self) -> Dict[str, Any]:
@@ -375,7 +379,11 @@ class BackgroundVerifier:
         return out
 
     def _run(self) -> None:
-        while not self._stop.is_set():
+        while True:
+            if self._stop.is_set():
+                with self._lock:
+                    self._exiting = True
+                return
             self.tick()
             interval = bounded_duration(
                 self.incremental_interval_sec, low=0.001, high=86400.0)
@@ -384,20 +392,36 @@ class BackgroundVerifier:
 
     # -- lifecycle ------------------------------------------------------ #
     def start(self) -> bool:
-        """Start the daemon thread. Returns False if already running."""
-        with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                return False
-            # stop() 置位的事件必须清掉，否则重起的线程立刻退出、
-            # start 却报成功（假运行，close-reopen2）。
-            self._stop.clear()
-            t = threading.Thread(
-                target=self._run,
-                name="jarvis-audit-checkpointer",
-                daemon=self.daemon,
-            )
-            self._thread = t
-            t.start()
+        """Start the daemon thread. Returns False if already running.
+
+        Restart while a previous tick is still hung (stop timed out)
+        must never spawn a second verifier ticking the same store
+        (I/J v60 probe: concurrent tick peak 2). If the old thread
+        is alive and not yet exiting, cancelling its pending stop
+        keeps exactly that one verifier running; if it is already
+        exiting, wait for it outside the lock, then start fresh.
+        """
+        while True:
+            with self._lock:
+                t = self._thread
+                if t is not None and t.is_alive():
+                    if not self._exiting:
+                        self._stop.clear()
+                        return False
+                else:
+                    # stop() 置位的事件必须清掉，否则重起的线程立刻
+                    # 退出、start 却报成功（假运行，close-reopen2）。
+                    self._stop.clear()
+                    self._exiting = False
+                    t = threading.Thread(
+                        target=self._run,
+                        name="jarvis-audit-checkpointer",
+                        daemon=self.daemon,
+                    )
+                    self._thread = t
+                    t.start()
+                    break
+            t.join()
         _log.info(
             "background_verifier_started",
             segment_events=self.segment_events,
@@ -417,7 +441,12 @@ class BackgroundVerifier:
         if t is not None:
             t.join(timeout=timeout)
         with self._lock:
-            self._thread = None
+            # Only forget the thread once it is truly dead. Clearing
+            # the handle of a hung tick made running=False and let a
+            # restart spawn a second verifier (I/J v60).
+            if self._thread is not None and not self._thread.is_alive():
+                self._thread = None
+                self._exiting = False
         _log.info("background_verifier_stopped", stats=self.stats.snapshot())
 
     @property
@@ -449,6 +478,9 @@ def start_background_verifier(
 
     with _worker_lock:
         if _worker is not None and _worker.running:
+            # Cancel a pending stop of the one live verifier instead
+            # of spawning a rival (restart-after-hung-stop, v60).
+            _worker.start()
             return _worker
         _worker = BackgroundVerifier(store_factory, **kwargs)
         _worker.start()
@@ -496,4 +528,7 @@ def stop_background_verifier(timeout: float = 5.0) -> None:
     with _worker_lock:
         if _worker is not None:
             _worker.stop(timeout=timeout)
-        _worker = None
+            # Keep the handle while its tick is still hung: dropping
+            # it would let the next start create a second verifier.
+            if not _worker.running:
+                _worker = None

@@ -23,6 +23,7 @@ Web Push / PushHub 通道在 S3-2 已齐（``src.tasks.webpush``），待批事�
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
@@ -271,6 +272,54 @@ def emit_patrol_event(
 _WIRED = False
 _WIRE_LOCK = threading.Lock()
 
+# 熔断回调转守护线程推送，但裸线程无上限：推送慢/挂死时事件风暴
+# 逐条新起线程无界累积（I/J v60 探针）。准入有界，满员快速丢弃
+# 并记日志（best-effort 通报不阻塞熔断记账），槽位只在工作线程
+# 真正结束时释放。
+_DISPATCH_GUARD = threading.Lock()
+_DISPATCH_IN_FLIGHT = 0
+_DISPATCH_DROPPED = 0
+
+
+def _alert_dispatch_max_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_ALERT_PUSH_MAX_IN_FLIGHT") or "").strip()
+    try:
+        value = int(raw) if raw else 8
+    except ValueError:
+        value = 8
+    return max(1, min(256, value))
+
+
+def _dispatch_alert(fn: Callable[[], None]) -> bool:
+    """有界派发一条熔断通报。满员返回 False 且不执行 fn。"""
+    global _DISPATCH_IN_FLIGHT, _DISPATCH_DROPPED
+    with _DISPATCH_GUARD:
+        if _alert_dispatch_max_in_flight() <= _DISPATCH_IN_FLIGHT:
+            _DISPATCH_DROPPED += 1
+            dropped = _DISPATCH_DROPPED
+            logger.warning(
+                "熔断通报派发已满，丢弃一条（累计丢弃 %s）", dropped)
+            return False
+        _DISPATCH_IN_FLIGHT += 1
+
+    def _run() -> None:
+        global _DISPATCH_IN_FLIGHT
+        try:
+            fn()
+        finally:
+            with _DISPATCH_GUARD:
+                _DISPATCH_IN_FLIGHT -= 1
+
+    try:
+        threading.Thread(
+            target=_run, name="jarvis-alert-push", daemon=True).start()
+    except Exception:  # noqa: BLE001 - 线程起不来释放槽位不泄漏
+        with _DISPATCH_GUARD:
+            _DISPATCH_IN_FLIGHT -= 1
+        logger.exception("熔断通报线程启动失败")
+        return False
+    return True
+
 
 def _circuit_event_id(subject: str, opens: Any) -> str:
     from src.common.alert_value import alert_count, alert_text_or_empty
@@ -298,8 +347,9 @@ def wire_circuit_events(*, account: Optional[str] = None, sender: Optional[Sende
 
         def _dispatch(fn: Callable[[], None]) -> None:
             # 熔断器可能在自身锁内回调监听器：推送（文件/网络）转到守护
-            # 线程做，绝不让推送耗时占住熔断记账的锁。
-            threading.Thread(target=fn, daemon=True).start()
+            # 线程做，绝不让推送耗时占住熔断记账的锁；准入有界防
+            # 事件风暴无界起线程（_dispatch_alert）。
+            _dispatch_alert(fn)
 
         def _on_provider_health(event: Dict[str, Any]) -> None:
             _dispatch(lambda: _handle_provider_health(event))
