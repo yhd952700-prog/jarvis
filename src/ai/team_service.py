@@ -36,6 +36,7 @@ Hughes 只跟一个贾维斯说话——这里是队长（贾维斯本体）建�
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 import time
@@ -88,6 +89,23 @@ DEFAULT_DELEGATE_TIMEOUT_SECONDS = 120.0
 #: 这是预算宽裕时的天花板；预算紧时动态帽收紧（见 _budget_dynamic_cap，
 #: 判定唯一权威 = budget_policy/TS budget 引擎，本模块不造第二判定）。
 MAX_MEMBERS_PER_ROLE = 3
+
+#: I/J v62: explicit in-flight delegation admission cap. Member caps
+#: bounded this only indirectly (4 roles x cap); each delegation is a
+#: bare delegate thread + worker thread, and thread-start failure left
+#: the member BUSY forever. Full fails fast team_busy before dispatch
+#: registration/record/thread, slot released when the delegate thread
+#: truly ends.
+DEFAULT_TEAM_MAX_IN_FLIGHT = 12
+_TEAM_MAX_ENV = "JARVIS_TEAM_MAX_IN_FLIGHT"
+
+
+def _team_max_in_flight() -> int:
+    try:
+        value = int((os.environ.get(_TEAM_MAX_ENV) or "").strip())
+    except (TypeError, ValueError):
+        return DEFAULT_TEAM_MAX_IN_FLIGHT
+    return max(1, min(64, value))
 
 
 def _budget_dynamic_cap() -> tuple:
@@ -282,6 +300,8 @@ class TeamService:
         # 已终态（超时 / 已叫停）的任务 id：后台线程晚归时不再改写记录。
         self._final_tasks: set = set()
         self._final_lock = threading.Lock()
+        self._in_flight = 0
+        self._in_flight_lock = threading.Lock()
 
     @property
     def _store(self) -> Any:
@@ -296,6 +316,24 @@ class TeamService:
                 return False
             self._final_tasks.add(task_id)
             return True
+
+    def _claim_in_flight(self) -> bool:
+        lock = getattr(self, "_in_flight_lock", None)
+        if lock is None:
+            lock = self._in_flight_lock = threading.Lock()
+            self._in_flight = 0
+        with lock:
+            if self._in_flight >= _team_max_in_flight():
+                return False
+            self._in_flight += 1
+            return True
+
+    def _release_in_flight(self) -> None:
+        lock = getattr(self, "_in_flight_lock", None)
+        if lock is None:
+            return
+        with lock:
+            self._in_flight = max(0, self._in_flight - 1)
 
     # ── 建队 ──
 
@@ -638,82 +676,131 @@ class TeamService:
         from .delegation_registry import DelegationRejected, run_with_chain
         from .orchestration import TeamOrchestrator, build_preassigned_graph
 
-        store = self._store
-        outcome_box: Dict[str, Any] = {}
-        graph = build_preassigned_graph(
-            correlation_id, task,
-            [{"id": correlation_id, "description": task,
-              "task_type": "general", "bot_id": target.id}],
-        )
-        orch = TeamOrchestrator(
-            graph,
-            [{"id": target.id, "name": role.value,
-              "space_id": child_space_id or ""}],
-            lambda bot_id, brief, *, idempotency_key: self._run_member(
-                target=target, role=role, task=task,
-                correlation_id=correlation_id, timeout=timeout,
-                outcome_box=outcome_box),
-            lead_id=self._manager_id, space_id=space_id or "",
-            allow_substitute=False, synthesize=False,
-        )
-        node = graph.tasks[correlation_id]
-        try:
-            delegation = orch.register_dispatch(node, target.id)
-        except DelegationRejected as exc:
-            target.status = AgentStatus.IDLE
-            return {"status": "failed", "error": str(exc),
+        if not self._claim_in_flight():
+            # 满员在登记/建单/起线程前快速失败；待批任务留在待批可重试。
+            if target.status == AgentStatus.BUSY:
+                target.status = AgentStatus.IDLE
+            return {"status": "failed", "code": "team_busy",
+                    "retryable": True,
+                    "error": "team_busy: 队员派活已达上限，请稍后重试",
                     "role": role.value, "agent_id": target.id}
 
-        # 派发瞬间即标忙：异步线程还没跑到 execute() 之前，第二通派活
-        # 不能再挑到同一个人（409 语义，不并行抢占）。
-        target.status = AgentStatus.BUSY
-        task_id = existing_task_id
-        if not task_id:
-            record = create_record()
-            task_id = str(record["task_id"]) if record else ""
-            if record:
-                _sync_team_task_to_ledger(record, space_id=space_id)
-        if store is not None and task_id:
-            store.ensure_member(role.value, agent_id=target.id)
-            store.record_message(
-                message_id=f"msg_{uuid.uuid4().hex[:12]}",
-                sender=self._manager_id, receiver=target.id,
-                kind="delegate", summary=task[:200],
-                correlation_id=correlation_id,
+        try:
+            store = self._store
+            outcome_box: Dict[str, Any] = {}
+            graph = build_preassigned_graph(
+                correlation_id, task,
+                [{"id": correlation_id, "description": task,
+                  "task_type": "general", "bot_id": target.id}],
             )
-
-        def _thread_main() -> None:
-            _avatar_collaboration(True, self._manager_id, target.id,
-                                  task_id=task_id, step=task[:120])
+            orch = TeamOrchestrator(
+                graph,
+                [{"id": target.id, "name": role.value,
+                  "space_id": child_space_id or ""}],
+                lambda bot_id, brief, *, idempotency_key: self._run_member(
+                    target=target, role=role, task=task,
+                    correlation_id=correlation_id, timeout=timeout,
+                    outcome_box=outcome_box),
+                lead_id=self._manager_id, space_id=space_id or "",
+                allow_substitute=False, synthesize=False,
+            )
+            node = graph.tasks[correlation_id]
             try:
-                # 图超时须盖住 runner 自己的两次超时尝试 + 收尾余量；
-                # 终态以 outcome_box 为准，图聚合只作编排账。
-                run_with_chain(
-                    delegation.chain, orch.run, correlation_id,
-                    task_timeout_seconds=timeout * 2 + 30,
-                    max_parallel=1,
-                )
-                self._finalize_delegated(
-                    task_id=task_id, role=role, target=target, task=task,
-                    correlation_id=correlation_id, outcome_box=outcome_box)
-            finally:
-                _avatar_collaboration(False, self._manager_id, target.id,
-                                      task_id=task_id)
+                delegation = orch.register_dispatch(node, target.id)
+            except DelegationRejected as exc:
+                self._release_in_flight()
+                target.status = AgentStatus.IDLE
+                return {"status": "failed", "error": str(exc),
+                        "role": role.value, "agent_id": target.id}
 
-        if before_start is not None:
-            before_start()
-        threading.Thread(
-            target=_thread_main, name=f"team-delegate-{role.value}",
-            daemon=True,
-        ).start()
-        return {
-            "status": "accepted",
-            "task_id": task_id,
-            "correlation_id": correlation_id,
-            "role": role.value,
-            "agent_id": target.id,
-            "delegation_id": delegation.delegation_id,
-        }
+            # 派发瞬间即标忙：异步线程还没跑到 execute() 之前，第二通派活
+            # 不能再挑到同一个人（409 语义，不并行抢占）。
+            target.status = AgentStatus.BUSY
+            task_id = existing_task_id
+            if not task_id:
+                record = create_record()
+                task_id = str(record["task_id"]) if record else ""
+                if record:
+                    _sync_team_task_to_ledger(record, space_id=space_id)
+            if store is not None and task_id:
+                store.ensure_member(role.value, agent_id=target.id)
+                store.record_message(
+                    message_id=f"msg_{uuid.uuid4().hex[:12]}",
+                    sender=self._manager_id, receiver=target.id,
+                    kind="delegate", summary=task[:200],
+                    correlation_id=correlation_id,
+                )
+
+            def _thread_main() -> None:
+                try:
+                    _avatar_collaboration(True, self._manager_id, target.id,
+                                          task_id=task_id, step=task[:120])
+                    # 图超时须盖住 runner 自己的两次超时尝试 + 收尾余量；
+                    # 终态以 outcome_box 为准，图聚合只作编排账。
+                    run_with_chain(
+                        delegation.chain, orch.run, correlation_id,
+                        task_timeout_seconds=timeout * 2 + 30,
+                        max_parallel=1,
+                    )
+                    self._finalize_delegated(
+                        task_id=task_id, role=role, target=target, task=task,
+                        correlation_id=correlation_id, outcome_box=outcome_box)
+                except Exception as exc:  # noqa: BLE001 - 线程异常也要落终态
+                    outcome_box.setdefault("status", "failed")
+                    outcome_box.setdefault("error", str(exc))
+                    try:
+                        self._finalize_delegated(
+                            task_id=task_id, role=role, target=target, task=task,
+                            correlation_id=correlation_id,
+                            outcome_box=outcome_box)
+                    except Exception:  # noqa: BLE001
+                        logger.warning("team finalize after error failed",
+                                       exc_info=True)
+                    if target.status == AgentStatus.BUSY:
+                        target.status = AgentStatus.IDLE
+                finally:
+                    _avatar_collaboration(False, self._manager_id, target.id,
+                                          task_id=task_id)
+                    self._release_in_flight()
+
+            try:
+                if before_start is not None:
+                    before_start()
+                threading.Thread(
+                    target=_thread_main, name=f"team-delegate-{role.value}",
+                    daemon=True,
+                ).start()
+            except BaseException as exc:  # noqa: BLE001 - 起线程失败不卡忙
+                self._release_in_flight()
+                if target.status == AgentStatus.BUSY:
+                    target.status = AgentStatus.IDLE
+                if store is not None and task_id:
+                    try:
+                        store.fail_task(task_id, f"派活线程启动失败：{exc}")
+                    except Exception:  # noqa: BLE001
+                        logger.warning("team fail_task on start failure",
+                                       exc_info=True)
+                return {"status": "failed",
+                        "code": "team_thread_start_failed",
+                        "retryable": True,
+                        "error": f"派活线程启动失败：{exc}",
+                        "role": role.value, "agent_id": target.id,
+                        "task_id": task_id, "correlation_id": correlation_id}
+            return {
+                "status": "accepted",
+                "task_id": task_id,
+                "correlation_id": correlation_id,
+                "role": role.value,
+                "agent_id": target.id,
+                "delegation_id": delegation.delegation_id,
+            }
+        except BaseException:
+            # 线程未真正启动前的任何异常都不漏槽、不卡忙；
+            # 已启动路径只会 return accepted，槽由线程 finally 释放。
+            self._release_in_flight()
+            if target.status == AgentStatus.BUSY:
+                target.status = AgentStatus.IDLE
+            raise
 
     def _run_member(
         self, *, target: Agent, role: Role, task: str,
@@ -760,7 +847,13 @@ class TeamService:
                     _outcome["error"] = str(exc)
 
             worker_thread = threading.Thread(target=_execute, daemon=True)
-            worker_thread.start()
+            try:
+                worker_thread.start()
+            except BaseException as exc:  # noqa: BLE001 - 没跑起来不卡忙
+                if target.status == AgentStatus.BUSY:
+                    target.status = AgentStatus.IDLE
+                last_error = f"队员执行线程启动失败：{exc}"
+                break
             worker_thread.join(timeout=timeout)
             if worker_thread.is_alive():
                 # 超时不重试（v49）：线程仍在跑，重试 = 同队员双跑；

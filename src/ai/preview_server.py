@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import hashlib
 import logging
 import os
@@ -40,6 +41,30 @@ logger = logging.getLogger("jarvis.ai.preview_server")
 #: 空闲多久自动停（秒）。<=0 表示关闭空闲回收（仍会在任务结束时停）。
 DEFAULT_IDLE_SECONDS = 600.0
 _IDLE_ENV = "JARVIS_PREVIEW_IDLE_SECONDS"
+#: I/J v62: preview admission cap. Each preview is a bare server thread
+#: plus a ThreadingHTTPServer (one thread per connection); unbounded
+#: starts admitted 20/20 in probe. Cap in-flight previews and request
+#: threads, fail fast busy before binding a port or spawning a thread.
+DEFAULT_MAX_PREVIEWS = 8
+_MAX_ENV = "JARVIS_PREVIEW_MAX_IN_FLIGHT"
+DEFAULT_MAX_PREVIEW_REQUESTS = 32
+_MAX_REQUESTS_ENV = "JARVIS_PREVIEW_MAX_REQUEST_THREADS"
+
+
+def _env_cap(name: str, default: int) -> int:
+    try:
+        value = int((os.environ.get(name) or "").strip())
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(64, value))
+
+
+def _max_previews() -> int:
+    return _env_cap(_MAX_ENV, DEFAULT_MAX_PREVIEWS)
+
+
+def _max_preview_requests() -> int:
+    return _env_cap(_MAX_REQUESTS_ENV, DEFAULT_MAX_PREVIEW_REQUESTS)
 
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _MAX_CHECK_BYTES = 4 * 1024 * 1024
@@ -117,6 +142,8 @@ class PreviewServerManager:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._servers: Dict[str, Dict[str, Any]] = {}
+        self._starting = 0
+        self._request_threads = 0
         self._watchdog: Optional[threading.Thread] = None
         # OpenMausBot adaptive_poll 接线（F 线）：自适应调度器实例；
         # flag 显式关闭时为 None，走旧固定间隔线程循环。
@@ -194,6 +221,8 @@ class PreviewServerManager:
         manager = self
 
         class _Handler(SimpleHTTPRequestHandler):
+            timeout = 30
+
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 super().__init__(*args, directory=root_real, **kwargs)
 
@@ -217,9 +246,49 @@ class PreviewServerManager:
                 if self._guard():
                     super().do_HEAD()
 
+        with self._lock:
+            if len(self._servers) + self._starting >= _max_previews():
+                return {
+                    "success": False,
+                    "status": "busy",
+                    "code": "preview_busy",
+                    "retryable": True,
+                    "error": "预览服务已达上限，请先停止已有预览后重试",
+                }
+            self._starting += 1
+        httpd = None
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+            class _Server(ThreadingHTTPServer):
+                daemon_threads = True
+
+                def process_request(self, request, client_address):  # noqa: ANN001
+                    with manager._lock:
+                        if manager._request_threads >= _max_preview_requests():
+                            with contextlib.suppress(OSError):
+                                request.sendall(
+                                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                                    b"Retry-After: 1\r\nContent-Length: 0\r\n\r\n")
+                            self.shutdown_request(request)
+                            return
+                        manager._request_threads += 1
+                    try:
+                        super().process_request(request, client_address)
+                    except BaseException:
+                        with manager._lock:
+                            manager._request_threads -= 1
+                        raise
+
+                def process_request_thread(self, request, client_address):  # noqa: ANN001
+                    try:
+                        super().process_request_thread(request, client_address)
+                    finally:
+                        with manager._lock:
+                            manager._request_threads -= 1
+
+            httpd = _Server(("127.0.0.1", 0), _Handler)
         except OSError as exc:
+            with self._lock:
+                self._starting -= 1
             return {
                 "success": False,
                 "status": "failed",
@@ -247,7 +316,21 @@ class PreviewServerManager:
         }
         with self._lock:
             self._servers[preview_id] = record
-        thread.start()
+            self._starting -= 1
+        try:
+            thread.start()
+        except BaseException as exc:  # noqa: BLE001 - 启动失败不留僵尸登记
+            with self._lock:
+                self._servers.pop(preview_id, None)
+            with contextlib.suppress(Exception):
+                httpd.server_close()
+            return {
+                "success": False,
+                "status": "failed",
+                "code": "preview_thread_start_failed",
+                "retryable": True,
+                "error": f"预览服务线程启动失败：{exc}",
+            }
         self._ensure_watchdog()
 
         base_url = f"http://127.0.0.1:{port}/"
