@@ -873,18 +873,21 @@ def run_reliable_operation(
     max_attempts: int = OP_MAX_ATTEMPTS,
     timeout_seconds: float = OP_SHELL_TIMEOUT_SECONDS,
     backoff_base_seconds: float = 1.0,
-    retry_on_timeout: bool = True,
+    retry_on_timeout: bool = False,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Dict[str, Any]:
     """带重试/超时/人话失败提示的操作执行器。
 
     落点：本机命令（``automation._run_shell_command`` 的 LocalEnvironment 执行）
     与电脑操作（``automation_action`` 的 backend.execute，含打开浏览器）。
-    只在“没跑成”时重试：抛异常或超时才重试；命令本身跑完了、返回了
-    非零退出码，那是“跑完了但没成”，不重试（重试会把副作用跑两遍）。
-    ``retry_on_timeout=False`` 时超时只失败不重试——本机命令超时后
-    底层的进程可能还在跑，重试等于把同一条命令跑两遍，所以 shell
-    走这个口子。安全检查一律在调用方（闸门/审批/allowlist）先过，
+    只在“没跑成”时重试：抛异常（工作线程已真结束）才重试；命令本身
+    跑完了、返回了非零退出码，那是“跑完了但没成”，不重试（重试会把
+    副作用跑两遍）。
+    超时默认不重试（I/J v51）：超时只是放弃等待，工作线程还在跑，
+    结局未知——重试等于同一操作并发跑两遍（探针实测 peak=3）。
+    shell 与电脑操作都走这个口子。只有调用方能证明操作幂等、且
+    并发重跑无副作用时，才可显式 ``retry_on_timeout=True``。
+    安全检查一律在调用方（闸门/审批/allowlist）先过，
     本函数不绕过任何检查。
     """
     from .a2a import humanize_error
@@ -911,6 +914,7 @@ def run_reliable_operation(
     retry_on_timeout = retry_allowed(retry_on_timeout)
     last_error = ""
     attempts_made = 0
+    timed_out = False
     for attempt in range(1, attempts + 1):
         attempts_made = attempt
         pool = ThreadPoolExecutor(max_workers=1)
@@ -921,11 +925,13 @@ def run_reliable_operation(
             return {"ok": True, "attempts": attempt, "result": result,
                     "message": "操作成功。"}
         except FuturesTimeoutError:
+            timed_out = True
             last_error = f"操作超过 {timeout:g} 秒没回来，超时了"
             _log_operation(kind, label, attempt, False, last_error)
             if not retry_on_timeout:
                 break
         except Exception as exc:  # noqa: BLE001 - 失败要记下来再决定要不要重试
+            timed_out = False
             # Exception text may carry secret shapes; only judged
             # bounded text rides into the log/result/message.
             from src.common.human_value import judged_text
@@ -941,9 +947,16 @@ def run_reliable_operation(
         if attempt < attempts:
             sleep(min(60.0, backoff_base * (2 ** (attempt - 1))))
     human = humanize_error(last_error)
+    if timed_out:
+        # 结局未知：原操作可能还在跑甚至已经做成，提示先查状态，
+        # 绝不引导盲目重试（会把副作用跑第二遍）。
+        hint = "原操作可能还在跑、甚至已经做成；先检查目标状态，确认没做成再重试。"
+    else:
+        hint = f"试了 {attempts_made} 次都没成；先检查网络和目标在不在，再重试一次。"
     return {"ok": False, "attempts": attempts_made, "error": last_error,
+            "timed_out": timed_out,
             "message": human.get("message") or f"操作失败：{last_error}。",
-            "hint": f"试了 {attempts_made} 次都没成；先检查网络和目标在不在，再重试一次。"}
+            "hint": hint}
 
 
 def list_operation_log(kind: str = "", limit: int = 50,

@@ -291,6 +291,8 @@ def automation_action(
         capability = backend.capability(action_request)
         # A2b 第 5 项：电脑操作（含打开浏览器）走可靠执行器——后端抛错
         # 才重试最多 3 次、单次超时 30 秒、失败说人话、每步留记录；
+        # 超时不重试（I/J v51）：原操作线程还在跑，结局未知，重试会把
+        # 打开/关闭/点击等副作用并发跑第二遍，与 shell 同口径。
         # 闸门/急停/确认三道检查都在上面先过了，这里不绕过任何检查。
         from .a2b import OP_COMPUTER_TIMEOUT_SECONDS, run_reliable_operation
 
@@ -299,6 +301,7 @@ def automation_action(
             f"{action} {req.app or req.window_title}".strip(),
             lambda: backend.execute(action_request),
             timeout_seconds=OP_COMPUTER_TIMEOUT_SECONDS,
+            retry_on_timeout=False,
         )
         if type(outcome) is not dict or outcome.get("ok") is not True \
                 or "result" not in outcome:
