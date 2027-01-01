@@ -1046,6 +1046,15 @@ class BackupCommandManager:
                             "备份包内有越界路径，拒绝恢复；现有数据未被改动。"
                             f"（{exc}）"
                         ) from exc
+                    # 落点文件名过不了提交判定（alias 形状）时跳过
+                    # 并记账，绝不因一个异名文件整包拒绝恢复
+                    # （routes-diff e2e Actions 实证：备份自产文件
+                    # 异名曾让整单「恢复提交清单无效」）。
+                    from src.common.path_value import (
+                        alias_component_or_none)
+                    if alias_component_or_none(final.name) is None:
+                        skipped.append(rel_path)
+                        continue
                     self._append_plan(plan, seen, final, entry, size)
                 continue
 
@@ -1192,7 +1201,20 @@ class BackupCommandManager:
         """
         pairs = judged_commit_pairs(staged)
         if pairs is None:
-            raise ValueError("恢复提交清单无效，无法恢复；现有数据未被改动。")
+            # 只报首个违规落点的 basename 供定位，不回吐全路径。
+            from src.common.path_value import alias_component_or_none
+            seen_names: set[str] = set()
+            offender = ""
+            for _stage, final in staged:
+                key = os.path.normcase(os.path.abspath(str(final)))
+                if key in seen_names or \
+                        alias_component_or_none(final.name) is None:
+                    offender = final.name
+                    break
+                seen_names.add(key)
+            raise ValueError(
+                "恢复提交清单无效，无法恢复；现有数据未被改动。"
+                + (f"（落点 {offender}）" if offender else ""))
         for stage_path, final in pairs:
             if stage_path.is_symlink() or not stage_path.is_file() \
                     or final.is_symlink() or final.is_dir():

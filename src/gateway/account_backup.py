@@ -2012,6 +2012,10 @@ def _collect_files(
             if rel in _WORKSPACE_STATE_FILES:
                 # 员工/目标有结构化分区；记忆/备份尝试计数由各自恢复逻辑负责。
                 continue
+            if ".bak-identity-backfill-" in name:
+                # 身份回填的运行时快照，不是用户产物；随包会把源机
+                # 绝对路径带到新机（routes-diff 路径扫描实证）。
+                continue
             if is_protected_state_file(rel):
                 # 用户可能把工作区指到数据目录；密钥/凭据/DPAPI 包裹副本
                 # （含迁移临时文件和换机改名副本）一律不进备份包。
@@ -2103,6 +2107,10 @@ def _stream_files_value(fh, *, principals, include_public, diff=None):
             absolute = os.path.join(dirpath, name)
             rel = _normalise_rel(os.path.relpath(absolute, root))
             if rel in _WORKSPACE_STATE_FILES:
+                continue
+            if ".bak-identity-backfill-" in name:
+                # 身份回填的运行时快照，不是用户产物；随包会把源机
+                # 绝对路径带到新机（routes-diff 路径扫描实证）。
                 continue
             if is_protected_state_file(rel):
                 continue
@@ -4059,6 +4067,32 @@ def _rewrite_restored_source_paths(source: Any) -> int:
                 old_data,
                 new_data,
             )
+        # jarvis_tasks.db 的 migration_runs.source_path 是纯路径列
+        # （非 JSON），按前缀改到新机工作区/数据根。
+        tasks_db = os.path.join(new_workspace, "jarvis_tasks.db")
+        if os.path.isfile(tasks_db):
+            connection = connect_sqlite(tasks_db, timeout=10)
+            try:
+                for old_root, new_root in (
+                    (old_workspace, new_workspace),
+                    (old_data, new_data),
+                ):
+                    if not old_root:
+                        continue
+                    cursor = connection.execute(
+                        "UPDATE migration_runs SET source_path = "
+                        "? || substr(source_path, ?) "
+                        "WHERE substr(source_path, 1, ?) = ?",
+                        (new_root, len(old_root) + 1,
+                         len(old_root), old_root),
+                    )
+                    changed += cursor.rowcount if cursor.rowcount > 0 else 0
+                connection.commit()
+            except sqlite3.Error:
+                logger.warning(
+                    "could not rewrite migration_runs paths", exc_info=True)
+            finally:
+                connection.close()
     except (OSError, sqlite3.Error):
         logger.warning("could not rewrite JSON path fields after import", exc_info=True)
     return changed

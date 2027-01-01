@@ -328,6 +328,9 @@ def tree_inventory(root: Path) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root).as_posix()
+        if rel == "temp-sweep.stamp.json":
+            # CLI 启动 temp-sweep 自产缓存，不是恢复写入/残留。
+            continue
         if path.is_dir():
             out[rel + "/"] = "dir"
         else:
