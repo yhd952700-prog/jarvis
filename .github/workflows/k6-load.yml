@@ -54,11 +54,25 @@ jobs:
 
       - name: Start gateway and wait for ready
         env:
-          PORT: '18080'
+          # Same fail-closed env contract as the CI gateway job:
+          # without a writable data dir the gateway refuses to start
+          # (run 53057136726: invalid data directory). Throwaway CI
+          # values on runner temp only.
+          JARVIS_DATA_DIR: ${{ runner.temp }}/jarvis-k6
+          AUDIT_DB_PATH: ${{ runner.temp }}/jarvis-k6/audit.db
+          JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
+          JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis-k6/human_identities.json
+          JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis-k6/ci_auth_secrets.json
+          JARVIS_LAZY_ROUTES: "1"
         run: |
-          nohup .venv/bin/python -m src.gateway > gateway.log 2>&1 &
-          for i in $(seq 1 60); do
-            curl -fsS http://127.0.0.1:18080/v1/ready && break
+          mkdir -p "$JARVIS_DATA_DIR"
+          nohup .venv/bin/python -m uvicorn src.gateway.main:app \
+            --host 127.0.0.1 --port 18080 --log-level warning \
+            > gateway.log 2>&1 &
+          echo $! > /tmp/gw.pid
+          for i in $(seq 1 150); do
+            curl -fsS http://127.0.0.1:18080/v1/ready >/dev/null 2>&1 && break
+            kill -0 "$(cat /tmp/gw.pid)" 2>/dev/null || { tail -50 gateway.log; exit 1; }
             sleep 2
           done
           curl -fsS http://127.0.0.1:18080/v1/ready

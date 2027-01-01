@@ -122,7 +122,7 @@ def test_redis_starts_via_entrypoint_for_data_ownership():
             # restart -- cap_drop ALL (no DAC_OVERRIDE) cannot traverse
             # the 0700 redis-owned appendonlydir in its find/chown.
             # Drop to redis first (gosu), top-level chown /data only.
-            assert ("exec su-exec redis docker-entrypoint.sh redis-server -"
+            assert ("exec setpriv --reuid=redis --regid=redis --clear-groups docker-entrypoint.sh redis-server -"
                     in text), (rel, name)
             assert "chown redis:redis /data" in text, (rel, name)
             assert {"CHOWN", "SETGID", "SETUID"} <= set(

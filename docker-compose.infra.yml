@@ -110,7 +110,7 @@ services:
       - sh
       - -c
       - >-
-        chown redis:redis /data; printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec su-exec redis docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
+        chown redis:redis /data; printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec setpriv --reuid=redis --regid=redis --clear-groups docker-entrypoint.sh redis-server - --appendonly yes --maxmemory 2gb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
     ports:

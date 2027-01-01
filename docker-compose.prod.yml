@@ -362,7 +362,7 @@ services:
         chown redis:redis /data;
         if [ -z "$$REDIS_PASSWORD" ]; then
         echo 'REDIS_PASSWORD must be set (no default)' >&2; exit 1; fi;
-        printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec su-exec redis docker-entrypoint.sh redis-server - --appendonly yes
+        printf 'requirepass "%s"\n' "$$(printf %s "$$REDIS_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" | exec setpriv --reuid=redis --regid=redis --clear-groups docker-entrypoint.sh redis-server - --appendonly yes
     volumes:
       - redis_data:/data
     healthcheck:
