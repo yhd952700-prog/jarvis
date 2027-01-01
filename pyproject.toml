@@ -1828,10 +1828,14 @@ dbos = [
 # MIT（microsoft/presidio）；钉死 ==2.2.366，升级须重跑
 # scripts/presidio_pii_poc.py。spaCy 模型 en_core_web_sm 另装，
 # 不进运行期依赖（重模型不挤本机，Actions 整套真跑）。
-presidio = [
-    "presidio-analyzer==2.2.366",
-    "presidio-anonymizer==2.2.366",
-]
+# 锁冲突诚实处理（2027-01-01 CI Lockfile Freshness 红根因）：
+# presidio-analyzer 2.2.366 要求 numpy<2.5，核心钉 numpy>=2.5.5，
+# 同环境不可共装，extra 钉版会让 uv lock 全局无解。整套官方件
+# 改走隔离环境：packaging/ci-presidio-poc-requirements.txt 哈希锁
+# （analyzer/anonymizer ==2.2.366）+ tools-verify Actions 真跑；
+# 本机/生产同环境装 Presidio 须先解 numpy 面（升级 analyzer 或
+# 核心 numpy 降版裁定），在此之前不假装 extra 可装。
+presidio = []
 # Langflow 可视化工作流整套官方用法（逐面换开源 Langflow 面，
 # 可选增强）：langflow run 服务单出口状态 src/common/langflow_status.py。
 # MIT（langflow-ai/langflow）；钉死 ==1.14.1，升级须重跑
@@ -1846,10 +1850,11 @@ langflow = []  # 整套带 orjson 3.13.0 Critical 无修复版，grype 硬门红
 # 致 import 崩，上游 issue 496），升级须重跑
 # scripts/voxcpm_tts_poc.py。重模型不进运行期依赖， shipped
 # TTS 权威仍 Kokoro-82M，权威裁定前不接线，Actions 整套真跑。
-voxcpm = [
-    "voxcpm==2.0.3",
-    "torch>=2.5,<2.16",
-]
+# 锁冲突同 presidio 面：voxcpm 2.0.3 传递约束与核心
+# tomlkit>=0.15.2 / pillow>=13 不可共解，extra 钉版令 uv lock
+# 无解。整套走隔离环境（tts-verify Actions，voxcpm==2.0.3
+# 钉版在 workflow），权威裁定+冲突解除前不假装 extra 可装。
+voxcpm = []
 # InvokeAI 图像整套官方用法（逐面换开源图像面，可选增强）：
 # uv venv py3.12 + uv pip install --torch-backend + invokeai-web
 # --root 单出口状态 src/common/invokeai_status.py。Apache-2.0
@@ -1858,9 +1863,11 @@ voxcpm = [
 # scripts/invokeai_poc.py。重模型/GPU 不进运行期依赖，
 # shipped 图像权威仍 Pollinations/procedural，权威裁定前
 # 不接线，Actions 整套真跑（本机 1.5 核不装不跑）。
-invokeai = [
-    "invokeai==7.0.1",
-]
+# 锁冲突同 presidio 面：invokeai 7.0.1 在 win32/ARM64 要求
+# numpy>=2.3,<2.4，核心 numpy>=2.5.5 不可共解。整套走隔离
+# venv（image-verify Actions，invokeai==7.0.1 钉版在
+# workflow），不假装 extra 可装。
+invokeai = []
 # LLaMA-Factory 微调整套官方用法（逐面换开源微调面，可选增强）：
 # pip install llamafactory + llamafactory-cli train <yaml>，
 # 单出口状态 src/common/llamafactory_status.py。Apache-2.0
@@ -1869,9 +1876,11 @@ invokeai = [
 # scripts/llamafactory_poc.py。重模型/GPU 不进运行期依赖，
 # shipped 微调权威仍 distill_finetune 治理层，权威裁定前
 # 不接线，Actions 整套真跑（本机 1.5 核不装不跑）。
-llamafactory = [
-    "llamafactory==0.9.5",
-]
+# 锁冲突同 presidio 面：llamafactory 0.9.5 要求 av<=16，
+# 核心 av>=18.1,<19 不可共解。整套走隔离环境
+# （finetune-verify Actions，llamafactory==0.9.5 钉版在
+# workflow），不假装 extra 可装。
+llamafactory = []
 # python-tuf 安全更新元数据整套官方用法（逐面换开源 python-tuf 面，
 # 可选增强）：ngclient.Updater 单出口 src/upgrade/tuf_client.py，
 # root/timestamp/snapshot/targets 验签+过期+防回滚+target 哈希
@@ -2062,6 +2071,19 @@ select = ["E", "F", "I", "W", "UP", "B", "C4", "PT", "T20", "SIM", "PIE", "ICN"]
 ignore = ["E501", "SIM102", "SIM103", "SIM113", "SIM115", "T201", "T203", "B008", "B009", "C408", "ICN001"]
 
 [tool.uv]
+# trivy HIGH 真修（2027-01-01 CI Security Scan 红）：stanza
+# CVE-2026-54499 修复版 1.12.2、transformers CVE-2026-145808
+# 修复版 5.25.0；上游 argostranslate 1.11.0 精确钉
+# stanza==1.10.1、garak 0.18.0 限 transformers<5.20，均无
+# 可达修复版新上游，故 override 精确钉最小修复版（更高版
+# stanza>=1.15 传递 orjson 3.13.0 Critical 无修复版，不取）。
+# 兼容性由 garak-verify Actions 整套真跑 + translate 守卫
+# 测试证明；上游放宽约束后删本 override。禁止改 .trivyignore
+# 登记绕过（有修复版不登记，见该文件头）。
+override-dependencies = [
+    "stanza==1.12.2",
+    "transformers==5.25.0",
+]
 # dev skillspector pins typer<0.24, speckit specify-cli needs
 # typer>=0.24: never installed together (dev gate vs shipped CLI).
 conflicts = [

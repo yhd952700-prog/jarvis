@@ -27,8 +27,11 @@ def test_heavy_poc_on_actions_only():
 
 
 def test_not_runtime_dependency():
-    pyproject = (ROOT / "pyproject.toml").read_text()
-    assert "invokeai==7.0.1" in pyproject  # optional extra pin only
+    # 锁冲突：win32/ARM64 numpy<2.4 vs 核心 >=2.5.5，extra 为空，
+    # 钉版只在隔离 workflow（见 test_heavy_poc_on_actions_only）。
+    import tomllib
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert data["project"]["optional-dependencies"]["invokeai"] == []
     doc = (ROOT / "docs/OSS-FACE-REPLACEMENT-20261231.md").read_text()
     assert "InvokeAI" in doc
     assert "ComfyUI" in doc

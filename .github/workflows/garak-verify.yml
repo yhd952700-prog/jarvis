@@ -1,6 +1,6 @@
 # garak-verify: NVIDIA garak (Apache-2.0, dev-only pin 0.18.0) red-team
 # eval true-run on a GitHub-hosted runner (reliability-12ed92c1ca80).
-# Heavy closure (torch/transformers, 197 hash-pinned packages from
+# Heavy closure (torch/transformers, 199 hash-pinned packages from
 # uv.lock) stays on Actions; never installed locally. Scan targets are
 # garak's official test generators: no model download, no API key, no
 # external target. Dedicated workflow so the heavy install never

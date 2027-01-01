@@ -27,8 +27,11 @@ def test_heavy_poc_on_actions_only():
 
 
 def test_not_runtime_dependency():
-    pyproject = (ROOT / "pyproject.toml").read_text()
-    assert "llamafactory==0.9.5" in pyproject  # optional extra pin only
+    # 锁冲突：av<=16 vs 核心 av>=18.1，extra 为空，钉版只在隔离
+    # workflow。
+    import tomllib
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert data["project"]["optional-dependencies"]["llamafactory"] == []
     doc = (ROOT / "docs/OSS-FACE-REPLACEMENT-20261231.md").read_text()
     assert "LLaMA-Factory" in doc
     assert "Unsloth" in doc

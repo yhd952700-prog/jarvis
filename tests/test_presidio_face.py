@@ -30,9 +30,13 @@ def test_status_honest_and_fallback_redacts():
 
 
 def test_extra_pinned_whole_set():
-    pyproject = (ROOT / "pyproject.toml").read_text()
-    assert "presidio-analyzer==2.2.366" in pyproject
-    assert "presidio-anonymizer==2.2.366" in pyproject
+    # 锁冲突诚实处理：analyzer numpy<2.5 vs 核心 numpy>=2.5.5
+    # 同环境不可共装，extra 必须为空（钉版会令 uv lock 无解，
+    # CI Lockfile Freshness 红），整套钉版只在隔离哈希锁。
+    import tomllib
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert data["project"]["optional-dependencies"]["presidio"] == []
     req = (ROOT / "packaging/ci-presidio-poc-requirements.txt").read_text()
     assert "presidio-analyzer==2.2.366" in req
+    assert "presidio-anonymizer==2.2.366" in req
     assert "--hash=sha256:" in req

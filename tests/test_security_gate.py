@@ -460,3 +460,26 @@ def test_gitleaks_trivy_pins_no_drift_anywhere():
     reg = (REPO_ROOT / "oss-registry.yaml").read_text()
     assert "- name: gitleaks\n    version: 8.30.1" in reg
     assert "- name: trivy\n    version: 0.77.0" in reg
+
+
+def test_trivy_high_cves_fixed_by_override_not_ignored():
+    # 2027-01-01 CI Security Scan 红：stanza CVE-2026-54499 /
+    # transformers CVE-2026-145808 均有修复版，真修不登记。
+    # 上游 argostranslate/garak 约束挡住自然升级，override 精确
+    # 钉最小修复版；锁版必须与 override 一致，CVE 不许进
+    # .trivyignore / PIP_AUDIT_IGNORE。
+    import tomllib
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+    overrides = pyproject["tool"]["uv"]["override-dependencies"]
+    assert "stanza==1.12.2" in overrides
+    assert "transformers==5.25.0" in overrides
+    lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text())
+    versions = {p["name"]: p["version"] for p in lock["package"]}
+    assert versions["stanza"] == "1.12.2"
+    assert versions["transformers"] == "5.25.0"
+    assert "orjson" not in versions  # stanza>=1.15 传递 Critical 件
+    trivyignore = (REPO_ROOT / ".trivyignore").read_text()
+    assert "CVE-2026-54499" not in trivyignore
+    assert "CVE-2026-145808" not in trivyignore
+    assert "CVE-2026-54499" not in gate.PIP_AUDIT_IGNORE
+    assert "CVE-2026-145808" not in gate.PIP_AUDIT_IGNORE

@@ -1020,3 +1020,23 @@
   （吸取三渠道 QG P2）；Actions 终态、生产接线（端点/
   鉴权/保留期/日志信号隐私）、前端入口均欠账
   NOT_VERIFIED。不销账。
+
+## CI 红簇1+2 锁冲突/trivy CVE（2027-01-01）
+- 簇1 Presidio lock 冲突根因：presidio-analyzer 2.2.366 要求
+  numpy<2.5，核心 numpy>=2.5.5 同环境不可共装；同类冲突
+  invokeai（win32/ARM64 numpy<2.4）、llamafactory（av<=16 vs
+  核心 av>=18.1）、voxcpm（tomlkit/pillow 传递约束）。四面
+  extra 钉版令 uv lock 全局无解（CI Lockfile Freshness 红，
+  run 53134058037）。诚实处理：四 extra 空置写明冲突（langflow
+  先例），整套钉版只留隔离哈希锁/workflow + Actions 真跑，
+  不假装 extra 可装；可解的 tuf/sandbox/channels extra 闭包
+  同批进 uv.lock。Presidio 同环境接线待 numpy 面裁定。
+- 簇2 trivy HIGH：stanza CVE-2026-54499（修复 1.12.2）、
+  transformers CVE-2026-145808（修复 5.25.0）。上游
+  argostranslate 1.11.0 精确钉 stanza==1.10.1、garak 0.18.0
+  限 transformers<5.20，无可达修复版新上游；tool.uv
+  override-dependencies 精确钉最小修复版真修（stanza>=1.15
+  传递 orjson 3.13.0 Critical 不取），.trivyignore 零登记
+  不变。garak POC 哈希闭包同步 transformers 5.25.0
+  （197→199 包），兼容性待 garak-verify Actions 真跑裁定。
+- 五条件：本批为 CI 修红配套，不销账任何面。

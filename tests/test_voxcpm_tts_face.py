@@ -27,8 +27,11 @@ def test_heavy_poc_on_actions_only():
 
 
 def test_not_runtime_dependency():
-    pyproject = (ROOT / "pyproject.toml").read_text()
-    assert "voxcpm==2.0.3" in pyproject  # optional extra pin only
+    # 锁冲突：传递约束 vs 核心 tomlkit/pillow 不可共解，extra
+    # 为空，钉版只在隔离 workflow。
+    import tomllib
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert data["project"]["optional-dependencies"]["voxcpm"] == []
     doc = (ROOT / "docs/OSS-FACE-REPLACEMENT-20261231.md").read_text()
     assert "VoxCPM" in doc
     assert "CosyVoice" in doc
