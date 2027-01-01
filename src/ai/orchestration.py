@@ -723,6 +723,11 @@ class TeamOrchestrator:
         self._preregistered: Dict[str, Any] = {}
         self._bot_locks: Dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
+        # 同一编排的 run() 串行化：并发重复 run() 曾把同一任务以
+        # 同一 idempotency_key 执行两次（实测），runner 副作用重复。
+        # RLock 允许 runner 内同线程嵌套 run，跨线程重复调用排队后
+        # 看到终态、零重复执行。
+        self._run_lock = threading.RLock()
 
     # -- 计划（预览，不执行） -------------------------------------------------
     def plan(self, goal_id: str) -> Dict[str, Any]:
@@ -944,6 +949,20 @@ class TeamOrchestrator:
         return find_substitute(task, self.members, tried, self.lead_id)
 
     def run(
+        self,
+        goal_id: str,
+        *,
+        task_timeout_seconds: float = 300.0,
+        max_parallel: int = 3,
+    ) -> Dict[str, Any]:
+        with self._run_lock:
+            return self._run_once(
+                goal_id,
+                task_timeout_seconds=task_timeout_seconds,
+                max_parallel=max_parallel,
+            )
+
+    def _run_once(
         self,
         goal_id: str,
         *,

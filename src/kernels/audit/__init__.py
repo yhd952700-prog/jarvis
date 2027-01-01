@@ -5704,6 +5704,11 @@ _audit_store: Optional[AuditStore] = None
 #: 冷会话构造并发化后，多个线程可能同时首次写审计。不加锁会各自构造
 #: 一个 AuditStore 并打开同一个 sqlite 库，既浪费连接也可能撞锁。
 _audit_store_lock = threading.Lock()
+#: AUDIT_DB_PATH 未配置是确定性配置错误：不设负缓存时，每次审计写
+#: 都重试构造 + 重报降级，实测拖慢工具注册约 2.6s/次。缓存首次
+#: 失败文案，env 仍未配置时立即抛同一错误；一旦配置即清缓存重试，
+#: 配置了但库损坏的路径不进负缓存（可自愈重试语义不变）。
+_audit_unconfigured_error: Optional[str] = None
 
 # CRIT-1C (PHASE 3.6 / D17): audit write failures must not be silently swallowed.
 # Central failure counter -- incremented whenever an audit write to the
@@ -6173,7 +6178,11 @@ def get_audit_store() -> AuditStore:
     数据目录的路径与 sqlite 原文），再原样抛出——调用方据此决定降级，而日志
     不会丢失"是哪个库、为什么"。
     """
-    global _audit_store
+    global _audit_store, _audit_unconfigured_error
+    if _audit_store is None and _audit_unconfigured_error is not None:
+        if not (os.environ.get("AUDIT_DB_PATH") or "").strip():
+            raise RuntimeError(_audit_unconfigured_error)
+        _audit_unconfigured_error = None
     if _audit_store is not None:
         # The singleton follows AUDIT_DB_PATH: if the declaration moved
         # since it was bound (a background thread bound it during a
@@ -6203,6 +6212,8 @@ def get_audit_store() -> AuditStore:
                     )
                 except Exception:  # noqa: BLE001 - 日志失败不能掩盖原始异常
                     pass
+                if not (os.environ.get("AUDIT_DB_PATH") or "").strip():
+                    _audit_unconfigured_error = str(exc)
                 raise
             _audit_store = store
     # Covers a declaration that moved while construction was in flight,

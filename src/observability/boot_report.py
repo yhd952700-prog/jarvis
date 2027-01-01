@@ -444,7 +444,15 @@ def provider_summary() -> Dict[str, str]:
 # --------------------------------------------------------------------------- #
 
 def add_degraded(subsystem: str, path: str, message: str, action: str) -> None:
-    """登记一个降级组件（按 subsystem 去重，保留首次失败原因）。"""
+    """登记一个降级组件（按 subsystem 去重，保留首次失败原因）。
+
+    去重判定必须在 bounded_text 之前：长错误文案的清洗要过整条
+    secret-shaped 判定链（实测单次约 2.6s），已登记的 subsystem
+    重复上报时先短路，否则每次重试都为同一条旧事实付全价。
+    """
+    with _LOCK:
+        if any(item["subsystem"] == subsystem for item in _DEGRADED):
+            return
     entry = {
         "subsystem": _ov.bounded_text(subsystem),
         "path": _ov.bounded_text(path, "unset"),
