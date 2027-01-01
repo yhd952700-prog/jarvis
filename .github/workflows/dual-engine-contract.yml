@@ -337,6 +337,9 @@ on:
       - "tests/test_dual_engine_*.py"
       - "tests/test_sidecar_convergence.py"
       - "tests/test_go_engine_file_hash.py"
+      - "tests/test_cli_backup_full_manager_actions.py"
+      - "src/cli/backup_commands.py"
+      - "src/common/file_hash.py"
       - "tests/test_desktop_stop_dual_engine.py"
       - "tests/test_installer_required_files.py"
       - "tests/test_installer_surface_parity.py"
@@ -760,6 +763,9 @@ on:
       - "tests/test_dual_engine_*.py"
       - "tests/test_sidecar_convergence.py"
       - "tests/test_go_engine_file_hash.py"
+      - "tests/test_cli_backup_full_manager_actions.py"
+      - "src/cli/backup_commands.py"
+      - "src/common/file_hash.py"
       - "tests/test_desktop_stop_dual_engine.py"
       - "tests/test_installer_required_files.py"
       - "tests/test_installer_surface_parity.py"
@@ -925,6 +931,18 @@ jobs:
         run: |
           uv sync --frozen --no-dev --extra tests
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      # CLI backup full-manager path (database-75fd6ae7577c):
+      # create/seal/fresh list+info+verify/restore hash archives
+      # through the Go engine built above. REQUIRE=1 turns a
+      # missing binary into a failure, never a silent skip; -s
+      # puts the counts/hash evidence line in the run log.
+      - name: CLI backup full-manager path (Go hash engine)
+        env:
+          JARVIS_REQUIRE_GO_ENGINE: "1"
+        run: |
+          test -x go-engine/bin/jarvis-go-engine
+          python -m pytest -q -s -p no:cacheprovider tests/test_cli_backup_full_manager_actions.py
 
       # Node 在 PATH 上：sidecar 集成测真起进程执行，不 skip。
       - name: Contract parity + sidecar + staging hash gate tests
