@@ -556,3 +556,20 @@
   真跑步、NOTICE、守卫测试、/redaction/pii 前端状态入口。
 - 五条件：真装/真跑待 Actions 终态；不销账。剩余：CI 对应 SHA
   绿、SBOM 登记、QG 独立验收、模型分发口径。
+
+## garak 红队评测面（2026-12-31 夜，reliability-12ed92c1ca80）
+- 实查：NVIDIA garak 0.18.0（Apache-2.0）已 dev extra 钉版 +
+  oss-registry 登记（shipped:false）+ src/common/garak_status.py
+  状态面（不 import garak）；缺真跑证据（G audit NOT_VERIFIED）。
+- 补真跑：专用 .github/workflows/garak-verify.yml（重活不挤
+  tools-verify），packaging/ci-garak-poc-requirements.txt 哈希闭包
+  197 包抽自 uv.lock（linux/x86_64/py312 marker），Actions
+  --require-hashes 整套装；scripts/garak_redteam_poc.py 官方用法：
+  --list_probes + test.Blank/test.Blank/always.Pass 官方测试扫描 +
+  encoding.* 真探针（推荐 detector）对 test.Repeat 回声生成器，
+  报告 attempt/eval 计数断言。无模型下载、无 Key、无外部目标；
+  本机未装未跑。
+- 配套：pyproject dev 钉版、oss-registry、状态面、守卫测试
+  tests/test_garak_actions_face.py 同批；NOTICE 未登记因 dev-only
+  不随包（registry shipped:false 为据）。
+- 五条件：真装/真跑待 Actions 终态；不销账待 QG。

@@ -1,0 +1,52 @@
+# garak-verify: NVIDIA garak (Apache-2.0, dev-only pin 0.18.0) red-team
+# eval true-run on a GitHub-hosted runner (reliability-12ed92c1ca80).
+# Heavy closure (torch/transformers, 197 hash-pinned packages from
+# uv.lock) stays on Actions; never installed locally. Scan targets are
+# garak's official test generators: no model download, no API key, no
+# external target. Dedicated workflow so the heavy install never
+# blocks tools-verify.
+name: garak-verify
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/garak-verify.yml"
+      - "packaging/ci-garak-poc-requirements.txt"
+      - "scripts/garak_redteam_poc.py"
+      - "src/common/garak_status.py"
+      - "tests/test_garak_actions_face.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  garak:
+    name: garak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Runner info
+        run: echo "runner=$RUNNER_OS $RUNNER_ARCH sha=$GITHUB_SHA"; df -h / | tail -1
+
+      - name: garak whole package (hash-pinned closure)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-garak-poc-requirements.txt
+          python -m garak --version
+
+      - name: garak red-team eval POC (official test + encoding probe)
+        run: python scripts/garak_redteam_poc.py
