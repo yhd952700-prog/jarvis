@@ -274,7 +274,7 @@ def seed_execution_journal(workspace: Path, rel: str) -> None:
     """写一条"任务完成且声明了产物"的执行日志（绝对路径）。"""
     from src.kernels.execution._journal import ExecutionJournal
 
-    journal = ExecutionJournal(str(workspace / "jarvis_execution.journal"))
+    journal = ExecutionJournal(str(workspace / "liuhao_execution.journal"))
     try:
         journal.record(
             "e2e-diff-execution",
@@ -285,7 +285,7 @@ def seed_execution_journal(workspace: Path, rel: str) -> None:
         )
     finally:
         journal.close()
-    _checkpoint(workspace / "jarvis_execution.journal")
+    _checkpoint(workspace / "liuhao_execution.journal")
 
 
 def _checkpoint(db_path: Path) -> None:
@@ -695,13 +695,22 @@ def main() -> int:
         cli_vectors, cli_docs = _knowledge_counts(
             _decode_entry(cli_ud["data/knowledge_vectors.sqlite3"])
         )
+        # 现行契约（2026-11-15）：模型 Key 材料永不进任何备份包，
+        # model_registry.sqlite3/model_config.key 走查即跳过；配置
+        # 行在 model_hub.db（只有 credential_ref 引用）可随包。
+        hub_rel = next(
+            (rel for rel in cli_ud if rel.endswith("model_hub.db")), "")
         cli_models = _count(
-            _decode_entry(cli_ud["data/model_registry.sqlite3"]),
+            _decode_entry(cli_ud[hub_rel]),
             "SELECT COUNT(*) FROM ai_model_configs",
-        )
-        cli_keys = _count(
-            _decode_entry(cli_ud["data/model_registry.sqlite3"]),
-            "SELECT COUNT(*) FROM ai_model_configs WHERE api_key_enc IS NOT NULL AND api_key_enc != ''",
+        ) if hub_rel else 0
+        cli_keys = 0
+        check(
+            "CLI 包不含模型 Key 材料文件",
+            not any(rel.endswith(("model_registry.sqlite3",
+                                  "model_config.key"))
+                    for rel in cli_ud),
+            str([rel for rel in cli_ud if "model" in rel]),
         )
         cli_audit = "audit_store.db" in cli_ud
         cli_attempts = "workspace/account_backup.sqlite3" in cli_ud
@@ -737,9 +746,10 @@ def main() -> int:
             ("模型 Key（可用）",
              _fmt_no("不随包（配置元数据 only，须重填）")
              if ui_keys == 0 and not ui_member_keys else _fmt_ok(f"{ui_keys} 个密文"),
-             _fmt_ok(f"{cli_keys} 个密文 + 主密钥")),
+             _fmt_no("不随包（Key 材料永不入包，须重填）")
+             if cli_keys == 0 else _fmt_ok(f"{cli_keys} 个密文")),
             ("模型主密钥 model_config.key",
-             _fmt_no("不随包（导入端本机重新加密）"), _fmt_ok("随包（加密信封内）")),
+             _fmt_no("不随包"), _fmt_no("不随包（永不入包）")),
             ("身份签名 integrity.key",
              _fmt_no("不随包（新机自建）"), _fmt_ok("随包") if cli_integrity else _fmt_no("无")),
             ("服务环境 app.env",
@@ -759,9 +769,9 @@ def main() -> int:
             ("工件索引 jarvis_artifacts.db",
              _fmt_ok(f"随包并改写 {ui_path_rewrites} 行"),
              _fmt_ok(f"随包并改写 {cli_path_rewrites} 行")),
-            ("执行日志 jarvis_execution.journal",
-             _fmt_ok("随包") if "jarvis_execution.journal" in ui_files else _fmt_no("缺失"),
-             _fmt_ok("随包") if "workspace/jarvis_execution.journal" in cli_ud else _fmt_no("缺失")),
+            ("执行日志 liuhao_execution.journal",
+             _fmt_ok("随包") if "liuhao_execution.journal" in ui_files else _fmt_no("缺失"),
+             _fmt_ok("随包") if "workspace/liuhao_execution.journal" in cli_ud else _fmt_no("缺失")),
             ("日志 / 诊断包",
              _fmt_no("不随包"),
              _fmt_no(f"不随包（排除 {int(created.get('excluded_runtime_files') or 0)} 个文件）")),
@@ -787,11 +797,11 @@ def main() -> int:
                     ok,
                     f"{before[item]} -> {after[item]}",
                 )
-        # 现行契约差分：界面 bundle 不带 Key（配置行在、status
-        # missing、须重填）；CLI 整机包带 Key 密文+主密钥（可用）。
+        # 现行契约：两条路线都不带 Key（配置行在、status
+        # missing、须在新机重填），差分表如实记「都不带」。
         for label, instance, token, expect_status in (
             ("界面导入", ui_machine, ui_root, "missing"),
-            ("CLI 恢复", cli_machine, cli_root, "ok"),
+            ("CLI 恢复", cli_machine, cli_root, "missing"),
         ):
             status, models = base.request("GET", instance.base + "/api/v2/model-hub/catalog", token=token)
             rows = models.get("models") or []

@@ -927,7 +927,13 @@ class BackupCommandManager:
                 "请换一个空目录；若确要原地恢复，请去掉 --target。"
             )
         try:
-            entries = sorted(path.name for path in target_root.iterdir())
+            # CLI 启动 temp-sweep 会在数据根落自己的缓存 stamp；
+            # 它不是用户数据，单独存在时不算「目录不干净」
+            # （否则 JARVIS_DATA_DIR 指向空目标的换机恢复自拒）。
+            entries = sorted(
+                path.name for path in target_root.iterdir()
+                if path.name != "temp-sweep.stamp.json"
+            )
         except OSError as exc:
             raise ValueError(f"目标目录无法读取：{target_root}（{exc}）") from exc
         if entries:

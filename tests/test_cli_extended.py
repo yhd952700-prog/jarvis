@@ -517,6 +517,28 @@ class TestBackupCommands:
         assert result["status"] == "restored"
         assert (target / "workspace" / "jarvis_employees.json").is_file()
 
+    def test_restore_allows_own_temp_sweep_stamp_only(self, manager, tmp_path):
+        """CLI 启动 temp-sweep 在数据根落的自产 stamp 不是用户数据：
+        JARVIS_DATA_DIR 指向空目标时换机恢复不得自拒（routes-diff
+        e2e Actions 实证）；stamp 旁有真文件仍拒绝。"""
+        self._seed_real_layout(manager)
+        created = manager.create_backup(encrypted=True, password="pw123456")
+        target = tmp_path / "stamp-only"
+        target.mkdir()
+        (target / "temp-sweep.stamp.json").write_text("{}", encoding="utf-8")
+        result = manager.restore_backup(
+            created["backup_id"], target=str(target), password="pw123456"
+        )
+        assert result["status"] == "restored"
+        dirty = tmp_path / "stamp-plus-file"
+        dirty.mkdir()
+        (dirty / "temp-sweep.stamp.json").write_text("{}", encoding="utf-8")
+        (dirty / "notes.txt").write_text("x", encoding="utf-8")
+        with pytest.raises(ValueError, match="目录不干净"):
+            manager.restore_backup(
+                created["backup_id"], target=str(dirty), password="pw123456"
+            )
+
     def test_restore_rewrites_artifact_index_paths(self, manager, tmp_path):
         """工件索引的绝对路径必须改到新数据目录，否则新机"文件都在但打不开"。"""
         data_dir = self._seed_real_layout(manager)
