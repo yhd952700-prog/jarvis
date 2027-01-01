@@ -5840,11 +5840,13 @@ non_python_components:
     risk: low
     action: 保持；第二语音引擎，声音模型逐个核许可证按需装不进仓，未装如实 unavailable，默认关。
   - name: echarts
+    version: 6.1.0
     license: Apache-2.0
     category: tool
-    used: "spec-format"
+    used: "library"
     risk: low
-    action: 保持；只出图表规格 JSON 不引 CDN，前端本地渲染归单 UI 批，默认关。
+    source: https://github.com/apache/echarts
+    evidence: face6 整套官方包 SSR 渲染 SVG（frontend/package.json 精确锁定 6.1.0 + package-lock integrity，zrender BSD-3-Clause/tslib 0BSD 传递）；chart.js 真跑无 canvas 落选不装；用量岛 uPlot 不变。
   - name: argos-translate
     license: MIT
     category: tool

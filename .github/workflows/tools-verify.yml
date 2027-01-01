@@ -20,6 +20,9 @@ on:
       - "scripts/promptfoo_eval_poc.py"
       - "eval/promptfoo/promptfooconfig.yaml"
       - "src/common/promptfoo_status.py"
+      - "scripts/echarts_chart_poc.py"
+      - "frontend/scripts/echarts-render.mjs"
+      - "src/ai/tools/oss_tools.py"
   workflow_dispatch:
 
 permissions:
@@ -96,3 +99,6 @@ jobs:
 
       - name: promptfoo whole-package deterministic eval POC (face 5)
         run: python scripts/promptfoo_eval_poc.py
+
+      - name: echarts whole-package SSR chart POC (face 6)
+        run: python scripts/echarts_chart_poc.py

@@ -530,8 +530,11 @@ what Hughes asks; every download is recorded in the data directory.
 
 OpenStreetMap data (ODbL, attribution shown in results), Piper
 (MIT; voice models checked per-model, installed on demand, not
-bundled), Apache ECharts chart specification format (Apache
-License 2.0; spec only, no CDN), caldav client (dual-licensed,
+bundled), Apache ECharts 6.1.0 (Apache License 2.0, Copyright The
+Apache Software Foundation; zrender 6.1.0 BSD-3-Clause, tslib
+0BSD): whole official package pinned in frontend/package.json,
+SSR SVG chart rendering via frontend/scripts/echarts-render.mjs
+(face 6, chart.js not adopted), no CDN, caldav client (dual-licensed,
 used under Apache License 2.0; existing calendar sync authority),
 icalendar (BSD-2-Clause): iCalendar parsing/serialising in
 src/documents/calendar_merge_job.py,

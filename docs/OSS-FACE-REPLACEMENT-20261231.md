@@ -214,3 +214,31 @@
   真装✓（CI runner）真跑✓ 入口✓（status 先例，点不到跑
   套件明示）配套△（SBOM npm 未在册）CI✓。仍不销账，
   欠 SBOM npm 类目+剩余评测判定去留+入口跑套件。
+
+### 面 6：图表 → Apache ECharts 6.1.0（Apache-2.0）2026-12-31
+- 换哪面：chart_echarts_spec 只出规格 JSON 的假面（自研手拼
+  option、从未真渲染）；用量岛 uPlot 1.6.32 已是设置图表权威
+  不变，altair 规格面不变，本面只换工具图表渲染。
+- 真跑选一：echarts 6.1.0 与 chart.js 4.5.1 同机真装实测——
+  chart.js 需 canvas 上下文，headless node 报 can't acquire
+  context 渲染不了（还需原生 canvas 依赖）；echarts 官方 SSR
+  （init svg/ssr + setOption + renderToSVGString + dispose）
+  无 DOM 真出 SVG。选 echarts 整套官方包，chart.js 落选不装
+  第二权威。echarts node_modules 约 59MB 如实登记。
+- 删自研：手拼 option 规格返回删（约 14 行），工具改走
+  frontend/scripts/echarts-render.mjs 官方 SSR 真渲染 SVG
+  落数据目录 charts/，未装 echarts 如实 unavailable 不拿
+  规格冒充图表。校验外壳保留（产品契约）。
+- 证据：本地真装 echarts 6.1.0，POC bar/line/pie 三图真
+  渲染 SVG（3997/4247/3078 字节，标题在图内），坏输入拒绝；
+  守卫测 test_echarts_face6.py。CI tools-verify 步同批。
+- 配套同批：frontend/package.json 精确锁 6.1.0 +
+  package-lock integrity（zrender BSD-3-Clause、tslib 0BSD
+  传递在锁）+ NOTICE + oss-registry + POC + 守卫测；
+  SBOM npm 类目未在册如实标 △（face5 同欠）。
+- 五条件：真装✓（本地真装，CI runner 待终态）真跑✓
+  入口✓（工具目录 chart_echarts_spec 已在，产出 SVG 文件）
+  配套△（SBOM npm）CI 对应 SHA 待推公开终态。未齐不销账。
+- 还剩：298 队列赢家63/不重复103/落选110/受限22；
+  大自研面余浏览器爬取/持久化/向量余面/语音余面/可观测/
+  安全扫描等逐面换。

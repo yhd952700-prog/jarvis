@@ -316,9 +316,16 @@ def tts_piper(text: str = "", model: str = "",
 def chart_echarts_spec(title: str = "", chart_type: str = "bar",
                        labels: Any = None, values: Any = None,
                        **kwargs: Any) -> Dict[str, Any]:
-    """数据 -> ECharts 图表规格（Apache-2.0 规格，前端本地渲染）。
+    """数据 -> 真图表 SVG（Apache ECharts 6.1.0 整套官方包 SSR）。
 
-    只出 option JSON，不引 CDN、不假装已渲染；用量岛 uPlot 不变。
+    Face 6 (2026-12-31): echarts chosen over chart.js by true run --
+    chart.js needs a canvas context (headless node: "can't acquire
+    context"), echarts official SSR renders SVG with no DOM. The
+    whole official package renders via
+    frontend/scripts/echarts-render.mjs; the old spec-only hand-built
+    option return is deleted. ECharts not installed -> honest
+    unavailable, never a spec dressed as a chart. Usage island
+    uPlot stays the settings-chart authority (different face).
     """
     if not isinstance(title, str) or len(title) > 120:
         return _fail("failed", "标题不合法（120 字内）。")
@@ -336,21 +343,34 @@ def chart_echarts_spec(title: str = "", chart_type: str = "bar",
             return _fail("failed", "values 须为有限数字。")
         clean_labels.append(label)
         clean_values.append(float(value))
-    if chart_type == "pie":
-        option: Dict[str, Any] = {
-            "title": {"text": title},
-            "series": [{"type": "pie", "data": [
-                {"name": n, "value": v}
-                for n, v in zip(clean_labels, clean_values)]}],
-        }
-    else:
-        option = {
-            "title": {"text": title},
-            "xAxis": {"type": "category", "data": clean_labels},
-            "yAxis": {"type": "value"},
-            "series": [{"type": chart_type, "data": clean_values}],
-        }
-    return _ok({"status": "ok", "engine": "echarts-spec", "option": option})
+    node = shutil.which("node")
+    script = (Path(__file__).resolve().parents[3]
+              / "frontend" / "scripts" / "echarts-render.mjs")
+    if not node or not script.is_file():
+        return _fail("unavailable",
+                     "ECharts 渲染需要 node 与渲染脚本，本机未就绪。")
+    payload = json.dumps({
+        "title": title, "chart_type": chart_type,
+        "labels": clean_labels, "values": clean_values})
+    try:
+        proc = subprocess.run(
+            [node, str(script)], input=payload, capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=60)
+    except subprocess.TimeoutExpired:
+        return _fail("failed", "ECharts 渲染超时。")
+    svg = proc.stdout or ""
+    if proc.returncode != 0 or not svg.startswith("<svg"):
+        return _fail("unavailable",
+                     "ECharts 包未安装或渲染失败："
+                     + (proc.stderr or "")[-200:])
+    out_dir = data_dir() / "charts"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / (
+        time.strftime("chart-%Y%m%d-%H%M%S")
+        + f"-{time.time_ns() % 1_000_000_000:09d}.svg")
+    target.write_text(svg, encoding="utf-8")
+    return _ok({"status": "ok", "engine": "echarts-6.1.0-ssr",
+                "path": str(target), "bytes": len(svg.encode())})
 
 
 def caldav_calendar_sync(url: str = "", username: str = "",
