@@ -1373,7 +1373,9 @@ pybreaker (BSD-3-Clause): circuit-breaker state machine for
 declared in pyproject.toml.
 
 cachetools (MIT): in-memory LRU ordering/eviction for
-`src/common/lru_cache.py`, used unmodified as a library;
+`src/common/lru_cache.py` and TTL expiry/eviction for
+`src/common/ttl_cache.py` (2026-12-31 OSS face swap, hand-written
+TTL stamps/prune/FIFO deleted), used unmodified as a library;
 declared in pyproject.toml.
 
 segno (BSD-3-Clause): QR code generation for

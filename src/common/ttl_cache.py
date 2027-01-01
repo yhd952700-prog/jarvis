@@ -1,31 +1,56 @@
-"""有界 TTL 缓存 dict 唯一权威（cache-sweep2 2026-12-26）。
+"""有界 TTL 缓存唯一权威：cachetools TTLCache（MIT）。
 
-integrations 13 个适配器的 ``_cached_*`` 此前是裸 dict：外部系统
-（Airtable/Asana/Box/...）是真相源，他端改了/删了，本端 ``get_*``
-永远回旧值，且条目只增不减。统一走本类：写入打 monotonic 时间戳，
-读/查/计数时过期即失效（下次 get 回源），条目数有硬顶、超顶按
-写入序淘汰最旧。dict 子类保持既有 ``in``/``[]``/``del``/``len``
-调用面不变；disconnect 重置也必须用本类工厂，不得退回裸 dict。
+Hughes 2026-12-31「自研逐面换开源，换一面删一面」第一面：
+此前本模块 268 行手写 per-entry 时间戳表 + 过期修剪 + FIFO
+淘汰（cache-sweep2 自研），与已在锁的 cachetools（MIT，锁
+8.0.5，LRU 面 src/common/lru_cache.py 已用）重复。现存储/
+过期/淘汰全归 cachetools.TTLCache，手写 _stamps/_prune_expired/
+_is_live/FIFO 淘汰已删，不留第二实现。只保留产品契约外壳：
+TTL/max_entries 判定（ttl_value/limit_value）、exact scalar
+key 判定（cache_value）、注入时钟判定（clock_value）、
+dict 形调用面（integrations 13 个适配器 _cached_* 不变）。
+cachetools 缺失即 ImportError 诚实失败，绝不回退手写缓存。
+
+过期语义随上游：条目在写入后 ttl 秒到期（cachetools 口径），
+重写同 key 刷新到期；超 max_entries 按上游淘汰最旧。
+dict 基类只保 isinstance(dict) 调用面，真实存储在 TTLCache；
+dict.__setitem__ 绕写不进 TTLCache，读面永不漏出。
 """
 
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Iterator
+from typing import Any
 
-from .clock_value import monotonic_or_none, monotonic_reading
-from .ttl_value import judged_ttl
+import cachetools
+
 from .cache_value import cache_key_or_none
+from .clock_value import monotonic_reading
 from .limit_value import bounded_limit
-from typing import Any, Callable, Dict, Iterator
+from .ttl_value import judged_ttl
 
 #: 适配器外部真相缓存默认 TTL（秒）：与 fallback 缓存同口径 300。
 DEFAULT_TTL_SECONDS = 300.0
 #: 默认条目硬顶：防长驻网关无界增长。
 DEFAULT_MAX_ENTRIES = 1024
 
+__all__ = ["BoundedTtlDict", "DEFAULT_MAX_ENTRIES", "DEFAULT_TTL_SECONDS"]
+
+
+def _judged_config(ttl_seconds: Any, max_entries: Any) -> tuple[float, int] | None:
+    ttl = judged_ttl(ttl_seconds)
+    if ttl is None or ttl <= 0:
+        return None
+    entries = bounded_limit(max_entries, high=1000000) \
+        if type(max_entries) is int else None
+    if entries is None:
+        return None
+    return ttl, entries
+
 
 class BoundedTtlDict(dict):
-    """dict + per-entry TTL + FIFO cap. Expired == absent."""
+    """dict-shaped bounded TTL cache; storage is cachetools.TTLCache."""
 
     def __init__(
         self,
@@ -34,26 +59,30 @@ class BoundedTtlDict(dict):
         *,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        # ttl-check-d: exact/canonical TTL via the TTL authority;
-        # evil float/int subclass hooks forged ttl/max_entries.
-        ttl = judged_ttl(ttl_seconds)
-        if ttl is None or ttl <= 0:
-            raise ValueError("ttl_seconds must be finite and > 0")
-        entries = bounded_limit(max_entries, high=1000000) \
-            if type(max_entries) is int else None
-        if entries is None:
-            raise ValueError("max_entries must be finite, >= 1 and <= 1000000")
+        config = _judged_config(ttl_seconds, max_entries)
+        if config is None:
+            # Preserve the old error split: ttl first, then entries.
+            ttl = judged_ttl(ttl_seconds)
+            if ttl is None or ttl <= 0:
+                raise ValueError("ttl_seconds must be finite and > 0")
+            raise ValueError(
+                "max_entries must be finite, >= 1 and <= 1000000")
         super().__init__()
-        self._ttl = ttl
-        self._max_entries = entries
+        self._ttl, self._max_entries = config
         self._clock = clock
-        self._stamps: Dict[Any, float] = {}
+        self._cache: Any = self._new_cache()
 
-    # -- internal -----------------------------------------------------
+    def _new_cache(self) -> Any:
+        return cachetools.TTLCache(
+            maxsize=self._max_entries,
+            ttl=self._ttl,
+            timer=lambda: monotonic_reading(self._clock),
+        )
+
     @staticmethod
     def _key_ok(key: Any) -> bool:
-        # cache-check-b: exact scalar keys only; subclasses
-        # impersonated other entries via __eq__/__hash__.
+        # Exact scalar keys only; subclasses impersonated other
+        # entries via __eq__/__hash__ (cache-check-b, retained).
         if type(key) is int:
             return -(10 ** 18) <= key <= 10 ** 18
         if type(key) is tuple:
@@ -62,122 +91,67 @@ class BoundedTtlDict(dict):
                 or type(part) is bool for part in key)
         return cache_key_or_none(key) is not None
 
-    def _judged_state(self) -> None:
-        # ttl-check-e: tampered internals re-judged on every face;
-        # _ttl=inf kept entries forever, _ttl=str/_stamps garbage
-        # crashed reads, _max_entries tamper unbound the cap.
-        ttl = judged_ttl(getattr(self, "_ttl", None))
-        self._ttl = ttl if ttl is not None and ttl > 0 \
-            else DEFAULT_TTL_SECONDS
-        entries = bounded_limit(self._max_entries, high=1000000) \
-            if type(getattr(self, "_max_entries", None)) is int \
-            else None
-        self._max_entries = entries if entries is not None \
-            else DEFAULT_MAX_ENTRIES
-        if type(getattr(self, "_stamps", None)) is not dict:
-            self._stamps = {}
+    def _sync(self) -> Any:
+        """Return the TTLCache, re-judging tampered config fail-closed.
 
-    def _prune_expired(self) -> None:
-        self._judged_state()
-        now = monotonic_reading(self._clock)
-        expired = [k for k, at in self._stamps.items()
-                   if monotonic_or_none(at) is None or at > now
-                   or now - at > self._ttl]
-        for key in expired:
-            self._stamps.pop(key, None)
-            super().pop(key, None)
-        # Raw entries without a stamp (dict.__setitem__ bypass or
-        # tampered stamps) are expired == absent, never leaked.
-        for key in list(super().keys()):
-            if key not in self._stamps or not self._key_ok(key):
-                super().pop(key, None)
-                self._stamps.pop(key, None)
-
-    def _is_live(self, key: Any) -> bool:
-        self._judged_state()
-        if not self._key_ok(key):
-            return False
-        at = self._stamps.get(key)
-        if monotonic_or_none(at) is None:
-            self._stamps.pop(key, None)
-            super().pop(key, None)
-            return False
-        now = monotonic_reading(self._clock)
-        if at > now or now - at > self._ttl:
-            self._stamps.pop(key, None)
-            super().pop(key, None)
-            return False
-        return True
+        Tampered _ttl/_max_entries fall back to defaults (never
+        permanent, never unbounded); a tampered _cache is replaced
+        empty. Raw dict-base bypass writes are dropped, never read.
+        """
+        if super().__len__():
+            super().clear()
+        config = _judged_config(
+            getattr(self, "_ttl", None), getattr(self, "_max_entries", None))
+        if config is None:
+            config = (DEFAULT_TTL_SECONDS, DEFAULT_MAX_ENTRIES)
+        cache = getattr(self, "_cache", None)
+        if not isinstance(cache, cachetools.TTLCache):
+            self._ttl, self._max_entries = config
+            self._cache = self._new_cache()
+            return self._cache
+        if config != (self._ttl, self._max_entries) or \
+                cache.ttl != config[0] or cache.maxsize != config[1]:
+            cache.expire()
+            live = list(cache.items())
+            self._ttl, self._max_entries = config
+            self._cache = self._new_cache()
+            for key, value in live:
+                if self._key_ok(key):
+                    self._cache[key] = value
+            return self._cache
+        return cache
 
     # -- writes -------------------------------------------------------
     def __setitem__(self, key: Any, value: Any) -> None:
         if not self._key_ok(key):
             raise TypeError("cache key must be exact bounded text/int")
-        self._prune_expired()
-        # Re-insert so FIFO order tracks last write.
-        super().pop(key, None)
-        super().__setitem__(key, value)
-        self._stamps[key] = monotonic_reading(self._clock)
-        while super().__len__() > self._max_entries:
-            oldest = next(iter(self))
-            super().__delitem__(oldest)
-            self._stamps.pop(oldest, None)
+        self._sync()[key] = value
 
     def __delitem__(self, key: Any) -> None:
         if not self._key_ok(key):
             raise KeyError(key)
-        super().__delitem__(key)
-        self._stamps.pop(key, None)
+        del self._sync()[key]
 
     def popitem(self):  # type: ignore[override]
-        # ttl-check-d: dict.popitem returned expired entries.
-        self._prune_expired()
-        item = super().popitem()
-        self._stamps.pop(item[0], None)
-        return item
-
-    def __eq__(self, other: Any) -> bool:
-        # ttl-check-d: expired entries compared equal to live.
-        self._prune_expired()
-        return super().__eq__(other)
-
-    def __ne__(self, other: Any) -> bool:
-        result = self.__eq__(other)
-        return result if result is NotImplemented else not result
-
-    def __reversed__(self):  # type: ignore[override]
-        self._prune_expired()
-        return super().__reversed__()
-
-    @classmethod
-    def fromkeys(cls, iterable, value=None):  # type: ignore[override]
-        # Bounded scan; keys judged by __setitem__ as before.
-        result = cls()
-        count = 0
-        for key in iterable:
-            count += 1
-            if count > 100000:
-                raise ValueError("fromkeys batch too large")
-            result[key] = value
-        return result
+        return self._sync().popitem()
 
     def clear(self) -> None:
-        super().clear()
-        self._stamps.clear()
+        self._sync().clear()
 
     def pop(self, key: Any, *default: Any) -> Any:
         if len(default) > 1:
             raise TypeError("pop expected at most 2 arguments")
-        if not self._is_live(key):
+        cache = self._sync()
+        if not self._key_ok(key) or key not in cache:
             if default:
                 return default[0]
             raise KeyError(key)
-        self._stamps.pop(key, None)
-        return super().pop(key)
+        return cache.pop(key)
 
     def setdefault(self, key: Any, default: Any = None) -> Any:
-        if self._is_live(key):
-            return super().__getitem__(key)
+        cache = self._sync()
+        if self._key_ok(key) and key in cache:
+            return cache[key]
         self[key] = default
         return default
 
@@ -186,25 +160,25 @@ class BoundedTtlDict(dict):
             raise TypeError("update expected at most 1 argument")
         items = []
         if args:
-            if type(args[0]) is not dict:
+            if type(args[0]) is not dict and \
+                    not isinstance(args[0], BoundedTtlDict):
                 raise TypeError("update requires an exact dict")
-            items.extend(dict.items(args[0]))
+            items.extend(dict(args[0]).items()
+                         if isinstance(args[0], BoundedTtlDict)
+                         else dict.items(args[0]))
         items.extend(kwargs.items())
         if len(items) > 100000:
             raise ValueError("update batch too large")
-        for key, value in items:
+        for key, _value in items:
             if not self._key_ok(key):
                 raise TypeError("cache key must be exact bounded text/int")
+        cache = self._sync()
         for key, value in items:
-            self[key] = value
+            cache[key] = value
 
     def __ior__(self, other: Any):  # type: ignore[override]
-        # ttl-check-e: dict.__ior__ bypassed __setitem__ -- no
-        # stamp (entry born dead), expired leak, key/max skipped.
         if type(other) is dict or isinstance(other, BoundedTtlDict):
-            self.update(dict(other.items())
-                        if isinstance(other, BoundedTtlDict)
-                        else other)
+            self.update(other)
             return self
         items = []
         try:
@@ -226,43 +200,69 @@ class BoundedTtlDict(dict):
         if type(other) is not dict \
                 and not isinstance(other, BoundedTtlDict):
             return NotImplemented
-        self._prune_expired()
-        result = dict(super().items())
+        result = dict(self._sync().items())
         result.update(dict(other.items())
-                      if isinstance(other, BoundedTtlDict)
-                      else other)
+                      if isinstance(other, BoundedTtlDict) else other)
+        return result
+
+    @classmethod
+    def fromkeys(cls, iterable, value=None):  # type: ignore[override]
+        result = cls()
+        count = 0
+        for key in iterable:
+            count += 1
+            if count > 100000:
+                raise ValueError("fromkeys batch too large")
+            result[key] = value
         return result
 
     # -- reads --------------------------------------------------------
     def __getitem__(self, key: Any) -> Any:
-        if not self._is_live(key):
+        if not self._key_ok(key):
             raise KeyError(key)
-        return super().__getitem__(key)
+        return self._sync()[key]
 
     def __contains__(self, key: Any) -> bool:
-        return self._is_live(key)
+        return self._key_ok(key) and key in self._sync()
 
     def get(self, key: Any, default: Any = None) -> Any:
-        if not self._is_live(key):
+        if not self._key_ok(key):
             return default
-        return super().__getitem__(key)
+        return self._sync().get(key, default)
 
     def __len__(self) -> int:
-        self._prune_expired()
-        return super().__len__()
+        cache = self._sync()
+        cache.expire()
+        return len(cache)
 
     def __iter__(self) -> Iterator[Any]:
-        self._prune_expired()
-        return super().__iter__()
+        cache = self._sync()
+        cache.expire()
+        return iter(list(cache.keys()))
 
     def keys(self):  # type: ignore[override]
-        self._prune_expired()
-        return super().keys()
+        cache = self._sync()
+        cache.expire()
+        return dict.fromkeys(cache.keys()).keys()
 
     def items(self):  # type: ignore[override]
-        self._prune_expired()
-        return super().items()
+        cache = self._sync()
+        cache.expire()
+        return dict(cache.items()).items()
 
     def values(self):  # type: ignore[override]
-        self._prune_expired()
-        return super().values()
+        cache = self._sync()
+        cache.expire()
+        return dict(cache.items()).values()
+
+    def __eq__(self, other: Any) -> bool:
+        if isinstance(other, BoundedTtlDict):
+            return dict(self.items()) == dict(other.items())
+        return dict(self.items()) == other
+
+    def __ne__(self, other: Any) -> bool:
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    def __reversed__(self):  # type: ignore[override]
+        return reversed(list(self.keys()))

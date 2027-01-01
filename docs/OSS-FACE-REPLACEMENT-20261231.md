@@ -1,0 +1,59 @@
+# 自研逐面换开源盘面（Hughes 2026-12-31 19:54 PST 拍板）
+
+口径：更狠——自研逐面换成熟开源与修红并行，不再排关键路径后。
+每面直接用→轻量适配保留上游核心→确无合适拿审计证据才保留自研；
+换一面删旧一面唯一权威不留补丁重叠；五条件全过才算换完
+（真装整合/真跑/前端入口/配套同批 lock·NOTICE·SBOM·测试·文档/
+推恢复分支 CI 对应 SHA 绿）；换一面报 Hughes 一面；
+受限找替代/学设计，问授权最后。不合 main、不正式发布、不花钱；
+删旧代码按换面清单同批（已批），删旧仓/worktree/正式数据另批。
+
+## 实盘计数（2026-12-31 晚，基线恢复分支实查）
+
+- 179 台账：155 审计 = 真交付 3（playwright-mcp/qdrant/duckdb）
+  + 受限学设计 19 + 待给 133；24 对手另账待核。
+- 台账已过期一处：待给 133 中至少 10 家已是 pyproject 真依赖
+  （markitdown/docling-slim/mem0ai/langfuse/opik/e2b/graphiti-core/
+  hindsight-client/sherpa-onnx/pywhispercpp），但五条件未逐家
+  验齐（前端入口/CI 对应 SHA/QG），不销账，只标「已装待验」。
+- pyproject 真依赖约 250 个，src/common 753 个模块（450 个
+  *_value 判定面）——多数小面 2026-12-19~30 已换成熟库单出口
+  （croniter/tenacity/limits/jsonschema/markdown-it/nh3/humanize/
+  rapidfuzz/numpy/cachetools-LRU 等，pyproject 注释为据）。
+- 剩余大自研面（按 Hughes 真用得上优先，逐面换）：
+  1. 模型供应商路由（providers 自研）→ litellm（MIT）候选，
+     重依赖+lock 再生大，须单独一批。
+  2. 记忆抽取/召回 → mem0ai 已装待验，换面删自研抽取待核。
+  3. Agent 评测 → deepeval/promptfoo 候选（真模型未接，
+     NOT_VERIFIED 先行）。
+  4. 浏览器/爬取 → browser-use/crawl4ai 候选（playwright 已给）。
+  5. 工作流持久化 → temporal/DBOS（DBOS 已装可选面待转正核）。
+  6. 图表/图示前端 → echarts/mermaid/d3 候选（前端构建
+     执行风险门待 Hughes 放行，不硬闯）。
+  7. 向量/检索 → qdrant 已给；chroma/lancedb/faiss 不双权威，
+     只核自研余面删除。
+  8. 语音 → sherpa-onnx/faster-whisper 已装；funasr/whisper-cpp
+     不双权威，只核自研余面。
+  9. 可观测 → langfuse/opik/prometheus-client 已装待验。
+  10. 安全扫描 → gitleaks/trivy 候选（CI 面先行）。
+  其余 *_value 判定面多为产品契约外壳（形状判定），上游无
+  等价物者保留并登记证据，不为换而换。
+
+## 已换面记录（换一面报一面）
+
+### 面 1：TTL 缓存 → cachetools（MIT）2026-12-31
+- 换哪面：src/common/ttl_cache.py BoundedTtlDict 存储/过期/淘汰，
+  integrations 13 个适配器 _cached_* 共用（连接应用前端入口面）。
+- 换哪家：cachetools 8.0.5（MIT，已在锁 requirements.txt、
+  SBOM/NOTICE 在册，本批 NOTICE/pyproject 注释同批更新）。
+- 删自研：手写 per-entry 时间戳表 _stamps、_prune_expired、
+  _is_live、FIFO 淘汰循环全删；保留产品契约外壳（key/config/
+  clock 判定、dict 形调用面）。文件 268→267 行，净行数不冒充
+  成绩——删的是自研核心算法，外壳是契约不是第二实现。
+- 证据：真装 cachetools==8.0.5 隔离真跑；新测 3 + 既有
+  expiry/cap、adapter、ior、tamper 共 7 passed（--noconftest，
+  本机 conftest OOM 旧况）；ruff 干净。CI 对应 SHA 待推公开验，
+  未绿前本面标「已换待 CI」，不销五条件。
+- 还剩：179 台账待给 133（其中已装待验 ≥10）、受限 19、
+  对手 24；大自研面清单 10 项如上，下一面领模型路由评估或
+  mem0 已装待验核销（QG 独立验收后定）。

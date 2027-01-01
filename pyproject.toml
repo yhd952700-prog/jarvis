@@ -51,7 +51,9 @@ dependencies = [
     # window（burst/长期速率不变、恢复粒度迁移登记）；http_limits
     # 请求体大小非计数语义不经此出口。
     "limits>=5.0.0,<6.0.0",
-    # cachetools：内存层 LRU 排序/淘汰唯一权威（2026-12-19 全球扩展第五批
+    # cachetools：内存层 LRU+TTL 排序/过期/淘汰唯一权威（TTL 面 2026-12-31
+    # 自研逐面换开源第一面：src/common/ttl_cache.py 手写时间戳/修剪/FIFO
+    # 已删，全归 TTLCache；2026-12-19 全球扩展第五批
     # 分片 B 真替换 src/performance/cache.py 手写 dict+order list；MIT，
     # 随包锁 requirements.txt cachetools==8.0.5、SBOM/清单在册，此前仅
     # 传递依赖、src 零 import）。锁文件再生归合并协调员（与分片 A SBOM

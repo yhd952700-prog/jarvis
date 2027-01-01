@@ -157,9 +157,12 @@ def test_bounded_ttl_dict_tampered_internals():
     for i in range(5):
         cache2[f"k{i}"] = i
     assert len(cache2) <= 1024
-    cache2._stamps = "junk"
-    assert len(cache2) == 0  # no-stamp raw entries never leak
-    dict.__setitem__(cache2, "raw", 1)  # bypass write, no stamp
+    # 2026-12-31 OSS face swap: storage is cachetools.TTLCache,
+    # hand-written _stamps table deleted. Tampered _cache fails
+    # closed empty; dict-base bypass writes never leak.
+    cache2._cache = "junk"
+    assert len(cache2) == 0
+    dict.__setitem__(cache2, "raw", 1)  # bypass write, no TTL entry
     assert "raw" not in cache2
     assert dict(cache2) == {}
     assert os.environ.get("TTL_CHECK_E") is None
