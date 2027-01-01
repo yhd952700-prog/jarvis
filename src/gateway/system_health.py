@@ -46,9 +46,12 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import functools
 import logging
 import os
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -270,13 +273,63 @@ def _safe_status(name: str, fn: Any) -> Dict[str, Any]:
     return result if isinstance(result, dict) else {"status": "degraded"}
 
 
+_HEALTH_BLOCKING_LOCK = threading.Lock()
+_HEALTH_BLOCKING_INFLIGHT = 0
+_HEALTH_BLOCKING_POOL: concurrent.futures.ThreadPoolExecutor | None = None
+
+
+def _max_health_blocking_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_HEALTH_MAX_BLOCKING_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 4
+    except ValueError:
+        value = 4
+    return max(1, min(64, value))
+
+
 async def _safe_status_offloop(name: str, fn: Any) -> Dict[str, Any]:
     """重子状态（契约解析/完整性扫描）离事件循环采集，2 秒预算。
 
     冷缓存首采可能数秒：超时如实降级，后台线程继续跑完填缓存，
-    下一轮轮询即命中缓存；绝不堵事件循环拖慢全网关。"""
+    下一轮轮询即命中缓存；绝不堵事件循环拖慢全网关。
+
+    I/J v44: bare ``asyncio.to_thread`` admission was unbounded
+    (probe: 20 concurrent polls all admitted, 12 timed out degraded
+    while their threads kept running and re-filling the same cache).
+    Now a bounded pool (JARVIS_HEALTH_MAX_BLOCKING_IN_FLIGHT default
+    4, clamped [1,64], invalid falls back); full degrades fast
+    without touching ``fn``, and the slot is released only when the
+    worker thread truly ends so timeout/cancel cannot free it early.
+    """
+    global _HEALTH_BLOCKING_INFLIGHT, _HEALTH_BLOCKING_POOL
+    with _HEALTH_BLOCKING_LOCK:
+        if _max_health_blocking_in_flight() <= _HEALTH_BLOCKING_INFLIGHT:
+            logger.warning("system health: %s status busy", name)
+            return {"status": "degraded", "error": "HealthProbeBusy"}
+        if _HEALTH_BLOCKING_POOL is None:
+            _HEALTH_BLOCKING_POOL = (
+                concurrent.futures.ThreadPoolExecutor(
+                    max_workers=64,
+                    thread_name_prefix="jarvis-health-blocking"))
+        _HEALTH_BLOCKING_INFLIGHT += 1
+        pool = _HEALTH_BLOCKING_POOL
+
+    def _release(_future: Any) -> None:
+        global _HEALTH_BLOCKING_INFLIGHT
+        with _HEALTH_BLOCKING_LOCK:
+            _HEALTH_BLOCKING_INFLIGHT = max(
+                0, _HEALTH_BLOCKING_INFLIGHT - 1)
+
     try:
-        result = await asyncio.wait_for(asyncio.to_thread(fn), timeout=2.0)
+        future = pool.submit(functools.partial(fn))
+    except BaseException:
+        _release(None)
+        raise
+    future.add_done_callback(_release)
+    try:
+        result = await asyncio.wait_for(
+            asyncio.wrap_future(future), timeout=2.0)
     except Exception as exc:  # noqa: BLE001 - 含 TimeoutError
         logger.warning("system health: %s status failed: %s", name, exc)
         return {"status": "degraded", "error": type(exc).__name__}

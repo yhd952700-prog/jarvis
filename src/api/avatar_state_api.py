@@ -32,6 +32,7 @@ SSE 中本体或 chief 变化都推一条 jarvis changed，桌面/手机同源�
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import json
 import logging
@@ -380,8 +381,63 @@ def put_avatar_id(
 # SSE 推送：引擎订阅 + avatar 变更广播，同一条流给桌面与手机
 # ---------------------------------------------------------------------------
 
+class _AvatarStreamQueue:
+    """Thread-free bounded SSE queue (I/J v44).
+
+    The generator used ``asyncio.to_thread(events.get, ...)``, parking
+    one default-executor thread per stream for up to the heartbeat
+    (probe: 40 stream waits exhausted the executor and starved
+    unrelated ``to_thread`` work >0.5s, same class as events v43).
+    Publishers run on engine/endpoint threads before the generator's
+    loop is known, so items buffer in a bounded deque; the consumer
+    binds its loop on first ``get`` and publishers wake it via
+    ``call_soon_threadsafe``.  Full drops the copy, as before.
+    """
+
+    def __init__(self, maxsize: int = 100) -> None:
+        self._maxsize = maxsize
+        self._items: collections.deque[dict[str, Any]] = (
+            collections.deque())
+        self._lock = threading.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._ready: asyncio.Event | None = None
+
+    def put_nowait(self, item: dict[str, Any]) -> None:
+        with self._lock:
+            if len(self._items) >= self._maxsize:
+                raise queue.Full
+            self._items.append(item)
+            loop, ready = self._loop, self._ready
+        if loop is not None and ready is not None:
+            # loop closed at shutdown; stream is gone
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(ready.set)
+
+    async def get(self, timeout: float) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            with self._lock:
+                if self._loop is not loop:
+                    self._loop = loop
+                    self._ready = asyncio.Event()
+                ready = self._ready
+                if self._items:
+                    item = self._items.popleft()
+                    if not self._items:
+                        ready.clear()
+                    return item
+                ready.clear()
+            # A wake scheduled before the last item was consumed can
+            # fire on an empty deque; re-wait within the deadline.
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise TimeoutError
+            await asyncio.wait_for(ready.wait(), remaining)
+
+
 _listeners_lock = threading.Lock()
-_listeners: Set["queue.Queue[Dict[str, Any]]"] = set()
+_listeners: set[_AvatarStreamQueue] = set()
 _listener_visible: Dict[int, Set[str]] = {}
 
 
@@ -403,7 +459,7 @@ def _publish_avatar_change(item: Dict[str, Any]) -> None:
     with _listeners_lock:
         targets = []
         for q in list(_listeners):
-            if not isinstance(q, queue.Queue):
+            if not isinstance(q, _AvatarStreamQueue):
                 continue
             visible = _listener_visible.get(id(q))
             if isinstance(visible, (set, frozenset)) \
@@ -466,7 +522,7 @@ def stream_avatar_state(
         snapshot["jarvis"]["chief_bot_id"]
     } if snapshot["jarvis"].get("chief_bot_id") else set()
 
-    events: "queue.Queue[Dict[str, Any]]" = queue.Queue(maxsize=100)
+    events = _AvatarStreamQueue(maxsize=100)
     engine = get_avatar_engine()
 
     def _push(item: dict[str, Any]) -> None:
@@ -586,10 +642,8 @@ def stream_avatar_state(
             }
             while True:
                 try:
-                    event = await asyncio.to_thread(
-                        events.get, True, HEARTBEAT_SECONDS
-                    )
-                except queue.Empty:
+                    event = await events.get(HEARTBEAT_SECONDS)
+                except TimeoutError:
                     continue
                 yield {
                     "event": event.get("type", "message"),
