@@ -33,6 +33,12 @@ if config.config_file_name is not None:
 from src.integrations.orm_models import Base
 target_metadata = Base.metadata
 
+# Runtime tables/indexes owned by raw-SQL stores are registered in
+# db_only_tables (single authority); exclude exactly those from
+# autogenerate so it never proposes dropping them
+# (database-a3d848e81f62). Unregistered drift still surfaces.
+from src.integrations.db_only_tables import autogenerate_include_object
+
 # Get database URL from config manager
 #: 默认库名（改名后）。老版本默认库 ``liuhao_ai_os.db`` 只作回退：
 #: 新库文件不存在、旧库文件存在时用旧库（不丢数据），见下。
@@ -88,6 +94,7 @@ def run_migrations_offline() -> None:
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
         compare_server_default=True,
+        include_object=autogenerate_include_object,
     )
 
     with context.begin_transaction():
@@ -112,6 +119,7 @@ def run_migrations_online() -> None:
             target_metadata=target_metadata,
             compare_type=True,
             compare_server_default=True,
+            include_object=autogenerate_include_object,
         )
 
         with context.begin_transaction():

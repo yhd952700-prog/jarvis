@@ -14,7 +14,9 @@ src 内无建表出处，owner 如实标 006 本身，不虚构 store。
 from __future__ import annotations
 
 __all__ = ["DB_ONLY_TABLES", "DB_ONLY_TABLE_OWNERS",
-           "MIGRATION_ONLY_TABLES", "MIGRATION_ONLY_TABLE_AUTHORITY"]
+           "MIGRATION_ONLY_TABLES", "MIGRATION_ONLY_TABLE_AUTHORITY",
+           "RUNTIME_TABLE_INDEX_AUTHORITY", "RUNTIME_TABLE_INDEXES",
+           "autogenerate_include_object"]
 
 DB_ONLY_TABLE_OWNERS: dict[str, str] = {
     "ai_model_configs": "src/ai/model_config.py",
@@ -77,3 +79,76 @@ MIGRATION_ONLY_TABLE_AUTHORITY["alembic_version"] = (
 
 MIGRATION_ONLY_TABLES: frozenset[str] = frozenset(
     MIGRATION_ONLY_TABLE_AUTHORITY)
+
+# --- 14 runtime-table indexes authority disposition
+# (database-a3d848e81f62, closing the remove_index residue of
+# database-a9f462ba6c94) ---------------------------------------------
+# Autogenerate against migrated head proposed remove_index x14, every
+# one on a migration-only runtime table above (006 x11 + 009 x1 +
+# 011 x2), plus remove_table x26 for the tables themselves. Each
+# index's single authority is the same raw-SQL owner module that owns
+# its table: the owner creates the index by this exact name in its
+# own DDL (drift gate verifies the name occurs in the owner file),
+# and the migration only baselines it. Declaring them in ORM
+# metadata was rejected for the same reason as the tables: it would
+# create a second, drifting authority. Instead this registry is the
+# sole disposition list and autogenerate_include_object() below --
+# wired into alembic/env.py -- excludes exactly these registered
+# tables/indexes from autogenerate comparison, so autogenerate
+# proposes neither remove_index nor remove_table for them (measured
+# diff vs head: empty). An UNregistered runtime index is NOT
+# excluded: it still surfaces as remove_index and turns the drift
+# gate red until registered here with its owner in the same commit
+# as the migration/owner change that creates it.
+# index name -> (table, columns, unique); owner is the table's
+# registered owner in MIGRATION_ONLY_TABLE_AUTHORITY.
+RUNTIME_TABLE_INDEX_AUTHORITY: dict[
+        str, tuple[str, tuple[str, ...], bool]] = {
+    "idx_principal": ("audit_events", ("principal_id",), False),
+    "idx_scope": ("audit_events", ("scope",), False),
+    "idx_timestamp": ("audit_events", ("timestamp",), False),
+    "idx_correlation": ("audit_events", ("correlation_id",), False),
+    "idx_event_type_outcome": (
+        "audit_events", ("event_type", "outcome"), False),
+    "idx_ckpt_end": ("verification_checkpoints", ("end_seq",), False),
+    "idx_memory_tier": ("memory_entries", ("tier",), False),
+    "idx_memory_scope": ("memory_entries", ("scope",), False),
+    "idx_memory_key": ("memory_entries", ("key",), False),
+    "idx_memory_space": ("memory_entries", ("space_id",), False),
+    "idx_conv_principal": (
+        "conversation_turns", ("principal_id", "turn", "seq"), False),
+    "idx_conv_owner": (
+        "conversation_turns", ("owner_principal", "turn", "seq"),
+        False),
+    "idx_journal_exec": (
+        "journal_events", ("execution_id", "seq"), False),
+    "idx_revoked_expires": ("revoked_tokens", ("expires_at",), False),
+}
+
+# (index name, table, columns, unique) exact-set form consumed by
+# the drift gate census (tests/test_h_schema_drift_gate.py).
+RUNTIME_TABLE_INDEXES: frozenset[tuple[str, str, tuple[str, ...], bool]] = (
+    frozenset(
+        (name, table, columns, unique)
+        for name, (table, columns, unique)
+        in RUNTIME_TABLE_INDEX_AUTHORITY.items()))
+
+
+def autogenerate_include_object(object_, name, type_, reflected,
+                                compare_to) -> bool:
+    """Alembic ``include_object`` hook (alembic/env.py sole wiring).
+
+    Excludes exactly the registered migration-only runtime tables
+    and their 14 registered indexes from autogenerate comparison;
+    everything else -- including any unregistered runtime index --
+    is compared normally, so new drift still surfaces instead of
+    being silently swallowed.
+    """
+    if type_ == "table":
+        return name not in MIGRATION_ONLY_TABLES
+    if type_ == "index":
+        table = getattr(getattr(object_, "table", None), "name", None)
+        registered = RUNTIME_TABLE_INDEX_AUTHORITY.get(name)
+        if registered is not None and registered[0] == table:
+            return False
+    return True

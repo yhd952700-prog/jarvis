@@ -20,6 +20,17 @@ exact-set pinned so any addition/removal turns this gate red:
    proposes dropping any of them. The registry stays exact-set pinned at
    zero -- a migration adding an index must declare it in the ORM in the
    same commit or this gate turns red.
+3. RUNTIME_TABLE_INDEXES (14): indexes on the migration-only runtime
+   tables (006 x11 + 009 x1 + 011 x2) that autogenerate proposed as
+   remove_index after database-a9f462ba6c94. Dispositioned by
+   database-a3d848e81f62 in the same sole registry
+   (src/integrations/db_only_tables.py): each index's authority is its
+   table's raw-SQL owner module, which creates it by that exact name;
+   alembic/env.py wires the registry's autogenerate_include_object so
+   autogenerate proposes neither remove_index nor remove_table for the
+   registered set -- measured compare_metadata diff vs head is EMPTY,
+   asserted below. An unregistered runtime index is not excluded and
+   turns this gate red (negative control below).
 
 ORM-declared indexes must all exist at head (missing = drift, no
 exception). A negative control proves the census detects injected drift.
@@ -54,6 +65,9 @@ requires_migrations = pytest.mark.skipif(
 from src.integrations.db_only_tables import (  # noqa: E402
     MIGRATION_ONLY_TABLE_AUTHORITY,
     MIGRATION_ONLY_TABLES,
+    RUNTIME_TABLE_INDEX_AUTHORITY,
+    RUNTIME_TABLE_INDEXES,
+    autogenerate_include_object,
 )
 
 # (index name, table, columns, unique) -- EMPTY since database-a9f462ba6c94:
@@ -119,6 +133,9 @@ def _census(db_path: Path) -> dict:
         "migration_only_indexes": frozenset(
             v for v in db_indexes.values()
             if v[1] in orm and v[0] not in orm_indexes),
+        "runtime_table_indexes": frozenset(
+            v for v in db_indexes.values()
+            if v[1] in MIGRATION_ONLY_TABLES),
     }
 
 
@@ -153,6 +170,11 @@ def test_orm_metadata_matches_alembic_head(tmp_path, monkeypatch):
         f"{sorted(census['migration_only_indexes'] - MIGRATION_ONLY_INDEXES)}"
         " / stale registry entries: "
         f"{sorted(MIGRATION_ONLY_INDEXES - census['migration_only_indexes'])}")
+    assert census["runtime_table_indexes"] == RUNTIME_TABLE_INDEXES, (
+        "unregistered runtime-table indexes: "
+        f"{sorted(census['runtime_table_indexes'] - RUNTIME_TABLE_INDEXES)}"
+        " / stale registry entries: "
+        f"{sorted(RUNTIME_TABLE_INDEXES - census['runtime_table_indexes'])}")
 
 
 @requires_migrations
@@ -163,6 +185,9 @@ def test_census_detects_injected_drift(tmp_path, monkeypatch):
         conn.execute("ALTER TABLE goals ADD COLUMN drift_probe TEXT")
         conn.execute("CREATE TABLE drift_probe_table (id TEXT)")
         conn.execute("CREATE INDEX ix_drift_probe ON tasks (status)")
+        conn.execute(
+            "CREATE INDEX ix_drift_probe_runtime "
+            "ON audit_events (principal_id)")
         conn.commit()
     census = _census(db)
     assert census["column_drift"]["goals"] == ([], ["drift_probe"])
@@ -171,6 +196,46 @@ def test_census_detects_injected_drift(tmp_path, monkeypatch):
         census["migration_only_indexes"])
     assert census["migration_only_tables"] != MIGRATION_ONLY_TABLES
     assert census["migration_only_indexes"] != MIGRATION_ONLY_INDEXES
+    # Unregistered runtime-table index: seen by the census and NOT
+    # excluded from autogenerate (only the registered 14 are).
+    assert ("ix_drift_probe_runtime", "audit_events",
+            ("principal_id",), False) in census["runtime_table_indexes"]
+    assert census["runtime_table_indexes"] != RUNTIME_TABLE_INDEXES
+
+
+@requires_migrations
+def test_autogenerate_proposes_no_drops_at_head(tmp_path, monkeypatch):
+    """database-a3d848e81f62: with the registry's include_object wired
+    (alembic/env.py), compare_metadata vs migrated head is empty --
+    remove_index 14 -> 0 and remove_table 26 -> 0, no other diff.
+    Without the hook the same comparison proposed exactly those 40
+    drops (measured baseline), so this is not a vacuous pass."""
+    from alembic.autogenerate import compare_metadata
+    from alembic.runtime.migration import MigrationContext
+    from sqlalchemy import create_engine
+
+    from src.integrations.orm_models import Base
+
+    db = _migrate_head(tmp_path, monkeypatch)
+    engine = create_engine(f"sqlite:///{db.as_posix()}")
+    with engine.connect() as conn:
+        unfiltered = compare_metadata(
+            MigrationContext.configure(conn), Base.metadata)
+        filtered = compare_metadata(
+            MigrationContext.configure(
+                conn, opts={
+                    "include_object": autogenerate_include_object}),
+            Base.metadata)
+    drop_kinds = [d[0] for d in unfiltered
+                  if isinstance(d, tuple) and d]
+    assert drop_kinds.count("remove_index") == 14, drop_kinds
+    assert drop_kinds.count("remove_table") == 26, drop_kinds
+    assert filtered == [], filtered
+    # env.py must wire the same hook in both offline and online
+    # configure calls, not a test-only copy.
+    env_src = (REPO / "alembic" / "env.py").read_text(encoding="utf-8")
+    assert env_src.count(
+        "include_object=autogenerate_include_object") == 2
 
 
 def test_migration_only_authority_evidence_per_table():
@@ -188,3 +253,23 @@ def test_migration_only_authority_evidence_per_table():
             encoding="utf-8", errors="ignore"), (table, owner)
     assert classes == {"runtime-owner": 24, "migration-baseline": 2,
                        "framework": 1}, classes
+
+
+def test_runtime_table_index_authority_evidence_per_index():
+    """Per-index disposition evidence (database-a3d848e81f62): all 14
+    registered runtime indexes sit on migration-only tables, their
+    authority is the table's registered raw-SQL owner, and that owner
+    file creates the index by its exact name."""
+    assert len(RUNTIME_TABLE_INDEX_AUTHORITY) == 14
+    assert len(RUNTIME_TABLE_INDEXES) == 14
+    for name, (table, columns, unique) in (
+            RUNTIME_TABLE_INDEX_AUTHORITY.items()):
+        assert table in MIGRATION_ONLY_TABLES, (name, table)
+        assert columns and unique is False, (name, columns, unique)
+        _kind, owner = MIGRATION_ONLY_TABLE_AUTHORITY[table]
+        owner_path = REPO / owner
+        assert owner_path.is_file(), (name, owner)
+        owner_src = owner_path.read_text(
+            encoding="utf-8", errors="ignore")
+        assert name in owner_src, (name, owner)
+        assert table in owner_src, (name, table, owner)
