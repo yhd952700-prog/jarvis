@@ -18,6 +18,7 @@
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -52,15 +53,62 @@ class Component:
     auto_restart_states: tuple = ("down",)
 
 
+def _bounded_timeout(value: Any, default: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    value = float(value)
+    if not math.isfinite(value) or value <= 0:
+        return default
+    return min(max(value, 0.01), 600.0)
+
+
 @dataclass
 class SelfHealWatchdog:
     components: List[Component] = field(default_factory=list)
     estop_active: Callable[[], bool] = lambda: False
     record: Optional[Callable[[Dict[str, Any]], Any]] = None
     clock: Callable[[], float] = time.monotonic
+    # Every external callable is bounded (v25): a hung probe/restart/
+    # record/estop must not stall the whole round or later components.
+    probe_timeout_s: float = 10.0
+    restart_timeout_s: float = 60.0
+    record_timeout_s: float = 5.0
     _restarts: Dict[str, List[float]] = field(default_factory=dict)
     _last: Dict[str, Any] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    _in_flight: Dict[str, threading.Thread] = field(default_factory=dict)
+
+    def _call_bounded(self, key: str, fn: Callable[[], Any],
+                      timeout: float):
+        """Run ``fn`` in a daemon thread with a hard wait bound.
+
+        Returns (status, value): status is ok/error/timeout/in_flight.
+        A still-running earlier call for the same key is never duplicated
+        (hung probes/restarts cannot pile up threads or double-restart);
+        its eventual result is discarded, the round reports honestly.
+        """
+        prior = self._in_flight.get(key)
+        if prior is not None and prior.is_alive():
+            return "in_flight", None
+        box: Dict[str, Any] = {}
+
+        def _run() -> None:
+            try:
+                box["value"] = fn()
+            except BaseException as exc:  # noqa: BLE001 reported to caller
+                box["error"] = exc
+
+        thread = threading.Thread(target=_run, daemon=True,
+                                  name=f"self-heal-{key}"[:64])
+        self._in_flight[key] = thread
+        thread.start()
+        thread.join(timeout)
+        if thread.is_alive():
+            return "timeout", None
+        self._in_flight.pop(key, None)
+        if "error" in box:
+            return "error", box["error"]
+        return "ok", box.get("value")
 
     def _budget_ok(self, cid: str, now: float) -> bool:
         hist = restart_window_hist(
@@ -93,49 +141,72 @@ class SelfHealWatchdog:
                 if not cid or cid in seen_ids:
                     continue  # one identity, one restart budget
                 seen_ids.add(cid)
-                try:
-                    raw = comp.probe()
+                status, raw = self._call_bounded(
+                    f"probe:{cid}", comp.probe,
+                    _bounded_timeout(self.probe_timeout_s, 10.0))
+                if status == "ok":
                     snap = dict(raw) if isinstance(raw, dict) else {}
-                except Exception as exc:  # noqa: BLE001 探针失败如实报
+                elif status == "error" and isinstance(raw, Exception):
                     snap = {"state": "unknown",
-                            "detail": f"探针失败：{type(exc).__name__}"}
+                            "detail": f"探针失败：{type(raw).__name__}"}
+                elif status == "error":  # BaseException: never swallow
+                    raise raw
+                else:  # timeout / in_flight: hung probe, round continues
+                    snap = {"state": "unknown",
+                            "detail": "探针超时（仍在途，未重复探）"}
                 snap["state"] = state_or_unknown(snap.get("state"))
                 action = "none"
                 if (snap["state"] in auto_states(comp.auto_restart_states)
                         and callable(comp.restart)):
-                    try:
-                        stopped = _estop_judged(self.estop_active()) \
-                            if callable(self.estop_active) else True
-                    except Exception:  # noqa: BLE001 急停读不到不盲拉
+                    if callable(self.estop_active):
+                        e_status, e_value = self._call_bounded(
+                            "estop", self.estop_active,
+                            _bounded_timeout(self.probe_timeout_s, 10.0))
+                        if e_status == "error" \
+                                and not isinstance(e_value, Exception):
+                            raise e_value
+                        # 急停读不到/超时不盲拉 (fail-closed)
+                        stopped = _estop_judged(e_value) \
+                            if e_status == "ok" else True
+                    else:
                         stopped = True
                     now = self._clock_now()
+                    restart_thread = self._in_flight.get(f"restart:{cid}")
                     if stopped:
                         action = "blocked_estop"
+                    elif restart_thread is not None \
+                            and restart_thread.is_alive():
+                        action = "restart_in_flight"  # never double-restart
                     elif now is None or not self._budget_ok(cid, now):
                         action = "budget_exhausted"
                     else:
                         self._restarts.setdefault(cid, []).append(now)
-                        try:
-                            outcome = comp.restart()
-                            if restart_outcome_ok(outcome):
-                                action = "restarted"
-                            else:
-                                action = "restart_failed"
-                                snap["restart_error"] = "BadRestartOutcome"
-                        except Exception as exc:  # noqa: BLE001
+                        r_status, outcome = self._call_bounded(
+                            f"restart:{cid}", comp.restart,
+                            _bounded_timeout(self.restart_timeout_s, 60.0))
+                        if r_status == "ok" and restart_outcome_ok(outcome):
+                            action = "restarted"
+                        elif r_status == "error" \
+                                and not isinstance(outcome, Exception):
+                            raise outcome
+                        else:
                             action = "restart_failed"
-                            snap["restart_error"] = type(exc).__name__
+                            snap["restart_error"] = (
+                                "RestartTimeout" if r_status != "ok"
+                                else "BadRestartOutcome") \
+                                if r_status != "error" \
+                                else type(outcome).__name__
                         restart_error = snap.get("restart_error")
-                        try:
-                            raw_after = comp.probe()
-                            if isinstance(raw_after, dict):
-                                snap = {**snap, **raw_after}
-                                if restart_error:
-                                    snap["restart_error"] = restart_error
-                                snap["state"] = state_or_unknown(
-                                    snap.get("state"))
-                        except Exception:  # noqa: BLE001 复探失败保留原快照
-                            pass
+                        p_status, raw_after = self._call_bounded(
+                            f"probe:{cid}", comp.probe,
+                            _bounded_timeout(self.probe_timeout_s, 10.0))
+                        if p_status == "ok" \
+                                and isinstance(raw_after, dict):
+                            snap = {**snap, **raw_after}
+                            if restart_error:
+                                snap["restart_error"] = restart_error
+                            snap["state"] = state_or_unknown(
+                                snap.get("state"))
                 entry = {"id": cid,
                          "label": identity_or(comp.label, cid),
                          "state": snap["state"],
@@ -165,13 +236,17 @@ class SelfHealWatchdog:
             report = {"checked_at": _now(), "overall": overall,
                       "components": results, "incidents": incidents}
             self._last = report
-            if incidents and self.record is not None:
-                try:
-                    self.record({"at": report["checked_at"],
-                                 "overall": overall,
-                                 "incidents": incidents})
-                except Exception:  # noqa: BLE001 入账失败不拖垮看护
-                    pass
+            if incidents and callable(self.record):
+                payload = {"at": report["checked_at"],
+                           "overall": overall,
+                           "incidents": incidents}
+                # 入账失败/挂死不拖垮看护
+                rec_status, rec_value = self._call_bounded(
+                    "record", lambda: self.record(payload),
+                    _bounded_timeout(self.record_timeout_s, 5.0))
+                if rec_status == "error" \
+                        and not isinstance(rec_value, Exception):
+                    raise rec_value
             return report
 
     def last_report(self) -> Dict[str, Any]:
