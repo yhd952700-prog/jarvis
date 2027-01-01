@@ -46,6 +46,14 @@ _POOL: concurrent.futures.ThreadPoolExecutor | None = None
 _CURRENT_JOB_KEY: contextvars.ContextVar[str | None] = (
     contextvars.ContextVar("jarvis_job_blocking_key", default=None))
 _INFLIGHT_BY_JOB: dict[str, set] = {}
+# Attempts abandoned by shutdown cancel in this process, keyed
+# job_id -> lease tokens.  If the loop closes before the watcher
+# can write the release, the row stays running with a live-looking
+# lease; the token match lets a same-process restart recover it
+# once the thread ends instead of waiting out the lease, and a
+# fresh attempt (new token) is never mistaken for the abandoned
+# one (v53).
+_ABANDONED_ATTEMPTS: dict[int, set] = {}
 
 
 def set_current_job_key(key: str) -> contextvars.Token:
@@ -61,6 +69,49 @@ def inflight_futures_for(key: str) -> list:
     with _LOCK:
         return [f for f in _INFLIGHT_BY_JOB.get(key, ())
                 if not f.done()]
+
+
+def has_inflight_for_job(job_id: int) -> bool:
+    """Any attempt of ``job_id`` still running a worker thread
+    in this process (attempt keys are ``"<job_id>:<token>"``).
+
+    Shutdown cancel abandons the await, not the thread; a
+    same-process restart must not reclaim/retry the job while
+    that thread is still executing its side effects (v53).
+    """
+    prefix = f"{job_id}:"
+    with _LOCK:
+        return any(
+            key.startswith(prefix)
+            and any(not f.done() for f in futures)
+            for key, futures in _INFLIGHT_BY_JOB.items())
+
+
+def mark_abandoned_attempt(job_id: int, lease_token: object) -> None:
+    with _LOCK:
+        _ABANDONED_ATTEMPTS.setdefault(job_id, set()).add(
+            str(lease_token))
+
+
+def is_abandoned_attempt(job_id: int, lease_token: object) -> bool:
+    with _LOCK:
+        return str(lease_token) in _ABANDONED_ATTEMPTS.get(
+            job_id, ())
+
+
+def abandoned_job_ids() -> list:
+    with _LOCK:
+        return list(_ABANDONED_ATTEMPTS)
+
+
+def clear_abandoned_attempt(job_id: int,
+                            lease_token: object) -> None:
+    with _LOCK:
+        tokens = _ABANDONED_ATTEMPTS.get(job_id)
+        if tokens is not None:
+            tokens.discard(str(lease_token))
+            if not tokens:
+                del _ABANDONED_ATTEMPTS[job_id]
 
 
 class JobBlockingBusy(RuntimeError):

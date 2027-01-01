@@ -2042,27 +2042,74 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 if _lease_true_flag(force):
                     rows = self._conn.execute(
                         "SELECT id, attempts, max_attempts, reentrant, exec_started_at,"
-                        " job_key, job_name, payload, space_id, lease_token"
+                        " job_key, job_name, payload, space_id, lease_token,"
+                        " lease_expires_at"
                         " FROM local_jobs WHERE status = 'running'"
                     ).fetchall()
                 else:
                     # 回收过期租约；本进程正在执行的 job（在 _active_ids 里）
                     # 跳过，避免"没显式心跳就被自己当崩溃回收"→同任务跑两遍。
-                    rows = self._conn.execute(
-                        "SELECT id, attempts, max_attempts, reentrant, exec_started_at,"
-                        " job_key, job_name, payload, space_id, lease_token"
-                        " FROM local_jobs WHERE status = 'running'"
-                        " AND lease_expires_at IS NOT NULL AND lease_expires_at < ?",
-                        (now_iso,),
-                    ).fetchall()
+                    # 本进程停机遗弃 attempt（v53）也纳入：线程结束后
+                    # 不等租约到期即可回收，token 匹配才算数。
+                    from src.tasks.job_blocking import abandoned_job_ids
+                    abandoned_ids = abandoned_job_ids()
+                    if abandoned_ids:
+                        marks = ",".join("?" * len(abandoned_ids))
+                        rows = self._conn.execute(
+                            "SELECT id, attempts, max_attempts, reentrant,"
+                            " exec_started_at, job_key, job_name, payload,"
+                            " space_id, lease_token, lease_expires_at"
+                            " FROM local_jobs WHERE status = 'running'"
+                            " AND ((lease_expires_at IS NOT NULL"
+                            " AND lease_expires_at < ?)"
+                            f" OR id IN ({marks}))",
+                            (now_iso, *abandoned_ids),
+                        ).fetchall()
+                    else:
+                        rows = self._conn.execute(
+                            "SELECT id, attempts, max_attempts, reentrant,"
+                            " exec_started_at, job_key, job_name, payload,"
+                            " space_id, lease_token, lease_expires_at"
+                            " FROM local_jobs WHERE status = 'running'"
+                            " AND lease_expires_at IS NOT NULL"
+                            " AND lease_expires_at < ?",
+                            (now_iso,),
+                        ).fetchall()
                 dead_infos: List[Dict[str, Any]] = []
                 recovered = 0
+                from src.tasks.job_blocking import (
+                    clear_abandoned_attempt,
+                    has_inflight_for_job,
+                    is_abandoned_attempt,
+                )
                 for (
                     job_id, attempts, max_attempts, reentrant, exec_started_at,
                     job_key, job_name, payload, space_id, lease_token,
+                    lease_expires_at,
                 ) in rows:
                     if job_id in self._active_ids:
                         continue
+                    if has_inflight_for_job(job_id):
+                        # Same-process restart after shutdown cancel:
+                        # the abandoned worker thread is still running
+                        # this job's side effects.  Reclaiming now
+                        # (force at startup included) would spawn a
+                        # concurrent second run (v53 probe peak 2).
+                        # Once the thread truly ends the registry
+                        # clears and the next sweep recovers the row.
+                        continue
+                    abandoned_match = is_abandoned_attempt(
+                        job_id, lease_token)
+                    if (not _lease_true_flag(force)
+                            and not abandoned_match
+                            and not (isinstance(lease_expires_at, str)
+                                     and lease_expires_at < now_iso)):
+                        # Included only by abandoned-id match but
+                        # this is a fresh attempt (new token) with
+                        # a live lease: never steal it.
+                        continue
+                    if abandoned_match:
+                        clear_abandoned_attempt(job_id, lease_token)
                     # scheduler-check-f: judged stock row.  Text
                     # counters / corrupt payload crashed the whole
                     # sweep, reentrant="false" reran a
@@ -2293,11 +2340,13 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             return await self._db_write(fn, *args, **kwargs)
 
         deferred = False
+        deferred_state: dict[str, bool] = {"deferred": False}
         try:
             # claim 与启动之间已被 cancel：handler 一步都不跑。
             self.raise_if_cancel_requested(job["id"])
             try:
-                deferred = await self._execute_inner(job, _terminal)
+                deferred = await self._execute_inner(
+                    job, _terminal, deferred_state)
             except asyncio.CancelledError:
                 if self.is_cancel_requested(job["id"]):
                     # 用户取消（P1 Q2）：DB 已是 cancelled、token 已清。
@@ -2306,6 +2355,18 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     logger.info(
                         "local job %s cancelled while running; "
                         "handler stopped, status stays cancelled",
+                        job["id"],
+                    )
+                elif deferred_state["deferred"]:
+                    # Shutdown cancel abandoned a still-running
+                    # worker thread: the watcher owns the release
+                    # (and _active_ids) until the thread truly
+                    # ends.  Releasing now would let a same-process
+                    # restart claim the job and double-run it
+                    # concurrently with the abandoned thread (v53).
+                    logger.info(
+                        "local job %s shutdown-cancelled with worker "
+                        "thread still in flight; release deferred",
                         job["id"],
                     )
                 elif not terminal["submitted"]:
@@ -2326,13 +2387,14 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 self._cancel_requested.discard(int(job["id"]))
             _CURRENT_LEASE_TOKEN.reset(lease_ctx)
             _CURRENT_JOB_ID.reset(token)
-            if not deferred:
+            if not deferred and not deferred_state["deferred"]:
                 self._active_ids.discard(job["id"])
 
     async def _execute_inner(
         self,
         job: Dict[str, Any],
         _terminal: Callable[..., Any],
+        deferred_state: dict[str, bool] | None = None,
     ) -> bool:
         # True = timeout fail-write deferred to a watcher that
         # owns _active_ids until the abandoned worker thread
@@ -2404,6 +2466,26 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             reset_current_job_key(key_token)
             await _terminal(self._fail, job, error)
         except asyncio.CancelledError:
+            abandoned = inflight_futures_for(attempt_key)
+            if abandoned:
+                # Shutdown/user cancel only abandoned the await;
+                # the sync worker thread keeps running.  Defer
+                # the release to a watcher (same ownership as the
+                # v52 timeout path) so the row stays running and
+                # no restart/retry can double-run concurrently.
+                from src.tasks.job_blocking import (
+                    mark_abandoned_attempt,
+                )
+                mark_abandoned_attempt(
+                    job["id"], job.get("lease_token"))
+                watcher = asyncio.ensure_future(
+                    self._release_after_abandoned(
+                        job, job.get("lease_token"), abandoned))
+                self._timeout_watchers.add(watcher)
+                watcher.add_done_callback(
+                    self._timeout_watchers.discard)
+                if deferred_state is not None:
+                    deferred_state["deferred"] = True
             reset_current_job_key(key_token)
             # handler 本身被取消：外层按 terminal 标志决定是否释放。
             raise
@@ -2431,6 +2513,25 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 *(asyncio.wrap_future(f) for f in abandoned),
                 return_exceptions=True)
             await self._db_write(self._fail, job, error)
+        finally:
+            self._active_ids.discard(job["id"])
+
+    async def _release_after_abandoned(
+            self, job: dict[str, Any], lease_token: Any,
+            abandoned: list) -> None:
+        try:
+            await asyncio.gather(
+                *(asyncio.wrap_future(f) for f in abandoned),
+                return_exceptions=True)
+            # Fencing inside _release: only this attempt, only
+            # while still running -- a user-cancelled row stays
+            # cancelled, a superseded attempt is untouched.
+            await self._db_write(
+                self._release, job["id"], lease_token)
+            from src.tasks.job_blocking import (
+                clear_abandoned_attempt,
+            )
+            clear_abandoned_attempt(job["id"], lease_token)
         finally:
             self._active_ids.discard(job["id"])
 
