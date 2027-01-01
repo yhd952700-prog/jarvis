@@ -153,6 +153,12 @@ class WindowsHotkeyRegistrar:
         self._ready_timeout = judged_ready
         self._poll_interval = judged_poll
         self._lock = threading.Lock()
+        # I/J v72: register/unregister 全程串行。旧版 check-then-act
+        # 无生命周期锁，并发 register 各起一条消息循环重复注册同一
+        # hotkey id（探针 10 路全成功、unregister 后漏 9 条）。
+        self._lifecycle = threading.RLock()
+        self._generation = 0
+        self._stopping = False
         self._thread: Optional[threading.Thread] = None
         self._stop: Optional[threading.Event] = None
         self._ready: Optional[threading.Event] = None
@@ -164,8 +170,18 @@ class WindowsHotkeyRegistrar:
 
     # ---------------------------------------------------------------- 接口
     def register(self, combo: Sequence[str]) -> bool:
+        with self._lifecycle:
+            return self._register_locked(combo)
+
+    def _register_locked(self, combo: Sequence[str]) -> bool:
         label = combo_label(combo)
         with self._lock:
+            if self._thread is not None and self._thread.is_alive() \
+                    and self._stopping:
+                # 旧循环还没真退出（peek 挂死）：句柄保留、拒绝新
+                # 注册，绝不双开第二条循环抢同一 hotkey id。
+                self._error = "hotkey_unregister_in_progress"
+                return False
             if self._registered:
                 if label is not None and label == self._combo:
                     return True
@@ -185,6 +201,9 @@ class WindowsHotkeyRegistrar:
         stop = threading.Event()
         ready = threading.Event()
         with self._lock:
+            self._generation += 1
+            generation = self._generation
+            self._stopping = False
             self._stop = stop
             self._ready = ready
             self._combo = label or ""
@@ -194,19 +213,31 @@ class WindowsHotkeyRegistrar:
 
         thread = threading.Thread(
             target=self._loop,
-            args=(stop, ready, modifiers, virtual_key),
+            args=(generation, stop, ready, modifiers, virtual_key),
             name="jarvis-automation-hotkey",
             daemon=True,
         )
         with self._lock:
             self._thread = thread
-        thread.start()
+        try:
+            thread.start()
+        except Exception as exc:  # noqa: BLE001 - 起不来如实报、可重试
+            with self._lock:
+                if self._thread is thread:
+                    self._thread = None
+                self._error = (
+                    f"hotkey_thread_start_failed:{type(exc).__name__}: {exc}"
+                )[:200]
+            return False
 
         if not ready.wait(self._ready_timeout):
             with self._lock:
                 self._error = "hotkey_registration_timeout"
             stop.set()
             self._join(thread)
+            with self._lock:
+                if thread.is_alive():
+                    self._stopping = True
             return False
 
         with self._lock:
@@ -216,21 +247,33 @@ class WindowsHotkeyRegistrar:
         if not ok:
             stop.set()
             self._join(thread)
+            with self._lock:
+                if thread.is_alive():
+                    self._stopping = True
         return ok
 
     def unregister(self) -> None:
-        with self._lock:
-            stop = self._stop
-            thread = self._thread
-        if stop is not None:
-            stop.set()
-        if thread is not None and thread is not threading.current_thread():
-            self._join(thread)
-        with self._lock:
-            if thread is not None and thread.is_alive():
-                self._unregister_error = "hotkey_thread_still_running"
-            self._thread = None
-            self._registered = False
+        with self._lifecycle:
+            with self._lock:
+                stop = self._stop
+                thread = self._thread
+                if thread is not None and thread.is_alive():
+                    self._stopping = True
+            if stop is not None:
+                stop.set()
+            if thread is not None \
+                    and thread is not threading.current_thread():
+                self._join(thread)
+            with self._lock:
+                if thread is not None and thread.is_alive():
+                    # 还没真退出：保留句柄与 registered 真相，register
+                    # 拒绝双开；旧版清句柄后新注册与旧循环并行（峰值2）。
+                    self._unregister_error = "hotkey_thread_still_running"
+                    return
+                if self._thread is thread:
+                    self._thread = None
+                    self._registered = False
+                    self._stopping = False
 
     @property
     def registered(self) -> bool:
@@ -250,17 +293,21 @@ class WindowsHotkeyRegistrar:
 
     def _loop(
         self,
+        generation: int,
         stop: threading.Event,
         ready: threading.Event,
         modifiers: int,
         virtual_key: int,
     ) -> None:
         backend = None
+        backend_registered = False
         try:
             backend = self._backend or Win32HotkeyBackend()
             backend.register(self._hotkey_id, modifiers, virtual_key)
+            backend_registered = True
             with self._lock:
-                self._registered = True
+                if generation == self._generation:
+                    self._registered = True
             ready.set()
             while not stop.is_set():
                 message = backend.peek()
@@ -271,19 +318,25 @@ class WindowsHotkeyRegistrar:
                 time.sleep(self._poll_interval)
         except Exception as exc:  # noqa: BLE001 - 注册失败必须原样上报
             with self._lock:
-                self._error = f"{type(exc).__name__}: {exc}"[:200]
+                if generation == self._generation:
+                    self._error = f"{type(exc).__name__}: {exc}"[:200]
             ready.set()
         finally:
-            if backend is not None:
+            if backend is not None and backend_registered:
                 try:
                     backend.unregister(self._hotkey_id)
                 except Exception as exc:  # noqa: BLE001 - 释放失败要留痕
                     with self._lock:
-                        self._unregister_error = (
-                            f"unregister_failed:{type(exc).__name__}: {exc}"
-                        )[:200]
+                        if generation == self._generation:
+                            self._unregister_error = (
+                                f"unregister_failed:{type(exc).__name__}: {exc}"
+                            )[:200]
             with self._lock:
-                self._registered = False
+                if generation == self._generation:
+                    self._registered = False
+                    self._stopping = False
+                    if self._thread is threading.current_thread():
+                        self._thread = None
             ready.set()
 
     def _fire(self) -> None:
