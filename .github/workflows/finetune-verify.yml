@@ -2,15 +2,17 @@ name: finetune-verify
 
 on:
   push:
-    branches: ["recovery/ci-root-cause-20261231"]
+    branches: ["main", "recovery/ci-root-cause-20261231"]
     paths:
       - ".github/workflows/finetune-verify.yml"
+      - "packaging/ci-finetune-poc-requirements.txt"
       - "scripts/llamafactory_poc.py"
       - "src/common/llamafactory_status.py"
       - "tests/test_llamafactory_finetune_face.py"
   pull_request:
     paths:
       - ".github/workflows/finetune-verify.yml"
+      - "packaging/ci-finetune-poc-requirements.txt"
       - "scripts/llamafactory_poc.py"
       - "src/common/llamafactory_status.py"
       - "tests/test_llamafactory_finetune_face.py"
@@ -47,9 +49,8 @@ jobs:
 
       - name: Install LLaMA-Factory whole official set (uv, CPU torch backend)
         run: |
-          python -m pip install --upgrade pip uv
-          uv venv --relocatable --prompt llamafactory --python 3.12 --python-preference only-managed .venv-llamafactory
-          uv pip install --python .venv-llamafactory/bin/python "llamafactory==0.9.5" --torch-backend=cpu --force-reinstall
+          python -m venv .venv-llamafactory
+          .venv-llamafactory/bin/python -m pip install --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r packaging/ci-finetune-poc-requirements.txt
           .venv-llamafactory/bin/python -c "import llamafactory, torch; print(torch.__version__)"
 
       - name: LLaMA-Factory official train POC (tiny model, CPU LoRA)

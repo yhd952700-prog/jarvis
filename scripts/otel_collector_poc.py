@@ -27,7 +27,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-IMAGE = "otel/opentelemetry-collector-contrib:0.167.0"
+IMAGE = "otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
 NAME = "jarvis-otel-collector-poc"
 SPAN_NAME = "jarvis-otel-collector-poc-span"
 

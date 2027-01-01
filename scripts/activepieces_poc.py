@@ -26,7 +26,7 @@ import time
 import urllib.error
 import urllib.request
 
-IMAGE = "ghcr.io/activepieces/activepieces:0.95.0"
+IMAGE = "ghcr.io/activepieces/activepieces:0.95.0@sha256:bd0e6e935689f8a644a912db9511c2d71b944d90a15e128b1eff7535eb1adf39"
 NAME = "jarvis-activepieces-poc"
 
 

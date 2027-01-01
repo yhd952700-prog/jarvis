@@ -2,7 +2,7 @@ name: feishu-cli-verify
 
 on:
   push:
-    branches: ["recovery/ci-root-cause-20261231"]
+    branches: ["main", "recovery/ci-root-cause-20261231"]
     paths:
       - ".github/workflows/feishu-cli-verify.yml"
       - "scripts/feishu_cli_poc.py"
@@ -49,7 +49,7 @@ jobs:
 
       - name: Install lark-cli whole official set (npm pin)
         run: |
-          npm install -g @larksuite/cli@1.0.102
+          npm install -g --ignore-scripts @larksuite/cli@1.0.102
           lark-cli --version
 
       - name: Account-free POC (no real account, fail closed)

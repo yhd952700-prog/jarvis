@@ -57,6 +57,11 @@ def test_hashed_requirement_files_pin_every_package():
         text = req.read_text()
         for block in re.split(r"\n(?=[A-Za-z0-9])", text):
             head = block.splitlines()[0] if block.splitlines() else ""
+            # Header comment blocks (regenerate recipe naming the
+            # pins) are not package blocks; package blocks below
+            # are still each required to carry hashes.
+            if head.lstrip().startswith("#"):
+                continue
             if "==" in head and "--hash=sha256:" not in block:
                 bad.append(f"{req.name}: {head.strip()} has no hash")
     assert not bad, "\n".join(bad)

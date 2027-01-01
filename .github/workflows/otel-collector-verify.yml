@@ -2,7 +2,7 @@ name: otel-collector-verify
 
 on:
   push:
-    branches: ["recovery/ci-root-cause-20261231"]
+    branches: ["main", "recovery/ci-root-cause-20261231"]
     paths:
       - ".github/workflows/otel-collector-verify.yml"
       - "scripts/otel_collector_poc.py"
@@ -51,7 +51,7 @@ jobs:
           free -h
 
       - name: Pull OTel Collector contrib whole official image (pinned)
-        run: docker pull otel/opentelemetry-collector-contrib:0.167.0
+        run: docker pull otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
 
       - name: OTel Collector official pipeline POC
         run: python3 scripts/otel_collector_poc.py

@@ -2,15 +2,17 @@ name: image-verify
 
 on:
   push:
-    branches: ["recovery/ci-root-cause-20261231"]
+    branches: ["main", "recovery/ci-root-cause-20261231"]
     paths:
       - ".github/workflows/image-verify.yml"
+      - "packaging/ci-image-poc-requirements.txt"
       - "scripts/invokeai_poc.py"
       - "src/common/invokeai_status.py"
       - "tests/test_invokeai_image_face.py"
   pull_request:
     paths:
       - ".github/workflows/image-verify.yml"
+      - "packaging/ci-image-poc-requirements.txt"
       - "scripts/invokeai_poc.py"
       - "src/common/invokeai_status.py"
       - "tests/test_invokeai_image_face.py"
@@ -47,9 +49,8 @@ jobs:
 
       - name: Install InvokeAI whole official set (uv, CPU torch backend)
         run: |
-          python -m pip install --upgrade pip uv
-          uv venv --relocatable --prompt invoke --python 3.12 --python-preference only-managed .venv-invokeai
-          uv pip install --python .venv-invokeai/bin/python "invokeai==7.0.1" --torch-backend=cpu --force-reinstall
+          python -m venv .venv-invokeai
+          .venv-invokeai/bin/python -m pip install --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r packaging/ci-image-poc-requirements.txt
           .venv-invokeai/bin/python -c "import invokeai, torch; print(torch.__version__)"
 
       - name: InvokeAI official server POC (no model, CPU)

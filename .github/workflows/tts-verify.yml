@@ -2,15 +2,17 @@ name: tts-verify
 
 on:
   push:
-    branches: ["recovery/ci-root-cause-20261231"]
+    branches: ["main", "recovery/ci-root-cause-20261231"]
     paths:
       - ".github/workflows/tts-verify.yml"
+      - "packaging/ci-tts-poc-requirements.txt"
       - "scripts/voxcpm_tts_poc.py"
       - "src/common/voxcpm_tts_status.py"
       - "tests/test_voxcpm_tts_face.py"
   pull_request:
     paths:
       - ".github/workflows/tts-verify.yml"
+      - "packaging/ci-tts-poc-requirements.txt"
       - "scripts/voxcpm_tts_poc.py"
       - "src/common/voxcpm_tts_status.py"
       - "tests/test_voxcpm_tts_face.py"
@@ -47,13 +49,10 @@ jobs:
 
       - name: Install VoxCPM whole official set (CPU torch)
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.5,<2.16"
-          python -m pip install "voxcpm==2.0.3" soundfile
-          # voxcpm deps pull CUDA torchaudio from PyPI (libcudart.so.13
-          # missing on CPU runner, run 53119233974); realign torch +
-          # torchaudio to CPU wheels from the same index.
-          python -m pip install --force-reinstall --index-url https://download.pytorch.org/whl/cpu "torch>=2.5,<2.16" torchaudio
+          # Hash-pinned closure (cluster4): torch/torchaudio CPU wheels
+          # pinned in the requirements file (voxcpm deps otherwise pull
+          # CUDA torchaudio, libcudart.so.13 missing, run 53119233974).
+          python -m pip install --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r packaging/ci-tts-poc-requirements.txt
           python -c "import torch, torchaudio, voxcpm; print(torch.__version__, torchaudio.__version__)"
 
       - name: VoxCPM official TTS POC (0.5B weights, CPU)

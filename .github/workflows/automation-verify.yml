@@ -2,7 +2,7 @@ name: automation-verify
 
 on:
   push:
-    branches: ["recovery/ci-root-cause-20261231"]
+    branches: ["main", "recovery/ci-root-cause-20261231"]
     paths:
       - ".github/workflows/automation-verify.yml"
       - "scripts/activepieces_poc.py"
@@ -41,7 +41,7 @@ jobs:
           free -h
 
       - name: Pull Activepieces CE whole official image (pinned)
-        run: docker pull ghcr.io/activepieces/activepieces:0.95.0
+        run: docker pull ghcr.io/activepieces/activepieces:0.95.0@sha256:bd0e6e935689f8a644a912db9511c2d71b944d90a15e128b1eff7535eb1adf39
 
       - name: Activepieces CE official single-container POC
         run: python3 scripts/activepieces_poc.py

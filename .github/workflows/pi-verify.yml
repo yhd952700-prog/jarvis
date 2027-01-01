@@ -2,7 +2,7 @@ name: pi-verify
 
 on:
   push:
-    branches: ["recovery/ci-root-cause-20261231"]
+    branches: ["main", "recovery/ci-root-cause-20261231"]
     paths:
       - ".github/workflows/pi-verify.yml"
       - "scripts/pi_harness_poc.py"

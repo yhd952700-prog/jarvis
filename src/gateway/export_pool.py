@@ -101,6 +101,13 @@ class ExportPool:
         self._built_max_tasks = max_tasks_per_thread
         self._built_max_queue = max_queue
         self._tasks: queue.Queue = queue.Queue()
+        #: Submitted-not-done count. Admission bound is
+        #: max_workers + max_queue in flight, deterministic
+        #: regardless of whether a worker has picked the first
+        #: task up yet (qsize-only admission flaked under load:
+        #: first task still queued filled max_queue=1 and the
+        #: second submit was refused, CI cluster5 root).
+        self._inflight = 0
         self._workers: set[threading.Thread] = set()
         self._lock = threading.Lock()
         self._counter = 0
@@ -163,11 +170,13 @@ class ExportPool:
                 raise RuntimeError("export pool is shut down")
             if (
                 self._max_queue is not None
-                and self._tasks.qsize() >= self._max_queue
+                and self._inflight
+                >= self._max_workers + self._max_queue
             ):
                 raise ExportPoolFull(
-                    f"export pool queue full ({self._tasks.qsize()}/"
-                    f"{self._max_queue}); retry later"
+                    f"export pool queue full ({self._inflight}/"
+                    f"{self._max_workers + self._max_queue}); "
+                    "retry later"
                 )
             # Spawn before enqueue (I/J v75): if no worker can
             # start, refuse cleanly with nothing queued -- the
@@ -177,8 +186,16 @@ class ExportPool:
                 raise RuntimeError(
                     "export pool cannot start a worker thread; "
                     "retry later")
+            self._inflight += 1
             self._tasks.put((fn, args, kwargs, future))
+        future.add_done_callback(self._release_inflight)
         return future
+
+    def _release_inflight(self, _future: Any) -> None:
+        with self._lock:
+            if isinstance(self._inflight, int) \
+                    and self._inflight > 0:
+                self._inflight -= 1
 
     def run(
         self, fn: Callable[..., Any], *args: Any,

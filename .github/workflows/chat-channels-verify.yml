@@ -2,15 +2,17 @@ name: chat-channels-verify
 
 on:
   push:
-    branches: ["recovery/ci-root-cause-20261231"]
+    branches: ["main", "recovery/ci-root-cause-20261231"]
     paths:
       - ".github/workflows/chat-channels-verify.yml"
+      - "packaging/ci-chat-channels-poc-requirements.txt"
       - "scripts/chat_channels_poc.py"
       - "src/common/chat_channels_status.py"
       - "tests/test_chat_channels_face.py"
   pull_request:
     paths:
       - ".github/workflows/chat-channels-verify.yml"
+      - "packaging/ci-chat-channels-poc-requirements.txt"
       - "scripts/chat_channels_poc.py"
       - "src/common/chat_channels_status.py"
       - "tests/test_chat_channels_face.py"
@@ -47,8 +49,7 @@ jobs:
 
       - name: Install channel SDK whole official sets (exact pins)
         run: |
-          python3 -m pip install --upgrade pip
-          python3 -m pip install "discord.py==2.7.1" "slack_sdk==3.53.0" "aiogram==3.34.0"
+          python3 -m pip install --require-hashes -r packaging/ci-chat-channels-poc-requirements.txt
 
       - name: Account-free POC (no real account, fail closed)
         run: python3 scripts/chat_channels_poc.py
