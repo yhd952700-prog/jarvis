@@ -622,6 +622,13 @@
   调用方）配套✓ CI△。剩余：Actions POC 绿、生产调用方接
   审批流、server 部署形态（Hughes 宿主决策）、QG 独立验收。
   不销账。
+- QG P2 修复：POC 安装哈希钉装（packaging/
+  ci-opensandbox-poc-requirements.txt，66 包闭包 --require-hashes；
+  server 需 protobuf>=7.35.1 与产品锁 6.33.6 冲突，POC 隔离环境
+  不进产品环境）；run_command 出口强制审批（approved=True 才
+  执行）+镜像白名单（OPEN_SANDBOX_ALLOWED_IMAGES，默认 alpine）
+  +有界超时（默认 60s、上限 300s，超时销毁沙箱）；status 不再
+  回域名。CI 对应 SHA 绿与 QG 复验仍欠，不销账。
 - CI 终态：garak-verify run 53107144980 success（SHA 325837f80）：
   197 包哈希闭包整套装绿、--list_probes 269 行/225 探针类、
   test.Blank/always.Pass PASS 1/1、encoding.InjectBase64 对
