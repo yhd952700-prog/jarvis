@@ -608,10 +608,10 @@ _DOWNLOAD = _VoiceprintDownloadState()
 def _download_model() -> None:
     """后台下载模型文件（约 38MB），下完验大小与 SHA-256 再落盘。"""
     target_dir = voiceprint_dir()
-    target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / MODEL_NAME
     tmp_path = target_dir / (MODEL_NAME + ".downloading")
     try:
+        target_dir.mkdir(parents=True, exist_ok=True)
         request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "Jarvis/voiceprint"})
         with urllib.request.urlopen(request, timeout=120) as resp:
             total = judged_content_length(
@@ -673,8 +673,15 @@ def start_model_download() -> Dict[str, Any]:
         _DOWNLOAD.downloaded = 0
         _DOWNLOAD.error = ""
         _DOWNLOAD.done = False
-    thread = threading.Thread(target=_download_model, name="voiceprint-model-download", daemon=True)
-    thread.start()
+    try:
+        thread = threading.Thread(target=_download_model, name="voiceprint-model-download", daemon=True)
+        thread.start()
+    except Exception as exc:  # noqa: BLE001 - 线程起不来不能假装在下载
+        with _DOWNLOAD.lock:
+            _DOWNLOAD.running = False
+            _DOWNLOAD.error = str(exc) or repr(exc)
+        return {"started": False, "done": False, "downloaded": 0,
+                "total": MODEL_SIZE_BYTES, "error": _DOWNLOAD.error}
     return {"started": True, "done": False, "downloaded": 0,
             "total": MODEL_SIZE_BYTES, "error": ""}
 

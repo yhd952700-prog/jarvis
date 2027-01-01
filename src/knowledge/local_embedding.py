@@ -176,8 +176,8 @@ def _verify_file(path: Path, size: int, sha256: str) -> bool:
 def _download_local_model() -> None:
     """逐文件下载 → 验大小与 SHA-256 → 落位。已就位的文件跳过（断点续传）。"""
     target_dir = local_embedding_model_dir()
-    target_dir.mkdir(parents=True, exist_ok=True)
     try:
+        target_dir.mkdir(parents=True, exist_ok=True)
         for name, size, sha256 in MODEL_FILES:
             target = target_dir / name
             if target.is_file() and _verify_file(target, size, sha256):
@@ -260,10 +260,24 @@ def start_local_model_download() -> Dict[str, Any]:
         _LOCAL_DOWNLOAD.error = ""
         _LOCAL_DOWNLOAD.done = False
         _LOCAL_DOWNLOAD.file = ""
-    thread = threading.Thread(
-        target=_download_local_model, name="knowledge-embedding-download", daemon=True
-    )
-    thread.start()
+    try:
+        thread = threading.Thread(
+            target=_download_local_model, name="knowledge-embedding-download", daemon=True
+        )
+        thread.start()
+    except Exception as exc:  # noqa: BLE001 - 线程起不来不能假装在下载
+        with _LOCAL_DOWNLOAD.lock:
+            _LOCAL_DOWNLOAD.running = False
+            _LOCAL_DOWNLOAD.error = str(exc) or repr(exc)
+            _LOCAL_DOWNLOAD.file = ""
+        return {
+            "started": False,
+            "done": False,
+            "downloaded": 0,
+            "total": MODEL_TOTAL_BYTES,
+            "error": _LOCAL_DOWNLOAD.error,
+            "file": "",
+        }
     return {
         "started": True,
         "done": False,

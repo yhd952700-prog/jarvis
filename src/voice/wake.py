@@ -367,9 +367,9 @@ _DOWNLOAD = _WakeDownloadState()
 def _download_small_model() -> None:
     """后台下载小模型（44MB zip，解压到 <数据目录>/voice/wake/）。"""
     target_dir = wake_model_dir()
-    target_dir.mkdir(parents=True, exist_ok=True)
     zip_path = target_dir / (SMALL_MODEL_NAME + ".zip")
     try:
+        target_dir.mkdir(parents=True, exist_ok=True)
         request = urllib.request.Request(SMALL_MODEL_URL, headers={"User-Agent": "Jarvis/0.4.6"})
         with urllib.request.urlopen(request, timeout=120) as resp, \
                 open_fresh_download_file(zip_path) as out:
@@ -416,8 +416,15 @@ def start_small_model_download() -> Dict[str, Any]:
         _DOWNLOAD.total = SMALL_MODEL_BYTES
         _DOWNLOAD.error = ""
         _DOWNLOAD.done = False
-    thread = threading.Thread(target=_download_small_model, daemon=True, name="wake-model-download")
-    thread.start()
+    try:
+        thread = threading.Thread(target=_download_small_model, daemon=True, name="wake-model-download")
+        thread.start()
+    except Exception as exc:  # noqa: BLE001 - 线程起不来不能假装在下载
+        with _DOWNLOAD.lock:
+            _DOWNLOAD.running = False
+            _DOWNLOAD.error = str(exc) or repr(exc)
+        return {"started": False, "done": False,
+                "note": f"下载没能启动：{_DOWNLOAD.error}，请重试。"}
     return {"started": True, "done": False, "note": "开始下载小模型（约 44MB，需联网一次）。"}
 
 
@@ -610,9 +617,9 @@ _KWS_DOWNLOAD = _KwsDownloadState()
 def _download_kws_model() -> None:
     """后台下载 KWS 模型包（约 32MB），验大小与 SHA-256 再解压落盘。"""
     target_dir = wake_model_dir()
-    target_dir.mkdir(parents=True, exist_ok=True)
     tarball = target_dir / (KWS_TARBALL_NAME + ".downloading")
     try:
+        target_dir.mkdir(parents=True, exist_ok=True)
         request = urllib.request.Request(KWS_TARBALL_URL, headers={"User-Agent": "Jarvis/wake-kws"})
         with urllib.request.urlopen(request, timeout=120) as resp:
             total = judged_content_length(
@@ -670,8 +677,15 @@ def start_kws_model_download() -> Dict[str, Any]:
         _KWS_DOWNLOAD.downloaded = 0
         _KWS_DOWNLOAD.error = ""
         _KWS_DOWNLOAD.done = False
-    thread = threading.Thread(target=_download_kws_model, name="wake-kws-download", daemon=True)
-    thread.start()
+    try:
+        thread = threading.Thread(target=_download_kws_model, name="wake-kws-download", daemon=True)
+        thread.start()
+    except Exception as exc:  # noqa: BLE001 - 线程起不来不能假装在下载
+        with _KWS_DOWNLOAD.lock:
+            _KWS_DOWNLOAD.running = False
+            _KWS_DOWNLOAD.error = str(exc) or repr(exc)
+        return {"started": False, "done": False, "downloaded": 0,
+                "total": KWS_TARBALL_BYTES, "error": _KWS_DOWNLOAD.error}
     return {"started": True, "done": False, "downloaded": 0,
             "total": KWS_TARBALL_BYTES, "error": ""}
 
