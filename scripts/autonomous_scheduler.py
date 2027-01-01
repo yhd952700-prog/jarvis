@@ -230,6 +230,16 @@ SEED = [
      "reaping silently; fall back to legacy loop, no fake pending",
      "Probe before/after + regression tests pass, ruff F,E9 clean",
      "route"),
+    # Replenished 2027-01-01 sbom buffer empty after github-mcp
+    # QG pass: 714 winner queue remaining named faces, buffer 2 deep.
+    ("sbom", "179/714 OSS ledger winner batch 2: identity/secrets faces", 1, "heavy",
+     "keycloak-authentik choose-one + infisical whole official set, licence first",
+     "Five conditions + QG pass per project, loser/restricted not installed",
+     "replenish"),
+    ("sbom", "179/714 OSS ledger winner batch 3: backup/data faces", 2, "heavy",
+     "restic-rclone choose-one + polars whole official set +配套 same batch",
+     "Five conditions + QG pass per project, zero-deletion honest",
+     "replenish"),
     ("reliability", "Preview manager singleton double-create race", 2, "light",
      "Concurrent first-use must create exactly one manager, no orphan",
      "Concurrency probe peak 1 + regression tests pass",
