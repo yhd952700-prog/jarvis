@@ -43,7 +43,8 @@ def promptfoo_status() -> Dict[str, Any]:
         "telemetry_disabled": True,
         "bundled": False,
         "runs_evaluation": False,
-        "note": "status only; dev-time evaluation preset via pinned "
+        "note": "status exit only; deterministic assertion face "
+                "via pinned "
                 "npx, not bundled, telemetry hard-off, running an "
                 "evaluation needs Hughes approval and own/authorised "
                 "targets only",

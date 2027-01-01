@@ -197,3 +197,15 @@
 - 还剩：大自研面 7 项（模型网关未闭/浏览器爬取/持久化/
   图表/向量余面/语音余面/可观测/安全扫描——评测面本批
   换毕待 CI）；298 队列赢家63/不重复103/落选110/受限22。
+- QG 独立验收（903dae6a4）：不销账 1/5 闭合，P0/P1 无。
+  修正口径：删行数 git 实删 75 行（非空 70）净 −69，非 77；
+  deepeval「无真模型跑不了整套」过宽（亦有确定性指标），
+  落选靠 judge 默认/posthog/云默认三条；评测面未全闭——
+  eval_value 余 judged_metric_verdict/metric_case_may_pass/
+  judged_online_sample/judged_experiment_run/
+  experiments_may_compare 自研评测判定（零生产调用方）登记
+  待逐个删/换，deepeval-check 入口仍在；大自研面计数含
+  评测余面，不按「剩 7」报。POC 补 stats.errors 校验；
+  oss-registry/status note 口径已同步。销账还差：dispatch
+  tools-verify 本 SHA 绿（push 不触发）、SBOM npm 类目、
+  剩余评测判定去留、入口能跑套件或明示 status 先例终态。

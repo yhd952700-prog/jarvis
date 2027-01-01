@@ -5900,7 +5900,7 @@ non_python_components:
     category: evaluation
     shipped: false
     source: https://github.com/promptfoo/promptfoo
-    evidence: npm promptfoo 0.128.0 unpacked 36522845 bytes 73 deps, LICENSE MIT Copyright (c) Promptfoo 2025 read from official tarball, PROMPTFOO_DISABLE_TELEMETRY verified in shipped telemetry bundle; pinned npx dev preset single exit src/common/promptfoo_status.py, status entry promptfoo-check only, not bundled, evaluation runs need Hughes approval own/authorised targets.
+    evidence: npm promptfoo 0.128.0 unpacked 36522845 bytes 73 deps, LICENSE MIT Copyright (c) Promptfoo 2025 read from official tarball, PROMPTFOO_DISABLE_TELEMETRY verified in shipped telemetry bundle; pinned npx dev preset single exit src/common/promptfoo_status.py, status entry promptfoo-check, not bundled; face5 deterministic assertion suite eval/promptfoo run whole-set via scripts/promptfoo_eval_poc.py in tools-verify CI (echo, no model), model-graded runs need Hughes approval + chosen grader, own/authorised targets only.
   - name: deepeval
     version: 4.3.7
     license: Apache-2.0

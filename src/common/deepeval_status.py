@@ -5,7 +5,8 @@ wheel METADATA; wheel 2,686,963 bytes, 36 declared dependencies
 incl. posthog) is the dev-time Python LLM evaluation framework
 (pytest-style metrics). It is a pinned dev preset, not bundled or
 redistributed, and not a second runtime evaluation authority:
-promptfoo stays the cross-model matrix preset, garak the dev
+promptfoo is the deterministic assertion face (face 5),
+garak the dev
 red-team scanner; this preset only runs when Hughes approves an
 evaluation against his own/authorised targets. Telemetry is
 hard-off via DEEPEVAL_TELEMETRY_OPT_OUT=1 (verified in the shipped

@@ -49,11 +49,13 @@ def main() -> int:
             stats = data["results"]["stats"]
             successes = stats["successes"]
             failures = stats["failures"]
+            errors = stats.get("errors", 0)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             print("FAIL promptfoo output unreadable:", exc)
             return 1
-    print(f"promptfoo successes={successes} failures={failures}")
-    if successes < 3 or failures != 0:
+    print(f"promptfoo successes={successes} "
+          f"failures={failures} errors={errors}")
+    if successes < 3 or failures != 0 or errors != 0:
         print("FAIL deterministic suite did not fully pass")
         return 1
     print("PASS promptfoo official package deterministic eval")
