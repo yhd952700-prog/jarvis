@@ -169,7 +169,11 @@ def selftest_detector() -> tuple[bool, str]:
     fails the self-test, which fails the gate (fail-closed).
     """
     try:
-        with tempfile.TemporaryDirectory(prefix="jarvis-nofork-selftest-") as tmp:
+        # AuditStore backup thread may drop files after close;
+        # cleanup racing it must not fail the detector self-test.
+        with tempfile.TemporaryDirectory(
+                prefix="jarvis-nofork-selftest-",
+                ignore_cleanup_errors=True) as tmp:
             clean = Path(tmp) / "clean.db"
             forked = Path(tmp) / "forked.db"
             _build_clean_store(str(clean), n=5)
