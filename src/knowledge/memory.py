@@ -28,7 +28,7 @@ from ..common.telemetry_value import telemetry_module_enabled
 #: mem0（及其传递依赖 openai / qdrant_client）**按需**导入，绝不在模块导入期拉起。
 #: 实测：冷进程 ``import src.knowledge.memory`` 曾因这条链花 8.4 秒，而所有
 #: 真实调用方（``src/ai/goal_task_graph.py``、
-#: ``src/ai/employee.py``）用的都是 ``use_mem0=False`` —— 于是"点了执行才卡 8 秒"
+#: ``src/ai/employee.py``）未配置模型时走本地后端 —— 于是"点了执行才卡 8 秒"
 #: 的代价买回来一个根本不会用到的后端。缓存三种结果（可用类 / 不可用 / 未探明），
 #: 同一进程只探明一次。
 _mem0_class: Any = None
@@ -77,6 +77,29 @@ def _mem0() -> Any:
 def mem0_available() -> bool:
     """mem0 后端是否可用（首次调用才会真正尝试导入）。"""
     return _mem0() is not None
+
+
+_MEM0_REQUIRED_ENV = (
+    "JARVIS_MEM0_LLM_PROVIDER", "JARVIS_MEM0_LLM_MODEL",
+    "JARVIS_MEM0_EMBEDDER_PROVIDER", "JARVIS_MEM0_EMBEDDER_MODEL",
+)
+
+
+def mem0_env_configured() -> bool:
+    """Hughes 是否已显式配置 mem0 模型四件套（不探测/导入 mem0）。
+
+    面2换开源（2026-12-31）：配置齐才自动启用 mem0 抽取/召回，
+    未配置保持本地后端、绝不默认连云；显式 use_mem0=False 仍关。
+    """
+    return all((os.getenv(name) or "").strip()
+               for name in _MEM0_REQUIRED_ENV)
+
+
+def _mem0_wanted(use_mem0: Any) -> bool:
+    """True 强制开、None 配置齐自动开、其余（含 "false"）关。"""
+    if use_mem0 is None:
+        return mem0_env_configured()
+    return judged_flag(use_mem0)
 
 
 try:
@@ -495,13 +518,7 @@ class Mem0Backend(MemoryBackend):
         qdrant 目录，设了就不用 QDRANT_HOST/QDRANT_PORT 服务）。
         非 qdrant 向量库的细项请直接传 config dict，不走环境变量拼凑。
         """
-        required = (
-            "JARVIS_MEM0_LLM_PROVIDER",
-            "JARVIS_MEM0_LLM_MODEL",
-            "JARVIS_MEM0_EMBEDDER_PROVIDER",
-            "JARVIS_MEM0_EMBEDDER_MODEL",
-        )
-        missing = [name for name in required if not (os.getenv(name) or "").strip()]
+        missing = [name for name in _MEM0_REQUIRED_ENV if not (os.getenv(name) or "").strip()]
         if missing:
             raise RuntimeError(
                 "Mem0Backend 未配置模型，拒绝默认连云（fail-closed）。"
@@ -989,7 +1006,7 @@ class MemoryManager:
         backend: Optional[MemoryBackend] = None,
         user_id: str = "default",
         config: Optional[Dict[str, Any]] = None,
-        use_mem0: bool = False,
+        use_mem0: bool | None = None,
         space_id: Optional[str] = None
     ):
         judged_user = search_identity_or_none(user_id)
@@ -1006,16 +1023,16 @@ class MemoryManager:
             raise ValueError("invalid memory config")
         self.config = config or {}
 
-        # mem0 默认关（影子试点另行开启）：只有真 True 才开启，
-        # use_mem0="false" 绝不真值开启。显式开启却装不上/没配置时
-        # 直接抛错，不静默降级掩盖问题（fail-closed）。
+        # mem0 面2：None=模型四件套配置齐自动开（mem0 抽取/召回
+        # 唯一权威），True 强制开，False/"false" 关。开启却装不上/
+        # 没配置时直接抛错，不静默降级掩盖问题（fail-closed）。
         if backend is not None:
             if not all(callable(getattr(backend, name, None)) for name in
                        ("add", "search", "get", "update", "delete",
                         "get_all")):
                 raise ValueError("invalid memory backend")
             self.backend = backend
-        elif judged_flag(use_mem0):
+        elif _mem0_wanted(use_mem0):
             self.backend = Mem0Backend(
                 config=self.config or None, user_id=user_id
             )
@@ -1160,16 +1177,17 @@ class MemoryManager:
 # Convenience function for quick setup
 def create_memory_manager(
     user_id: str = "default",
-    use_mem0: bool = False,
+    use_mem0: bool | None = None,
     config: Optional[Dict[str, Any]] = None,
     space_id: Optional[str] = None
 ) -> MemoryManager:
     """Factory function to create configured MemoryManager.
 
-    ``use_mem0`` 默认 False（与全部真实调用方一致；影子试点显式传 True）。
-    显式 True 时 mem0 未装/未配置模型直接抛错，不静默降级。
+    ``use_mem0`` 默认 None：模型四件套配置齐自动启用 mem0，
+    未配置本地后端；True 强制、False 强制关。开启时 mem0 未装/
+    未配置模型直接抛错，不静默降级。
     """
-    if judged_flag(use_mem0):
+    if _mem0_wanted(use_mem0):
         backend: MemoryBackend = Mem0Backend(config=config, user_id=user_id)
     else:
         backend = InMemoryBackend(user_id=user_id)

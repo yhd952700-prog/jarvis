@@ -59,3 +59,29 @@
 - 还剩：179 台账待给 133（其中已装待验 ≥10）、受限 19、
   对手 24；大自研面清单 10 项如上，下一面领模型路由评估或
   mem0 已装待验核销（QG 独立验收后定）。
+
+### 面 2：记忆抽取/召回 → mem0（Apache-2.0）2026-12-31 核销
+- 换哪面：src/knowledge/memory.py 记忆抽取/召回。298 唯一台账
+  赢家 mem0+graphiti+hindsight 分工；本面只核 mem0。
+- 实查：mem0ai 2.2.1 已锁（requirements/uv.lock/NOTICE/SBOM/
+  LICENSE-INVENTORY 在册），Mem0Backend 适配层已接（遥测写死关、
+  未配置模型 fail-closed 不连云、Space/user 后过滤）；但此前
+  全部真实调用方 use_mem0=False，抽取从未真启用——「已装待验」
+  属实，不销账。
+- 本批真接线：use_mem0 默认 None=模型四件套
+  （JARVIS_MEM0_LLM/EMBEDDER provider+model）配置齐自动启用
+  mem0 抽取/召回，未配置本地后端，显式 False 强制关；员工/
+  目标图两调用方改自动口径。删自研：无——InMemoryBackend
+  子串召回是未配置模型时的本地兜底，删之即无模型不可用；
+  kernels/memory 睡眠整理是唯一权威判定面，与 mem0 双真相
+  风险登记，mem0 只作 knowledge 层抽取后端不夺权威。
+- 证据：新测 3（配置齐自动开/显式关/部分配置关）+ 既有
+  契约/遥测/守卫共 26 passed、1 skipped（本机未装 mem0ai，
+  真签名子进程测在 CI 真装环境跑）；顺修测试隔离污染
+  （哈希文件名未清致 4 红，修后全绿）。
+- 五条件：配套同批 ✓；真装整合 △（锁齐、本机未装、CI 装）；
+  真跑 △（契约替身真跑，LLM 抽取需真模型 NOT_VERIFIED）；
+  前端入口 ✗（/v1/memory 是 account_memory 自研面，mem0
+  状态 Hughes 点不到）；CI 对应 SHA ✗ 待推验。**不销账。**
+- 还剩：待给 133（已装待验 ≥9）、受限 19、对手 24、
+  大自研面 9 项；本面欠真模型抽取真跑+前端入口+CI 绿。

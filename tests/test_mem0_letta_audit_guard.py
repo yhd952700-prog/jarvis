@@ -35,7 +35,7 @@ def test_no_letta_dependency_silently_added():
         assert "letta" not in lowered, name
 
 
-def test_mem0_default_off_and_telemetry_hard_disabled():
+def test_mem0_auto_when_configured_and_telemetry_hard_disabled():
     text = MEMORY.read_text(encoding="utf-8")
-    assert "use_mem0: bool = False" in text
+    assert "use_mem0: bool | None = None" in text  # 面2配置齐自动开
     assert "_disable_mem0_telemetry" in text

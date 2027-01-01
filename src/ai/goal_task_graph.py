@@ -267,7 +267,7 @@ class GoalTaskGraph:
 
         # Observability
         if self.enable_observability:
-            self._memory = create_memory_manager(user_id="goal_task_graph", use_mem0=False)
+            self._memory = create_memory_manager(user_id="goal_task_graph")
         else:
             self._memory = None
 

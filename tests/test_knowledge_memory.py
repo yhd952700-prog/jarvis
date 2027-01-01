@@ -49,6 +49,11 @@ def _clear_memory_file(name):
     persist_dir = os.getenv("MEMORY_PERSIST_DIR", "memory_data")
     os.makedirs(persist_dir, exist_ok=True)
     (Path(persist_dir) / name).unlink(missing_ok=True)
+    # 后端现落哈希文件名（面2实测：只清旧名致跨测污染 4 红）
+    import hashlib
+    user = name.removesuffix("_memories.json")
+    digest = hashlib.sha256(user.encode("utf-8")).hexdigest()
+    (Path(persist_dir) / f"{digest}_memories.json").unlink(missing_ok=True)
 
 
 class TestInMemoryBackend:
@@ -439,10 +444,13 @@ class TestMem0AdapterContract221:
         assert "openai" not in repr(config).lower()
 
     def test_use_mem0_defaults_off_everywhere(self, monkeypatch, tmp_path):
+        # 面2：默认 None=配置齐自动开；未配置仍关且不探测 mem0
         assert inspect.signature(
-            create_memory_manager).parameters["use_mem0"].default is False
+            create_memory_manager).parameters["use_mem0"].default is None
         assert inspect.signature(
-            MemoryManager.__init__).parameters["use_mem0"].default is False
+            MemoryManager.__init__).parameters["use_mem0"].default is None
+        for name in _memory_module._MEM0_REQUIRED_ENV:
+            monkeypatch.delenv(name, raising=False)
         monkeypatch.setenv("MEMORY_PERSIST_DIR", str(tmp_path))
 
         def _must_not_probe():
@@ -504,3 +512,35 @@ class TestMem0RealSignatureAndTelemetryEgress:
         assert params["get"] == ["self", "memory_id"]
         assert "user_id" in params["add"]
         assert "metadata" in params["add"]
+
+
+class TestMem0AutoEnableFace2:
+    """面2：模型四件套配置齐自动启用 mem0，未配置/显式关不启用。"""
+
+    def _configure(self, monkeypatch):
+        monkeypatch.setenv("JARVIS_MEM0_LLM_PROVIDER", "ollama")
+        monkeypatch.setenv("JARVIS_MEM0_LLM_MODEL", "llama3.1")
+        monkeypatch.setenv("JARVIS_MEM0_EMBEDDER_PROVIDER", "ollama")
+        monkeypatch.setenv("JARVIS_MEM0_EMBEDDER_MODEL", "nomic-embed-text")
+        monkeypatch.setenv("JARVIS_MEM0_QDRANT_PATH", "/tmp/jarvis-qdrant")
+
+    def test_configured_auto_enables(self, monkeypatch, fake_mem0):
+        self._configure(monkeypatch)
+        manager = create_memory_manager(user_id="auto-on")
+        assert isinstance(manager.backend, Mem0Backend)
+
+    def test_explicit_false_stays_off_when_configured(
+            self, monkeypatch, tmp_path):
+        self._configure(monkeypatch)
+        monkeypatch.setenv("MEMORY_PERSIST_DIR", str(tmp_path))
+        manager = create_memory_manager(user_id="auto-off", use_mem0=False)
+        assert isinstance(manager.backend, InMemoryBackend)
+
+    def test_partial_config_stays_off(self, monkeypatch, tmp_path):
+        for name in _memory_module._MEM0_REQUIRED_ENV:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("JARVIS_MEM0_LLM_PROVIDER", "ollama")
+        monkeypatch.setenv("MEMORY_PERSIST_DIR", str(tmp_path))
+        assert _memory_module.mem0_env_configured() is False
+        manager = create_memory_manager(user_id="partial")
+        assert isinstance(manager.backend, InMemoryBackend)

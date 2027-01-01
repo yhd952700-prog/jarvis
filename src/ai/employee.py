@@ -590,7 +590,7 @@ class Employee:
             # （存量记忆归属不断线），超长名截断防越 256 上限。
             memory_user = "employee_" + "_".join(self.name.split())
             self._memory = create_memory_manager(
-                user_id=memory_user[:256], use_mem0=False)
+                user_id=memory_user[:256])
         else:
             self._memory = None
 
