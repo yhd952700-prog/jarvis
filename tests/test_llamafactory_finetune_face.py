@@ -28,6 +28,19 @@ def test_heavy_poc_on_actions_only():
     assert "adapter_model" in poc
 
 
+def test_closure_no_critical_orjson_or_old_pillow():
+    # tools-verify grype Critical 2027-01-01: orjson 3.13.0 has no
+    # fixed version and pillow 11.3.0 is fixed in 13.0.0; the syft
+    # dir:. scan surface includes this isolated POC closure, so it
+    # must stay clean rather than be excluded from the scan.
+    import re
+    closure = (ROOT / "packaging/ci-finetune-poc-requirements.txt").read_text()
+    pkgs = dict(re.findall(r"^([a-z0-9_.-]+)==([^\s\\]+)", closure, re.M))
+    assert "orjson" not in pkgs
+    assert pkgs["pillow"] == "13.0.0"
+    assert pkgs["llamafactory"] == "0.9.5"
+
+
 def test_not_runtime_dependency():
     # 锁冲突：av<=16 vs 核心 av>=18.1，extra 为空，钉版只在隔离
     # workflow。
