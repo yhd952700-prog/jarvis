@@ -21,6 +21,15 @@ name: backup-restore-e2e
 # Faces 4-5 re-aimed database-82e01f067e4a to the loopback
 # local-session owner contract (legacy12; register/login deleted,
 # pinned 404 in-script; model keys do not travel in UI bundle).
+#   6. scripts/acceptance/cli_backup_restore_e2e.py (CLI .lhbak
+#      encrypt -> clean-dir restore -> owner local-session,
+#      wrong/missing/truncated refusal, archive sha256 evidence;
+#      key material never travels, rows needs_reentry)
+#   7. scripts/acceptance/backup_scale_bench.py (1000 employees /
+#      10000 memories / 200 docs owner bundle export+import,
+#      300s thresholds as real checks, SCALE_BENCH_EVIDENCE)
+# Faces 6-7 re-aimed database-d43c8b7e0e27 to the same owner
+# contract, scale unchanged.
 # NOT covered, named honestly (stays NOT_VERIFIED):
 # - backup_cross_version_e2e.py needs the 0.1.0 dist archive
 #   (dist/installer/_archive/.../jarvis-0.1.0.zip), not in repo,
@@ -43,8 +52,8 @@ on:
       - "tests/test_cli_backup_full_manager_actions.py"
       - "scripts/acceptance/backup_migration_e2e.py"
       - "scripts/acceptance/backup_routes_diff_e2e.py"
-      - "scripts/acceptance/backup_migration_e2e.py"
-      - "scripts/acceptance/backup_routes_diff_e2e.py"
+      - "scripts/acceptance/cli_backup_restore_e2e.py"
+      - "scripts/acceptance/backup_scale_bench.py"
       - "src/cli/backup_commands.py"
       - "src/backup/backup_manager.py"
       - "src/gateway/account_backup.py"
@@ -61,6 +70,10 @@ on:
       - "scripts/ops/backup_restore_drill.py"
       - "scripts/ops/db_migration_drill.py"
       - "tests/test_cli_backup_full_manager_actions.py"
+      - "scripts/acceptance/backup_migration_e2e.py"
+      - "scripts/acceptance/backup_routes_diff_e2e.py"
+      - "scripts/acceptance/cli_backup_restore_e2e.py"
+      - "scripts/acceptance/backup_scale_bench.py"
       - "src/cli/backup_commands.py"
       - "src/backup/backup_manager.py"
       - "src/gateway/account_backup.py"
@@ -82,7 +95,7 @@ jobs:
   backup-restore-e2e:
     name: backup-restore-e2e
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
@@ -207,6 +220,27 @@ jobs:
             2>&1 | tee /tmp/backup-e2e-evidence/backup-routes-diff-e2e.log
           grep -E "ROUTES_DIFF_HASH_EVIDENCE|全部通过" \
             /tmp/backup-e2e-evidence/backup-routes-diff-e2e.log
+
+      - name: CLI backup restore e2e (clean dir, hash evidence)
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          TMPDIR=/tmp python scripts/acceptance/cli_backup_restore_e2e.py \
+            2>&1 | tee /tmp/backup-e2e-evidence/cli-backup-restore-e2e.log
+          grep -E "CLI_RESTORE_HASH_EVIDENCE|全部通过" \
+            /tmp/backup-e2e-evidence/cli-backup-restore-e2e.log
+
+      # Scale bench last: 1000/10000/200 owner bundle, export and
+      # import each gated at 300s inside the script (real check,
+      # not a printed verdict); psutil is a core dependency.
+      - name: Backup scale bench (1000/10000/200, thresholds)
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          TMPDIR=/tmp python scripts/acceptance/backup_scale_bench.py \
+            2>&1 | tee /tmp/backup-e2e-evidence/backup-scale-bench.log
+          grep -E "SCALE_BENCH_EVIDENCE|全部通过" \
+            /tmp/backup-e2e-evidence/backup-scale-bench.log
 
       - name: Archive e2e evidence
         if: always()

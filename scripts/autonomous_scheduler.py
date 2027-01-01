@@ -303,6 +303,15 @@ SEED = [
      "Actions success + hash/scale evidence lines or pinned "
      "disposition, guard + runbook same batch, QG pass",
      "replenish"),
+    # Replenished 2027-01-01 database-d43c8b7e0e27 buffer empty:
+    # remaining heavy database acceptance face not in any workflow.
+    ("database", "Session scale baseline Actions face", 1, "heavy",
+     "Wire session_scale_baseline.py (1000 sessions/500k rows "
+     "pagination+FTS search) into Actions or disposition with "
+     "reason, no fake green",
+     "Actions success + latency/scale evidence lines or pinned "
+     "disposition, guard + docs same batch, QG pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",

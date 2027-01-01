@@ -1,9 +1,12 @@
 """备份大包场景基准（真实网关进程 + 真实临时数据目录）。
 
-规模：3 个账号 / 1000 名员工 / 10000 条记忆 / 200 份知识库文档 / 3 个模型 Key。
+现行契约（legacy12 单人主人，database-d43c8b7e0e27 重瞄）：无注册/
+密码登录面，主人经回环 local-session 直达，删除面 404 负测；模型
+Key 不随包，导入后配置行在、状态 missing 须重填。规模不减：
+1 名主人 / 1000 名员工 / 10000 条记忆 / 200 份知识库文档 / 3 个模型配置。
 流程：
 
-1. 先起网关注册账号树、建 Key、造会话（这些必须走产品接口）；
+1. 先起网关主人直达、建模型配置、造会话（这些必须走产品接口）；
 2. 停网关，用真实存储格式批量落员工 / 记忆 / 知识库（避免 10k 次 HTTP）；
 3. 重新起网关，``scope=all`` 导出到新数据目录导入，实测：
    导出 / 导入墙钟耗时、密文包体积、服务端进程树 RSS 峰值；
@@ -45,20 +48,16 @@ REPO = e2e.REPO
 from src.common.sqlite_connection import connect_sqlite_readonly  # noqa: E402
 
 PASSPHRASE = "scale-passphrase-2026"
-ROOT_PASSWORD = "rootpass123"
-MEMBER_PASSWORDS = {"member1": "memberpass123", "member2": "member2pass123"}
-PRINCIPALS = ("root1", "member1", "member2")
+PRINCIPALS = ("owner",)
 
 N_EMPLOYEES = 1000
 N_MEMORIES = 10_000
 N_DOCUMENTS = 200
-N_SESSIONS = {"root1": 10, "member1": 3, "member2": 3}
+N_SESSIONS = {"owner": 16}
 ACCEPTABLE_SECONDS = 300.0
 
 OWNER_SPLIT = {
-    "root1": (400, 4000, 80),     # (员工, 记忆, 文档)
-    "member1": (300, 3000, 60),
-    "member2": (300, 3000, 60),
+    "owner": (1000, 10000, 200),  # (员工, 记忆, 文档)
 }
 EMBED_DIMENSION = 1536
 
@@ -105,14 +104,9 @@ def mb(value: float) -> str:
     return f"{value / 1024 / 1024:.1f} MB"
 
 
-def login(inst: e2e.Instance, principal: str, secret: str) -> str:
-    status, body = e2e.request(
-        "POST", inst.base + "/v1/auth/login",
-        {"principal": principal, "secret": secret},
-    )
-    if status != 200 or not body.get("access_token"):
-        raise RuntimeError(f"login {principal} failed: {status} {body}")
-    return str(body["access_token"])
+def login(inst: e2e.Instance, principal: str = "owner") -> str:
+    # Current contract: loopback local-session owner only.
+    return e2e.local_session(inst)
 
 
 # --------------------------------------------------------------------------- #
@@ -120,52 +114,33 @@ def login(inst: e2e.Instance, principal: str, secret: str) -> str:
 # --------------------------------------------------------------------------- #
 
 def create_accounts(inst: e2e.Instance) -> Dict[str, str]:
-    status, body = e2e.request(
-        "POST", inst.base + "/v1/accounts/register",
-        {"principal": "root1", "password": ROOT_PASSWORD, "display_name": "规模测试主账号"},
-    )
-    if status != 200:
-        raise RuntimeError(f"register root failed: {status} {body}")
-    tokens = {"root1": login(inst, "root1", ROOT_PASSWORD)}
-
-    for principal, secret in MEMBER_PASSWORDS.items():
-        status, created = e2e.request(
-            "POST", inst.base + "/v1/accounts",
-            {"principal": principal, "role": "manager"},
-            token=tokens["root1"],
-        )
-        if status != 200:
-            raise RuntimeError(f"create {principal} failed: {status} {created}")
-        status, activated = e2e.request(
-            "POST", inst.base + "/v1/accounts/activate",
-            {
-                "principal": principal,
-                "code": created.get("activation_code") or "",
-                "password": secret,
-            },
-        )
-        if status != 200:
-            raise RuntimeError(f"activate {principal} failed: {status} {activated}")
-        tokens[principal] = login(inst, principal, secret)
-    return tokens
+    # Deleted surfaces stay deleted (404), owner via local-session.
+    for path, payload in (
+        ("/v1/accounts/register",
+         {"principal": "root1", "password": "x", "display_name": "x"}),
+        ("/v1/auth/login", {"principal": "owner", "secret": "x"}),
+    ):
+        status, _ = e2e.request("POST", inst.base + path, payload)
+        assert status == 404, (path, status)
+    return {"owner": e2e.local_session(inst)}
 
 
 def create_models(inst: e2e.Instance, tokens: Dict[str, str]) -> Dict[str, str]:
     model_ids: Dict[str, str] = {}
-    for index, principal in enumerate(PRINCIPALS, start=1):
+    for index in range(1, 4):
         status, body = e2e.request(
             "POST", inst.base + "/api/v2/model-hub/catalog",
             {
-                "name": f"scale-{principal}-key",
+                "name": f"scale-owner-key-{index}",
                 "provider": "mock",
                 "model": "mock-1",
-                "api_key": f"sk-scale-{index:02d}-{principal}-0002",
+                "api_key": f"sk-scale-{index:02d}-owner-0002",
             },
-            token=tokens[principal],
+            token=tokens["owner"],
         )
         if status != 200:
-            raise RuntimeError(f"create model for {principal} failed: {status} {body}")
-        model_ids[principal] = str(body.get("id") or "")
+            raise RuntimeError(f"create model {index} failed: {status} {body}")
+        model_ids.setdefault("owner", str(body.get("id") or ""))
     return model_ids
 
 
@@ -517,8 +492,8 @@ def http_view(
     """产品视图：账号树 / 记忆 / 知识库 / 模型 Key。"""
     view: Dict[str, Any] = {}
 
-    status, body = e2e.request("GET", inst.base + "/v1/accounts/tree", token=tokens["root1"])
-    view["accounts"] = sorted(e2e._flatten_tree(body.get("tree"))) if status == 200 else []
+    status, body = e2e.request("GET", inst.base + "/v1/auth/me", token=tokens["owner"])
+    view["accounts"] = [str(body.get("principal"))] if status == 200 else []
 
     view["memory"] = {}
     for principal in PRINCIPALS:
@@ -527,7 +502,7 @@ def http_view(
         )
         entries = body.get("entries") or []
         view["memory"][principal] = len(entries) if status == 200 else -1
-        if principal == "root1" and entries:
+        if principal == "owner" and entries:
             view["memory_sample"] = str(entries[0].get("text") or "")
 
     view["knowledge"] = {}
@@ -539,21 +514,25 @@ def http_view(
         )
         documents = body.get("documents") or []
         view["knowledge"][principal] = len(documents) if status == 200 else -1
-        if principal == "root1" and documents:
+        if principal == "owner" and documents:
             view["knowledge_sample"] = str(documents[0].get("document_id") or "")
 
     view["models"] = {}
+    view["model_statuses"] = {}
     for principal in PRINCIPALS:
         status, body = e2e.request("GET", inst.base + "/api/v2/model-hub/catalog", token=tokens[principal])
         view["models"][principal] = sorted(
-            f"{item.get('name')}:{item.get('api_key_status')}"
+            str(item.get("name")) for item in body.get("models") or []
+        ) if status == 200 else []
+        view["model_statuses"][principal] = sorted(
+            str(item.get("api_key_status"))
             for item in body.get("models") or []
         ) if status == 200 else []
 
     if list_employees:
         started = time.monotonic()
         status, body = e2e.request(
-            "GET", inst.base + "/v1/employees", token=tokens["root1"], timeout=600
+            "GET", inst.base + "/v1/employees", token=tokens["owner"], timeout=600
         )
         view["employees_root"] = (
             len(body.get("employees") or []) if status == 200 else -1
@@ -563,10 +542,7 @@ def http_view(
 
 
 def login_all(inst: e2e.Instance) -> Dict[str, str]:
-    tokens = {"root1": login(inst, "root1", ROOT_PASSWORD)}
-    for principal, secret in MEMBER_PASSWORDS.items():
-        tokens[principal] = login(inst, principal, secret)
-    return tokens
+    return {"owner": e2e.local_session(inst)}
 
 
 # --------------------------------------------------------------------------- #
@@ -639,7 +615,9 @@ def _bottleneck_hint(step: str, seconds: float, manifest: Dict[str, Any]) -> Non
 # --------------------------------------------------------------------------- #
 
 def main() -> int:
-    tmp = Path(tempfile.mkdtemp(prefix="jarvis-scale-bench-"))
+    tmp = Path(tempfile.gettempdir()) / "jarvis-scale-bench"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
     source = tmp / "source"
     target = tmp / "target"
     a: Optional[e2e.Instance] = None
@@ -657,7 +635,7 @@ def main() -> int:
     try:
         # ---------------- 阶段 1：账号 / Key / 会话 ----------------
         print("=" * 78)
-        print("阶段 1/4：走产品接口造账号树、模型 Key、会话")
+        print("阶段 1/4：走产品接口主人直达、模型配置、会话")
         print("=" * 78)
         a = e2e.Instance(source)
         a.start()
@@ -695,7 +673,7 @@ def main() -> int:
         status, exported = e2e.request(
             "POST", a.base + "/v1/owner/backup/export",
             {"scope": "all", "passphrase": PASSPHRASE},
-            token=tokens["root1"],
+            token=tokens["owner"],
             timeout=ACCEPTABLE_SECONDS * 3,
         )
         export_seconds = time.monotonic() - started
@@ -725,8 +703,8 @@ def main() -> int:
         check("导出回执文档=200",
               (manifest.get("knowledge") or {}).get("documents") == N_DOCUMENTS,
               str(manifest.get("knowledge")))
-        check("导出回执成员 Key 随包（密文）",
-              manifest.get("member_keys_included") is True)
+        check("导出回执模型 Key 不随包",
+              manifest.get("member_keys_included") is False)
         check("导出回执主密钥未导出",
               manifest.get("key_material_included") is False)
         a.stop()
@@ -781,7 +759,7 @@ def main() -> int:
         )
 
         # ---------------- 核对表 ----------------
-        table.add("账号树", before["accounts"], after["accounts"],
+        table.add("主人身份", before["accounts"], after["accounts"],
                   before["accounts"] == after["accounts"])
         table.add("员工（业务，存储层）", before_db["employees"], after_db["employees"],
                   before_db["employees"] == after_db["employees"])
@@ -823,7 +801,7 @@ def main() -> int:
                   bool(after.get("knowledge_sample")))
         print(table.render())
 
-        check("账号树一致", before["accounts"] == after["accounts"])
+        check("主人身份一致", before["accounts"] == after["accounts"])
         check("业务员工不丢", before_db["employees"] == after_db["employees"] == N_EMPLOYEES,
               f"{before_db['employees']} → {after_db['employees']}")
         check("员工（含种子）不丢",
@@ -853,11 +831,13 @@ def main() -> int:
               f"{before_db['conversations']} → {after_db['conversations']}")
         for principal in PRINCIPALS:
             check(
-                f"模型 Key {principal} 可用",
-                all(item.endswith(":ok") for item in after["models"].get(principal) or []),
-                str(after["models"].get(principal)),
+                f"模型配置 {principal} 行在、Key 须重填",
+                len(after["models"].get(principal) or []) == 3
+                and after["model_statuses"].get(principal)
+                == ["missing"] * 3,
+                str(after["model_statuses"].get(principal)),
             )
-        check("成员原密码可登录", all(bool(token) for token in tokens_b.values()))
+        check("主人 local-session 直达", all(bool(t) for t in tokens_b.values()))
         check("记忆样本可读", bool(after.get("memory_sample")), str(after.get("memory_sample")))
         check("知识库样本可读", bool(after.get("knowledge_sample")))
 
@@ -878,6 +858,24 @@ def main() -> int:
             )
             _bottleneck_hint(step, seconds, manifest)
 
+        check("导出阈值", export_seconds <= ACCEPTABLE_SECONDS,
+              f"{export_seconds:.1f}s")
+        check("导入阈值", import_seconds <= ACCEPTABLE_SECONDS,
+              f"{import_seconds:.1f}s")
+        print(
+            "SCALE_BENCH_EVIDENCE "
+            f"employees={after_db['employees']} "
+            f"memories={sum(after_db['memory'].values())} "
+            f"documents={sum(after_db['knowledge'].values())} "
+            f"chunks={after_db['knowledge_chunks']} "
+            f"conversations={after_db['conversations']} "
+            f"export_s={export_seconds:.2f} import_s={import_seconds:.2f} "
+            f"bundle_bytes={response_bytes} "
+            f"export_rss_peak={export_peak} import_rss_peak={import_peak} "
+            "bundle_sha256="
+            + hashlib.sha256(
+                str((exported.get("bundle") or {}).get("payload") or "")
+                .encode()).hexdigest())
         print()
         if failures:
             print(f"结果：{len(failures)} 项失败")
@@ -886,7 +884,7 @@ def main() -> int:
             return 1
         print(f"全部通过（{len(checks)} 项检查）")
         print(
-            f"规模摘要：{len(PRINCIPALS)} 账号 / {N_EMPLOYEES} 员工 / {N_MEMORIES} 记忆 / "
+            f"规模摘要：{len(PRINCIPALS)} 主人 / {N_EMPLOYEES} 员工 / {N_MEMORIES} 记忆 / "
             f"{N_DOCUMENTS} 文档（{after_db['knowledge_chunks']} 块）/ "
             f"{turns} 会话轮次"
         )

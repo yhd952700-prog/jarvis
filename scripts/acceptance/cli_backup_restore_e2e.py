@@ -1,11 +1,16 @@
 """CLI 加密备份（``.lhbak``）换机恢复端到端验收。
 
+现行契约（legacy12 单人主人，database-d43c8b7e0e27 重瞄）：无注册/
+密码登录面，主人经回环 local-session 直达（造数复用
+backup_migration_e2e.seed，删除面 404 负测在 seed 内）；模型 Key
+材料永不入包，恢复后配置行在、状态 needs_reentry 须重填。
+
 覆盖本次要求的四件事：
 
-1. **干净目录恢复**：真实网关造数（账号树、员工、目标、记忆、会话、知识库、
-   模型 Key、工作区工件）→ CLI 加密导出 → 全新空目录恢复 → 启动网关 →
-   账号可登录、数量与归属一致、能继续派活；并核对恢复后的真实数据布局
-   （``config/``、``memory_store.db``、``data/``、``workspace/``）。
+1. **干净目录恢复**：真实网关造数（主人、员工、目标、记忆、会话、知识库、
+   模型配置、工作区工件）→ CLI 加密导出 → 全新空目录恢复 → 启动网关 →
+   主人 local-session 直达、数量一致、能继续派活；并核对恢复后的真实
+   数据布局（``config/``、``memory_store.db``、``data/``、``workspace/``）。
 2. **失败路径**：错口令、缺口令、包被截断，都必须给中文可读错误，且不留
    半恢复的数据目录。
 3. **口令丢失**：回执里写明"无法恢复，只能回源机重新导出"，没有后门。
@@ -32,7 +37,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 REPO = Path(__file__).resolve().parents[2]
-PY = REPO / ".venv" / "Scripts" / "python.exe"
+_VENV_PY = REPO / ".venv" / "Scripts" / "python.exe"
+PY = _VENV_PY if _VENV_PY.exists() else Path(sys.executable)
 sys.path.insert(0, str(REPO))
 
 PASSWORD = "换机口令-2026"
@@ -101,8 +107,8 @@ def seed_workspace_artifacts(data_dir: Path, total_mb: int) -> List[Path]:
     """在工作区里造"工件"文件，按账号目录归属；再加一段大文件量体积。"""
     files: List[Path] = []
     for account, names in (
-        ("root1", ("root-migration-report.md", "root-plan.json")),
-        ("member1", ("member-notes.md",)),
+        ("owner", ("root-migration-report.md", "root-plan.json")),
+        ("owner-archive", ("member-notes.md",)),
     ):
         folder = data_dir / "workspace" / "artifacts" / account
         folder.mkdir(parents=True, exist_ok=True)
@@ -111,7 +117,7 @@ def seed_workspace_artifacts(data_dir: Path, total_mb: int) -> List[Path]:
             path.write_text(f"{account} 的换机验收工件：{name}\n", encoding="utf-8")
             files.append(path)
     if total_mb > 0:
-        large = data_dir / "workspace" / "artifacts" / "root1" / "large"
+        large = data_dir / "workspace" / "artifacts" / "owner" / "large"
         large.mkdir(parents=True, exist_ok=True)
         chunk = max(1, total_mb // 4)
         for index in range(4):
@@ -131,7 +137,12 @@ def file_hashes(paths: List[Path]) -> Dict[str, str]:
 
 def main() -> int:
     base = _load_base()
-    tmp = Path(tempfile.mkdtemp(prefix="jarvis-cli-backup-e2e-"))
+    # Deterministic dir: mkdtemp random suffix occasionally trips the
+    # invalid-data-directory shape check (Actions evidence, same as
+    # backup_migration_e2e).
+    tmp = Path(tempfile.gettempdir()) / "jarvis-cli-backup-e2e"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
     a = b = None
     try:
         total_mb = int(os.environ.get("JARVIS_E2E_BIG_MB", "32") or 0)
@@ -194,8 +205,6 @@ def main() -> int:
               (target / "config" / "integrity.key").is_file()
               and (target / "config" / "human_identities.json").is_file()
               and (target / "config" / "auth_secrets.json").is_file()
-              and (target / "data" / "model_config.key").is_file()
-              and (target / "data" / "model_registry.sqlite3").is_file()
               and (target / "memory_store.db").is_file()
               and (target / "conversation_store.db").is_file()
               and (target / "workspace" / "jarvis_employees.json").is_file(),
@@ -203,24 +212,32 @@ def main() -> int:
         check("没有 user_data/memory_data 套壳目录",
               not (target / "user_data").exists()
               and not (target / "memory_data").exists())
+        restored_artifacts = [
+            target / path.relative_to(a.data_dir) for path in artifacts
+        ]
         check("恢复后工件字节一致",
-              file_hashes(artifacts) == artifact_hashes,
+              all(path.is_file() for path in restored_artifacts)
+              and file_hashes(restored_artifacts) == {
+                  str(target / Path(src).relative_to(a.data_dir)): digest
+                  for src, digest in artifact_hashes.items()
+              },
               "工件数量不一致" if target.exists() else "target missing")
         check("员工库文件原样恢复",
               (target / "workspace" / "jarvis_employees.json").read_bytes()
               == employee_file.read_bytes(),
               f"源 {employee_file.stat().st_size if employee_file.exists() else 'missing'} B")
-        check("模型主密钥原样恢复",
-              (target / "data" / "model_config.key").read_bytes()
-              == (a.data_dir / "data" / "model_config.key").read_bytes())
+        # Current contract: key material never travels in any
+        # backup package (runbook); restore must not resurrect it.
+        check("模型 Key 材料不随包恢复",
+              not (target / "data" / "model_config.key").exists()
+              and not (target / "data" / "model_registry.sqlite3").exists())
 
         # ---------------- B: 新机启动、登录、核对 ----------------
         b = base.Instance(tmp / "b", data_dir=target)
         b.start()
-        root = base.login(b, "root1")
-        member = base.login(b, "member1")
-        check("新机根账号可登录", bool(root))
-        check("新机成员可登录", bool(member))
+        root = base.local_session(b)
+        member = root
+        check("新机主人 local-session 直达", bool(root))
 
         after_root = base.snapshot(b, root)
         after_member = base.snapshot(b, member)
@@ -236,15 +253,14 @@ def main() -> int:
 
         status, models = base.request("GET", b.base + "/api/v2/model-hub/catalog", token=root)
         rows = models.get("models") or []
-        check("恢复后主账号模型 Key 可直接使用",
-              status == 200 and bool(rows)
-              and rows[0].get("api_key_status") == model_status_before
-              and rows[0].get("api_key_set") is True,
-              f"导出前={model_status_before} 恢复后={rows[0].get('api_key_status')}")
-        status, member_models = base.request("GET", b.base + "/api/v2/model-hub/catalog", token=member)
-        check("恢复后成员模型 Key 也在",
-              status == 200 and len(member_models.get("models") or []) == 1,
-              f"{status} {member_models}")
+        # Config rows travel, key material does not: both rows
+        # come back needs_reentry (routes-diff measured contract).
+        check("恢复后模型配置行在、Key 须重填",
+              status == 200 and len(rows) == 2
+              and all(row.get("api_key_status") == "needs_reentry"
+                      for row in rows),
+              f"导出前={model_status_before} 恢复后="
+              f"{[(r.get('name'), r.get('api_key_status')) for r in rows]}")
 
         # 恢复后"派活"：真实写一条新目标，并读回来。
         status, dispatched = base.request(
@@ -344,6 +360,15 @@ def main() -> int:
         ):
             print(f"  {key}: 已核对")
 
+        import hashlib as _hashlib
+        print(
+            "CLI_RESTORE_HASH_EVIDENCE "
+            f"archive_sha256={_hashlib.sha256(archive.read_bytes()).hexdigest()} "
+            f"archive_bytes={archive.stat().st_size} "
+            f"files_restored={restored.get('files_restored')} "
+            f"artifacts={len(artifacts)} "
+            f"create_wall_s={create_wall:.3f} "
+            f"restore_wall_s={restore_wall:.3f}")
         if _failures:
             print("\n未通过项：")
             for failure in _failures:

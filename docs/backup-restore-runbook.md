@@ -38,15 +38,20 @@ python -m src.cli backup restore <backup_id> --target <新数据目录>
 
 ## 演练（每季度 / 大版本前）
 GitHub Actions `backup-restore-e2e` 工作流（push 相关路径 / 手动
-`workflow_dispatch`）在隔离临时目录真跑现行契约五面：本节 ops 演练
+`workflow_dispatch`）在隔离临时目录真跑现行契约七面：本节 ops 演练
 （回环 local-session 主人入口）、`db_migration_drill`
 （alembic 矩阵+恢复哈希）、CLI full-manager Go 哈希演练、
 `backup_migration_e2e`（主人 bundle scope all/self 导出→全新目录
 导入、错口令/篡改/损坏拒绝、磁盘满重试、marker 换机；模型 Key
 不随包、导入后须重填）、`backup_routes_diff_e2e`（界面 bundle 与
-CLI 整机包差分、目标目录三情形、源机路径残留扫描、附件 sha256），
+CLI 整机包差分、目标目录三情形、源机路径残留扫描、附件 sha256）、
+`cli_backup_restore_e2e`（CLI `.lhbak` 加密→干净目录恢复→主人
+local-session、错/缺口令与截断拒绝、Key 材料不随包须重填）、
+`backup_scale_bench`（1000 员工/10000 记忆/200 文档主人 bundle
+导出+导入、导出导入各 300s 阈值真检查、RSS 峰值），
 日志含 `RESTORE_HASH_EVIDENCE` /
-`ACCEPTANCE_RESTORE_HASH_EVIDENCE` / `ROUTES_DIFF_HASH_EVIDENCE` 行。
+`ACCEPTANCE_RESTORE_HASH_EVIDENCE` / `ROUTES_DIFF_HASH_EVIDENCE` /
+`CLI_RESTORE_HASH_EVIDENCE` / `SCALE_BENCH_EVIDENCE` 行。
 仍为 NOT_VERIFIED：`backup_cross_version_e2e` 需 0.1.0 dist 归档
 （不在仓内），归档入 CI 后再接。
 

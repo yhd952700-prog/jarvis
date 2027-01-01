@@ -22,6 +22,12 @@ Honesty boundary still pinned NOT_VERIFIED:
   turn the workflow red for a stale fixture, not a backup
   defect; removing the pin requires landing that work.
 
+database-d43c8b7e0e27 re-aimed cli_backup_restore_e2e.py /
+backup_scale_bench.py to the same owner contract (scale
+unchanged: 1000 employees / 10000 memories / 200 documents,
+300s thresholds as real checks) and wired both in with
+CLI_RESTORE_HASH_EVIDENCE / SCALE_BENCH_EVIDENCE lines.
+
 database-9c0298df9aba pinned disposition (2027-01-01): searched
 repo history/tags/GitHub releases/local dist -- no 0.1.0 archive
 and no buildable 0.1.0 source (history starts at the 2.0
@@ -47,6 +53,8 @@ SCRIPTS = (
     "scripts/ops/db_migration_drill.py",
     "scripts/acceptance/backup_migration_e2e.py",
     "scripts/acceptance/backup_routes_diff_e2e.py",
+    "scripts/acceptance/cli_backup_restore_e2e.py",
+    "scripts/acceptance/backup_scale_bench.py",
 )
 
 
@@ -81,6 +89,8 @@ def test_workflow_runs_current_contract_faces_with_hash_evidence():
     assert "attachment_sha256=" in workflow
     assert "ACCEPTANCE_RESTORE_HASH_EVIDENCE" in workflow
     assert "ROUTES_DIFF_HASH_EVIDENCE" in workflow
+    assert "CLI_RESTORE_HASH_EVIDENCE" in workflow
+    assert "SCALE_BENCH_EVIDENCE" in workflow
     # No silent-green escapes.
     assert "continue-on-error" not in workflow
     assert "|| true" not in workflow
@@ -111,6 +121,21 @@ def test_stale_faces_stay_named_not_verified():
               / "backup_routes_diff_e2e.py").read_text(encoding="utf-8")
     assert "base.local_session" in routes
     assert "base.login" not in routes
+    # CLI restore + scale faces: owner contract, key material
+    # never travels, scale numbers not shrunk to pass.
+    cli = (ROOT / "scripts" / "acceptance"
+           / "cli_backup_restore_e2e.py").read_text(encoding="utf-8")
+    assert "base.local_session" in cli
+    assert "needs_reentry" in cli
+    assert "CLI_RESTORE_HASH_EVIDENCE" in cli
+    scale = (ROOT / "scripts" / "acceptance"
+             / "backup_scale_bench.py").read_text(encoding="utf-8")
+    assert "e2e.local_session" in scale
+    assert 'status == 404' in scale
+    assert "N_EMPLOYEES = 1000" in scale
+    assert "N_MEMORIES = 10_000" in scale
+    assert "N_DOCUMENTS = 200" in scale
+    assert "SCALE_BENCH_EVIDENCE" in scale
     assert not (ROOT / "dist" / "installer" / "_archive").exists(), (
         "0.1.0 archive landed: wire backup_cross_version_e2e into "
         "backup-restore-e2e and drop this NOT_VERIFIED pin")
@@ -120,7 +145,8 @@ def test_acceptance_scripts_interpreter_and_kill_portability():
     # Linux Actions has no .venv/Scripts/python.exe and no
     # taskkill; Windows installed trees must keep both behaviours.
     for name in ("backup_migration_e2e.py",
-                 "backup_routes_diff_e2e.py"):
+                 "backup_routes_diff_e2e.py",
+                 "cli_backup_restore_e2e.py"):
         source = (ROOT / "scripts" / "acceptance" / name).read_text(
             encoding="utf-8")
         assert "_VENV_PY.exists() else Path(sys.executable)" in source, name
