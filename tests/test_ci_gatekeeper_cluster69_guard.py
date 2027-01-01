@@ -120,11 +120,28 @@ def test_mature_oss_config_present():
     assert "merge_gate.py" in owners
 
 
-def test_prepush_checklist_six_steps():
+def test_prepush_checklist_eight_steps():
     r = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "prepush_full_test.py"),
          "--list"], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0
     assert r.stdout.split() == [
         "collection", "flake8", "wf-refs", "visual", "compose",
-        "claim"]
+        "claim", "deps", "sbom"]
+
+
+def test_prepush_compose_bans_legacy_pids_limit(tmp_path):
+    # Deployed #106/#107 recurrence: legacy pids_limit beside (or
+    # without) deploy limits must fail the pre-push compose step;
+    # deploy.resources.limits.pids is the single authority.
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import prepush_full_test as gate
+    (tmp_path / "docker-compose.yml").write_text(
+        "services:\n  app:\n    image: x\n    pids_limit: 1024\n")
+    ok, detail = gate.step_compose(tmp_path)
+    assert not ok and "pids_limit" in detail
+    (tmp_path / "docker-compose.yml").write_text(
+        "services:\n  app:\n    image: x\n    deploy:\n"
+        "      resources:\n        limits:\n          pids: 1024\n")
+    ok, detail = gate.step_compose(tmp_path)
+    assert ok, detail

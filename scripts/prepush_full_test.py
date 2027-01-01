@@ -17,6 +17,13 @@ not a new test engine:
               ports loopback) labelled as equivalent, never as the
               real thing
   claim       scripts/lint_audit_claims.py --all
+  deps        uv lock --check (resolves every extra; a face whose
+              pins conflict with the core -- invokeai numpy,
+              presidio numpy, llamafactory av -- fails here,
+              before push, not in CI Lockfile Freshness)
+  sbom        scripts/generate_sbom.py --check (committed SBOM
+              byte-identical to a fresh generation; dependency
+              changes must regen SBOM in the same batch)
 
 Usage: python scripts/prepush_full_test.py [--repo PATH]
        [--only STEP] [--list]
@@ -34,7 +41,7 @@ import time
 from pathlib import Path
 
 STEPS = ["collection", "flake8", "wf-refs", "visual", "compose",
-         "claim"]
+         "claim", "deps", "sbom"]
 
 
 def _run(argv, cwd, timeout):
@@ -139,8 +146,28 @@ def step_compose(repo):
     problems = []
     for path in files:
         text = path.read_text()
-        if "pids_limit:" in text and "limits:" in text:
-            problems.append(f"{path.name}: pids double-write")
+        # Single authority: deploy.resources.limits.pids only. The
+        # legacy pids_limit form is banned outright (not only beside
+        # limits): main still carries the double-write form and
+        # Deployed #106/#107 recurred because the old check needed
+        # both spellings in one file to fire.
+        if re.search(r"^\s+pids_limit:", text, re.M):
+            problems.append(f"{path.name}: legacy pids_limit "
+                            "(use deploy limits pids)")
+        try:
+            import yaml
+            services = (yaml.safe_load(text) or {}).get(
+                "services") or {}
+        except Exception:
+            services = {}
+        for name, svc in services.items():
+            if not isinstance(svc, dict):
+                continue
+            limits = ((svc.get("deploy") or {}).get(
+                "resources") or {}).get("limits") or {}
+            if limits and "pids" not in limits:
+                problems.append(
+                    f"{path.name}:{name} limits without pids")
     return (not problems,
             "; ".join(problems) or
             f"static equivalent ok x{len(files)} "
@@ -155,6 +182,38 @@ def step_claim(repo):
     return r.returncode == 0, _tail(r)
 
 
+def step_deps(repo):
+    # Dependency-conflict precheck: uv resolves the whole lock
+    # (core + every extra) before push. A new face pin that
+    # conflicts with the core fails here in seconds instead of
+    # reddening CI Lockfile Freshness after push (invokeai /
+    # presidio numpy, 2027-01-01). Fail closed when uv is absent:
+    # an unrun check is not a pass.
+    exe = shutil.which("uv") or str(
+        Path.home() / ".local" / "bin" / "uv")
+    if not Path(exe).exists():
+        return False, "uv not found; dependency check NOT run"
+    r = _run([exe, "lock", "--check"], repo, 600)
+    return r.returncode == 0, _tail(r) or "uv lock --check ok"
+
+
+def step_sbom(repo):
+    # SBOM companion in the same batch: committed SBOM must be
+    # byte-identical to a fresh generation. Needs cyclonedx-bom
+    # in the invoking interpreter (tools venv / CI); fail closed
+    # with the reason instead of silently skipping.
+    script = repo / "scripts" / "generate_sbom.py"
+    if not script.exists():
+        return False, "generate_sbom.py missing"
+    r = _run([sys.executable, str(script), "--check"], repo, 900)
+    if r.returncode != 0 and "cyclonedx" in (
+            r.stdout + r.stderr).lower() and (
+            "No module" in r.stderr or "not found" in r.stderr):
+        return False, ("cyclonedx-bom absent in this interpreter; "
+                       "SBOM check NOT run (use tools venv / CI)")
+    return r.returncode == 0, _tail(r)
+
+
 RUNNERS = {
     "collection": step_collection,
     "flake8": step_flake8,
@@ -162,6 +221,8 @@ RUNNERS = {
     "visual": step_visual,
     "compose": step_compose,
     "claim": step_claim,
+    "deps": step_deps,
+    "sbom": step_sbom,
 }
 
 
