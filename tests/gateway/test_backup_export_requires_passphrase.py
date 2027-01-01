@@ -18,9 +18,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_account_backup_endpoint_stream_r1 import PASSWORD, _env  # noqa: F401  (fixture)
+from test_account_backup_endpoint_stream_r1 import PASSWORD, _env
 from test_account_backup_exportfix_r1 import PASSPHRASE, _seed_full
 from tests.auth_fixture import login_response
+
+__all__ = ["_env"]  # pytest fixture re-export
 
 
 def test_export_without_passphrase_is_422(_env):  # noqa: F811 fixture

@@ -79,12 +79,10 @@ def _owner_auth(client) -> dict:
     whitelist seam."""
     resp = register_response(principal=OWNER, password=OWNER_PASSWORD)
     assert resp.status_code in (200, 201), resp.text
-    token, _payload = create_access_token(
-        OWNER,
-        roles=["admin"],
-        ttl=600,
-        metadata={"kind": "human", "scope": "L0"},
-    )
+    # Use the real issued token (issue_token_for via the fixture):
+    # a direct create_access_token mint is not bound to the account
+    # session/epoch and can read AUTH_TOKEN_INVALID at the router.
+    token = resp.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
 

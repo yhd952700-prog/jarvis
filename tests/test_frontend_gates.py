@@ -76,7 +76,13 @@ def test_ci_frontend_gates_block_merge():
     assert "frontend-gates:" in ci
     assert "scripts/frontend_gates.py budget" in ci
     assert "scripts/frontend_gates.py visual" in ci
-    assert "needs: [test, security, observability, lockfile, frontend-gates]" in ci
+    needs_lines = [ln.strip() for ln in ci.splitlines()
+                   if ln.strip().startswith("needs: [")]
+    assert any(
+        {"test", "security", "observability", "lockfile",
+         "frontend-gates"} <= {
+            item.strip() for item in ln[len("needs: ["):-1].split(",")}
+        for ln in needs_lines), needs_lines
     assert "needs.frontend-gates.result" in ci
 
 

@@ -297,7 +297,7 @@ def test_logging_yaml_console_wiring():
     config = load_uvicorn_log_config(DEFAULT_LOG_CONFIG)
     console = config["handlers"]["console"]
     assert console["level"] == "INFO"
-    assert console["filters"] == ["console_visibility"]
+    assert console["filters"] == ["console_visibility", "correlation"]
     assert config["filters"]["console_visibility"]["()"] == (
         "src.logging_config.ConsoleVisibilityFilter")
     assert config["root"]["handlers"] == [
@@ -329,7 +329,7 @@ def test_old_installed_console_config_upgraded(tmp_path, monkeypatch):
     config = load_uvicorn_log_config(old)
     assert config["handlers"]["console"]["level"] == "INFO"
     assert config["handlers"]["console"]["filters"] == [
-        "console_visibility"]
+        "console_visibility", "correlation"]
     assert "console_visibility" in config["filters"]
 
 
@@ -356,4 +356,5 @@ def test_user_customized_console_config_untouched(tmp_path, monkeypatch):
         config = load_uvicorn_log_config(path)
         assert config["handlers"]["console"]["level"] == level
         if extra:
-            assert config["handlers"]["console"]["filters"] == ["mine"]
+            assert config["handlers"]["console"]["filters"] == [
+                "mine", "correlation"]  # user filter kept, correlation appended

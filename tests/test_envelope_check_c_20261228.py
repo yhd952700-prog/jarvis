@@ -56,12 +56,12 @@ def test_playlist_evil_key_hooks_never_run():
 
 
 def test_sync_envelope_exact_shape_and_ct():
-    good = {"v": 1, "pub": "abc", "ct": "QUJD"}
-    assert envelope_parts(good, 1) == ("abc", "QUJD")
+    good = {"v": 1, "pub": "QUJDREVG", "ct": "QUJD"}
+    assert envelope_parts(good, 1) == ("QUJDREVG", "QUJD")
     assert envelope_parts({**good, "evil": "x"}, 1) is None
     assert envelope_parts({**good, "ｖ": 2}, 1) is None
     assert envelope_parts({**good, "%63t": "REVG"}, 1) is None
     assert envelope_parts({**good, "ct": "!!! not b64 !!!"}, 1) is None
     assert envelope_parts({**good, "ct": "QU JD"}, 1) is None
-    assert envelope_parts({EvilStr("v"): 1, "pub": "abc",
+    assert envelope_parts({EvilStr("v"): 1, "pub": "QUJDREVG",
                            "ct": "QUJD"}, 1) is None

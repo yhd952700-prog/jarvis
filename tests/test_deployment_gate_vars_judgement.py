@@ -608,6 +608,7 @@ class TestAuditDbPathIsAdjudicated:
         assert sorted(ci) == [
             ".github/workflows/ci.yml",
             ".github/workflows/deployed-stack-verification.yml",
+            ".github/workflows/k6-load.yml",
         ], ci
         assert deploy, (
             "the compose setters are the actual arming of this entry; "

@@ -16,6 +16,7 @@ on:
   # final-verification trigger, so the load run rides the batch.
   push:
     branches:
+      - "main"
       - "recovery/**"
     paths:
       - ".github/workflows/k6-load.yml"
@@ -89,7 +90,7 @@ jobs:
           docker run --rm --network host -u "$(id -u):$(id -g)" \
             -e JARVIS_BASE_URL=http://127.0.0.1:18080 \
             -v "$PWD/scripts/load:/scripts" \
-            grafana/k6:0.57.0 run \
+            grafana/k6:0.57.0@sha256:70af91f86cd8e142e0544a4edaf79835a80033f71974b92edd5ac36fd4442a7b run \
               --summary-export=/scripts/k6-summary.json \
               /scripts/k6-health-smoke.js
 
@@ -100,6 +101,7 @@ jobs:
           name: k6-summary-${{ github.sha }}
           path: scripts/load/k6-summary.json
           if-no-files-found: warn
+          overwrite: true
           retention-days: 14
 
       - name: Gateway log on failure

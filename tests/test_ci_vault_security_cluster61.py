@@ -16,7 +16,7 @@ synonyms, transit key types), ``archive_value.py`` (untrusted
 release-archive member judgement: sensitive segments, ADS/reserved
 names, zip-bomb caps) and ``path_value.py`` (store-filename/glob
 protection judgement).  None of it was registered anywhere;
-exact-text comparison shows zero of their 23 literal compile
+exact-text comparison shows zero of their 24 literal compile
 patterns shared with the redaction/leak_scan/scan_value mirrors --
 divergent copies: redaction gaining a shape never reaches these
 authorities, and pasting a mirror pattern in is invisible.  Two
@@ -37,7 +37,7 @@ TARGETS = {
     "src/common/grant_value.py": (9, 7, 2, 5),
     "src/common/vault_value.py": (5, 5, 0, 6),
     "src/common/archive_value.py": (6, 6, 0, 10),
-    "src/common/path_value.py": (5, 5, 0, 1),
+    "src/common/path_value.py": (6, 6, 0, 1),
 }
 MIRRORS = ("src/common/redaction.py", "src/common/leak_scan.py",
            "src/common/scan_value.py")
@@ -164,7 +164,7 @@ def test_duplicates_and_mirror_overlap():
     texts = []
     for rel in TARGETS:
         texts += _literals(_tree(ROOT / rel))
-    assert len(texts) == 23
+    assert len(texts) == 24
     duplicates = {t for t, n in collections.Counter(texts).items()
                   if n > 1}
     assert duplicates == REGISTERED_DUPLICATES

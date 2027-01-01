@@ -42,11 +42,15 @@ def test_scheduler_owner_judged_and_status_honest(tmp_path):
     for bad in ({"token": "SECRET"}, "a\nb", "x" * 300, 123):
         with pytest.raises(ValueError):
             _scheduler(tmp_path, owner=bad)
+    from datetime import datetime, timedelta, timezone
+
     s = _scheduler(tmp_path, owner="host-a")
+    future = (datetime.now(timezone.utc)
+              + timedelta(days=1)).isoformat()
     s._conn.execute(
         "INSERT INTO local_scheduler_host_lease"
         " (id,owner,token,heartbeat_at,expires_at)"
-        " VALUES (1,'other','othertok','2026-01-01','2027-01-01')")
+        " VALUES (1,'other','othertok','2026-01-01',?)", (future,))
     s._conn.commit()
     s._host_lease_token = "mytok"
     status = s.host_lease_status()
