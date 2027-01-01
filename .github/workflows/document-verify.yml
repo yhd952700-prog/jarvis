@@ -1,0 +1,48 @@
+name: document-verify
+
+on:
+  push:
+    branches: ["main", "recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/document-verify.yml"
+      - "scripts/document_poc.py"
+      - "src/common/markdown_convert.py"
+      - "src/common/docling_doc.py"
+      - "tests/test_document_face.py"
+  pull_request:
+    paths:
+      - ".github/workflows/document-verify.yml"
+      - "scripts/document_poc.py"
+      - "src/common/markdown_convert.py"
+      - "src/common/docling_doc.py"
+      - "tests/test_document_face.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  document:
+    name: document
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Heavy precheck (disk, python, memory)
+        run: |
+          df -h .
+          python3 --version
+          free -h
+
+      - name: Document POC (official PyPI exact pins, real conversion)
+        run: |
+          python3 -m pip install --quiet "markitdown[pdf,docx,pptx]==0.1.10" "docling-slim==2.159.2" "docling-core==2.110.0"
+          python3 scripts/document_poc.py

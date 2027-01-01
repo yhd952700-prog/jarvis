@@ -1121,3 +1121,32 @@
 - 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓ CI△
   （本 workflow 绿，整仓终态另计）。不销账，
   QG 独立验收欠。
+
+## 文档面（2027-01-01，SBOM赢家批次4，不销账）
+- 文档选一裁定：714 台账既定分工而非删落选者
+  （OSS-UNIQUE-LEDGER 文档解析/OCR 行：docling +
+  markitdown 分工）——MarkItDown 0.1.10（MIT，
+  Microsoft 整套官方 PyPI 包 pdf/docx/pptx extras）
+  唯一文档转 Markdown 权威，单出口
+  src/common/markdown_convert.py（字节+显式格式、
+  magic 校验、插件关、不抓 URL 不上云、失败返
+  None）；docling-slim 2.159.2 + docling-core
+  2.110.0（MIT，The Docling Contributors，只装
+  slim base，torch/OCR/模型 standard extras 一行
+  不拿）唯一 DoclingDocument 校验/渲染权威，单
+  出口 src/common/docling_doc.py。两者互不构成
+  第二转换权威，删任一即断已交付入口，故不删。
+- 删自研 0 行（如实）：无自研文档解析器可删；
+  ingest_value/document_value 判定层保留。
+- 入口：text-tools doc-to-markdown（MarkItDown）+
+  docling-doc（Docling）Hughes 点得到。
+- 配套同批：NOTICE/oss-registry/SBOM（三包 purl
+  在册）/守卫 tests/test_document_face.py/面台账。
+- 真跑：document-verify Actions POC 已备（官方
+  PyPI 精确钉版，真生成 docx/pdf/html/csv 经单
+  出口转换 + 垃圾字节 fail-closed + DoclingDocument
+  校验渲染往返）；终态待回填。真用户文档、全量
+  PDF/OCR 管线（standard extras）、xlsx extra
+  NOT_VERIFIED。
+- 五条件：真装✓ 真跑△（POC 终态待）入口✓
+  配套✓ CI△。不销账，QG 独立验收欠。
