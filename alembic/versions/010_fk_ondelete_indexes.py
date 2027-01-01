@@ -42,10 +42,35 @@ _INDEXES = [
 
 
 def _set_ondelete(table: str, column: str, target: str, ondelete) -> None:
-    """Rebuild table with new FK ondelete (SQLite cannot alter FKs;
-    alembic batch alter_column silently keeps unnamed FKs -- verified
-    by direct run, FK stayed NO ACTION). Preserves rows and indexes."""
+    """Set FK ondelete on both tracks (database-55676139 dual-track).
+
+    SQLite cannot alter FKs (alembic batch alter_column silently keeps
+    unnamed FKs -- verified by direct run, FK stayed NO ACTION), so it
+    rebuilds the table preserving rows and indexes. PostgreSQL alters
+    the named constraint in place. Before this split the sqlite_master
+    query ran unconditionally and `alembic upgrade head` died on the
+    Actions PostgreSQL service container (run 53089157813:
+    relation "sqlite_master" does not exist at 009 -> 010).
+    """
     bind = op.get_bind()
+    if bind.dialect.name != "sqlite":
+        parent, _, pcol = target.partition(".")
+        for fk in sa.inspect(bind).get_foreign_keys(table):
+            if fk["constrained_columns"] != [column]:
+                continue
+            current = (fk.get("options") or {}).get("ondelete")
+            if (current or None) == ondelete:
+                return
+            if not fk.get("name"):
+                raise RuntimeError(
+                    f"unnamed FK for {table}.{column} on "
+                    f"{bind.dialect.name}; cannot alter ondelete")
+            op.drop_constraint(fk["name"], table, type_="foreignkey")
+            op.create_foreign_key(
+                fk["name"], table, parent, [column], [pcol],
+                ondelete=ondelete)
+            return
+        return
     row = bind.execute(sa.text(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name=:t"),
         {"t": table}).fetchone()

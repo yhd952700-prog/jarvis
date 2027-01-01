@@ -57,11 +57,38 @@ jobs:
 
       - name: Install dependencies (locked)
         run: |
-          uv sync --frozen --no-dev --extra google --extra postgres
+          uv sync --frozen --no-dev --extra google --extra postgres --extra migrations
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # 驱动统一 psycopg v3，走 pyproject [postgres] extra 声明面，
           # 不再裸装 psycopg2-binary（A4）；google extra 即原 requirements.txt
           # 的编译面，锁版后安装面不变。
+      # Postgres dual-track (database-55676139): the same alembic chain
+      # that upgrades local SQLite must upgrade this real PostgreSQL
+      # service container from empty to head. ci.yml P0 Gate runs the
+      # same steps but only after every upstream job; this dispatchable
+      # workflow is the fast, isolated proof. Alembic runs first so its
+      # schema is the one metrics persistence then writes into.
+      - name: Postgres dual-track - alembic upgrade head
+        run: |
+          python -m alembic upgrade head
+          python - <<'PY'
+          import os
+          import psycopg
+          url = os.environ['DATABASE_URL'].replace(
+              'postgresql+psycopg://', 'postgresql://', 1)
+          with psycopg.connect(url) as conn:
+              version = conn.execute(
+                  'SELECT version_num FROM alembic_version').fetchone()
+              assert version and version[0], 'alembic_version empty'
+              tables = conn.execute(
+                  "SELECT COUNT(*) FROM information_schema.tables "
+                  "WHERE table_schema = 'public'").fetchone()[0]
+              cascade = conn.execute(
+                  "SELECT COUNT(*) FROM information_schema.referential_constraints "
+                  "WHERE delete_rule = 'CASCADE'").fetchone()[0]
+          print(f'Postgres dual-track: PASS - alembic {version[0]}, '
+                f'{tables} tables, {cascade} CASCADE FKs')
+          PY
       - name: Run verify script
         run: |
           python -u scripts/verify_metrics_persist.py
