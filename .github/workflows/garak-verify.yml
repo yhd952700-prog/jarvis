@@ -56,7 +56,10 @@ jobs:
 
       - name: garak whole package (hash-pinned closure)
         run: |
-          python -m pip install --require-hashes -r packaging/ci-garak-poc-requirements.txt
+          # --no-deps: file is the complete hash-pinned closure; pip resolver
+          # would reject the CVE override transformers==5.25.0 beyond upstream
+          # caps (pyproject tool.uv override, runs 53158348870/8819/8797).
+          python -m pip install --no-deps --require-hashes -r packaging/ci-garak-poc-requirements.txt
           python -m garak --version
 
       - name: garak red-team eval POC (official test + encoding probe)

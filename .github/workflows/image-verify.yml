@@ -50,7 +50,10 @@ jobs:
       - name: Install InvokeAI whole official set (uv, CPU torch backend)
         run: |
           python -m venv .venv-invokeai
-          .venv-invokeai/bin/python -m pip install --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r packaging/ci-image-poc-requirements.txt
+          # --no-deps: file is the complete hash-pinned closure; pip resolver
+          # would reject the CVE override transformers==5.25.0 beyond upstream
+          # caps (pyproject tool.uv override, runs 53158348870/8819/8797).
+          .venv-invokeai/bin/python -m pip install --no-deps --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r packaging/ci-image-poc-requirements.txt
           .venv-invokeai/bin/python -c "import invokeai, torch; print(torch.__version__)"
 
       - name: InvokeAI official server POC (no model, CPU)
