@@ -70,6 +70,7 @@ def test_switch_retry_and_pragma_order(monkeypatch):
     assert apply_no_mmap(conn, busy_timeout_ms=1234,
                          synchronous="FULL") == "delete"
     assert conn.sql == [
+        "PRAGMA busy_timeout=0",
         "PRAGMA journal_mode",
         "PRAGMA journal_mode=DELETE",
         "PRAGMA journal_mode=DELETE",

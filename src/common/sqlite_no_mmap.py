@@ -190,6 +190,16 @@ def apply_no_mmap(
     busy_timeout_ms = busy_timeout_ms_or_raise(busy_timeout_ms)
     if not callable(getattr(conn, "execute", None)):
         raise ValueError("database connection is invalid")
+    # Bounded lock failure (I/J v14, measured): the journal
+    # probe/switch DOES wait on the connection busy handler,
+    # so a ledger under an exclusive lock multiplied the
+    # connect timeout (10-30s) by the 20 switch attempts --
+    # approval decide hung >120s with no bound. Zero the
+    # busy timeout for probe/switch so each attempt fails
+    # fast and the judged 20x100ms retry is the whole bound
+    # (~2s); the final pragma sequence restores
+    # busy_timeout_ms for real queries.
+    conn.execute("PRAGMA busy_timeout=0")
     params, errors = _membership_facts("initial", journal_mode(conn))
     verdict = _judge(params, errors)
     action = verdict.get("action")
