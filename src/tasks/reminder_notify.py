@@ -284,7 +284,9 @@ class WindowsBalloonNotifier:
         # 托盘气泡是系统级弹窗，没有可复用的去重 token；跨进程去重由调用方的
         # dispatch marker 保证（这里只接受参数，保持接口一致）。
         if idempotency_key:
-            self._queue_balloon(title, body)
+            error = self._queue_balloon(title, body)
+            if error is not None:
+                return [NotifyResult(self.channel, False, error)]
             return [
                 NotifyResult(
                     self.channel,
@@ -294,17 +296,50 @@ class WindowsBalloonNotifier:
             ]
         return self._notify_now(title, body)
 
-    def _queue_balloon(self, title: str, body: str) -> None:
+    @staticmethod
+    def _max_pending() -> int:
+        raw = (os.environ.get(
+            "JARVIS_REMINDER_MAX_PENDING_BALLOONS") or "").strip()
+        try:
+            value = int(raw) if raw else 256
+        except ValueError:
+            value = 256
+        return max(1, min(4096, value))
+
+    def _queue_balloon(self, title: str, body: str) -> str | None:
+        """Queue one balloon; return an error detail or ``None``.
+
+        Admission is bounded (I/J v73): a worker hung in the
+        PowerShell call used to let pending titles accumulate
+        without limit (probe: 1990 admitted), and a thread-start
+        failure raised out of ``notify`` leaving the item queued
+        behind a dead handle while the caller was told nothing
+        clean.  Full fails fast before appending; start failure
+        rolls back this item and the handle so a retry can spawn.
+        The durable record is the outbox either way.
+        """
         with self._pending_lock:
+            if len(self._pending) >= self._max_pending():
+                return ("balloon queue full (retryable); "
+                        "outbox is the durable record")
             self._pending.append((title, body))
             if self._worker is not None and self._worker.is_alive():
-                return
-            self._worker = threading.Thread(
+                return None
+            worker = threading.Thread(
                 target=self._drain,
                 name="jarvis-reminder-balloon",
                 daemon=True,
             )
-            self._worker.start()
+            self._worker = worker
+            try:
+                worker.start()
+            except Exception as exc:  # noqa: BLE001 - report, retryable
+                if self._worker is worker:
+                    self._worker = None
+                if self._pending and self._pending[-1] == (title, body):
+                    self._pending.pop()
+                return f"balloon worker start failed (retryable): {exc}"
+            return None
 
     def _drain(self) -> None:
         # 合并窗口：同一批到点的提醒只弹一条，避免 N 条各自阻塞/轰炸。
@@ -314,7 +349,8 @@ class WindowsBalloonNotifier:
                 batch = self._pending
                 self._pending = []
                 if not batch:
-                    self._worker = None
+                    if self._worker is threading.current_thread():
+                        self._worker = None
                     return
             if len(batch) == 1:
                 title, body = batch[0]
