@@ -30,7 +30,7 @@ def test_domain_names_exist():
     assert defs("DesktopAuditEntry") == ["src/ai/desktop_control/models.py"]
     assert defs("AuditPolicyEntry") == []
     assert defs("AvatarEvent") == ["src/avatar_state/engine.py"]
-    assert defs("ObservabilityEvent") == ["src/observability/models.py"]
+    assert defs("ObservabilityEvent") == []  # OSS face9: self-built OTel clone deleted
     assert defs("DesktopActionRequest") == ["src/gateway/desktop_control.py"]
     assert defs("HostCommandApprovalRequest") == ["src/ai/host_command/approval.py"]
     assert defs("PolicyApprovalRequest") == ["src/gateway/policy.py"]

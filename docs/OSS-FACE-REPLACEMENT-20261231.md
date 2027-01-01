@@ -358,3 +358,9 @@
   大自研面余向量余面/语音余面/安全扫描等逐面换；
   OTel logs 信号未接（日志导出含正文泄漏风险，未设
   默认导出，登记待单独评估不埋雷）。
+- QG 独立验收（3c174eaea）：不销账 2✓/2△/1✗，P1 dedup
+  check-n/o 两守卫漏改必红、P2 verify_p08 脚本断 import、
+  P3 observability_value 文档口径。已修：三断言改 ==[]、
+  脚本删 HC-03 段（12/12 checks passed）、文档口径更新；
+  dedup+face9 守卫 8 passed。销账还差 CI 对应 SHA 终态绿
+  （含 SDK 真跑 shard）。

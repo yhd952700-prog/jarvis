@@ -2,14 +2,11 @@
 
 Covers the residual observability surfaces not judged by
 metrics-check (prometheus labels), tracing-check (OTel spans/logs)
-or api-check (api-usage ledger): ``src.observability.models``
-(span/metric/event/link/resource shapes), ``store`` (persistence
-rows and query shapes) and ``http_latency`` (endpoint label /
+or api-check (api-usage ledger): ``http_latency`` (endpoint label /
 status / duration window). Labels and attributes delegate to
 ``metrics_value`` / ``tracing_value``; this module adds only the
-model/store/latency judgements. Garbage is never str()-ified into
-a span, metric or store file, sensitive attribute values never
-ride, one bad stored row never wipes the store, and latency
+latency judgements. Garbage is never str()-ified into
+a metric label, sensitive attribute values never ride, and latency
 garbage never crashes the request path or poisons the snapshot.
 Judgement only: storage/aggregation stay with their callers.
 """

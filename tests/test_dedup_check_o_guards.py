@@ -13,8 +13,8 @@ def test_canonical_names_unique():
     assert defs("AuditEventType") == ["src/kernels/audit/__init__.py"]
     assert defs("Budget") == []  # repay4-next57: cost_tracker deleted, metering live
     assert defs("MemoryTier") == ["src/kernels/memory/__init__.py"]
-    assert defs("Metric") == ["src/observability/models.py"]
-    assert defs("Span") == ["src/observability/models.py"]
+    assert defs("Metric") == []  # OSS face9: OTel SDK sole authority
+    assert defs("Span") == []  # OSS face9: OTel SDK sole authority
     assert defs("Task") == ["src/kernels/execution/__init__.py"]
     assert defs("TaskStatus") == ["src/kernels/execution/__init__.py"]
     assert defs("_CheckedRedirectHandler") == ["src/ai/rss_monitor.py"]

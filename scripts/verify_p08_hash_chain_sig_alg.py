@@ -38,12 +38,10 @@ from src.common.hash_chain import (  # noqa: E402
 )
 
 # Chain implementations
-from src.observability.store import ObservabilityStore  # noqa: E402
 from src.observability.alerts.store import AlertStore  # noqa: E402
 from src.plugins.sandbox.store import PluginSandboxStore  # noqa: E402
 
 # Models needed to build valid records
-from src.observability.models import Span  # noqa: E402
 from src.observability.alerts.models import (  # noqa: E402
     Alert,
     AlertType,
@@ -97,13 +95,7 @@ def test_shared_registry() -> None:
 # Per-chain configuration: how to build one valid record, where records live
 # in the persisted JSON, and which field to flip for the tamper test.
 CHAIN_CONFIGS = [
-    {
-        "hc": "HC-03",
-        "cls": ObservabilityStore,
-        "records_key": "spans",
-        "tamper_field": "name",
-        "factory": lambda s: s.emit_span(Span(span_id="s1", trace_id="t1", name="n1")),
-    },
+    # HC-03 observability store deleted OSS face9 (OTel sole authority)
     {
         "hc": "HC-04",
         "cls": AlertStore,
