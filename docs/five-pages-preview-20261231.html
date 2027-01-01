@@ -1,0 +1,175 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JARVIS 五页补齐 第三版（预览，未定版）</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f4f6f8;color:#1c2733}
+header{display:flex;gap:18px;align-items:center;padding:12px 20px;background:#fff;border-bottom:1px solid #dde3e8;flex-wrap:wrap}
+header b{font-size:17px}nav{display:flex;gap:2px;overflow-x:auto}nav button{border:0;background:none;font-size:14px;padding:6px 10px;border-radius:8px;cursor:pointer;white-space:nowrap}nav button.on{background:#e8f0fe;color:#1450b4;font-weight:600}
+button:focus-visible,input:focus-visible{outline:2px solid #1450b4;outline-offset:2px}
+main{display:grid;grid-template-columns:220px 1fr 260px;gap:14px;padding:14px;max-width:1400px;margin:auto}
+.card{background:#fff;border:1px solid #dde3e8;border-radius:14px;padding:16px;min-width:0}
+.emp{display:block;width:100%;text-align:left;border:0;background:none;font:inherit;color:inherit;padding:8px 10px;border-radius:10px;cursor:pointer}.emp:hover{background:#f0f4f8}.emp.on{background:#e8f0fe;font-weight:600}
+.pages{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.pages button{border:1px solid #cfd8e0;background:#fff;border-radius:999px;padding:8px 16px;font-size:14px;cursor:pointer}
+.pages button.on{background:#1450b4;color:#fff;border-color:#1450b4}
+.badge{display:inline-block;font-size:12px;border-radius:999px;padding:2px 9px;margin-left:8px;vertical-align:2px;white-space:nowrap}
+.ok{background:#e2f4e5;color:#176b2c}.todo{background:#fdeeda;color:#9a5a00}.no{background:#fde3e3;color:#9c2222}
+.row{display:flex;justify-content:space-between;gap:12px;padding:11px 4px;border-bottom:1px solid #eef1f4;align-items:center;flex-wrap:wrap}
+.row small{color:#66727e;display:block;margin-top:2px}
+.act{border:1px solid #cfd8e0;background:#fff;border-radius:9px;padding:6px 14px;cursor:pointer;white-space:nowrap}
+.act:hover{background:#eef4fc}input[type=search],input[type=text]{width:100%;padding:10px 14px;border:1px solid #cfd8e0;border-radius:10px;font-size:14px;margin-bottom:8px}
+.note{background:#fff8ec;border:1px solid #f0dcb4;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:12px}
+.live{background:#eef4fc;border:1px solid #c9dcf5;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:12px;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.toolbox{border:1px solid #eef1f4;border-radius:10px;padding:12px;margin:4px 0 10px}
+.toolbox .out{font-size:14px;margin-top:6px;word-break:break-all}
+h2{margin:2px 0 4px;font-size:19px}.sub{color:#66727e;font-size:13px;margin-bottom:12px}
+.empty{color:#66727e;font-size:14px;padding:18px 4px;text-align:center}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1c2733;color:#fff;padding:10px 18px;border-radius:10px;display:none;font-size:14px;max-width:92vw;text-align:center;z-index:9}
+#toast button{margin-left:10px;border:1px solid #fff;background:none;color:#fff;border-radius:7px;padding:2px 10px;cursor:pointer}
+@media(max-width:900px){main{grid-template-columns:1fr}#right{display:none}#left .emp{display:inline-block;width:auto}header{gap:8px;padding:10px 12px}.badge{margin-left:4px}}
+</style></head><body>
+<header><b>🥚 JARVIS</b><nav id="topnav" aria-label="主导航"></nav><span style="margin-left:auto;color:#9a5a00;font-size:13px">第三版预览 · 未定版 · 真通/未通如实标 · 不替换定版工作台</span></header>
+<main>
+<aside class="card" id="left"><b>员工</b><button class="emp" onclick="toast('预览：JARVIS CEO 员工页在定版工作台里，这页只补五页')">🥚 JARVIS CEO</button><button class="emp" onclick="toast('预览：创建 Bot 在定版工作台里，Bot 由 Hughes 自己创建')">＋ 创建 Bot</button><hr style="border:0;border-top:1px solid #eef1f4">
+<div class="sub">底部入口（现有体系内，记忆/知识新加一颗，不动三区四入口）</div><div id="caps"></div></aside>
+<section class="card"><div class="pages" id="tabs" role="tablist" aria-label="五页"></div><div id="page"></div></section>
+<aside class="card" id="right"><b>电脑</b><div class="sub" style="margin-top:8px" id="probe-note">正在真探活网关…探不到就如实标连不上，不冒充真通。</div>
+<div id="probe"></div>
+<div class="row"><span>CI</span><span class="badge todo">以最新一轮为准，本页不假报</span></div>
+<button class="act" style="margin-top:10px" onclick="probe()">重新探活</button></aside>
+</main><div id="toast" role="status" aria-live="polite"></div>
+<script>
+/* 五页逐页真探活端点（后端源码实查：connect_apps/skills/text_tools_api/channels/account_memory）。
+   探活只读 GET；401=网关在但要鉴权（预览页拿不到宿主 token），404=常驻网关是旧版无此路由，
+   连不上=没服务/跨域。三种未通分开标，绝不拿写死样例冒充真数据。 */
+const PAGES=[
+{id:'apps',name:'连接应用',api:'/v1/connect-apps/summary',badge:['todo','真账号未连'],sub:'连上你的账号，贾维斯才能替你干活。账号你自己连，我不代连。',note:'未通：还没有真账号连上。连上并验证通过才显示「已连接」，不假装。',rows:[['Gmail','邮件收发','你来连'],['Google Drive','文件','你来连'],['Notion','笔记文档','你来连'],['GitHub','代码仓库','你来连']]},
+{id:'skills',name:'技能',api:'/v1/skills/library/catalog',badge:['todo','目录真·调用未通真后端'],sub:'技能目录已真落地（含土豆姐 pstack、八家首批），点一件看它会什么。件数以目录实测为准，本页不写死。',note:'半通：目录和中文说明是真的；真调用要等真后端切换+鉴权接进页面，现在点了只会如实告诉你未通。',rows:[['poteto-mode 土豆姐模式','开工先路由，证明能跑','试调用'],['tdd 测试先行','先写守卫看红，再改到绿','试调用'],['ponytail 少写代码','最小完整改动','试调用'],['careful 小心模式','危险动作先问','试调用']]},
+{id:'tools',name:'工具',api:'/v1/text-tools/catalog',badge:['todo','三件本地真算·后端目录未通'],sub:'下面三件在这页本地真算（不经后端、结果是真的）；后端工具目录探活结果看上方真探活条。',note:'半通：价格提取/自然日期/HTTP 头检查本地真可用；PE 检查要读文件走后端，未通如实标。',rows:[['价格提取','从文字里抽价格（本地真算）','打开'],['自然日期','「下周三」变日期（本地真算）','打开'],['HTTP 头检查','查重复/冲突，值不回显（本地真算）','打开'],['PE 检查','看安装包架构（要后端读文件）','未通']]},
+{id:'chat',name:'聊天渠道',api:'/v1/channels',badge:['no','未真收发'],sub:'微信/Telegram 等消息进来你看得见，自动回复按你的规则，超规则停下来问你。',note:'未通：渠道还没真接通收发。暂停开关和改规则是这页本地预览，不落后端、不冒充已生效。',rows:[['自动回复规则','只回：收到/稍等/价格表链接','改规则'],['超规则处理','停下来问 Hughes','已定'],['消息可见','进来什么、回了什么全显示','已定'],['一键暂停','随时停自动回复（本地预览开关）','暂停']]},
+{id:'memory',name:'记忆 / 知识',api:'/v1/memory/entries',badge:['todo','后端真·页面新加'],sub:'贾维斯记得你什么，这里全看得见；记错了能改、能删。',note:'半通：后端记忆接口（列表/改/删/导出）是真的；这页改/删是本地预览不落后端，claude-mem/graphify/hindsight 还没真接数据。',rows:[['Hughes 保留花钱/合同/付款/Key 决定','规矩类记忆','改'],['贸易只是贾维斯其中一个活','规矩类记忆','改'],['工作台三区四入口不动','定版类记忆','改'],['知识图谱 / 文档库','graphify 待真接','未通']]}];
+let cur='apps',top='工作',toastTimer=null,probeSeq=0,paused=false;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t,undo){
+ const e=document.getElementById('toast');e.textContent=t;
+ if(undo){const b=document.createElement('button');b.textContent='撤销';b.onclick=()=>{undo();e.style.display='none'};e.appendChild(b)}
+ e.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.style.display='none',undo?6000:3200);
+}
+function renderTop(){
+ document.getElementById('topnav').innerHTML=['工作','组织架构','连接模型','设置'].map(n=>`<button class="${n===top?'on':''}" aria-pressed="${n===top}" data-top="${n}">${n}</button>`).join('');
+ document.querySelectorAll('#topnav button').forEach(b=>b.onclick=()=>{top=b.dataset.top;renderTop();toast('预览：'+top+' 在定版工作台里，这页只补五页，不动三区四入口')});
+}
+function render(){
+ renderTop();
+ document.getElementById('tabs').innerHTML=PAGES.map(p=>`<button role="tab" aria-selected="${p.id===cur}" class="${p.id===cur?'on':''}" data-page="${p.id}">${p.name}</button>`).join('');
+ document.querySelectorAll('#tabs button').forEach(b=>{b.onclick=()=>{cur=b.dataset.page;render()};
+  b.onkeydown=e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;const i=PAGES.findIndex(p=>p.id===cur);cur=PAGES[(i+(e.key==='ArrowRight'?1:PAGES.length-1))%PAGES.length].id;render();document.querySelector('#tabs .on').focus()}});
+ document.getElementById('caps').innerHTML=PAGES.map(p=>`<button class="emp ${p.id===cur?'on':''}" aria-pressed="${p.id===cur}" data-page="${p.id}">${p.name}</button>`).join('');
+ document.querySelectorAll('#caps button').forEach(b=>b.onclick=()=>{cur=b.dataset.page;render()});
+ const p=PAGES.find(x=>x.id===cur);
+ document.getElementById('page').innerHTML=`<h2>${p.name}<span class="badge ${p.badge[0]}">${p.badge[1]}</span></h2><div class="sub">${p.sub}</div><div class="note">${p.note}</div><div class="live" role="status"><span id="live">真探活 ${esc(p.api)} …</span><button class="act" onclick="liveProbe()">刷新探活</button></div><input type="search" aria-label="搜${p.name}" placeholder="搜${p.name}…" oninput="filterRows(this.value)"><div id="rows">${p.rows.map((r,i)=>rowHtml(p,r,i)).join('')}</div><div class="empty" id="empty" hidden></div>`;
+ liveProbe();
+}
+function rowHtml(p,r,i){
+ let acts;
+ if(r[2]==='已定')acts='<span class="badge ok">已定</span>';
+ else if(p.id==='memory'&&r[2]==='改')acts=`<button class="act" onclick="editRow(this)">改</button> <button class="act" onclick="delRow(this)">删</button>`;
+ else acts=`<button class="act" onclick="act(${i},this)">${esc(r[2])}</button>`;
+ const box=(p.id==='tools'&&i<3)?`<div class="toolbox" id="tool-${i}" hidden><input type="text" aria-label="${esc(r[0])}输入" placeholder="${i===0?'粘贴含价格的文字，如 From $7.19/pc EXW':i===1?'如：明天 / 后天 / 下周三 / 3天后':'粘贴 HTTP 头，一行一个，如 X-A: 1'}"><button class="act" onclick="runTool(${i},this)">真算</button><div class="out" role="status"></div></div>`:'';
+ return `<div class="row" data-t="${esc((r[0]+r[1]).toLowerCase())}"><span class="rt">${esc(r[0])}<small>${esc(r[1])}</small></span><span>${acts}</span></div>${box}`;
+}
+function act(i,btn){
+ const p=PAGES.find(x=>x.id===cur),r=p.rows[i];
+ if(p.id==='tools'&&i<3){const b=document.getElementById('tool-'+i);b.hidden=!b.hidden;if(!b.hidden)b.querySelector('input').focus();return}
+ if(p.id==='chat'&&r[2]==='暂停'){paused=!paused;btn.textContent=paused?'恢复':'暂停';toast(paused?'本地预览：自动回复已暂停（未通真渠道，不落后端）':'本地预览：自动回复已恢复（未通真渠道，不落后端）');return}
+ if(p.id==='chat'&&r[2]==='改规则'){const v=prompt('自动回复规则（本地预览，不落后端）',r[1]);if(v){btn.closest('.row').querySelector('small').textContent=v;toast('本地预览：规则已改，未通真渠道不生效')}return}
+ if(p.id==='apps'){toast(r[0]+'：账号由 Hughes 自己连，预览页不代连、不收凭证');return}
+ toast(r[0]+'：'+r[2]+'未通真后端，如实标注，不假装');
+}
+function editRow(btn){
+ const row=btn.closest('.row'),t=row.querySelector('.rt'),old=t.firstChild.textContent;
+ const v=prompt('改这条记忆（本地预览，不落后端）',old);
+ if(v&&v.trim()){t.firstChild.textContent=v.trim();row.dataset.t=(v+row.querySelector('small').textContent).toLowerCase();toast('本地预览：已改，真改等真后端+鉴权')}
+}
+function delRow(btn){
+ const row=btn.closest('.row'),parent=row.parentNode,next=row.nextSibling;
+ row.remove();syncEmpty('');
+ toast('本地预览删除：真删等真后端+鉴权',()=>{parent.insertBefore(row,next);syncEmpty('')});
+}
+function syncEmpty(q){
+ const rows=[...document.querySelectorAll('#rows .row')],shown=rows.filter(e=>e.style.display!=='none').length,e=document.getElementById('empty');
+ e.hidden=shown>0;
+ e.textContent=q?('没有匹配「'+q+'」的，换个词试试。'):'这一页暂时没有条目。';
+}
+function filterRows(q){
+ q=q.trim().toLowerCase();
+ document.querySelectorAll('#rows .row').forEach(e=>{e.style.display=e.dataset.t.includes(q)?'':'none'});
+ syncEmpty(q);
+}
+/* 本地真算三件：纯函数，可独立真跑验证。 */
+function priceExtract(s){return [...String(s).matchAll(/(?:US\$|\$|¥|￥|€|£)\s?\d[\d,]*(?:\.\d+)?(?:\s?\/\s?[a-zA-Z]+)?/g)].map(m=>m[0].replace(/\s+/g,''))}
+function naturalDate(s,now){
+ now=now?new Date(now):new Date();const d=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+ const fmt=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+ s=String(s).trim();
+ if(s==='今天')return fmt(d);if(s==='明天'){d.setDate(d.getDate()+1);return fmt(d)}if(s==='后天'){d.setDate(d.getDate()+2);return fmt(d)}
+ let m=s.match(/^(\d+)天后$/);if(m){d.setDate(d.getDate()+ +m[1]);return fmt(d)}
+ m=s.match(/^(下|这)?周([一二三四五六日天])$/);if(m){const want='一二三四五六日'.indexOf(m[2]==='天'?'日':m[2])+1,curDay=d.getDay()||7;let add=(want-curDay+7)%7;if(m[1]==='下'&&add<=7-curDay)add+=7;d.setDate(d.getDate()+add);return fmt(d)}
+ return null;
+}
+function headerCheck(s){
+ const seen={},dups=[];let n=0;
+ String(s).split(/\r?\n/).forEach(line=>{const i=line.indexOf(':');if(i<1)return;const k=line.slice(0,i).trim().toLowerCase();n++;if(seen[k])dups.push(k);seen[k]=1});
+ return{n:n,dups:[...new Set(dups)]};
+}
+function runTool(i,btn){
+ const box=btn.closest('.toolbox'),v=box.querySelector('input').value,out=box.querySelector('.out');
+ if(i===0){const r=priceExtract(v);out.textContent=r.length?('抽到 '+r.length+' 个价格：'+r.join('、')):'没抽到价格，检查文字里有没有 $/¥ 等货币符号。'}
+ else if(i===1){const r=naturalDate(v);out.textContent=r?('日期：'+r):'没认出来，试试：明天 / 后天 / 下周三 / 3天后。'}
+ else{const r=headerCheck(v);out.textContent=r.n?('共 '+r.n+' 个头；'+(r.dups.length?('重复：'+r.dups.join('、')):'无重复')+'（值不回显）'):'没认出 HTTP 头，一行一个「名字: 值」。'}
+}
+const API=(new URLSearchParams(location.search).get('api')||(location.protocol.startsWith('http')?location.origin:'http://127.0.0.1:19052')).replace(/\/$/,'');
+async function getJson(path){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);
+ try{const r=await fetch(API+path,{signal:c.signal});return{ok:r.ok,code:r.status,body:await r.json().catch(()=>({}))}}
+ finally{clearTimeout(t)}
+}
+function countOf(b){
+ if(Array.isArray(b))return b.length;
+ for(const k of['total','count','totalApps'])if(typeof b[k]==='number')return b[k];
+ for(const k of['items','entries','skills','tools','channels','catalog','accounts','apps'])if(Array.isArray(b[k]))return b[k].length;
+ return null;
+}
+async function liveProbe(){
+ const p=PAGES.find(x=>x.id===cur),seq=++probeSeq,el=document.getElementById('live');
+ if(!el)return;el.textContent='真探活 '+p.api+' …';
+ try{
+  const r=await getJson(p.api);
+  if(seq!==probeSeq||cur!==p.id)return; /* 旧响应不盖新页 */
+  if(r.ok){const n=countOf(r.body);el.innerHTML='真探活：<b>后端已通</b>（200'+(n===null?'':'，实测 '+n+' 件')+'），数据以此为准。'}
+  else if(r.code===401||r.code===403)el.innerHTML='真探活：网关在、路由在，但要鉴权（'+r.code+'）——预览页拿不到宿主 token，<b>未通</b>，不拿样例冒充。';
+  else if(r.code===404)el.innerHTML='真探活：常驻网关是旧版，没有这条路由（404）——<b>未通</b>，等真后端切换。';
+  else el.innerHTML='真探活：后端回 '+r.code+'，<b>未通</b>，原因如实标不假装。';
+ }catch(e){
+  if(seq!==probeSeq||cur!==p.id)return;
+  el.innerHTML='真探活：探不到网关（'+esc(API)+'，没服务或跨域拦截）——<b>未通</b>。';
+ }
+}
+async function probe(){
+ const box=document.getElementById('probe'),note=document.getElementById('probe-note');
+ note.textContent='正在真探活 '+API+' …';
+ try{
+  const h=await getJson('/v1/health'),r=await getJson('/v1/ready');
+  const mock=h.body.ai_provider&&h.body.ai_provider.type==='mock';
+  note.textContent='真探活结果（'+API+'），不是样子。';
+  box.innerHTML=
+   `<div class="row"><span>网关</span><span class="badge ${h.ok?'ok':'no'}">${esc(h.body.version||h.code)} · ${esc(h.body.status||'')}</span></div>`+
+   `<div class="row"><span>模型</span><span class="badge ${mock?'no':'ok'}">${mock?'模拟模式，未接真模型':'真模型'}</span></div>`+
+   `<div class="row"><span>就绪</span><span class="badge ${r.ok?'ok':'no'}">${r.ok?'已就绪':'未就绪 '+r.code}</span></div>`+
+   (r.body.user_message?`<div class="sub" style="margin-top:8px">${esc(r.body.user_message)}</div>`:'');
+ }catch(e){
+  note.textContent='探不到网关（'+API+'）：没服务、或浏览器跨域拦截。真后端切换后同源打开即通。';
+  box.innerHTML=`<div class="row"><span>网关</span><span class="badge no">连不上</span></div><div class="row"><span>真后端</span><span class="badge todo">未切换</span></div>`;
+ }
+}
+render();probe();
+</script></body></html>
