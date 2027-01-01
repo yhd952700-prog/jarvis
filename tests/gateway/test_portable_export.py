@@ -302,9 +302,13 @@ def test_atomic_failure_leaves_no_partial(tmp_path, monkeypatch):
         raise RuntimeError("zip 写入中途失败（模拟）")
 
     monkeypatch.setattr(service, "build_zip_bytes", _boom)
+    # Dedicated dest: conftest points JARVIS_DATA_DIR at
+    # tmp_path/data and unrelated code may create it during the
+    # run; the atomic contract is about the export dest itself.
+    dest = tmp_path / "exports"
     with pytest.raises(RuntimeError):
-        run_export(_context(), tmp_path, sources=_sources(), stamp="atomic")
-    assert list(tmp_path.iterdir()) == []
+        run_export(_context(), dest, sources=_sources(), stamp="atomic")
+    assert list(dest.iterdir()) == []
 
 
 def test_large_volume_export_reconciles(tmp_path):
