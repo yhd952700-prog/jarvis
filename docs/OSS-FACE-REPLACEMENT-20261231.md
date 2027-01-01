@@ -1052,8 +1052,10 @@
   github-mcp-check 状态入口 Hughes 点得到。
 - 配套同批：NOTICE/oss-registry/SBOM（1241→1242）/
   守卫 tests/test_github_mcp_face.py/面台账。
-- 真跑：github-mcp-verify Actions docker stdio initialize+
-  tools/list 无令牌只读 POC（终态待推后裁定）；真令牌
-  读写 NOT_VERIFIED，Hughes 亲连令牌。
-- 五条件：真装△（Actions 待终态）真跑△ 入口✓ 配套✓
-  CI△。不销账，QG 独立验收欠。
+- 真跑：github-mcp-verify run 53168894698 success 首轮绿，
+  docker stdio initialize server v2.4.2 + tools/list 28
+  工具、只读下写工具 0；真令牌读写 NOT_VERIFIED，
+  Hughes 亲连令牌。
+- 五条件：真装✓（Actions 镜像）真跑✓（列举面）入口✓
+  配套✓ CI△（本 workflow 绿，整仓终态另计）。
+  不销账，QG 独立验收欠。
