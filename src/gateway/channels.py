@@ -14,7 +14,11 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import functools
 import logging
+import os
+import threading
 from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -27,6 +31,60 @@ logger = logging.getLogger(__name__)
 
 _audit = make_state_auditor(logger, "channels")
 
+
+# Bounded admission for the sync webhook chain (verify/normalize/
+# deliver/reply, incl. network send): bare to_thread admitted
+# unbounded (probe: 20 concurrent deliveries all admitted queued
+# in the default executor, zero refusals; a hung sender queued
+# every later webhook behind it, and SSE q.get waits starved the
+# same pool).  Full fails fast 503 retryable channel_busy before
+# touching verify/deliver (platform retries; nothing delivered
+# yet), slot released only when the worker thread truly ends so
+# cancel cannot free it early or double-deliver.
+_CHANNEL_BLOCKING_LOCK = threading.Lock()
+_CHANNEL_BLOCKING_INFLIGHT = 0
+_CHANNEL_BLOCKING_POOL: concurrent.futures.ThreadPoolExecutor | None = None
+
+
+def _max_channel_blocking_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_CHANNEL_MAX_BLOCKING_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 8
+    except ValueError:
+        value = 8
+    return max(1, min(64, value))
+
+
+async def _run_channel_blocking(fn, *args):
+    global _CHANNEL_BLOCKING_INFLIGHT, _CHANNEL_BLOCKING_POOL
+    with _CHANNEL_BLOCKING_LOCK:
+        if _max_channel_blocking_in_flight() <= \
+                _CHANNEL_BLOCKING_INFLIGHT:
+            raise HTTPException(status_code=503, detail={
+                "code": "channel_busy", "retryable": True,
+                "message": "渠道投递繁忙，请稍后重试"})
+        if _CHANNEL_BLOCKING_POOL is None:
+            _CHANNEL_BLOCKING_POOL = \
+                concurrent.futures.ThreadPoolExecutor(
+                    max_workers=64,
+                    thread_name_prefix="jarvis-channel-blocking")
+        _CHANNEL_BLOCKING_INFLIGHT += 1
+        pool = _CHANNEL_BLOCKING_POOL
+
+    def _release(_future):
+        global _CHANNEL_BLOCKING_INFLIGHT
+        with _CHANNEL_BLOCKING_LOCK:
+            _CHANNEL_BLOCKING_INFLIGHT = max(
+                0, _CHANNEL_BLOCKING_INFLIGHT - 1)
+
+    try:
+        future = pool.submit(functools.partial(fn, *args))
+    except BaseException:
+        _release(None)
+        raise
+    future.add_done_callback(_release)
+    return await asyncio.wrap_future(future)
 
 # webhook 同步整链（验签/开关/归一化/投递/回执，内含判定 IPC、
 # 落盘与网络发送）必须在工作线程跑：async 端点直调会冻结网关
@@ -260,7 +318,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/webhook/telegram")
     async def telegram_webhook(request: Request) -> Dict[str, Any]:
         """Telegram 推送：Secret 验不过 401；渠道没开 409；其余一律 200。"""
-        refusal = await asyncio.to_thread(
+        refusal = await _run_channel_blocking(
             _telegram_precheck, dict(request.headers))
         if refusal == "bad_secret":
             raise HTTPException(
@@ -282,7 +340,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=400,
                 detail={"code": "bad_body", "message": "推送内容不合法"},
             )
-        return await asyncio.to_thread(_telegram_deliver, update)
+        return await _run_channel_blocking(_telegram_deliver, update)
 
     @router.post("/webhook/whatsapp")
     async def whatsapp_webhook(request: Request) -> Dict[str, Any]:
@@ -306,7 +364,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         signature = request.headers.get("x-twilio-signature") or ""
         if len(signature) > 512:
             signature = ""
-        refusal, result = await asyncio.to_thread(
+        refusal, result = await _run_channel_blocking(
             _whatsapp_sync, str(request.url), params, signature)
         if refusal == "bad_signature":
             raise HTTPException(

@@ -24,7 +24,6 @@ import asyncio
 import json
 import logging
 import os
-import queue
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -415,6 +414,50 @@ def _visible(event: Event, subject: str, sovereign: bool,
                          and _space_member_ok(event, subject, sovereign))
 
 
+def _make_stream_queue(visible, ephemeral_drop: bool):
+    """Thread-free SSE queue: publishers may run on any thread, so
+    enqueue hops to the loop via call_soon_threadsafe instead of
+    parking one default-executor thread per stream in q.get
+    (probe: 40 stream waits exhausted the default executor and
+    starved unrelated to_thread work >0.5s).  Bounded 1024;
+    ephemeral *.delta/*.progress drop under backpressure when
+    ephemeral_drop, durable overflow flags disconnect->replay.
+    Returns (queue, overflow, push)."""
+    loop = asyncio.get_running_loop()
+    q: "asyncio.Queue[Event]" = asyncio.Queue(maxsize=1024)
+    overflow = {"hit": False}
+
+    def _enqueue(event: Event) -> None:
+        if overflow["hit"]:
+            return
+        try:
+            q.put_nowait(event)
+        except asyncio.QueueFull:
+            if ephemeral_drop and type(event.type) is str \
+                    and event.type.endswith(
+                        (".delta", ".progress")):
+                return  # ephemeral: drop under backpressure
+            overflow["hit"] = True  # durable: disconnect -> replay
+
+    def _push(event: Event) -> None:
+        if not visible(event):
+            return
+        try:
+            loop.call_soon_threadsafe(_enqueue, event)
+        except RuntimeError:
+            return  # loop closed at shutdown; stream is gone
+
+    return q, overflow, _push
+
+
+async def _next_stream_event(q, heartbeat: float):
+    """Next event or None on heartbeat timeout (ping)."""
+    try:
+        return await asyncio.wait_for(q.get(), heartbeat)
+    except asyncio.TimeoutError:
+        return None
+
+
 @router.get("/stream")
 async def stream_events(
     request: Request,
@@ -440,19 +483,9 @@ async def stream_events(
                 "message": "找不到该 Space"}) from None
     bus = get_event_bus()
     cursor = since or request.headers.get("last-event-id")
-    q: "queue.Queue[Event]" = queue.Queue(maxsize=1024)
-    overflow = {"hit": False}
-
-    def _push(event: Event) -> None:
-        if not _visible(event, subject, sovereign, space_id):
-            return
-        try:
-            q.put_nowait(event)
-        except queue.Full:
-            if type(event.type) is str and event.type.endswith(
-                    (".delta", ".progress")):
-                return  # ephemeral: drop under backpressure (upstream)
-            overflow["hit"] = True  # durable: disconnect -> replay
+    q, overflow, _push = _make_stream_queue(
+        lambda event: _visible(event, subject, sovereign, space_id),
+        ephemeral_drop=True)
 
     sub_id = bus.subscribe("*", _push, space_id=space_id,
                            approval_authority=sovereign)
@@ -470,9 +503,8 @@ async def stream_events(
                         event=frame_event_name(event.type),
                         id=event_label(event.cursor) or "")
             while not overflow["hit"]:
-                try:
-                    event = await asyncio.to_thread(q.get, True, heartbeat)
-                except queue.Empty:
+                event = await _next_stream_event(q, heartbeat)
+                if event is None:
                     yield ServerSentEvent(
                         data=json.dumps({"kind": "ping"}), event="ping")
                     continue
@@ -639,16 +671,9 @@ async def stream_signals(
                 "code": "company_or_space_not_found",
                 "message": "找不到该 Space"}) from None
     bus = get_event_bus()
-    q: "queue.Queue[Event]" = queue.Queue(maxsize=1024)
-    overflow = {"hit": False}
-
-    def _push(event: Event) -> None:
-        if not _visible(event, subject, sovereign, space_id):
-            return
-        try:
-            q.put_nowait(event)
-        except queue.Full:
-            overflow["hit"] = True  # disconnect -> reconnect catchup
+    q, overflow, _push = _make_stream_queue(
+        lambda event: _visible(event, subject, sovereign, space_id),
+        ephemeral_drop=False)
 
     sub_id = bus.subscribe("*", _push, space_id=space_id,
                            approval_authority=sovereign)
@@ -662,9 +687,8 @@ async def stream_signals(
                                  "space_id": space_id}),
                 event="signal")
             while not overflow["hit"]:
-                try:
-                    first = await asyncio.to_thread(q.get, True, heartbeat)
-                except queue.Empty:
+                first = await _next_stream_event(q, heartbeat)
+                if first is None:
                     yield ServerSentEvent(
                         data=json.dumps({"kind": "ping"}), event="ping")
                     continue
@@ -672,7 +696,7 @@ async def stream_signals(
                 while True:
                     try:
                         batch.append(q.get_nowait())
-                    except queue.Empty:
+                    except asyncio.QueueEmpty:
                         break
                 for signal in coalesce_signals(batch):
                     yield ServerSentEvent(

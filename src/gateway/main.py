@@ -3526,7 +3526,12 @@ async def lifespan(app: FastAPI):
     try:
         _tail_thread = getattr(app.state, "post_ready_thread", None)
         if _tail_thread is not None and _tail_thread.is_alive():
-            await asyncio.to_thread(_tail_thread.join, 30)
+            # Poll instead of bare to_thread(join): shutdown must
+            # not queue behind a starved default executor (v43).
+            for _ in range(600):
+                if not _tail_thread.is_alive():
+                    break
+                await asyncio.sleep(0.05)
     except Exception:  # noqa: BLE001 - shutdown must never raise
         logger.warning("post-ready tail wait failed", exc_info=True)
 
