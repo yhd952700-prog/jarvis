@@ -410,6 +410,21 @@ def _max_queued_per_server() -> int:
     return max(0, min(256, value))
 
 
+def _max_blocking_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_MCP_MAX_BLOCKING_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 64
+    except ValueError:
+        value = 64
+    return max(1, min(256, value))
+
+
+# 旧会话断开的等待上限：disconnect 挂死不能毒化同名 server
+# 后续每次调用（I/J v29）。
+_DISCONNECT_TIMEOUT_S = 5.0
+
+
 # ------------------------------------------------------------ 同步调用桥
 class _LoopRunner:
     """一条常驻事件循环线程：stdio/http 会话在里面保活，同步工具 fn 从这里调。"""
@@ -429,6 +444,49 @@ class _LoopRunner:
         # 授权新鲜复核在排队前做，排队越久撤销失效窗口越大。
         # 计数只在 loop 线程内增减，准入检查与递增之间无 await。
         self._server_inflight: Dict[str, int] = {}
+        # 阻塞同步调用（授权复核读盘/保险库、秘钥解析）专用
+        # 线程池（I/J v29）：此前在 loop 线程内同步执行，一次
+        # 慢授权堵住全部 server 的调用（实测其他 server 等
+        # 2.3s），且调用方超时也打不断 loop 内的同步代码。
+        # 在途计数在 loop 内增减并设上限，满员 fail-fast busy，
+        # 挂死线程不无界堆积；计数在线程真正结束时才释放，
+        # 调用方取消不提前放槽。
+        self._blocking_pool = concurrent.futures.ThreadPoolExecutor(
+            max_workers=8, thread_name_prefix="mcp-bridge-blocking")
+        self._blocking_inflight = 0
+
+    async def _run_blocking(self, fn: Callable[[], Any]) -> Any:
+        if type(getattr(self, "_blocking_inflight", None)) is not int \
+                or self._blocking_inflight < 0:
+            self._blocking_inflight = 0
+        if self._blocking_inflight >= _max_blocking_in_flight():
+            raise MCPServerBusyError(
+                "MCP 授权/秘钥解析在途已满"
+                f"（{self._blocking_inflight}），稍后再试")
+        pool = getattr(self, "_blocking_pool", None)
+        if pool is None:
+            pool = self._blocking_pool = \
+                concurrent.futures.ThreadPoolExecutor(
+                    max_workers=8,
+                    thread_name_prefix="mcp-bridge-blocking")
+        self._blocking_inflight += 1
+        loop = asyncio.get_running_loop()
+        future = loop.run_in_executor(pool, fn)
+
+        def _release(_fut: Any) -> None:
+            self._blocking_inflight = max(
+                0, self._blocking_inflight - 1)
+
+        future.add_done_callback(_release)
+        return await future
+
+    async def _disconnect_bounded(self, adapter: Any) -> None:
+        try:
+            await asyncio.wait_for(
+                adapter.disconnect_all(),
+                timeout=_DISCONNECT_TIMEOUT_S)
+        except Exception:  # noqa: BLE001 - 断开尽力而为，不毒化调用
+            pass
 
     def run(self, coro_factory: Callable[[], Any], timeout: float = 60.0) -> Any:
         judged = mcp_timeout_or_none(timeout)
@@ -492,7 +550,11 @@ class _LoopRunner:
                     # 撤销即拒且不碰 adapter；执行用复核返回的
                     # 新鲜配置，非排队前快照。
                     try:
-                        fresh_cfg = authorize()
+                        # 复核读盘/保险库是阻塞同步调用，移专用
+                        # 线程池（v29）：仍在锁内、执行前完成，
+                        # 撤销窗口不重开；慢/挂授权只占本 server
+                        # 的锁，不再堵全部 server 的 loop。
+                        fresh_cfg = await self._run_blocking(authorize)
                     except PermissionError as exc:
                         raise MCPRevokedError(str(exc)) from exc
                     if type(fresh_cfg) is dict:
@@ -521,7 +583,10 @@ class _LoopRunner:
 
         from .store import resolve_server_secrets
 
-        server_cfg = resolve_server_secrets(server_cfg, space_id=space_id)
+        # 秘钥解析同为阻塞同步调用（保险库读），移线程池（v29）。
+        server_cfg = await self._run_blocking(
+            lambda: resolve_server_secrets(
+                server_cfg, space_id=space_id))
         name = rpc_server_name(
             server_cfg.get("name")
             if isinstance(server_cfg, dict) else None)
@@ -538,20 +603,32 @@ class _LoopRunner:
         cached = self._adapters.get(name)
         adapter = cached[1] if cached and cached[0] == fingerprint \
             else None
+        if adapter is not None:
+            # LRU 触碰：刚用的会话不作最旧淘汰候选（v29）。
+            self._adapters[name] = self._adapters.pop(name)
         if adapter is None:
             if cached is not None:
-                await cached[1].disconnect_all()
+                # 先摘缓存再有界断开（v29）：disconnect 挂死
+                # 此前毒化同名 server——每次调用都重试同一
+                # 挂死断开烧满 timeout，新会话永远建不起来。
+                self._adapters.pop(name, None)
+                await self._disconnect_bounded(cached[1])
             adapter = MCPAdapter(
                 {name: MCPServerConfig.from_store_cfg(server_cfg)})
             # Adapter cache bounded like the lock table
-            # (bridge-check-c): evict oldest sessions past cap.
+            # (bridge-check-c): evict oldest idle sessions past
+            # cap. 在途 server 的会话绝不淘汰断开（v29 实测
+            # 淘汰曾断掉正在执行的 srv0）；全部在途时允许
+            # 暂时超限（受并发准入约束），不牺牲在途调用。
             while len(self._adapters) >= 512:
-                oldest = next(iter(self._adapters))
-                evicted = self._adapters.pop(oldest)
-                try:
-                    await evicted[1].disconnect_all()
-                except Exception:  # noqa: BLE001 - eviction best effort
-                    pass
+                idle = next(
+                    (key for key in self._adapters
+                     if not self._server_inflight.get(key)),
+                    None)
+                if idle is None:
+                    break
+                evicted = self._adapters.pop(idle)
+                await self._disconnect_bounded(evicted[1])
             self._adapters[name] = (fingerprint, adapter)
         # vault-mcp：vault_ref 在 adapter 执行面解析（绑条目+Space
         # 一次性消费）；未批 MCPVaultError 原样上抛暂停，不折成文本。
