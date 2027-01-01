@@ -58,8 +58,8 @@
     },
     {
       "mode": "exact",
-      "sha256": "91198b6bb47d70125a2dc630e3b4e85d4d028d5415e03401ba0b725f585735e8",
-      "size": 2413,
+      "sha256": "34022a7d55399801077f82933efc93c1290a9db02c52acb7e7faaa98e6e120fa",
+      "size": 2743,
       "source": "scripts/verify_orm_vs_db.py",
       "target": "scripts/verify_orm_vs_db.py"
     },
@@ -100,15 +100,15 @@
     },
     {
       "mode": "exact",
-      "sha256": "5e253db22399eb1db0a8278c28c4c320262cb145b202f05b5d40d21f1681f7a4",
-      "size": 46844,
+      "sha256": "1642680215535c5d3fe609d04ea4accb3e390e5362dedff28355d16fb0a5e1f5",
+      "size": 46978,
       "source": "scripts/check_docs_commands.py",
       "target": "scripts/check_docs_commands.py"
     },
     {
       "mode": "exact",
-      "sha256": "99e7e6eeaf3ac345e84909b33d5429134eb45456a875b2fff7c9ff800f2bd5ab",
-      "size": 48684,
+      "sha256": "3b72fc687b586fe12b2e1113cde08daa4edac2e52a12bd564483205e8c55f780",
+      "size": 48797,
       "source": "scripts/lint_audit_claims.py",
       "target": "scripts/lint_audit_claims.py"
     },
@@ -121,8 +121,8 @@
     },
     {
       "mode": "exact",
-      "sha256": "6618b386a67de5536c08423eea8140aee5308c4b424bd4f80d838c984863753e",
-      "size": 70762,
+      "sha256": "2601bca34154985fde74b25f9def0ac1476f59c06f06b77154d0cbe23025c14e",
+      "size": 70848,
       "source": "scripts/acceptance/local_attack_surface_e2e.py",
       "target": "scripts/acceptance/local_attack_surface_e2e.py"
     },
@@ -296,9 +296,9 @@
     }
   ],
   "git_author": "Jarvis",
-  "reason": "CI 53051640266 18-34: 同步exact锁定副本漂移配套重盖章",
+  "reason": "CI 53176648993 cluster A: sync 4 exact lock copies drifted by legit script evolution (autonomous docs surface, sqlite connection discipline) restamp seq6; seq5 stamp-log line was missing, chain resumes from seq4",
   "schema": "liuhao.release-lock/1",
-  "seq": 5,
-  "source_commit": "dc15088944d9eee568f59f9d0144e4fd84502886",
-  "stamped_at": "2027-01-01T00:35:28+00:00"
+  "seq": 6,
+  "source_commit": "fdcb6ef446d68a2ae4867ef88726ddaf93e4beea",
+  "stamped_at": "2027-01-01T18:27:46+00:00"
 }

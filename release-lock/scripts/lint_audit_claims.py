@@ -592,6 +592,9 @@ OUTWARD_SURFACE_FILES = (
     "JARVIS-ROOT-CAUSE-REGISTER.md",
     "JARVIS-TASK-QUEUE.md",
     "JARVIS-夜间自主执行报告.md",
+    "JARVIS-AUTONOMOUS-SCHEDULER.md",
+    "JARVIS-AUTONOMOUS-TASK-QUEUE.md",
+    "JARVIS-ROUTE-ACTIVITY-LOG.md",
 )
 
 # Ratchet baseline (cluster40): pre-existing un-caveated claims in the

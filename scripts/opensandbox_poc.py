@@ -53,7 +53,7 @@ if __name__ == "__main__":
     subprocess.run(
         ["opensandbox-server", "init-config",
          os.path.expanduser("~/.sandbox.toml"), "--example", "docker"],
-        check=False)
+        check=False, timeout=60)
     env = dict(os.environ, OPENSANDBOX_INSECURE_SERVER="YES")
     server = subprocess.Popen(
         ["opensandbox-server"], env=env,

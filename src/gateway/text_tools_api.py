@@ -3488,8 +3488,7 @@ def _run_cua_check(text: str,
     return cua_status()
 
 
-def _run_chrome_devtools_check(text: str,
-                               options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_chrome_devtools_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.chrome_devtools_mcp import chrome_devtools_status
 
     if options:
@@ -3499,8 +3498,7 @@ def _run_chrome_devtools_check(text: str,
     return chrome_devtools_status()
 
 
-def _run_github_mcp_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_github_mcp_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.github_mcp_status import github_mcp_status
 
     if options:
@@ -3510,9 +3508,7 @@ def _run_github_mcp_check(text: str,
     return github_mcp_status()
 
 
-def _run_keycloak_check(text: str,
-                          options: Dict[str, Any]
-                          ) -> Dict[str, Any]:
+def _run_keycloak_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.keycloak_status import keycloak_status
 
     if options:
@@ -3522,9 +3518,7 @@ def _run_keycloak_check(text: str,
     return keycloak_status()
 
 
-def _run_infisical_check(text: str,
-                           options: Dict[str, Any]
-                           ) -> Dict[str, Any]:
+def _run_infisical_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.infisical_status import infisical_status
 
     if options:
@@ -3534,9 +3528,7 @@ def _run_infisical_check(text: str,
     return infisical_status()
 
 
-def _run_restic_check(text: str,
-                        options: Dict[str, Any]
-                        ) -> Dict[str, Any]:
+def _run_restic_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.restic_status import restic_status
 
     if options:
@@ -3546,9 +3538,7 @@ def _run_restic_check(text: str,
     return restic_status()
 
 
-def _run_polars_check(text: str,
-                        options: Dict[str, Any]
-                        ) -> Dict[str, Any]:
+def _run_polars_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.polars_status import polars_status
 
     if options:
@@ -3558,8 +3548,7 @@ def _run_polars_check(text: str,
     return polars_status()
 
 
-def _run_voxcpm_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_voxcpm_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.voxcpm_tts_status import voxcpm_tts_status
 
     if options:
@@ -3569,8 +3558,7 @@ def _run_voxcpm_check(text: str,
     return voxcpm_tts_status()
 
 
-def _run_presidio_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_presidio_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.presidio_pii import presidio_status
 
     if options:
@@ -3580,8 +3568,7 @@ def _run_presidio_check(text: str,
     return presidio_status()
 
 
-def _run_opensandbox_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_opensandbox_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.opensandbox_runtime import opensandbox_status
 
     if options:
@@ -3591,8 +3578,7 @@ def _run_opensandbox_check(text: str,
     return opensandbox_status()
 
 
-def _run_invokeai_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_invokeai_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.invokeai_status import invokeai_status
 
     if options:
@@ -3602,8 +3588,7 @@ def _run_invokeai_check(text: str,
     return invokeai_status()
 
 
-def _run_activepieces_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_activepieces_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.activepieces_platform_status import activepieces_platform_status
 
     if options:
@@ -3613,8 +3598,7 @@ def _run_activepieces_check(text: str,
     return activepieces_platform_status()
 
 
-def _run_pi_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_pi_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.pi_harness_status import pi_harness_status
 
     if options:
@@ -3624,8 +3608,7 @@ def _run_pi_check(text: str,
     return pi_harness_status()
 
 
-def _run_feishu_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_feishu_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.feishu_cli_status import feishu_cli_status
 
     if options:
@@ -3635,8 +3618,7 @@ def _run_feishu_check(text: str,
     return feishu_cli_status()
 
 
-def _run_channels_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_channels_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.chat_channels_status import chat_channels_status
 
     if options:
@@ -3646,9 +3628,7 @@ def _run_channels_check(text: str,
     return chat_channels_status()
 
 
-def _run_hyperframes_check(text: str,
-                           options: Dict[str, Any]
-                           ) -> Dict[str, Any]:
+def _run_hyperframes_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.hyperframes_status import (
         hyperframes_status, validate_composition)
 
@@ -3665,8 +3645,7 @@ def _run_hyperframes_check(text: str,
     return result
 
 
-def _run_five_pages_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_five_pages_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.five_pages_hot import five_pages_status
 
     if options:
@@ -3675,8 +3654,7 @@ def _run_five_pages_check(text: str,
     return five_pages_status()
 
 
-def _run_doc_to_markdown(text: str,
-                         options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_doc_to_markdown(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     import binascii
 
     from src.common.base64_codec import b64_decode
@@ -3704,8 +3682,7 @@ def _run_doc_to_markdown(text: str,
             "chars": len(markdown)}
 
 
-def _run_cosine_similarity(text: str,
-                           options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_cosine_similarity(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     import math
 
     from src.common.cosine import cosine_similarity
@@ -3735,8 +3712,7 @@ def _run_cosine_similarity(text: str,
             "dimensions": len(vectors[0])}
 
 
-def _run_disk_cache_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_disk_cache_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     import json
     import tempfile
 
@@ -3769,8 +3745,7 @@ def _run_disk_cache_check(text: str,
     }
 
 
-def _run_path_glob_check(text: str,
-                         options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_path_glob_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Relative path vs protected glob patterns (wiring74, wcmatch)."""
     import json
     import re
@@ -3799,8 +3774,7 @@ def _run_path_glob_check(text: str,
             "protected": protected_path_match(path, patterns)}
 
 
-def _run_oid_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_oid_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.asn1_der import DerError, encode_oid
     from src.common.base64_codec import b64_encode
 
@@ -3823,8 +3797,7 @@ def _run_oid_check(text: str,
     }
 
 
-def _run_http_response_check(text: str,
-                             options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_http_response_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Raw HTTP/1.1 response -> status/header names/body size (wiring148).
 
     h11 single exit src.common.http11_framing had no daily entry;
@@ -3856,8 +3829,7 @@ def _run_http_response_check(text: str,
             "body_bytes": len(response.body)}
 
 
-def _run_cdp_method_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_cdp_method_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.cdp_protocol import check_cdp_method
 
     if options:
@@ -3869,8 +3841,7 @@ def _run_cdp_method_check(text: str,
     return result
 
 
-def _run_platform_dirs_check(text: str,
-                             options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_platform_dirs_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     import sys
 
     from src.common.platform_dirs import (
@@ -3894,8 +3865,7 @@ def _run_platform_dirs_check(text: str,
     }
 
 
-def _run_instance_lock_check(text: str,
-                             options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_instance_lock_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     import tempfile
     from pathlib import Path
 
@@ -3930,8 +3900,7 @@ def _run_instance_lock_check(text: str,
             "second_blocked": blocked, "released": released}
 
 
-def _run_json_codec_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_json_codec_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.json_codec import dumps_json, engine_info, loads_json
 
     if options:
@@ -3957,8 +3926,7 @@ def _run_json_codec_check(text: str,
             "parse_engine": info["parse_engine"]}
 
 
-def _run_rate_limit_check(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_rate_limit_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.rate_counting import RateCounter, RateCountingError
 
     if set(options) - {"limit", "window_seconds", "hits"}:
@@ -3995,8 +3963,7 @@ def _run_rate_limit_check(text: str,
             "blocked": hits - allowed, "remaining": remaining}
 
 
-def _run_dot_path_check(text: str,
-                        options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_dot_path_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Supplier JSON + dot path -> found/value (wiring149).
 
     jsonpointer single exit src.common.dot_path had no daily entry;
@@ -4026,8 +3993,7 @@ def _run_dot_path_check(text: str,
     return {"path": path.strip(), "found": True, "value": value}
 
 
-def _run_keyring_check(text: str,
-                       options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_keyring_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """OS keychain backend status only (wiring75, keyring)."""
     from src.common.os_keyring import os_keyring_status
 
@@ -4038,8 +4004,7 @@ def _run_keyring_check(text: str,
     return os_keyring_status()
 
 
-def _run_fake_data(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_fake_data(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.fake_data import fake_people
 
     if set(options) - {"count", "locale"}:
@@ -4059,8 +4024,7 @@ def _run_fake_data(text: str,
     return out
 
 
-def _run_trash_check(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_trash_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """OS trash backend status only (wiring76, send2trash)."""
     from src.common.os_trash import os_trash_status
 
@@ -4071,8 +4035,7 @@ def _run_trash_check(text: str,
     return os_trash_status()
 
 
-def _run_circuit_breaker_check(text: str,
-                               options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_circuit_breaker_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.circuit_breaking import BreakerCore, BreakerUnavailable
 
     if set(options) - {"fail_max", "failures"}:
@@ -4112,8 +4075,7 @@ def _run_circuit_breaker_check(text: str,
             "can_execute": breaker.can_execute()}
 
 
-def _run_lru_cache_check(text: str,
-                         options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_lru_cache_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Key sequence + capacity -> LRU hits/evicted (wiring150).
 
     cachetools was declared/locked with zero src import and no
@@ -4135,8 +4097,7 @@ def _run_lru_cache_check(text: str,
     return result
 
 
-def _run_ttl_cache_check(text: str,
-                         options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_ttl_cache_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Keys + ttl/advance -> alive/expired (face1 entry debt).
 
     Face1 swapped BoundedTtlDict storage to cachetools.TTLCache
@@ -4186,8 +4147,7 @@ def _run_ttl_cache_check(text: str,
                                    if k not in alive]}
 
 
-def _run_fulltext_check(text: str,
-                        options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_fulltext_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Full-text engine status only (patrol-entry-wiring10, tantivy)."""
     from src.common.fulltext_search import tantivy_status
 
@@ -4198,8 +4158,7 @@ def _run_fulltext_check(text: str,
     return tantivy_status()
 
 
-def _run_psutil_check(text: str,
-                      options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_psutil_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Host metrics sampler status only (wiring77, psutil)."""
     from src.common.system_metrics import system_metrics_status
 
@@ -4210,8 +4169,7 @@ def _run_psutil_check(text: str,
     return system_metrics_status()
 
 
-def _run_latex_mathml(text: str,
-                      options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_latex_mathml(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """LaTeX math -> MathML (patrol-entry-wiring11, latex2mathml).
 
     latex2mathml was a docling-core transitive dependency with
@@ -4230,8 +4188,7 @@ def _run_latex_mathml(text: str,
     return {"mathml": mathml, "chars": len(mathml)}
 
 
-def _run_qr_generate(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_qr_generate(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Text/URL -> QR SVG via segno single exit (wiring151).
 
     segno was declared/locked for the TOTP setup QR only, with no
@@ -4250,8 +4207,7 @@ def _run_qr_generate(text: str,
     return result
 
 
-def _run_icalendar_check(text: str,
-                         options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_icalendar_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """iCalendar engine status only (wiring78, icalendar)."""
     from src.common.icalendar_status import icalendar_status
 
@@ -4262,8 +4218,7 @@ def _run_icalendar_check(text: str,
     return icalendar_status()
 
 
-def _run_cron_next(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_cron_next(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Cron next-fire times only (wiring79, croniter)."""
     from src.common.cron_next import cron_next_fires
 
@@ -4276,8 +4231,7 @@ def _run_cron_next(text: str,
     return result
 
 
-def _run_html_to_markdown(text: str,
-                          options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_html_to_markdown(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Pasted HTML -> Markdown (patrol-entry-wiring12, markdownify).
 
     markdownify was a markitdown transitive dependency with
@@ -4297,8 +4251,7 @@ def _run_html_to_markdown(text: str,
     return {"markdown": markdown, "chars": len(markdown)}
 
 
-def _run_toml_edit(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_toml_edit(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """TOML config edit, comments kept (patrol-entry-wiring13).
 
     tomlkit was a context-compression extra dependency with
@@ -4317,8 +4270,7 @@ def _run_toml_edit(text: str,
     return {"toml": result}
 
 
-def _run_mongo_uri_check(text: str,
-                         options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_mongo_uri_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.mongo_uri import mongo_uri_check
 
     if options:
@@ -4330,8 +4282,7 @@ def _run_mongo_uri_check(text: str,
     return out
 
 
-def _run_postgres_dsn_check(text: str,
-                            options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_postgres_dsn_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.postgres_dsn import postgres_dsn_check
 
     if options:
@@ -4343,8 +4294,7 @@ def _run_postgres_dsn_check(text: str,
     return out
 
 
-def _run_amqp_url_check(text: str,
-                        options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_amqp_url_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.amqp_url import amqp_url_check
 
     if options:
@@ -4356,8 +4306,7 @@ def _run_amqp_url_check(text: str,
     return out
 
 
-def _run_freefall_check(text: str,
-                        options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_freefall_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.freefall_status import freefall_status
 
     if options:
@@ -4367,8 +4316,7 @@ def _run_freefall_check(text: str,
     return freefall_status()
 
 
-def _run_openclaw_check(text: str,
-                        options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_openclaw_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.openclaw_status import openclaw_status
 
     if options:
@@ -4378,8 +4326,7 @@ def _run_openclaw_check(text: str,
     return openclaw_status()
 
 
-def _run_hermes_check(text: str,
-                      options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_hermes_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.hermes_status import hermes_status
 
     if options:
@@ -4389,9 +4336,7 @@ def _run_hermes_check(text: str,
     return hermes_status()
 
 
-def _run_opencode_check(text: str,
-                        options: Dict[str, Any]
-                        ) -> Dict[str, Any]:
+def _run_opencode_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.opencode_status import opencode_status
 
     if options:
@@ -4401,9 +4346,7 @@ def _run_opencode_check(text: str,
     return opencode_status()
 
 
-def _run_orca_check(text: str,
-                    options: Dict[str, Any]
-                    ) -> Dict[str, Any]:
+def _run_orca_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.orca_status import orca_status
 
     if options:
@@ -4413,9 +4356,7 @@ def _run_orca_check(text: str,
     return orca_status()
 
 
-def _run_deepseek_harness_check(text: str,
-                                options: Dict[str, Any]
-                                ) -> Dict[str, Any]:
+def _run_deepseek_harness_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.deepseek_harness_status import (
         deepseek_harness_status)
 
@@ -4426,8 +4367,7 @@ def _run_deepseek_harness_check(text: str,
     return deepseek_harness_status()
 
 
-def _run_goose_check(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_goose_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.goose_status import goose_status
 
     if options:
@@ -4437,8 +4377,7 @@ def _run_goose_check(text: str,
     return goose_status()
 
 
-def _run_t3code_check(text: str,
-                      options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_t3code_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.t3code_status import t3code_status
 
     if options:
@@ -4448,8 +4387,7 @@ def _run_t3code_check(text: str,
     return t3code_status()
 
 
-def _run_paperclip_check(text: str,
-                         options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_paperclip_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.paperclip_status import paperclip_status
 
     if options:
@@ -4459,8 +4397,7 @@ def _run_paperclip_check(text: str,
     return paperclip_status()
 
 
-def _run_rakazo_check(text: str,
-                      options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_rakazo_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.rakazo_status import rakazo_status
 
     if options:
@@ -4470,8 +4407,7 @@ def _run_rakazo_check(text: str,
     return rakazo_status()
 
 
-def _run_ortools_check(text: str,
-                       options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_ortools_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.ortools_status import ortools_status
 
     if options:
@@ -4481,9 +4417,7 @@ def _run_ortools_check(text: str,
     return ortools_status()
 
 
-def _run_agent_reach_check(text: str,
-                           options: Dict[str, Any]
-                           ) -> Dict[str, Any]:
+def _run_agent_reach_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.agent_reach_status import agent_reach_status
 
     if options:
@@ -4493,9 +4427,7 @@ def _run_agent_reach_check(text: str,
     return agent_reach_status()
 
 
-def _run_horizon_check(text: str,
-                       options: Dict[str, Any]
-                       ) -> Dict[str, Any]:
+def _run_horizon_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.horizon_status import horizon_status
 
     if options:
@@ -4505,9 +4437,7 @@ def _run_horizon_check(text: str,
     return horizon_status()
 
 
-def _run_deno_check(text: str,
-                    options: Dict[str, Any]
-                    ) -> Dict[str, Any]:
+def _run_deno_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.deno_status import deno_status
 
     if options:
@@ -4517,9 +4447,7 @@ def _run_deno_check(text: str,
     return deno_status()
 
 
-def _run_ruff_check(text: str,
-                    options: Dict[str, Any]
-                    ) -> Dict[str, Any]:
+def _run_ruff_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.ruff_status import ruff_status
 
     if options:
@@ -4529,9 +4457,7 @@ def _run_ruff_check(text: str,
     return ruff_status()
 
 
-def _run_uv_check(text: str,
-                  options: Dict[str, Any]
-                  ) -> Dict[str, Any]:
+def _run_uv_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.uv_status import uv_status
 
     if options:
@@ -4541,9 +4467,7 @@ def _run_uv_check(text: str,
     return uv_status()
 
 
-def _run_oxc_check(text: str,
-                   options: Dict[str, Any]
-                   ) -> Dict[str, Any]:
+def _run_oxc_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.oxc_status import oxc_status
 
     if options:
@@ -4553,9 +4477,7 @@ def _run_oxc_check(text: str,
     return oxc_status()
 
 
-def _run_esbuild_check(text: str,
-                       options: Dict[str, Any]
-                       ) -> Dict[str, Any]:
+def _run_esbuild_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.esbuild_status import esbuild_status
 
     if options:
@@ -4565,9 +4487,7 @@ def _run_esbuild_check(text: str,
     return esbuild_status()
 
 
-def _run_rolldown_check(text: str,
-                        options: Dict[str, Any]
-                        ) -> Dict[str, Any]:
+def _run_rolldown_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.rolldown_status import rolldown_status
 
     if options:
@@ -4577,8 +4497,7 @@ def _run_rolldown_check(text: str,
     return rolldown_status()
 
 
-def _run_biome_check(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_biome_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.biome_status import biome_status
 
     if options:
@@ -4588,8 +4507,7 @@ def _run_biome_check(text: str,
     return biome_status()
 
 
-def _run_ty_check(text: str,
-                  options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_ty_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.ty_status import ty_status
 
     if options:
@@ -4599,8 +4517,7 @@ def _run_ty_check(text: str,
     return ty_status()
 
 
-def _run_vllm_check(text: str,
-                    options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_vllm_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.vllm_status import vllm_status
 
     if options:
@@ -4610,8 +4527,7 @@ def _run_vllm_check(text: str,
     return vllm_status()
 
 
-def _run_ollama_check(text: str,
-                      options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_ollama_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.ollama_status import ollama_status
 
     if options:
@@ -4621,8 +4537,7 @@ def _run_ollama_check(text: str,
     return ollama_status()
 
 
-def _run_llama_cpp_check(text: str,
-                         options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_llama_cpp_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.llama_cpp_status import llama_cpp_status
 
     if options:
@@ -4632,8 +4547,7 @@ def _run_llama_cpp_check(text: str,
     return llama_cpp_status()
 
 
-def _run_comfyui_check(text: str,
-                       options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_comfyui_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.comfyui_status import comfyui_status
 
     if options:
@@ -4643,9 +4557,7 @@ def _run_comfyui_check(text: str,
     return comfyui_status()
 
 
-def _run_openmausbot_check(text: str,
-                           options: Dict[str, Any]
-                           ) -> Dict[str, Any]:
+def _run_openmausbot_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.openmausbot_status import openmausbot_status
 
     if options:
@@ -4655,9 +4567,7 @@ def _run_openmausbot_check(text: str,
     return openmausbot_status()
 
 
-def _run_kafka_bootstrap_check(text: str,
-                               options: Dict[str, Any]
-                               ) -> Dict[str, Any]:
+def _run_kafka_bootstrap_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.kafka_bootstrap import kafka_bootstrap_check
 
     if options:
@@ -4669,9 +4579,7 @@ def _run_kafka_bootstrap_check(text: str,
     return out
 
 
-def _run_nats_url_check(text: str,
-                        options: Dict[str, Any]
-                        ) -> Dict[str, Any]:
+def _run_nats_url_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.nats_url import nats_url_check
 
     if options:
@@ -4683,9 +4591,7 @@ def _run_nats_url_check(text: str,
     return out
 
 
-def _run_faststream_spec_check(text: str,
-                               options: Dict[str, Any]
-                               ) -> Dict[str, Any]:
+def _run_faststream_spec_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.faststream_spec import (
         faststream_spec_check)
 
@@ -4698,9 +4604,7 @@ def _run_faststream_spec_check(text: str,
     return out
 
 
-def _run_minio_endpoint_check(text: str,
-                              options: Dict[str, Any]
-                              ) -> Dict[str, Any]:
+def _run_minio_endpoint_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.minio_endpoint import minio_endpoint_check
 
     if options:
@@ -4712,8 +4616,7 @@ def _run_minio_endpoint_check(text: str,
     return out
 
 
-def _run_chart_spec(text: str,
-                    options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_chart_spec(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     from src.common.chart_spec import chart_spec
 
     if set(options) - {"x", "y", "mark"}:
@@ -4732,8 +4635,7 @@ def _run_chart_spec(text: str,
     return out
 
 
-def _run_diff_summary(text: str,
-                      options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_diff_summary(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Unified diff summary, counts only (patrol-entry-wiring14).
 
     unidiff already parses patches in src.documents.patch_job
@@ -4752,8 +4654,7 @@ def _run_diff_summary(text: str,
     return result
 
 
-def _run_feed_parse(text: str,
-                    options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_feed_parse(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """RSS/Atom feed summary, paste-in only (patrol-entry-wiring15).
 
     feedparser already parses feeds in src.ai.rss_monitor and
@@ -4772,8 +4673,7 @@ def _run_feed_parse(text: str,
     return result
 
 
-def _run_hosts_check(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_hosts_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Hosts-text entries only (wiring80, python-hosts).
 
     python-hosts is the declared hosts parsing authority with no
@@ -4792,8 +4692,7 @@ def _run_hosts_check(text: str,
     return result
 
 
-def _run_bib_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_bib_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """BibTeX entries only (wiring81, bibtexparser).
 
     bibtexparser is the declared BibTeX parsing authority with no
@@ -4811,8 +4710,7 @@ def _run_bib_check(text: str,
     return result
 
 
-def _run_ris_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_ris_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """RIS records only (wiring82, rispy).
 
     rispy is the declared RIS parsing authority with no daily
@@ -4830,8 +4728,7 @@ def _run_ris_check(text: str,
     return result
 
 
-def _run_enw_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_enw_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """EndNote tagged records only (wiring83, bibliography-io).
 
     bibliography-io is the declared EndNote parsing authority
@@ -4849,8 +4746,7 @@ def _run_enw_check(text: str,
     return result
 
 
-def _run_ged_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_ged_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """GEDCOM record counts only (wiring84, gedcom7).
 
     gedcom7 is the declared GEDCOM parsing authority with no
@@ -4868,8 +4764,7 @@ def _run_ged_check(text: str,
     return result
 
 
-def _run_json_schema(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_json_schema(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """JSON Schema validation, paste-in only (wiring16).
 
     jsonschema already validates the dual-engine IPC contract
@@ -4889,8 +4784,7 @@ def _run_json_schema(text: str,
     return result
 
 
-def _run_ipynb_check(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_ipynb_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Notebook counts only (wiring17, nbformat).
 
     nbformat is the declared notebook parsing authority with no
@@ -4908,8 +4802,7 @@ def _run_ipynb_check(text: str,
     return result
 
 
-def _run_geojson_check(text: str,
-                       options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_geojson_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """GeoJSON counts only (wiring18, geojson).
 
     geojson is the declared GeoJSON parsing authority with no
@@ -4927,8 +4820,7 @@ def _run_geojson_check(text: str,
     return result
 
 
-def _run_vcard_check(text: str,
-                     options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_vcard_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """vCard field names/counts only (wiring19, vobject).
 
     vobject is the declared vCard parsing authority with no daily
@@ -4946,8 +4838,7 @@ def _run_vcard_check(text: str,
     return result
 
 
-def _run_org_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_org_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Org counts/presence only (wiring20, orgparse).
 
     orgparse is the declared Org-mode parsing authority with no
@@ -4965,8 +4856,7 @@ def _run_org_check(text: str,
     return result
 
 
-def _run_nbib_check(text: str,
-                    options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_nbib_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """MEDLINE entry counts only (wiring85, biopython).
 
     biopython is the declared .nbib parsing authority with no
@@ -4984,8 +4874,7 @@ def _run_nbib_check(text: str,
     return result
 
 
-def _run_mediawiki_check(text: str,
-                         options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_mediawiki_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """MediaWiki counts/presence only (wiring21, mwparserfromhell).
 
     mwparserfromhell is the declared MediaWiki parsing authority
@@ -5003,8 +4892,7 @@ def _run_mediawiki_check(text: str,
     return result
 
 
-def _run_gpx_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_gpx_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """GPX point/track counts only (wiring86, lxml).
 
     lxml via src.common.xml_parse is the declared GPX parsing
@@ -5023,8 +4911,7 @@ def _run_gpx_check(text: str,
     return result
 
 
-def _run_kml_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_kml_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """KML placemark/folder/coordinate counts only (wiring87, lxml).
 
     lxml via src.common.xml_parse is the declared KML parsing
@@ -5043,8 +4930,7 @@ def _run_kml_check(text: str,
     return result
 
 
-def _run_gemtext_check(text: str,
-                       options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_gemtext_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Gemtext counts only (wiring22, gemtext).
 
     gemtext is the declared Gemtext parsing authority with no
@@ -5062,8 +4948,7 @@ def _run_gemtext_check(text: str,
     return result
 
 
-def _run_fountain_check(text: str,
-                        options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_fountain_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Fountain counts only (wiring23, fountain-parser).
 
     fountain-parser is the declared Fountain parsing authority with
@@ -5081,8 +4966,7 @@ def _run_fountain_check(text: str,
     return result
 
 
-def _run_opml_check(text: str,
-                    options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_opml_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """OPML counts only (wiring24, lxml via xml_parse).
 
     OPML subscription outlines parse through the existing xml_parse
@@ -5101,8 +4985,7 @@ def _run_opml_check(text: str,
     return result
 
 
-def _run_tcx_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_tcx_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """TCX activity/lap/trackpoint counts only (wiring88, lxml).
 
     lxml via src.common.xml_parse is the declared TCX parsing
@@ -5121,8 +5004,7 @@ def _run_tcx_check(text: str,
     return result
 
 
-def _run_osm_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_osm_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """OSM node/way/relation counts only (wiring89, lxml).
 
     lxml via src.common.xml_parse is the declared OSM parsing
@@ -5141,8 +5023,7 @@ def _run_osm_check(text: str,
     return result
 
 
-def _run_textile_check(text: str,
-                       options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_textile_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Textile structure counts only (wiring25, textile).
 
     textile is the declared Textile parsing authority (textile_job)
@@ -5161,8 +5042,7 @@ def _run_textile_check(text: str,
     return result
 
 
-def _run_musicxml_check(text: str,
-                        options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_musicxml_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """MusicXML part/measure/note counts only (wiring90, lxml).
 
     lxml via src.common.xml_parse is the declared MusicXML parsing
@@ -5181,8 +5061,7 @@ def _run_musicxml_check(text: str,
     return result
 
 
-def _run_creole_check(text: str,
-                      options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_creole_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """WikiCreole structure counts only (wiring26, creoleparser).
 
     creoleparser is the declared WikiCreole parsing authority
@@ -5201,8 +5080,7 @@ def _run_creole_check(text: str,
     return result
 
 
-def _run_tex_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_tex_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """LaTeX structure counts only (wiring27, pylatexenc).
 
     pylatexenc is the declared LaTeX parsing authority (tex_job)
@@ -5221,8 +5099,7 @@ def _run_tex_check(text: str,
     return result
 
 
-def _run_svg_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_svg_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """SVG shape/text/image/link counts only (wiring91, svgelements).
 
     svgelements is the declared SVG parsing authority with no
@@ -5240,8 +5117,7 @@ def _run_svg_check(text: str,
     return result
 
 
-def _run_adoc_check(text: str,
-                    options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_adoc_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """AsciiDoc structure counts only (wiring28, all2md).
 
     all2md is the declared AsciiDoc parsing authority (adoc_job)
@@ -5260,8 +5136,7 @@ def _run_adoc_check(text: str,
     return result
 
 
-def _run_rst_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_rst_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """RST structure counts only (wiring92, docutils).
 
     docutils is the declared RST parsing authority (rst_job)
@@ -5280,8 +5155,7 @@ def _run_rst_check(text: str,
     return result
 
 
-def _run_pod_check(text: str,
-                   options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_pod_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Perl POD structure counts only (wiring29, tree-sitter-pod).
 
     tree-sitter-pod is the declared POD parsing authority
@@ -5300,8 +5174,7 @@ def _run_pod_check(text: str,
     return result
 
 
-def _run_markdown_check(text: str,
-                        options: Dict[str, Any]) -> Dict[str, Any]:
+def _run_markdown_check(text: str, options: Dict[str, Any]) -> Dict[str, Any]:
     """Markdown structure counts only (wiring93, markdown-it-py).
 
     markdown-it-py is the declared Markdown structure authority

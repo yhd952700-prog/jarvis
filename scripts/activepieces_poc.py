@@ -39,7 +39,7 @@ def _get(url: str, timeout: float = 5.0) -> tuple[int, str]:
 
 
 def main() -> int:
-    subprocess.run(["docker", "rm", "-f", NAME],
+    subprocess.run(["docker", "rm", "-f", NAME], timeout=60,
                    capture_output=True, check=False)
     env = {
         "AP_EDITION": "ce",
@@ -56,7 +56,7 @@ def main() -> int:
     for key, value in env.items():
         cmd += ["-e", f"{key}={value}"]
     cmd.append(IMAGE)
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, timeout=300)
     try:
         deadline = time.time() + 600
         health = None
@@ -72,7 +72,7 @@ def main() -> int:
         if health is None:
             logs = subprocess.run(
                 ["docker", "logs", "--tail", "100", NAME],
-                capture_output=True, text=True, check=False)
+                capture_output=True, text=True, check=False, timeout=60)
             print(logs.stdout[-4000:], logs.stderr[-4000:])
             raise AssertionError("activepieces health never 200")
         print("health:", health.strip()[:500])
@@ -84,7 +84,7 @@ def main() -> int:
               "Compose production route NOT_VERIFIED")
         return 0
     finally:
-        subprocess.run(["docker", "rm", "-f", NAME],
+        subprocess.run(["docker", "rm", "-f", NAME], timeout=60,
                        capture_output=True, check=False)
 
 

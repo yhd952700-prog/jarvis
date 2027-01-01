@@ -1838,8 +1838,8 @@ dbos = [
 presidio = []
 # Langflow 可视化工作流整套官方用法（逐面换开源 Langflow 面，
 # 可选增强）：langflow run 服务单出口状态 src/common/langflow_status.py。
-# MIT（langflow-ai/langflow）；钉死 ==1.14.1，升级须重跑
-# scripts/langflow_poc.py。464 包传递依赖+第二工作流权威与
+# MIT（langflow-ai/langflow）；曾钉死 ==1.14.1，POC 已随
+# orjson Critical 阻断删除。464 包传递依赖+第二工作流权威与
 # engine-store 冲突，权威裁定前不进运行期依赖、不接线，
 # Actions 整套真跑证明（本机 1.5 核不装不跑）。
 langflow = []  # 整套带 orjson 3.13.0 Critical 无修复版，grype 硬门红（run 53116331354），上游修复前不钉装

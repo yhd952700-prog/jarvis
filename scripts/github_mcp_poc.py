@@ -39,7 +39,7 @@ def main() -> int:
 
     def read_id(want: int) -> dict:
         for _ in range(50):
-            line = proc.stdout.readline()
+            line = proc.stdout.readline(1 << 20)
             if not line:
                 break
             try:

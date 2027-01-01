@@ -656,6 +656,25 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
             ).fetchone()
         return row is not None
 
+    def idempotency_claimed_at(
+        self, idempotency_key: str
+    ) -> Optional[str]:
+        """When the claim was taken (ISO), or None if unclaimed.
+
+        Lets a concurrent loser tell a fresh claim (owner likely
+        still executing) from a stale one (owner crashed): the
+        former is waited on, the latter is result-unknown.
+        """
+        if idempotency_key_or_none(idempotency_key) is None:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT claimed_at FROM journal_idempotency"
+                " WHERE idempotency_key = ?",
+                (idempotency_key,),
+            ).fetchone()
+        return row[0] if row and type(row[0]) is str else None
+
     def idempotent_result(self, idempotency_key: str) -> Optional[Dict[str, Any]]:
         """The recorded outcome of a claimed side effect, if it completed."""
         if idempotency_key_or_none(idempotency_key) is None:

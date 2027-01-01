@@ -40,9 +40,13 @@ REGISTERED_INLINE_DUPLICATES = {
                ("leak_scan", "_evasion_view", "sub")}): 1,
     frozenset({("redaction", "_collapse_spaced_labels", "sub"),
                ("leak_scan", "_evasion_view", "sub")}): 2,
+    # _grouped_id_shaped joined this duplicate text after first census
+    # (search + sub sites); registered so editing one side splits red.
     frozenset({("redaction", "_valid_id_card", "sub"),
                ("redaction", "_bank_sub", "sub"),
-               ("redaction", "pii_violations", "sub")}): 1,
+               ("redaction", "pii_violations", "sub"),
+               ("redaction", "_grouped_id_shaped", "search"),
+               ("redaction", "_grouped_id_shaped", "sub")}): 1,
     # Entity-decode repl mirrors added after first census.
     frozenset({("leak_scan", "repl", "match"),
                ("redaction", "repl", "match")}): 1,

@@ -203,16 +203,26 @@ def test_router_record_single_authority():
 
 # ---------------------------------------------------------- pii detect
 def test_pii_detect_single_authority():
+    # Presidio face deleted the hand-written regex core here: the
+    # sole fallback authority is src.common.redaction via
+    # _detect_authority; Presidio only enhances when installed.
     from src.knowledge.pii import KnowledgePiiPolicy, PIIType
 
-    assert "_detect_regex" in _src("src/knowledge/pii.py")
+    src = _src("src/knowledge/pii.py")
+    assert "_detect_authority" in src
+    assert "_detect_regex" not in src
+    assert "_detect_email" not in src
     detector = KnowledgePiiPolicy()
-    email = detector._detect_email("mail me at a@b.example please")
-    assert email.pii_type is PIIType.EMAIL and email.detected
-    assert email.matches == ["a@b.example"]
-    assert detector._detect_id_card("no id here").detected is False
-    assert detector._detect_credit_card("no card").pii_type is PIIType.CREDIT_CARD
-    assert detector._detect_address("no address").pii_type is PIIType.ADDRESS
+    email = detector.detect_pii("mail me at a@b.example please")
+    assert email.detected and PIIType.EMAIL in email.pii_types
+    assert email.matches[PIIType.EMAIL].matches == ["a@b.example"]
+    assert "a@b.example" not in email.redacted_text
+    for text, pii_type in (("no id here", PIIType.ID_CARD),
+                           ("no card", PIIType.CREDIT_CARD),
+                           ("no address", PIIType.ADDRESS)):
+        result = detector.detect_pii(text)
+        assert result.detected is False
+        assert pii_type not in result.pii_types
 
 
 # ---------------------------------------------------------- encryption / sanitizer / x

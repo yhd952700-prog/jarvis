@@ -48,10 +48,18 @@ class Resp:
 
 def run_fetch(tmp_path, manifest, resp=None, staging=None):
     mod = load("fetch_restic")
+    # mod.urllib.request is the process-global stdlib module:
+    # assigning urlopen without restoring poisons every later
+    # test in the shard (CI 53176648993: e2e fake-upstream read
+    # this stub's b"hello" and died in json.loads).
+    original = mod.urllib.request.urlopen
     mod.urllib.request.urlopen = lambda url, timeout=None: resp or Resp()
-    mp = tmp_path / "m.json"
-    mp.write_text(json.dumps(manifest))
-    return mod.fetch("windows_amd64", staging or tmp_path / "stage", mp)
+    try:
+        mp = tmp_path / "m.json"
+        mp.write_text(json.dumps(manifest))
+        return mod.fetch("windows_amd64", staging or tmp_path / "stage", mp)
+    finally:
+        mod.urllib.request.urlopen = original
 
 
 def test_good_manifest_stages(tmp_path):

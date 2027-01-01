@@ -81,7 +81,7 @@ def _span_payload() -> bytes:
 
 
 def main() -> int:
-    subprocess.run(["docker", "rm", "-f", NAME],
+    subprocess.run(["docker", "rm", "-f", NAME], timeout=60,
                    capture_output=True, check=False)
     with tempfile.TemporaryDirectory() as tmp:
         config = Path(tmp) / "config.yaml"
@@ -91,7 +91,7 @@ def main() -> int:
              "-p", "127.0.0.1:4318:4318",
              "-p", "127.0.0.1:13133:13133",
              "-v", f"{config}:/etc/otelcol-contrib/config.yaml:ro",
-             IMAGE], check=True)
+             IMAGE], check=True, timeout=300)
     try:
         deadline = time.time() + 180
         health = None
@@ -107,7 +107,7 @@ def main() -> int:
         if health is None:
             logs = subprocess.run(
                 ["docker", "logs", "--tail", "100", NAME],
-                capture_output=True, text=True, check=False)
+                capture_output=True, text=True, check=False, timeout=60)
             print(logs.stdout[-4000:], logs.stderr[-4000:])
             raise AssertionError("collector health never 200")
         print("health:", health.strip()[:300])
@@ -120,7 +120,7 @@ def main() -> int:
         for _ in range(20):
             logs = subprocess.run(
                 ["docker", "logs", NAME], capture_output=True,
-                text=True, check=False)
+                text=True, check=False, timeout=60)
             if SPAN_NAME in logs.stdout + logs.stderr:
                 seen = True
                 break
@@ -131,7 +131,7 @@ def main() -> int:
               "wiring/backend NOT_VERIFIED")
         return 0
     finally:
-        subprocess.run(["docker", "rm", "-f", NAME],
+        subprocess.run(["docker", "rm", "-f", NAME], timeout=60,
                        capture_output=True, check=False)
 
 

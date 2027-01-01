@@ -133,16 +133,11 @@ def step_compose(repo):
         (repo / "infra").glob("*/docker-compose.yml"))
     if not files:
         return False, "no compose files found"
-    if shutil.which("docker"):
-        for path in files:
-            r = _run(["docker", "compose", "-f", str(path),
-                      "config", "-q"], repo, 300)
-            if r.returncode != 0:
-                return False, f"{path.name}: {_tail(r)}"
-        return True, f"docker compose config ok x{len(files)}"
-    # Static equivalent, labelled: pids single authority (legacy
-    # pids_limit beside deploy limits is rejected by compose-go)
-    # and published ports loopback except prod nginx front door.
+    # Static pids single-authority ban runs in EVERY environment:
+    # compose-go accepts a lone legacy pids_limit, so docker-present
+    # hosts (CI) previously skipped the ban entirely and the
+    # gatekeeper guard passed locally / failed in CI. Docker config
+    # below is an additional check, never a substitute.
     problems = []
     for path in files:
         text = path.read_text()
@@ -168,8 +163,17 @@ def step_compose(repo):
             if limits and "pids" not in limits:
                 problems.append(
                     f"{path.name}:{name} limits without pids")
-    return (not problems,
-            "; ".join(problems) or
+    if problems:
+        return False, "; ".join(problems)
+    if shutil.which("docker"):
+        for path in files:
+            r = _run(["docker", "compose", "-f", str(path),
+                      "config", "-q"], repo, 300)
+            if r.returncode != 0:
+                return False, f"{path.name}: {_tail(r)}"
+        return True, (f"pids static ban ok + docker compose "
+                      f"config ok x{len(files)}")
+    return (True,
             f"static equivalent ok x{len(files)} "
             "(no docker on this host; real config owed in CI)")
 

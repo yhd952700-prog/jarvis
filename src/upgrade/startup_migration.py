@@ -219,6 +219,23 @@ def core_row_counts(db: Path) -> Dict[str, int]:
     return out
 
 
+def _is_db_file_group(rel: str) -> bool:
+    """SQLite 主库及其 WAL/journal 旁文件同属数据库文件组。
+
+    WAL 模式旧库迁移时 ``.db-wal``/``.db-shm`` 必然随迁移变化
+    （checkpoint/重建），把它们当「非 DB 文件」逐字节比对会让
+    post-migration 检查恒假、整单回滚（CI wal_unversioned 红）。
+    """
+    lower = rel.lower()
+    if lower.endswith((".db", ".sqlite", ".sqlite3")):
+        return True
+    for suffix in ("-wal", "-shm", "-journal"):
+        if lower.endswith(suffix) and lower[: -len(suffix)].endswith(
+                (".db", ".sqlite", ".sqlite3")):
+            return True
+    return False
+
+
 def manifest(root: Path) -> Dict[str, Dict[str, object]]:
     judged = path_or_none(root)
     if judged is None:
@@ -746,7 +763,8 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
             "legacy_orm_schema_complete": orm_complete,
             "non_db_files_unchanged": all(
                 manifest(data_dir).get(k, {}).get("sha256") == v["sha256"]
-                for k, v in man_before.items() if not k.endswith(".db")),
+                for k, v in man_before.items()
+                if not _is_db_file_group(k)),
         }
         log.append(f"post-migration checks: {checks}")
         atomic_write_text(log_path, "\n".join(log))

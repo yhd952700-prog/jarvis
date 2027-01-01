@@ -38,6 +38,16 @@ def _lock_packages():
     return pkgs
 
 
+def _unsatisfiable_extra_marker(rest):
+    """extra == 'a' and extra == 'b' (a != b) can never hold: the
+    marker environment carries one extra value. uv emits such fork
+    markers for deps no selected extra combination actually needs
+    (pywinauto -> python-xlib; pywinauto itself is win32-only in
+    requirements.txt and python-xlib is its non-win32 dep)."""
+    extras = re.findall(r"extra == '([^']+)'", rest)
+    return len(set(extras)) > 1 and " and " in rest
+
+
 def test_requirements_closure_complete_vs_lock():
     pins, pkgs = _req_pins(), _lock_packages()
     missing = {}
@@ -45,9 +55,15 @@ def test_requirements_closure_complete_vs_lock():
         for deps in pkgs.get(name, []):
             for dep, rest in deps:
                 dn = dep.lower().replace("_", "-")
-                if dn not in pins and "python_version < '0'" not in rest:
+                if dn not in pins and "python_version < '0'" not in rest \
+                        and not _unsatisfiable_extra_marker(rest):
                     missing.setdefault(dn, []).append(name)
     assert missing == {}
+    # The exemption is narrow: single-extra deps still count.
+    assert not _unsatisfiable_extra_marker(
+        ", marker = \"extra == 'voice'\"")
+    assert _unsatisfiable_extra_marker(
+        ", marker = \"extra == 'a' and extra == 'b'\"")
 
 
 def test_typer_pin_satisfies_docling_and_speckit():

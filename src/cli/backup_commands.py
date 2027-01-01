@@ -788,9 +788,24 @@ class BackupCommandManager:
         else:
             target_root = None
 
-        stage_root = Path(
-            tempfile.mkdtemp(prefix=f"jarvis-restore-stage-{os.getpid()}-")
-        )
+        # Producer-generated stage name must pass the same path
+        # judgement _commit_restore applies to every staged pair:
+        # mkdtemp's random suffix can end in "_" (or otherwise read
+        # as a second-identity segment), which refused the whole
+        # restore as an invalid commit list (~2.7% of restores).
+        # Retry the producer name; archive-entry judgement is
+        # unchanged.
+        stage_root = None
+        for _attempt in range(64):
+            candidate = Path(tempfile.mkdtemp(
+                prefix=f"jarvis-restore-stage-{os.getpid()}-"))
+            if judged_entry_path(str(candidate / "00000" / "file")):
+                stage_root = candidate
+                break
+            shutil.rmtree(candidate, ignore_errors=True)
+        if stage_root is None:
+            raise ValueError(
+                "恢复暂存区无效，无法恢复；现有数据未被改动。")
         created_files: List[Path] = []
         created_dirs: List[Path] = []
         existed: set[str] = set()

@@ -1988,6 +1988,7 @@ __all__ = [
     "USER_PLACEHOLDER",
     "contains_secret",
     "find_labelled_pii_spans",
+    "find_pii_spans",
     "find_valid_ibans",
     "is_pii_key",
     "is_secret_key",

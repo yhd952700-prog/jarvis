@@ -14,9 +14,18 @@ _TMP = tempfile.mkdtemp(prefix="jarvis_execution_check_c_")
 os.environ.setdefault("AUDIT_DB_PATH", os.path.join(_TMP, "audit.db"))
 os.environ.setdefault("JARVIS_AUDIT_DB_PATH", os.path.join(_TMP, "audit.db"))
 
+import pytest  # noqa: E402
+
 import src.kernels.execution as E  # noqa: E402
 
-E.publish_event = lambda **kw: None  # isolate sidecar event bus
+
+@pytest.fixture(autouse=True)
+def _isolate_event_bus(monkeypatch):
+    # Per-test isolation only: a module-level assignment poisons
+    # the whole shard process at collection time (CI 53176648993:
+    # goals trace stayed empty because execution lifecycle events
+    # were swallowed shard-wide).
+    monkeypatch.setattr(E, "publish_event", lambda **kw: None)
 
 
 def _dec(text, agent_ids=None):

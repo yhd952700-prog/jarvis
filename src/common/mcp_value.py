@@ -173,6 +173,34 @@ def mcp_secret_text(value: Any) -> bool:
     return type(value) is str and _secret(value)
 
 
+def mcp_result_secret_text(text: str) -> bool:
+    """Secret judgement for tool result text (sole authority).
+
+    A vault_ref entry_id is an identifier, not credential material,
+    yet its 32-hex shape alone reads secret-shaped and dropped the
+    whole flag-off passthrough result (bridge face exempted it,
+    approval-flow result face did not: result read ""). Judge a
+    copy with that one identifier blanked; any other secret shape
+    still refuses. True means secret-shaped (fail-closed refusal).
+    """
+    if not mcp_secret_text(text):
+        return False
+    import json
+
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
+        payload = json.loads(text)
+    except (ValueError, RecursionError):
+        return True
+    if type(payload) is not dict:
+        return True
+    ref = payload.get("vault_ref")
+    if type(ref) is not dict or type(ref.get("entry_id")) is not str:
+        return True
+    payload = dict(payload)
+    payload["vault_ref"] = dict(ref, entry_id="entry")
+    return mcp_secret_text(json.dumps(payload, ensure_ascii=False))
+
+
 _SECRET_KEY_WORDS = (
     "token", "secret", "password", "passwd", "passphrase",
     "passcode", "apikey", "private", "credential", "auth",
@@ -501,7 +529,8 @@ def mcp_claim_executed(value: Any) -> bool:
 def mcp_result_text_or_empty(value: Any) -> str:
     """Executor result: bounded text or empty (never repr)."""
     if type(value) is not str or len(value) > MAX_RESULT \
-            or _unsafe_text(value, multiline=True) or _secret(value):
+            or _unsafe_text(value, multiline=True) \
+            or mcp_result_secret_text(value):
         return ""
     return value
 

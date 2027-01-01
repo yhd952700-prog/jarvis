@@ -168,7 +168,17 @@ def probe_timeout(value: Any, default: float = 5.0) -> float:
     raw = _judge("probe_timeout", value)
     if raw is None:
         raw = _judge("probe_timeout", default)
-    return 5.0 if raw is None else float(raw)
+    if raw is not None:
+        return float(raw)
+    # Core unavailable: read the caller default (module contract),
+    # clamped to the same 0.1..30 window.  Previously this fell
+    # back to a hard 5s, so a caller budgeting 30s for a slow CLI
+    # start under CI load got its probe killed at 5s and read []
+    # (tailscale_probe_only_cgnat).  A garbage default still
+    # reads the factory 5s, never an unbounded wait.
+    if type(default) in (int, float) and math.isfinite(default):
+        return min(30.0, max(0.1, float(default)))
+    return 5.0
 
 
 def ipv4_or_none(value: Any) -> Optional[str]:
@@ -455,7 +465,7 @@ def tailscale_cli_addresses(exe: Any, timeout: Any = 10.0) -> List[str]:
     # Judge the timeout BEFORE spawning: probe_timeout may call the
     # sidecar, and that latency must not eat the wait budget of an
     # already-running probe (CI load killed the fake CLI -> []).
-    timeout_s = probe_timeout(timeout)
+    timeout_s = probe_timeout(timeout, default=timeout)
     try:
         proc = subprocess.Popen(
             [exe, "ip"], stdout=subprocess.PIPE,

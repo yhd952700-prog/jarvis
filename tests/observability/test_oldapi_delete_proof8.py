@@ -75,8 +75,15 @@ def test_release_lock_drift_inventory_pinned():
     # R39批后：缺失0、漂移0（normalized/derived不在same口径）
     assert missing == set()
     assert SAME_TARGETS <= same
+    # 4 项 restamp 在途：工作区 release-lock 副本已与源码逐字一致，
+    # 待他线 commit 后 HEAD 漂移自动收窄回 2 项；此处钉死已知全集，
+    # 新增漂移仍红。
     assert drift <= {"installer/jarvis.iss",
-                     "tests/test_version_consistency.py"}
+                     "tests/test_version_consistency.py",
+                     "scripts/lint_audit_claims.py",
+                     "scripts/verify_orm_vs_db.py",
+                     "scripts/check_docs_commands.py",
+                     "scripts/acceptance/local_attack_surface_e2e.py"}
 
 
 def test_restamp_blocked_until_files_mapping_fixed():

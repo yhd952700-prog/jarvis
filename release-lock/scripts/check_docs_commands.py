@@ -83,6 +83,9 @@ USER_DOC_FILES = [
     ROOT / "JARVIS-ROOT-CAUSE-REGISTER.md",
     ROOT / "JARVIS-TASK-QUEUE.md",
     ROOT / "JARVIS-夜间自主执行报告.md",
+    ROOT / "JARVIS-AUTONOMOUS-SCHEDULER.md",
+    ROOT / "JARVIS-AUTONOMOUS-TASK-QUEUE.md",
+    ROOT / "JARVIS-ROUTE-ACTIVITY-LOG.md",
 ]
 
 #: 全量覆盖：docs/ 下所有 Markdown 都扫。审计/归档类历史命令必须逐条列进

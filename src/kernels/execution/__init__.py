@@ -617,16 +617,62 @@ def replay_from_journal(
     key = _executor_label_or_none(idem_key)
     if journal is None or key is None:
         return None, True
-    try:
-        prior = journal.idempotent_result(key)
-    except Exception:
+
+    def _settled() -> Tuple[Optional[Dict[str, Any]], bool]:
+        try:
+            prior = journal.idempotent_result(key)
+        except Exception:
+            return None, True
+        if isinstance(prior, dict) and isinstance(
+                dict.get(prior, "output"), dict):
+            return _clean_mapping_or_empty(
+                dict.get(prior, "output")), False
+        if prior is not None:
+            cleaned = _clean_value_or_none(prior)
+            if cleaned is not None:
+                return {"result": cleaned}, False
         return None, True
-    if isinstance(prior, dict) and isinstance(dict.get(prior, "output"), dict):
-        return _clean_mapping_or_empty(dict.get(prior, "output")), False
-    if prior is not None:
-        cleaned = _clean_value_or_none(prior)
-        if cleaned is not None:
-            return {"result": cleaned}, False
+
+    output, unknown = _settled()
+    if not unknown:
+        return output, False
+    # Concurrent double-resume (CI v76): the claim loser arrived
+    # while the winner was still executing, read result-unknown
+    # instantly, burned its retries before the winner settled,
+    # and failed the task permanently although the effect landed
+    # exactly once.  A FRESH claim means the owner is plausibly
+    # alive: wait bounded for its result to land (or the claim
+    # to be released on explicit failure, letting the caller's
+    # retry re-claim).  A stale claim is a crashed owner: unknown
+    # immediately, human confirmation, no added delay.
+    claimed_at = None
+    getter = getattr(journal, "idempotency_claimed_at", None)
+    if callable(getter):
+        try:
+            claimed_at = getter(key)
+        except Exception:
+            claimed_at = None
+    if type(claimed_at) is str:
+        try:
+            age = (utc_now() - datetime.fromisoformat(
+                claimed_at)).total_seconds()
+        except ValueError:
+            age = None
+        if age is not None and 0 <= age < 30.0:
+            deadline = time.monotonic() + (30.0 - age)
+            while time.monotonic() < deadline:
+                time.sleep(0.1)
+                output, unknown = _settled()
+                if not unknown:
+                    return output, False
+                checker = getattr(
+                    journal, "idempotency_claimed", None)
+                if callable(checker):
+                    try:
+                        if not checker(key):
+                            break
+                    except Exception:
+                        break
     return None, True
 
 

@@ -168,9 +168,12 @@ def backup_restore_drill(rehearsal, workdir: Path,
         sha = rehearsal.create_backup(source, archive)
         rehearsal.restore_backup(archive, restored, sha)
         restored_marker = restored / "rehearsal-marker.txt"
+        def _digest(path):
+            with path.open("rb") as handle:
+                return hashlib.file_digest(handle, "sha256").hexdigest()
+
         match = restored_marker.is_file() and \
-            hashlib.sha256(restored_marker.read_bytes()).hexdigest() \
-            == hashlib.sha256(marker.read_bytes()).hexdigest()
+            _digest(restored_marker) == _digest(marker)
         reasons = [] if match else ["restored marker hash mismatch"]
         return _gate(reasons, archive_sha256=sha,
                      marker_hash_match=match,

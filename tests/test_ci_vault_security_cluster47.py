@@ -5,9 +5,11 @@ mirror modules (redaction/leak_scan/scan_value) by name, text,
 container, constructed and inline shapes.  Three satellite redactors
 sat outside every census: ``src/ai/distill.py`` (its own 12-entry
 ``_SECRET_PATTERNS`` table feeding ``sanitize_text``),
-``src/knowledge/pii.py`` (12 module-level PII patterns feeding its own
-``redact_text``) and ``src/common/screen_privacy.py`` (5 masking
-patterns).  None of their 30 module-level compiles was registered
+``src/knowledge/pii.py`` (formerly 12 module-level PII patterns;
+regex core deleted in the Presidio face, now a policy shell
+delegating to presidio_pii/redaction) and
+``src/common/screen_privacy.py`` (5 masking
+patterns).  None of their module-level compiles was registered
 anywhere, and exact-text comparison against the mirror modules shows
 zero shared pattern texts -- they are divergent weaker copies, so a
 pattern added to redaction never reaches them and a copy pasted into
@@ -30,17 +32,15 @@ SATELLITES = {
 }
 EXPECTED_CONTAINERS = {
     "distill": {"_SECRET_PATTERNS": 12, "_TOKEN_RE": 1},
-    "pii": {name: 1 for name in (
-        "_EMAIL_RE", "_CN_MOBILE_RE", "_CN_LANDLINE_RE", "_INTL_PHONE_RE",
-        "_CN_ID_RE", "_CREDIT_CARD_RE", "_ADDRESS_RE", "_CN_NAME_LABEL_RE",
-        "_EN_NAME_LABEL_RE", "_EN_NAME_HONORIFIC_RE",
-        "_CN_ADDRESS_LABEL_RE", "_PASSPORT_LABEL_RE")},
+    # Presidio face deleted the hand-written regex core: zero
+    # module-level compiles may return (no second authority).
+    "pii": {},
     "screen_privacy": {name: 1 for name in (
         "_CARD_CANDIDATE", "_PASSWORD_FIELD", "_PASSWORD_BARE",
         "_LABELLED_ACCOUNT", "_LABELLED_PHONE")},
 }
-MIN_LITERAL = {"distill": 13, "pii": 10, "screen_privacy": 5}
-MIN_CONSTRUCTED = {"distill": 0, "pii": 2, "screen_privacy": 0}
+MIN_LITERAL = {"distill": 13, "pii": 0, "screen_privacy": 5}
+MIN_CONSTRUCTED = {"distill": 0, "pii": 0, "screen_privacy": 0}
 EXPECTED_INLINE = {"distill": 0, "pii": 0, "screen_privacy": 1}
 
 
@@ -125,6 +125,13 @@ def test_satellite_patterns_not_mirror_copies():
             assert text not in mirror, (name, text[:60])
     duplicates = {t: c for t, c in seen.items() if c > 1}
     assert duplicates == {}, duplicates
+
+
+def test_pii_shell_delegates_no_own_patterns():
+    text = (ROOT / SATELLITES["pii"]).read_text("utf-8")
+    assert "re.compile" not in text
+    assert "from src.common.presidio_pii import" in text
+    assert "from src.common.redaction import" in text
 
 
 def test_satellite_inline_census():

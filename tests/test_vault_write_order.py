@@ -354,7 +354,8 @@ def test_claim_released_when_vault_pauses_inside_executor(
     original = bridge.call_external_tool_sync
     state = {"raised": False}
 
-    def flaky(cfg, tool, arguments, agent_id="", space_id=None):
+    def flaky(cfg, tool, arguments, agent_id="", space_id=None,
+              authorize=None):
         if not state["raised"]:
             state["raised"] = True
             raise MCPVaultError({
@@ -362,7 +363,8 @@ def test_claim_released_when_vault_pauses_inside_executor(
                 "error": "保险库暂停", "approval_request_id": vault_id,
                 "vault_entry_id": env["entry"]})
         return original(cfg, tool, arguments,
-                        agent_id=agent_id, space_id=space_id)
+                        agent_id=agent_id, space_id=space_id,
+                        authorize=authorize)
 
     monkeypatch.setattr(bridge, "call_external_tool_sync", flaky)
     r = _callback(gateway, env, write_id)

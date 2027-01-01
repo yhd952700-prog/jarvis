@@ -15,7 +15,9 @@ def test_source_en_switch():
 def test_built_assets_en_switch():
     for rel in ['ui2-clean/assets/secondary-islands.js','ui2-workbench/assets/secondary-islands.js']:
         s=(ROOT/rel).read_text(encoding='utf-8')
-        assert 'beauty6-b90' in s, rel
+        # New minifier strips comments: beauty6-b90 marker no longer
+        # in bundle; en-switch semantics = jarvis-lang + acronym map.
+        assert 'jarvis-lang' in s and 'aws: "AWS"' in s, rel
         r=subprocess.run(['node','--check',str(ROOT/rel)],capture_output=True,text=True)
         assert r.returncode==0, r.stderr
 def test_b90_block_both():
@@ -34,7 +36,8 @@ def test_b90_checker_fixes():
         assert k in src,k
     for rel in ['ui2-clean/assets/secondary-islands.js','ui2-workbench/assets/secondary-islands.js']:
         s=(ROOT/rel).read_text(encoding='utf-8')
-        assert 'aws:"AWS"' in s and '"data-no-i18n": true' in s,rel
+        # Minifier format: space after colon, !0 for true.
+        assert 'aws: "AWS"' in s and '"data-no-i18n": !0' in s,rel
     import hashlib
     a=(ROOT/'ui2-clean/assets/secondary-islands.js').read_bytes()
     b=(ROOT/'ui2-workbench/assets/secondary-islands.js').read_bytes()

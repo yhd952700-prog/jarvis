@@ -17,9 +17,16 @@ def test_status_honest():
 
 def test_heavy_poc_on_actions_only():
     wf = (ROOT / ".github/workflows/image-verify.yml").read_text()
-    assert "invokeai==7.0.1" in wf
-    assert "--torch-backend=cpu" in wf
-    assert "uv venv" in wf
+    # Pin lives in the hash-locked requirements closure (complete
+    # --no-deps set); CPU torch comes from the pytorch cpu index.
+    assert "packaging/ci-image-poc-requirements.txt" in wf
+    assert "--require-hashes" in wf
+    assert "--no-deps" in wf
+    assert "download.pytorch.org/whl/cpu" in wf
+    assert "python -m venv .venv-invokeai" in wf
+    req = (ROOT / "packaging/"
+           "ci-image-poc-requirements.txt").read_text()
+    assert "invokeai==7.0.1" in req
     poc = (ROOT / "scripts/invokeai_poc.py").read_text()
     assert "invokeai-web" in poc
     assert "NOT_VERIFIED" in poc
@@ -28,7 +35,7 @@ def test_heavy_poc_on_actions_only():
 
 def test_not_runtime_dependency():
     # 锁冲突：win32/ARM64 numpy<2.4 vs 核心 >=2.5.5，extra 为空，
-    # 钉版只在隔离 workflow（见 test_heavy_poc_on_actions_only）。
+    # 钉版只在隔离 workflow 的哈希锁 requirements（见上）。
     import tomllib
     data = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert data["project"]["optional-dependencies"]["invokeai"] == []

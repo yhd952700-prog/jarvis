@@ -27,6 +27,10 @@ class _Audit:
 
 
 def _warm():
+    # Warm the approval-submit path too: first submit pays import
+    # + push-ledger judging (~5.6s locally, ~0.97s in CI run
+    # 53176648993) and must not eat the task timeout below.
+    ApprovalWorkflow(audit_store=_Audit()).submit("warm", "warm", "bot-a")
     graph = build_preassigned_graph("g-warm-v6", "goal", [
         {"id": "a", "description": "s", "task_type": "general",
          "bot_id": "bot-a"}])
@@ -58,7 +62,12 @@ def test_approval_wait_timeout_then_late_approve_recovers():
          "bot_id": "bot-a"}])
     orch = TeamOrchestrator(graph, MEMBERS, runner, lead_id="lead",
                             synthesize=False)
-    result = orch.run("g-appr-v6", task_timeout_seconds=1.0)
+    # Steady-state submit still costs 0.36-0.68s (synchronous
+    # push-ledger judging); 1.0s left no margin on a loaded CI
+    # runner and the runner had not appended its submit yet.
+    # 3.0s keeps the approval-wait timeout semantics (runner
+    # waits 10s) with real headroom.
+    result = orch.run("g-appr-v6", task_timeout_seconds=3.0)
     assert result["status"] == "failed"
     assert len(submits) == 1 and submits[0][2] == "g-appr-v6:a:1"
     assert [r.id for r in workflow.pending()] == [submits[0][1]]

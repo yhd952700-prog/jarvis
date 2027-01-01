@@ -27,7 +27,8 @@ from typing import Any, Dict, Optional
 
 from .catalog_value import label_or_none
 from .mcp_value import (
-    mcp_description_or_empty, mcp_name_or_none, mcp_secret_text,
+    mcp_description_or_empty, mcp_name_or_none, mcp_result_secret_text,
+    mcp_secret_text,
     mcp_tool_name_or_none, mcp_unsafe_text,
 )
 from .policy_value import safe_attr as _safe_attr
@@ -202,31 +203,6 @@ def rpc_fingerprint(server_cfg: Any) -> Optional[str]:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _result_secret_text(text: str) -> bool:
-    """Secret judgement for tool result text.
-
-    A vault_ref entry_id is an identifier, not credential material,
-    yet its 32-hex shape alone reads secret-shaped and dropped the
-    whole flag-off passthrough result. Judge a copy with that one
-    identifier blanked; any other secret shape still refuses.
-    """
-    if not mcp_secret_text(text):
-        return False
-    # True means secret-shaped (fail-closed refusal), not success.
-    try:  # nosemgrep: jarvis-swallow-exception-return-success
-        payload = json.loads(text)
-    except (ValueError, RecursionError):
-        return True
-    if type(payload) is not dict:
-        return True
-    ref = payload.get("vault_ref")
-    if type(ref) is not dict or type(ref.get("entry_id")) is not str:
-        return True
-    payload = dict(payload)
-    payload["vault_ref"] = dict(ref, entry_id="entry")
-    return mcp_secret_text(json.dumps(payload, ensure_ascii=False))
-
-
 def rpc_result_text(result: Any, tool_name: Any) -> str:
     """External result -> bounded true text for the model.
 
@@ -249,7 +225,7 @@ def rpc_result_text(result: Any, tool_name: Any) -> str:
             if type(text) is not str or not text \
                     or mcp_unsafe_text(
                         text, multiline=True, allow_variation=True) \
-                    or _result_secret_text(text):
+                    or mcp_result_secret_text(text):
                 continue
             total += len(text)
             if total > MAX_TEXT:

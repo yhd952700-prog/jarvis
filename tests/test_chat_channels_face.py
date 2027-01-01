@@ -23,9 +23,15 @@ def test_status_honest():
 def test_heavy_poc_on_actions_only():
     wf = (ROOT / ".github/workflows/"
           "chat-channels-verify.yml").read_text()
-    for pin in ("discord.py==2.7.1", "slack_sdk==3.53.0",
+    # Pins moved into the hash-locked requirements closure; the
+    # workflow must install exactly that file with hashes enforced.
+    assert "packaging/ci-chat-channels-poc-requirements.txt" in wf
+    assert "--require-hashes" in wf
+    req = (ROOT / "packaging/"
+           "ci-chat-channels-poc-requirements.txt").read_text()
+    for pin in ("discord-py==2.7.1", "slack-sdk==3.53.0",
                 "aiogram==3.34.0"):
-        assert pin in wf
+        assert pin in req
     poc = (ROOT / "scripts/chat_channels_poc.py").read_text()
     assert "NOT_VERIFIED" in poc
     assert "tamper" in poc

@@ -300,11 +300,9 @@ class WindowsHotkeyRegistrar:
         virtual_key: int,
     ) -> None:
         backend = None
-        backend_registered = False
         try:
             backend = self._backend or Win32HotkeyBackend()
             backend.register(self._hotkey_id, modifiers, virtual_key)
-            backend_registered = True
             with self._lock:
                 if generation == self._generation:
                     self._registered = True
@@ -322,7 +320,10 @@ class WindowsHotkeyRegistrar:
                     self._error = f"{type(exc).__name__}: {exc}"[:200]
             ready.set()
         finally:
-            if backend is not None and backend_registered:
+            # 注册失败（如 1409 被占用）也清理：UnregisterHotKey 只
+            # 释放本线程名下的 id，不会动占用方的热键；不清理会留
+            # 半注册状态（存量断言 backend.unregister_calls == 1）。
+            if backend is not None:
                 try:
                     backend.unregister(self._hotkey_id)
                 except Exception as exc:  # noqa: BLE001 - 释放失败要留痕

@@ -11,6 +11,9 @@ on:
       - '.github/workflows/frontend-bundle-build.yml'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -36,9 +39,12 @@ jobs:
         run: python3 ui2-clean/sync-workbench.py
       - name: Show bundle diff stat
         run: git status --porcelain -- ui2-clean ui2-workbench; git diff --stat -- ui2-clean ui2-workbench | tail -5
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - name: Upload ui2 bundle artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ui2-bundle
+          overwrite: true
           path: |
             ui2-clean
             ui2-workbench

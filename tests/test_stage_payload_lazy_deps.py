@@ -115,6 +115,11 @@ UNDECLARED_ALLOWLIST = {
     "kokoro": "voice extra 只声明 kokoro-onnx；kokoro 本体未声明，TTS 惰性导入",
     "argostranslate": "离线翻译可选档，未装如实 unavailable，不进声明面随包",
     "plugins": "插件动态命名空间，不是发行包",
+    "presidio_analyzer": "Presidio 面锁冲突（numpy<2.5 vs 核心>=2.5.5），"
+    "[presidio] extra 为空、隔离哈希锁 packaging/"
+    "ci-presidio-poc-requirements.txt；惰性导入缺失回落 redaction 唯一权威",
+    "presidio_anonymizer": "同 presidio_analyzer：隔离锁、惰性降级，"
+    "不进声明面随包",
 }
 
 
