@@ -51,9 +51,9 @@ def _run(db_dir: str, log: str, kill_at: str) -> subprocess.CompletedProcess:
 
 
 def main() -> int:
-    try:
-        import dbos  # noqa: F401
-    except ImportError:
+    import importlib.util
+
+    if importlib.util.find_spec("dbos") is None:
         print("FAIL dbos not installed (CI installs hashed pins)")
         return 1
     with tempfile.TemporaryDirectory() as tmp:

@@ -185,6 +185,11 @@ def test_router_record_single_authority():
         )
     }
     router._load_counters = {"m": 2}
+    # v24 probe-claim state (bypassing __init__ must mirror it).
+    import threading
+
+    router._probe_claims = {}
+    router._claims_lock = threading.Lock()
     router.record_success("m")
     router.record_failure("m")
     router.record_failure("m")

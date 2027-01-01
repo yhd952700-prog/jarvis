@@ -35,6 +35,14 @@ def _text_module():
             pkg = types.ModuleType(name)
             pkg.__path__ = [str(root / rel)]
             sys.modules[name] = pkg
+    # Stub isolation (CI shard23): stubs must not leak into later
+    # tests in the shard -- import_integrity/lxml/spreadsheet saw
+    # the stub extractors (no XlsxReadUnavailable) and failed.
+    # text.py binds imported names at exec time, so restoring
+    # sys.modules afterwards is safe.
+    _stubbed = ("src.common.search_tokens", "src.knowledge.chunker",
+                "src.knowledge.extractors")
+    _saved = {name: sys.modules.get(name) for name in _stubbed}
     tokens = types.ModuleType("src.common.search_tokens")
     tokens.query_terms = lambda query, max_terms=32: []
     tokens.segment_text = lambda text: text
@@ -62,7 +70,14 @@ def _text_module():
     module = importlib.util.module_from_spec(spec)
     module._stubbed_for_test = True
     sys.modules["src.ai.knowledge.text"] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        for name, original in _saved.items():
+            if original is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = original
     return module
 
 

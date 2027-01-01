@@ -92,6 +92,9 @@ def test_redis_dead_backend_fails_closed():
 
 
 def test_budget_calls_limit_hard_stops_next_dispatch(tmp_path, monkeypatch):
+    # Workspace root outranks data dir for budget store; CI sets it
+    # globally, so isolate or the store lands outside tmp (shard12).
+    monkeypatch.delenv("JARVIS_WORKSPACE_ROOT", raising=False)
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     from src.ai import budget
 
@@ -110,6 +113,7 @@ def test_budget_calls_limit_hard_stops_next_dispatch(tmp_path, monkeypatch):
 
 def test_budget_store_unreadable_fails_closed(tmp_path, monkeypatch):
     data = tmp_path / "data"
+    monkeypatch.delenv("JARVIS_WORKSPACE_ROOT", raising=False)
     monkeypatch.setenv("JARVIS_DATA_DIR", str(data))
     from src.ai import budget
 

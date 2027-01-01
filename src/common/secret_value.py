@@ -222,7 +222,10 @@ def secret_name(value) -> Optional[str]:
     # Exact generated shape only, no widening (ci57 twin).
     if type(value) is str and re.fullmatch(
             r"model_hub:account:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}"
-            r"-[0-9a-f]{4}-[0-9a-f]{12}", value):
+            r"-[0-9a-f]{4}-[0-9a-f]{12}|vault/entry/[0-9a-f]{32}",
+            value):
+        # vault/entry/<uuid4hex> is the same generated shape
+        # (gateway vault _store_key; CI shard19 setup died on it).
         return value
     value = _identity_text(value, _MAX_NAME)
     if value is None:

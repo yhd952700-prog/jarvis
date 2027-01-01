@@ -10,6 +10,7 @@ phases now run via files._run_file_blocking shared bounded pool
 until the worker thread truly ends so ingest runs exactly once.
 """
 import asyncio
+import importlib
 import pathlib
 import time
 import types
@@ -18,9 +19,10 @@ import pytest
 from fastapi import HTTPException
 
 from src.api.routes import knowledge as kr
-from src.gateway import files as _files  # noqa: F401  warm lazy import
 from src.gateway import knowledge_enterprise as ke
 from src.gateway import workbench as wb
+
+importlib.import_module("src.gateway.files")  # warm lazy import
 
 
 async def _heartbeat_gaps(coro):

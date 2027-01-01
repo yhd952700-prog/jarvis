@@ -62,6 +62,9 @@ def test_instrument_garbage_app_never_crashes():
 
 
 def test_ai_observability_garbage_never_crashes_or_forges():
+    # Isolation: garbage set() keeps a prior good id by design
+    # (v19), so start from a clean context (CI shard10 pollution).
+    o.TraceContext.reset()
     o._record("p", "ok", 1.0, "tid")
     assert o.recent_traces(0) == []
     assert o.recent_traces(-1) == []

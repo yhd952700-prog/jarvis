@@ -46,12 +46,13 @@ def test_capability_tabs_both_surfaces():
     assert '["tools", "工具"' in menus  # ci16 b10 rename
     assert '["channels", "聊天渠道"' in menus
     assert '["tools", "聊天工具"' not in menus
-    assert 'aria-label="连接应用、技能、工具与聊天渠道"' in menus
+    # Five pages (Hughes 2026-12-30): label includes 记忆知识.
+    assert 'aria-label="连接应用、技能、工具、聊天渠道与记忆知识"' in menus
     mobile = read(WB / "mobile-island.tsx")
-    assert 'aria-label="连接应用、技能、工具与聊天渠道"' in mobile
+    assert 'aria-label="连接应用、技能、工具、聊天渠道与记忆知识"' in mobile
     assert "连接应用、工具与技能" not in menus + mobile
     en = read(WB / "locales/en.json")
-    assert '"连接应用、技能、工具与聊天渠道": "Connect apps, skills, tools and chat channels"' in en
+    assert '"连接应用、技能、工具、聊天渠道与记忆知识": "Connect apps, skills, tools, chat channels, and memory & knowledge"' in en
     host = read(ROOT / "ui2-clean/index.html")
     assert "onGoApps:function" in host
     assert "onGoSkills:function" in host
@@ -210,7 +211,10 @@ def test_host_migrated_literals_not_back():
     assert author.count("const JCOPY=JarvisClean.copy;") >= 1
     for key in HOST_MIGRATED_KEYS:
         assert key in entries, key
-        assert entries[key] not in author, \
+        # Exact quoted literal only: a longer sentence containing
+        # the phrase (CSS empty-state) is a different string.
+        assert f'"{entries[key]}"' not in author \
+            and f"'{entries[key]}'" not in author, \
             f"COPY.{key} 字面量在宿主作者区回潮（应 JCOPY.{key}）"
         assert f"JCOPY.{key}" in author, f"宿主无 JCOPY.{key} 引用"
 

@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { renderInto } from "./islands";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 import { FivePageShell } from "./five-pages-shell";
+import { COPY } from "./copy";
 
 export interface ChannelItem {
   name: string; display_name: string; note: string;
@@ -42,7 +43,7 @@ async function api(path: string, init?: RequestInit): Promise<any> {
 const STATUS_ZH: Record<string, string> = {
   ready: "已接通，可收发",
   configured: "凭证已配，还没开",
-  not_connected: "未连接",
+  not_connected: COPY.unconnected,
 };
 
 function ChannelsPage() {

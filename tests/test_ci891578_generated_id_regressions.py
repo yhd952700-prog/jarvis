@@ -29,6 +29,18 @@ def test_generated_credential_refs_are_canonical():
         assert secret_name(ref) == ref
 
 
+def test_generated_vault_entry_keys_are_canonical():
+    # vault/entry/<uuid4hex> (CI shard19 setup died on random draw).
+    import uuid
+
+    for _ in range(50):
+        key = f"vault/entry/{uuid.uuid4().hex}"
+        assert secret_name(key) == key
+    assert secret_name(
+        "vault/entry/" + "a" * 32 + ".__ownership__") is None
+    assert secret_name("../vault/entry/" + "a" * 32) is None
+
+
 def test_generated_office_ids_are_canonical():
     for oid in _BAD_OFFICE_IDS:
         assert space_id_or_none(oid) == oid
