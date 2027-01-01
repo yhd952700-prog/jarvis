@@ -29,6 +29,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sqlite3
 import tempfile
@@ -394,53 +395,90 @@ async def upload_document(
         raise HTTPException(
             status_code=422, detail={"code": "invalid_request", "message": "请选择要上传的文件"}
         )
-    incoming = knowledge_files_dir() / "_incoming"
-    incoming.mkdir(parents=True, exist_ok=True)
-    handle, temp_name = tempfile.mkstemp(prefix="upload_", dir=incoming)
-    temp_path = Path(temp_name)
+    # 落盘与 ingest（提取/嵌入/落库）都是同步阻塞：走 files 共享
+    # 有界池（v38），慢盘/慢嵌入不堵网关事件循环；池满 503
+    # retryable。取消时工作线程跑完恰一次，不重复入库。
+    from .files import _run_file_blocking
+
+    def _create():
+        incoming = knowledge_files_dir() / "_incoming"
+        incoming.mkdir(parents=True, exist_ok=True)
+        handle, temp_name = tempfile.mkstemp(
+            prefix="upload_", dir=incoming)
+        return Path(temp_name), os.fdopen(handle, "wb")
+
+    temp_path, sink = await _run_file_blocking(_create)
     written = 0
-    try:
-        with os.fdopen(handle, "wb") as sink:
-            while True:
-                block = await file.read(_READ_CHUNK)
-                if not block:
-                    break
-                written += len(block)
-                if written > MAX_UPLOAD_BYTES:
-                    raise HTTPException(
-                        status_code=413,
-                        detail={
-                            "code": "file_too_large",
-                            "message": f"文件超过 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 上限",
-                        },
-                    )
-                sink.write(block)
-        await file.close()
-        result = _call(
-            service.ingest_file,
-            _with_body_space(request, viewer, space_id),
-            source=temp_path,
-            filename=filename,
-            title=title,
-            category_id=category_id,
-            doc_key=doc_key,
-            visibility=visibility,
-            project_id=project_id,
-            source_ref=source_ref,
-            description=description,
-            expires_at=expires_at or None,
-            expiry_notice_days=expiry_notice_days,
-            tags=_split_tags(tags) if tags.strip() else [],
-            note=note,
-            allow_low_quality=allow_low_quality,
-        )
-        return result
-    finally:
+    pending = None
+
+    def _discard(_task=None):
+        try:
+            sink.close()
+        except OSError:
+            pass
         if temp_path.exists():
             try:
                 temp_path.unlink()
             except OSError:  # pragma: no cover - 清理失败不影响业务结果
                 pass
+
+    try:
+        while True:
+            block = await file.read(_READ_CHUNK)
+            if not block:
+                break
+            written += len(block)
+            if written > MAX_UPLOAD_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail={
+                        "code": "file_too_large",
+                        "message": f"文件超过 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 上限",
+                    },
+                )
+            pending = asyncio.ensure_future(_run_file_blocking(
+                lambda block=block: sink.write(block)))
+            await asyncio.shield(pending)
+            pending = None
+        pending = asyncio.ensure_future(
+            _run_file_blocking(sink.close))
+        await asyncio.shield(pending)
+        pending = None
+        await file.close()
+        pending = asyncio.ensure_future(_run_file_blocking(
+            lambda: _call(
+                service.ingest_file,
+                _with_body_space(request, viewer, space_id),
+                source=temp_path,
+                filename=filename,
+                title=title,
+                category_id=category_id,
+                doc_key=doc_key,
+                visibility=visibility,
+                project_id=project_id,
+                source_ref=source_ref,
+                description=description,
+                expires_at=expires_at or None,
+                expiry_notice_days=expiry_notice_days,
+                tags=_split_tags(tags) if tags.strip() else [],
+                note=note,
+                allow_low_quality=allow_low_quality,
+            )))
+        result = await asyncio.shield(pending)
+        pending = None
+        _discard()
+        return result
+    except asyncio.CancelledError:
+        # 写/ingest 线程仍在跑时不能删源文件与之竞态：等它真
+        # 结束再清理，ingest 恰一次完成，取消语义不变。
+        if pending is not None and not pending.done():
+            pending.add_done_callback(_discard)
+        else:
+            _discard()
+        raise
+    except BaseException:
+        _discard()
+        raise
 
 
 @router.post("/documents/text", status_code=201)

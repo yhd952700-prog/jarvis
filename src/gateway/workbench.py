@@ -2061,30 +2061,41 @@ async def upload_bot_avatar(
     space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
+    # 可见性 DB 读、原子写/fsync、旧图清理与落库都是同步阻塞：
+    # 走 files 共享有界池（v38），慢盘/慢库不堵网关事件循环；
+    # 池满 503 retryable 且未触盘。取消时工作线程跑完恰一次，
+    # 不会半写头像或重复落库。
+    from .files import _run_file_blocking
+
     store = get_workbench_store()
-    _visible_bot_or_404(context, bot_id, space_id)
+    await _run_file_blocking(
+        lambda: _visible_bot_or_404(context, bot_id, space_id))
     # 只读上限+1 字节：超了就知道超了，又不把几个 G 的文件读进内存。
     content = await file.read(MAX_AVATAR_BYTES + 1)
     try:
         extension = validate_avatar_bytes(content)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    directory = store.avatar_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    stem = _safe_avatar_stem(bot_id)
-    # 先写临时文件再改名：写一半崩了也不会留一张坏图顶掉旧头像。
-    final_path = directory / f"{stem}.{extension}"
-    from src.common.atomic_write import atomic_write_bytes
 
-    atomic_write_bytes(final_path, content)
-    # 换了格式时旧格式的文件删掉，一个 Bot 只留一张头像。
-    for old in store.avatar_dir().glob(f"{stem}.*"):
-        if old.name != final_path.name:
-            try:
-                old.unlink()
-            except OSError:
-                pass
-    updated = store.set_bot_avatar(_principals(context), bot_id)
+    def _write_sync():
+        directory = store.avatar_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        stem = _safe_avatar_stem(bot_id)
+        # 先写临时文件再改名：写一半崩了也不会留一张坏图顶掉旧头像。
+        final_path = directory / f"{stem}.{extension}"
+        from src.common.atomic_write import atomic_write_bytes
+
+        atomic_write_bytes(final_path, content)
+        # 换了格式时旧格式的文件删掉，一个 Bot 只留一张头像。
+        for old in store.avatar_dir().glob(f"{stem}.*"):
+            if old.name != final_path.name:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        return store.set_bot_avatar(_principals(context), bot_id)
+
+    updated = await _run_file_blocking(_write_sync)
     if updated is None:
         raise _not_found()
     return {"bot": updated}

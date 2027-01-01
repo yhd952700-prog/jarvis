@@ -408,27 +408,59 @@ async def _stream_upload_to_temp(file: UploadFile, limit: int) -> Path:
     超限、客户端断开或磁盘写失败时自己清理，绝不留下半截文件。调用方在
     用完路径后必须调用 :func:`_cleanup_temp_upload`。
     """
+    # 落盘是同步磁盘 IO：走 files 共享有界池（v38），慢盘不堵网关
+    # 事件循环；池满 503 retryable，清理半截临时文件后上抛。
+    from src.gateway.files import _run_file_blocking
+
     suffix = Path(file.filename or "").suffix.lower()
-    fd, name = tempfile.mkstemp(prefix=_TEMP_UPLOAD_PREFIX, suffix=suffix)
-    os.close(fd)
-    path = Path(name)
+
+    def _create():
+        fd, name = tempfile.mkstemp(
+            prefix=_TEMP_UPLOAD_PREFIX, suffix=suffix)
+        os.close(fd)
+        path = Path(name)
+        return path, path.open("wb")
+
+    path, sink = await _run_file_blocking(_create)
     total = 0
-    try:
-        with path.open("wb") as sink:
-            while True:
-                chunk = await file.read(_READ_CHUNK_BYTES)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > limit:
-                    raise FileTooLarge(
-                        f"文件过大：已读取超过上限 "
-                        f"{limit // (1024 * 1024)}MB；请压缩或拆分后再上传"
-                    )
-                sink.write(chunk)
-        return path
-    except BaseException:
+    pending = None
+
+    def _discard(_task=None):
+        try:
+            sink.close()
+        except OSError:
+            pass
         _cleanup_temp_upload(path)
+
+    try:
+        while True:
+            chunk = await file.read(_READ_CHUNK_BYTES)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise FileTooLarge(
+                    f"文件过大：已读取超过上限 "
+                    f"{limit // (1024 * 1024)}MB；请压缩或拆分后再上传"
+                )
+            pending = asyncio.ensure_future(_run_file_blocking(
+                lambda chunk=chunk: sink.write(chunk)))
+            await asyncio.shield(pending)
+            pending = None
+        pending = asyncio.ensure_future(
+            _run_file_blocking(sink.close))
+        await asyncio.shield(pending)
+        return path
+    except asyncio.CancelledError:
+        # 写线程仍在跑时不能关 sink/删文件与之竞态：等它真结束
+        # 再清理，取消语义不变。
+        if pending is not None and not pending.done():
+            pending.add_done_callback(_discard)
+        else:
+            _discard()
+        raise
+    except BaseException:
+        _discard()
         raise
 
 
