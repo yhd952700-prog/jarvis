@@ -25,7 +25,7 @@ def main() -> None:
     assert manager.add("alice", [1.0, 0.0, 0.0, 0.0])
     assert manager.add("bob", [0.0, 1.0, 0.0, 0.0])
     assert manager.num_speakers == 2
-    assert manager.contains("alice")
+    assert "alice" in manager.all_speaker_names
     assert manager.search([0.99, 0.01, 0.0, 0.0], threshold=0.5) == "alice"
     assert manager.verify("bob", [0.0, 1.0, 0.0, 0.0], threshold=0.5)
     assert not manager.verify("bob", [1.0, 0.0, 0.0, 0.0], threshold=0.5)
