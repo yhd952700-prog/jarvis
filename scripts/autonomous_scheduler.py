@@ -213,6 +213,16 @@ SEED = [
      "Next registered scripts migrate to sole entry, semantics preserved",
      "Census count down per-file authority, guards + real-DB regression pass",
      "replenish"),
+    # Replenished 2027-01-01 after database-96c25808668c QG pass:
+    # census still 71 registered calls; keep shrinking, buffer 2 deep.
+    ("database", "Scripts bare-connect census shrink batch 3", 1, "light",
+     "Next registered scripts migrate to sole entry, semantics preserved",
+     "Census count down per-file authority, guards + real-DB regression pass",
+     "replenish"),
+    ("database", "Scripts bare-connect census shrink batch 4", 2, "light",
+     "Following registered scripts migrate or disposition with reason",
+     "Census count down or per-file exemption evidence, guards pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
