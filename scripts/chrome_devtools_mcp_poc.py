@@ -61,7 +61,8 @@ def main() -> int:
     print(f"server={server.get('name')} "
           f"version={server.get('version')} tools={len(tools)}")
     print("tools:", ",".join(sorted(t for t in tools if t)))
-    if not server or "list_pages" not in tools:
+    if (not server or "list_pages" not in tools
+            or "evaluate_script" in tools or len(tools) < 30):
         print("FAIL initialize/tools-list incomplete")
         print(err[-2000:])
         return 1

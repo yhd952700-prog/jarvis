@@ -30,8 +30,11 @@ def test_hardened_args_still_pinned_no_evaluate():
     from src.common.chrome_devtools_mcp import PINNED_VERSION, PRESET_ARGS, chrome_devtools_status
 
     assert f"chrome-devtools-mcp@{PINNED_VERSION}" in PRESET_ARGS
-    assert "--no-javascript-evaluation" in PRESET_ARGS
-    assert "--isolated" in PRESET_ARGS
+    for flag in ("--no-usage-statistics", "--no-performance-crux",
+                 "--redactNetworkHeaders",
+                 "--no-javascript-evaluation",
+                 "--no-file-navigations", "--isolated"):
+        assert flag in PRESET_ARGS
     status = chrome_devtools_status()
     assert status["launches_browser"] is False
     assert status["connects_to_browser"] is False
