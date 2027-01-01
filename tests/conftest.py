@@ -1372,7 +1372,37 @@ def _reset_jwt_handler_singleton():
         if handler is not None:
             store = getattr(handler, "_revocations", None)
             path = getattr(store, "path", None)
-            if path and not os.path.isdir(os.path.dirname(os.path.abspath(path))):
+            stale = bool(
+                path and not os.path.isdir(
+                    os.path.dirname(os.path.abspath(path))))
+            if not stale:
+                # ci40266 (items 9-11): a handler recreated under a
+                # previous test's monkeypatched/unreadable secret
+                # (random per-process key) persisted after env
+                # restore, so tokens minted under the pinned env
+                # secret (module fixtures, login) failed validation
+                # with AUTH_TOKEN_INVALID in later tests. Reset when
+                # the handler config is invalid or its HS secret no
+                # longer matches the pinned env secret; a matching
+                # handler (module-fixture tokens) is untouched.
+                try:
+                    handler._cfg()
+                except Exception:
+                    stale = True
+                else:
+                    env_secret = (
+                        os.environ.get(jwt_module.JWT_SECRET_ENV)
+                        or next(
+                            (os.environ[name]
+                             for name in jwt_module.JWT_SECRET_ENV_ALIASES
+                             if os.environ.get(name)), None))
+                    snapshot = handler.__dict__.get("_judged_config")
+                    if env_secret and type(snapshot) is tuple \
+                            and len(snapshot) == 11 \
+                            and str(snapshot[0]).startswith("HS") \
+                            and snapshot[8] != env_secret.encode():
+                        stale = True
+            if stale:
                 jwt_module._default_handler = None
         with rate_limiter_module._lane_state_lock:
             rate_limiter_module._identity_degraded = False
