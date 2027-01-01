@@ -43,14 +43,14 @@ from src.common.policy_value import SPACE_JOINER_CHARS
 from .principal_names import RESERVED_PRINCIPAL_IDENTITIES \
     as _RESERVED_IDS  # sole authority (ci-guard-value-cluster31)
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_session_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_session_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
-judged_session_params = _failure_params_judged
 from src.common.failure_value import fallback_error_parts as _fallback_error_parts
-session_error_parts = _fallback_error_parts
 from src.common.policy_value import SMALL_SEGMENT_WIDTHS
+judged_session_space = _failure_space_or_none
+judged_session_method = _failure_method_or_none
+judged_session_params = _failure_params_judged
+session_error_parts = _fallback_error_parts
 
 SESSION_ID_MAX_CHARS = 128
 DEVICE_ID_MIN_CHARS = 4

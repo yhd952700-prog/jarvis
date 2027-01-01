@@ -20,11 +20,11 @@ from typing import Any, Optional
 from src.common.policy_value import finite_number_or_none as _finite_number_or_none
 from src.common.quality_value import identity_text, score_or_raise
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_eval_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_eval_method = _failure_method_or_none
 from src.common.policy_value import true_bool as _true_bool
 from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_eval_space = _failure_space_or_none
+judged_eval_method = _failure_method_or_none
 judged_eval_params = _failure_params_judged
 
 MAX_SCOPE_IDS = 1000

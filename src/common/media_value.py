@@ -23,14 +23,14 @@ from src.common.image_value import MAX_PIXELS, image_int, image_path
 from src.common.policy_value import finite_number_or_none
 from src.common.policy_value import int_in_range_or_none
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_media_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_media_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
-judged_media_params = _failure_params_judged
 from src.common.failure_value import labelled_error_parts as _labelled_error_parts
-media_error_parts = _labelled_error_parts
 from src.common.policy_value import true_bool as _true_bool
+judged_media_space = _failure_space_or_none
+judged_media_method = _failure_method_or_none
+judged_media_params = _failure_params_judged
+media_error_parts = _labelled_error_parts
 
 _NUM_RE = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\Z")
 

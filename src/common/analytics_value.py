@@ -74,9 +74,9 @@ from src.common.usage_value import (
 )
 from src.common.policy_value import JOINER_CHARS, UNSAFE_TEXT_CATEGORIES as _UNSAFE_CATEGORIES
 from src.common.principal_names import RESERVED_IDENTITY_PREFIXES as _RESERVED_IDENTITY_PREFIXES
-_RESERVED_PREFIXES = _RESERVED_IDENTITY_PREFIXES
 from src.common.policy_value import shadow_spelling as _shadow_spelling
 from src.common.policy_value import UNASSIGNED_PRIVATE_MARK_CATEGORIES
+_RESERVED_PREFIXES = _RESERVED_IDENTITY_PREFIXES
 
 MAX_ANALYTICS_ROWS = MAX_SUMMARY_EVENTS
 MAX_ANALYTICS_DAILY = MAX_SUMMARY_ROWS

@@ -33,7 +33,6 @@ from src.common.policy_value import (
 from src.common.policy_value import bytes_or_none
 from src.common.distill_value import pii_shaped as _pii
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_retention_method = _failure_method_or_none
 from src.common.policy_value import BLACK_LENTICULAR_BRACKET_PAIR
 from src.common.policy_value import CORNER_BRACKET_PAIR
 from src.common.policy_value import CURLY_BRACKET_PAIR
@@ -41,6 +40,7 @@ from src.common.policy_value import GUILLEMET_PAIR
 from src.common.policy_value import PARENTHESIS_PAIR
 from src.common.policy_value import SQUARE_BRACKET_PAIR
 from src.common.policy_value import WHITE_CORNER_BRACKET_PAIR
+judged_retention_method = _failure_method_or_none
 
 MAX_RECORD_ID = 256
 MAX_TEXT = 512

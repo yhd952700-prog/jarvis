@@ -25,13 +25,13 @@ import re
 import unicodedata
 from typing import Any, Optional
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_spend_method = _failure_method_or_none
 from src.common.failure_value import labelled_error_parts as _labelled_error_parts
-spend_error_parts = _labelled_error_parts
 from src.common.policy_value import int_in_range_or_default
 from src.common.policy_value import WINDOWS_ADS_SUFFIXES, NONFINITE_CLASS_NAMES
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.policy_value import FORMAT_PRIVATE_UNASSIGNED_CATEGORIES
+judged_spend_method = _failure_method_or_none
+spend_error_parts = _labelled_error_parts
 
 _MAX_COUNT = 10 ** 15
 # ASCII digits only: \d also matches fullwidth/Arabic shadow

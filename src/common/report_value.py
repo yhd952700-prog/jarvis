@@ -20,11 +20,11 @@ from typing import Any, Optional
 from src.common.policy_value import int_in_range_or_none
 from src.common.policy_value import shadow_spelling as _shadow_spelling
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_report_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_report_method = _failure_method_or_none
 from src.common.policy_value import true_bool as _true_bool
 from src.common.policy_value import RAISE_VERDICT_KEYS
+judged_report_space = _failure_space_or_none
+judged_report_method = _failure_method_or_none
 
 __all__ = [
     "report_count", "report_text", "report_text_list",

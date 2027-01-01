@@ -12,11 +12,11 @@ from __future__ import annotations
 from typing import Any
 from src.common.policy_value import mapping_or_empty
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_team_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_team_method = _failure_method_or_none
 from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
 from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_team_space = _failure_space_or_none
+judged_team_method = _failure_method_or_none
 judged_team_params = _failure_params_judged
 
 MAX_ID = 200

@@ -151,9 +151,9 @@ from .distill_value import bare_email_text
 from src.common.policy_value import JOINER_CHARS, has_substance
 from src.common.policy_value import UNSAFE_UNASSIGNED_PRIVATE_MARK_CATEGORIES
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_member_method = _failure_method_or_none
 from src.common.policy_value import true_bool as _true_bool
 from src.common.policy_value import SHADOW_IL_VARIANTS
+judged_member_method = _failure_method_or_none
 
 #: Same epoch ceiling as the other *_value authorities (2100-01-01).
 MEMBER_EPOCH_MAX = 4102444800.0

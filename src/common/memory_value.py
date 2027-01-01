@@ -52,12 +52,12 @@ from typing import Any, Optional
 from src.common.upgrade_value import judged_flag
 from src.common.policy_value import is_variation_selector
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_memory_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_memory_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
-judged_memory_params = _failure_params_judged
 from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+judged_memory_space = _failure_space_or_none
+judged_memory_method = _failure_method_or_none
+judged_memory_params = _failure_params_judged
 memory_error_parts = _fallback_error_parts
 
 __all__ = [

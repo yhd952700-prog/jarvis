@@ -22,10 +22,10 @@ from itertools import islice
 from pathlib import Path
 from typing import Any, List, Optional
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_calendar_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
-judged_calendar_params = _failure_params_judged
 from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+judged_calendar_method = _failure_method_or_none
+judged_calendar_params = _failure_params_judged
 calendar_error_parts = _fallback_error_parts
 
 TITLE_MAX = 1000

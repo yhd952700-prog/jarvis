@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from typing import Any
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_outcome_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_outcome_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_outcome_space = _failure_space_or_none
+judged_outcome_method = _failure_method_or_none
 judged_outcome_params = _failure_params_judged
 
 __all__ = ["judged_outcome_space", "judged_outcome_method",

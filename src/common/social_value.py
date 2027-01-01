@@ -21,8 +21,8 @@ import unicodedata
 from typing import Any, Dict, Optional
 from urllib.parse import urlsplit
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-soc_contract_method = _failure_method_or_none
 from src.common.failure_value import failure_params_or_none as _failure_params_or_none
+soc_contract_method = _failure_method_or_none
 soc_contract_params = _failure_params_or_none
 
 __all__ = [

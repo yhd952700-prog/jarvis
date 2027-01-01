@@ -26,8 +26,8 @@ from .terminal_value import command_text_or_none
 from .policy_value import strict_int
 from src.common.policy_value import nonnegative_count_or_zero as _nonnegative_count_or_zero
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_shell_cli_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_shell_cli_space = _failure_space_or_none
 judged_shell_cli_method = _failure_method_or_none
 
 MAX_ARGS = 128

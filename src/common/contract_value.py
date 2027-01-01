@@ -23,10 +23,10 @@ from src.common.profile_value import judge_single_line, single_line_for_prompt
 from src.common.policy_value import JOINER_CHARS, is_exact_int
 from src.common.policy_value import EMPTY_DOT_SEGMENTS
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_contract_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_contract_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_contract_space = _failure_space_or_none
+judged_contract_method = _failure_method_or_none
 judged_contract_params = _failure_params_judged
 
 MAX_SPACE_CHARS = 128

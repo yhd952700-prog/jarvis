@@ -39,12 +39,12 @@ from .money_amount import finite_nonnegative
 from .principal_names import shadow_fold_text
 from src.common.distill_value import secret_shaped
 from src.common.policy_value import safe_attr as _safe_attr
-lifecycle_attr_or_none = _safe_attr
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_kernels_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_kernels_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
+lifecycle_attr_or_none = _safe_attr
+judged_kernels_space = _failure_space_or_none
+judged_kernels_method = _failure_method_or_none
 judged_kernels_params = _failure_params_judged
 
 #: Agent status values (mirrors AgentStatus; plain strings so this

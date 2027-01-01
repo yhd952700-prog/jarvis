@@ -14,10 +14,10 @@ from typing import Any, Optional
 import math as _math
 import unicodedata as _unicodedata
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_policy_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_policy_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_policy_space = _failure_space_or_none
+judged_policy_method = _failure_method_or_none
 judged_policy_params = _failure_params_judged
 
 _MAX_ENTRIES = 1000

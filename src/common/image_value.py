@@ -21,10 +21,10 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_image_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_image_method = _failure_method_or_none
 from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+judged_image_space = _failure_space_or_none
+judged_image_method = _failure_method_or_none
 image_error_parts = _labelled_error_parts
 
 MAX_PROMPT_CHARS = 10_000

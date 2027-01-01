@@ -13,15 +13,15 @@ from typing import Any, Optional
 from src.common.warning_value import label_or_none, message_or_none
 from src.common.policy_value import mapping_or_empty
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_alert_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_alert_method = _failure_method_or_none
 from src.common.failure_value import fallback_error_parts as _fallback_error_parts
-alert_error_parts = _fallback_error_parts
 from src.common.failure_value import failure_params_judged as _failure_params_judged
-judged_alert_params = _failure_params_judged
 from src.common.policy_value import true_bool as _true_bool
 from src.common.policy_value import int_in_range_or_default
+judged_alert_space = _failure_space_or_none
+judged_alert_method = _failure_method_or_none
+alert_error_parts = _fallback_error_parts
+judged_alert_params = _failure_params_judged
 
 _TAG_MAX = 128
 

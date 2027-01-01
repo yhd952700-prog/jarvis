@@ -21,12 +21,12 @@ from src.common.memory_value import clean_context
 from src.common.policy_value import JOINER_CHARS
 from src.common.policy_value import LINE_PARAGRAPH_SEPARATOR_CATEGORIES
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_dispatch_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_dispatch_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
-judged_dispatch_params = _failure_params_judged
 from src.common.policy_value import int_in_range_or_default
+judged_dispatch_space = _failure_space_or_none
+judged_dispatch_method = _failure_method_or_none
+judged_dispatch_params = _failure_params_judged
 
 __all__ = [
     "clean_dispatch_item", "clean_overflow", "dispatch_error_parts",

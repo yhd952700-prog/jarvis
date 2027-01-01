@@ -16,10 +16,10 @@ from typing import Any, Optional
 from src.common.backup_value import judged_size
 from src.common.upgrade_value import judged_flag, judged_required_text
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_snapshot_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_snapshot_method = _failure_method_or_none
 from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+judged_snapshot_space = _failure_space_or_none
+judged_snapshot_method = _failure_method_or_none
 snapshot_error_parts = _fallback_error_parts
 
 __all__ = [

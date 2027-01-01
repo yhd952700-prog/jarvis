@@ -21,11 +21,11 @@ from src.common.policy_value import exact_dict_copy
 from src.common.policy_value import finite_nonnegative_or_none as _finite_nonnegative_or_none
 from src.common.policy_value import RISK_LEVEL_NAMES as _RISK_TIERS
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_sandbox_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_sandbox_method = _failure_method_or_none
 from src.common.policy_value import flag_unless_exact_false as _flag_unless_exact_false
 from src.common.policy_value import true_bool as _true_bool
+judged_sandbox_space = _failure_space_or_none
+judged_sandbox_method = _failure_method_or_none
 finite_nonneg_number_or_none = _finite_nonnegative_or_none  # sole authority: policy_value.finite_nonnegative_or_none (ci-other-cluster-a20)
 
 # A sandbox run longer than a day is a hung run, not a limit; config

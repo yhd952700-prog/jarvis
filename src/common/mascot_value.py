@@ -28,13 +28,13 @@ from .policy_value import canonical_text
 from .distill_value import bare_email_text as _bare_email
 from src.common.policy_value import int_in_range_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_avatar_method = _failure_method_or_none
 from src.common.policy_value import stored_flag_is_on as _stored_flag_is_on
 from src.common.policy_value import NONSPACING_ENCLOSING_MARK_CATEGORIES
 from src.common.policy_value import UNASSIGNED_PRIVATE_MARK_CATEGORIES
 from src.common.policy_value import DASH_UNDERSCORE_MARKS
 from src.common.policy_value import NEWLINE_TAB_CHARS
 from src.common.policy_value import SHADOW_IL_VARIANTS
+judged_avatar_method = _failure_method_or_none
 
 __all__ = [
     "MAX_ID_CHARS",
@@ -508,6 +508,7 @@ def _labelled_bad_text_direct_scan(text: str) -> bool:
     # O(n^2) prefix/rest joining on long evidence text
     # (99k-char blob timed out at 300s, ci40266); candidate
     # cuts judge identically.
+
     def _value_has_digit(cut: int) -> bool:
         idx = cut
         while idx < len(tokens) and tokens[idx].casefold().strip(

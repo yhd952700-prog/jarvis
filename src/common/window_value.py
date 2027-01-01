@@ -20,20 +20,20 @@ from typing import Any, Optional
 
 
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_window_space = _failure_space_or_none
 
 
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_window_method = _failure_method_or_none
 
 
 from src.common.failure_value import failure_params_judged as judged_window_params
 
 
 from src.common.failure_value import labelled_error_parts as _labelled_error_parts
-window_error_parts = _labelled_error_parts
 from src.common.policy_value import exact_str_or_empty as _exact_str_or_empty
 from src.common.policy_value import true_bool as _true_bool
+judged_window_space = _failure_space_or_none
+judged_window_method = _failure_method_or_none
+window_error_parts = _labelled_error_parts
 observation_flag = _true_bool  # sole authority: policy_value.true_bool (ci-other-cluster-a21)
 window_text_or_empty = _exact_str_or_empty  # sole authority: policy_value.exact_str_or_empty (ci-other-cluster-a21)
 

@@ -32,11 +32,8 @@ from src.common.policy_value import EMPTY_OR_WILDCARD_IDS
 from src.common.distill_value import pii_shaped as _pii_text
 from src.common.distill_value import bare_email_text as _bare_email
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_backup_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_backup_method = _failure_method_or_none
 from src.common.failure_value import fallback_error_parts as _fallback_error_parts
-backup_error_parts = _fallback_error_parts
 from src.common.policy_value import BINARY_FLAG_VALUES
 from src.common.policy_value import BLACK_LENTICULAR_BRACKET_PAIR
 from src.common.policy_value import CORNER_BRACKET_PAIR
@@ -44,6 +41,9 @@ from src.common.policy_value import GUILLEMET_PAIR
 from src.common.policy_value import PARENTHESIS_PAIR
 from src.common.policy_value import SQUARE_BRACKET_PAIR
 from src.common.policy_value import WHITE_CORNER_BRACKET_PAIR
+judged_backup_space = _failure_space_or_none
+judged_backup_method = _failure_method_or_none
+backup_error_parts = _fallback_error_parts
 
 __all__ = [
     "clean_backup_metadata", "judged_backup_id", "judged_bool",

@@ -14,8 +14,8 @@ import json
 import math
 from typing import Any, Dict, List, Optional, Sequence
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_csv_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_csv_space = _failure_space_or_none
 judged_csv_method = _failure_method_or_none
 
 __all__ = [

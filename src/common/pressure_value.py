@@ -23,10 +23,10 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_steward_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_steward_method = _failure_method_or_none
 from src.common.policy_value import CONTROL_FORMAT_CATEGORIES
+judged_steward_space = _failure_space_or_none
+judged_steward_method = _failure_method_or_none
 
 __all__ = [
     "PRESSURE_LEVELS",

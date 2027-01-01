@@ -27,12 +27,12 @@ from typing import Any, Optional
 
 from .tracing_value import attributes as _attributes
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_patrol_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_patrol_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
-judged_patrol_params = _failure_params_judged
 from .policy_value import int_in_range_or_default
+judged_patrol_space = _failure_space_or_none
+judged_patrol_method = _failure_method_or_none
+judged_patrol_params = _failure_params_judged
 
 MAX_KEYWORD = 200
 MAX_SAMPLES = 100000

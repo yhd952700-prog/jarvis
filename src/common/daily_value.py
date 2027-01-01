@@ -15,12 +15,12 @@ garbage fails closed, nothing echoes. Daily-summary
 """
 from __future__ import annotations
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_daily_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_daily_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
-judged_daily_params = _failure_params_judged
 from src.common.failure_value import labelled_error_parts as _labelled_error_parts
+judged_daily_space = _failure_space_or_none
+judged_daily_method = _failure_method_or_none
+judged_daily_params = _failure_params_judged
 daily_error_parts = _labelled_error_parts
 
 

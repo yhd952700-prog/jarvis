@@ -33,8 +33,8 @@ from src.common.policy_value import NEWLINE_TAB_CR_CHARS
 from src.common.principal_names import RESERVED_PRINCIPAL_IDENTITIES \
     as _RESERVED_IDENTITIES  # sole authority (ci-guard-value-cluster31)
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_token_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
+judged_token_space = _failure_space_or_none
 judged_token_method = _failure_method_or_none
 
 MAX_TOKEN_CHARS = 16384

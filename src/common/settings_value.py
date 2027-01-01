@@ -28,12 +28,12 @@ from .restart_value import judged_flag
 from src.common.policy_value import has_substance
 from src.common.policy_value import int_in_range_or_none
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_reminder_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_reminder_method = _failure_method_or_none
 from src.common.policy_value import exact_bool_or_none as _exact_bool_or_none
 from src.common.policy_value import int_in_range_or_default
 from src.common.failure_value import failure_params_judged as _failure_params_judged
+judged_reminder_space = _failure_space_or_none
+judged_reminder_method = _failure_method_or_none
 judged_reminder_params = _failure_params_judged
 
 __all__ = [

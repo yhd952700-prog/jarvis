@@ -31,12 +31,12 @@ import re
 from decimal import Decimal
 from typing import Any, Optional
 from src.common.failure_value import failure_space_or_none as _failure_space_or_none
-judged_duration_space = _failure_space_or_none
 from src.common.failure_value import failure_method_or_none as _failure_method_or_none
-judged_duration_method = _failure_method_or_none
 from src.common.failure_value import failure_params_judged as _failure_params_judged
-judged_duration_params = _failure_params_judged
 from src.common.failure_value import fallback_error_parts as _fallback_error_parts
+judged_duration_space = _failure_space_or_none
+judged_duration_method = _failure_method_or_none
+judged_duration_params = _failure_params_judged
 duration_error_parts = _fallback_error_parts
 
 #: Hard ceiling for any single duration judgement: 10 years in
