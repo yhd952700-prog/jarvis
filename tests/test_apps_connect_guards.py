@@ -36,7 +36,8 @@ def test_github_preset_official_docker_not_archived_pkg():
     preset = get_preset("github")
     assert preset is not None
     assert preset["command"] == "docker"
-    assert "ghcr.io/github/github-mcp-server" in preset["args"]
+    assert any(a.startswith("ghcr.io/github/github-mcp-server:")
+               and "@sha256:" in a for a in preset["args"])
     assert not any("server-github" in a for a in preset["args"])
     # token value never in args: only env name passed to docker
     assert preset["requires_credential"] is True

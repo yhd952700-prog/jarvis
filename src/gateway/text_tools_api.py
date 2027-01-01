@@ -311,6 +311,10 @@ _CATALOG = [
      "Chrome DevTools MCP 钉版与硬化开关，只查状态不启动浏览器"
      "不连 Chrome，网络头脱敏、用量统计关）",
      "chrome-devtools-mcp", "BSD-3-Clause"),
+    ("github-mcp-check", "GitHub MCP 状态（GitHub 官方 MCP "
+     "钉版与只读开关，只查状态不启动 Docker、不连 GitHub、"
+     "不读令牌）",
+     "github-mcp-server", "MIT"),
     ("hyperframes-check", "视频合成校验（粘贴 HyperFrames 合成 "
      "HTML，用上游校验器查 composition-id/时长/stage 齐不齐；"
      "填 status 查钉版，只校验不渲染不启动浏览器）",
@@ -902,6 +906,7 @@ _EXAMPLES: Dict[str, Any] = {
                          "Page.navigate", {}),
     "cua-check": ("输入 status 查 Cua 钉版与遥测硬关开关", "status", {}),
     "chrome-devtools-check": ("输入 status 查 Chrome 调试钉版与硬化开关", "status", {}),
+    "github-mcp-check": ("输入 status 查 GitHub MCP 钉版与只读开关", "status", {}),
     "hyperframes-check": (
         "粘贴 HyperFrames 合成 HTML，或填 status 查钉版",
         '<html data-composition-id="main" '
@@ -3452,6 +3457,17 @@ def _run_chrome_devtools_check(text: str,
     return chrome_devtools_status()
 
 
+def _run_github_mcp_check(text: str,
+                          options: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.github_mcp_status import github_mcp_status
+
+    if options:
+        raise _bad("github-mcp-check takes no options")
+    if text.strip().lower() != "status":
+        raise _bad("github-mcp-check text must be: status")
+    return github_mcp_status()
+
+
 def _run_hyperframes_check(text: str,
                            options: Dict[str, Any]
                            ) -> Dict[str, Any]:
@@ -5250,6 +5266,7 @@ _RUNNERS: Dict[str, Callable[[str, Dict[str, Any]], Dict[str, Any]]] = {
     "cdp-method-check": _run_cdp_method_check,
     "cua-check": _run_cua_check,
     "chrome-devtools-check": _run_chrome_devtools_check,
+    "github-mcp-check": _run_github_mcp_check,
     "hyperframes-check": _run_hyperframes_check,
     "platform-dirs-check": _run_platform_dirs_check,
     "instance-lock-check": _run_instance_lock_check,

@@ -1040,3 +1040,20 @@
   不变。garak POC 哈希闭包同步 transformers 5.25.0
   （197→199 包），兼容性待 garak-verify Actions 真跑裁定。
 - 五条件：本批为 CI 修红配套，不销账任何面。
+
+## github-mcp 面（2027-01-01，SBOM线179/714赢家批次，不销账）
+- 换哪面/选谁：GitHub 工具面赢家 github/github-mcp-server
+  2.4.2（GitHub 官方，MIT）整套官方 Docker 镜像 digest 钉版；
+  此前仅 MCP 预置指向未钉版镜像（隐含 latest）无只读界，
+  本批钉版+默认 GITHUB_READ_ONLY=1+令牌 vault-only，
+  参数唯一权威 src/common/github_mcp_status.py。
+- 删自研 0 行（如实）：无自研 GitHub MCP server 可删。
+- 入口：MCP 预置 github（默认停用）+ text-tools
+  github-mcp-check 状态入口 Hughes 点得到。
+- 配套同批：NOTICE/oss-registry/SBOM（1241→1242）/
+  守卫 tests/test_github_mcp_face.py/面台账。
+- 真跑：github-mcp-verify Actions docker stdio initialize+
+  tools/list 无令牌只读 POC（终态待推后裁定）；真令牌
+  读写 NOT_VERIFIED，Hughes 亲连令牌。
+- 五条件：真装△（Actions 待终态）真跑△ 入口✓ 配套✓
+  CI△。不销账，QG 独立验收欠。

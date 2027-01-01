@@ -6281,6 +6281,21 @@ non_python_components:
       account connected, acts-under-user-identity risk keeps
       wiring behind approval + Space gates, real-account
       send/read NOT_VERIFIED.
+  - name: github-mcp-server
+    version: 2.4.2
+    license: MIT
+    category: mcp
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/github/github-mcp-server
+    action: >-
+      github-mcp winner whole official Docker image
+      digest-pinned, read-only by default, MCP preset
+      default-disabled, status single exit
+      src/common/github_mcp_status.py, Actions token-free
+      POC scripts/github_mcp_poc.py; token vault-only,
+      real-token reads/writes NOT_VERIFIED.
   - name: discord.py
     version: 2.7.1
     license: MIT

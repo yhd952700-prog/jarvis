@@ -559,10 +559,12 @@ Microsoft Playwright MCP (@playwright/mcp, Apache License 2.0):
 optional MCP preset invoked via npx on the user's own machine when
 the owner adds and enables it; not bundled or redistributed.
 
-GitHub official MCP Server (github/github-mcp-server, MIT):
-optional MCP preset run via the official Docker image
-ghcr.io/github/github-mcp-server on the user's own machine;
-not bundled or redistributed.
+GitHub official MCP Server (github/github-mcp-server 2.4.2, MIT,
+Copyright GitHub, Inc.): optional MCP preset run via the official
+Docker image ghcr.io/github/github-mcp-server digest-pinned,
+read-only by default, on the user's own machine; status single
+exit src/common/github_mcp_status.py; not bundled or
+redistributed, GitHub terms apply on use.
 
 Cua computer-use interface (cua-computer 0.5.19, MIT, TryCua;
 transitive cua-core MIT, mslex Apache-2.0, websocket-client

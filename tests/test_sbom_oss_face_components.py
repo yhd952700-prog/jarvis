@@ -48,6 +48,7 @@ EXPECTED = {
     "slack_sdk": ("3.53.0", "optional"),
     "aiogram": ("3.34.0", "optional"),
     "otel-collector-contrib": ("0.167.0", "excluded"),
+    "github-mcp-server": ("2.4.2", "excluded"),
 }
 
 

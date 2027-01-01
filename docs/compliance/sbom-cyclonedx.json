@@ -8698,6 +8698,34 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:docker/github/github-mcp-server@2.4.2",
+      "name": "github-mcp-server",
+      "version": "2.4.2",
+      "description": "OSS github-mcp winner whole official Docker image digest-pinned read-only preset (github-mcp-verify Actions token-free POC, status single exit); not bundled, no token connected",
+      "scope": "excluded",
+      "purl": "pkg:docker/github/github-mcp-server@2.4.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/github/github-mcp-server"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:github/gitleaks/gitleaks@v8.30.1",
       "name": "gitleaks",
       "version": "8.30.1",

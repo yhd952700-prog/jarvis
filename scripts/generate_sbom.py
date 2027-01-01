@@ -726,6 +726,14 @@ OSS_FACE_COMPONENTS = (
      "status single exit); not bundled, no backend",
      "https://github.com/open-telemetry/opentelemetry-collector-contrib",
      "observability", "excluded"),
+    ("github-mcp-server", "2.4.2", "MIT",
+     "pkg:docker/github/github-mcp-server@2.4.2",
+     "OSS github-mcp winner whole official Docker image "
+     "digest-pinned read-only preset (github-mcp-verify "
+     "Actions token-free POC, status single exit); not "
+     "bundled, no token connected",
+     "https://github.com/github/github-mcp-server",
+     "mcp", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

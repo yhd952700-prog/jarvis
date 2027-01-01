@@ -1,0 +1,44 @@
+name: github-mcp-verify
+
+on:
+  push:
+    branches: ["main", "recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/github-mcp-verify.yml"
+      - "scripts/github_mcp_poc.py"
+      - "src/common/github_mcp_status.py"
+      - "tests/test_github_mcp_face.py"
+  pull_request:
+    paths:
+      - ".github/workflows/github-mcp-verify.yml"
+      - "scripts/github_mcp_poc.py"
+      - "src/common/github_mcp_status.py"
+      - "tests/test_github_mcp_face.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  github-mcp:
+    name: github-mcp
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Heavy precheck (disk, docker, memory)
+        run: |
+          df -h .
+          docker --version
+          free -h
+
+      - name: Token-free POC (digest-pinned image, read-only)
+        run: python3 scripts/github_mcp_poc.py

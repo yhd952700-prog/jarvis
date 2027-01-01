@@ -27,6 +27,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from src.common.chrome_devtools_mcp import PRESET_ARGS as _CDT_ARGS
+from src.common.github_mcp_status import PRESET_ARGS as _GH_ARGS
 from src.common.preset_value import (
     discovered_tool_name_or_none,
     mcp_preset_or_none,
@@ -124,14 +125,14 @@ PRESETS: List[Dict[str, Any]] = [
         "id": "github",
         "name": "github",
         "title": "GitHub",
-        "description": "GitHub 官方 MCP（MIT）；本机 Docker 运行，"
-                       "令牌走保险库，未装 Docker/未配令牌不可用。",
+        "description": "GitHub 官方 MCP（MIT，钉版 2.4.2 digest）；"
+                       "本机 Docker 运行、默认只读，令牌走保险库，"
+                       "未装 Docker/未配令牌不可用；添加后默认停用。",
         "transport": "stdio",
         "command": "docker",
-        # 官方镜像 ghcr.io/github/github-mcp-server；-e 只传
-        # 变量名，令牌值由执行面从保险库解析进环境，不进参数。
-        "args": ["run", "-i", "--rm", "-e", GITHUB_TOKEN_ENV,
-                 "ghcr.io/github/github-mcp-server"],
+        # 钉版+只读参数唯一权威 src.common.github_mcp_status；
+        # -e 只传变量名，令牌值由执行面从保险库解析，不进参数。
+        "args": list(_GH_ARGS),
         # 只登记 vault 引用：明文令牌由机主存保险库同名条目，
         # 执行面 resolve_server_secrets 解析，配置/回显无明文。
         "env": {GITHUB_TOKEN_ENV: store.VAULT_REF_PREFIX + GITHUB_TOKEN_REF},
