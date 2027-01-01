@@ -112,7 +112,15 @@ def _required_companions(repo, changed, base=None, head=None):
             after = _pyproject_deps(repo, head or "")
             if before is not None and before == after:
                 continue
-        required.update(REGISTRY_COMPANIONS)
+        if path.startswith("packaging/ci-") and path.endswith(
+                "-poc-requirements.txt"):
+            # Isolated Actions POC pins are not runtime deps:
+            # SBOM/license inventory regen is a zero diff for
+            # them; their registry companions are NOTICE +
+            # oss-registry (CI 53211175750 merge gate).
+            required.update(["NOTICE.md", "oss-registry.yaml"])
+        else:
+            required.update(REGISTRY_COMPANIONS)
         if path in MANIFESTS:
             required.update(COMPANIONS)
         lock = LOCK_FOR.get(path.rsplit("/", 1)[-1])

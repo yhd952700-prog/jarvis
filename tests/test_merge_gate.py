@@ -122,3 +122,12 @@ def test_pyproject_non_dep_change_passes(tmp_path):
                    "[project]\ndependencies=[]\n"
                    "[tool.pytest.ini_options]\nmarkers=['x']\n"})
     assert check_diff(repo, "HEAD~1", "HEAD") == []
+
+def test_poc_requirements_companions(tmp_path):
+    files = dict(BASE)
+    files["oss-registry.yaml"] = "x\n"
+    repo = _repo(tmp_path, files)
+    _commit(repo, {"packaging/ci-x-poc-requirements.txt": "a==1\n",
+                   "NOTICE.md": "n x MIT\n",
+                   "oss-registry.yaml": "y\n"})
+    assert check_diff(repo, "HEAD~1", "HEAD") == []
