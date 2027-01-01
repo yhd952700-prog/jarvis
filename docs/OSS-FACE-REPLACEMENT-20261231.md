@@ -749,3 +749,25 @@
   处置：撤哈希锁+extra 钉装+workflow 步（不降 grype 门、
   不排除扫描），状态出口登记阻断；上游 orjson 修复或
   Langflow 去 orjson 后重跑整套。五条件真装✗真跑✗，不销账。
+
+## TTS 面 VoxCPM/CosyVoice 选一（2027-01-01 夜）
+- 选一：VoxCPM 2.0.3 胜出（OpenBMB，Apache-2.0 代码+权重，
+  PyPI 整套官方包，from_pretrained+generate+soundfile 官方
+  用法，声音克隆/设计面 Kokoro 无）。CosyVoice 落选：
+  Apache-2.0 但无 PyPI 包，官方装法 clone+子模块+conda
+  Python 3.10，与 Jarvis Python 3.12 打包冲突，模型下载
+  约 9.8GB；不装第二套克隆式 TTS。
+- 重活预检：torch>=2.5,<2.16（2.16 删 torch.jit.script 致
+  voxcpm import 崩，上游 issue 496），CPU wheel 索引避
+  CUDA 多 GB 载荷，最小官方权重 VoxCPM-0.5B，
+  load_denoiser=False 免额外模型；专用 tts-verify workflow
+  （60 分钟超时）整装真跑 scripts/voxcpm_tts_poc.py，
+  断言采样率/时长/有限样本/非静音 RMS。本机 1.5 核不装不跑。
+- 删自研：0 行（如实）。shipped TTS 权威仍 Kokoro-82M
+  ONNX（src/voice/tts.py）；VoxCPM 接线（克隆/设计面 vs
+  替换 Kokoro）须权威裁定，未裁定不进运行期依赖，仅
+  [voxcpm] extra 钉版+状态单出口+NOTICE 登记。
+- 五条件：真装△（Actions 整装待终态）真跑△（同左）
+  入口△（status 字段，无生产调用方）配套✓ CI△。
+  剩余：tts-verify 终态、权威裁定、前端真入口、QG 独立
+  验收。不销账。

@@ -1656,3 +1656,5 @@ Langflow (langflow 1.14.1, MIT, Copyright Langflow/DataStax): optional [langflow
 python-tuf (tuf 7.0.1, MIT OR Apache-2.0, The Update Framework contributors) + securesystemslib 1.6.0 (MIT OR Apache-2.0): optional [tuf] extra, secure update metadata single exit src/upgrade/tuf_client.py.
 
 OpenSandbox (opensandbox 1.3.2, Apache-2.0, The OpenSandbox Authors / AAIF): optional [sandbox] extra, self-hosted sandbox runtime single exit src/common/opensandbox_runtime.py; official server not bundled.
+
+VoxCPM (voxcpm 2.0.3, Apache-2.0, Copyright OpenBMB) + VoxCPM-0.5B weights (Apache-2.0): optional [voxcpm] extra, TTS status single exit src/common/voxcpm_tts_status.py; whole official set proven on Actions, weights not bundled.

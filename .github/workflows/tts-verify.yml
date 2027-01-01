@@ -1,0 +1,49 @@
+name: tts-verify
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/tts-verify.yml"
+      - "scripts/voxcpm_tts_poc.py"
+      - "src/common/voxcpm_tts_status.py"
+      - "tests/test_voxcpm_tts_face.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  voxcpm:
+    name: voxcpm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Heavy precheck (disk, python)
+        run: |
+          df -h .
+          python --version
+          free -h
+
+      - name: Install VoxCPM whole official set (CPU torch)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.5,<2.16"
+          python -m pip install "voxcpm==2.0.3" soundfile
+          python -c "import torch, voxcpm; print(torch.__version__)"
+
+      - name: VoxCPM official TTS POC (0.5B weights, CPU)
+        run: python scripts/voxcpm_tts_poc.py
