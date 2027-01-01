@@ -276,3 +276,28 @@ def test_20_qg_audit_flags_unreplenished(tmp_path):
                  (time.time() - 7200, buf["next"]["id"]))
     kinds = {(f["route"], f["kind"]) for f in sched.audit(conn)}
     assert ("sbom", "unclaimed_ready") in kinds
+
+
+def test_20_actions_heavy_not_blocked_by_local_heavy_slot(tmp_path):
+    """Priority inversion regression (2027-01-01): a lower-priority
+    heavy task occupying the single local heavy slot starved CI
+    (highest priority) even at 2/3 concurrency. Heavy work executed
+    on GitHub Actions must not consume the local heavy slot; the
+    3-route cap still applies."""
+    conn = fresh(tmp_path)
+    first = sched.claim(conn, "sbom", "w-sbom")  # may be light/heavy
+    # Force the local heavy slot occupied by a running heavy task.
+    conn.execute("UPDATE tasks SET resource='heavy' WHERE id=?",
+                 (first["id"],))
+    conn.commit()
+    # Local dispatch: CI heavy is throttled by the occupied slot.
+    route, task = sched.dispatch_next(conn, "w-local")
+    assert route != "ci" or task is None or task["resource"] != "heavy"
+    if task:
+        sched.block(conn, task["id"], "w-local", "test20 park")
+    # Actions dispatch: CI (highest priority) claims immediately.
+    route, task = sched.dispatch_next(conn, "w-ci", execution="actions")
+    assert route == "ci" and task is not None
+    assert task["resource"] == "heavy" and task["status"] == "running"
+    states = sched.route_states(conn, execution="actions")
+    assert states["ci"]["state"] == "executing"

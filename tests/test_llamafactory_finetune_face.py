@@ -17,9 +17,11 @@ def test_status_honest():
 
 def test_heavy_poc_on_actions_only():
     wf = (ROOT / ".github/workflows/finetune-verify.yml").read_text()
-    assert "llamafactory==0.9.5" in wf
-    assert "--torch-backend=cpu" in wf
-    assert "uv venv" in wf
+    closure = (ROOT / "packaging/ci-finetune-poc-requirements.txt").read_text()
+    assert "llamafactory==0.9.5" in closure  # pin lives in hashed closure
+    assert "ci-finetune-poc-requirements.txt" in wf
+    assert "--require-hashes" in wf
+    assert "download.pytorch.org/whl/cpu" in wf  # CPU torch, no CUDA payload
     poc = (ROOT / "scripts/llamafactory_poc.py").read_text()
     assert "llamafactory-cli" in poc
     assert "NOT_VERIFIED" in poc

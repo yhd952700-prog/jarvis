@@ -110,7 +110,7 @@ def fetch_verified_target(
 
 
 def fetch_verified_target_from_env(
-    target_path: str, env: dict[str, str] | None = None) -> Path:
+        target_path: str, env: dict[str, str] | None = None) -> Path:
     """按 JARVIS_TUF_* 配置走官方流程；配置缺失 fail-closed。"""
     source = os.environ if env is None else env
     status = tuf_status(source)

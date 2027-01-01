@@ -103,7 +103,7 @@ MIGRATION_ONLY_TABLES: frozenset[str] = frozenset(
 # index name -> (table, columns, unique); owner is the table's
 # registered owner in MIGRATION_ONLY_TABLE_AUTHORITY.
 RUNTIME_TABLE_INDEX_AUTHORITY: dict[
-        str, tuple[str, tuple[str, ...], bool]] = {
+    str, tuple[str, tuple[str, ...], bool]] = {
     "idx_principal": ("audit_events", ("principal_id",), False),
     "idx_scope": ("audit_events", ("scope",), False),
     "idx_timestamp": ("audit_events", ("timestamp",), False),

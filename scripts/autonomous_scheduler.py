@@ -322,12 +322,18 @@ def replenish(conn, route) -> int:
     return cur.rowcount
 
 
-def claim(conn, route, owner, lease_seconds=DEFAULT_LEASE_SECONDS, now=None):
-    """Atomically claim the next dependency-satisfied task for a route."""
+def claim(conn, route, owner, lease_seconds=DEFAULT_LEASE_SECONDS, now=None,
+          execution="local"):
+    """Atomically claim the next dependency-satisfied task for a route.
+
+    execution="actions": heavy work runs on GitHub Actions runners, so
+    the local heavy slot is not consumed (Hughes: heavy to Actions).
+    The 3-route concurrency cap still applies either way."""
     now = time.time() if now is None else now
     conn.execute("BEGIN IMMEDIATE")
     try:
-        task = _claim_locked(conn, route, owner, lease_seconds, now)
+        task = _claim_locked(conn, route, owner, lease_seconds, now,
+                             execution=execution)
         conn.execute("COMMIT")
         return task
     except Exception:
@@ -335,7 +341,7 @@ def claim(conn, route, owner, lease_seconds=DEFAULT_LEASE_SECONDS, now=None):
         raise
 
 
-def _claim_locked(conn, route, owner, lease_seconds, now):
+def _claim_locked(conn, route, owner, lease_seconds, now, execution="local"):
     """Claim body; caller must hold BEGIN IMMEDIATE. Heavy tasks are
     throttled to HEAVY_LOCAL_LIMIT concurrent local runners."""
     if True:
@@ -359,7 +365,8 @@ def _claim_locked(conn, route, owner, lease_seconds, now):
         for cand in candidates:
             if not _deps_done(conn, cand):
                 continue
-            if cand["resource"] == "heavy" and heavy_running >= HEAVY_LOCAL_LIMIT:
+            if cand["resource"] == "heavy" and execution != "actions" \
+                    and heavy_running >= HEAVY_LOCAL_LIMIT:
                 _event(conn, cand["id"], "throttled",
                        "heavy local limit reached; run on GitHub Actions")
                 continue
@@ -507,7 +514,7 @@ def buffer(conn, route):
     }
 
 
-def route_states(conn):
+def route_states(conn, execution="local"):
     """Exactly one of the five honest states per route. A route with
     no running task is never reported executing."""
     running_total = conn.execute(
@@ -528,7 +535,7 @@ def route_states(conn):
         elif counts.get("awaiting_review"):
             state, reason = "awaiting_review", "delivered, QG review owed"
         elif nxt and (running_total >= MAX_CONCURRENT_ROUTES or
-                      (nxt["resource"] == "heavy" and
+                      (execution != "actions" and nxt["resource"] == "heavy" and
                        heavy_running >= HEAVY_LOCAL_LIMIT)):
             state, reason = "resource_waiting", (
                 f"{running_total}/{MAX_CONCURRENT_ROUTES} routes executing")
@@ -545,14 +552,14 @@ def route_states(conn):
     return out
 
 
-def dispatch_next(conn, owner):
+def dispatch_next(conn, owner, execution="local"):
     """Claim for the highest-priority route with a ready task
     (CI > SBOM > database > rest), respecting the concurrency cap.
     Returns (route, task) or (None, None) when full / nothing ready."""
-    states = route_states(conn)
+    states = route_states(conn, execution=execution)
     for route in sorted(ROUTES, key=lambda r: ROUTE_PRIORITY[r]):
         if states[route]["state"] == "ready_to_claim":
-            task = claim(conn, route, owner)
+            task = claim(conn, route, owner, execution=execution)
             if task:
                 return route, task
     return None, None
@@ -653,6 +660,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init")
     p = sub.add_parser("claim"); p.add_argument("route"); p.add_argument("owner")
+    p.add_argument("--execution", choices=("local", "actions"), default="local")
     p = sub.add_parser("complete")
     p.add_argument("task"); p.add_argument("owner")
     p.add_argument("commit"); p.add_argument("evidence")
@@ -662,10 +670,12 @@ def main(argv=None):
     p.add_argument("--next-owner")
     sub.add_parser("tick")   # patrol: recover leases, replenish, report
     sub.add_parser("status")
-    sub.add_parser("states")
+    p = sub.add_parser("states")
+    p.add_argument("--execution", choices=("local", "actions"), default="local")
     sub.add_parser("audit")
     p = sub.add_parser("buffer"); p.add_argument("route")
     p = sub.add_parser("dispatch-next"); p.add_argument("owner")
+    p.add_argument("--execution", choices=("local", "actions"), default="local")
     sub.add_parser("demo")
     args = parser.parse_args(argv)
     if args.cmd == "demo":
@@ -676,7 +686,7 @@ def main(argv=None):
     if args.cmd == "init":
         print(f"seeded {seed(conn)} tasks; status={json.dumps(status(conn))}")
     elif args.cmd == "claim":
-        task = claim(conn, args.route, args.owner)
+        task = claim(conn, args.route, args.owner, execution=args.execution)
         print(json.dumps(task, ensure_ascii=False) if task else "NONE")
     elif args.cmd == "complete":
         print(complete(conn, args.task, args.owner, args.commit, args.evidence))
@@ -694,14 +704,14 @@ def main(argv=None):
     elif args.cmd == "status":
         print(json.dumps(status(conn), ensure_ascii=False))
     elif args.cmd == "states":
-        print(json.dumps(route_states(conn), ensure_ascii=False))
+        print(json.dumps(route_states(conn, execution=args.execution), ensure_ascii=False))
     elif args.cmd == "audit":
         print(json.dumps(audit(conn), ensure_ascii=False))
     elif args.cmd == "buffer":
         print(json.dumps(buffer(conn, args.route), ensure_ascii=False,
                          default=str))
     elif args.cmd == "dispatch-next":
-        route, task = dispatch_next(conn, args.owner)
+        route, task = dispatch_next(conn, args.owner, execution=args.execution)
         print(json.dumps({"route": route, "task": task},
                          ensure_ascii=False, default=str))
     return 0
