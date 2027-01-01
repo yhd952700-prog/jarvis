@@ -8,6 +8,17 @@
 name: garak-verify
 
 on:
+  # New workflow is not workflow_dispatch-able until it lands on the
+  # default branch; push trigger on the recovery branch is the true-run
+  # entry until then (paths-scoped, heavy install only on garak changes).
+  push:
+    branches: [recovery/ci-root-cause-20261231]
+    paths:
+      - ".github/workflows/garak-verify.yml"
+      - "packaging/ci-garak-poc-requirements.txt"
+      - "scripts/garak_redteam_poc.py"
+      - "src/common/garak_status.py"
+      - "tests/test_garak_actions_face.py"
   pull_request:
     paths:
       - ".github/workflows/garak-verify.yml"
