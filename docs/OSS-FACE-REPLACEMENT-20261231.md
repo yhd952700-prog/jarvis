@@ -463,9 +463,18 @@
   守卫换面12守卫）；payload 过滤真相归官方 Filter/
   FieldCondition，POC 真跑证跨 Space 不漏。
 - 五条件：真装△（锁/hash/SBOM/NOTICE 登记齐，pyproject
-  仅 >=1.9.0、本机未装、未随包）真跑△（CI POC 终态待验）
-  入口✓（qdrant-check）配套△（oss-registry 行本批更新，
-  SBOM/NOTICE 在册）CI 对应 SHA 待推公开终态。未齐不销账。
+  仅 >=1.9.0、本机未装、未随包）真跑✓（CI POC 步 success，
+  见下）入口✓（qdrant-check）配套△（oss-registry 行本批
+  更新，SBOM/NOTICE 在册）CI 对应 SHA 整 run 未绿。未齐
+  不销账。
+- CI 终态核销（接管线复核）：tools-verify run 53100833227
+  @9a414a62b、53101836011 @f8d409a28、53102179392
+  @4d1e97a2f 三轮 qdrant whole-package embedded vector POC
+  步均 success（hash 钉装整套官方嵌入式用法真跑 PASS，
+  跨 Space payload 过滤不漏）；整 run failure 分别因
+  echarts face6 步 / MCP face 步（他面欠账，非本面）。
+  本面真跑条件关闭；真装△（未随包）+配套△+整 run 绿
+  未齐，仍不销账。
 - QG 独立验收：不销账，无 P0/P1；P2 五条件真装/配套过满
   已降格△+registry 行更新，P3 审计文档 superseded 注记+
   POC wait=True 已修。
