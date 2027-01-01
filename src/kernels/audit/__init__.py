@@ -1391,6 +1391,12 @@ class AuditStore(Kernel):
                     self._conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
                 except sqlite3.Error:
                     pass
+                # Legacy isolation may open an implicit transaction
+                # for the pragma above; PRAGMA synchronous then dies
+                # "Safety level may not be changed inside a
+                # transaction" and reopen self-heal fails closed.
+                with contextlib.suppress(Exception):
+                    self._conn.commit()
                 # NOTE: PRAGMA journal_mode cannot be changed from inside a
                 # transaction, so it must stay above the BEGIN IMMEDIATE
                 # below. Charter decision 2 (base): never WAL -- WAL mmaps
@@ -1640,7 +1646,9 @@ class AuditStore(Kernel):
                     self._conn.execute(_stmt)
             self._conn.commit()
         except Exception:
-            self._conn.rollback()
+            if self._conn is not None:
+                with contextlib.suppress(Exception):
+                    self._conn.rollback()
             raise
 
     # ------------------------------------------------------------------ #
