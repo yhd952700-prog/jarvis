@@ -580,23 +580,24 @@ class TrayStatePoller(StoppableThreadMixin):
         self._spawn_thread("jarvis-tray-state", self._run, clear_stop=True)
 
     def stop(self) -> None:
-        # stop-check: tampered _stop/_thread must not crash shutdown
-        # (mixin stop already judges; this override bypassed it).
-        if isinstance(getattr(self, "_stop", None), threading.Event):
-            self._stop.set()
-        thread = getattr(self, "_thread", None)
-        if isinstance(thread, threading.Thread) and thread.is_alive():
-            thread.join(timeout=2.0)
-        self._thread = None
+        # Single-instance (v71): mixin stop keeps the handle while
+        # a hung poll is still stopping; clearing _thread here let
+        # a restart spawn a second poller beside the hung one.
+        # Join bound matches the old override (interval_s absent
+        # on the poller, so the mixin waits 1 + 1 seconds).
+        StoppableThreadMixin.stop(self)
 
     def _run(self) -> None:
-        while not self._stop.is_set():
+        # Capture this generation's event: a pending restart swaps
+        # self._stop for a fresh event only after this loop exits.
+        stop = self._stop
+        while not stop.is_set():
             try:
                 snapshot = self.poll_once()
                 self._on_snapshot(snapshot)
             except Exception:  # noqa: BLE001 - 状态轮询不能拖垮托盘
                 logger.warning("托盘状态轮询异常", exc_info=False)
-            self._stop.wait(self._interval)
+            stop.wait(self._interval)
 
     def poll_once(self) -> dict[str, Any]:
         """读一次快照；暂停期间顺带补暂停新出现的执行个体。"""
