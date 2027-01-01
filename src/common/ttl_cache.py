@@ -72,11 +72,22 @@ class BoundedTtlDict(dict):
         self._clock = clock
         self._cache: Any = self._new_cache()
 
+    def _timer(self) -> float:
+        reading = monotonic_reading(self._clock)
+        last = getattr(self, "_timer_last", None)
+        if last is not None and reading < last:
+            # Backward injected clock: old face expired entries
+            # stamped in the future; jump past ttl so upstream
+            # expiry clears them instead of extending life.
+            reading = last + self._ttl + 1.0
+        self._timer_last = reading
+        return reading
+
     def _new_cache(self) -> Any:
         return cachetools.TTLCache(
             maxsize=self._max_entries,
             ttl=self._ttl,
-            timer=lambda: monotonic_reading(self._clock),
+            timer=self._timer,
         )
 
     @staticmethod
@@ -111,13 +122,12 @@ class BoundedTtlDict(dict):
             return self._cache
         if config != (self._ttl, self._max_entries) or \
                 cache.ttl != config[0] or cache.maxsize != config[1]:
-            cache.expire()
-            live = list(cache.items())
+            # Tampered config fails closed empty: rebuilding with
+            # live entries would reset every TTL (QG P2-2, repeated
+            # tamper = infinite renewal). Legit config never
+            # changes after construction.
             self._ttl, self._max_entries = config
             self._cache = self._new_cache()
-            for key, value in live:
-                if self._key_ok(key):
-                    self._cache[key] = value
             return self._cache
         return cache
 
@@ -263,6 +273,12 @@ class BoundedTtlDict(dict):
     def __ne__(self, other: Any) -> bool:
         result = self.__eq__(other)
         return result if result is NotImplemented else not result
+
+    def copy(self):  # type: ignore[override]
+        return dict(self.items())
+
+    def __repr__(self) -> str:
+        return repr(dict(self.items()))
 
     def __reversed__(self):  # type: ignore[override]
         return reversed(list(self.keys()))

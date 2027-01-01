@@ -50,3 +50,39 @@ def test_contract_shell_retained():
     cache["x"] = 1
     assert dict(cache) == {"x": 1}
     assert isinstance(cache, dict)
+
+
+def test_copy_and_repr_show_live_entries():
+    from src.common.ttl_cache import BoundedTtlDict
+
+    cache = BoundedTtlDict(ttl_seconds=10, max_entries=2,
+                           clock=lambda: 1000.0)
+    cache["x"] = 1
+    assert cache.copy() == {"x": 1}
+    assert repr(cache) == "{'x': 1}"
+
+
+def test_tampered_config_cannot_renew_entries():
+    from src.common.ttl_cache import BoundedTtlDict
+
+    now = [1000.0]
+    cache = BoundedTtlDict(ttl_seconds=10, max_entries=2,
+                           clock=lambda: now[0])
+    cache["x"] = 1
+    now[0] += 9
+    cache._ttl = "junk"  # tamper clears, never resets TTL
+    assert "x" not in cache
+    cache["y"] = 2  # new entries live under judged default config
+    now[0] += 301
+    assert "y" not in cache
+
+
+def test_backward_clock_expires_entries():
+    from src.common.ttl_cache import BoundedTtlDict
+
+    now = [1000.0]
+    cache = BoundedTtlDict(ttl_seconds=10, max_entries=2,
+                           clock=lambda: now[0])
+    cache["x"] = 1
+    now[0] = 500.0  # injected clock jumps backward
+    assert "x" not in cache

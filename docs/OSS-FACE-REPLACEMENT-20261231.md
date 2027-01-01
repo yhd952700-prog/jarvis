@@ -43,15 +43,17 @@
 
 ### 面 1：TTL 缓存 → cachetools（MIT）2026-12-31
 - 换哪面：src/common/ttl_cache.py BoundedTtlDict 存储/过期/淘汰，
-  integrations 13 个适配器 _cached_* 共用（连接应用前端入口面）。
+  integrations 13 个适配器 _cached_* 共用。内部面：
+  网关/前端未引用这 13 个适配器，Hughes 点不到此链，
+  前端入口条件欠账（QG P2-3），不冒充已接通。
 - 换哪家：cachetools 8.0.5（MIT，已在锁 requirements.txt、
   SBOM/NOTICE 在册，本批 NOTICE/pyproject 注释同批更新）。
 - 删自研：手写 per-entry 时间戳表 _stamps、_prune_expired、
   _is_live、FIFO 淘汰循环全删；保留产品契约外壳（key/config/
-  clock 判定、dict 形调用面）。文件 268→267 行，净行数不冒充
+  clock 判定、dict 形调用面）。文件约 268 行（外壳保留，行数基本不变），净行数不冒充
   成绩——删的是自研核心算法，外壳是契约不是第二实现。
 - 证据：真装 cachetools==8.0.5 隔离真跑；新测 3 + 既有
-  expiry/cap、adapter、ior、tamper 共 7 passed（--noconftest，
+  expiry/cap、adapter、ior、tamper 共 8 passed（--noconftest，
   本机 conftest OOM 旧况）；ruff 干净。CI 对应 SHA 待推公开验，
   未绿前本面标「已换待 CI」，不销五条件。
 - 还剩：179 台账待给 133（其中已装待验 ≥10）、受限 19、
