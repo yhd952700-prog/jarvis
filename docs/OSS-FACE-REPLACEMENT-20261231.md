@@ -953,3 +953,17 @@
   账号 NOT_VERIFIED）入口△（status 字段，无生产调用方）
   配套✓ CI△。剩余：feishu-cli-verify 终态、Hughes 连
   账号裁定、前端真入口、QG 独立验收。不销账。
+- CI 终态：feishu-cli-verify run 53126033052 success
+  （首轮即绿，npm 整装 @larksuite/cli@1.0.102 added 7
+  packages，lark-cli version 1.0.102、--help 3664 字节、
+  无账号 auth status rc=3 fail-closed，PASS；真账号真发
+  真读 NOT_VERIFIED）。五条件更新：真装✓ 真跑✓（CLI 面）
+  入口△ 配套✓ CI△（本 workflow 绿，整仓 CI 终态另计）。
+  不销账待 Hughes 连账号裁定 + 前端真入口 + QG 独立验收。
+- QG 独立验收：无 P0/P1、不销账。P2：SBOM 仅顶层登记
+  （npm 实装 7 包 6 传递依赖未枚举，excluded 未打包）、
+  status PATH 探针不验钉版、chat_adapters 旧 feishu 条目
+  与 CLI 胜者关系待裁（无生产调用方，非第二运行权威，
+  Hughes 连账号时一并裁清保留哪面）。P3 POC 断言偏弱
+  （auth 子串放行、help 只查两词），下批加强。剩余：
+  Hughes 连账号裁定、前端真入口、真账号验证。
