@@ -31,6 +31,17 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Sole connection entry (H census batch 4): readonly probes for
+# stored-row/persisted/snapshot reads (the persisted audit_store.db
+# is never opened writer-capable), writer entry for deliberate
+# tamper UPDATEs on throwaway DBs, readonly backup source +
+# backup-target destination for the consistent snapshot.
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite,
+    connect_sqlite_backup_target,
+    connect_sqlite_readonly,
+)
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Declared expectation per chain. Changing one of these IS the decision; the
@@ -148,7 +159,7 @@ def probe_hc01() -> None:
     store.log_event(etype, "p-1", scope, "ok", details={"n": 1})
     ev2 = store.log_event(etype, "p-2", scope, "ok", details={"n": 2})
 
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite_readonly(db) as cx:
         rows = cx.execute(
             "SELECT seq, event_hash, hash_alg FROM audit_events ORDER BY seq"
         ).fetchall()
@@ -164,17 +175,17 @@ def probe_hc01() -> None:
     canonic_ok = sha256_hex(canon(rebuilt)) == ev2.event_hash
     ok0, _ = store.verify_integrity()
 
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite(db) as cx:
         cx.execute("UPDATE audit_events SET principal_id='TAMPERED' WHERE seq=?", (seq2,))
     ok_t, _ = store.verify_integrity()
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite(db) as cx:
         cx.execute("UPDATE audit_events SET principal_id=? WHERE seq=?",
                    (ev2.principal_id, seq2))
 
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite(db) as cx:
         cx.execute("UPDATE audit_events SET hash_alg='sha512-unknown' WHERE seq=?", (seq2,))
     ok_u, _ = store.verify_integrity()
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite(db) as cx:
         cx.execute("UPDATE audit_events SET hash_alg='sha256' WHERE seq=?", (seq2,))
 
     real = os.path.join(REPO_ROOT, "audit_store.db")
@@ -188,7 +199,7 @@ def probe_hc01() -> None:
     persistence = "DURABLE (SQLite file)"
     if os.path.isfile(real):
         try:
-            cx = sqlite3.connect(real)
+            cx = connect_sqlite_readonly(real)
             cols = {r[1] for r in cx.execute("PRAGMA table_info(audit_events)")}
             if "hash_alg" in cols:
                 total_rows = cx.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
@@ -202,14 +213,16 @@ def probe_hc01() -> None:
             # consistent snapshot: the SQLite backup API is safe against a live
             # writer, whereas copying the file is not.
             snap = os.path.join(tempfile.mkdtemp(prefix="p08f_hc01_snap_"), "snapshot.db")
-            src = sqlite3.connect("file:%s?mode=ro" % real, uri=True)
-            dst = sqlite3.connect(snap)
+            # query_only off: the backup API writes the destination
+            # file (source itself stays mode=ro).
+            src = connect_sqlite_readonly(real, query_only=False)
+            dst = connect_sqlite_backup_target(snap)
             with dst:
                 src.backup(dst)
             src.close()
             dst.close()
 
-            sx = sqlite3.connect(snap)
+            sx = connect_sqlite_readonly(snap)
             by_seq = sx.execute(
                 "SELECT seq, prev_event_hash, event_hash FROM audit_events ORDER BY seq"
             ).fetchall()
@@ -394,7 +407,7 @@ def probe_hc11() -> None:
         store = SqliteHumanIdentityStore(location=db)
         loaded = store.load_all()
         pristine = bool(loaded) and not store.last_load_report["rejected"]
-        with sqlite3.connect(db) as cx:
+        with connect_sqlite(db) as cx:
             cx.execute("UPDATE human_identities SET display_name='TAMPERED' WHERE principal=?",
                        (entry["principal"],))
         reloaded = SqliteHumanIdentityStore(location=db)

@@ -15,7 +15,14 @@ connection entry: scripts 28 files / 74 calls, total 79; after
 database-96c25808668c migrated six more scripts (local_attack_surface
 + bench_audit_append/scale readonly faces, audit_traceability +
 verify_hc11 tamper + candidate_stock16 fixture via writer entry):
-scripts 22 files / 66 calls, total 71. Any new file, new
+scripts 22 files / 66 calls, total 71; after
+database-264820f3ba18 migrated four more scripts (verify_audit_chain
+_no_fork, lifespan_live_smoke, audit_chain_key_e2e, candidate_tech
+_e2e): total 62; after database-abf407fa497e migrated both verify
+matrix scripts (verify_p08_final_status_matrix +
+verify_p08b_chain_matrix, readonly probes + tamper writers +
+snapshot backup faces): total 46, verify category zero. Any new
+file, new
 call, or alias import turns red; migrating a file to
 ``src.common.sqlite_connection`` shrinks the registry in the same diff.
 
@@ -70,8 +77,6 @@ BARE_CONNECT_REGISTRY = {
     "scripts/ops/backup_restore_drill.py": (5, "drill"),
     "scripts/ops/db_migration_drill.py": (9, "drill"),
     "scripts/upgrade_drill.py": (3, "drill"),
-    "scripts/verify_p08_final_status_matrix.py": (10, "verify"),
-    "scripts/verify_p08b_chain_matrix.py": (6, "verify"),
 }
 
 _CONNECT_RE = re.compile(r"\bsqlite3\.connect\s*\(")
@@ -103,7 +108,7 @@ def test_bare_connect_census_exactly_registered():
     # Alias imports bypass the census shape; only the registered
     # monkeypatch harness in backup_migration_e2e may use one.
     assert aliases == {"scripts/acceptance/backup_migration_e2e.py"}
-    assert sum(expected.values()) == 62
+    assert sum(expected.values()) == 46
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
@@ -115,9 +120,14 @@ def test_bare_connect_census_exactly_registered():
     # session_scale WAL/synchronous seed measurement semantics,
     # upgrade_drill cross-tree (--repo) no-src-import design,
     # forensic-probe never-imports-src, bench raw ceilings.
+    # Batch 4 (database-abf407fa497e): both verify matrix scripts --
+    # readonly stored-row/persisted/snapshot probes, writer tamper
+    # UPDATEs, readonly backup source (query_only off) + backup
+    # target; 16 calls migrated, 62 -> 46, verify category zero.
     assert cats == {"entry-body": 3, "drill-exemption": 1,
                     "acceptance": 3, "bench": 4,
-                    "forensic-probe": 5, "drill": 3, "verify": 2}, cats
+                    "forensic-probe": 5, "drill": 3}, cats
+    assert "verify" not in cats
     # Acceptance (database-ac7affb01753): operator-writer zero.
     assert "operator-writer" not in cats
     assert "scripts/backfill_knowledge_space.py" not in found
@@ -476,3 +486,50 @@ def test_batch3_migrated_faces_real_db(tmp_path):
     assert life.db_rows(
         str(forge_db),
         "SELECT count(*) FROM verification_checkpoints") == [(0,)]
+
+
+def test_batch4_verify_matrix_faces_real_db(tmp_path):
+    # database-abf407fa497e: verify_p08b HC-01 probe end-to-end on a
+    # real AuditStore (readonly stored-row read + writer tamper/
+    # restore faces all PASS), and verify_p08 HC-01 with a real
+    # persisted audit_store.db under a redirected REPO_ROOT --
+    # persisted probe + snapshot backup faces read it without
+    # mutating the source file.
+    import hashlib
+    import sys
+
+    def load(name, rel):
+        spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    p08b = load("verify_p08b_chain_matrix",
+                "scripts/verify_p08b_chain_matrix.py")
+    p08b.probe_hc01()
+    assert p08b.RESULTS and all(ok for ok, _, _ in p08b.RESULTS), \
+        p08b.RESULTS
+
+    from src.kernels.audit import AuditEventType, AuditScope, AuditStore
+
+    persisted = tmp_path / "audit_store.db"
+    store = AuditStore(db_path=str(persisted))
+    if hasattr(store, "initialize"):
+        store.initialize()
+    etype, scope = next(iter(AuditEventType)), next(iter(AuditScope))
+    store.log_event(etype, "p-1", scope, "ok", details={"n": 1})
+    store.log_event(etype, "p-2", scope, "ok", details={"n": 2})
+    before = hashlib.sha256(persisted.read_bytes()).hexdigest()
+
+    p08f = load("verify_p08_final_status_matrix",
+                "scripts/verify_p08_final_status_matrix.py")
+    p08f.REPO_ROOT = str(tmp_path)
+    p08f.probe_hc01()
+    facts = p08f.FACTS["HC-01"]
+    assert facts["tamper"] == "DETECTED", facts
+    assert facts["unknown_alg"] == "FAIL_CLOSED", facts
+    assert "2 rows carry a declaration" in facts["migration"], facts
+    assert "is_ok=True on 2 rows" in facts["runtime_artifact"], facts
+    # Persisted source opened readonly + readonly backup source only.
+    assert hashlib.sha256(persisted.read_bytes()).hexdigest() == before

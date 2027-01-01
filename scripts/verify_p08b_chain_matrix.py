@@ -29,11 +29,18 @@ import hashlib
 import importlib.util
 import json
 import os
-import sqlite3
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Sole connection entry (H census batch 4): readonly probe for the
+# stored-row read, writer entry for the deliberate tamper/restore
+# UPDATEs on the throwaway audit DB.
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite,
+    connect_sqlite_readonly,
+)
 
 RESULTS = []          # (ok, name, detail)
 UNVERIFIED = []       # (hc, what, why)      -- cannot be confirmed; never assumed
@@ -96,7 +103,7 @@ def probe_hc01() -> None:
     ev2 = store.log_event(etype, "principal-2", scope, "ok", details={"n": 2})
 
     # --- 1) hash_alg declaration -------------------------------------------
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite_readonly(db) as cx:
         rows = cx.execute(
             "SELECT seq, event_hash, prev_event_hash, hash_alg FROM audit_events ORDER BY seq"
         ).fetchall()
@@ -130,7 +137,7 @@ def probe_hc01() -> None:
           ev2.prev_event_hash == ev1.event_hash,
           "linkage by value")
 
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite(db) as cx:
         cx.execute("UPDATE audit_events SET prev_event_hash='CORRUPT' WHERE seq=?", (seq2,))
     # NOTE: AuditStore.verify_integrity() returns (is_ok, TOTAL_EVENTS) -- the
     # second element is a count of events, NOT a count of broken links. Assert
@@ -144,25 +151,25 @@ def probe_hc01() -> None:
           "(content hash unchanged by the corruption)",
           sha256_hex(canon(rebuilt)) == ev2.event_hash,
           "canonical recompute still matches")
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite(db) as cx:
         cx.execute("UPDATE audit_events SET prev_event_hash=? WHERE seq=?",
                    (ev1.event_hash, seq2))
 
     # --- 4) fail-closed on an UNKNOWN declared algorithm --------------------
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite(db) as cx:
         cx.execute("UPDATE audit_events SET hash_alg='sha512-unknown' WHERE seq=?", (seq2,))
     ok_u, total_u = store.verify_integrity()
     check(f"{hc}: unknown hash_alg -> fail-closed (counted broken, no default)",
           ok_u is False,
           f"is_ok={ok_u} (total={total_u})")
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite(db) as cx:
         cx.execute("UPDATE audit_events SET hash_alg='sha256' WHERE seq=?", (seq2,))
 
     # --- 5) GAP: a MISSING declaration silently falls back to default -------
     ok0, total0 = store.verify_integrity()
     check(f"{hc}: pristine chain verifies", ok0 is True,
           f"is_ok={ok0} (total={total0})")
-    with sqlite3.connect(db) as cx:
+    with connect_sqlite(db) as cx:
         cx.execute("UPDATE audit_events SET hash_alg='' WHERE seq=?", (seq2,))
     ok_f, total_f = store.verify_integrity()
     if ok_f is True:
