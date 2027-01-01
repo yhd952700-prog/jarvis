@@ -46,6 +46,20 @@ def test_generated_office_ids_are_canonical():
         assert space_id_or_none(oid) == oid
 
 
+def test_generated_bot_ids_and_jti_are_canonical():
+    # bot-<hex12> refused 6/300, jti uuid ~1/200 (CI 53097609464
+    # space_isolation + AUTH_TOKEN_INVALID on fresh creations).
+    from src.common.space_value import bot_id_or_none
+    from src.common.token_value import jti_or_none
+
+    for bid in ("bot-3164ab59c184", "bot-317aea705d85",
+                "bot-62d0b204b2b6", "bot-e1a75f5890b4"):
+        assert bot_id_or_none(bid) == bid
+    jti = "6a66cc84-0718-4221-ab12-ae935209d0d0"
+    assert jti_or_none(jti) == jti
+    assert bot_id_or_none("bot-3164ab59c184/evil") is None
+
+
 def test_generated_shape_exemption_does_not_widen():
     # Garbage shapes still refuse; exemption is exact-shape only.
     assert secret_name(

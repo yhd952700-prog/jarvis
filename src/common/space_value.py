@@ -973,7 +973,7 @@ def space_id_or_none(value: Any) -> Optional[str]:
     # secret battery cost ~70ms/id and broke the 5ms decision
     # budget. Exact generated shape only, no widening.
     if type(value) is str and re.fullmatch(
-            r"(?:sp|co|of)-[0-9a-f]{16}|(?:space|stask)-[0-9a-f]{12}",
+            r"(?:sp|co|of)-[0-9a-f]{16}|(?:space|stask|bot)-[0-9a-f]{12}",
             value):
         # Legacy SpaceStore-generated space-/stask- hex12 ids are
         # the same exact generated shape; the full battery

@@ -263,7 +263,19 @@ def subject_or_none(value: Any) -> Optional[str]:
     return None if text is None or _reserved_identity(text) else text
 
 
+def _is_uuid_shape(value: Any) -> bool:
+    # Minted jti is uuid4; the secret/PII battery randomly refuses
+    # ~0.5% of UUIDs, killing freshly minted tokens (CI AUTH 401s).
+    import re
+
+    return type(value) is str and re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}"
+        r"-[0-9a-f]{12}", value) is not None
+
+
 def jti_or_none(value: Any) -> Optional[str]:
+    if _is_uuid_shape(value):
+        return value
     text = _single_line(value, MAX_JTI_CHARS)
     return None if text is None or _reserved_identity(text) else text
 
@@ -1535,12 +1547,14 @@ def judged_jwt_payload(token: Any,
                 or any(_invisible(ch) for ch in key) \
                 or _secret_shaped(key) \
                 or (type(item) is str and _secret_shaped(item)
+                    and not (key == "jti" and _is_uuid_shape(item))
                     and not _sensitive_metadata_key(canonical)) \
                 or (type(item) is str
                     and any(_invisible(ch) for ch in item)) \
                 or (key == "sub" and type(item) is str
                     and subject_or_none(item) is None) \
                 or (key == "jti" and type(item) is str
+                    and not _is_uuid_shape(item)
                     and _single_line(item, MAX_SUBJECT_CHARS) is None) \
                 or (folded in reserved and key not in reserved):
             return None
