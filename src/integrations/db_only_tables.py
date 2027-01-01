@@ -96,10 +96,14 @@ MIGRATION_ONLY_TABLES: frozenset[str] = frozenset(
 # wired into alembic/env.py -- excludes exactly these registered
 # tables/indexes from autogenerate comparison, so autogenerate
 # proposes neither remove_index nor remove_table for them (measured
-# diff vs head: empty). An UNregistered runtime index is NOT
-# excluded: it still surfaces as remove_index and turns the drift
-# gate red until registered here with its owner in the same commit
-# as the migration/owner change that creates it.
+# diff vs head: empty). Measured limit (database-8021434b41bb
+# zero-ops regression, disproving the earlier claim here): excluding
+# a migration-only table also excludes its indexes from autogenerate
+# comparison, so an UNregistered runtime index does NOT surface in
+# autogenerate. Its guard is the drift gate's census exact-set
+# (RUNTIME_TABLE_INDEXES): register it here with its owner in the
+# same commit as the migration/owner change that creates it, or
+# that gate turns red.
 # index name -> (table, columns, unique); owner is the table's
 # registered owner in MIGRATION_ONLY_TABLE_AUTHORITY.
 RUNTIME_TABLE_INDEX_AUTHORITY: dict[
@@ -140,9 +144,11 @@ def autogenerate_include_object(object_, name, type_, reflected,
 
     Excludes exactly the registered migration-only runtime tables
     and their 14 registered indexes from autogenerate comparison;
-    everything else -- including any unregistered runtime index --
-    is compared normally, so new drift still surfaces instead of
-    being silently swallowed.
+    everything on ORM tables is compared normally, so ORM-side drift
+    still surfaces. Limit (measured database-8021434b41bb): an
+    excluded table's indexes are not compared at all, registered or
+    not -- unregistered runtime indexes are guarded by the drift
+    gate census exact-set, not by autogenerate.
     """
     if type_ == "table":
         return name not in MIGRATION_ONLY_TABLES

@@ -29,11 +29,33 @@ exact-set pinned so any addition/removal turns this gate red:
    alembic/env.py wires the registry's autogenerate_include_object so
    autogenerate proposes neither remove_index nor remove_table for the
    registered set -- measured compare_metadata diff vs head is EMPTY,
-   asserted below. An unregistered runtime index is not excluded and
-   turns this gate red (negative control below).
+   asserted below. An unregistered runtime index turns this gate
+   red via the census exact-set (negative control below); it does
+   not surface in autogenerate itself (see zero-ops note).
 
 ORM-declared indexes must all exist at head (missing = drift, no
 exception). A negative control proves the census detects injected drift.
+
+Zero-ops regression (database-8021434b41bb): autogenerate against
+migrated head -- with env.py's exact compare options
+(compare_type/compare_server_default/include_object) -- yields zero
+operations through every entry point (compare_metadata diff empty,
+produce_migrations upgrade+downgrade ops empty, ``alembic check``
+clean). Without the include_object hook the same comparison proposes
+exactly the registered exceptions and nothing else (remove_table =
+27 registered minus alembic_version, which alembic itself excludes;
+remove_index = the 14 registered), exact-set pinned by name. Negative
+controls prove injected ORM-side drift (extra column/table/index)
+still surfaces through the hook and fails ``alembic check``, and that
+the hook excludes only the exact registered (index name, table)
+pairs -- a registered name on the wrong table is not excluded.
+Measured limit of the hook (database-8021434b41bb): excluding a
+migration-only table also excludes its indexes from autogenerate
+comparison, so an unregistered runtime-table index does NOT surface
+in autogenerate -- the census above (exact-set RUNTIME_TABLE_INDEXES)
+is its guard, asserted in the negative control. Earlier registry
+comments claiming autogenerate surfaces it were disproven by this
+regression and corrected in db_only_tables.py.
 """
 from __future__ import annotations
 
@@ -139,17 +161,44 @@ def _census(db_path: Path) -> dict:
     }
 
 
-def _migrate_head(tmp_path: Path, monkeypatch) -> Path:
-    from alembic import command
+def _alembic_cfg(db: Path):
     from alembic.config import Config
 
-    db = tmp_path / "drift_gate.db"
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db.as_posix()}")
     cfg = Config(str(REPO / "alembic.ini"))
     cfg.set_main_option("script_location", str(REPO / "alembic"))
     cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db.as_posix()}")
-    command.upgrade(cfg, "head")
+    return cfg
+
+
+def _migrate_head(tmp_path: Path, monkeypatch) -> Path:
+    from alembic import command
+
+    db = tmp_path / "drift_gate.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db.as_posix()}")
+    command.upgrade(_alembic_cfg(db), "head")
     return db
+
+
+# env.py configure parity (both offline and online): the zero-ops
+# regression must compare exactly what real autogenerate compares.
+_AUTOGENERATE_OPTS = {"compare_type": True,
+                      "compare_server_default": True}
+
+
+def _compare(db: Path, *, filtered: bool):
+    from alembic.autogenerate import compare_metadata
+    from alembic.runtime.migration import MigrationContext
+    from sqlalchemy import create_engine
+
+    from src.integrations.orm_models import Base
+
+    opts = dict(_AUTOGENERATE_OPTS)
+    if filtered:
+        opts["include_object"] = autogenerate_include_object
+    engine = create_engine(f"sqlite:///{db.as_posix()}")
+    with engine.connect() as conn:
+        return compare_metadata(
+            MigrationContext.configure(conn, opts=opts), Base.metadata)
 
 
 @requires_migrations
@@ -196,8 +245,8 @@ def test_census_detects_injected_drift(tmp_path, monkeypatch):
         census["migration_only_indexes"])
     assert census["migration_only_tables"] != MIGRATION_ONLY_TABLES
     assert census["migration_only_indexes"] != MIGRATION_ONLY_INDEXES
-    # Unregistered runtime-table index: seen by the census and NOT
-    # excluded from autogenerate (only the registered 14 are).
+    # Unregistered runtime-table index: seen by the census exact-set
+    # (autogenerate does not compare excluded tables' indexes).
     assert ("ix_drift_probe_runtime", "audit_events",
             ("principal_id",), False) in census["runtime_table_indexes"]
     assert census["runtime_table_indexes"] != RUNTIME_TABLE_INDEXES
@@ -273,3 +322,134 @@ def test_runtime_table_index_authority_evidence_per_index():
             encoding="utf-8", errors="ignore")
         assert name in owner_src, (name, owner)
         assert table in owner_src, (name, table, owner)
+
+
+@requires_migrations
+def test_autogenerate_zero_ops_at_head_exact_exceptions(
+        tmp_path, monkeypatch):
+    """database-8021434b41bb: autogenerate vs migrated head is zero
+    operations through every entry point, and the unfiltered diff is
+    exactly the registered exceptions (by name, nothing else)."""
+    from alembic import command
+    from alembic.autogenerate import produce_migrations
+    from alembic.runtime.migration import MigrationContext
+    from sqlalchemy import create_engine
+
+    from src.integrations.orm_models import Base
+
+    db = _migrate_head(tmp_path, monkeypatch)
+
+    # Unfiltered: exactly the registered exceptions, exact-set by
+    # name. alembic_version is excluded by alembic itself, so the
+    # remove_table set is the 27 registered minus that one.
+    unfiltered = _compare(db, filtered=False)
+    remove_tables = {d[1].name for d in unfiltered
+                     if isinstance(d, tuple) and d[0] == "remove_table"}
+    remove_indexes = {(d[1].name, d[1].table.name) for d in unfiltered
+                      if isinstance(d, tuple) and d[0] == "remove_index"}
+    other = [d for d in unfiltered
+             if not (isinstance(d, tuple)
+                     and d[0] in ("remove_table", "remove_index"))]
+    assert remove_tables == set(MIGRATION_ONLY_TABLES) - {
+        "alembic_version"}, sorted(remove_tables)
+    assert len(remove_tables) == 26
+    assert remove_indexes == {(name, table) for name, table, _c, _u
+                              in RUNTIME_TABLE_INDEXES}, (
+        sorted(remove_indexes))
+    assert len(remove_indexes) == 14
+    assert other == [], other
+
+    # Filtered (env.py wiring): zero diff, zero produced ops.
+    assert _compare(db, filtered=True) == []
+    engine = create_engine(f"sqlite:///{db.as_posix()}")
+    with engine.connect() as conn:
+        script = produce_migrations(
+            MigrationContext.configure(
+                conn, opts={**_AUTOGENERATE_OPTS,
+                            "include_object":
+                                autogenerate_include_object}),
+            Base.metadata)
+    assert (script.upgrade_ops.ops if script.upgrade_ops else []) == []
+    assert (script.downgrade_ops.ops
+            if script.downgrade_ops else []) == []
+
+    # True autogenerate entry point through alembic/env.py itself:
+    # ``alembic check`` must find no pending upgrade ops at head.
+    command.check(_alembic_cfg(db))
+
+    # env.py parity: both configure calls carry the exact options
+    # this regression compares with, not a test-only approximation.
+    env_src = (REPO / "alembic" / "env.py").read_text(encoding="utf-8")
+    assert env_src.count("compare_type=True") == 2
+    assert env_src.count("compare_server_default=True") == 2
+    assert env_src.count(
+        "include_object=autogenerate_include_object") == 2
+
+
+@requires_migrations
+def test_autogenerate_negative_control_injected_drift_surfaces(
+        tmp_path, monkeypatch):
+    """Injected drift must surface through the include_object hook
+    (zero-ops above is not the hook swallowing everything) and fail
+    ``alembic check``."""
+    from alembic import command
+    from alembic.util.exc import AutogenerateDiffsDetected
+
+    db = _migrate_head(tmp_path, monkeypatch)
+    assert _compare(db, filtered=True) == []
+    with sqlite3.connect(db) as conn:
+        conn.execute("ALTER TABLE goals ADD COLUMN drift_probe TEXT")
+        conn.execute("CREATE TABLE drift_probe_table (id TEXT)")
+        conn.execute("CREATE INDEX ix_drift_probe ON tasks (status)")
+        conn.execute(
+            "CREATE INDEX ix_drift_probe_runtime "
+            "ON audit_events (principal_id)")
+        conn.commit()
+    diff = _compare(db, filtered=True)
+    kinds = sorted(d[0] for d in diff if isinstance(d, tuple) and d)
+    # ORM-side drift surfaces through the hook. The runtime-table
+    # index does not (its table is excluded from comparison -- see
+    # module docstring); the census exact-set is its guard.
+    assert kinds == ["remove_column", "remove_index",
+                     "remove_table"], diff
+    names = {getattr(d[-1], "name", None) for d in diff
+             if isinstance(d, tuple) and d}
+    assert names == {"drift_probe", "drift_probe_table",
+                     "ix_drift_probe"}, diff
+    census = _census(db)
+    assert ("ix_drift_probe_runtime", "audit_events",
+            ("principal_id",), False) in census["runtime_table_indexes"]
+    assert census["runtime_table_indexes"] != RUNTIME_TABLE_INDEXES
+    with pytest.raises(AutogenerateDiffsDetected):
+        command.check(_alembic_cfg(db))
+
+
+def test_include_object_excludes_exact_registered_pairs_only():
+    """Precision pin: the hook excludes only the exact registered
+    tables and (index name, table) pairs; everything else -- a
+    registered index name on the wrong table, an unregistered
+    index, ORM tables, columns -- is compared normally."""
+    from types import SimpleNamespace
+
+    def idx(name, table):
+        return SimpleNamespace(
+            name=name, table=SimpleNamespace(name=table))
+
+    for table in MIGRATION_ONLY_TABLES:
+        assert autogenerate_include_object(
+            None, table, "table", True, None) is False, table
+    assert autogenerate_include_object(
+        None, "tasks", "table", True, None) is True
+    assert autogenerate_include_object(
+        None, "drift_probe_table", "table", True, None) is True
+    for name, table, _cols, _unique in RUNTIME_TABLE_INDEXES:
+        assert autogenerate_include_object(
+            idx(name, table), name, "index", True, None) is False, name
+        # Same registered name on a different table: not excluded.
+        assert autogenerate_include_object(
+            idx(name, "tasks"), name, "index", True, None) is True, name
+    assert autogenerate_include_object(
+        idx("ix_unregistered", "audit_events"),
+        "ix_unregistered", "index", True, None) is True
+    assert autogenerate_include_object(
+        None, "status", "column", True, None) is True
