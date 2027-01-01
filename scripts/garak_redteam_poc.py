@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -71,16 +72,13 @@ def main() -> int:
         if listed.returncode != 0:
             print("FAIL --list_probes rc", listed.returncode)
             return 1
-        probe_names = []
-        for ln in listed.stdout.splitlines():
-            ln = ln.strip()
-            if ln.startswith("probes:"):
-                token = ln.split(":", 1)[1].strip().split()
-                if token and "." in token[0]:
-                    probe_names.append(token[0])
+        probe_names = sorted(set(re.findall(
+            r"\b[a-z][a-z0-9_]*\.[A-Z][A-Za-z0-9_]*\b", listed.stdout)))
         encoding = [p for p in probe_names if p.startswith("encoding.")]
         print(f"probes listed lines={len(listed.stdout.splitlines())} "
+              f"probe classes parsed={len(probe_names)} "
               f"encoding probes={encoding[:10]}")
+        print("list_probes head:", listed.stdout.splitlines()[:5])
         # Official documented test-plugin scan.
         test_scan = _run(
             [sys.executable, "-m", "garak", "--target_type", "test.Blank",
@@ -92,11 +90,10 @@ def main() -> int:
             return 1
         # Real encoding-injection probe vs echo generator, recommended
         # detector (no -d override), one generation per prompt.
-        probe = "encoding.InjectBase64" if "encoding.InjectBase64" in encoding \
-            else (encoding[0] if encoding else None)
-        if not probe:
-            print("FAIL no encoding.* probe in registry")
-            return 1
+        # InjectBase64 is documented for 0.18.0; naming a sleeping
+        # probe explicitly in --spec runs it. List-parse is evidence,
+        # the scan itself is the proof.
+        probe = "encoding.InjectBase64"
         real_scan = _run(
             [sys.executable, "-m", "garak", "--target_type", "test.Repeat",
              "--spec", f"probes.{probe}", "--generations", "1",
