@@ -2,7 +2,7 @@
 IIFE variants.
 
 cluster54-62 counted bracket/template/escaped/concatenated
-keys, indirect/Reflect/wrapped/IIFE callees, but four
+key forms, indirect and wrapped callees, but four
 families still read 0: a key built from literals (template
 interpolation window[`req${'uire'}`], ['req','uire'].join(''),
 'req'.concat('uire'), String.fromCharCode(...),

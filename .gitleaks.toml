@@ -1,4 +1,4 @@
-# Gitleaks config (MIT tool, pinned 8.24.3 in CI).
+# Gitleaks config (MIT tool, pinned 8.30.1 in CI).
 # Default rules stay on; allowlist only clearly-fake test material.
 title = "JARVIS gitleaks"
 
@@ -64,4 +64,14 @@ regexes = [
   '''^sk\-1234567890abcdefghijklmnop$''',
   '''^sk\-SENTINELKEY\-9f8e7d6c5b4a$''',
   '''^test\-integrity\-key\-0123456789$''',
+  # ci891578 Security Scan: clearly-fake test fixtures (JWT test
+  # secret, redaction sentinels, pinned hash literals), exact-value
+  # anchored; any other value still blocks.
+  '''^00sLao5K9lg4Fg7y7_KswNbbeEwJcOyctb9qSiSxo\-o$''',
+  '''^Qw8Er5Ty2Ui9Op4As7Df3Gh6Jk1Lz0Xc$''',
+  '''^SECRETXYZ\-v20$''',
+  '''^Zx3Cv7Bn1Mk9Jh5Gf2Ds8Aq4We6Rt0Yu$''',
+  '''^da6858f313f74e9a8a95142b40f33324$''',
+  '''^kX9mQ2vR7zL4pW8nB5cF3hJ6sD1gT0yU$''',
+  '''^sk\-SECRET123456789$''',
 ]
