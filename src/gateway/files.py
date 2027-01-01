@@ -50,11 +50,14 @@ Space 分区（company_space，一 Space 一文件区）
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import json
 import logging
 import os
 import re
 import shutil
+import threading
 import time
 import uuid
 from typing import Any, Dict, List, Optional
@@ -89,6 +92,55 @@ from ..common.policy_value import DOT_SEGMENTS, EMPTY_DOT_SEGMENTS, EMPTY_OR_DOT
 router = APIRouter(prefix="/v1/files", tags=["files"])
 
 logger = logging.getLogger(__name__)
+
+# Async upload endpoints (files upload + tus PATCH) must not run
+# route/membership DB reads, upload scan, atomic write/fsync or
+# the tus per-upload threading lock on the gateway loop: one slow
+# disk stalled every other request (probe heartbeat gap >1s).
+# Bounded admission on a dedicated pool shared by both upload
+# faces; full fails fast 503 retryable before touching disk, and
+# the slot is released only when the worker thread truly ends
+# (cancel of the awaiting request cannot free it early, so a
+# cancelled upload cannot double-write past the cap).
+_FILE_BLOCKING_LOCK = threading.Lock()
+_FILE_BLOCKING_INFLIGHT = 0
+_FILE_BLOCKING_POOL: concurrent.futures.ThreadPoolExecutor | None = None
+
+
+def _max_file_blocking_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_FILE_MAX_BLOCKING_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 8
+    except ValueError:
+        value = 8
+    return max(1, min(64, value))
+
+
+async def _run_file_blocking(fn):
+    global _FILE_BLOCKING_INFLIGHT, _FILE_BLOCKING_POOL
+    with _FILE_BLOCKING_LOCK:
+        if _max_file_blocking_in_flight() <= _FILE_BLOCKING_INFLIGHT:
+            raise HTTPException(status_code=503, detail={
+                "code": "file_write_busy", "retryable": True,
+                "message": "文件写入繁忙，稍后再试。"})
+        if _FILE_BLOCKING_POOL is None:
+            _FILE_BLOCKING_POOL = \
+                concurrent.futures.ThreadPoolExecutor(
+                    max_workers=64,
+                    thread_name_prefix="jarvis-file-blocking")
+        _FILE_BLOCKING_INFLIGHT += 1
+        pool = _FILE_BLOCKING_POOL
+
+    def _release(_future):
+        global _FILE_BLOCKING_INFLIGHT
+        with _FILE_BLOCKING_LOCK:
+            _FILE_BLOCKING_INFLIGHT = max(
+                0, _FILE_BLOCKING_INFLIGHT - 1)
+
+    future = pool.submit(fn)
+    future.add_done_callback(_release)
+    return await asyncio.wrap_future(future)
 
 # 单次读取上限：控制台/审计员读取文件内容，绝不能把超大文件拖进内存。
 _MAX_READ_BYTES = 5_000_000
@@ -1523,27 +1575,40 @@ async def upload_file(
     filename = (file.filename or "").strip().replace("\\", "/").split("/")[-1].strip()
     if not filename or filename in DOT_SEGMENTS:
         raise HTTPException(status_code=422, detail="请选择要上传的文件")
-    _assert_safe_new_name(filename)
-    route = _route(context, account, path, for_write=True)
-    _assert_route_writable(context, route)
-    physical_root, owner, mode = route.physical_root, route.owner, route.mode
-    rel_dir = route.inner
-    _assert_safe_new_dir_path(rel_dir)
-    within_account = route.within_account
-    _assert_not_internal_root_write(
-        route, f"{rel_dir}/{filename}".strip("/") if rel_dir else filename)
-    if rel_dir:
-        abs_dir = _resolve(rel_dir, physical_root, within_account=within_account, context=context, mode=mode)
-    else:
-        abs_dir = physical_root
-    os.makedirs(abs_dir, exist_ok=True)
-    abs_path = _resolve(
-        f"{rel_dir}/{filename}".strip("/") if rel_dir else filename,
-        physical_root,
-        within_account=within_account, context=context, mode=mode
-    )
-    logical_path = f"{route.prefix}/{rel_dir}/{filename}".strip("/")
-    logical_path = "/".join(part for part in logical_path.split("/") if part)
+
+    def _prepare():
+        # Route/membership reads + path resolution off the loop;
+        # makedirs waits for the write phase so a busy rejection
+        # there still touches no disk.
+        _assert_safe_new_name(filename)
+        route = _route(context, account, path, for_write=True)
+        _assert_route_writable(context, route)
+        physical_root, owner, mode = (
+            route.physical_root, route.owner, route.mode)
+        rel_dir = route.inner
+        _assert_safe_new_dir_path(rel_dir)
+        within_account = route.within_account
+        _assert_not_internal_root_write(
+            route,
+            f"{rel_dir}/{filename}".strip("/") if rel_dir else filename)
+        if rel_dir:
+            abs_dir = _resolve(
+                rel_dir, physical_root,
+                within_account=within_account, context=context, mode=mode)
+        else:
+            abs_dir = physical_root
+        abs_path = _resolve(
+            f"{rel_dir}/{filename}".strip("/") if rel_dir else filename,
+            physical_root,
+            within_account=within_account, context=context, mode=mode
+        )
+        logical_path = f"{route.prefix}/{rel_dir}/{filename}".strip("/")
+        logical_path = "/".join(
+            part for part in logical_path.split("/") if part)
+        return route, owner, abs_dir, abs_path, logical_path
+
+    route, owner, abs_dir, abs_path, logical_path = \
+        await _run_file_blocking(_prepare)
     # 先读满（10MB 上限）算内容哈希：Idempotency-Key 指纹含内容
     # sha256，同键同内容回放不重写（mtime 不变），同键异内容 409。
     chunks = []
@@ -1562,32 +1627,41 @@ async def upload_file(
         chunks.append(block)
     await file.close()
     content = b"".join(chunks)
-    from src.security.upload_scan import scan_bytes
-    _scan = scan_bytes(content, filename)
-    if not _scan.ok:
-        raise HTTPException(status_code=422, detail="upload scan failed: " + ",".join(_scan.findings))
-    import hashlib
-    content_sha256 = hashlib.sha256(content).hexdigest()
 
-    def _do():
-        # 唯一权威原子写（同保存面）：新文件 0600、既有权限保留、
-        # 符号链接目标整体替换不跟随；旧手写弱副本已删。
-        atomic_write_bytes(abs_path, content)
-        logger.info(
-            "files: uploaded %s (%d bytes) by %s",
-            logical_path, written, context.principal)
-        return {
-            "path": logical_path,
-            "account": owner or None,
-            "size": written,
-            "mtime": int(os.path.getmtime(abs_path)),
-            "scope": _scope_block(owner, mode, context, route),
-        }
-    return idempotent_response(
-        context.principal, idempotency_key, "POST", "/v1/files/upload",
-        {"filename": filename, "path": path, "account": account,
-         "size": written, "content_sha256": content_sha256},
-        201, _do)
+    def _finish():
+        # Scan + hash + idempotent atomic write (fsync) off the
+        # loop; busy fails fast before any of it touches disk.
+        from src.security.upload_scan import scan_bytes
+        _scan = scan_bytes(content, filename)
+        if not _scan.ok:
+            raise HTTPException(
+                status_code=422,
+                detail="upload scan failed: " + ",".join(_scan.findings))
+        import hashlib
+        content_sha256 = hashlib.sha256(content).hexdigest()
+
+        def _do():
+            # 唯一权威原子写（同保存面）：新文件 0600、既有权限保留、
+            # 符号链接目标整体替换不跟随；旧手写弱副本已删。
+            os.makedirs(abs_dir, exist_ok=True)
+            atomic_write_bytes(abs_path, content)
+            logger.info(
+                "files: uploaded %s (%d bytes) by %s",
+                logical_path, written, context.principal)
+            return {
+                "path": logical_path,
+                "account": owner or None,
+                "size": written,
+                "mtime": int(os.path.getmtime(abs_path)),
+                "scope": _scope_block(owner, route.mode, context, route),
+            }
+        return idempotent_response(
+            context.principal, idempotency_key, "POST", "/v1/files/upload",
+            {"filename": filename, "path": path, "account": account,
+             "size": written, "content_sha256": content_sha256},
+            201, _do)
+
+    return await _run_file_blocking(_finish)
 
 
 # ─── 写入口：新建文件夹 / 重命名 ──────────────────────────────

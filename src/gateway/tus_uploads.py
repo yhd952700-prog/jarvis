@@ -645,58 +645,71 @@ async def tus_patch(
     if offset < 0:
         raise HTTPException(status_code=400, detail="Upload-Offset 无效",
                             headers=_tus_headers())
-    # Pre-check under the lock, stream outside it (holding a threading
-    # lock across await would stall the event loop and can deadlock a
-    # concurrent PATCH on the same session), then re-check under the
-    # lock before writing: a racing PATCH that landed meanwhile makes
-    # this one a 409 with nothing written, as before.
-    with _upload_lock(upload_id):
-        record, _ = _owned_record(context, upload_id)
-        _check_not_expired(record)
-        current = judged_part_offset(_offset_of(upload_id), record["length"])
-        if current is None:
-            _discard(upload_id)
-            raise files_mod._neutral_not_found()
-        if offset != current:
-            # 规范：offset 不符 409 且不得改写已收字节。
-            raise HTTPException(
-                status_code=409, detail="Upload-Offset mismatch",
-                headers=_tus_headers({"Upload-Offset": str(current)}))
-        remaining = int(record["length"]) - current
+    # Pre-check under the lock, stream outside it, then re-check
+    # under the lock before writing: a racing PATCH that landed
+    # meanwhile makes this one a 409 with nothing written, as
+    # before. Both sync phases (threading-lock acquire, record
+    # read, chunk append, atomic record save, finalize scan +
+    # replace) run on the shared bounded file pool, never on the
+    # gateway loop: a contended lock or slow disk stalled every
+    # request (probe heartbeat gap 1.26s). Busy fails fast 503
+    # retryable before writing; the client resumes by offset.
+    def _precheck():
+        with _upload_lock(upload_id):
+            record, _ = _owned_record(context, upload_id)
+            _check_not_expired(record)
+            current = judged_part_offset(
+                _offset_of(upload_id), record["length"])
+            if current is None:
+                _discard(upload_id)
+                raise files_mod._neutral_not_found()
+            if offset != current:
+                # 规范：offset 不符 409 且不得改写已收字节。
+                raise HTTPException(
+                    status_code=409, detail="Upload-Offset mismatch",
+                    headers=_tus_headers({"Upload-Offset": str(current)}))
+            return current, int(record["length"]) - current
+
+    current, remaining = await files_mod._run_file_blocking(_precheck)
     body = await _read_capped_patch(request, remaining)
     if body is None:
         raise HTTPException(
             status_code=413,
             detail="chunk exceeds Upload-Length",
             headers=_tus_headers({"Upload-Offset": str(current)}))
-    with _upload_lock(upload_id):
-        record, abs_path = _owned_record(context, upload_id)
-        _check_not_expired(record)
-        current = judged_part_offset(_offset_of(upload_id), record["length"])
-        if current is None:
-            _discard(upload_id)
-            raise files_mod._neutral_not_found()
-        if offset != current:
-            raise HTTPException(
-                status_code=409, detail="Upload-Offset mismatch",
-                headers=_tus_headers({"Upload-Offset": str(current)}))
-        if current + len(body) > int(record["length"]):
-            raise HTTPException(
-                status_code=413,
-                detail="chunk exceeds Upload-Length",
-                headers=_tus_headers({"Upload-Offset": str(current)}))
-        if body:
-            with open(_part_path(upload_id), "ab") as sink:
-                sink.write(body)
-        new_offset = current + len(body)
-        record["expires_at"] = time.time() + _TUS_TTL_SECONDS
-        _save_record(record)
-        if new_offset == int(record["length"]):
-            _finalize(context, record, abs_path)
-        return Response(status_code=204, headers=_tus_headers({
-            "Upload-Offset": str(new_offset),
-            "Upload-Expires": _expires_header(record),
-        }))
+
+    def _write():
+        with _upload_lock(upload_id):
+            record, abs_path = _owned_record(context, upload_id)
+            _check_not_expired(record)
+            current = judged_part_offset(
+                _offset_of(upload_id), record["length"])
+            if current is None:
+                _discard(upload_id)
+                raise files_mod._neutral_not_found()
+            if offset != current:
+                raise HTTPException(
+                    status_code=409, detail="Upload-Offset mismatch",
+                    headers=_tus_headers({"Upload-Offset": str(current)}))
+            if current + len(body) > int(record["length"]):
+                raise HTTPException(
+                    status_code=413,
+                    detail="chunk exceeds Upload-Length",
+                    headers=_tus_headers({"Upload-Offset": str(current)}))
+            if body:
+                with open(_part_path(upload_id), "ab") as sink:
+                    sink.write(body)
+            new_offset = current + len(body)
+            record["expires_at"] = time.time() + _TUS_TTL_SECONDS
+            _save_record(record)
+            if new_offset == int(record["length"]):
+                _finalize(context, record, abs_path)
+            return Response(status_code=204, headers=_tus_headers({
+                "Upload-Offset": str(new_offset),
+                "Upload-Expires": _expires_header(record),
+            }))
+
+    return await files_mod._run_file_blocking(_write)
 
 
 @router.delete("/{upload_id}")
