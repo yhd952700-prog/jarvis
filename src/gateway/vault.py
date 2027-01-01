@@ -799,7 +799,10 @@ def request_entry_use_internal(entry_id: str, agent_id: str,
         title=f"Bot 使用保险库条目「{entry['label']}」待审批",
         category=USE_CATEGORY, action=USE_ACTION,
         operation_type=USE_OPERATION,
-        detail=(f"条目类型 {entry['type']}（{entry_id}）；"
+        # Raw entry_id hex in detail randomly reads secret-shaped
+        # to detail judgement and kills the request; resource
+        # already binds the entry, detail stays human text.
+        detail=(f"条目类型 {entry['type']}；"
                 f"用途：{purpose or '未填写'}；"
                 "批准后仅放行一次，明文不经浏览器回显。"),
         actor=actor, resource=resource, space_id=space_id)

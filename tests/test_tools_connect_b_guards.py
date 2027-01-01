@@ -55,11 +55,15 @@ def test_piper_shape_and_unavailable():
 
 
 def test_chart_spec():
+    # Face6: whole official ECharts SSR renders a real SVG file;
+    # package not installed -> honest unavailable, never a spec
+    # dressed as a chart.
     out = chart_echarts_spec("t", "bar", ["a", "b"], [1, 2.5])
-    assert out["success"] is True
-    assert out["option"]["series"][0]["data"] == [1.0, 2.5]
-    pie = chart_echarts_spec("", "pie", ["a"], [3])
-    assert pie["option"]["series"][0]["data"] == [{"name": "a", "value": 3.0}]
+    if out["success"]:
+        assert out["engine"] == "echarts-6.1.0-ssr"
+        assert out["bytes"] > 0 and out["path"].endswith(".svg")
+    else:
+        assert out["status"] == "unavailable"
     assert chart_echarts_spec("t", "radar", ["a"], [1])["success"] is False
     assert chart_echarts_spec("t", "bar", ["a"], [1, 2])["success"] is False
     assert chart_echarts_spec("t", "bar", ["a"], [math.nan])["success"] is False
