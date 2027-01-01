@@ -31,7 +31,7 @@ def test_notice_frontend_versions_match_lock():
     packages = lock["packages"]
     for rel in NOTICES:
         rows = _frontend_rows((ROOT / rel).read_text())
-        assert len(rows) == 51, f"{rel}: {len(rows)} frontend rows, want 51"
+        assert len(rows) == 52, f"{rel}: {len(rows)} frontend rows, want 52"
         mismatched = {
             name: (ver, packages.get(f"node_modules/{name}", {}).get("version"))
             for name, ver in rows.items()
