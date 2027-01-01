@@ -48,6 +48,11 @@ import psutil
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
+# Sole connection entry (H census batch 7): the duplicate-turn and
+# db_integrity probes read the isolated instance's DBs read-only
+# (mode=ro + query_only); they never open a store writer-capable.
+from src.common.sqlite_connection import connect_sqlite_readonly  # noqa: E402
+
 
 def _load_instance_module():
     """复用既有的隔离实例封装（真实子进程 + 独立数据目录 + 文件日志）。"""
@@ -883,7 +888,7 @@ def phase_two_tabs(ctx: Context, rounds: int = 12) -> None:
     db_path = Path(ctx.instance.root) / "conversations.sqlite3"
     duplicate_turns: List[Tuple[int, int]] = []
     if db_path.exists():
-        with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as connection:
+        with connect_sqlite_readonly(db_path) as connection:
             rows = connection.execute(
                 "SELECT turn, COUNT(*) FROM conversation_turns "
                 "WHERE principal_id = ? GROUP BY turn HAVING COUNT(*) != 2 "
@@ -1197,7 +1202,7 @@ def db_integrity(ctx: Context) -> Dict[str, Any]:
         if not path.exists():
             continue
         try:
-            with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as connection:
+            with connect_sqlite_readonly(path) as connection:
                 status = connection.execute("PRAGMA quick_check").fetchone()
                 results[name] = str(status[0]) if status else "unknown"
         except sqlite3.Error as exc:
@@ -1205,7 +1210,7 @@ def db_integrity(ctx: Context) -> Dict[str, Any]:
     usage = root / "usage.sqlite3"
     if usage.exists():
         try:
-            with sqlite3.connect(f"file:{usage}?mode=ro", uri=True) as connection:
+            with connect_sqlite_readonly(usage) as connection:
                 results["usage_rows"] = int(
                     connection.execute("SELECT COUNT(*) FROM account_usage_events").fetchone()[0]
                 )

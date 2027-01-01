@@ -62,9 +62,21 @@ import hashlib
 import json
 import os
 import shutil
-import sqlite3
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Sole connection entry (H census batch 7): readonly backup source
+# (query_only off, the backup API writes the destination; the source
+# itself stays mode=ro, non-immutable exactly as before so a live WAL
+# is read consistently), backup-target copy, readonly event load.
+# This script already imports src.kernels in --self-test, so there is
+# no never-imports-src contract to preserve here.
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite_backup_target,
+    connect_sqlite_readonly,
+)
 
 PLACEHOLDER_RULES = {
     "unadjudicated", "default_deny", "error", "none", "unknown",
@@ -112,9 +124,9 @@ def copy_source_readonly(source: str) -> str:
         raise SystemExit(f"source db not found: {source}")
     tmp_dir = tempfile.mkdtemp(prefix="basis_view_")
     dest = os.path.join(tmp_dir, "working_copy.db")
-    src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    src = connect_sqlite_readonly(source, query_only=False)
     try:
-        dst = sqlite3.connect(dest)
+        dst = connect_sqlite_backup_target(dest)
         try:
             src.backup(dst)
         finally:
@@ -125,7 +137,7 @@ def copy_source_readonly(source: str) -> str:
 
 
 def load_events(db_path: str):
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = connect_sqlite_readonly(db_path)
     try:
         cur = conn.execute(
             "SELECT seq, event_id, event_type, principal_id, scope, timestamp, "

@@ -84,6 +84,20 @@ import sqlite3
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# Sole connection entry (H census batch 7). Evidence integrity is
+# preserved exactly: the source is still opened mode=ro + immutable=1
+# (zero sidecars beside the frozen store), the copy is a backup-target
+# destination, and records are read from the copy read-only. Importing
+# src.common.sqlite_connection is side-effect free (dependency-free
+# package, no AUDIT_DB_PATH read, no store initialisation), so it
+# cannot touch the source; only the connection discipline is shared.
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite_backup_target,
+    connect_sqlite_readonly,
+)
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -284,12 +298,14 @@ def backup_to_temp_copy(source_path: str) -> str:
     # ``immutable=1`` promises SQLite that the file cannot change, so it skips
     # locking and never materialises -wal/-shm -- making the zero-side-effect
     # claim true for WAL-mode sources too.
-    src = sqlite3.connect(
-        f"file:{os.path.abspath(source_path)}?mode=ro&immutable=1", uri=True
+    # query_only off: the backup API writes the destination file
+    # (the source itself stays mode=ro + immutable).
+    src = connect_sqlite_readonly(
+        os.path.abspath(source_path), immutable=True, query_only=False
     )
     tmp_dir = tempfile.mkdtemp(prefix="derive_audit_view_copy_")
     copy_path = os.path.join(tmp_dir, "audit_store.copy.db")
-    dst = sqlite3.connect(copy_path)
+    dst = connect_sqlite_backup_target(copy_path)
     try:
         src.backup(dst)
     finally:
@@ -497,7 +513,7 @@ def derive_audit_view(source_path: str, out_dir: str, allow_stale: bool = False)
     # 2) Work only on an isolated copy.
     copy_path = backup_to_temp_copy(source_path)
     try:
-        conn = sqlite3.connect(copy_path)
+        conn = connect_sqlite_readonly(copy_path)
         try:
             records = load_chain_records(conn)
             sorted_records = resort_and_recompute(records)

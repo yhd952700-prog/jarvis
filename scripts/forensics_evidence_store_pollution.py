@@ -81,6 +81,11 @@ def main() -> int:
     snap = _open_readonly(target)
     # Open the temp COPY directly (writable flag is harmless: it is a throwaway
     # snapshot, never the original). The frozen store is only ever read via copy.
+    # Deliberately bare (census batch 7 disposition): this script's
+    # evidence contract is NEVER imports src/* -- importing the sole
+    # connection entry would break that contract for zero gain on a
+    # throwaway byte-copy, so the single bare connect stays registered
+    # as forensic-probe in tests/test_h_bare_connect_fk_audit.py.
     conn = sqlite3.connect(str(snap), timeout=30.0)
     conn.row_factory = sqlite3.Row
     try:

@@ -30,7 +30,16 @@ database-63c395c53b0f migrated the ops drill scripts
 (backup_restore_drill all 5 faces; db_migration_drill 7 of 9, the
 concurrent-WAL writer face deliberately bare -- the sole writer
 entry switches journal back to DELETE and would destroy the WAL
-concurrency under test): total 27. Any new
+concurrency under test): total 27; after
+database-6d3b1e4247f8 migrated the forensic-probe scripts
+(multiuser_concurrency_e2e readonly probes, derive_audit_view
+immutable source + backup target + readonly copy,
+derive_decision_basis_view readonly source/copy/load, e6b_check
+seed writer) -- 10 calls, total 17; the sole remaining
+forensic-probe, forensics_evidence_store_pollution, stays bare by
+disposition: its evidence contract is NEVER imports src/*, so
+importing the connection entry would break the contract for zero
+gain on a throwaway byte-copy. Any new
 file, new
 call, or alias import turns red; migrating a file to
 ``src.common.sqlite_connection`` shrinks the registry in the same diff.
@@ -42,7 +51,8 @@ Categories (authority for staying bare):
 - acceptance/bench/verify/drill: throwaway or snapshot DBs created by
   the script itself; no live-store dual-write.
 - forensic-probe: read-only/immutable/copy-first inspection of a live
-  DB; never writes the source.
+  DB; never writes the source. Sole remainder after batch 7:
+  forensics_evidence_store_pollution (NEVER-imports-src contract).
 - operator-writer: none left -- backfill_knowledge_space migrated to
   src.common.sqlite_connection in database-ac7affb01753 (enterprise
   source readonly entry; vector mirror readonly on dry-run, writer
@@ -72,12 +82,8 @@ BARE_CONNECT_REGISTRY = {
     "src/reliability/chaos_drill.py": (2, "drill-exemption"),
     "scripts/autonomous_scheduler.py": (1, "entry-body"),
     "scripts/acceptance/backup_scale_bench.py": (1, "bench"),
-    "scripts/acceptance/multiuser_concurrency_e2e.py": (3, "forensic-probe"),
     "scripts/acceptance/session_scale_baseline.py": (2, "bench"),
     "scripts/bench_audit_chain.py": (1, "bench"),
-    "scripts/derive_audit_view.py": (3, "forensic-probe"),
-    "scripts/derive_decision_basis_view.py": (3, "forensic-probe"),
-    "scripts/e6b_check.py": (1, "forensic-probe"),
     "scripts/forensics_evidence_store_pollution.py": (1, "forensic-probe"),
     "scripts/measure_coldstart_fsync.py": (1, "bench"),
     "scripts/ops/db_migration_drill.py": (2, "drill"),
@@ -120,7 +126,7 @@ def test_bare_connect_census_exactly_registered():
     harness = (ROOT / "scripts/acceptance/backup_migration_e2e.py").read_text()
     assert '"sitecustomize.py"' in harness
     assert "_sqlite3.connect = connect" in harness
-    assert sum(expected.values()) == 27
+    assert sum(expected.values()) == 17
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
@@ -157,8 +163,22 @@ def test_bare_connect_census_exactly_registered():
     # target entry is not a generic WAL writer), upgrade_drill
     # cross-tree, forensic-probe never-imports-src, bench raw
     # ceilings, session_scale/backup_scale WAL faces.
+    # Batch 7 (database-6d3b1e4247f8): forensic-probe scripts --
+    # multiuser readonly duplicate-turn/integrity/usage probes (3),
+    # derive_audit_view immutable readonly backup source (query_only
+    # off) + backup target + readonly copy load (3; importing the
+    # dependency-free src.common entry cannot touch the frozen
+    # source), derive_decision_basis_view readonly backup source +
+    # backup target + readonly load (3; already imports src.kernels
+    # in --self-test), e6b_check seed writer via writer entry (1;
+    # ledger already DELETE, goal_id has no FK, steps follow tasks);
+    # 10 calls migrated, 27 -> 17. Deliberately not migrated:
+    # forensics_evidence_store_pollution (NEVER-imports-src evidence
+    # contract, pinned below), db_migration_drill WAL face,
+    # upgrade_drill cross-tree, bench/session_scale/backup_scale
+    # WAL faces.
     assert cats == {"entry-body": 3, "drill-exemption": 1,
-                    "bench": 4, "forensic-probe": 5,
+                    "bench": 4, "forensic-probe": 1,
                     "drill": 2}, cats
     assert "verify" not in cats
     assert "acceptance" not in cats
@@ -832,3 +852,221 @@ def test_batch6_ops_drill_faces_real_db(tmp_path):
     assert "Deliberately bare (census batch 6 disposition" in source
     assert "pragma journal_mode=WAL" in source
     assert len(_CONNECT_RE.findall(source)) == 2
+
+
+def test_batch7_forensic_probe_faces_real_db(tmp_path):
+    # database-6d3b1e4247f8: forensic-probe scripts on real DBs --
+    # derive_audit_view immutable source (hash + zero sidecars),
+    # derive_decision_basis_view readonly copy/load (live WAL, path
+    # with '?'), multiuser db_integrity readonly probes, e6b seed
+    # writer under FK-on; forensics disposition pinned + truly run.
+    import ast
+    import hashlib
+    import json
+    import subprocess
+    import sys
+    import time
+    import types
+    from typing import Any, Dict
+
+    from src.common.sqlite_connection import (
+        connect_sqlite,
+        connect_sqlite_readonly,
+    )
+
+    def digest(p):
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+
+    def load(name, rel):
+        spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    audit_ddl = (
+        "CREATE TABLE audit_events (event_id TEXT PRIMARY KEY,"
+        " event_type TEXT, principal_id TEXT, scope TEXT,"
+        " timestamp REAL, correlation_id TEXT, outcome TEXT,"
+        " details TEXT, event_hash TEXT, prev_event_hash TEXT,"
+        " created_at REAL, seq INTEGER, hash_alg TEXT)")
+
+    # derive_audit_view: WAL-mode source, checkpointed + closed so no
+    # sidecar pre-exists; immutable derivation must create none and
+    # leave source bytes untouched.
+    derive = load("derive_audit_view_b7", "scripts/derive_audit_view.py")
+    src_db = tmp_path / "audit_store.db"
+    conn = sqlite3.connect(str(src_db))
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute(audit_ddl)
+        for i in range(3):
+            rec = {"event_id": f"e{i}", "event_type": "state_change",
+                   "principal_id": "sys", "scope": "L1",
+                   "timestamp": 3000.5 + i, "correlation_id": f"c{i}",
+                   "outcome": "ok", "details": None}
+            conn.execute(
+                "INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?,?,"
+                "NULL,?,?,?)",
+                (rec["event_id"], rec["event_type"], rec["principal_id"],
+                 rec["scope"], rec["timestamp"], rec["correlation_id"],
+                 rec["outcome"], None,
+                 derive.canonical_content_hash(rec),
+                 3000.0 + i, i + 1, "sha256"))
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+    assert not (tmp_path / "audit_store.db-wal").exists()
+    before = digest(src_db)
+    result = derive.derive_audit_view(str(src_db), str(tmp_path / "out"))
+    assert result["summary"]["total_records"] == 3
+    assert digest(src_db) == before
+    assert not (tmp_path / "audit_store.db-wal").exists()
+    assert not (tmp_path / "audit_store.db-shm").exists()
+
+    # derive_decision_basis_view: live WAL source (writer still open,
+    # committed rows only in -wal) copied via readonly backup source;
+    # '?' in the path proves URI escaping via the entry.
+    basis = load("derive_decision_basis_view_b7",
+                 "scripts/derive_decision_basis_view.py")
+    live = tmp_path / "basis?live.db"
+    writer = sqlite3.connect(str(live))
+    try:
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute(audit_ddl)
+        writer.execute(
+            "INSERT INTO audit_events VALUES ('b1','grant','p','L0',"
+            "4000.5,'cb','ok',?, 'h', NULL, 4000.0, 1, 'sha256')",
+            (json.dumps({"grant_id": "g1"}),))
+        writer.commit()
+        assert pathlib.Path(str(live) + "-wal").exists()
+        live_before = digest(live)
+        working = basis.copy_source_readonly(str(live))
+        try:
+            events = basis.load_events(working)
+        finally:
+            pathlib.Path(working).unlink()
+        assert [e["event_id"] for e in events] == ["b1"]
+        assert events[0]["details"]["grant_id"] == "g1"
+        assert digest(live) == live_before  # source never written
+    finally:
+        writer.close()
+
+    # multiuser db_integrity: extracted real function (module import
+    # would pull httpx/psutil + the whole e2e harness).
+    source = (ROOT / "scripts/acceptance/"
+              "multiuser_concurrency_e2e.py").read_text()
+    assert len(_CONNECT_RE.findall(source)) == 0
+    assert source.count("connect_sqlite_readonly(") == 3
+    tree = ast.parse(source)
+    funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+             and n.name == "db_integrity"]
+    assert len(funcs) == 1
+    ns = {"Path": pathlib.Path, "Dict": Dict, "Any": Any,
+          "sqlite3": sqlite3, "Context": object,
+          "connect_sqlite_readonly": connect_sqlite_readonly}
+    exec(compile(ast.Module(body=funcs, type_ignores=[]),
+                 "multiuser-db_integrity", "exec"), ns)
+    root = tmp_path / "instance"
+    root.mkdir()
+    for name, ddl, rows in [
+            ("conversations.sqlite3",
+             "CREATE TABLE conversation_turns (turn INTEGER,"
+             " principal_id TEXT)",
+             "INSERT INTO conversation_turns VALUES (1, 'p')"),
+            ("usage.sqlite3",
+             "CREATE TABLE account_usage_events (id INTEGER)",
+             "INSERT INTO account_usage_events VALUES (1), (2)")]:
+        c = connect_sqlite(str(root / name))
+        try:
+            c.execute(ddl)
+            c.execute(rows)
+            c.commit()
+        finally:
+            c.close()
+    hashes = {p.name: digest(p) for p in root.iterdir()}
+    ctx = types.SimpleNamespace(
+        instance=types.SimpleNamespace(root=str(root)))
+    integrity = ns["db_integrity"](ctx)
+    assert integrity["conversations.sqlite3"] == "ok"
+    assert integrity["usage.sqlite3"] == "ok"
+    assert integrity["usage_rows"] == 2
+    assert "audit_store.db" not in integrity  # missing skipped
+    assert {p.name: digest(p) for p in root.iterdir()} == hashes
+
+    # e6b seed_tasks: extracted real function, FK-on writer entry
+    # against a ledger-shaped DB (task_steps FK -> tasks).
+    e6b_source = (ROOT / "scripts/e6b_check.py").read_text()
+    assert len(_CONNECT_RE.findall(e6b_source)) == 0
+    tree = ast.parse(e6b_source)
+    funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+             and n.name == "seed_tasks"]
+    assert len(funcs) == 1
+    ns = {"Path": pathlib.Path, "time": time, "sys": sys, "REPO": ROOT,
+          "api": lambda *a, **k: (200, {})}
+    exec(compile(ast.Module(body=funcs, type_ignores=[]),
+                 "e6b-seed_tasks", "exec"), ns)
+    e6b_tmp = tmp_path / "e6b"
+    (e6b_tmp / "data").mkdir(parents=True)
+    ledger = e6b_tmp / "data" / "jarvis_tasks.db"
+    c = connect_sqlite(str(ledger))
+    try:
+        c.execute(
+            "CREATE TABLE tasks (task_id TEXT PRIMARY KEY,"
+            " goal_id TEXT NOT NULL, title TEXT, description TEXT,"
+            " status TEXT, assignee_type TEXT, assignee_id TEXT,"
+            " assignee_name TEXT, owner_account_id TEXT,"
+            " created_at REAL, updated_at REAL, last_seen_at REAL)")
+        c.execute(
+            "CREATE TABLE task_steps (step_id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL REFERENCES tasks(task_id)"
+            " ON DELETE CASCADE, step_key TEXT, seq INTEGER,"
+            " name TEXT, status TEXT, last_seen_at REAL)")
+        c.commit()
+    finally:
+        c.close()
+    ns["seed_tasks"](str(e6b_tmp), "tok")
+    c = connect_sqlite_readonly(ledger)
+    try:
+        assert c.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == 3
+        assert c.execute(
+            "SELECT COUNT(*) FROM task_steps").fetchone()[0] == 2
+        assert c.execute("PRAGMA foreign_key_check").fetchall() == []
+        mode = c.execute("PRAGMA journal_mode").fetchone()[0]
+        assert str(mode).lower() == "delete"
+    finally:
+        c.close()
+
+    # forensics disposition: pinned bare, NEVER-imports-src intact,
+    # and truly run against a synthetic frozen store (hash intact).
+    forensics = (ROOT / "scripts/"
+                 "forensics_evidence_store_pollution.py").read_text()
+    assert "Deliberately bare (census batch 7 disposition" in forensics
+    assert "NEVER imports ``src/*``" in forensics
+    assert "from src" not in forensics and "import src" not in forensics
+    assert len(_CONNECT_RE.findall(forensics)) == 1
+    frozen = tmp_path / "frozen.db"
+    c = connect_sqlite(str(frozen))
+    try:
+        c.execute(audit_ddl)
+        c.execute("CREATE TABLE chain_state (id INTEGER PRIMARY KEY,"
+                  " last_seq INTEGER, last_hash TEXT)")
+        c.execute(
+            "INSERT INTO audit_events VALUES ('f1','state_change',"
+            "'sys','L1',5000.5,'cf','ok',NULL,'h',NULL,5000.0,1,"
+            "'sha256')")
+        c.execute("INSERT INTO chain_state VALUES (1, 1, 'abc123')")
+        c.commit()
+    finally:
+        c.close()
+    frozen_before = digest(frozen)
+    proc = subprocess.run(
+        [sys.executable,
+         str(ROOT / "scripts/forensics_evidence_store_pollution.py"),
+         str(frozen)],
+        capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    assert "[total events] 1" in proc.stdout
+    assert "FORENSICS COMPLETE" in proc.stdout
+    assert digest(frozen) == frozen_before

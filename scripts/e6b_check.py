@@ -155,12 +155,19 @@ def run_s1(page, token):
     check("555-logout", page.query_selector("#login-principal") is not None)
 
 def seed_tasks(tmp, token):
-    import sqlite3
+    # Sole connection entry (H census batch 7): seed writer goes
+    # through connect_sqlite (FK on, journal DELETE discipline -- the
+    # gateway ledger already runs that shape, so no journal switch
+    # surprises the live gateway; tasks.goal_id carries no FK and
+    # task_steps rows follow their tasks, so FK-on seeding is safe).
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from src.common.sqlite_connection import connect_sqlite
     api("GET", "/v1/tasks?limit=1", token)  # 台账懒创建，先触发建库
     dbs = list(Path(tmp).rglob("jarvis_tasks.db"))
     assert dbs, f"ledger db not found under {tmp}"
     now = time.time()
-    con = sqlite3.connect(str(dbs[0]))
+    con = connect_sqlite(str(dbs[0]))
     rows = [
         ("e6b-task-1", "goal-1", "E6B甲任务", "pending", now - 3600),
         ("e6b-task-2", "goal-1", "E6B乙任务", "failed", now - 7200),
