@@ -1,4 +1,4 @@
-# dbos face-8 POC hashed pins, extracted from uv.lock closure of dbos==3.9.0
+# dbos face-8 POC hashed pins, extracted from uv.lock closure of dbos 3.9.0
 # (incl psycopg[binary] + sqlalchemy[asyncio] extras). Regenerate from uv.lock; do not hand-edit hashes.
 click==8.5.1 \
     --hash=sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4 \

@@ -121,7 +121,6 @@ def test_pure_async_timeout_retries_immediately(tmp_path):
     calls = 0
 
     async def main():
-        nonlocal calls
         sched = _scheduler(tmp_path)
 
         async def handler():

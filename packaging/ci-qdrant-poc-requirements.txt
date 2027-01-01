@@ -1,4 +1,4 @@
-# qdrant face-12 POC hashed pins, extracted from uv.lock closure of qdrant-client==1.20.0.
+# qdrant face-12 POC hashed pins, extracted from uv.lock closure of qdrant-client 1.20.0.
 # Regenerate from uv.lock; do not hand-edit hashes.
 annotated-types==0.8.0 \
     --hash=sha256:13b2beaad985e05e2d6407ee4c4f35590b11f8d693a258a561055cac8f64cab7 \

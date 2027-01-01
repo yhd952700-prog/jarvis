@@ -22,7 +22,6 @@ Covered here, all true-run against a real on-disk ledger:
 """
 from __future__ import annotations
 
-import os
 import signal
 import sqlite3
 import subprocess

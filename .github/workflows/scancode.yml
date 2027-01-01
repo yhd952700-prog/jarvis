@@ -54,7 +54,7 @@ jobs:
             # "full-repo" scan silently skipped 403 tracked files.
             # A glob matching nothing stays literal and scancode
             # errors on the missing path instead of skipping quietly.
-            targets: "sdk frontend plugins release-lock solutions Jarvis-O examples eap oss-ecosystem config infra configs alembic signing installer go-engine spikes skill_packages releases design nginx.conf fuzz assets evals click-audit-* shots-fe-cmd-* w*-frontend-shots"
+            targets: "sdk frontend plugins release-lock solutions Jarvis-O examples eap oss-ecosystem config infra configs alembic signing installer go-engine spikes skill_packages releases design nginx.conf fuzz assets eval evals click-audit-* shots-fe-cmd-* w*-frontend-shots"
           - shard: root-files
             targets: "__ROOT_FILES__"
     steps:

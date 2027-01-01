@@ -15,7 +15,7 @@ from src.common.expiry import (
     epoch_expired, epoch_not_yet_valid, finite_epoch, finite_ttl,
     iso_expired)
 from src.common.http_headers import (
-    HttpHeadersError, headers_from_mapping_or_pairs)
+    headers_from_mapping_or_pairs)
 from src.common.install_manifest import (
     InstallManifestError, manifest_digest, short_sha)
 from src.common.text_table import TextTableError, render_record_table

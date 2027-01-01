@@ -12,7 +12,7 @@ faces and internal _budget recursion params excluded by口径.
 import os
 
 from src.common import (
-    browser_value, confirm_value, context_value, diagnostics_value,
+    confirm_value, context_value, diagnostics_value,
     embedding_value, evaluator_value, hotkey_value, mascot_value,
     ops_value, prune_value, purge_value, sandbox_value, span_value,
     tracker_value, trello_value, upgrade_value, vector_value,
