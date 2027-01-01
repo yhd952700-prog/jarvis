@@ -107,7 +107,9 @@ jobs:
         run: python scripts/promptfoo_eval_poc.py
 
       - name: echarts whole-package SSR chart POC (face 6)
-        run: python scripts/echarts_chart_poc.py
+        run: |
+          python -m pip install prometheus-client==0.26.0
+          python scripts/echarts_chart_poc.py
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |
