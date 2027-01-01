@@ -225,7 +225,7 @@
   （init svg/ssr + setOption + renderToSVGString + dispose）
   无 DOM 真出 SVG。选 echarts 整套官方包，chart.js 落选不装
   第二权威。echarts node_modules 约 59MB 如实登记。
-- 删自研：手拼 option 规格返回删（约 14 行），工具改走
+- 删自研：手拼 option 规格返回删（15 行），工具改走
   frontend/scripts/echarts-render.mjs 官方 SSR 真渲染 SVG
   落数据目录 charts/，未装 echarts 如实 unavailable 不拿
   规格冒充图表。校验外壳保留（产品契约）。
@@ -242,3 +242,11 @@
 - 还剩：298 队列赢家63/不重复103/落选110/受限22；
   大自研面余浏览器爬取/持久化/向量余面/语音余面/可观测/
   安全扫描等逐面换。
+
+- QG 独立验收（32763e77d）：不销账，无 P0/P1；真跑字节级
+  复现 3997/4247/3078B，守卫 4 passed。P2：SBOM 缺
+  echarts/zrender/tslib、入口权限元数据过期（已修：exec
+  权限+描述改真渲染）、本地树未装 echarts 入口 unavailable
+  打包包含未验。P3：chart.js 落选仓内无日志、CI POC 绕
+  lock integrity、触发路径缺 lock（已补）。销账还差 CI
+  终态绿+SBOM npm+打包包含验证。

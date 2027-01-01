@@ -452,10 +452,10 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "name": "chart_echarts_spec",
         "source": "src/ai/tools/oss_tools.py:chart_echarts_spec",
         "description": "把数据做成图表",
-        "permission": "只算规格不写文件；默认关闭，需用户在设置里打开",
+        "permission": "本机 node 跑 ECharts 渲染 SVG 写数据目录 charts/；默认关闭，需用户在设置里打开",
         "available": True,
         "grade": "B",
-        "permissions": [],
+        "permissions": ["exec"],
         "confirm": "none",
         "source_kind": "plugin",
     },
@@ -1502,7 +1502,7 @@ def build_plugin_tools() -> List[Tool]:
         ),
         (
             "jarvis.tools.chart", "chart_echarts_spec", "1.0.0",
-            "数据转 ECharts 图表规格",
+            "数据用 ECharts 渲染成图表 SVG",
             "tools.chart",
             {"type": "object", "properties": {
                 "title": {"type": "string", "default": ""},

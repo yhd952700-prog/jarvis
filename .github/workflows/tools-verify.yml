@@ -23,6 +23,9 @@ on:
       - "scripts/echarts_chart_poc.py"
       - "frontend/scripts/echarts-render.mjs"
       - "src/ai/tools/oss_tools.py"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - "tests/test_echarts_face6.py"
   workflow_dispatch:
 
 permissions:
