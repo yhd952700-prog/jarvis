@@ -26,9 +26,10 @@ def langflow_status() -> Dict[str, Any]:
     # PATH probe only; the tool itself is never executed.
     return path_tool_status(
         'Langflow', 'MIT', ('langflow',), 'runs_langflow',
-        'status only; MIT whole official set pinned 1.14.1 in '
-        '[langflow] extra, Actions whole-install POC '
-        'scripts/langflow_poc.py; 464-package transitive tree '
+        'status only; MIT whole official set 1.14.1 evaluated, '
+        'NOT installed: transitive orjson 3.13.0 Critical '
+        'CVE-2026-120506 no fix, grype gate red run '
+        '53116331354; 464-package transitive tree '
         'and second workflow authority vs engine-store, not '
         'installed or run on this host, authority ruling owed '
         'before wiring, zero self-built lines deleted')

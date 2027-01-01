@@ -741,3 +741,11 @@
   入口△（status 字段，无生产调用方）配套✓ CI△。
   剩余：Actions POC 绿、权威裁定、前端真入口、QG 独立验收。
   不销账。
+
+- CI 终态：tools-verify run 53116331354 failure，红在
+  gitleaks/syft/grype 步：Langflow 整套传递 orjson 3.13.0
+  Critical CVE-2026-120506/GHSA-x24x-6cph-g679 无修复版
+  （langflow-base 同样带），Langflow POC 步被跳过未真跑。
+  处置：撤哈希锁+extra 钉装+workflow 步（不降 grype 门、
+  不排除扫描），状态出口登记阻断；上游 orjson 修复或
+  Langflow 去 orjson 后重跑整套。五条件真装✗真跑✗，不销账。

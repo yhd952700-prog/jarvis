@@ -12,16 +12,15 @@ def test_status_honest():
     assert "zero self-built" in str(st)
 
 
-def test_extra_pinned_whole_set():
+def test_not_installed_critical_blocker():
     pyproject = (ROOT / "pyproject.toml").read_text()
-    assert "langflow==1.14.1" in pyproject
-    req = (ROOT / "packaging/ci-langflow-poc-requirements.txt").read_text()
-    assert "langflow==1.14.1" in req
-    assert "--hash=sha256:" in req
+    assert "langflow==1.14.1" not in pyproject
+    assert "CVE-2026-120506" in (
+        ROOT / "src/common/langflow_status.py").read_text()
+    assert not (ROOT / "packaging/ci-langflow-poc-requirements.txt").exists()
 
 
-def test_poc_official_usage_and_precheck():
-    poc = (ROOT / "scripts/langflow_poc.py").read_text()
-    for needle in ("/health_check", "/api/v1/version", "/api/v1/login",
-                   "预检 15 项", "LANGFLOW_SUPERUSER_PASSWORD"):
-        assert needle in poc, needle
+def test_poc_removed_until_upstream_fix():
+    assert not (ROOT / "scripts/langflow_poc.py").exists()
+    doc = (ROOT / "docs/OSS-FACE-REPLACEMENT-20261231.md").read_text()
+    assert "53116331354" in doc and "预检 15 项" in doc
