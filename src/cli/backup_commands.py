@@ -813,17 +813,12 @@ class BackupCommandManager:
         source_path_rewrites = 0
         try:
             staged = self._stage_restore(plan, stage_root)
-            if target_root is not None:
-                # 工件索引里存的是源机的绝对路径，必须在提交前改成新目录，
-                # 否则新机上"文件都在"却会被判成缺失/打不开。
-                path_rewrites = self._rewrite_staged_artifact_paths(staged, target_root)
-                source_path_rewrites = self._rewrite_staged_source_paths(
-                    staged, target_root, source_data_root
-                )
-            # 全清单预检：stage 随机段与落点文件名拼接偶发
-            # secret-shaped 整单拒绝（routes-diff 实证，单查
-            # stage 名/落点都过）；换 stage 目录名重试，落点侧
-            # 真问题重试后仍由 _commit_restore 如实拒绝。
+            # 全清单预检在路径改写之前：stage 随机段与落点文件名
+            # 拼接偶发 secret-shaped 整单拒绝（routes-diff 实证，
+            # 单查 stage 名/落点都过，531915 artifact 红同族）；
+            # 先换 stage 目录名重试到清单合法，再改写暂存库，
+            # 落点侧真问题重试后仍由 _commit_restore 如实拒绝
+            # （此时不做改写、不动暂存内容）。
             for _attempt in range(64):
                 if judged_commit_pairs(staged) is not None:
                     break
@@ -836,6 +831,14 @@ class BackupCommandManager:
                     for stage, final in staged
                 ]
                 stage_root = candidate
+            if target_root is not None \
+                    and judged_commit_pairs(staged) is not None:
+                # 工件索引里存的是源机的绝对路径，必须在提交前改成新目录，
+                # 否则新机上"文件都在"却会被判成缺失/打不开。
+                path_rewrites = self._rewrite_staged_artifact_paths(staged, target_root)
+                source_path_rewrites = self._rewrite_staged_source_paths(
+                    staged, target_root, source_data_root
+                )
             created_files, created_dirs, existed = self._commit_restore(staged)
         except ValueError:
             shutil.rmtree(stage_root, ignore_errors=True)
@@ -1072,7 +1075,10 @@ class BackupCommandManager:
                     from src.common.path_value import (
                         alias_component_or_none)
                     if alias_component_or_none(final.name) is None \
-                            or judged_entry_path(str(final)) is None:
+                            or judged_entry_path(str(final)) is None \
+                            or judged_commit_pairs([(
+                                Path("/tmp/jarvis-restore-stage-0-aaaaaaaa")
+                                / "00000" / final.name, final)]) is None:
                         skipped.append(rel_path)
                         continue
                     self._append_plan(plan, seen, final, entry, size)
@@ -1233,7 +1239,15 @@ class BackupCommandManager:
             from src.common.path_value import alias_component_or_none
             seen_names: set[str] = set()
             offender = ""
-            for _stage, final in staged:
+            # 垃圾形状（None/裸串/短元组/容器 stage）judged 已整单
+            # 拒绝；定位循环只走 exact 形状，绝不迭代崩 TypeError、
+            # 绝不把容器 repr 进错误（commit_garbage_shapes 实证）。
+            for _item in staged if type(staged) is list else []:
+                if type(_item) is not tuple or len(_item) != 2:
+                    break
+                _stage, final = _item
+                if judged_concrete_path(final) is None:
+                    break
                 from src.common.policy_value import canonical_text
                 key = canonical_text(os.path.abspath(str(final))).casefold()
                 if key in seen_names or \
