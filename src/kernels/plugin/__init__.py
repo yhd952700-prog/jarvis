@@ -17,7 +17,7 @@ from src.common.policy_value import TRUTHY_WORDS
 from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from enum import Enum
 import sys
@@ -1527,28 +1527,74 @@ def _schedule_plugin_auto_start(
         )
     except Exception:  # noqa: BLE001 - 计数失败不挡调度，线程内重算
         total = 0
-    generation = None
-    with _auto_start_lock:
-        already = _auto_start_state["status"] in ("pending", "running")
-        if not already:
-            global _auto_start_generation
-            _auto_start_generation += 1
-            generation = _auto_start_generation
-            _auto_start_state.update(
-                status="pending", total=total, activated=0, failed=0,
-                failures=[], started_at=None, finished_at=None,
-                deferred=gate is not None)
-    if already:
-        return False
-    global _auto_start_thread
-    _auto_start_thread = threading.Thread(
-        target=_activate_disk_plugins,
-        args=(reg, generation),
-        kwargs={"gate": gate, "yield_seconds": yield_seconds},
-        name="plugin-auto-start", daemon=True,
-    )
-    _auto_start_thread.start()
-    return True
+    global _auto_start_generation, _auto_start_thread
+    joined_finishing_thread = False
+    while True:
+        with _auto_start_lock:
+            status = _auto_start_state["status"]
+            previous = _auto_start_thread
+            previous_alive = (
+                previous is not None
+                and previous is not threading.current_thread()
+                and previous.is_alive())
+            if status in ("pending", "running"):
+                return False
+            if previous_alive and status not in ("done", "failed"):
+                # A stopped-but-hung activation thread still owns its
+                # current plugin: stop() timing out only abandoned the
+                # join. Scheduling a second thread re-activated the
+                # same plugins concurrently (probe: entered twice), and
+                # repeated stop/schedule cycles accumulated hung
+                # threads. Refuse until it truly exits; a later call
+                # schedules then.
+                logging.getLogger(__name__).warning(
+                    "plugin auto-start not rescheduled: previous thread "
+                    "still alive after stop (status=%s)", status)
+                return False
+            if not previous_alive:
+                _auto_start_generation += 1
+                generation = _auto_start_generation
+                _auto_start_state.update(
+                    status="pending", total=total, activated=0, failed=0,
+                    failures=[], started_at=None, finished_at=None,
+                    deferred=gate is not None)
+                # Publish + start the handle under the lock so a stop()
+                # racing the schedule window always sees the real
+                # thread (the new thread blocks on the lock for its
+                # first status write until we release it).
+                thread = threading.Thread(
+                    target=_activate_disk_plugins,
+                    args=(reg, generation),
+                    kwargs={"gate": gate,
+                            "yield_seconds": yield_seconds},
+                    name="plugin-auto-start", daemon=True,
+                )
+                _auto_start_thread = thread
+                try:
+                    thread.start()
+                except Exception as exc:  # noqa: BLE001 - visible failure
+                    _auto_start_thread = None
+                    _auto_start_state.update(
+                        status="failed", deferred=False,
+                        failures=[{
+                            "plugin_id": None,
+                            "error": f"插件自启线程启动失败：{exc}",
+                        }],
+                        finished_at=datetime.now(UTC).isoformat())
+                    logging.getLogger(__name__).warning(
+                        "plugin auto-start thread failed to start: %s", exc)
+                    return False
+                return True
+        # Terminal status but the thread is still finishing its exit:
+        # join briefly outside the lock, then re-decide once. Still
+        # alive after that is refused, never joined in a loop.
+        if joined_finishing_thread:
+            logging.getLogger(__name__).warning(
+                "plugin auto-start not rescheduled: previous thread "
+                "still alive after terminal status=%s", status)
+            return False
+        joined_finishing_thread = True
+        previous.join(timeout=1.0)
 
 
 def register_builtin_plugins(

@@ -3252,19 +3252,22 @@ class AuditStore(Kernel):
                 executor = concurrent.futures.ThreadPoolExecutor(
                     max_workers=1, thread_name_prefix="audit-retention")
                 self._prune_executor = executor
-        try:
-            future = executor.submit(self._run_prune_background)
-        except RuntimeError:
-            # Executor shut down (interpreter teardown): never fail the
-            # append path; the next throttled check re-schedules.
-            with self._prune_guard:
+            # Submit + publish the future under the guard: a waiter in
+            # the old submit window saw scheduled=True with the previous
+            # (or no) future and reported the outstanding pass done.
+            # submit() only queues; the worker's flag-clear waits on the
+            # guard until the future is published, so no deadlock.
+            try:
+                self._prune_future = executor.submit(
+                    self._run_prune_background)
+            except RuntimeError:
+                # Executor shut down (interpreter teardown): never fail
+                # the append path; the next throttled check re-schedules.
                 self._prune_scheduled = False
-            logger.warning(
-                "audit retention pass dropped (pruner shut down) on %s; "
-                "evidence retained", self._db_path)
-            return
-        with self._prune_guard:
-            self._prune_future = future
+                logger.warning(
+                    "audit retention pass dropped (pruner shut down) on %s; "
+                    "evidence retained", self._db_path)
+                return
 
     def _open_worker_connection(self):
         """A short-lived write connection owned by one background pass.
@@ -3332,10 +3335,22 @@ class AuditStore(Kernel):
         """
         with self._prune_guard:
             future = self._prune_future
+            scheduled = self._prune_scheduled
         if future is None:
-            return True
+            # Scheduled with no published future is outstanding, never
+            # "done" (tampered/legacy state must not false-green).
+            return not scheduled
+        if scheduled and future.done():
+            # A completed future cannot represent a still-scheduled pass
+            # (the worker clears the flag before its future completes).
+            return False
+        # Garbage/None/inf timeouts read the bounded default instead of
+        # hanging the waiter forever (timeout_value single authority).
+        from src.common.timeout_value import timeout_seconds_or_default
+
+        judged = timeout_seconds_or_default(timeout, 30.0, high=3600.0)
         try:
-            future.result(timeout=timeout)
+            future.result(timeout=judged)
         except concurrent.futures.TimeoutError:
             return False
         except Exception:  # noqa: BLE001 - worker failure is already logged
