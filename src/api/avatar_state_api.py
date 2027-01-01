@@ -45,6 +45,8 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
 from src.common.mascot_value import detail_text
+from src.common.stream_admission import (
+    ManagedStream, StreamAdmissionBusy, acquire_stream_lease)
 from src.common.profile_value import avatar_url_or_empty
 from src.avatar_state import (
     STATE_LABELS_ZH,
@@ -626,10 +628,36 @@ def stream_avatar_state(
         if was_chief or is_chief:
             _push_jarvis()
 
-    unsubscribe = engine.subscribe(_on_change)
-    with _listeners_lock:
-        _listeners.add(events)
-        _listener_visible[id(events)] = set(visible_ids)
+    # Bounded SSE admission (I/J v47), shared with event/signal
+    # streams: full -> 503 retryable before subscribing.
+    try:
+        lease = acquire_stream_lease()
+    except StreamAdmissionBusy:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "avatar_stream_busy", "retryable": True,
+                    "message": "头像状态流连接已满，请稍后再试。"},
+            headers={"Retry-After": "5"}) from None
+    try:
+        unsubscribe = engine.subscribe(_on_change)
+        with _listeners_lock:
+            _listeners.add(events)
+            _listener_visible[id(events)] = set(visible_ids)
+    except BaseException:
+        lease.release()
+        raise
+
+    cleaned = {"done": False}
+
+    def _cleanup() -> None:
+        if cleaned["done"]:
+            return
+        cleaned["done"] = True
+        unsubscribe()
+        with _listeners_lock:
+            _listeners.discard(events)
+            _listener_visible.pop(id(events), None)
+        lease.release()
 
     async def _generate():
         # 帧/心跳/断连层 sse-starlette（BSD-3）：sep="\n" 保旧帧
@@ -650,13 +678,10 @@ def stream_avatar_state(
                     "data": json.dumps(event, ensure_ascii=False),
                 }
         finally:
-            unsubscribe()
-            with _listeners_lock:
-                _listeners.discard(events)
-                _listener_visible.pop(id(events), None)
+            _cleanup()
 
     return EventSourceResponse(
-        _generate(),
+        ManagedStream(_generate(), _cleanup),
         sep="\n",
         ping=HEARTBEAT_SECONDS,
         ping_message_factory=lambda: ServerSentEvent(

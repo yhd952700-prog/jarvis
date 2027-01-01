@@ -30,6 +30,8 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from src.common.filter_value import filter_time_window, normalize_filter_text
+from src.common.stream_admission import (
+    ManagedStream, StreamAdmissionBusy, acquire_stream_lease)
 from src.kernels.event import (
     Event, get_event_bus, stream_heartbeat_ms,
 )
@@ -458,6 +460,19 @@ async def _next_stream_event(q, heartbeat: float):
         return None
 
 
+def _acquire_stream_lease_or_503():
+    """Bounded SSE admission (I/J v47): full -> 503 retryable
+    before subscribing, so no subscription/queue is pinned."""
+    try:
+        return acquire_stream_lease()
+    except StreamAdmissionBusy:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "event_stream_busy", "retryable": True,
+                    "message": "事件流连接已满，请稍后再试。"},
+            headers={"Retry-After": "5"}) from None
+
+
 @router.get("/stream")
 async def stream_events(
     request: Request,
@@ -483,14 +498,27 @@ async def stream_events(
                 "message": "找不到该 Space"}) from None
     bus = get_event_bus()
     cursor = since or request.headers.get("last-event-id")
-    q, overflow, _push = _make_stream_queue(
-        lambda event: _visible(event, subject, sovereign, space_id),
-        ephemeral_drop=True)
-
-    sub_id = bus.subscribe("*", _push, space_id=space_id,
-                           approval_authority=sovereign)
+    lease = _acquire_stream_lease_or_503()
+    try:
+        q, overflow, _push = _make_stream_queue(
+            lambda event: _visible(event, subject, sovereign, space_id),
+            ephemeral_drop=True)
+        sub_id = bus.subscribe("*", _push, space_id=space_id,
+                               approval_authority=sovereign)
+    except BaseException:
+        lease.release()
+        raise
     heartbeat = stream_heartbeat_ms(
         os.environ.get("JARVIS_EVENT_STREAM_HEARTBEAT_MS")) / 1000.0
+
+    cleaned = {"done": False}
+
+    def _cleanup() -> None:
+        if cleaned["done"]:
+            return
+        cleaned["done"] = True
+        bus.unsubscribe(sub_id)
+        lease.release()
 
     async def gen():
         try:
@@ -515,9 +543,9 @@ async def stream_events(
                     event=frame_event_name(event.type),
                     id=event_label(event.cursor) or "")
         finally:
-            bus.unsubscribe(sub_id)
+            _cleanup()
 
-    return EventSourceResponse(gen(), headers={
+    return EventSourceResponse(ManagedStream(gen(), _cleanup), headers={
         "cache-control": "no-cache", "x-accel-buffering": "no"})
 
 
@@ -671,14 +699,27 @@ async def stream_signals(
                 "code": "company_or_space_not_found",
                 "message": "找不到该 Space"}) from None
     bus = get_event_bus()
-    q, overflow, _push = _make_stream_queue(
-        lambda event: _visible(event, subject, sovereign, space_id),
-        ephemeral_drop=False)
-
-    sub_id = bus.subscribe("*", _push, space_id=space_id,
-                           approval_authority=sovereign)
+    lease = _acquire_stream_lease_or_503()
+    try:
+        q, overflow, _push = _make_stream_queue(
+            lambda event: _visible(event, subject, sovereign, space_id),
+            ephemeral_drop=False)
+        sub_id = bus.subscribe("*", _push, space_id=space_id,
+                               approval_authority=sovereign)
+    except BaseException:
+        lease.release()
+        raise
     heartbeat = stream_heartbeat_ms(
         os.environ.get("JARVIS_EVENT_STREAM_HEARTBEAT_MS")) / 1000.0
+
+    cleaned = {"done": False}
+
+    def _cleanup() -> None:
+        if cleaned["done"]:
+            return
+        cleaned["done"] = True
+        bus.unsubscribe(sub_id)
+        lease.release()
 
     async def gen():
         try:
@@ -703,7 +744,7 @@ async def stream_signals(
                         data=json.dumps(signal, ensure_ascii=False),
                         event="signal")
         finally:
-            bus.unsubscribe(sub_id)
+            _cleanup()
 
-    return EventSourceResponse(gen(), headers={
+    return EventSourceResponse(ManagedStream(gen(), _cleanup), headers={
         "cache-control": "no-cache", "x-accel-buffering": "no"})
