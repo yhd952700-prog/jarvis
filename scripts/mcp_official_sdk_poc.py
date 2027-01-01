@@ -28,7 +28,7 @@ async def main() -> int:
                 getattr(c, "text", "") for c in result.content
             )
             assert "14" in text, text
-            print(f"mcp official sdk POC PASS server={init.serverInfo.name} tools={names} calculate={text}")
+            print(f"mcp official sdk POC PASS server={init.server_info.name} tools={names} calculate={text}")
     return 0
 
 
