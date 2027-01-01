@@ -15,14 +15,20 @@ Enhanced routing engine with multiple strategies:
 from __future__ import annotations
 
 import math
+import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from src.common import circuit_value as _cv
 from src.common import fallback_value as _fv
-from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
+from src.common.circuit_breaking import (
+    BreakerCore,
+    BreakerShellMixin,
+    BreakerUnavailable,
+)
 
 from .model_registry_extended import (
     Capability,
@@ -144,6 +150,10 @@ class RoutingDecision:
     fallback_models: List[str] = field(default_factory=list)
     confidence: float = 1.0
     metadata: Dict[str, Any] = field(default_factory=dict)
+    #: 选中瞬间原子 claim 的资格票据（opaque）：半开探针名额在
+    #: route() 返回前已占用，record_*/release_claim 结清；手工
+    #: 构造的 decision 无票据（None），走旧记账面。
+    claim: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         # fallback-check: 降级链/置信/估算形状先判定，裸串是一个
@@ -282,6 +292,38 @@ class ModelCircuitBreaker(BreakerShellMixin):
     def can_send_request(self) -> bool:
         return self._core.can_execute()
 
+    def claim(self) -> Optional[tuple]:
+        """原子占用一个发送名额（资格 check-then-act 合一）。
+
+        can_send_request 只是纯检查：半开时任意多并发调用方都
+        看到 True 再各自行动，探针上限形同虚设（I/J v24 实测
+        上限 3、50 路全放行）。claim 经 BreakerCore.admit 在
+        锁内准入：closed 不限、half-open 封顶 success_threshold、
+        open/满额返回 None。票据须以 settle 结清。
+        """
+        try:
+            return self._core.admit()
+        except BreakerUnavailable:
+            return None
+
+    def settle(self, ticket: tuple, outcome: str) -> None:
+        """结清 claim 票据：success/failure 记账，neutral 只释放名额。"""
+        if outcome == "success":
+            self.last_success_time = time.time()
+        elif outcome == "failure":
+            self.last_failure_time = time.time()
+        self._core.complete(ticket, outcome)
+
+
+@dataclass
+class _RouteClaim:
+    """一次 route() 选中的资格票据（opaque，decision.claim 携带）。"""
+
+    model_id: str
+    ticket: Optional[tuple]  # BreakerCore 票据；无熔断器时 None
+    is_probe: bool = False
+    settled: bool = False
+
 
 class SmartRouter(ModelDictMixin):
     """Enhanced smart model router with multiple strategies.
@@ -328,6 +370,12 @@ class SmartRouter(ModelDictMixin):
         self._round_robin_counters: Dict[str, int] = {}
         self._load_counters: Dict[str, int] = {}
         self._routing_history: List[RoutingDecision] = []
+        # 半开探针 claim 队列（每模型 FIFO，上限即熔断器
+        # success_threshold）：record_*(model_id) 无 decision 时
+        # 结清最旧探针，旧调用面不变。closed claim 不入队
+        # （不限并发，入队只会无界积压）。
+        self._probe_claims: Dict[str, deque] = {}
+        self._claims_lock = threading.Lock()
 
         if models is not None:
             if not isinstance(models, (list, tuple)) \
@@ -457,6 +505,100 @@ class SmartRouter(ModelDictMixin):
             except Exception:
                 continue
         return overrides
+
+
+    # ------------------------------------------------------------------
+    # Qualification claim (check-then-act 合一，I/J v24)
+    # ------------------------------------------------------------------
+
+    def _try_claim(
+        self, model: RegisteredModelExtended
+    ) -> Optional[_RouteClaim]:
+        """选中瞬间原子 claim 资格；满额/已打开返回 None 改选他人。
+
+        _filter_eligible_models 的 can_send_request 只是咨询性
+        检查——检查与行动之间名额不保留，半开探针会被并发
+        调用方冲爆。真正的资格以此处 claim 成功为准。
+        """
+        cb = self._breaker(model.model_id)
+        if cb is None:
+            # 无熔断器（存量形状）：旧行为即放行，无名额可占。
+            return _RouteClaim(model.model_id, None)
+        claim = getattr(cb, "claim", None)
+        if not callable(claim):
+            return None  # 垃圾熔断器 fail-closed（过滤面同口径）
+        try:
+            ticket = claim()
+        except Exception:
+            return None
+        if ticket is None:
+            return None
+        is_probe = bool(ticket[1]) if isinstance(ticket, tuple) \
+            and len(ticket) == 2 else False
+        route_claim = _RouteClaim(model.model_id, ticket, is_probe)
+        if is_probe:
+            with self._claims_lock:
+                self._probe_claims.setdefault(
+                    model.model_id, deque()).append(route_claim)
+        return route_claim
+
+    def _settle_claim(self, claim: _RouteClaim, outcome: str) -> bool:
+        """结清一张票据（幂等）：释放探针名额并按结果记账。"""
+        with self._claims_lock:
+            if claim.settled:
+                return False
+            claim.settled = True
+            queue = self._probe_claims.get(claim.model_id)
+            if queue is not None:
+                try:
+                    queue.remove(claim)
+                except ValueError:
+                    pass
+        if claim.ticket is not None:
+            cb = self._breaker(claim.model_id)
+            settle = getattr(cb, "settle", None)
+            if callable(settle):
+                try:
+                    settle(claim.ticket, outcome)
+                except Exception:
+                    pass
+        return True
+
+    def _claim_decision(
+        self, decision: RoutingDecision
+    ) -> Optional[RoutingDecision]:
+        """给已选 decision 上 claim；失败回滚负载计数并返回 None。"""
+        claim = self._try_claim(decision.model)
+        if claim is None:
+            counters = getattr(self, "_load_counters", None) \
+                if decision.strategy is RoutingStrategy.LEAST_LOADED \
+                else None
+            if isinstance(counters, dict) \
+                    and decision.model.model_id in counters:
+                counters[decision.model.model_id] = max(
+                    0, _fv.counter_or_zero(
+                        counters[decision.model.model_id]) - 1)
+            return None
+        decision.claim = claim
+        return decision
+
+    def release_claim(self, decision: RoutingDecision) -> None:
+        """放弃执行已选 decision：释放探针名额，不记成败。
+
+        不释放又不 record 的探针 claim 会一直占名额（与
+        ProviderHealthRegistry 单飞 claim 同语义）；调用方在
+        放弃/超时未执行时必须走这里，重复释放无副作用。
+        """
+        claim = getattr(decision, "claim", None)
+        if isinstance(claim, _RouteClaim) \
+                and self._settle_claim(claim, "neutral"):
+            counters = getattr(self, "_load_counters", None) \
+                if getattr(decision, "strategy", None) \
+                is RoutingStrategy.LEAST_LOADED else None
+            if isinstance(counters, dict) \
+                    and claim.model_id in counters:
+                counters[claim.model_id] = max(
+                    0, _fv.counter_or_zero(counters[claim.model_id]) - 1)
 
     # ------------------------------------------------------------------
     # Filtering
@@ -689,7 +831,7 @@ class SmartRouter(ModelDictMixin):
             if model in eligible:
                 rule_label = _fv.label_or_none(
                     overrides.get("rule_name")) or "unknown"
-                return RoutingDecision(
+                pinned = self._claim_decision(RoutingDecision(
                     model=model,
                     strategy=strategy,
                     reason=f"Pinned by rule: {rule_label}",
@@ -698,23 +840,40 @@ class SmartRouter(ModelDictMixin):
                     fallback_models=self._get_fallback_models(model, request),
                     confidence=1.0,
                     metadata={"pinned_by": rule_label},
+                ))
+                if pinned is not None:
+                    return pinned
+                # pinned 资格在行动瞬间已被占满/打开：落回普通
+                # 路由改选，不把无名额的模型硬塞给调用方。
+
+        # 资格 check-then-act 合一：过滤只是咨询，选中后原子
+        # claim；claim 失败（半开探针满额/刚打开）排除该模型
+        # 重选，直到有人 claim 成功或无人可选。
+        excluded: Set[str] = set()
+        while True:
+            eligible = [
+                m for m in self._filter_eligible_models(request)
+                if m.model_id not in excluded
+            ]
+            if not eligible:
+                raise ValueError(
+                    f"No eligible models found for request: "
+                    f"task={request.task_type.value}, "
+                    f"capabilities={[c.value for c in request.required_capabilities]}"
                 )
-
-        # Get eligible models
-        eligible = self._filter_eligible_models(request)
-        if not eligible:
-            raise ValueError(
-                f"No eligible models found for request: "
-                f"task={request.task_type.value}, "
-                f"capabilities={[c.value for c in request.required_capabilities]}"
-            )
-
-        if strategy == RoutingStrategy.ROUND_ROBIN:
-            return self._route_round_robin(eligible, request, strategy)
-        elif strategy == RoutingStrategy.LEAST_LOADED:
-            return self._route_least_loaded(eligible, request, strategy)
-        else:
-            return self._route_scored(eligible, request, strategy)
+            if strategy == RoutingStrategy.ROUND_ROBIN:
+                decision = self._route_round_robin(
+                    eligible, request, strategy)
+            elif strategy == RoutingStrategy.LEAST_LOADED:
+                decision = self._route_least_loaded(
+                    eligible, request, strategy)
+            else:
+                decision = self._route_scored(
+                    eligible, request, strategy)
+            claimed = self._claim_decision(decision)
+            if claimed is not None:
+                return claimed
+            excluded.add(decision.model.model_id)
 
     def _route_scored(
         self,
@@ -889,27 +1048,29 @@ class SmartRouter(ModelDictMixin):
             except Exception:
                 pass
 
-        eligible = self._filter_eligible_models(request)
-        eligible = [m for m in eligible if m.model_id != failed_model_id]
-
-        if not eligible:
-            return None
-
         # Use same strategy for fallback selection
         overrides = self._evaluate_rules(request)
         strategy = self._strategy_or_default(overrides.get("strategy"))
-
         if strategy in (RoutingStrategy.ROUND_ROBIN, RoutingStrategy.LEAST_LOADED):
-            decision = self._route_scored(
-                eligible, request, RoutingStrategy.QUALITY_OPTIMIZED
-            )
-        else:
-            decision = self._route_scored(eligible, request, strategy)
+            strategy = RoutingStrategy.QUALITY_OPTIMIZED
 
-        decision.reason = f"Fallback: {decision.reason}"
-        decision.metadata["is_fallback"] = True
-        decision.metadata["failed_model"] = failed_model_id
-        return decision
+        excluded = {failed_model_id}
+        while True:
+            eligible = [
+                m for m in self._filter_eligible_models(request)
+                if m.model_id not in excluded
+            ]
+            if not eligible:
+                return None
+            decision = self._route_scored(eligible, request, strategy)
+            claimed = self._claim_decision(decision)
+            if claimed is None:
+                excluded.add(decision.model.model_id)
+                continue
+            claimed.reason = f"Fallback: {claimed.reason}"
+            claimed.metadata["is_fallback"] = True
+            claimed.metadata["failed_model"] = failed_model_id
+            return claimed
 
     def _strategy_or_default(self, value: Any) -> RoutingStrategy:
         if isinstance(value, RoutingStrategy):
@@ -923,38 +1084,73 @@ class SmartRouter(ModelDictMixin):
         return default if isinstance(default, RoutingStrategy) \
             else RoutingStrategy.BALANCED
 
-    def _record_outcome(self, model_id: str, *, success: bool) -> None:
+    def _record_outcome(
+        self, model_id: str, *, success: bool,
+        decision: Optional[RoutingDecision] = None,
+    ) -> None:
         """record_success/failure 唯一判定（backend-five25）：熔断记账
-        + 负载计数递减（不 below 0），此前两路逐字复制。"""
+        + 负载计数递减（不 below 0），此前两路逐字复制。
+
+        claim 结清（I/J v24）：带 decision 时结清其票据；不带
+        时结清该模型最旧的未结探针 claim（旧调用面不变）；
+        无探针 claim 才走旧记账面，避免同一结果双记。
+        """
         model_id = _fv.name(model_id, "model_id")
-        cb = self._breaker(model_id)
-        record = getattr(
-            cb, "record_success" if success else "record_failure", None)
-        if callable(record):
-            try:
-                record()
-            except Exception:
-                pass
+        outcome = "success" if success else "failure"
+        claim = getattr(decision, "claim", None) \
+            if decision is not None else None
+        settled = False
+        if isinstance(claim, _RouteClaim):
+            # 带票据即以票据为准：已结清/模型不符都不回落结清
+            # 他人探针（重复 record 不得误伤最旧 claim）。
+            if claim.model_id == model_id:
+                self._settle_claim(claim, outcome)
+            settled = True
+        if not settled:
+            with self._claims_lock:
+                queue = self._probe_claims.get(model_id)
+                oldest = queue[0] if queue else None
+            if oldest is not None:
+                settled = self._settle_claim(oldest, outcome)
+        if not settled:
+            cb = self._breaker(model_id)
+            record = getattr(
+                cb, "record_success" if success
+                else "record_failure", None)
+            if callable(record):
+                try:
+                    record()
+                except Exception:
+                    pass
         counters = getattr(self, "_load_counters", None)
         if isinstance(counters, dict) and model_id in counters:
             counters[model_id] = max(
                 0, _fv.counter_or_zero(counters[model_id]) - 1)
 
-    def record_success(self, model_id: str) -> None:
+    def record_success(
+        self, model_id: str,
+        decision: Optional[RoutingDecision] = None,
+    ) -> None:
         """Record a successful request for a model.
 
         Args:
             model_id: Model identifier
+            decision: route() 返回的 decision（带 claim 票据时
+                精确结清该票据；缺省结清最旧探针/旧记账面）
         """
-        self._record_outcome(model_id, success=True)
+        self._record_outcome(model_id, success=True, decision=decision)
 
-    def record_failure(self, model_id: str) -> None:
+    def record_failure(
+        self, model_id: str,
+        decision: Optional[RoutingDecision] = None,
+    ) -> None:
         """Record a failed request for a model.
 
         Args:
             model_id: Model identifier
+            decision: 同 record_success
         """
-        self._record_outcome(model_id, success=False)
+        self._record_outcome(model_id, success=False, decision=decision)
 
     # ------------------------------------------------------------------
     # Statistics
