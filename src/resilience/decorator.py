@@ -32,7 +32,15 @@ class CallDecoratorMixin:
 
         Mutating the returned config must not widen the live
         pattern (circuit-check copy口径, now sole authority here).
+
+        ci-red6: rate_limiter had re-grown its own ``config``
+        override returning the re-judged config, breaking the
+        single authority.  A subclass ``_judged_config`` hook is
+        honoured here instead (it already returns a fresh copy).
         """
+        judged = getattr(type(self), "_judged_config", None)
+        if callable(judged):
+            return judged(self)
         if dataclasses.is_dataclass(self._config):
             return dataclasses.replace(self._config)
         return self._config

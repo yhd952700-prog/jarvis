@@ -18,7 +18,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from src.common.xml_parse import parse_xml, local_name
 from src.common.atomic_write import atomic_write_bytes as _atomic_write
@@ -42,13 +42,27 @@ def _child_text(elem: Any, name: str) -> str:
     return ""
 
 
-def _track_name(elem: Any, parents: Dict[int, Any]) -> str:
-    node: Optional[Any] = parents.get(id(elem))
-    while node is not None:
-        if local_name(node.tag) in ("trk", "rte"):
-            return _child_text(node, "name")
-        node = parents.get(id(node))
-    return ""
+def _collect_points(root: Any) -> List[Any]:
+    """(point, track_name) pairs in document order.
+
+    ci-red6: the old parent map keyed by ``id(elem)`` is unsound
+    with lxml -- element proxies are recreated per iteration and
+    ids are reused after GC, so a trkpt could inherit the rte
+    name.  Carry the enclosing trk/rte name down the walk instead.
+    """
+    found: List[Any] = []
+
+    def walk(elem: Any, track: str) -> None:
+        kind = local_name(elem.tag)
+        if kind in ("trk", "rte"):
+            track = _child_text(elem, "name")
+        if kind in _POINT_KINDS:
+            found.append((elem, track))
+        for child in elem:
+            walk(child, track)
+
+    walk(root, "")
+    return found
 
 
 def export_gpx_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
@@ -80,12 +94,11 @@ def export_gpx_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
             root = parse_xml(raw)
             if local_name(root.tag) != "gpx":
                 raise ValueError("root element is not gpx")
-            parents = {id(c): p for p in root.iter() for c in p}
-            points = [e for e in root.iter() if local_name(e.tag) in _POINT_KINDS]
+            points = _collect_points(root)
             if not points:
                 raise ValueError("no gpx points")
             file_rows = []
-            for elem in points:
+            for elem, track in points:
                 lat = elem.get("lat") or ""
                 lon = elem.get("lon") or ""
                 # invalid coords fail the file
@@ -93,7 +106,7 @@ def export_gpx_csv(src_dir: Any, out_file: Any) -> Dict[str, Any]:
                 float(lon)
                 file_rows.append({
                     "kind": local_name(elem.tag),
-                    "track": _track_name(elem, parents),
+                    "track": track,
                     "name": _child_text(elem, "name"),
                     "lat": lat, "lon": lon,
                     "ele": _child_text(elem, "ele"),

@@ -111,9 +111,8 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
         self._lock = threading.Lock()
         self._waiters = 0
 
-    @property
-    def config(self) -> RateLimiterConfig:
-        return self._judged_config()
+    # config: inherited sole authority (CallDecoratorMixin),
+    # which honours _judged_config below.
 
     @staticmethod
     def _max_waiters() -> int:

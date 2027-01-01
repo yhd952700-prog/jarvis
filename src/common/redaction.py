@@ -2684,6 +2684,32 @@ def _valid_id_card(value: str) -> bool:
     return _ID_CHECK[total % 11] == value[17].upper()
 
 
+def _grouped_id_shaped(value: str) -> bool:
+    """Separator-grouped 18-char ID shape with a real birthdate.
+
+    ci-red6: ``110101 19900307 4512`` was detected as id_card by
+    find_pii_spans yet left unredacted because the checksum digit
+    is wrong -- detect/redact divergence leaking the number.  The
+    grouped spelling is a deliberate ID presentation (labelled
+    typo IDs already redact); a bare contiguous 18-digit string
+    with a bad checksum still does not redact.
+    """
+    if not re.search(r"[ \t\r\n._/-]", value):
+        return False
+    compact = re.sub(r"[ \t\r\n._/-]", "", value)
+    if len(compact) != 18 or not compact[:17].isdigit() \
+            or compact[17] not in "0123456789Xx":
+        return False
+    year, month, day = (int(compact[6:10]), int(compact[10:12]),
+                        int(compact[12:14]))
+    if not 1800 <= year <= 2099 or not 1 <= month <= 12:
+        return False
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    month_days = (31, 29 if leap else 28, 31, 30, 31, 30,
+                  31, 31, 30, 31, 30, 31)
+    return 1 <= day <= month_days[month - 1]
+
+
 def _luhn_ok(digits: str) -> bool:
     if not 13 <= len(digits) <= 19 or not digits.isdigit():
         return False
@@ -2788,7 +2814,8 @@ def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
     out = _normalize_evasion(out)
 
     def _id_sub(m: "re.Match[str]") -> str:
-        if _valid_id_card(m.group(0)):
+        if _valid_id_card(m.group(0)) \
+                or _grouped_id_shaped(m.group(0)):
             counts["id_card"] += 1
             return ID_CARD_PLACEHOLDER
         return m.group(0)
@@ -2877,7 +2904,9 @@ def pii_violations(text: str) -> List[str]:
                     text.strip()):
         return []
     found: List[str] = []
-    if any(_valid_id_card(m.group(0)) for m in _ID_CARD_RE.finditer(text)):
+    if any(_valid_id_card(m.group(0))
+           or _grouped_id_shaped(m.group(0))
+           for m in _ID_CARD_RE.finditer(text)):
         found.append("身份证")
     if any(_luhn_ok(re.sub(r"[ \t\r\n._/-]", "", m.group(0)))
            for m in _BANK_CARD_RE.finditer(text)) or any(

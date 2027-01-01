@@ -790,6 +790,12 @@ def identity_or_invalid(value: Any) -> str:
     """
     if value is None or (type(value) is str and value == ""):
         return ""
+    # ci-red6: canonical system space/company ids (sp-/co- + 16 hex)
+    # occasionally read as secret/labelled text below, denying the
+    # Space's own members; the exact minted shape is an identity.
+    if type(value) is str and re.fullmatch(
+            r"(?:sp|co)-[0-9a-f]{16}", value):
+        return value
     if _exact_text(value, MAX_IDENTITY_CHARS) is None \
             or _invisible(value) or _noncharacter(value) \
             or _joiner(value):

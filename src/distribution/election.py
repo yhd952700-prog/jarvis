@@ -117,6 +117,11 @@ class LeaderElection:
         self._stop_event = threading.Event()
         self._renewal_task: Optional[threading.Thread] = None
         self._renewal_generation = 0
+        # ci-red6: intentional stop vs failed/died renewal.  The v75
+        # heal in is_leader/start_election resurrected an explicitly
+        # stopped renewal, so the lease never expired and a leader
+        # whose renewal was stopped never demoted.
+        self._renewal_stopped = False
         self._lock = threading.RLock()
 
     # --- 生命周期 ------------------------------------------------------
@@ -191,7 +196,8 @@ class LeaderElection:
                     # renewal thread that failed to start (or
                     # died), never report leader with no renewal.
                     task = self._renewal_task
-                    if task is None or not task_is_alive(task):
+                    if not self._renewal_stopped and (
+                            task is None or not task_is_alive(task)):
                         self._start_renewal()
                     return True
                 demoted = leader
@@ -424,7 +430,8 @@ class LeaderElection:
                     # renewal thread that failed to start (or
                     # died), never report leader with no renewal.
                     task = self._renewal_task
-                    if task is None or not task_is_alive(task):
+                    if not self._renewal_stopped and (
+                            task is None or not task_is_alive(task)):
                         self._start_renewal()
                     return True
         # 退位必须**在锁外**做：_demote() 会停续租线程，而那个线程可能正等着
@@ -483,6 +490,7 @@ class LeaderElection:
 
     # --- 续租线程 --------------------------------------------------------
     def _start_renewal(self) -> None:
+        self._renewal_stopped = False
         # Generation + per-generation event: a superseded renewal
         # thread exits instead of renewing alongside its successor.
         # Tampered generation/event state reads judged, never crashes.
@@ -531,6 +539,7 @@ class LeaderElection:
 
     def _stop_renewal(self, join: bool = True) -> None:
         """真的停掉续租线程。旧实现是 ``pass``（线程泄漏）。"""
+        self._renewal_stopped = True
         self._renewal_generation = \
             generation_or_zero(self._renewal_generation) + 1
         stop_event_set(self._stop_event)

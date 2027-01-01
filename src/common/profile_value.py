@@ -753,6 +753,16 @@ def registry_or_none(field: str, value: Any) -> Optional[str]:
     """Judged registry field; shape must be a known shape or unset."""
     name = _field_name(_REGISTRY_CAPS, field)
     judged = judge_single_line(value, _REGISTRY_CAPS[name])
+    # ci-red6: system-minted company/space ids (co-/sp- + 16 hex,
+    # CompanySpaceStore.create_company) occasionally trip the
+    # labelled/secret heuristics below (~3/2000 sampled), so a
+    # legitimately created company could not bind a Bot.  The exact
+    # canonical shape is a system identity, not labelled text.
+    if judged and ((name == "company_id"
+                    and re.fullmatch(r"co-[0-9a-f]{16}", judged))
+                   or (name == "space_id"
+                       and re.fullmatch(r"sp-[0-9a-f]{16}", judged))):
+        return judged
     if judged is None or (judged and (
             _secret_shaped(judged)
             or _labelled_bad_text(judged))):
