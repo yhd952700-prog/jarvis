@@ -703,13 +703,61 @@ def _discover_timeout_s() -> float:
     return max(1.0, min(300.0, value))
 
 
-async def discover_server(server_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _max_discover_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_MCP_MAX_DISCOVER_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 8
+    except ValueError:
+        value = 8
+    return max(1, min(64, value))
+
+
+# discover 在途准入（I/J v32）：此前并发无界——探针同
+# server 20 路、不同 server 30 路全准入，每路都新起
+# stdio 子进程/http 会话最长占满总时限，同 server 重复
+# 发现还竞写发现缓存。计数以线程锁守护（gateway loop
+# 与测试多 loop 并存），准入在解析秘钥/建 adapter 前，
+# 满员 fail-fast busy 不碰外部 server；释放走 finally，
+# 成功/失败/超时/外层取消都不漏槽。
+_DISCOVER_LOCK = threading.Lock()
+_DISCOVER_INFLIGHT: dict[str, int] = {}
+
+
+def _discover_admit(name: str) -> None:
+    with _DISCOVER_LOCK:
+        if _DISCOVER_INFLIGHT.get(name):
+            raise MCPServerBusyError(
+                f"MCP server「{name}」工具发现已在进行中，"
+                "稍后再试")
+        total = sum(_DISCOVER_INFLIGHT.values())
+        if total >= _max_discover_in_flight():
+            raise MCPServerBusyError(
+                f"MCP 工具发现在途已满（{total}），稍后再试")
+        _DISCOVER_INFLIGHT[name] = 1
+
+
+def _discover_release(name: str) -> None:
+    with _DISCOVER_LOCK:
+        _DISCOVER_INFLIGHT.pop(name, None)
+
+
+async def discover_server(server_cfg: dict[str, Any]) -> list[dict[str, Any]]:
     """连上一个 server 跑 tools/list，返回可 JSON 化的工具字典列表。"""
     name = rpc_server_name(
         server_cfg.get("name") if isinstance(server_cfg, dict)
         else None)
     if name is None:
         raise ValueError("MCP 远程调用形状不合法，已拒绝。")
+    _discover_admit(name)
+    try:
+        return await _discover_admitted(server_cfg, name)
+    finally:
+        _discover_release(name)
+
+
+async def _discover_admitted(server_cfg: dict[str, Any],
+                             name: str) -> list[dict[str, Any]]:
     from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
 
     from .store import resolve_server_secrets

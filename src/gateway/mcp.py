@@ -478,10 +478,21 @@ def build_router(
             raise HTTPException(status_code=409, detail={
                 "code": "server_disabled",
                 "message": f"MCP server「{name}」还没启用，先启用再做工具发现。"})
-        from src.mcp_client.bridge import build_skill_manifest, discover_server
+        from src.mcp_client.bridge import MCPServerBusyError, build_skill_manifest, discover_server
 
         try:
             tools = await discover_server(cfg)
+        except MCPServerBusyError as exc:
+            # 发现在途满员（I/J v32）：确定未连外部 server，
+            # 503 retryable 与写调用 busy 同口径，不折成 502
+            # 连接失败误导重试风暴。
+            _audit("mcp.server.discover_busy", principal_id=owner,
+                   outcome="deny",
+                   details={"server": name, "error": str(exc)},
+                   correlation_id="")
+            raise HTTPException(status_code=503, detail={
+                "code": "mcp_discover_busy", "retryable": True,
+                "message": str(exc)}) from exc
         except Exception as exc:  # noqa: BLE001 - 连接失败给人话
             _audit("mcp.server.discover_failed", principal_id=owner, outcome="deny",
                    details={"server": name, "error": str(exc)}, correlation_id="")
