@@ -97,7 +97,7 @@ jobs:
 
       - name: litellm whole-package guard POC (face 3)
         run: |
-          python -m pip install litellm==1.116.0 cachetools==7.1.1
+          python -m pip install --require-hashes -r packaging/ci-litellm-poc-requirements.txt
           python scripts/litellm_guard_poc.py
 
       - name: chrome-devtools-mcp whole-package MCP POC (face 4)
@@ -111,5 +111,5 @@ jobs:
 
       - name: scrapling whole-package crawl POC (face 7)
         run: |
-          python -m pip install 'scrapling[fetchers]==0.5.4'
+          python -m pip install --require-hashes -r packaging/ci-scrapling-poc-requirements.txt
           python scripts/scrapling_crawl_poc.py
