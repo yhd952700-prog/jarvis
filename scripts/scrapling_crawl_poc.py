@@ -49,6 +49,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
+    from importlib.metadata import version as pkg_version
+    if pkg_version("scrapling") != PINNED_VERSION:
+        print("FAIL scrapling version", pkg_version("scrapling"))
+        return 1
     try:
         from scrapling.fetchers import Fetcher
     except ImportError as exc:
@@ -63,15 +67,20 @@ def main() -> int:
             Fetcher.configure(adaptive=True,
                               adaptive_domain="127.0.0.1")
             page = Fetcher.get(f"http://127.0.0.1:{port}/v1",
-                               timeout=30)
-            first = page.css_first("#buy-title", auto_save=True)
+                               timeout=30, impersonate=None,
+                               stealthy_headers=False)
+            first = page.css("#buy-title", auto_save=True).first
             if first is None or "Jarvis Widget" not in first.text:
                 print("FAIL first select:", first)
                 return 1
             page2 = Fetcher.get(f"http://127.0.0.1:{port}/v2",
-                                timeout=30)
-            plain = page2.css_first("#buy-title")
-            moved = page2.css_first("#buy-title", adaptive=True)
+                                timeout=30, impersonate=None,
+                                stealthy_headers=False)
+            plain = page2.css("#buy-title").first
+            moved = page2.css("#buy-title", adaptive=True).first
+            if plain is not None:
+                print("FAIL plain selector should miss after change")
+                return 1
             if moved is None or "Jarvis Widget" not in moved.text:
                 print("FAIL adaptive relocation:", moved)
                 return 1

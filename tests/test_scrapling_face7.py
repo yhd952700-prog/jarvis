@@ -40,6 +40,9 @@ def test_poc_official_usage_local_only():
     assert "adaptive=True" in poc
     assert "127.0.0.1" in poc
     assert "StealthyFetcher" not in poc
+    assert "css_first" not in poc  # removed upstream v0.4 (QG P1)
+    assert "impersonate=None" in poc
+    assert "stealthy_headers=False" in poc
     assert "https://" not in poc
 
 
@@ -51,4 +54,5 @@ def test_entry_notice_registry_workflow_same_batch():
     assert "name: scrapling" in (ROOT / "oss-registry.yaml").read_text()
     wf = (ROOT / ".github/workflows/tools-verify.yml").read_text()
     assert "scrapling_crawl_poc.py" in wf
-    assert "scrapling[fetchers]==0.5.4" in wf
+    assert ("scrapling[fetchers]==0.5.4" in wf
+            or "ci-scrapling-poc-requirements" in wf)
