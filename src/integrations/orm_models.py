@@ -808,7 +808,7 @@ class AgentTaskQueue(Base):
 class WorkflowStepExecution(Base):
     __tablename__ = "workflow_step_executions"
     id = Column(String(36), primary_key=True, default=gen_uuid)
-    workflow_execution_id = Column(String(36), ForeignKey("workflow_execution_logs.id"), nullable=False)
+    workflow_execution_id = Column(String(36), ForeignKey("workflow_execution_logs.id", ondelete="CASCADE"), nullable=False)
     step_name = Column(String(100), nullable=False)
     step_order = Column(Integer, nullable=False, default=0)
     status = Column(String(20), nullable=False, default="running")
@@ -870,7 +870,7 @@ class StatusTransitionLog(Base):
 class PluginExecutionHistory(Base):
     __tablename__ = "plugin_execution_history"
     id = Column(String(36), primary_key=True, default=gen_uuid)
-    plugin_id = Column(String(36), ForeignKey("plugins.id"), nullable=False)
+    plugin_id = Column(String(36), ForeignKey("plugins.id", ondelete="CASCADE"), nullable=False)
     execution_id = Column(String(36), nullable=False)
     status = Column(String(20), nullable=False, default="running")
     started_at = Column(DateTime, nullable=False, default=utc_now)
