@@ -140,7 +140,7 @@ jobs:
           python -m pip install --require-hashes -r packaging/ci-qdrant-poc-requirements.txt
           python scripts/qdrant_vector_poc.py
 
-- name: mcp official SDK whole-package POC (face MCP)
+      - name: mcp official SDK whole-package POC (face MCP)
         run: |
           python -m pip install --require-hashes -r packaging/ci-mcp-poc-requirements.txt
           python scripts/mcp_official_sdk_poc.py
