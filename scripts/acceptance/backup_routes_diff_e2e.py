@@ -500,18 +500,16 @@ def main() -> int:
     oversize_mb = int(os.environ.get("JARVIS_DIFF_OVERSIZE_MB", "66") or 66)
     keep = os.environ.get("JARVIS_DIFF_KEEP_TMP") == "1"
 
+    # 确定性目录名：mkdtemp 随机后缀偶发 secret-shaped 路径段，
+    # 会让恢复提交判定整单拒绝（与 stage 名同类，~% 级 flake）。
     home_base = _home_temp()
-    source_root = Path(
-        tempfile.mkdtemp(prefix="jarvis-diff-src-", dir=str(home_base))
-        if home_base
-        else tempfile.mkdtemp(prefix="jarvis-diff-src-")
-    )
+    source_root = (home_base or Path(tempfile.gettempdir())) / "jarvis-diff-src"
     target_base = _different_machine_base()
-    target_root = Path(
-        tempfile.mkdtemp(prefix="jarvis-diff-new-machine-", dir=str(target_base))
-        if target_base
-        else tempfile.mkdtemp(prefix="jarvis-diff-new-machine-")
-    )
+    target_root = (target_base or Path(tempfile.gettempdir())) / \
+        "jarvis-diff-new-machine"
+    for stale in (source_root, target_root):
+        _rmtree_with_retry(stale)
+        stale.mkdir(parents=True)
     print(f"源机数据：{source_root}")
     print(f"目标机数据：{target_root}")
     instances: Dict[str, Any] = {}

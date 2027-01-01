@@ -1003,6 +1003,9 @@ class BackupCommandManager:
                         skipped.append(source_value)
                         continue
                     final = configured or Path(entry_path)
+                if judged_entry_path(str(final)) is None:
+                    skipped.append(source_value)
+                    continue
                 self._append_plan(plan, seen, final, entry, size)
                 continue
 
@@ -1052,7 +1055,8 @@ class BackupCommandManager:
                     # 异名曾让整单「恢复提交清单无效」）。
                     from src.common.path_value import (
                         alias_component_or_none)
-                    if alias_component_or_none(final.name) is None:
+                    if alias_component_or_none(final.name) is None \
+                            or judged_entry_path(str(final)) is None:
                         skipped.append(rel_path)
                         continue
                     self._append_plan(plan, seen, final, entry, size)
