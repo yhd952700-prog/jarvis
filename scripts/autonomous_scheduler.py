@@ -20,11 +20,13 @@ Guarantees:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 import sqlite3
 import sys
+import tempfile
 import time
-import uuid
 from pathlib import Path
 
 ROUTES = ("ci", "voice", "reliability", "sbom", "database", "vector")
@@ -148,11 +150,22 @@ def _event(conn, task_id, kind, detail=""):
         (time.time(), task_id, kind, detail))
 
 
+def task_id(route, title) -> str:
+    """Deterministic across processes (hash() is salted per process)."""
+    digest = hashlib.sha256(f"{route}\0{title}".encode()).hexdigest()
+    return f"{route}-{digest[:12]}"
+
+
 def seed(conn) -> int:
     now = time.time()
     added = 0
     for route, title, prio, resource, goal, acc, pool in SEED:
-        tid = f"{route}-{abs(hash(title)) % 10**8:08d}"
+        tid = task_id(route, title)
+        # Pre-hashlib DBs carry salted-hash IDs; dedupe by (route,title)
+        # so re-seeding never duplicates a live task under a new ID.
+        if conn.execute("SELECT 1 FROM tasks WHERE route=? AND title=?",
+                        (route, title)).fetchone():
+            continue
         cur = conn.execute(
             "INSERT OR IGNORE INTO tasks(id,title,route,priority,goal,"
             "acceptance,resource,pool,created_at,updated_at) "
@@ -210,14 +223,22 @@ def replenish(conn, route) -> int:
 
 
 def claim(conn, route, owner, lease_seconds=DEFAULT_LEASE_SECONDS, now=None):
-    """Atomically claim the next dependency-satisfied task for a route.
-
-    Returns the task dict, or None (queue empty / throttled). Heavy tasks
-    are throttled to HEAVY_LOCAL_LIMIT concurrent local runners.
-    """
+    """Atomically claim the next dependency-satisfied task for a route."""
     now = time.time() if now is None else now
     conn.execute("BEGIN IMMEDIATE")
     try:
+        task = _claim_locked(conn, route, owner, lease_seconds, now)
+        conn.execute("COMMIT")
+        return task
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def _claim_locked(conn, route, owner, lease_seconds, now):
+    """Claim body; caller must hold BEGIN IMMEDIATE. Heavy tasks are
+    throttled to HEAVY_LOCAL_LIMIT concurrent local runners."""
+    if True:
         recover_expired(conn, now)
         replenish(conn, route)
         candidates = conn.execute(
@@ -240,14 +261,9 @@ def claim(conn, route, owner, lease_seconds=DEFAULT_LEASE_SECONDS, now=None):
                 (owner, now + lease_seconds, now, cand["id"]))
             if cur.rowcount == 1:
                 _event(conn, cand["id"], "claim", f"owner={owner}")
-                conn.execute("COMMIT")
                 return dict(conn.execute(
                     "SELECT * FROM tasks WHERE id=?", (cand["id"],)).fetchone())
-        conn.execute("COMMIT")
         return None
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
 
 
 def heartbeat(conn, task_id, owner, lease_seconds=DEFAULT_LEASE_SECONDS):
@@ -258,8 +274,23 @@ def heartbeat(conn, task_id, owner, lease_seconds=DEFAULT_LEASE_SECONDS):
     return cur.rowcount == 1
 
 
+_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+_PLACEHOLDERS = {"", "evidence", "demo evidence", "todo", "tbd", "n/a", "ok"}
+
+
 def complete(conn, task_id, owner, commit_sha, evidence):
-    """Worker completion -> awaiting_review. Never self-closes."""
+    """Worker completion -> awaiting_review. Never self-closes.
+
+    Evidence is validated: a real commit SHA (7-40 hex) and substantive
+    evidence text are required; placeholders are rejected, task stays
+    running so the worker can resubmit honestly.
+    """
+    ev = (evidence or "").strip()
+    if not _SHA_RE.match((commit_sha or "").strip()) \
+            or len(ev) < 8 or ev.lower() in _PLACEHOLDERS:
+        _event(conn, task_id, "complete_rejected",
+               "invalid commit SHA or placeholder evidence")
+        return False
     cur = conn.execute(
         "UPDATE tasks SET status='awaiting_review', commit_sha=?, "
         "evidence=?, lease_expires=NULL, updated_at=? WHERE id=? "
@@ -272,34 +303,57 @@ def complete(conn, task_id, owner, commit_sha, evidence):
 
 
 def review(conn, task_id, reviewer, passed, note, next_owner=None):
-    """QG independent review. Pass closes + auto-claims route's next task
-    for next_owner; fail returns the task as rework. Reviewer must differ
-    from the worker owner."""
-    row = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-    if row is None or row["status"] != "awaiting_review":
-        return {"ok": False, "reason": "not awaiting_review"}
-    if reviewer == row["owner"]:
-        _event(conn, task_id, "review_rejected_self", reviewer)
-        return {"ok": False, "reason": "self-review forbidden"}
-    now = time.time()
-    if not passed:
-        conn.execute(
-            "UPDATE tasks SET status='pending', owner=NULL, "
-            "attempts=attempts+1, review=?, updated_at=? WHERE id=?",
-            (f"FAIL by {reviewer}: {note}", now, task_id))
-        _event(conn, task_id, "review_fail", note)
-        return {"ok": True, "closed": False, "rework": True}
-    conn.execute(
-        "UPDATE tasks SET status='done', review=?, updated_at=? WHERE id=?",
-        (f"PASS by {reviewer}: {note}", now, task_id))
-    _event(conn, task_id, "review_pass", note)
-    nxt = None
-    if next_owner:
-        nxt = claim(conn, row["route"], next_owner)
+    """QG independent review, atomic under BEGIN IMMEDIATE.
+
+    Pass closes + auto-claims the route's next task (default: back to the
+    worker who just delivered, so pass always dispatches; explicit
+    next_owner overrides). Fail returns the task as rework. Reviewer must
+    differ from the worker owner. Guarded UPDATEs make a concurrent
+    second review a no-op rejection, never a double close/dispatch.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute("SELECT * FROM tasks WHERE id=?",
+                           (task_id,)).fetchone()
+        if row is None or row["status"] != "awaiting_review":
+            conn.execute("COMMIT")
+            return {"ok": False, "reason": "not awaiting_review"}
+        if reviewer == row["owner"]:
+            _event(conn, task_id, "review_rejected_self", reviewer)
+            conn.execute("COMMIT")
+            return {"ok": False, "reason": "self-review forbidden"}
+        now = time.time()
+        if not passed:
+            cur = conn.execute(
+                "UPDATE tasks SET status='pending', owner=NULL, "
+                "attempts=attempts+1, review=?, updated_at=? WHERE id=? "
+                "AND status='awaiting_review'",
+                (f"FAIL by {reviewer}: {note}", now, task_id))
+            if cur.rowcount != 1:
+                conn.execute("COMMIT")
+                return {"ok": False, "reason": "not awaiting_review"}
+            _event(conn, task_id, "review_fail", note)
+            conn.execute("COMMIT")
+            return {"ok": True, "closed": False, "rework": True}
+        cur = conn.execute(
+            "UPDATE tasks SET status='done', review=?, updated_at=? "
+            "WHERE id=? AND status='awaiting_review'",
+            (f"PASS by {reviewer}: {note}", now, task_id))
+        if cur.rowcount != 1:
+            conn.execute("COMMIT")
+            return {"ok": False, "reason": "not awaiting_review"}
+        _event(conn, task_id, "review_pass", note)
+        nxt = _claim_locked(conn, row["route"],
+                            next_owner or row["owner"],
+                            DEFAULT_LEASE_SECONDS, now)
         if nxt:
             conn.execute("UPDATE tasks SET next_task=? WHERE id=?",
                          (nxt["id"], task_id))
-    return {"ok": True, "closed": True, "next": nxt}
+        conn.execute("COMMIT")
+        return {"ok": True, "closed": True, "next": nxt}
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
 
 
 def block(conn, task_id, owner, reason):
@@ -328,8 +382,17 @@ def activity(conn, limit=50):
         "ORDER BY seq DESC LIMIT ?", (limit,)).fetchall()]
 
 
-def demo(db_path):
-    """One full automatic handover, no human message involved."""
+def demo(db_path=None):
+    """One full automatic handover in an isolated temp DB.
+
+    db_path is accepted for compatibility but never opened: demo must
+    not claim/close real queue tasks.
+    """
+    with tempfile.TemporaryDirectory(prefix="jarvis-sched-demo-") as td:
+        return _demo_run(str(Path(td) / "demo.db"))
+
+
+def _demo_run(db_path):
     conn = connect(db_path)
     seed(conn)
     lines = []
@@ -339,19 +402,22 @@ def demo(db_path):
     lines.append(f"2. duplicate claim by worker-B got: "
                  f"{dup['id'] if dup else None} (different task, never same)")
     if dup:
-        complete(conn, dup["id"], "worker-B", "demo000", "demo evidence")
+        complete(conn, dup["id"], "worker-B", "de00001",
+                 "demo evidence: isolated run")
         review(conn, dup["id"], "quality-guardian", True, "demo pass")
-    complete(conn, task["id"], "worker-A", "demo123", "12 passed demo")
+    complete(conn, task["id"], "worker-A", "de00123",
+             "demo evidence: 12 passed")
     lines.append("3. worker-A completed -> awaiting_review (not self-closed)")
     self_rev = review(conn, task["id"], "worker-A", True, "self")
     lines.append(f"4. self-review rejected: {self_rev['reason']}")
     result = review(conn, task["id"], "quality-guardian", True,
-                    "evidence verified", next_owner="worker-A")
+                    "evidence verified")
     nxt = result["next"]
     lines.append(f"5. QG pass -> closed; auto-claimed next for worker-A: "
                  f"{nxt['id'] if nxt else None}: "
                  f"{nxt['title'] if nxt else '-'}")
     lines.append(f"6. route status: {json.dumps(status(conn)['reliability'])}")
+    conn.close()
     return lines
 
 
@@ -372,10 +438,10 @@ def main(argv=None):
     sub.add_parser("status")
     sub.add_parser("demo")
     args = parser.parse_args(argv)
-    Path(args.db).parent.mkdir(parents=True, exist_ok=True)
     if args.cmd == "demo":
-        print("\n".join(demo(args.db)))
+        print("\n".join(demo()))
         return 0
+    Path(args.db).parent.mkdir(parents=True, exist_ok=True)
     conn = connect(args.db)
     if args.cmd == "init":
         print(f"seeded {seed(conn)} tasks; status={json.dumps(status(conn))}")

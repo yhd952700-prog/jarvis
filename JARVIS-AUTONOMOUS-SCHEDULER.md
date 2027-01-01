@@ -55,9 +55,15 @@ external commitments. Everything else in authorised scope auto-executes.
 
 ## Acceptance evidence
 
-10 tests in `tests/test_autonomous_scheduler.py`, all passing (see
+15 tests in `tests/test_autonomous_scheduler.py`, all passing (see
 JARVIS-ROUTE-ACTIVITY-LOG.md for the run and the live handover demo):
 auto-claim next, no human message, six-route dispatch, lease recovery,
 concurrent duplicate-claim block, review-fail rework + self-review ban,
 backlog replenishment, heavy throttle, six-route monitoring, restart
-recovery.
+recovery. QG rework round: deterministic hashlib task IDs (salted
+hash() removed, seed dedupes by route+title so live DBs never duplicate),
+review atomic under BEGIN IMMEDIATE with guarded UPDATE (concurrent
+review closes/dispatches exactly once), complete validates commit SHA +
+substantive evidence (placeholders rejected, task stays running), review
+pass always auto-dispatches (defaults to the delivering worker), demo
+runs in an isolated temp DB and never touches the live queue.

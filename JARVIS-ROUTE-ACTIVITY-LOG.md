@@ -25,3 +25,19 @@ This file records controller-level milestones and acceptance evidence.
 - Patrol `tick` verified: lease recovery + replenishment + six-route
   status in one call. Controller cron runs tick as timer supplement;
   QG fake-running investigation reads the events table.
+
+## QG rework round (P1 deterministic ID + P2 atomicity/evidence/dispatch/demo)
+
+- P1: task IDs now hashlib.sha256(route+title); proven identical under
+  PYTHONHASHSEED 0/1/42 subprocesses. Seed dedupes by (route,title) so a
+  live DB with old salted-hash IDs re-seeds 0 duplicates.
+- P2 review atomicity: BEGIN IMMEDIATE + guarded UPDATE; 4-thread
+  concurrent review closes exactly once, dispatches exactly once.
+- P2 complete evidence: bad SHA / placeholder evidence rejected, task
+  stays running for honest resubmit.
+- P2 pass auto-dispatch: no next_owner needed; defaults to delivering
+  worker (old tests 03/07 updated to follow the auto-chain, stricter).
+- P2 demo isolation: demo runs in temp DB, live queue byte-status
+  unchanged (test_15); CLI demo no longer opens the live DB path.
+- Evidence: 15 passed (tools-venv pytest --noconftest); ruff 11 vs
+  baseline 12 on touched files (pre-existing E702/PT018 remain).

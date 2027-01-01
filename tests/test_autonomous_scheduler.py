@@ -17,7 +17,7 @@ def fresh(tmp_path):
 def test_01_completion_auto_claims_next(tmp_path):
     conn = fresh(tmp_path)
     t = sched.claim(conn, "ci", "w1")
-    sched.complete(conn, t["id"], "w1", "abc", "evidence")
+    sched.complete(conn, t["id"], "w1", "abc1234", "evidence: tests passed")
     r = sched.review(conn, t["id"], "qg", True, "ok", next_owner="w1")
     assert r["closed"] and r["next"] and r["next"]["id"] != t["id"]
     assert r["next"]["owner"] == "w1" and r["next"]["status"] == "running"
@@ -35,8 +35,13 @@ def test_03_controller_dispatches_all_routes(tmp_path):
         task = sched.claim(conn, route, f"owner-{route}")
         assert task is not None and task["route"] == route
         # Release the single heavy slot before dispatching the next route.
-        sched.complete(conn, task["id"], f"owner-{route}", "abc", "ev")
-        sched.review(conn, task["id"], "qg", True, "ok")
+        sched.complete(conn, task["id"], f"owner-{route}", "abc1234", "evidence: route done")
+        r = sched.review(conn, task["id"], "qg", True, "ok")
+        # Pass auto-dispatches the route's next task; park it to free
+        # the single heavy slot before dispatching the next route.
+        if r["next"]:
+            sched.block(conn, r["next"]["id"], f"owner-{route}",
+                        "test03: park auto-dispatched next")
 
 
 def test_04_agent_exit_lease_recovery(tmp_path):
@@ -69,7 +74,7 @@ def test_05_duplicate_claim_blocked_concurrent(tmp_path):
 def test_06_review_fail_auto_rework_and_self_review_forbidden(tmp_path):
     conn = fresh(tmp_path)
     t = sched.claim(conn, "voice", "w1")
-    sched.complete(conn, t["id"], "w1", "abc", "evidence")
+    sched.complete(conn, t["id"], "w1", "abc1234", "evidence: tests passed")
     assert sched.review(conn, t["id"], "w1", True, "self")["ok"] is False
     r = sched.review(conn, t["id"], "qg", False, "evidence insufficient")
     assert r["rework"]
@@ -81,12 +86,13 @@ def test_06_review_fail_auto_rework_and_self_review_forbidden(tmp_path):
 def test_07_empty_queue_replenishes_from_backlog(tmp_path):
     conn = fresh(tmp_path)
     # Drain voice route queue completely.
+    t = sched.claim(conn, "voice", "w1")
     for _ in range(10):
-        t = sched.claim(conn, "voice", "w1")
         if t is None:
             break
-        sched.complete(conn, t["id"], "w1", "abc", "evidence")
-        sched.review(conn, t["id"], "qg", True, "ok")
+        sched.complete(conn, t["id"], "w1", "abc1234", "evidence: tests passed")
+        # Follow the auto-dispatched chain, no human re-dispatch.
+        t = sched.review(conn, t["id"], "qg", True, "ok")["next"]
     # Replenishment fires during the drain itself: the TTS backlog task
     # must have been promoted and claimed without any human action.
     titles = [r[0] for r in conn.execute(
@@ -122,3 +128,82 @@ def test_10_restart_recovers_unfinished(tmp_path):
     recovered = sched.recover_expired(conn2)
     assert t["id"] in recovered
     assert sched.claim(conn2, "reliability", "w2")["id"] == t["id"]
+
+
+def test_11_deterministic_ids_across_processes(tmp_path):
+    import os
+    import subprocess
+    code = ("import sys; sys.path.insert(0, 'scripts');"
+            "import autonomous_scheduler as s;"
+            "print(s.task_id('ci', 'CI 26 unique FAILED terminal adjudication'))")
+    outs = set()
+    for seed in ("0", "1", "42"):
+        env = dict(os.environ, PYTHONHASHSEED=seed)
+        outs.add(subprocess.check_output(
+            [sys.executable, "-c", code], env=env, text=True).strip())
+    assert len(outs) == 1  # hashlib, not salted hash()
+    # Re-seeding a DB carrying old salted-hash IDs must not duplicate.
+    conn = fresh(tmp_path)
+    before = conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
+    assert sched.seed(conn) == 0
+    assert conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == before
+
+
+def test_12_complete_rejects_placeholder_evidence(tmp_path):
+    conn = fresh(tmp_path)
+    t = sched.claim(conn, "sbom", "w1")
+    assert sched.complete(conn, t["id"], "w1", "not-a-sha",
+                          "evidence: tests passed") is False
+    assert sched.complete(conn, t["id"], "w1", "abc1234", "ok") is False
+    assert sched.complete(conn, t["id"], "w1", "abc1234", "") is False
+    row = conn.execute("SELECT status FROM tasks WHERE id=?",
+                       (t["id"],)).fetchone()
+    assert row["status"] == "running"  # honest resubmit still possible
+    assert sched.complete(conn, t["id"], "w1", "abc1234",
+                          "evidence: 9 passed") is True
+
+
+def test_13_review_pass_auto_dispatches_without_next_owner(tmp_path):
+    conn = fresh(tmp_path)
+    t = sched.claim(conn, "database", "w1")
+    sched.complete(conn, t["id"], "w1", "abc1234", "evidence: drill ok")
+    r = sched.review(conn, t["id"], "qg", True, "verified")  # no next_owner
+    assert r["closed"]
+    assert r["next"] is not None
+    assert r["next"]["owner"] == "w1"
+    assert r["next"]["status"] == "running"
+
+
+def test_14_concurrent_review_closes_once(tmp_path):
+    db = str(tmp_path / "tasks.db")
+    conn = sched.connect(db)
+    sched.seed(conn)
+    t = sched.claim(conn, "sbom", "w1")
+    sched.complete(conn, t["id"], "w1", "abc1234", "evidence: sbom rows")
+    conn.close()
+
+    def verdict(i):
+        c = sched.connect(db)
+        r = sched.review(c, t["id"], f"qg-{i}", True, "verified")
+        c.close()
+        return r
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(verdict, range(4)))
+    assert sum(1 for r in results if r.get("closed")) == 1
+    assert sum(1 for r in results if r.get("next")) == 1
+
+
+def test_15_demo_isolated_from_live_queue(tmp_path):
+    live = str(tmp_path / "live.db")
+    conn = sched.connect(live)
+    sched.seed(conn)
+    before = conn.execute(
+        "SELECT status, COUNT(*) FROM tasks GROUP BY status").fetchall()
+    conn.close()
+    lines = sched.demo(live)  # must never open/mutate the live DB
+    assert any("auto-claimed next" in line for line in lines)
+    conn = sched.connect(live)
+    after = conn.execute(
+        "SELECT status, COUNT(*) FROM tasks GROUP BY status").fetchall()
+    assert [tuple(r) for r in before] == [tuple(r) for r in after]
