@@ -178,10 +178,13 @@ def _bad_path_component(piece: str) -> bool:
     if "/" in decoded or "\\" in decoded:
         return True
     # log-check-d: variant/wrapped components (alice•bob,
-    # 【alice】) rode beside the bare name; archive member
-    # judgement already refuses them (zip label delegates it).
-    from .archive_value import archive_relpath_or_none
-    if archive_relpath_or_none(piece) is None:
+    # 【alice】) rode beside the bare name. Judge ONLY that
+    # shape here: delegating the whole archive-member judgement
+    # also refused real filesystem dirs (pytest tmp
+    # test_retention_age_and_cap_nev0 read as namespace-leet,
+    # ci53068395721) -- a log dir is not a zip member.
+    from .archive_value import _variant_wrapped_overlay
+    if _variant_wrapped_overlay(piece):
         return True
     return False
 

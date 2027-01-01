@@ -104,7 +104,7 @@ def test_lifespan_drives_kernel_ready_on_startup_and_stopped_on_shutdown(
 
     # monkeypatch (not os.environ.setdefault) so the secret is reverted at
     # teardown and never leaks into the shared process for later tests.
-    monkeypatch.setenv("JARVIS_JWT_SECRET", "test-secret-lifecycle-runtime-0123456789abcdef", prepend=False)
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "kX9mQ2vR7zL4pW8nB5cF3hJ6sD1gT0yU", prepend=False)
     from fastapi.testclient import TestClient
     from src.gateway.main import get_app
 
@@ -169,7 +169,7 @@ def test_kernel_management_endpoints_drive_and_fail_honestly(
     """
     # monkeypatch (not os.environ.setdefault) so the secret is reverted at
     # teardown and never leaks into the shared process for later tests.
-    monkeypatch.setenv("JARVIS_JWT_SECRET", "test-secret-kernel-endpoints-0123456789abcdef", prepend=False)
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "Qw8Er5Ty2Ui9Op4As7Df3Gh6Jk1Lz0Xc", prepend=False)
     try:
         from fastapi.testclient import TestClient
         from src.gateway.main import get_app
@@ -235,7 +235,7 @@ def test_kernel_management_endpoints_drive_and_fail_honestly(
 
 def test_kernel_pause_and_resume_require_admin(reset_kernel_globals, monkeypatch):
     """成员（L1）调 pause/resume 必须 403 + 中文原因；匿名 401；管理员在别处验证 200。"""
-    monkeypatch.setenv("JARVIS_JWT_SECRET", "test-secret-kernel-admin-only-0123456789abcdef", prepend=False)
+    monkeypatch.setenv("JARVIS_JWT_SECRET", "Zx3Cv7Bn1Mk9Jh5Gf2Ds8Aq4We6Rt0Yu", prepend=False)
     from fastapi.testclient import TestClient
     from src.gateway.main import get_app
     from src.security.jwt_handler import create_access_token

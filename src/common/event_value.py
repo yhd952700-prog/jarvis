@@ -71,7 +71,7 @@ def event_label(raw: Any, max_len: int = MAX_LABEL,
     # attribution per append). Only passed labels are retained
     # (never refused/secret-shaped text), bounded exact-str keys.
     if type(raw) is str and len(raw) <= 256 \
-            and type(max_len) is int and descriptive in (True, False):
+            and type(max_len) is int and type(descriptive) is bool:
         key = (raw, max_len, descriptive)
         hit = _EVENT_LABEL_CACHE.get(key)
         if hit is not None:
@@ -145,6 +145,16 @@ def _attribution_id_uncached(raw: Any) -> Optional[str]:
         raw = str(raw)
     if type(raw) is str and raw.casefold().startswith("human:"):
         raw = raw[6:]
+    # Canonical UUID is a machine-generated id, not a principal
+    # spelling: principal_or_none refused ~0.5% of uuid4 values
+    # (leet-shaped hex segments), silently dropping those
+    # correlation chains (ci53068395721 defect test). Exact
+    # 8-4-4-4-12 hex only; every other shape keeps full judgement.
+    if type(raw) is str and len(raw) == 36 and raw[8] == raw[13] \
+            == raw[18] == raw[23] == "-" and all(
+                ch in "0123456789abcdefABCDEF"
+                for i, ch in enumerate(raw) if i not in (8, 13, 18, 23)):
+        return raw
     label = event_label(raw, MAX_ID)
     if label is None or "%" in label or "::" in label \
             or label.startswith(":") or label.endswith(":") \

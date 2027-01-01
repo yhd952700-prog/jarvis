@@ -45,6 +45,13 @@ _BIGRAM_SCRIPTS = ("Han", "Hiragana", "Katakana", "Hangul", "Bopomofo")
 
 _CLASSIFIERS = None
 _CLASS_CACHE: dict = {}
+# Verdict memos (ci53068395721): token_runs/expand_run verdicts are
+# pure functions of (kind, class codes) / (bigram, length); paying a
+# supervisor IPC per conversation append made 40k appends exceed
+# the 300s CI timeout. Bounded, exact-key only; first sight of any
+# shape still goes through the TS judgement authority.
+_RUNS_CACHE: dict = {}
+_EXPAND_CACHE: dict = {}
 
 
 class SearchTokenError(ValueError):
@@ -151,12 +158,27 @@ def token_runs(text: Optional[str]) -> List[TokenRun]:
         "error_source": "runs_probe" if errors else None}
     if kind == "ok" and not errors:
         params["codes"] = codes
+    cache_key = None
+    if kind == "ok" and not errors:
+        cache_key = tuple(codes)
+        hit = _RUNS_CACHE.get(cache_key)
+        if hit is not None:
+            return [
+                TokenRun(
+                    text=str.__getitem__(normalized, slice(start, end)),
+                    bigram=bool(bigram))
+                for start, end, bigram in hit
+            ]
     verdict = _judge("token_runs", params, errors)
     if verdict.get("action") == "refuse_shape":
         raise SearchTokenError(
             "shape", f"分词文本必须是 str，实际 {type(text).__name__}")
     if verdict.get("action") != "runs":
         raise _unexpected("runs", verdict)
+    if cache_key is not None and len(_RUNS_CACHE) < 4096:
+        _RUNS_CACHE[cache_key] = [
+            (int(start), int(end), bool(bigram))
+            for start, end, bigram in verdict["runs"]]
     return [
         TokenRun(
             text=str.__getitem__(normalized, slice(start, end)),
@@ -178,12 +200,28 @@ def expand_run(run: TokenRun) -> List[str]:
             lowered_length = len(lowered)
     except BaseException as exc:  # noqa: BLE001 - TS selects
         errors["expand_probe"] = exc
-    verdict = _judge(
-        "expand_run",
-        {"phase": "expand", "bigram_truthy": bigram_truthy,
-         "lowered_length": lowered_length,
-         "error_source": "expand_probe" if errors else None},
-        errors)
+    expand_key = None
+    if not errors:
+        expand_key = (bigram_truthy, lowered_length)
+        hit = _EXPAND_CACHE.get(expand_key)
+        if hit is not None:
+            verdict = hit
+        else:
+            verdict = _judge(
+                "expand_run",
+                {"phase": "expand", "bigram_truthy": bigram_truthy,
+                 "lowered_length": lowered_length,
+                 "error_source": None},
+                errors)
+            if len(_EXPAND_CACHE) < 4096:
+                _EXPAND_CACHE[expand_key] = verdict
+    else:
+        verdict = _judge(
+            "expand_run",
+            {"phase": "expand", "bigram_truthy": bigram_truthy,
+             "lowered_length": lowered_length,
+             "error_source": "expand_probe"},
+            errors)
     if verdict.get("action") == "single":
         return [lowered]
     if verdict.get("action") != "bigrams":

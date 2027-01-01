@@ -2879,7 +2879,16 @@ class AuditStore(Kernel):
                 # Idempotency: which of these event_ids are already committed?
                 existing: set = set()
                 ids = [e.event_id for e in events if e.event_id]
-                for chunk in chunked_batches(ids, 500):
+                # Hot path: chunked_batches pays 4 supervisor IPC
+                # judgements per call; a <=500-id batch is one IN
+                # query by construction (internal hex ids, fixed
+                # size), so only larger batches need the chunking
+                # authority. Per-append IPC made 40k conversation
+                # appends exceed the 300s CI timeout
+                # (ci53068395721 stream-export + employee closure).
+                id_chunks = ([ids] if len(ids) <= 500
+                             else chunked_batches(ids, 500))
+                for chunk in id_chunks:
                     placeholders = ",".join("?" * len(chunk))
                     rows = conn.execute(
                         f"SELECT event_id FROM audit_events "

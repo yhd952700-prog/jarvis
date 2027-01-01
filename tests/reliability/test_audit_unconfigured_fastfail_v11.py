@@ -20,7 +20,7 @@ from src.observability import boot_report
 
 
 @pytest.fixture()
-def unconfigured_audit(monkeypatch):
+def unconfigured_audit(monkeypatch, _isolate_audit_store_per_test):
     monkeypatch.delenv("AUDIT_DB_PATH", raising=False)
     saved_store = audit_module._audit_store
     saved_err = audit_module._audit_unconfigured_error
