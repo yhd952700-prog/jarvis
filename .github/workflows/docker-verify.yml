@@ -177,8 +177,10 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:6333/collections/ci_probe/points/search \
             -H "api-key: $QDRANT_API_KEY" -H 'Content-Type: application/json' \
             -d '{"vector":[0.1,0.2,0.3,0.4],"limit":1}' -o /tmp/qdrant-search.json
+          echo "qdrant search after down/up+restart: $(cat /tmp/qdrant-search.json)"
           grep -q persist-me /tmp/qdrant-search.json
           $C exec -T etcd etcdctl get ci/probe > /tmp/etcd-probe.txt
+          echo "etcd ci/probe after down/up: $(cat /tmp/etcd-probe.txt)"
           grep -q persist-me /tmp/etcd-probe.txt
           echo "persistence + recovery verified for postgres/redis/qdrant/etcd"
       - name: Collect failure logs
