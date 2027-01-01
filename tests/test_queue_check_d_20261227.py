@@ -62,20 +62,23 @@ def test_avatar_publish_garbage_item_and_listener():
                  {"bot_id": "b1", "seq": "x"}):
         av._publish_avatar_change(item)  # never crashes
 
-    class EvilQ(queue.Queue):
+    # v44: listeners are _AvatarStreamQueue (thread-free); plain
+    # queue.Queue is junk and receives nothing by design.
+    class EvilQ(av._AvatarStreamQueue):
         def put_nowait(self, ev):
             raise RuntimeError("secret-xyz")
-    evil, good = EvilQ(maxsize=2), queue.Queue(maxsize=2)
+    evil = EvilQ(maxsize=2)
+    good = av._AvatarStreamQueue(maxsize=2)
     with av._listeners_lock:
         av._listeners.update({evil, good, "junk"})
         av._listener_visible[id(evil)] = {"b1"}
         av._listener_visible[id(good)] = {"b1"}
     try:
         av._publish_avatar_change({"bot_id": "b1", "seq": 7})
-        assert good.get_nowait()["seq"] == 7
+        assert good._items.popleft()["seq"] == 7
         # not visible -> not delivered
         av._publish_avatar_change({"bot_id": "other", "seq": 8})
-        assert good.empty()
+        assert not good._items
     finally:
         with av._listeners_lock:
             av._listeners.clear()
