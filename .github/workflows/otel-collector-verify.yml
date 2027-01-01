@@ -1,0 +1,57 @@
+name: otel-collector-verify
+
+on:
+  push:
+    branches: ["recovery/ci-root-cause-20261231"]
+    paths:
+      - ".github/workflows/otel-collector-verify.yml"
+      - "scripts/otel_collector_poc.py"
+      - "src/common/otel_collector_status.py"
+      - "tests/test_otel_collector_face.py"
+      - "NOTICE.md"
+      - "oss-registry.yaml"
+      - "docs/OSS-FACE-REPLACEMENT-20261231.md"
+      - "docs/compliance/sbom-cyclonedx.json"
+      - "scripts/generate_sbom.py"
+  pull_request:
+    paths:
+      - ".github/workflows/otel-collector-verify.yml"
+      - "scripts/otel_collector_poc.py"
+      - "src/common/otel_collector_status.py"
+      - "tests/test_otel_collector_face.py"
+      - "NOTICE.md"
+      - "oss-registry.yaml"
+      - "docs/OSS-FACE-REPLACEMENT-20261231.md"
+      - "docs/compliance/sbom-cyclonedx.json"
+      - "scripts/generate_sbom.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  otel-collector:
+    name: otel-collector
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Heavy precheck (disk, docker, memory)
+        run: |
+          df -h .
+          docker --version
+          free -h
+
+      - name: Pull OTel Collector contrib whole official image (pinned)
+        run: docker pull otel/opentelemetry-collector-contrib:0.167.0
+
+      - name: OTel Collector official pipeline POC
+        run: python3 scripts/otel_collector_poc.py

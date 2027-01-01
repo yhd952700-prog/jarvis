@@ -6321,3 +6321,19 @@ non_python_components:
       single exit src/common/chat_channels_status.py, Actions
       account-free POC scripts/chat_channels_poc.py; no real
       account connected, real send/read NOT_VERIFIED.
+  - name: otel-collector-contrib
+    version: 0.167.0
+    license: Apache-2.0
+    category: observability
+    used: "guarded"
+    risk: medium
+    shipped: false
+    source: https://github.com/open-telemetry/opentelemetry-collector-contrib
+    action: >-
+      OTel pipeline face winner (714 ledger winner list, face 9
+      gave SDK half only): whole official contrib image
+      otel/opentelemetry-collector-contrib:0.167.0 exact pin,
+      status single exit src/common/otel_collector_status.py,
+      Actions POC scripts/otel_collector_poc.py prepared not
+      yet run; not bundled, no backend connected, production
+      wiring NOT_VERIFIED.

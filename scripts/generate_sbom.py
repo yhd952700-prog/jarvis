@@ -719,6 +719,13 @@ OSS_FACE_COMPONENTS = (
      "no real account",
      "https://github.com/aiogram/aiogram",
      "chat-channel", "optional"),
+    ("otel-collector-contrib", "0.167.0", "Apache-2.0",
+     "pkg:docker/otel/opentelemetry-collector-contrib@0.167.0",
+     "OSS OTel pipeline face whole official contrib image "
+     "exact pin (otel-collector-verify Actions POC prepared, "
+     "status single exit); not bundled, no backend",
+     "https://github.com/open-telemetry/opentelemetry-collector-contrib",
+     "observability", "excluded"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

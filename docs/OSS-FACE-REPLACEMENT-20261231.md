@@ -995,3 +995,28 @@
   账号 NOT_VERIFIED）入口△（status 字段，无生产调用方）
   配套✓ CI△。剩余：chat-channels-verify 终态、Hughes
   连 bot 裁定、前端真入口、QG 独立验收。不销账。
+
+## OTel Collector 管道面（2027-01-01 夜，督工顶替）
+- 选面：714 台账补扫 1 类赢家 otel-collector（OTel 管道
+  整面缺失，面 9 只给了 SDK 半边 tracing.py env 门导出，
+  接收管道从未给）。依赖就绪、Hughes 真用得上（链路追踪
+  导出管道）；已做面（TTS/InvokeAI/Langflow 阻断/
+  Activepieces/LLaMA-Factory/Pi/飞书 CLI/三渠道）不重复；
+  与 ci-watch 写路径无冲突。
+- 换哪家：otel/opentelemetry-collector-contrib:0.167.0
+  整套官方镜像钉版（Apache-2.0，CNCF OpenTelemetry，
+  2027-01-01 web 实查许可证+版本；core 版缺 health_check/
+  debug 组件，contrib 为官方全集）。删自研 0 行如实报：
+  shipped 追踪权威仍 src/observability/tracing.py，
+  collector 未接为导出端点。
+- 配套同批：status 单出口 otel_collector_status、Actions
+  POC（health 200 + OTLP/HTTP 真发 span + debug exporter
+  日志见 span 名）、workflow paths 含 NOTICE/registry/
+  SBOM/文档、registry+NOTICE+SBOM 登记、守卫测试。
+  镜像钉版无 Python 依赖，uv.lock 不动如实报（不重蹈
+  三渠道 lock 缺件：本面无 lock 件可缺）。
+- 诚实边界：本批不推公开（推公开拦停等 Hughes 平话
+  放行），workflow 未跑，NOTICE/status 不提前写 proven
+  （吸取三渠道 QG P2）；Actions 终态、生产接线（端点/
+  鉴权/保留期/日志信号隐私）、前端入口均欠账
+  NOT_VERIFIED。不销账。

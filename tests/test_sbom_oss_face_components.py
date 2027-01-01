@@ -47,6 +47,7 @@ EXPECTED = {
     "discord.py": ("2.7.1", "optional"),
     "slack_sdk": ("3.53.0", "optional"),
     "aiogram": ("3.34.0", "optional"),
+    "otel-collector-contrib": ("0.167.0", "excluded"),
 }
 
 

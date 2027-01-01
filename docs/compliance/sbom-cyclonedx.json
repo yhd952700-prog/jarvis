@@ -66638,6 +66638,34 @@
       "purl": "pkg:pypi/zxing-cpp@3.2.2",
       "type": "library",
       "version": "3.2.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:docker/otel/opentelemetry-collector-contrib@0.167.0",
+      "name": "otel-collector-contrib",
+      "version": "0.167.0",
+      "description": "OSS OTel pipeline face whole official contrib image exact pin (otel-collector-verify Actions POC prepared, status single exit); not bundled, no backend",
+      "scope": "excluded",
+      "purl": "pkg:docker/otel/opentelemetry-collector-contrib@0.167.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/open-telemetry/opentelemetry-collector-contrib"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     }
   ],
   "dependencies": [
