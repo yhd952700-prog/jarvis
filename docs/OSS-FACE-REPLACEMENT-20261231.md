@@ -901,7 +901,7 @@
   不装不跑；专用 pi-verify workflow（Node 24.24.0 钉版，
   30 分钟超时）整装真跑 scripts/pi_harness_poc.py：
   --version 钉版 + --help 模式面 + RPC JSONL
-  get_state/get_commands（隔离 HOME、--no-session、
+  get_state（get_commands 已发送未断言，QG P2；隔离 HOME、--no-session、
   PI_SKIP_VERSION_CHECK=1）。无 live key：model prompt 与
   工具执行 NOT_VERIFIED。
 - 删自研：0 行（如实）。Pi 是第二 agent-loop 权威且上游
@@ -921,3 +921,8 @@
   五条件更新：真装✓ 真跑✓（CLI/RPC 面）入口△ 配套✓
   CI△（本 workflow 绿，整仓 CI 终态另计）。不销账待权威
   裁定 + 前端真入口 + QG 独立验收。
+- QG 独立验收：无 P0/P1、不销账。P2 get_commands 未断言
+  已降格表述 + rpc 退出码补断言；P3 NOTICE 版权行改
+  Earendil Inc.、SBOM 仅顶层登记（121 传递依赖未枚举，
+  excluded 未打包）、status PATH 探针不验版本。剩余：
+  权威裁定、前端真入口、live key prompt/工具执行验证。

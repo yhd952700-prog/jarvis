@@ -3,7 +3,7 @@
 Install happens in the workflow (npm install -g --ignore-scripts
 @earendil-works/pi-coding-agent@1.11.0, official route). This
 script proves the installed CLI really runs: --version pin,
---help mode surface, and RPC JSONL get_state/get_commands in an
+--help mode surface, and RPC JSONL get_state (get_commands sent, not asserted) in an
 isolated HOME/cwd with --no-session. No model key: prompt and
 tool execution are NOT_VERIFIED, never faked.
 """
@@ -49,6 +49,7 @@ def main() -> int:
         rpc = run(pi, ["--mode", "rpc", "--no-session"], env, tmp,
                   stdin=cmds)
         print("rpc rc", rpc.returncode)
+        assert rpc.returncode == 0, rpc.stderr
         print("rpc stdout", rpc.stdout[:2000])
         print("rpc stderr", rpc.stderr[:500])
         records = []
