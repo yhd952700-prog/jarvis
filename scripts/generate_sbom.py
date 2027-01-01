@@ -58,6 +58,15 @@ and verifies the result component-by-component:
   ``liuhao:category=trimmed`` (shipped, no ``scope: excluded``);
   ``verify`` cross-checks version + license against
   ``oss-registry.yaml`` (category ``context-compression``).
+* OSS face components — face 4-10 replacements (``OSS_FACE_COMPONENTS``
+  below: chrome-devtools-mcp/promptfoo/echarts+zrender+tslib/
+  scrapling/dbos+psycopg/gitleaks+trivy/biome) that cyclonedx-py
+  cannot see from ``requirements.txt`` (npm presets, optional extras,
+  CI gate binaries). Registered deterministically with honest
+  CycloneDX ``scope`` (``excluded`` = preset/gate only, not bundled;
+  ``optional`` = optional extra; none = frontend dependency);
+  ``verify`` cross-checks version + license against each entry's
+  ``oss-registry.yaml`` category so the table cannot drift.
 * cross-check — ``uv.lock``: version diffs on shared packages are
   reported as drift. Packages only in the lock are expected (extras /
   dev / transitive surface the runtime SBOM deliberately excludes) and
@@ -582,6 +591,118 @@ def trimmed_components() -> list:
     return components
 
 
+#: OSS 逐面换开源面 4-10 组件（2026-12-31 配套线）：npm 预置/可选
+#: extra/CI 门禁二进制，cyclonedx-py 从 requirements 看不见。此前
+#: 五条件配套△欠 SBOM 登记，本表确定性补齐；scope 如实标
+#: excluded=预置/门禁不随包、optional=可选 extra、无=前端依赖。
+#: 版本/许可证依据 oss-registry.yaml 各自 category 登记，verify
+#: 逐项交叉核对，登记漂移即红。tslib 锁内双版本（顶层 2.9.1、
+#: echarts/zrender 嵌套 2.3.0），SBOM 同名只登记顶层并在描述
+#: 明示嵌套版，不造重复组件。
+#: (name, version, spdx license/expression, purl, description,
+#:  source, registry category, scope or None)
+OSS_FACE_COMPONENTS = (
+    ("chrome-devtools-mcp", "1.17.0", "BSD-3-Clause",
+     "pkg:npm/chrome-devtools-mcp@1.17.0",
+     "OSS face 4 browser DevTools inspection preset (npx pinned, "
+     "hardened, default disabled); not bundled",
+     "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+     "browser-automation", "excluded"),
+    ("promptfoo", "0.128.0", "MIT",
+     "pkg:npm/promptfoo@0.128.0",
+     "OSS face 5 evaluation assertion suite (official config, "
+     "tools-verify CI); not bundled",
+     "https://github.com/promptfoo/promptfoo",
+     "evaluation", "excluded"),
+    ("echarts", "6.1.0", "Apache-2.0",
+     "pkg:npm/echarts@6.1.0",
+     "OSS face 6 chart rendering, official SSR SVG "
+     "(frontend/package.json exact pin)",
+     "https://github.com/apache/echarts",
+     "tool", None),
+    ("zrender", "6.1.0", "BSD-3-Clause",
+     "pkg:npm/zrender@6.1.0",
+     "OSS face 6 echarts rendering engine transitive "
+     "(frontend/package-lock.json)",
+     "https://github.com/ecomfe/zrender",
+     "tool", None),
+    ("tslib", "2.9.1", "0BSD",
+     "pkg:npm/tslib@2.9.1",
+     "Frontend TypeScript helpers (package-lock top-level 2.9.1; "
+     "echarts/zrender nest tslib 2.3.0 in the same lock)",
+     "https://github.com/microsoft/tslib",
+     "frontend", None),
+    ("scrapling", "0.5.4", "BSD-3-Clause",
+     "pkg:pypi/scrapling@0.5.4",
+     "OSS face 7 web crawl preset (official Fetcher + adaptive "
+     "Selector, tools-verify POC); not bundled",
+     "https://github.com/D4Vinci/Scrapling",
+     "web-crawl", "excluded"),
+    ("dbos", "3.9.0", "MIT",
+     "pkg:pypi/dbos@3.9.0",
+     "OSS face 8 durable workflow checkpoint, optional [dbos] "
+     "extra exact pin, default disabled",
+     "https://github.com/dbos-inc/dbos-transact-py",
+     "workflow", "optional"),
+    ("psycopg", "3.3.8", "LGPL-3.0-only",
+     "pkg:pypi/psycopg@3.3.8",
+     "PostgreSQL driver, optional extra / dbos hard transitive "
+     "(uv.lock 3.3.8); not in default bundle",
+     "https://github.com/psycopg/psycopg",
+     "workflow", "optional"),
+    ("gitleaks", "8.30.1", "MIT",
+     "pkg:github/gitleaks/gitleaks@v8.30.1",
+     "OSS face 10 secret-scan CI/pre-commit gate binary "
+     "(official tarball sha256 pinned); not shipped",
+     "https://github.com/gitleaks/gitleaks",
+     "tooling", "excluded"),
+    ("trivy", "0.77.0", "Apache-2.0",
+     "pkg:github/aquasecurity/trivy@v0.77.0",
+     "OSS face 10 vulnerability-scan CI gate image "
+     "(official digest pinned); not shipped",
+     "https://github.com/aquasecurity/trivy",
+     "tooling", "excluded"),
+    ("biome", "2.6.12", "MIT OR Apache-2.0",
+     "pkg:npm/%40biomejs/biome@2.6.12",
+     "JS toolchain winner dev preset (@biomejs/biome exact pin "
+     "in frontend/package.json); not bundled in product",
+     "https://github.com/biomejs/biome",
+     "frontend-tooling", "excluded"),
+)
+
+
+def oss_face_components() -> list:
+    """CycloneDX components for OSS face 4-10 replacements.
+
+    Deterministic, same contract as :func:`dev_gate_components`;
+    dual-license entries emit a CycloneDX license expression.
+    """
+    components = []
+    for (name, version, license_id, purl, description, source,
+         _category, scope) in OSS_FACE_COMPONENTS:
+        if " OR " in license_id or " AND " in license_id:
+            licenses = [{"expression": license_id}]
+        else:
+            licenses = [{"license": {"id": license_id}}]
+        component = {
+            "type": "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+            "description": description,
+        }
+        if scope:
+            component["scope"] = scope
+        component["purl"] = purl
+        component["licenses"] = licenses
+        component["externalReferences"] = [
+            {"type": "vcs", "url": source}]
+        component["properties"] = [
+            {"name": "liuhao:category", "value": "oss-face"}]
+        components.append(component)
+    return components
+
+
 def oss_registry_category(category: str) -> dict:
     """``{name: (version, license)}`` for oss-registry entries in a category.
 
@@ -995,6 +1116,24 @@ def append_trimmed_components(path: Path) -> None:
     _write_sbom(path, data)
 
 
+def append_oss_face_components(path: Path) -> None:
+    """Append OSS face 4-10 components cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_frontend_components`.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    face = oss_face_components()
+    face_names = {c["name"] for c in face}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in face_names
+    ]
+    components.extend(face)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
 def generate(output: Path) -> None:
     """Run cyclonedx-py (requirements input, never an env snapshot)."""
     cmd = [
@@ -1020,6 +1159,7 @@ def generate(output: Path) -> None:
     append_frontend_components(output)
     append_dev_gate_components(output)
     append_trimmed_components(output)
+    append_oss_face_components(output)
     pin_requirements_licenses(output)
 
 
@@ -1049,6 +1189,8 @@ def verify(sbom_path: Path) -> int:
                 for c in dev_gate_components()}
     trimmed = {_norm(c["name"]): c["version"]
                for c in trimmed_components()}
+    face = {_norm(c["name"]): c["version"]
+            for c in oss_face_components()}
     errors: list = []
     if duplicate_names:
         errors.append(f"duplicate SBOM component names: {duplicate_names}")
@@ -1166,10 +1308,45 @@ def verify(sbom_path: Path) -> int:
             "trimmed components drift from oss-registry.yaml "
             "(name, table version, table license, registry "
             f"(version, license)): {trimmed_registry_drift}")
+    face_missing = sorted(set(face) - set(sbom))
+    face_diff = sorted(
+        (name, face[name], sbom[name])
+        for name in set(face) & set(sbom)
+        if face[name] != sbom[name]
+    )
+    if face_missing:
+        errors.append(
+            f"OSS face components missing from SBOM: {face_missing}")
+    if face_diff:
+        errors.append(
+            f"OSS face component version mismatch: {face_diff}")
+    face_overlap = sorted(
+        set(face) & (set(req) | set(native) | set(ported)
+                     | set(dual) | set(frontend) | set(dev_gate)
+                     | set(trimmed)))
+    if face_overlap:
+        errors.append(
+            "OSS face components duplicate other registrations: "
+            f"{face_overlap}")
+    # Single-ledger cross-check: every face table entry must be
+    # registered in oss-registry.yaml under its declared category
+    # with the same version + license.
+    face_registry_drift = []
+    for (name, version, license_id, _purl, _desc, _source,
+         category, _scope) in OSS_FACE_COMPONENTS:
+        registered = oss_registry_category(category).get(name)
+        if registered != (version, license_id):
+            face_registry_drift.append(
+                (name, category, version, license_id, registered))
+    if face_registry_drift:
+        errors.append(
+            "OSS face components drift from oss-registry.yaml "
+            "(name, category, table version, table license, "
+            f"registry (version, license)): {face_registry_drift}")
     missing = sorted(set(req) - set(sbom))
     extra = sorted(set(sbom) - set(req) - set(native) - set(ported)
                    - set(dual) - set(frontend) - set(dev_gate)
-                   - set(trimmed))
+                   - set(trimmed) - set(face))
     ported_missing = sorted(set(ported) - set(sbom))
     ported_diff = sorted(
         (name, ported[name], sbom[name])
@@ -1240,14 +1417,15 @@ def verify(sbom_path: Path) -> int:
           f"dual-engine components: {len(dual)}; "
           f"frontend components: {len(frontend)}; "
           f"dev-gate components: {len(dev_gate)}; "
-          f"trimmed components: {len(trimmed)}")
+          f"trimmed components: {len(trimmed)}; "
+          f"OSS face components: {len(face)}")
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)
         return 1
     print("SBOM matches requirements.txt + native + ported upstream + "
-          "dual-engine + frontend + dev-gate + trimmed components exactly "
-          "(names + versions, no duplicates).")
+          "dual-engine + frontend + dev-gate + trimmed + OSS face "
+          "components exactly (names + versions, no duplicates).")
     # Cross-check vs uv.lock: shared-package version drift reported;
     if UV_LOCK.exists():
         lock = parse_uv_lock(UV_LOCK)

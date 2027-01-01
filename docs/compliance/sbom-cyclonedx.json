@@ -2448,6 +2448,32 @@
       "version": "2.1.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40biomejs/biome@2.6.12",
+      "name": "biome",
+      "version": "2.6.12",
+      "description": "JS toolchain winner dev preset (@biomejs/biome exact pin in frontend/package.json); not bundled in product",
+      "scope": "excluded",
+      "purl": "pkg:npm/%40biomejs/biome@2.6.12",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/biomejs/biome"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L533",
       "description": "requirements line 533: biopython==1.89",
       "externalReferences": [
@@ -5108,6 +5134,34 @@
       "version": "1.12.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/chrome-devtools-mcp@1.17.0",
+      "name": "chrome-devtools-mcp",
+      "version": "1.17.0",
+      "description": "OSS face 4 browser DevTools inspection preset (npx pinned, hardened, default disabled); not bundled",
+      "scope": "excluded",
+      "purl": "pkg:npm/chrome-devtools-mcp@1.17.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/ChromeDevTools/chrome-devtools-mcp"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L1204",
       "description": "requirements line 1204: click==8.5.1",
       "externalReferences": [
@@ -6431,6 +6485,34 @@
       "version": "1.5.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/dbos@3.9.0",
+      "name": "dbos",
+      "version": "3.9.0",
+      "description": "OSS face 8 durable workflow checkpoint, optional [dbos] extra exact pin, default disabled",
+      "scope": "optional",
+      "purl": "pkg:pypi/dbos@3.9.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/dbos-inc/dbos-transact-py"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L1536",
       "description": "requirements line 1536: ddgs==9.16.1",
       "externalReferences": [
@@ -6779,6 +6861,33 @@
       "purl": "pkg:pypi/e2b-dockerfile-utils@0.1.2",
       "type": "library",
       "version": "0.1.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/echarts@6.1.0",
+      "name": "echarts",
+      "version": "6.1.0",
+      "description": "OSS face 6 chart rendering, official SSR SVG (frontend/package.json exact pin)",
+      "purl": "pkg:npm/echarts@6.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/apache/echarts"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L1625",
@@ -8530,6 +8639,34 @@
       "purl": "pkg:pypi/geojson@3.3.0",
       "type": "library",
       "version": "3.3.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:github/gitleaks/gitleaks@v8.30.1",
+      "name": "gitleaks",
+      "version": "8.30.1",
+      "description": "OSS face 10 secret-scan CI/pre-commit gate binary (official tarball sha256 pinned); not shipped",
+      "scope": "excluded",
+      "purl": "pkg:github/gitleaks/gitleaks@v8.30.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/gitleaks/gitleaks"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L2044",
@@ -50930,6 +51067,34 @@
       "version": "0.26.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/promptfoo@0.128.0",
+      "name": "promptfoo",
+      "version": "0.128.0",
+      "description": "OSS face 5 evaluation assertion suite (official config, tools-verify CI); not bundled",
+      "scope": "excluded",
+      "purl": "pkg:npm/promptfoo@0.128.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/promptfoo/promptfoo"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L4417",
       "description": "requirements line 4417: propcache==0.5.4",
       "externalReferences": [
@@ -51968,6 +52133,34 @@
       "purl": "pkg:pypi/psutil@7.2.2",
       "type": "library",
       "version": "7.2.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/psycopg@3.3.8",
+      "name": "psycopg",
+      "version": "3.3.8",
+      "description": "PostgreSQL driver, optional extra / dbos hard transitive (uv.lock 3.3.8); not in default bundle",
+      "scope": "optional",
+      "purl": "pkg:pypi/psycopg@3.3.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "LGPL-3.0-only"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/psycopg/psycopg"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L4685",
@@ -58572,6 +58765,34 @@
       ]
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/scrapling@0.5.4",
+      "name": "scrapling",
+      "version": "0.5.4",
+      "description": "OSS face 7 web crawl preset (official Fetcher + adaptive Selector, tools-verify POC); not bundled",
+      "scope": "excluded",
+      "purl": "pkg:pypi/scrapling@0.5.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/D4Vinci/Scrapling"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L6139",
       "description": "requirements line 6139: secretstorage==3.5.0 ; sys_platform == 'linux'",
       "externalReferences": [
@@ -62039,6 +62260,34 @@
       "version": "1.1.2"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:github/aquasecurity/trivy@v0.77.0",
+      "name": "trivy",
+      "version": "0.77.0",
+      "description": "OSS face 10 vulnerability-scan CI gate image (official digest pinned); not shipped",
+      "scope": "excluded",
+      "purl": "pkg:github/aquasecurity/trivy@v0.77.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/aquasecurity/trivy"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L7006",
       "description": "requirements line 7006: truststore==0.10.5",
       "externalReferences": [
@@ -62062,6 +62311,33 @@
       "purl": "pkg:pypi/truststore@0.10.5",
       "type": "library",
       "version": "0.10.5"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tslib@2.9.1",
+      "name": "tslib",
+      "version": "2.9.1",
+      "description": "Frontend TypeScript helpers (package-lock top-level 2.9.1; echarts/zrender nest tslib 2.3.0 in the same lock)",
+      "purl": "pkg:npm/tslib@2.9.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "0BSD"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/microsoft/tslib"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
     },
     {
       "type": "library",
@@ -65691,6 +65967,33 @@
         {
           "name": "liuhao:link-mode",
           "value": "static"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/zrender@6.1.0",
+      "name": "zrender",
+      "version": "6.1.0",
+      "description": "OSS face 6 echarts rendering engine transitive (frontend/package-lock.json)",
+      "purl": "pkg:npm/zrender@6.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/ecomfe/zrender"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
         }
       ]
     },

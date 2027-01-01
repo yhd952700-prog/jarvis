@@ -3482,6 +3482,7 @@ components:
 
   - name: dbos
     import_name: dbos
+    version: 3.9.0
     license: MIT
     category: workflow
     used: "guarded"
@@ -5855,6 +5856,22 @@ non_python_components:
     risk: low
     source: https://github.com/apache/echarts
     evidence: face6 整套官方包 SSR 渲染 SVG（frontend/package.json 精确锁定 6.1.0 + package-lock integrity，zrender BSD-3-Clause/tslib 0BSD 传递）；chart.js 真跑无 canvas 落选不装；用量岛 uPlot 不变。
+  - name: zrender
+    version: 6.1.0
+    license: BSD-3-Clause
+    category: tool
+    used: "library"
+    risk: low
+    source: https://github.com/ecomfe/zrender
+    evidence: face6 echarts 6.1.0 渲染引擎传递依赖（frontend/package-lock.json node_modules/zrender 6.1.0 BSD-3-Clause，嵌套 tslib 2.3.0）；SBOM oss-face 登记同批补齐。
+  - name: psycopg
+    version: 3.3.8
+    license: LGPL-3.0-only
+    category: workflow
+    used: "guarded"
+    risk: low
+    source: https://github.com/psycopg/psycopg
+    evidence: face8 dbos 硬传递 + 可选 Postgres extra 统一 v3 驱动（uv.lock 3.3.8，pyproject psycopg[binary]>=3.2,<4.0）；默认 SQLite 部署不随包，进随包前履行 LGPL 义务；SBOM oss-face optional 登记同批补齐。
   - name: argos-translate
     license: MIT
     category: tool
@@ -6108,7 +6125,7 @@ non_python_components:
     source: https://github.com/google/or-tools
     evidence: google/or-tools 16979 stars Apache-2.0 read 2026-12-30, PyPI ortools 9.15.6755 manylinux x86_64 wheel 29802795 bytes plus pandas numpy protobuf absl-py; pinned dev preset single exit src/common/ortools_status.py, status entry ortools-check only, never imports ortools or runs a solver, not bundled, install and solver runs need Hughes approval.
   - name: biome
-    version: preset
+    version: 2.6.12
     license: MIT OR Apache-2.0
     category: frontend-tooling
     shipped: false

@@ -52,6 +52,8 @@ def test_committed_sbom_is_real_cyclonedx():
     # 四项同 generate() 全步序 native -> ported -> dual-engine ->
     # frontend，任一登记漂移都红。trimmed（headroom-ai --no-deps
     # 裁剪式随包，2026-12-22 tier1 新增类别）同派生计入。
+    # oss-face（面4-10 npm预置/可选extra/CI门禁二进制，2026-12-31
+    # 配套线 OSS_FACE_COMPONENTS 表）同派生计入。
     gen = _load_script()
     expected = (len(gen.parse_requirements(gen.REQUIREMENTS))
                 + len(gen.NATIVE_COMPONENTS)
@@ -59,7 +61,8 @@ def test_committed_sbom_is_real_cyclonedx():
                 + len(gen.dual_engine_components())
                 + len(gen.frontend_components())
                 + len(gen.dev_gate_components())
-                + len(gen.trimmed_components()))
+                + len(gen.trimmed_components())
+                + len(gen.oss_face_components()))
     assert len(data.get("components", [])) == expected
     by_name = {c["name"]: c for c in data["components"]}
     assert by_name["libiconv"]["version"] == "1.17.1"

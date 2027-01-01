@@ -461,3 +461,26 @@
   未齐不销账。
 - 还剩：298 队列赢家63/不重复103/落选110/受限22
   （补扫扩账以最新台账为准）；大自研面逐面换续。
+
+## 配套线 面4-10 SBOM 登记补齐（2026-12-31）
+- 欠账：面4 chrome-devtools-mcp、面5 promptfoo、面6
+  echarts/zrender/tslib、面7 scrapling、面8 dbos/psycopg、
+  面10 gitleaks/trivy、biome 共 11 件不在 SBOM（npm 预置/
+  可选 extra/CI 门禁二进制，cyclonedx-py requirements 模式
+  看不见），五条件配套△。
+- 补齐：scripts/generate_sbom.py 新增 OSS_FACE_COMPONENTS
+  确定性表（既有 frontend/dev-gate/trimmed 同模式，官方
+  CycloneDX 工具链生成），scope 如实标 excluded=预置/门禁
+  不随包、optional=可选 extra、无=前端依赖；biome 双许可
+  用 CycloneDX expression。verify 逐项与 oss-registry.yaml
+  各自 category 版本+许可证交叉核对，漂移即红。
+- 登记缺口同批修：zrender/psycopg 新登记，dbos 补
+  version 3.9.0，biome version preset 改实钉 2.6.12。
+  tslib 锁内双版本（顶层 2.9.1、echarts/zrender 嵌套
+  2.3.0）SBOM 登记顶层并在描述明示嵌套版。
+- 证据：SBOM 再生 1221→1232 组件纯新增，generate
+  --check 字节一致、--verify-only rc0；新守卫
+  tests/test_sbom_oss_face_components.py 4 passed +
+  e26 派生计数同批更新。面4-10 配套 SBOM 项关闭，
+  各面其余欠项（CI 终态/入口跑套件/打包包含）不变，
+  仍不销账待 QG 验收 + CI 对应 SHA 绿。

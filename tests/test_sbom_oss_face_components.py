@@ -1,0 +1,82 @@
+"""OSS face 4-10 SBOM registration guard (2026-12-31 配套线).
+
+Face 4-10 replacements owed SBOM npm/python registration: npm presets
+(chrome-devtools-mcp/promptfoo/biome), frontend deps
+(echarts/zrender/tslib), python preset/optional extra
+(scrapling/dbos/psycopg) and CI gate binaries (gitleaks/trivy) were
+invisible to cyclonedx-py requirements mode. They are now registered
+deterministically in scripts/generate_sbom.py OSS_FACE_COMPONENTS
+with honest CycloneDX scope, cross-checked against oss-registry.yaml.
+This guard pins the table, the committed SBOM, and the registry so
+the debt cannot silently reopen.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_generator():
+    spec = importlib.util.spec_from_file_location(
+        "generate_sbom", ROOT / "scripts" / "generate_sbom.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+EXPECTED = {
+    "chrome-devtools-mcp": ("1.17.0", "excluded"),
+    "promptfoo": ("0.128.0", "excluded"),
+    "echarts": ("6.1.0", None),
+    "zrender": ("6.1.0", None),
+    "tslib": ("2.9.1", None),
+    "scrapling": ("0.5.4", "excluded"),
+    "dbos": ("3.9.0", "optional"),
+    "psycopg": ("3.3.8", "optional"),
+    "gitleaks": ("8.30.1", "excluded"),
+    "trivy": ("0.77.0", "excluded"),
+    "biome": ("2.6.12", "excluded"),
+}
+
+
+def test_face_table_covers_face4_to_10_with_honest_scope():
+    gen = _load_generator()
+    table = {name: (version, scope)
+             for name, version, _lic, _purl, _desc, _src, _cat, scope
+             in gen.OSS_FACE_COMPONENTS}
+    assert table == EXPECTED
+
+
+def test_committed_sbom_carries_face_components():
+    sbom = json.loads(
+        (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text(
+            encoding="utf-8"))
+    by_name = {c["name"]: c for c in sbom["components"]}
+    for name, (version, scope) in EXPECTED.items():
+        assert name in by_name, f"{name} missing from committed SBOM"
+        assert by_name[name]["version"] == version
+        assert by_name[name].get("scope") == scope
+        assert {"name": "liuhao:category", "value": "oss-face"} in \
+            by_name[name].get("properties", [])
+    # Dual-license biome must be a CycloneDX expression, not a fake id.
+    assert by_name["biome"]["licenses"] == [
+        {"expression": "MIT OR Apache-2.0"}]
+
+
+def test_face_table_matches_oss_registry_single_ledger():
+    gen = _load_generator()
+    for (name, version, license_id, _purl, _desc, _src,
+         category, _scope) in gen.OSS_FACE_COMPONENTS:
+        registered = gen.oss_registry_category(category).get(name)
+        assert registered == (version, license_id), (
+            f"{name} registry drift: {registered} != "
+            f"{(version, license_id)}")
+
+
+def test_verify_passes_on_committed_sbom():
+    gen = _load_generator()
+    assert gen.verify(
+        ROOT / "docs/compliance/sbom-cyclonedx.json") == 0
