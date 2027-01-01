@@ -66,6 +66,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))  # required by tests/test_guardrail_scripts.py
 
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite,
+    connect_sqlite_readonly,
+)
 from src.kernels.audit import (  # noqa: E402
     AuditStore,
     AuditEventType,
@@ -99,10 +103,10 @@ def open_read_only(db_path: str):
     deployed or forensically-frozen evidence -- a human-sovereign action frozen
     under HC-01).
     """
-    uri = Path(os.path.abspath(db_path)).as_uri() + "?mode=ro&immutable=1"
-    conn = sqlite3.connect(uri, uri=True)
-    conn.execute("PRAGMA query_only = ON")
-    return conn
+    # Sole readonly entry, immutable preserved: zero sidecars, a
+    # missing DB is never created, query_only enforced by the entry.
+    return connect_sqlite_readonly(
+        os.path.abspath(db_path), immutable=True)
 
 
 def check_store_read_only(conn) -> tuple[bool, str]:
@@ -140,7 +144,7 @@ def _build_clean_store(db_path: str, n: int = 5) -> None:
 def _build_forked_store(db_path: str, n: int = 5) -> None:
     """Build a clean store then inject an RCA-1 fork (duplicate ``seq``)."""
     _build_clean_store(db_path, n=n)
-    raw = sqlite3.connect(str(db_path))
+    raw = connect_sqlite(str(db_path))  # tamper fixture, temp store
     # Drop the UNIQUE(seq) backstop so the injected duplicate is accepted,
     # mirroring a legacy forked store the live code refuses to open via the
     # index backstop (the gate must still alert on it).

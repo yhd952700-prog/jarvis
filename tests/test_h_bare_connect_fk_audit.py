@@ -55,7 +55,6 @@ BARE_CONNECT_REGISTRY = {
     "src/common/sqlite_no_mmap.py": (1, "entry-body"),
     "src/reliability/chaos_drill.py": (2, "drill-exemption"),
     "scripts/autonomous_scheduler.py": (1, "entry-body"),
-    "scripts/acceptance/audit_chain_key_e2e.py": (3, "acceptance"),
     "scripts/acceptance/backup_cross_version_e2e.py": (3, "acceptance"),
     "scripts/acceptance/backup_migration_e2e.py": (1, "acceptance"),
     "scripts/acceptance/backup_routes_diff_e2e.py": (3, "acceptance"),
@@ -63,17 +62,14 @@ BARE_CONNECT_REGISTRY = {
     "scripts/acceptance/multiuser_concurrency_e2e.py": (3, "forensic-probe"),
     "scripts/acceptance/session_scale_baseline.py": (2, "bench"),
     "scripts/bench_audit_chain.py": (1, "bench"),
-    "scripts/candidate_tech_e2e.py": (1, "drill"),
     "scripts/derive_audit_view.py": (3, "forensic-probe"),
     "scripts/derive_decision_basis_view.py": (3, "forensic-probe"),
     "scripts/e6b_check.py": (1, "forensic-probe"),
     "scripts/forensics_evidence_store_pollution.py": (1, "forensic-probe"),
-    "scripts/lifespan_live_smoke.py": (3, "drill"),
     "scripts/measure_coldstart_fsync.py": (1, "bench"),
     "scripts/ops/backup_restore_drill.py": (5, "drill"),
     "scripts/ops/db_migration_drill.py": (9, "drill"),
     "scripts/upgrade_drill.py": (3, "drill"),
-    "scripts/verify_audit_chain_no_fork.py": (2, "verify"),
     "scripts/verify_p08_final_status_matrix.py": (10, "verify"),
     "scripts/verify_p08b_chain_matrix.py": (6, "verify"),
 }
@@ -107,13 +103,21 @@ def test_bare_connect_census_exactly_registered():
     # Alias imports bypass the census shape; only the registered
     # monkeypatch harness in backup_migration_e2e may use one.
     assert aliases == {"scripts/acceptance/backup_migration_e2e.py"}
-    assert sum(expected.values()) == 71
+    assert sum(expected.values()) == 62
     cats = {}
     for _, cat in BARE_CONNECT_REGISTRY.values():
         cats[cat] = cats.get(cat, 0) + 1
+    # Batch 3 (database-264820f3ba18): audit_chain_key_e2e (forge
+    # writer + backup ro-source/target), candidate_tech fixture,
+    # lifespan_live_smoke (ro probe + seed/periodic writers),
+    # verify_audit_chain_no_fork (immutable ro + fork tamper) --
+    # 9 calls migrated, 71 -> 62. Deliberately not migrated:
+    # session_scale WAL/synchronous seed measurement semantics,
+    # upgrade_drill cross-tree (--repo) no-src-import design,
+    # forensic-probe never-imports-src, bench raw ceilings.
     assert cats == {"entry-body": 3, "drill-exemption": 1,
-                    "acceptance": 4, "bench": 4,
-                    "forensic-probe": 5, "drill": 5, "verify": 3}, cats
+                    "acceptance": 3, "bench": 4,
+                    "forensic-probe": 5, "drill": 3, "verify": 2}, cats
     # Acceptance (database-ac7affb01753): operator-writer zero.
     assert "operator-writer" not in cats
     assert "scripts/backfill_knowledge_space.py" not in found
@@ -391,3 +395,84 @@ def test_batch2_migrated_readonly_face_real_db(tmp_path):
     missing = tmp_path / "missing.db"
     assert mod.read_key_audit(str(missing), timeout=0.7) == []
     assert not missing.exists()
+
+
+def test_batch3_migrated_faces_real_db(tmp_path):
+    # database-264820f3ba18: verify_audit_chain_no_fork immutable-ro +
+    # fork tamper (selftest distinguishes clean/forked on real stores),
+    # lifespan db_rows readonly, audit_chain_key copy_db (ro backup
+    # source + backup-target dst) and forge writer -- source hashes
+    # untouched, missing DBs never created.
+    import hashlib
+    import sys
+
+    from src.common.sqlite_connection import connect_sqlite
+
+    def load(name, rel):
+        spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    verify = load("verify_audit_chain_no_fork",
+                  "scripts/verify_audit_chain_no_fork.py")
+    ok, detail = verify.selftest_detector()
+    assert ok, detail
+    missing = tmp_path / "missing.db"
+    with pytest.raises(sqlite3.OperationalError):
+        verify.open_read_only(str(missing))
+    assert not missing.exists()
+
+    life = load("lifespan_live_smoke", "scripts/lifespan_live_smoke.py")
+    db = tmp_path / "x.db"
+    conn = connect_sqlite(str(db))
+    try:
+        conn.execute("CREATE TABLE t (a INTEGER)")
+        conn.execute("INSERT INTO t VALUES (7)")
+        conn.commit()
+    finally:
+        conn.close()
+    before = hashlib.sha256(db.read_bytes()).hexdigest()
+    assert life.db_rows(str(db), "SELECT a FROM t") == [(7,)]
+    with pytest.raises(sqlite3.OperationalError):
+        life.db_rows(str(missing), "SELECT 1")
+    assert not missing.exists()
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == before
+
+    ack = load("audit_chain_key_e2e",
+               "scripts/acceptance/audit_chain_key_e2e.py")
+    dst = tmp_path / "copy.db"
+    ack.copy_db(str(db), str(dst))
+    assert life.db_rows(str(dst), "SELECT a FROM t") == [(7,)]
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == before
+
+    forge_db = tmp_path / "forge.db"
+    conn = connect_sqlite(str(forge_db))
+    try:
+        conn.execute(
+            "CREATE TABLE audit_events (seq INTEGER, event_id TEXT,"
+            " event_type TEXT, principal_id TEXT, scope TEXT,"
+            " timestamp TEXT, correlation_id TEXT, outcome TEXT,"
+            " details TEXT, event_hash TEXT, prev_event_hash TEXT,"
+            " hash_alg TEXT, link_hash TEXT)")
+        conn.execute(
+            "INSERT INTO audit_events VALUES (1,'e1','state','p','L0',"
+            "'t','c','ok','{}','old',NULL,'hmac-sha256','oldlink')")
+        conn.execute(
+            "CREATE TABLE chain_state (id INTEGER, last_seq INTEGER,"
+            " last_hash TEXT, last_link_hash TEXT)")
+        conn.execute("INSERT INTO chain_state VALUES (1,1,'old','oldlink')")
+        conn.execute("CREATE TABLE verification_checkpoints (id INTEGER)")
+        conn.execute("INSERT INTO verification_checkpoints VALUES (1)")
+        conn.commit()
+    finally:
+        conn.close()
+    assert ack.forge_entire_chain(str(forge_db), declare_keyed=False) == 1
+    assert life.db_rows(
+        str(forge_db),
+        "SELECT hash_alg, event_hash <> 'old' FROM audit_events",
+    ) == [("sha256", 1)]
+    assert life.db_rows(
+        str(forge_db),
+        "SELECT count(*) FROM verification_checkpoints") == [(0,)]

@@ -23,7 +23,6 @@ import secrets
 import shutil
 import signal
 import socket
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -33,6 +32,7 @@ import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
 RESULTS = []
 ITEMS = {}
 
@@ -418,7 +418,9 @@ def _run(args, root, proc, log, log_path, cli, port, t0, data):
     digest = hashlib.sha256(sid_a.encode()).hexdigest()[:32]
     db_dir = data / "tech-ops-db" / digest
     db_dir.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_dir / "demo.db"))
+    from src.common.sqlite_connection import connect_sqlite
+
+    conn = connect_sqlite(str(db_dir / "demo.db"))
     conn.execute("CREATE TABLE t (name TEXT, n INTEGER)")
     conn.execute("INSERT INTO t VALUES ('alpha', 3)")
     conn.commit()

@@ -26,7 +26,6 @@ import os
 import shutil
 import signal
 import socket
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -35,6 +34,12 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite,
+    connect_sqlite_readonly,
+)
 CHECKS: dict = {}
 EVIDENCE: dict = {"checks": CHECKS}
 
@@ -50,7 +55,7 @@ def iso(dt: datetime) -> str:
 
 
 def db_rows(db_path: str, sql: str, args=()):
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+    conn = connect_sqlite_readonly(db_path, timeout=5)
     try:
         return conn.execute(sql, args).fetchall()
     finally:
@@ -106,7 +111,7 @@ def seed(root: str) -> dict:
     now = datetime.now(timezone.utc)
     past = iso(now - timedelta(hours=2))
     old = iso(now - timedelta(days=40))
-    conn = sqlite3.connect(db_path)
+    conn = connect_sqlite(db_path)
     requests = [
         # (request_id, consumed_at)
         ("req-expired-claim", past),
@@ -344,7 +349,7 @@ def main() -> int:
         # ---- (a) 定期回收：运行中插入过期 claimed，零 HTTP 等回收 ----
         now = datetime.now(timezone.utc)
         past = iso(now - timedelta(hours=1))
-        conn = sqlite3.connect(db, timeout=10)
+        conn = connect_sqlite(db, timeout=10)
         conn.execute(
             "UPDATE approval_requests SET consumed_at=? WHERE request_id=?",
             (past, "req-periodic"))

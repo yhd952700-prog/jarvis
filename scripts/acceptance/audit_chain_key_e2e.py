@@ -34,6 +34,11 @@ sys.path.insert(0, os.path.join(REPO, "scripts", "acceptance"))
 
 from account_tree_e2e import PASSWORDS, Instance, Report, request  # noqa: E402
 
+from src.common.sqlite_connection import (  # noqa: E402
+    connect_sqlite,
+    connect_sqlite_backup_target,
+    connect_sqlite_readonly,
+)
 from src.kernels.audit.hashutil import canonical_json  # noqa: E402
 
 
@@ -118,7 +123,7 @@ def forge_entire_chain(db_path: str, *, declare_keyed: bool) -> int:
     没有密钥，只能贴一个普通 SHA-256 哈希（必红）。
     """
     def _run() -> int:
-        conn = sqlite3.connect(db_path, timeout=10)
+        conn = connect_sqlite(db_path, timeout=10)  # forge tamper
         try:
             rows = conn.execute(
                 "SELECT seq, event_id, event_type, principal_id, scope, timestamp, "
@@ -166,8 +171,12 @@ def forge_entire_chain(db_path: str, *, declare_keyed: bool) -> int:
 def copy_db(src: str, dst: str) -> None:
     def _run() -> None:
         _remove_wal(dst)
-        src_conn = sqlite3.connect(src, timeout=10)
-        dst_conn = sqlite3.connect(dst, timeout=10)
+        # Backup source stays mode=ro (query_only off only so the
+        # backup API may write the destination); destination via the
+        # backup-target entry (no journal switch on a restore target).
+        src_conn = connect_sqlite_readonly(
+            src, timeout=10, query_only=False)
+        dst_conn = connect_sqlite_backup_target(dst, timeout=10)
         try:
             src_conn.backup(dst_conn)
         finally:
