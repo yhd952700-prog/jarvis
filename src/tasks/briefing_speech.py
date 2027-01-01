@@ -17,6 +17,7 @@ max_chars<1 旧 Python 无限循环，核心回码守卫改抛 ValueError。
 from __future__ import annotations
 
 import math
+import os
 import threading
 import time
 import uuid
@@ -24,6 +25,18 @@ from typing import Any, Callable, Dict, List, Optional
 
 _MAX_CHUNK_CHARS = 120
 _TTL_SECONDS = 30 * 60
+
+
+def _briefing_max_in_flight() -> int:
+    # 合成线程准入上限：TTS 是重活，裸线程一播报一条无上限
+    # （探针 20 账号全准入、零拒绝，引擎挂死即无限累积）。
+    raw = (os.environ.get("JARVIS_BRIEFING_MAX_IN_FLIGHT")
+           or "").strip()
+    try:
+        value = int(raw) if raw else 4
+    except ValueError:
+        value = 4
+    return max(1, min(64, value))
 
 # Per-codepoint classes for the TS core; the briefing text
 # itself never crosses IPC, kept indices map back locally.
@@ -159,6 +172,7 @@ class BriefingSpeechService:
         self._synthesizer = synthesizer
         self._lock = threading.Lock()
         self._by_owner: Dict[str, _Broadcast] = {}
+        self._in_flight = 0
 
     # -- 依赖（可注入，测试用假引擎） ------------------------------------
     def _build_text(self, owner: str) -> str:
@@ -191,21 +205,59 @@ class BriefingSpeechService:
             return {"status": "failed",
                     "error": "简报是空的，没有可播报的内容。"}
         owner = judged_owner
-        raw = self._build_text(owner)
-        chunks = split_speech_chunks(raw)
-        if not chunks:
-            return {"status": "failed", "error": "简报是空的，没有可播报的内容。"}
-        broadcast = _Broadcast(uuid.uuid4().hex[:12], owner, speech_text(raw), chunks)
+        # 准入先于建简报/碰旧播报：满员快速失败 briefing_busy，
+        # 旧播报原样保留，绝不先停旧的再发现没槽位。槽位只在
+        # 合成线程真结束时释放（stop 只置状态，挂死引擎仍占槽，
+        # 反复重启不能绕过上限累积遗弃线程）。
+        with self._lock:
+            if _briefing_max_in_flight() <= self._in_flight:
+                old = self._by_owner.get(owner)
+                return {
+                    "status": "failed",
+                    "error": "简报播报繁忙，稍后再试。",
+                    "code": "briefing_busy",
+                    "retryable": True,
+                    "broadcast_id": old.id if old is not None else "",
+                }
+            self._in_flight += 1
+        try:
+            raw = self._build_text(owner)
+            chunks = split_speech_chunks(raw)
+            if not chunks:
+                self._release_slot()
+                return {"status": "failed", "error": "简报是空的，没有可播报的内容。"}
+            broadcast = _Broadcast(
+                uuid.uuid4().hex[:12], owner, speech_text(raw), chunks)
+        except BaseException:
+            self._release_slot()
+            raise
         with self._lock:
             old = self._by_owner.get(owner)
             if old is not None:
                 old.status = "stopped"
             self._by_owner[owner] = broadcast
         thread = threading.Thread(
-            target=self._synth_all, args=(broadcast,), daemon=True
+            target=self._synth_all_release, args=(broadcast,),
+            daemon=True, name="jarvis-briefing-synth",
         )
-        thread.start()
+        try:
+            thread.start()
+        except BaseException:
+            # 线程没起来不能留永久 preparing：如实失败并放槽。
+            broadcast.status = "failed"
+            broadcast.error = "简报播报启动失败，稍后再试。"
+            self._release_slot()
         return self.status(owner)
+
+    def _release_slot(self) -> None:
+        with self._lock:
+            self._in_flight = max(0, self._in_flight - 1)
+
+    def _synth_all_release(self, broadcast: _Broadcast) -> None:
+        try:
+            self._synth_all(broadcast)
+        finally:
+            self._release_slot()
 
     def _synth_all(self, broadcast: _Broadcast) -> None:
         try:
