@@ -506,6 +506,50 @@ def _publish_event(event_type: str, data: Dict[str, Any], *, correlation_id: str
         logger.warning("workflow event publish failed: %s (%s)", exc, event_type)
 
 
+# ── 推进线程准入（I/J v59）──────────────────────────────────
+# 每个后台 run 一条守护线程推进，启动/恢复/审批续跑五处裸 spawn
+# 无上限：慢/挂死节点让线程只增不减（探针 20 个慢 run = 20 条
+# 线程全准入），同一 run 重复恢复还会再起一条线程排队重走节点。
+# 准入进程级登记：同 run 单飞、全局有界，满员在建 run/碰节点前
+# 快速拒绝（workflow_busy 可重试），槽位只在推进线程真结束时释放。
+
+_ADVANCE_GUARD = threading.Lock()
+_ADVANCE_IN_FLIGHT: set[str] = set()
+
+
+def _workflow_max_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_WORKFLOW_MAX_IN_FLIGHT") or "").strip()
+    try:
+        value = int(raw) if raw else 32
+    except ValueError:
+        value = 32
+    return max(1, min(1024, value))
+
+
+def _claim_advance(key: str) -> bool:
+    with _ADVANCE_GUARD:
+        if key in _ADVANCE_IN_FLIGHT:
+            return False
+        if len(_ADVANCE_IN_FLIGHT) >= _workflow_max_in_flight():
+            return False
+        _ADVANCE_IN_FLIGHT.add(key)
+        return True
+
+
+def _release_advance(key: str) -> None:
+    with _ADVANCE_GUARD:
+        _ADVANCE_IN_FLIGHT.discard(key)
+
+
+def _rekey_advance(old: str, new: str) -> bool:
+    with _ADVANCE_GUARD:
+        if old not in _ADVANCE_IN_FLIGHT or new in _ADVANCE_IN_FLIGHT:
+            return False
+        _ADVANCE_IN_FLIGHT.discard(old)
+        _ADVANCE_IN_FLIGHT.add(new)
+        return True
+
+
 # ── 运行上下文 ───────────────────────────────────────────────
 
 
@@ -726,19 +770,35 @@ class WorkflowRuntime:
         elif space_id and not durable_is_valid_id(space_id):
             # Never store a namespace/garbage Space identity.
             space_id = ""
-        run = self.store.create_run(
-            definition,
-            def_id=def_id,
-            def_version=def_version,
-            trigger_type=trigger_type,
-            trigger_payload=trigger_payload or {},
-            inputs=inputs or {},
-            owner_account_id=owner_account_id
-            or str(definition_record.get("owner_account_id") or ""),
-            submitted_by=submitted_by,
-            space_id=space_id if durable_state != "invalid_space" else "",
-            durable_state=durable_state,
-        )
+        # 准入先于建 run：满员快速拒绝不建孤儿 run（v59）。
+        claim_key = (f"pending:{id(self)}:{threading.get_ident()}:"
+                     f"{time.time_ns()}")
+        if not _claim_advance(claim_key):
+            raise StoreError(
+                503, "workflow_busy",
+                "在途工作流已达上限，请稍后重试")
+        try:
+            run = self.store.create_run(
+                definition,
+                def_id=def_id,
+                def_version=def_version,
+                trigger_type=trigger_type,
+                trigger_payload=trigger_payload or {},
+                inputs=inputs or {},
+                owner_account_id=owner_account_id
+                or str(definition_record.get("owner_account_id") or ""),
+                submitted_by=submitted_by,
+                space_id=space_id if durable_state != "invalid_space" else "",
+                durable_state=durable_state,
+            )
+        except BaseException:
+            _release_advance(claim_key)
+            raise
+        if not _rekey_advance(claim_key, str(run["run_id"])):
+            _release_advance(claim_key)
+            raise StoreError(
+                503, "workflow_busy",
+                "在途工作流已达上限，请稍后重试")
         if durable_state in ("no_space", "invalid_space"):
             _audit(
                 "workflow.durable.skipped",
@@ -753,17 +813,39 @@ class WorkflowRuntime:
                 correlation_id=run["run_id"],
             )
         if judged_background:
-            thread = threading.Thread(
-                target=self._advance_thread,
-                args=(run["run_id"], start_node_id(definition)),
-                name=f"workflow-{run['run_id']}",
-                daemon=True,
-            )
-            thread.start()
+            self._start_claimed_advance(
+                str(run["run_id"]), start_node_id(definition),
+                f"workflow-{run['run_id']}")
         else:
-            self._advance_run(run["run_id"], start_node_id(definition))
+            try:
+                self._advance_run(run["run_id"], start_node_id(definition))
+            finally:
+                _release_advance(str(run["run_id"]))
             run = self.store.get_run(run["run_id"]) or run
         return run
+
+    def _spawn_advance(self, run_id: str, start: str, name: str) -> bool:
+        """准入后起推进线程；同 run 已在推进或全局满员返回 False
+        不起第二条线程（调用方如实报 busy/未恢复，不假装已续跑）。"""
+        if not _claim_advance(run_id):
+            return False
+        return self._start_claimed_advance(run_id, start, name)
+
+    def _start_claimed_advance(self, run_id: str, start: str,
+                               name: str) -> bool:
+        def _target() -> None:
+            try:
+                self._advance_thread(run_id, start)
+            finally:
+                _release_advance(run_id)
+
+        thread = threading.Thread(target=_target, name=name, daemon=True)
+        try:
+            thread.start()
+        except BaseException:
+            _release_advance(run_id)
+            raise
+        return True
 
     def _advance_thread(self, run_id: str, start: str) -> None:
         try:
@@ -1187,14 +1269,14 @@ class WorkflowRuntime:
                     start = str(run.get("durable_segment_start") or "") or (
                         start_node_id(run["definition"])
                     )
-                    thread = threading.Thread(
-                        target=self._advance_thread,
-                        args=(run_id, start),
-                        name=f"workflow-{run_id}-recover",
-                        daemon=True,
-                    )
-                    thread.start()
-                    recovered.append(run_id)
+                    if self._spawn_advance(
+                            run_id, start, f"workflow-{run_id}-recover"):
+                        recovered.append(run_id)
+                    else:
+                        errors.append({
+                            "run_id": run_id,
+                            "error": "workflow_busy: 在途工作流已达上限"
+                                     "或该运行已在推进，未重复恢复"})
                 except Exception as exc:  # noqa: BLE001 - 单 run 不阻断恢复
                     logger.exception("durable recover failed: %s", run_id)
                     errors.append({"run_id": run_id, "error": str(exc)})
@@ -1254,14 +1336,8 @@ class WorkflowRuntime:
             run_id, segment=segment, segment_start=next_id
         )
         self.store.mark_run_running(run_id, current_node_id=next_id)
-        thread = threading.Thread(
-            target=self._advance_thread,
-            args=(run_id, next_id),
-            name=f"workflow-{run_id}-reconcile",
-            daemon=True,
-        )
-        thread.start()
-        return True
+        return self._spawn_advance(
+            run_id, next_id, f"workflow-{run_id}-reconcile")
 
     def _assert_run_space(
         self, run: Dict[str, Any], claimed_space_id: str
@@ -1357,13 +1433,11 @@ class WorkflowRuntime:
         start = str(run.get("durable_segment_start") or "") or start_node_id(
             run["definition"]
         )
-        thread = threading.Thread(
-            target=self._advance_thread,
-            args=(run_id, start),
-            name=f"workflow-{run_id}-resume",
-            daemon=True,
-        )
-        thread.start()
+        if not self._spawn_advance(
+                run_id, start, f"workflow-{run_id}-resume"):
+            raise StoreError(
+                503, "workflow_busy",
+                "在途工作流已达上限或该运行已在推进，请稍后重试")
         return self.store.get_run(run_id) or run
 
     # ── 遍历 ────────────────────────────────────────────────
@@ -2203,13 +2277,12 @@ class WorkflowRuntime:
                 segment=int(run.get("durable_segment") or 0) + 1,
                 segment_start=next_id,
             )
-        thread = threading.Thread(
-            target=self._advance_thread,
-            args=(run_id, next_id),
-            name=f"workflow-{run_id}-resume",
-            daemon=True,
-        )
-        thread.start()
+        if not self._spawn_advance(
+                run_id, next_id, f"workflow-{run_id}-resume"):
+            # 决定已提交、分段已登记：满员不假装已续跑，恢复路径
+            # 后续可重驱同一分段（不重复决定）。
+            logger.warning(
+                "workflow resume deferred busy: %s", run_id)
         result = dict(self.store.get_run(run_id) or run)
         result["audit"] = audit
         return result
