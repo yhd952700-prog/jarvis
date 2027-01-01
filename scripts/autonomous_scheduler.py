@@ -169,6 +169,16 @@ SEED = [
      "Each runtime table declared in ORM or registered single authority with owner",
      "Registry shrinks or per-table authority evidence, drift gate passes",
      "replenish"),
+    # Replenished 2027-01-01 database queue empty after
+    # database-a3d848e81f62 QG pass: remaining H scope.
+    ("database", "Remaining bare-connect census disposition + FK ondelete audit", 1, "light",
+     "Bare sqlite3 connects only registered entry bodies; FK ondelete consistent",
+     "Census count with per-file authority, guards pass, no dual-write",
+     "replenish"),
+    ("database", "Encrypted backup/restore + bad-version recovery regression drill", 1, "light",
+     "Backup round-trip and bad-version recovery lose no rows",
+     "Drill counts + hash equality evidence, guards pass",
+     "replenish"),
 ]
 
 
