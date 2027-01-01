@@ -23,7 +23,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
   组件归并计数，两者条目一一对应。
-- 前端 bundle 依赖：51 个（frontend/package.json 直依赖 45 个 + 传递依赖 scheduler、@tanstack/virtual-core、fflate、saxen、unzipper-esm、worker-f 共 6 个，逐项名称/版本/许可证/文本位置见第 4 节表，本节不另抄一份以免漂移；除 highlight.js、diff 为 BSD-3-Clause，fuse.js、pdfjs-dist 为 Apache-2.0，dompurify 为 MPL-2.0 OR Apache-2.0 外均 MIT；懒加载 chunk 与 service worker 的进入面见第 4 节及 NOTICE.md 登记）。
+- 前端 bundle 依赖：52 个（frontend/package.json 直依赖 46 个 + 传递依赖 scheduler、@tanstack/virtual-core、fflate、saxen、unzipper-esm、worker-f 共 6 个，逐项名称/版本/许可证/文本位置见第 4 节表，本节不另抄一份以免漂移；除 highlight.js、diff 为 BSD-3-Clause，fuse.js、pdfjs-dist 为 Apache-2.0，dompurify 为 MPL-2.0 OR Apache-2.0 外均 MIT；懒加载 chunk 与 service worker 的进入面见第 4 节及 NOTICE.md 登记）。
 - 限制性许可证筛查：{{RESTRICTIVE_STATEMENT}}
 - 许可证文本随包情况：MIT/BSD/Apache 等包的全文在
   runtime/Lib/site-packages/*.dist-info/licenses/ 内；运行时二进制、静态链接
@@ -194,6 +194,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 49 | three | 0.188.0 | MIT | licenses/ThreeJs-MIT.txt | https://www.npmjs.com/package/three |
 | 50 | uplot | 1.6.32 | MIT | licenses/uPlot-MIT.txt | https://www.npmjs.com/package/uplot |
 | 51 | uqr | 0.1.3 | MIT | licenses/Uqr-MIT.txt | https://www.npmjs.com/package/uqr |
+| 52 | echarts | 6.1.0 | Apache-2.0 | NOTICE.md（仓库根登记） | https://www.npmjs.com/package/echarts |
 
 devDependencies（vite、typescript 等构建工具）不进入浏览器产物，不在本清单；上表为 frontend/package.json 的全部直依赖加 6 个具名传递依赖，新增直依赖必须同批补行（守卫 test_ci_frontend_ui_cluster9_guard 钉死）。
 frontend/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font-face。
