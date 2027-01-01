@@ -80,3 +80,8 @@ jobs:
           echo "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe  /tmp/grype.tar.gz" | sha256sum -c -
           tar -xzf /tmp/grype.tar.gz -C /tmp grype
           /tmp/grype version; /tmp/grype sbom:/tmp/sbom.json --fail-on critical
+
+      - name: litellm whole-package guard POC (face 3)
+        run: |
+          python -m pip install litellm==1.116.0 cachetools==7.1.1
+          python scripts/litellm_guard_poc.py

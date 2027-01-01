@@ -132,3 +132,15 @@
 - 还剩：大自研面 8 项（评测/浏览器/持久化/图表/向量余面/
   语音余面/可观测/安全扫描）；298 队列赢家63/不重复103/
   落选110/受限22 逐家装载另线推进。
+- QG 独立验收打回补证（d75062f0f）：不销账口径合格，但
+  「确无合适」证据不足——litellm 本体有模块级 client_session/
+  aclient_session httpx 注入点（completion 签名无 transport
+  参数属实，注入点在模块级），cachetools 冲突是解析冲突非
+  硬冲突，数字口径修正为 wheel 58.3MB/核心唯一包 23/总声明
+  132。结论收窄为「litellm 本批未证适合」，面3 仍未闭欠账，
+  大自研面继续含模型网关。Hughes 追加令：上游整套官方包+
+  官方用法、配套同批成熟开源、许可证允许直接整套用别埋雷。
+  补证路线：CI runner 整套装 litellm==1.116.0+cachetools
+  7.1.1 跑 scripts/litellm_guard_poc.py（tools-verify 步），
+  实测各 provider 路径是否经注入守卫传输；本地磁盘配额
+  Errno122 装不下，POC 终态以 CI run 为准，未绿不销账。
