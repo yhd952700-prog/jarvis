@@ -1653,3 +1653,5 @@ engine is vendored or shipped in the product payload.
 Presidio (presidio-analyzer/presidio-anonymizer 2.2.366, MIT, Copyright Microsoft): optional [presidio] extra, PII detection/anonymization single exit src/common/presidio_pii.py.
 
 python-tuf (tuf 7.0.1, MIT OR Apache-2.0, The Update Framework contributors) + securesystemslib 1.6.0 (MIT OR Apache-2.0): optional [tuf] extra, secure update metadata single exit src/upgrade/tuf_client.py.
+
+OpenSandbox (opensandbox 1.3.2, Apache-2.0, The OpenSandbox Authors / AAIF): optional [sandbox] extra, self-hosted sandbox runtime single exit src/common/opensandbox_runtime.py; official server not bundled.

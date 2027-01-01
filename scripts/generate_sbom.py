@@ -675,6 +675,12 @@ OSS_FACE_COMPONENTS = (
      "default bundle",
      "https://github.com/theupdateframework/python-tuf",
      "security", "optional"),
+    ("opensandbox", "1.3.2", "Apache-2.0",
+     "pkg:pypi/opensandbox@1.3.2",
+     "OSS sandbox face whole official server+SDK, optional "
+     "[sandbox] extra exact pin, single exit; server not bundled",
+     "https://github.com/opensandbox-group/OpenSandbox",
+     "sandbox", "optional"),
     ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
      "pkg:pypi/securesystemslib@1.6.0",
      "Official signing backend for python-tuf [tuf] extra; "

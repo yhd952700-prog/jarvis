@@ -3223,6 +3223,8 @@ def _run_sandbox_check(text: str,
     status = sandbox_status()
     if status is None:
         raise _bad("e2b SDK unavailable")
+    from src.common.opensandbox_runtime import opensandbox_status
+    status["opensandbox"] = opensandbox_status()
     return status
 
 

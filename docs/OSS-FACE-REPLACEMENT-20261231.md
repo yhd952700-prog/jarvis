@@ -598,3 +598,27 @@
   入口△（仅 status 字段，无生产调用方）配套✓ CI△。剩余：TUF 仓库/root 密钥
   托管（Hughes Key 决策）、发布流水线产 TUF 元数据、旧面删除、
   CI 对应 SHA 绿、QG 独立验收。不销账。
+
+## 沙箱面（2026-12-31 夜，不销账）
+- 选一：OpenSandbox 1.3.2（Apache-2.0，AAIF，18.7k星）胜 NVIDIA
+  OpenShell（Apache-2.0 但 v0.1.x 实验版、Landlock 内核门槛、
+  agent 进沙箱网关形态与 Jarvis 主机形态冲突）。整套官方：
+  opensandbox-server（Docker 本地/K8s 后续）+ Python SDK，
+  生命周期/命令/文件/egress/credential vault 全归上游。
+- 删：0 行如实报。仓内无自研沙箱运行时；sandbox_policy/
+  skill_sandbox/selfmod 是 Jarvis 审批壳（Space/审批层保留），
+  e2b 是云沙箱另一面（Hughes Key 待批）。单出口
+  src/common/opensandbox_runtime.py，fail-closed。
+- 真跑：SDK 本机隔离装 1.3.2 实测 API（SandboxSync.create/
+  commands.run/destroy）；Docker 整套真跑 scripts/
+  opensandbox_poc.py 上 Actions（官方 quickstart：server
+  init-config docker→alpine 建沙箱→run/files→destroy 三断言），
+  本机 1.5 核不跑 Docker，CI 终态欠。
+- 配套：[sandbox] extra 钉版、tools-verify 步+路径、NOTICE、
+  oss-registry、SBOM、守卫测试、前端入口 text-tools
+  sandbox-check 的 opensandbox 状态字段。
+- 五条件：真装△（extra 钉版，默认包未装）真跑△（SDK 实测，
+  Docker POC 待 Actions 终态）入口△（status 字段，无生产
+  调用方）配套✓ CI△。剩余：Actions POC 绿、生产调用方接
+  审批流、server 部署形态（Hughes 宿主决策）、QG 独立验收。
+  不销账。
