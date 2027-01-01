@@ -720,6 +720,10 @@ Example output format:
                     "result": task.result,
                     "terminal": True,
                 }
+            # 代际守卫（I/J v6）：reset_timed_out_task 恢复超时任务时
+            # 代际 +1；本轮执行捕获代际，迟到回写时若代际已变说明
+            # 任务已被恢复重派，本轮产出必须丢弃且不许改写新一轮状态。
+            run_generation = task.metadata.get("_run_generation", 0)
             if not task.metadata.get("_timed_out"):
                 task.status = GraphTaskStatus.RUNNING
                 task.started_at = time.time()
@@ -754,8 +758,10 @@ Example output format:
             # R2：复核与回写在状态锁内原子完成；迟到分支同时重申 FAILED，
             # 即使状态曾被任何路径改动，终态也不可逆。
             with self._state_lock():
-                if task.metadata.get("_timed_out"):
-                    task.status = GraphTaskStatus.FAILED
+                if task.metadata.get("_timed_out") or task.metadata.get(
+                        "_run_generation", 0) != run_generation:
+                    if task.metadata.get("_timed_out"):
+                        task.status = GraphTaskStatus.FAILED
                     return {
                         "task_id": task_id,
                         "status": "failed",
@@ -796,8 +802,10 @@ Example output format:
             # 同上：已按超时收尾的任务，迟到线程的异常同样不许改写状态。
             # R2：同成功路径，锁内复核 + 迟到分支重申 FAILED 终态。
             with self._state_lock():
-                if task.metadata.get("_timed_out"):
-                    task.status = GraphTaskStatus.FAILED
+                if task.metadata.get("_timed_out") or task.metadata.get(
+                        "_run_generation", 0) != run_generation:
+                    if task.metadata.get("_timed_out"):
+                        task.status = GraphTaskStatus.FAILED
                     return {
                         "task_id": task_id,
                         "status": "failed",
@@ -1067,6 +1075,47 @@ Example output format:
             "error": task.error,
             "timed_out": True,
         }
+
+    def reset_timed_out_task(self, task_id: str) -> bool:
+        """恢复一个超时定案的任务为 pending，可重新执行（I/J v6）。
+
+        审批等待类任务超时后审批迟到批准、或外部条件恢复时，此前
+        无任何恢复路径：任务终态 failed、重跑零执行、已批准的工作
+        被丢弃（2026-12-31 实测）。本方法只恢复 ``_timed_out`` 定案
+        的任务（普通 failed/completed 不可逆，返回 False）；代际 +1
+        使仍在跑的迟到线程回写被丢弃且不改写新一轮状态；超时记入
+        attempts，编排层据此推进 idempotency attempt 序号，不与
+        上一轮副作用同键。
+        """
+        canonical = dag_canonical_id(task_id, self.tasks) \
+            if type(self.tasks) is dict else None
+        if canonical is None or type(self.tasks.get(canonical)) is not TaskNode:
+            return False
+        task = self.tasks[canonical]
+        with self._state_lock():
+            if task.status != GraphTaskStatus.FAILED \
+                    or not task.metadata.get("_timed_out"):
+                return False
+            attempts = task.metadata.get("attempts")
+            if type(attempts) is not list:
+                attempts = []
+                task.metadata["attempts"] = attempts
+            attempts.append({
+                "bot_id": task.metadata.get("bot_id"),
+                "bot_name": task.metadata.get("bot_name"),
+                "error": task.error or "任务超时",
+            })
+            task.metadata["_timed_out"] = False
+            generation = task.metadata.get("_run_generation", 0)
+            task.metadata["_run_generation"] = (
+                generation + 1 if type(generation) is int else 1)
+            task.status = GraphTaskStatus.PENDING
+            task.error = None
+            task.result = None
+            task.completed_at = None
+            self.failed_tasks.discard(task.id)
+            self.completed_tasks.discard(task.id)
+            return True
 
     def _fail_blocked_tasks(
         self,

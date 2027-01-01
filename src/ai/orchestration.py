@@ -907,9 +907,14 @@ class TeamOrchestrator:
         task.metadata["attempts"] = attempts
         tried: List[str] = []
         current = bot_id
-        attempt_no = 0
+        # I/J v6: attempt 序号跨恢复轮次推进（超时恢复后 attempts
+        # 已有一行，idempotency_key 不与上一轮同键）；换人上限按
+        # 本轮 tries 计，恢复轮仍可换人一次。
+        attempt_no = len(attempts)
+        tries = 0
         while True:
             attempt_no += 1
+            tries += 1
             bot = by_id.get(current, {})
             task.metadata["bot_id"] = current
             task.metadata["bot_name"] = bot.get("name")
@@ -936,7 +941,7 @@ class TeamOrchestrator:
                 attempts.append({"bot_id": current, "bot_name": bot.get("name"),
                                  "error": str(exc)})
                 tried.append(current)
-                if not self.allow_substitute or attempt_no >= 2:
+                if not self.allow_substitute or tries >= 2:
                     raise
                 substitute = self._find_substitute(task, tried)
                 if substitute is None:
