@@ -295,7 +295,7 @@ def _read_sqlite_snapshot(path: Path) -> bytes:
     """Return a transaction-consistent copy of a SQLite DB as bytes."""
     with tempfile.TemporaryDirectory(prefix="jarvis_backup_snapshot_") as tmp:
         dst = Path(tmp) / "snapshot.db"
-        vacuum_into(str(path), str(dst))
+        vacuum_into(str(path), str(dst), allow_writer_fallback=True)
         return read_bounded_bytes(dst, MAX_ARCHIVE_BYTES)
 
 
@@ -1620,7 +1620,7 @@ class BackupManager:
                     prefix="jarvis_backup_snapshot_"
                 )
                 snap_path = Path(snap_tmp.name) / "snapshot.db"
-                vacuum_into(str(fpath), str(snap_path))
+                vacuum_into(str(fpath), str(snap_path), allow_writer_fallback=True)
                 data_path = snap_path
             else:
                 data_path = fpath

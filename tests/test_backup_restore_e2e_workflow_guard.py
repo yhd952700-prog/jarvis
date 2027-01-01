@@ -50,6 +50,10 @@ def test_workflow_runs_current_contract_faces_with_hash_evidence():
     assert 'JARVIS_REQUIRE_GO_ENGINE: "1"' in workflow
     assert workflow.count('"src/cli/backup_commands.py"') == 2
     assert workflow.count('"src/common/file_hash.py"') == 2
+    for surface in ("src/backup/backup_manager.py",
+                    "src/gateway/account_backup.py",
+                    "src/kernels/audit/durability.py"):
+        assert workflow.count(f'"{surface}"') == 2, surface
     assert "workflow_dispatch:" in workflow
     # Go hash engine built and asserted (fail-closed path), pinned
     # Node for the gateway sidecar, locked deps incl. migrations.

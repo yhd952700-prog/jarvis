@@ -2147,7 +2147,7 @@ def _stream_files_value(fh, *, principals, include_public, diff=None):
                         prefix="jarvis_backup_snapshot_"
                     )
                     snap_path = os.path.join(snap_tmp.name, "snapshot.db")
-                    vacuum_into(str(absolute), snap_path)
+                    vacuum_into(str(absolute), snap_path, allow_writer_fallback=True)
                     data_size = os.path.getsize(snap_path)
                     data_iter = _iter_file_chunks(snap_path)
                 else:

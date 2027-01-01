@@ -122,3 +122,22 @@ def test_snapshot_rejects_existing_dst():
         for p in (src, dst):
             if os.path.exists(p):
                 os.remove(p)
+
+
+def test_backup_api_snapshot_readonly_source_wal(tmp_path):
+    """Regression (backup-restore-e2e routes-diff连红): VACUUM INTO on a
+    mode=ro source can refuse 'attempt to write a readonly database',
+    leaving no archive. The backup-API fallback must snapshot a WAL
+    source (committed frames included) without opening it as writer."""
+    from src.kernels.audit.durability import _backup_api_snapshot, vacuum_into
+
+    src = str(tmp_path / "src.db")
+    _make_db(src, wal=True)
+    dst = str(tmp_path / "snap.db")
+    _backup_api_snapshot(src, dst, 5000)
+    assert _count(dst) == 10
+    # Public entry with writer fallback allowed (backup faces) also
+    # produces a valid snapshot.
+    dst2 = str(tmp_path / "snap2.db")
+    vacuum_into(src, dst2, allow_writer_fallback=True)
+    assert _count(dst2) == 10
