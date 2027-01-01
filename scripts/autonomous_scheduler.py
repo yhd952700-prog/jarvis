@@ -266,6 +266,19 @@ SEED = [
      "connection discipline or disposition with reason",
      "Registry exact-set guard pass, no second authority",
      "replenish"),
+    # Replenished 2027-01-01 after database-8eb2e562ad4d QG pass,
+    # buffer empty: full backup e2e was NOT_VERIFIED locally in
+    # batch5/6, Actions evidence closes it; then ORM drift zero-ops.
+    ("database", "Full backup/restore e2e Actions evidence", 1, "heavy",
+     "Run full backup/restore e2e on Actions, close local "
+     "NOT_VERIFIED from census batches",
+     "Actions run success + restore hash evidence, QG pass",
+     "replenish"),
+    ("database", "ORM drift autogenerate zero-ops regression", 2, "light",
+     "Alembic autogenerate against head yields zero operations, "
+     "exact exceptions pinned",
+     "Zero-ops evidence + negative control, guards pass",
+     "replenish"),
     # Replenished 2027-01-01 reliability pending empty (litellm task
     # awaiting QG): probe-proven preview watchdog reschedule death.
     ("reliability", "Preview watchdog reschedule failure fallback", 1, "light",
