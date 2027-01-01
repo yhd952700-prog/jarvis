@@ -72,8 +72,9 @@ def main() -> int:
         if listed.returncode != 0:
             print("FAIL --list_probes rc", listed.returncode)
             return 1
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", listed.stdout)
         probe_names = sorted(set(re.findall(
-            r"\b[a-z][a-z0-9_]*\.[A-Z][A-Za-z0-9_]*\b", listed.stdout)))
+            r"\b[a-z][a-z0-9_]*\.[A-Z][A-Za-z0-9_]*\b", plain)))
         encoding = [p for p in probe_names if p.startswith("encoding.")]
         print(f"probes listed lines={len(listed.stdout.splitlines())} "
               f"probe classes parsed={len(probe_names)} "
