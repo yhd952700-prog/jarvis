@@ -436,8 +436,41 @@ class ToolExecutionTimeout(Exception):
     """工具执行超过允许时间（执行线程被放弃等待，服务不随之挂死）。"""
 
 
+class ToolExecutionBusy(Exception):
+    """在途工具线程已达上限（挂死线程占槽），新调用快速拒绝不排队。"""
+
+
+def _tool_max_in_flight() -> int:
+    raw = (os.environ.get("JARVIS_TOOL_MAX_IN_FLIGHT") or "").strip()
+    try:
+        value = int(raw) if raw else 64
+    except ValueError:
+        value = 64
+    return max(1, min(1024, value))
+
+
+#: 在途工具线程上限（I/J v26）：超时只是放弃等待，挂死 fn 的 daemon
+#: 线程仍活着；无上限时反复调用挂死工具无界泄漏线程（实测 8 次超时
+#: 8 条挂死线程）。槽位由 worker 线程真正结束时释放，挂死即占槽，
+#: 满槽新调用 fail-fast（busy），不排队、不再 spawn。
+_TOOL_THREAD_SEMAPHORE = threading.BoundedSemaphore(
+    _tool_max_in_flight())
+
+
+def _acquire_tool_slot() -> bool:
+    return _TOOL_THREAD_SEMAPHORE.acquire(blocking=False)
+
+
+def _release_tool_slot() -> None:
+    try:
+        _TOOL_THREAD_SEMAPHORE.release()
+    except ValueError:
+        pass
+
+
 def _run_tool_with_timeout(
-    fn: Callable[..., Any], inputs: Dict[str, Any], timeout: float
+    fn: Callable[..., Any], inputs: Dict[str, Any], timeout: float,
+    *, _slot_held: bool = False,
 ) -> Any:
     """在独立 daemon 线程里执行工具，超时抛 :class:`ToolExecutionTimeout`。
 
@@ -446,6 +479,9 @@ def _run_tool_with_timeout(
     会让进程退出也一起挂住。daemon 线程 + ``Event.wait`` 保证**调用方**按时
     返回，卡住的线程最多泄漏一个，不影响事件循环与进程退出。
     """
+    if not _slot_held and not _acquire_tool_slot():
+        raise ToolExecutionBusy(
+            "工具执行线程已达上限（有工具挂死占槽），稍后再试")
     box: Dict[str, Any] = {}
     done = threading.Event()
     # contextvars 不会自动跨线程传播；copy_context 让工具内的"当前会话/主体"
@@ -458,12 +494,19 @@ def _run_tool_with_timeout(
         except BaseException as exc:  # noqa: BLE001 - 原样交回调用线程
             box["error"] = exc
         finally:
+            # 槽位只在 worker 真正结束时释放：超时放弃等待不释放，
+            # 挂死线程继续占槽直到它自己结束。
+            _release_tool_slot()
             done.set()
 
     thread = threading.Thread(
         target=_runner, daemon=True, name="jarvis-tool-exec"
     )
-    thread.start()
+    try:
+        thread.start()
+    except BaseException:
+        _release_tool_slot()
+        raise
     if not done.wait(max(0.0, timeout) + _TIMEOUT_SLACK_SECONDS):
         raise ToolExecutionTimeout(
             f"工具执行超时（超过 {timeout:.1f} 秒），已放弃等待"
@@ -909,6 +952,25 @@ class ToolRegistry:
                 output={"success": False, "status": "invalid_args", "error": error},
             )
 
+        # 先占执行槽再跑 pre_execute_hook：满槽 busy 必须在 hook
+        # （保险库 finalize）之前拒绝，否则 claim 被烧而工具没跑；
+        # hook 拒绝时释放槽位，hook 未触发语义不变。
+        if not _acquire_tool_slot():
+            error = "工具执行线程已达上限（有工具挂死占槽），稍后再试"
+            self._audit_execution(
+                tool=tool, tool_id=tool_id, principal=principal,
+                correlation_id=cid, outcome="failure", reason=error,
+                error_class="ToolExecutionBusy", duration_ms=elapsed(),
+                inputs=safe_inputs,
+                sensitive_input_keys=sensitive_input_keys,
+                permission_checked=permission_checked,
+                permission_allowed=permission_allowed,
+            )
+            return ActionResult(
+                action_id=tool_id, success=False, error=error,
+                output={"success": False, "status": "busy",
+                        "error": error, "retryable": True},
+            )
         if pre_execute_hook is not None:
             try:
                 if not callable(pre_execute_hook):
@@ -923,6 +985,7 @@ class ToolRegistry:
                     "code": "pre_execute_hook_failed",
                 }
             if hook_error is not None:
+                _release_tool_slot()
                 error = str(
                     hook_error.get("error") or "执行前复核未通过") \
                     if isinstance(hook_error, Mapping) \
@@ -948,7 +1011,8 @@ class ToolRegistry:
                     output=output)
         try:
             output = _run_tool_with_timeout(
-                tool.fn, safe_inputs, self.timeout_seconds
+                tool.fn, safe_inputs, self.timeout_seconds,
+                _slot_held=True,
             )
         except ToolExecutionTimeout as exc:
             error = _scrub_sensitive(
