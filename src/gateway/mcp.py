@@ -353,6 +353,51 @@ def build_router(
             owner, "save_discovered",
             save_discovered_async(name, tools, manifest))
 
+    # 写路径隔离（I/J v36）：async 写端点此前在 loop 内同步
+    # 建单/查状态/执行（执行含同步工具调用最长等满配置
+    # timeout，探针慢执行 1.2s 心跳停摆 1.249s）+ 保险库
+    # 预检/agent_space 同步 DB 读。改走 bridge 有界池：
+    # 满员/DB 时限超时 503 retryable mcp_write_busy（建单
+    # 重试复用同一单、执行满员在 claim 前拒绝不烧单）；
+    # 执行无时限等真结束，其 TimeoutError 是工具自身异常
+    # 不折成 busy（map_timeout=False）。
+    async def _write_call(owner: str, action: str, coro: Any,
+                          *, map_timeout: bool = True) -> Any:
+        from src.mcp_client.bridge import MCPServerBusyError
+
+        try:
+            return await coro
+        except MCPServerBusyError as exc:
+            _audit("mcp.write_busy", principal_id=owner,
+                   outcome="deny",
+                   details={"action": action, "error": str(exc)},
+                   correlation_id="")
+            raise HTTPException(status_code=503, detail={
+                "code": "mcp_write_busy", "retryable": True,
+                "message": f"{exc}；审批单未消费，可稍后重试。"}) \
+                from exc
+        except TimeoutError as exc:
+            if not map_timeout:
+                raise
+            _audit("mcp.write_busy", principal_id=owner,
+                   outcome="deny",
+                   details={"action": action,
+                            "error": "写路径 DB 超时"},
+                   correlation_id="")
+            raise HTTPException(status_code=503, detail={
+                "code": "mcp_write_busy", "retryable": True,
+                "message": "写审批处理超时，稍后重试同一请求"
+                           "（建单会复用同一单，不会重复执行）。"}) \
+                from exc
+
+    async def _blocking_write(owner: str, action: str,
+                              fn: Callable[[], Any]) -> Any:
+        from src.mcp_client.bridge import run_blocking_async
+
+        return await _write_call(owner, action, run_blocking_async(
+            fn, timeout_s=10.0, busy_label=action,
+            timeout_label=action))
+
     def _invalidate() -> None:
         # 撤销即失效：增删/启停/发现后清工具缓存，下一轮重建工具面；
         # 执行闸另有新鲜复核，缓存失效只是提示面同步。
@@ -604,7 +649,8 @@ def build_router(
         if _claimed and _claimed != owner and _claimed != "jarvis":
             from src.gateway.vault import agent_space_id
 
-            _actual_space = agent_space_id(_claimed)
+            _actual_space = await _blocking_write(
+                owner, "agent_space", lambda: agent_space_id(_claimed))
             if not store.server_visible_to(cfg, _claimed, _actual_space):
                 _audit("mcp.external_call_forbidden", principal_id=owner,
                        outcome="deny",
@@ -664,7 +710,9 @@ def build_router(
                         # 拒绝，避免建一张永远消费不了的单反复暂停。
                         from src.gateway.vault import agent_space_id
 
-                        actual_space = agent_space_id(agent_id)
+                        actual_space = await _blocking_write(
+                            owner, "agent_space",
+                            lambda: agent_space_id(agent_id))
                         if str(space_id or "") != actual_space:
                             raise HTTPException(status_code=403, detail={
                                 "code": "vault_space_mismatch",
@@ -675,10 +723,14 @@ def build_router(
                     else:
                         from src.gateway.vault import agent_space_id
 
-                        space_id = agent_space_id(agent_id)
-                    vault_pause = preflight_vault_execution(
-                        payload.arguments, agent_id=agent_id,
-                        space_id=space_id, tool_name=tool_name)
+                        space_id = await _blocking_write(
+                            owner, "agent_space",
+                            lambda: agent_space_id(agent_id))
+                    vault_pause = await _blocking_write(
+                        owner, "vault_preflight",
+                        lambda: preflight_vault_execution(
+                            payload.arguments, agent_id=agent_id,
+                            space_id=space_id, tool_name=tool_name))
                     if vault_pause is not None:
                         if vault_pause.get("status") \
                                 != "awaiting_approval":
@@ -699,11 +751,15 @@ def build_router(
                     else:
                         # 已有批准在位（未消费）；执行时才一次性消费。
                         vault_status = "approved"
-                record = approval_flow.request_write_call(
-                    server=name, tool=tool_name, arguments=payload.arguments,
-                    submitted_by=owner, owner_account_id=owner,
-                    bot_id=bot_id, agent_id=agent_id, space_id=space_id,
-                    vault_approval_request_id=vault_approval_id)
+                record = await _write_call(
+                    owner, "request_write_call",
+                    approval_flow.request_write_call_async(
+                        server=name, tool=tool_name,
+                        arguments=payload.arguments,
+                        submitted_by=owner, owner_account_id=owner,
+                        bot_id=bot_id, agent_id=agent_id,
+                        space_id=space_id,
+                        vault_approval_request_id=vault_approval_id))
                 if bot_id and not record.get("reused"):
                     # 建单即真等待：员工进 awaiting_approval；决定时
                     # workflow.approval.decided 按 inputs.bot_id 解除。
@@ -765,7 +821,10 @@ def build_router(
                     "agent_id": agent_id,
                     "space_id": space_id,
                     "reused": bool(record.get("reused"))})
-            status = approval_flow.write_call_status(payload.approval_id)
+            status = await _write_call(
+                owner, "write_call_status",
+                approval_flow.write_call_status_async(
+                    payload.approval_id))
             if status is None:
                 raise HTTPException(status_code=404, detail={
                     "code": "approval_not_found",
@@ -841,7 +900,10 @@ def build_router(
                     and vault_runtime_enabled():
                 from src.gateway.vault import agent_space_id
 
-                if agent_space_id(agent_id) != str(bound_space):
+                if await _blocking_write(
+                        owner, "agent_space",
+                        lambda: agent_space_id(agent_id)) \
+                        != str(bound_space):
                     _audit("mcp.external_call_vault_paused",
                            principal_id=owner, outcome="deny",
                            details={"server": name, "tool": tool_name,
@@ -860,9 +922,11 @@ def build_router(
             # 建（或复用）保险库单暂停，写类 claim 不烧；批准后带
             # 同一 approval_id 回调，执行时 adapter 面一次性消费
             # 注入。预检对象与身份都是写单已存值，非回调体。
-            vault_pause = preflight_vault_execution(
-                stored_args, agent_id=agent_id,
-                space_id=space_id, tool_name=tool_name)
+            vault_pause = await _blocking_write(
+                owner, "vault_preflight",
+                lambda: preflight_vault_execution(
+                    stored_args, agent_id=agent_id,
+                    space_id=space_id, tool_name=tool_name))
             if vault_pause is not None:
                 _audit("mcp.external_call_vault_paused",
                        principal_id=owner,
@@ -931,14 +995,18 @@ def build_router(
                 from src.mcp_client.bridge import (
                     MCPRevokedError, MCPServerBusyError)
 
-                outcome = approval_flow.execute_write_call(
-                    payload.approval_id, executor=_exec, actor=owner,
+                outcome = await _write_call(
+                    owner, "execute_write_call",
+                    approval_flow.execute_write_call_async(
+                        payload.approval_id, executor=_exec,
+                        actor=owner,
                     # 队列满 busy、排队期间撤销与保险库暂停同口径：
                     # 工具确定未执行，释放 claim，同一写单稍后可
                     # 重试不烧单。
-                    pause_exceptions=(MCPVaultError,
-                                      MCPServerBusyError,
-                                      MCPRevokedError))
+                        pause_exceptions=(MCPVaultError,
+                                          MCPServerBusyError,
+                                          MCPRevokedError)),
+                    map_timeout=False)
             except MCPServerBusyError as exc:
                 _tool_finished(exec_bot, tool_name, False)
                 _audit("mcp.external_call_busy", principal_id=owner,

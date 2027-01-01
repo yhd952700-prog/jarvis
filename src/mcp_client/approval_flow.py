@@ -475,10 +475,56 @@ def execute_write_call(
     }
 
 
+# ------------------------------------------------------------ async 包装
+# 写路径同步执行隔离（I/J v36）：建单/状态是 DB 事务读写，
+# 执行含 claim + 同步工具调用（call_external_tool_sync 最长
+# 等满配置 timeout），此前全在 gateway async 端点 loop 内
+# 同步跑——探针慢执行 1.2s 让 loop 心跳停摆 1.249s，全部
+# 请求陪堵。改走 bridge 有界线程池（v33-v35 同池）：建单/
+# 状态 10s 时限（建单超时重试同请求复用同一单，幂等安全；
+# 状态只读），执行无时限等真结束（弃等副作用续跑+claim
+# 已烧），满员在 claim 前 fail-fast busy 不烧单，暂停异常
+# 与执行器异常原样上抛，语义与同步版全等。
+_WRITE_DB_TIMEOUT_S = 10.0
+
+
+async def request_write_call_async(**kwargs: Any) -> dict[str, Any]:
+    from src.mcp_client.bridge import run_blocking_async
+
+    return await run_blocking_async(
+        lambda: request_write_call(**kwargs),
+        timeout_s=_WRITE_DB_TIMEOUT_S,
+        busy_label="写审批建单", timeout_label="写审批建单")
+
+
+async def write_call_status_async(
+        approval_id: str,
+        store: Any = None) -> dict[str, Any] | None:
+    from src.mcp_client.bridge import run_blocking_async
+
+    return await run_blocking_async(
+        lambda: write_call_status(approval_id, store=store),
+        timeout_s=_WRITE_DB_TIMEOUT_S,
+        busy_label="写审批状态读取", timeout_label="写审批状态读取")
+
+
+async def execute_write_call_async(
+        approval_id: str, **kwargs: Any) -> dict[str, Any]:
+    from src.mcp_client.bridge import run_blocking_async
+
+    return await run_blocking_async(
+        lambda: execute_write_call(approval_id, **kwargs),
+        timeout_s=None,
+        busy_label="写审批执行", timeout_label="写审批执行")
+
+
 __all__ = [
     "MCP_WRITE_DEF_ID",
     "decide_write_call",
     "execute_write_call",
+    "execute_write_call_async",
     "request_write_call",
+    "request_write_call_async",
     "write_call_status",
+    "write_call_status_async",
 ]

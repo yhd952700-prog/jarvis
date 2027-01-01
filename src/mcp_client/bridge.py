@@ -806,6 +806,24 @@ async def _run_store_blocking(fn: Callable[[], Any], *,
     return await asyncio.wait_for(wrapped, timeout=judged)
 
 
+async def run_blocking_async(fn: Callable[[], Any], *,
+                             timeout_s: float | None,
+                             busy_label: str,
+                             timeout_label: str) -> Any:
+    """公开入口：async 面跑阻塞同步调用的唯一通道（v36）。
+
+    与 store/秘钥同一有界池同口径：满员 fail-fast busy
+    （fn 未执行）、槽位线程真结束才释放、超时只弃等不
+    提前放槽、外层取消不折超时。timeout_s=None 表示
+    等到真结束（写执行类：弃等会让副作用在后台续跑且
+    claim 已烧，绝不给时限）。async 端点禁止裸同步调
+    DB/文件/同步工具执行，一律经本函数或其专用包装。
+    """
+    return await _run_store_blocking(
+        fn, timeout_s=timeout_s, busy_label=busy_label,
+        timeout_label=timeout_label)
+
+
 async def resolve_server_secrets_async(
         server_cfg: dict[str, Any], *,
         space_id: str | None = None,
