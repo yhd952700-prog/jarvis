@@ -45,6 +45,10 @@ on:
       - "packaging/ci-presidio-poc-requirements.txt"
       - "src/common/presidio_pii.py"
       - "tests/test_presidio_face.py"
+      - "scripts/tuf_update_poc.py"
+      - "packaging/ci-tuf-poc-requirements.txt"
+      - "src/upgrade/tuf_client.py"
+      - "tests/test_tuf_face.py"
       - "packaging/ci-mcp-poc-requirements.txt"
       - "src/mcp_client/reference_server.py"
   workflow_dispatch:
@@ -154,6 +158,11 @@ jobs:
           python -m pip install --require-hashes -r packaging/ci-presidio-poc-requirements.txt
           python -m pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
           python scripts/presidio_pii_poc.py
+
+      - name: python-tuf whole-package secure update POC (face tuf)
+        run: |
+          python -m pip install --require-hashes -r packaging/ci-tuf-poc-requirements.txt
+          python scripts/tuf_update_poc.py
 
       - name: echarts whole-package SSR chart POC (face 6)
         run: |

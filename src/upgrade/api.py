@@ -396,8 +396,20 @@ def _status_payload(manager: UpgradeManager) -> Dict[str, Any]:
         "separation": clean_mapping(manager.separation_status()),
         "error": error,
         "orchestration": _orchestration_view(manager),
+        "tuf": _tuf_view(),
         "updated_at": judged_bounded_text(state_file.get("updated_at"), 128),
     }
+
+
+def _tuf_view() -> Dict[str, Any]:
+    """python-tuf 安全更新面状态（前端入口 /v1/upgrade/status）。"""
+    try:
+        from .tuf_client import tuf_status
+
+        return tuf_status()
+    except Exception as exc:  # 状态面绝不拖垮升级状态
+        return {"engine": "python-tuf", "ready": False,
+                "error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
 def _orchestration_view(manager: UpgradeManager) -> Optional[Dict[str, Any]]:

@@ -58818,6 +58818,32 @@
       "version": "3.5.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/securesystemslib@1.6.0",
+      "name": "securesystemslib",
+      "version": "1.6.0",
+      "description": "Official signing backend for python-tuf [tuf] extra; not in default bundle",
+      "scope": "optional",
+      "purl": "pkg:pypi/securesystemslib@1.6.0",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/secure-systems-lab/securesystemslib"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L6145",
       "description": "requirements line 6145: segno==1.6.6",
       "externalReferences": [
@@ -62330,6 +62356,32 @@
         {
           "type": "vcs",
           "url": "https://github.com/microsoft/tslib"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "oss-face"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/tuf@7.0.1",
+      "name": "tuf",
+      "version": "7.0.1",
+      "description": "OSS face python-tuf secure update metadata, optional [tuf] extra exact pin, ngclient.Updater single exit; not in default bundle",
+      "scope": "optional",
+      "purl": "pkg:pypi/tuf@7.0.1",
+      "licenses": [
+        {
+          "expression": "MIT OR Apache-2.0"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/theupdateframework/python-tuf"
         }
       ],
       "properties": [

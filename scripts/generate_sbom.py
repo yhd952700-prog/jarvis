@@ -668,6 +668,19 @@ OSS_FACE_COMPONENTS = (
      "in frontend/package.json); not bundled in product",
      "https://github.com/biomejs/biome",
      "frontend-tooling", "excluded"),
+    ("tuf", "7.0.1", "MIT OR Apache-2.0",
+     "pkg:pypi/tuf@7.0.1",
+     "OSS face python-tuf secure update metadata, optional [tuf] "
+     "extra exact pin, ngclient.Updater single exit; not in "
+     "default bundle",
+     "https://github.com/theupdateframework/python-tuf",
+     "security", "optional"),
+    ("securesystemslib", "1.6.0", "MIT OR Apache-2.0",
+     "pkg:pypi/securesystemslib@1.6.0",
+     "Official signing backend for python-tuf [tuf] extra; "
+     "not in default bundle",
+     "https://github.com/secure-systems-lab/securesystemslib",
+     "security", "optional"),
 )
 
 

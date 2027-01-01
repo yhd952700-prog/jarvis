@@ -576,3 +576,25 @@
 - CI 终态：tools-verify run 53104481043 @40bff8dde，Presidio 步
   success（整套安装+analyzer/anonymizer 真跑过），整 run 红在
   echarts face6 步（既有欠账，非本面）；五条件未齐，不销账。
+
+## python-tuf 面（2026-12-31 夜，不销账）
+- 换：安全更新元数据 → python-tuf 7.0.1（MIT OR Apache-2.0）
+  整套官方用法，单出口 src/upgrade/tuf_client.py 只调官方
+  ngclient.Updater（bootstrap root→refresh 四角色验签/过期/
+  防回滚→get_targetinfo→download_target 哈希校验），
+  本面零自研校验逻辑；securesystemslib[crypto] 官方签名后端。
+- 删：0 行如实报。既有签名清单通道（manifest_trust 202 行 +
+  downloader 签名校验）仍是现行发布通道；TUF 仓库与 root
+  密钥托管未落地前删旧面会断自动更新，待仓库/密钥/发布流水线
+  齐后整体接管再删，不双权威并行宣称。
+- 真跑：scripts/tuf_update_poc.py 官方 Metadata API 建四角色仓
+  + localhost 服务，正常 target 下载一致、篡改 target 被拒、
+  过期 timestamp 被拒，三断言 PASS（本机隔离 venv 实测，
+  Actions 同步整套哈希装真跑）。
+- 配套：[tuf] extra 钉版、哈希 POC 锁、tools-verify 步（排在
+  echarts 已知红步前）、NOTICE、oss-registry、SBOM 1232→1234、
+  守卫测试、前端入口 /v1/upgrade/status 的 tuf 状态字段。
+- 五条件：真装✓（extra+哈希锁）真跑✓（POC 三断言，CI 终态欠）
+  入口△（仅 status 字段，无生产调用方）配套✓ CI△。剩余：TUF 仓库/root 密钥
+  托管（Hughes Key 决策）、发布流水线产 TUF 元数据、旧面删除、
+  CI 对应 SHA 绿、QG 独立验收。不销账。
