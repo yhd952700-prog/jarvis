@@ -90,11 +90,23 @@ class BreakerCore:
         self._on_state_change = on_state_change
         self._opened_at: Optional[float] = None
         self._lock = threading.RLock()
+        # 并发准入簿记（I/J v23 实测根因）：pybreaker ``call`` 全程持
+        # 其内部锁执行 func——20 路 0.2s 调用被串行成 4.0s、峰值并发
+        # 1，half-open 试探更把排队者拖到试探结束才放行/拒绝。本壳
+        # 改为准入+记账在锁内、真实执行在锁外：closed 不限并发，
+        # half-open 同时试探数封顶 success_threshold（超出立即拒绝，
+        # fallback 层走降级），状态迁移递增 epoch，迁移前准入的
+        # stale 结果不记账（迟到成功不关已重开的闸、迟到失败不续
+        # 冷却）。判定（计数/阈值/迁移）仍全部委托 pybreaker。
+        self._epoch = 0
+        self._probes_in_flight = 0
         core = self
 
         class _Listener(pybreaker.CircuitBreakerListener):
             def state_change(self, cb, old_state, new_state):  # noqa: ANN001
                 old, new = _state_name(old_state), _state_name(new_state)
+                if old != new:
+                    core._epoch += 1
                 if new == "open":
                     core._opened_at = time.monotonic()
                 if old != new and core._on_state_change is not None:
@@ -143,52 +155,89 @@ class BreakerCore:
         return _cv.count(getattr(self._cb, "success_counter", None))
 
     def can_execute(self) -> bool:
-        return self.state != "open"
+        with self._lock:
+            state = self.state
+            if state == "open":
+                return False
+            if state == "half_open":
+                return self._probes_in_flight < self.success_threshold
+            return True
+
+    # -- 准入/完成（执行在锁外，判定仍归 pybreaker） --------------------
+    def admit(self) -> tuple:
+        """准入一票：返回 (epoch, is_probe)；open/试探满额抛拒绝。"""
+        with self._lock:
+            state = self.state
+            if state == "open":
+                raise BreakerUnavailable(self.name)
+            if state == "half_open":
+                if self._probes_in_flight >= self.success_threshold:
+                    raise BreakerUnavailable(self.name)
+                self._probes_in_flight += 1
+                return (self._epoch, True)
+            return (self._epoch, False)
+
+    def complete(self, ticket: tuple, outcome: str) -> None:
+        """记账一票结果：success/failure/neutral，stale 票不记账。"""
+        epoch, is_probe = ticket
+        with self._lock:
+            if is_probe and self._probes_in_flight > 0:
+                self._probes_in_flight -= 1
+            if epoch != self._epoch:
+                return  # 准入后状态已迁移：迟到结果不改判定
+            if outcome == "success":
+                self._record_success_locked()
+            elif outcome == "failure":
+                self._record_failure_locked()
+            # neutral（非 expected 异常/接线错误）：不计数不重置。
+
+    def _record_success_locked(self) -> None:
+        if self.state == "open":
+            return  # 冷却未到期时的成功不关闸（旧语义）
+        self._cb.call(lambda: None)
+
+    def _record_failure_locked(self) -> None:
+        if self.state == "open":
+            # 已打开期间再失败：续冷却（旧 router/LB 语义），
+            # 迁移判定仍由 pybreaker open() 执行。
+            self._cb.open()
+            self._opened_at = time.monotonic()
+            return
+        try:
+            self._cb.call(_raise_counted)
+        except _CountedFailure:
+            pass
 
     # -- 调用 ------------------------------------------------------------
     def call(self, func: Callable, *args: Any, **kwargs: Any) -> Any:
         func = _cv.callable_func(func)
-        executed = []
-
-        def _inner():
-            executed.append(True)
-            try:
-                return _rv.reject_awaitable(
-                    func(*args, **kwargs),
-                    "circuit breaker call target")
-            except BaseException as exc:
-                if isinstance(exc, self._expected):
-                    raise
-                raise _Excluded(exc) from exc
-
+        ticket = self.admit()
         try:
-            return self._cb.call(_inner)
-        except _Excluded as wrapped:
-            raise wrapped.original
-        except self._pybreaker_error:
-            if executed:  # func 自身抛的同名异常，原样透传
-                raise
-            raise BreakerUnavailable(self.name) from None
+            result = func(*args, **kwargs)
+        except BaseException as exc:
+            self.complete(
+                ticket,
+                "failure" if isinstance(exc, self._expected)
+                else "neutral")
+            raise
+        try:
+            result = _rv.reject_awaitable(
+                result, "circuit breaker call target")
+        except BaseException:
+            # async 接线错误不是下游成败：不计数不重置。
+            self.complete(ticket, "neutral")
+            raise
+        self.complete(ticket, "success")
+        return result
 
     # -- 记账式外壳（router/load_balancer：结果已发生，只记账） ----------
     def record_failure(self) -> None:
         with self._lock:
-            if self.state == "open":
-                # 已打开期间再失败：续冷却（旧 router/LB 语义），
-                # 迁移判定仍由 pybreaker open() 执行。
-                self._cb.open()
-                self._opened_at = time.monotonic()
-                return
-            try:
-                self.call(_raise_counted)
-            except _CountedFailure:
-                pass
+            self._record_failure_locked()
 
     def record_success(self) -> None:
         with self._lock:
-            if self.state == "open":
-                return  # 冷却未到期时的成功不关闸（旧语义）
-            self.call(lambda: None)
+            self._record_success_locked()
 
     def reset(self) -> None:
         with self._lock:

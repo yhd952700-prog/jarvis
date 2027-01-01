@@ -136,6 +136,7 @@ class CircuitBreaker(CallDecoratorMixin):
         )
         self._metrics = CircuitBreakerMetrics()
         self._lock = threading.RLock()
+        self._ctx_local = threading.local()
         self._core = BreakerCore(
             fail_max=failure_threshold,
             reset_timeout=recovery_timeout,
@@ -220,30 +221,47 @@ class CircuitBreaker(CallDecoratorMixin):
             self._metrics.reset()
 
     def __enter__(self) -> "CircuitBreaker":
-        if not self._core.can_execute():
+        # 准入票（I/J v23）：half-open 试探单飞封顶与 call 同一门，
+        # 票存 thread-local 栈，同一实例并发/嵌套 with 不串票。
+        try:
+            ticket = self._core.admit()
+        except BreakerUnavailable:
             with self._lock:
                 self._metrics.total_calls += 1
                 self._metrics.rejected_calls += 1
-            raise self._open_error()
+            raise self._open_error() from None
+        stack = getattr(self._ctx_local, "stack", None)
+        if stack is None:
+            stack = self._ctx_local.stack = []
+        stack.append(ticket)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
+        stack = getattr(self._ctx_local, "stack", None) or []
+        ticket = stack.pop() if stack else None
         # 结果记账仍经 BreakerCore/pybreaker：重放成败信号。
         if exc_type is None:
-            self._core.record_success()
+            outcome = "success"
             with self._lock:
                 self._metrics.total_calls += 1
                 self._metrics.success_calls += 1
                 self._metrics.last_success_time = time.monotonic()
         elif issubclass(exc_type, self._config.expected_exceptions):
-            self._core.record_failure()
+            outcome = "failure"
             with self._lock:
                 self._metrics.total_calls += 1
                 self._metrics.failure_calls += 1
                 self._metrics.last_failure_time = time.monotonic()
         else:
+            outcome = "neutral"
             with self._lock:
                 self._metrics.total_calls += 1
+        if ticket is not None:
+            self._core.complete(ticket, outcome)
+        elif outcome == "success":
+            self._core.record_success()
+        elif outcome == "failure":
+            self._core.record_failure()
         return False
 
     def __repr__(self) -> str:

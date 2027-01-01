@@ -2947,6 +2947,12 @@ class ProviderHealthRegistry:
         self._lock = threading.Lock()
         # key -> {failures, opens, opened_at, cooldown}
         self._state: Dict[str, Dict[str, float]] = {}
+        # half-open 试探单飞（I/J v23 实测）：此前 allow() 是纯检查，
+        # 冷却到期瞬间 50 路并发全部放行「一次试探」，且并发试探
+        # 失败逐个把退避翻倍（10 路 → 冷却直接封顶 600s）。现试探
+        # 须先 claim：同一 key 同时只放一路，其余读冷却走备用；
+        # record_success/record_failure/release_probe 结算 claim。
+        self._probes: Dict[str, float] = {}
 
     def allow(self, key: str) -> bool:
         """该 provider 现在可否尝试（冷却中且未到期 → False）。"""
@@ -2957,10 +2963,42 @@ class ProviderHealthRegistry:
             state = self._state.get(key)
             if not state or state["failures"] < self._threshold:
                 return True
+            if key in self._probes:
+                return False  # 已有一路在试探，其余继续走备用
             return (monotonic_reading(self._clock) - state["opened_at"]) >= state["cooldown"]
 
     def in_cooldown(self, key: str) -> bool:
         return not self.allow(key)
+
+    def try_claim_probe(self, key: str) -> str:
+        """half-open 试探 claim：claimed/free/busy/cooling。
+
+        free=未熔断无需 claim；claimed=本路独占试探，须以
+        record_success/record_failure/release_probe 结算；
+        busy=他路试探中；cooling=冷却未到期。
+        """
+        key = _pv.health_key_or_empty(key)
+        if not key:
+            return "free"
+        with self._lock:
+            state = self._state.get(key)
+            if not state or state["failures"] < self._threshold:
+                return "free"
+            if key in self._probes:
+                return "busy"
+            if (monotonic_reading(self._clock)
+                    - state["opened_at"]) < state["cooldown"]:
+                return "cooling"
+            self._probes[key] = monotonic_reading(self._clock)
+            return "claimed"
+
+    def release_probe(self, key: str) -> None:
+        """试探未产生可记账结果（不可重试错误/取消/放弃）时释放。"""
+        key = _pv.health_key_or_empty(key)
+        if not key:
+            return
+        with self._lock:
+            self._probes.pop(key, None)
 
     def record_failure(self, key: str, reason: str = "unknown",
                        hints=None) -> None:
@@ -2969,6 +3007,7 @@ class ProviderHealthRegistry:
             return
         trip_event: Optional[Dict[str, Any]] = None
         with self._lock:
+            self._probes.pop(key, None)  # 试探结算
             if key not in self._state and len(self._state) >= _pv.MAX_HEALTH_STATES:
                 oldest = min(self._state,
                              key=lambda k: self._state[k]["opened_at"])
@@ -3012,6 +3051,7 @@ class ProviderHealthRegistry:
             return
         recovered_event: Optional[Dict[str, Any]] = None
         with self._lock:
+            self._probes.pop(key, None)  # 试探结算
             state = self._state.pop(key, None)
             if state and state["failures"] >= self._threshold:
                 logger.info("model health: %s circuit CLOSED (recovered)", key)
@@ -3045,6 +3085,7 @@ class ProviderHealthRegistry:
                         max(0.0, state["cooldown"] - (now - state["opened_at"]))
                         if cooling else 0.0
                     ),
+                    "probe_in_flight": key in self._probes,
                 })
             return out
 
@@ -3294,11 +3335,40 @@ class FailoverProvider(BaseProvider):
             logger.debug("model chain: record_failure failed",
                          exc_info=True)
 
+    def _claim_probe(self, provider) -> str:
+        """half-open 试探单飞 claim（I/J v23）；健康面异常读 free。"""
+        claim = getattr(self._health, "try_claim_probe", None)
+        if not callable(claim):
+            return "free"  # 旧签名注入桩：无单飞能力，照常试
+        try:
+            verdict = claim(provider_health_key(provider))
+        except Exception:  # noqa: BLE001 - 健康面不能堵死模型链
+            logger.debug("model chain: probe claim failed",
+                         exc_info=True)
+            return "free"
+        return verdict if verdict in (
+            "claimed", "free", "busy", "cooling") else "free"
+
+    def _release_probe(self, provider) -> None:
+        release = getattr(self._health, "release_probe", None)
+        if not callable(release):
+            return
+        try:
+            release(provider_health_key(provider))
+        except Exception:  # noqa: BLE001
+            logger.debug("model chain: probe release failed",
+                         exc_info=True)
+
     def _attempt_plan(self) -> list[int]:
+        return self._plan()[0]
+
+    def _plan(self) -> tuple[list[int], bool]:
         """本轮尝试顺序（原始下标）：冷却中的先跳过；全在冷却则全试。
 
         跳过名单记到 ``last_skipped_cooling`` 并打日志——熔断是"替用户省
-        等待时间"，不是"背着用户改顺序"，状态面随时可查。
+        等待时间"，不是"背着用户改顺序"，状态面随时可查。第二返回值
+        标记全冷却全试：该模式下 claim=cooling 不跳过（绝不堵死）；
+        非全冷却时 claim=cooling 说明试探刚失败重开，迟到者跳备用。
         """
         self.last_skipped_cooling = []
         cooling = [
@@ -3307,20 +3377,21 @@ class FailoverProvider(BaseProvider):
             if self._in_cooldown(provider)
         ]
         if not cooling:
-            return list(range(len(self._providers)))
+            return list(range(len(self._providers))), False
         if len(cooling) == len(self._providers):
             logger.warning(
                 "model chain: all %d models in cooldown; trying full order anyway",
                 len(self._providers),
             )
-            return list(range(len(self._providers)))
+            return list(range(len(self._providers))), True
         self.last_skipped_cooling = [self._labels[i] for i in cooling]
         logger.warning(
             "model chain: skipping cooling-down model(s): %s",
             ", ".join(self.last_skipped_cooling),
         )
         skipped = set(cooling)
-        return [i for i in range(len(self._providers)) if i not in skipped]
+        return [i for i in range(len(self._providers))
+                if i not in skipped], False
 
     def _auth_fallover_allowed(
         self, plan: Sequence[int], index: int, exc: BaseException
@@ -3360,12 +3431,19 @@ class FailoverProvider(BaseProvider):
     def _run(self, call) -> str:
         attempts: list[dict[str, str]] = []
         self._reset_failover_state()
-        plan = self._attempt_plan()
+        plan, all_cooling = self._plan()
         skipped: set[int] = set()
-        for index in plan:
+        for position, index in enumerate(plan):
             if index in skipped:
                 continue
             provider = self._providers[index]
+            claim = self._claim_probe(provider)
+            if claim in ("busy", "cooling") and not all_cooling and any(
+                    j not in skipped for j in plan[position + 1:]):
+                # 他路试探中/试探刚失败重开：本路走备用，不 herd。
+                self.last_skipped_cooling.append(self._labels[index])
+                continue
+            claimed = claim == "claimed"
             try:
                 result = call(provider)
                 self._health_success(provider)
@@ -3376,6 +3454,8 @@ class FailoverProvider(BaseProvider):
                 can, rotate, record = _failover_decision(exc)
                 if record:
                     self._health_failure(provider, exc)
+                elif claimed:
+                    self._release_probe(provider)
                 if not can:
                     # reason=unknown 的 auth 旧例外（FI F2）：后续有
                     # 不同配置候选才回落；其余直接抛。
@@ -3391,6 +3471,10 @@ class FailoverProvider(BaseProvider):
                     # 清单链错误，单模型亦然——原始上游详情只进技术
                     # 详情，主文案脱敏（CI 51955255380 leaky 例）。
                     break
+            except BaseException:
+                if claimed:
+                    self._release_probe(provider)
+                raise
         raise ProviderChainError(attempts)
 
     def generate(self, prompt: str, **kwargs) -> str:
@@ -3404,7 +3488,7 @@ class FailoverProvider(BaseProvider):
         produced = False
         cancel_token = kwargs.get("cancel_token")
         self._reset_failover_state()
-        plan = self._attempt_plan()
+        plan, all_cooling = self._plan()
         if plan and plan[0] != 0:
             # 主模型在冷却中被跳过：开口前先明示，不许用户以为还是主模型。
             yield {
@@ -3419,6 +3503,21 @@ class FailoverProvider(BaseProvider):
             if index in skipped:
                 continue
             provider = self._providers[index]
+            claim = self._claim_probe(provider)
+            remaining_busy = [j for j in plan[position + 1:]
+                              if j not in skipped]
+            if claim in ("busy", "cooling") and not all_cooling \
+                    and remaining_busy:
+                self.last_skipped_cooling.append(self._labels[index])
+                yield {
+                    "type": "notice",
+                    "code": "failover",
+                    "message": FAILOVER_NOTICE_MESSAGE.format(
+                        model=self._labels[remaining_busy[0]]),
+                }
+                continue
+            claimed = claim == "claimed"
+            settled = False
             try:
                 for token in provider.chat_stream(messages, **kwargs):
                     if _fv.is_cancelled(cancel_token):
@@ -3427,6 +3526,7 @@ class FailoverProvider(BaseProvider):
                     produced = True
                     yield token
                 self._health_success(provider)
+                settled = True
                 self._mark_served(index)
                 return
             except Exception as exc:  # noqa: BLE001
@@ -3440,6 +3540,7 @@ class FailoverProvider(BaseProvider):
                 can, rotate, record = _failover_decision(exc)
                 if record:
                     self._health_failure(provider, exc)
+                    settled = True
                 remaining: list[int] = []
                 if can:
                     remaining = self._remaining_after(
@@ -3460,6 +3561,9 @@ class FailoverProvider(BaseProvider):
                             model=self._labels[remaining[0]]
                         ),
                     }
+            finally:
+                if claimed and not settled:
+                    self._release_probe(provider)
         raise ProviderChainError(attempts)
 
     def close(self) -> None:
