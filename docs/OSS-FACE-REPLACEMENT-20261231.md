@@ -1175,13 +1175,16 @@
   哈希闭包 packaging/ci-storage-messaging-poc-
   requirements.txt（uv universal，共享依赖钉 shipped
   版本）。
-- 真跑：storage-messaging-verify Actions POC 已备
-  （minio bucket/object 全操作 + presigned 对
-  SeaweedFS 4.57 Apache-2.0 官方镜像临时 fixture；
+- 真跑：storage-messaging-verify run 53190483004
+  success 首轮绿（38s，SHA 751380aeb）：minio
+  bucket/object 全操作 + presigned 对 SeaweedFS
+  4.57 Apache-2.0 官方镜像临时 fixture PASS；
   nats-py pub/sub + request/reply + JetStream
   stream/publish/pull/fetch/ack 对 nats:2.15.4-alpine
-  官方镜像 -js）；终态待回填。真云 S3 账号/真用户
-  对象、生产 NATS 集群/TLS/auth、生产 S3 服务端
-  选型 NOT_VERIFIED。
-- 五条件：真装✓ 真跑△（POC 终态待）入口✓
-  配套✓ CI△。不销账，QG 独立验收欠。
+  官方镜像 -js PASS。镜像 digest 在 run 日志内，
+  本机日志拉取遇宿主重启未回填，精确 tag 钉版
+  不变。真云 S3 账号/真用户对象、生产 NATS
+  集群/TLS/auth、生产 S3 服务端选型 NOT_VERIFIED。
+- 五条件：真装✓ 真跑✓（POC 面）入口✓ 配套✓
+  CI△（本 workflow 绿，整仓终态另计）。不销账，
+  QG 独立验收欠。
